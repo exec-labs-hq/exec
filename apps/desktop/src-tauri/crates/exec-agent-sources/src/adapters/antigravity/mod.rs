@@ -47,7 +47,9 @@ impl SourceAdapter for AntigravityAdapter {
         &self,
         user_home: &Path,
     ) -> Option<exec_memory_protocol::types::SourceMcpToolsStatus> {
-        Some(crate::mcp_config::antigravity_memory_tools_status(user_home))
+        Some(crate::mcp_config::antigravity_memory_tools_status(
+            user_home,
+        ))
     }
 
     fn detect(&self, user_home: &Path) -> Option<PathBuf> {

@@ -6,7 +6,7 @@
 //! otherwise leave the renderer waiting for an event that never arrives.
 //!
 //! Emit sites name the event as a string literal, either whole
-//! (`"review:changed"`) or as a per-stream prefix (`format!("pty-exit-{id}")`).
+//! (`"exec://goal-run-changed"`) or as a per-stream prefix (`format!("pty-exit-{id}")`).
 //! Matching a double quote immediately followed by the event name covers both.
 //! This is the forward direction only; enumerating every emit site to reject
 //! off-contract events is deliberately out of scope because per-stream names are

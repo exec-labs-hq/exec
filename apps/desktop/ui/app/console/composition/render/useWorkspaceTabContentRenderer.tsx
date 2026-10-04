@@ -56,7 +56,9 @@ export function useWorkspaceTabContentRenderer({
         workspaceFileLinks={{
           openWorkspaceFile: workspaceCommands.openWorkspaceFile,
           resolveWorkspaceFileLink: workspaceCommands.resolveWorkspaceFileLink,
+          openBrowserUrl: workspaceCommands.openBrowserUrl,
         }}
+        onOpenBrowserUrl={workspaceCommands.openBrowserUrl}
         onConversationStateChange={(conversationId, state) => {
           root.setHarnessConversationStates((current) => current[conversationId] === state
             ? current
@@ -106,7 +108,6 @@ export function useWorkspaceTabContentRenderer({
           }));
           root.setChangesVersion((version) => version + 1);
         }}
-        onFixReviewFinding={workspaceCommands.fixReviewFindingWithAI}
         onCloseTerminal={document.closeWorkspaceTab}
         onNavigate={shell.navigate}
         onBrowserPageChange={(tabId, page) => workspace.setWorkspaceTabs((current) => updateBrowserTabPage(current, tabId, page))}

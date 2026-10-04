@@ -47,6 +47,34 @@ test('opens transcript Markdown links through the native external browser adapte
   expect(mocks.openExternalUrl).toHaveBeenCalledWith('https://exec.example/transcript');
 });
 
+test('opens external links in workspace native browser when openBrowserUrl port is provided', async () => {
+  const openBrowserUrl = vi.fn();
+  const resolveWorkspaceFileLink = vi.fn().mockResolvedValue(null);
+  const openWorkspaceFile = vi.fn();
+
+  await act(async () => {
+    root.render(
+      <ThreadAssistantMessage
+        content="[Open documentation](https://exec.example/transcript)"
+        workspaceFileLinks={{ resolveWorkspaceFileLink, openWorkspaceFile, openBrowserUrl }}
+      />,
+    );
+  });
+
+  const link = host.querySelector<HTMLAnchorElement>('a[href="https://exec.example/transcript"]');
+  expect(link).not.toBeNull();
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+  await act(async () => {
+    link?.dispatchEvent(event);
+    await Promise.resolve();
+  });
+
+  expect(event.defaultPrevented).toBe(true);
+  expect(openBrowserUrl).toHaveBeenCalledOnce();
+  expect(openBrowserUrl).toHaveBeenCalledWith('https://exec.example/transcript');
+  expect(mocks.openExternalUrl).not.toHaveBeenCalled();
+});
+
 test('renders unresolved workspace references as plain text', async () => {
   await act(async () => {
     root.render(<ThreadAssistantMessage content="[Missing file](src/missing.ts)" />);

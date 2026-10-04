@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
+import type { HarnessModel, HarnessModelEffort } from '../../../../../../packages/core/src/harness-host/protocol.js';
 import { useReadyHarnesses } from '../../agents/public.js';
+import { defaultModelEffort, modelEffortLabel } from '../../conversations/public.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog } from '../../terminal/public.js';
 import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
-import type { ReviewDestination } from '../model/review-request.js';
+import { reviewerLabel, type ReviewDestination } from '../model/review-request.js';
 import {
   buildReviewAgentOptions,
   defaultReviewModel,
@@ -18,9 +19,13 @@ export interface ReviewAgentSelectionState {
   models: HarnessModel[];
   loadingModels: boolean;
   effectiveModelId: string | null;
+  /** The selected model's effort ladder, empty when it has no effort dial. */
+  efforts: readonly HarnessModelEffort[];
+  effectiveEffort: string | null;
   canSubmit: boolean;
   selectAgent: (key: string) => void;
   selectModel: (modelId: string | null) => void;
+  selectEffort: (effort: string) => void;
   createDestination: () => ReviewDestination | null;
 }
 
@@ -41,6 +46,7 @@ export function useReviewAgentSelection(
   const [liveModels, setLiveModels] = useState<HarnessModel[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelId, setModelId] = useState<string | null>(null);
+  const [effort, setEffort] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -111,6 +117,13 @@ export function useReviewAgentSelection(
     return defaultReviewModel(models);
   }, [modelId, models, selectedAgent]);
 
+  const selectedModel = models.find((model) => model.id === effectiveModelId) ?? null;
+  const efforts = selectedModel?.efforts ?? [];
+  // A chosen effort must still be offered by the selected model.
+  const effectiveEffort = effort !== null && efforts.some((rung) => rung.id === effort)
+    ? effort
+    : defaultModelEffort(selectedModel);
+
   const canSubmit = useMemo(() => {
     if (!selectedAgent) return false;
     if (selectedAgent.kind === 'managed') {
@@ -126,10 +139,16 @@ export function useReviewAgentSelection(
   const selectAgent = (key: string): void => {
     setSelectedKey(key);
     setModelId(null);
+    setEffort(null);
   };
 
   const selectModel = (nextModelId: string | null): void => {
     setModelId(nextModelId);
+    setEffort(null);
+  };
+
+  const selectEffort = (nextEffort: string): void => {
+    setEffort(nextEffort);
   };
 
   const createDestination = (): ReviewDestination | null => {
@@ -139,6 +158,12 @@ export function useReviewAgentSelection(
         kind: 'managed',
         harnessId: selectedAgent.id,
         modelId: effectiveModelId,
+        effort: effectiveEffort,
+        reviewer: reviewerLabel([
+          selectedAgent.displayName,
+          selectedModel?.displayName,
+          effectiveEffort === null ? null : modelEffortLabel(effectiveEffort),
+        ]),
       };
     }
     if (selectedAgent.kind === 'terminal' && selectedAgent.terminal) {
@@ -149,6 +174,7 @@ export function useReviewAgentSelection(
         icon: selectedAgent.terminal.icon,
         acceptsLaunchPrompt: selectedAgent.terminal.acceptsLaunchPrompt,
         modelId: 'native-default',
+        reviewer: reviewerLabel([selectedAgent.terminal.displayName]),
       };
     }
     return null;
@@ -161,9 +187,12 @@ export function useReviewAgentSelection(
     models,
     loadingModels,
     effectiveModelId,
+    efforts,
+    effectiveEffort,
     canSubmit,
     selectAgent,
     selectModel,
+    selectEffort,
     createDestination,
   };
 }

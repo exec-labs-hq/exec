@@ -1,25 +1,7 @@
 import type { AgentSessionReason, AgentSessionSummary } from '../../../entities/agent-session/model/contracts.js';
 import type { ChangeEntry, FileNode } from '../../../entities/workspace/model/files.js';
-import type { WorkspaceReviewComment, WorkspaceReviewFindingGroup } from '../../../entities/workspace/model/review.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
 import type { UnsavedWorkspaceChange } from '../../../entities/workspace-tab/model/state.js';
-
-/** One context attachment from a review finding, identified for caller-side deduplication. */
-export interface WorkspaceReviewComposerContextItem {
-  id: string;
-  label: string;
-  detail: string;
-  text: string;
-}
-
-export interface ReviewFindingOpenRequest {
-  threadId: string;
-  batchId: string;
-  reviewedTreeOid: string;
-  comment: WorkspaceReviewComment;
-  /** Every report rendered on the one consensus card. */
-  group: WorkspaceReviewFindingGroup;
-}
 
 /** Temporary compatibility contract for the existing Console right-rail mount. */
 export interface RightPanelProps {
@@ -39,8 +21,9 @@ export interface RightPanelProps {
   onWorkspaceFilesChanged?: () => void;
   getWorkspaceEntryStatus?: (path: string) => { dirtyCount: number; agentIsEditing: boolean };
   onOpenChange: (change: ChangeEntry) => void;
-  onOpenReviewFinding: (request: ReviewFindingOpenRequest) => Promise<void>;
   onRequestReview: () => void;
+  /** Open a repository-relative file of this workspace in the center pane; false when it is gone. */
+  onOpenWorkspacePath: (relativePath: string) => Promise<boolean>;
   onOpenUnsavedChange: (change: UnsavedWorkspaceChange) => void;
   /** Called with a new panel width (px) while the left-edge handle is dragged. */
   width: number;
@@ -51,6 +34,4 @@ export interface RightPanelProps {
   onContinueAgentSession: (session: AgentSessionSummary, destinationAgentId: string, repositoryId?: string | null) => Promise<AgentSessionReason | null>;
   onManageAgents: () => void;
   onOpenTerminal: (cwd: string) => void;
-  onAttachReviewContext?: (items: readonly WorkspaceReviewComposerContextItem[]) => void;
-  onOpenReviewSettings?: () => void;
 }

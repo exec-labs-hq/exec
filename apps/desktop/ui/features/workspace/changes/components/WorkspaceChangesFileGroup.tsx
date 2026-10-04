@@ -18,11 +18,9 @@ export interface WorkspaceChangeStatus {
 export interface WorkspaceChangesFileTreeRowsProps {
   nodes: readonly WorkspaceChangesTreeNode[];
   depth?: number;
-  reviewCountsByPath: Readonly<Record<string, number>>;
   isFolderCollapsed: (folder: string) => boolean;
   onToggleFolder: (folder: string) => void;
   onOpenChange: (change: VisibleWorkspaceChange) => void;
-  onOpenReviewPath: (path: string) => void;
   renderFolderIcon: (name: string, expanded: boolean) => ReactNode;
   renderFileIcon: (name: string) => ReactNode;
   visibleStatus: (status: ChangeEntry['status']) => WorkspaceChangeStatus;
@@ -32,11 +30,9 @@ export interface WorkspaceChangesFileTreeRowsProps {
 export function WorkspaceChangesFileTreeRows({
   nodes,
   depth = 0,
-  reviewCountsByPath,
   isFolderCollapsed,
   onToggleFolder,
   onOpenChange,
-  onOpenReviewPath,
   renderFolderIcon,
   renderFileIcon,
   visibleStatus,
@@ -66,11 +62,9 @@ export function WorkspaceChangesFileTreeRows({
                 <WorkspaceChangesFileTreeRows
                   nodes={node.children}
                   depth={depth + 1}
-                  reviewCountsByPath={reviewCountsByPath}
                   isFolderCollapsed={isFolderCollapsed}
                   onToggleFolder={onToggleFolder}
                   onOpenChange={onOpenChange}
-                  onOpenReviewPath={onOpenReviewPath}
                   renderFolderIcon={renderFolderIcon}
                   renderFileIcon={renderFileIcon}
                   visibleStatus={visibleStatus}
@@ -85,9 +79,7 @@ export function WorkspaceChangesFileTreeRows({
             key={`${node.change.source}:${node.change.path}`}
             change={node.change}
             depth={depth}
-            reviewCount={reviewCountsByPath[node.change.path] ?? 0}
             onOpenChange={onOpenChange}
-            onOpenReviewPath={onOpenReviewPath}
             renderFileIcon={renderFileIcon}
             visibleStatus={visibleStatus}
           />
@@ -101,21 +93,17 @@ export interface WorkspaceChangesFileRowProps {
   change: VisibleWorkspaceChange;
   depth?: number;
   folder?: string;
-  reviewCount: number;
   onOpenChange: (change: VisibleWorkspaceChange) => void;
-  onOpenReviewPath: (path: string) => void;
   renderFileIcon: (name: string) => ReactNode;
   visibleStatus: (status: ChangeEntry['status']) => WorkspaceChangeStatus;
 }
 
-/** A row has independent keyboard destinations for its file and review notes. */
+/** One changed file: its name opens the diff, and its status reads beside it. */
 export function WorkspaceChangesFileRow({
   change,
   depth,
   folder,
-  reviewCount,
   onOpenChange,
-  onOpenReviewPath,
   renderFileIcon,
   visibleStatus,
 }: WorkspaceChangesFileRowProps): JSX.Element {
@@ -134,16 +122,6 @@ export function WorkspaceChangesFileRow({
         <span className="flex w-4 shrink-0 justify-center">{renderFileIcon(change.title)}</span>
         <span className="min-w-0 truncate">{change.title}</span>
       </button>
-      {reviewCount > 0 && (
-        <button
-          type="button"
-          aria-label={`${reviewCount} AI review comment${reviewCount === 1 ? '' : 's'} on ${change.path}`}
-          onClick={() => onOpenReviewPath(change.path)}
-          className="shrink-0 rounded-compact-control px-1 type-micro text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
-        >
-          {reviewCount}
-        </button>
-      )}
       <span className={`shrink-0 font-medium ${status.className}`}>{status.label}</span>
     </div>
   );
@@ -153,10 +131,8 @@ export interface WorkspaceChangesFileGroupProps {
   folder: string;
   entries: readonly VisibleWorkspaceChange[];
   collapsed: boolean;
-  reviewCountsByPath: Readonly<Record<string, number>>;
   onToggle: () => void;
   onOpenChange: (change: VisibleWorkspaceChange) => void;
-  onOpenReviewPath: (path: string) => void;
   renderFolderIcon: (name: string, expanded: boolean) => ReactNode;
   renderFileIcon: (name: string) => ReactNode;
   visibleStatus: (status: ChangeEntry['status']) => WorkspaceChangeStatus;
@@ -167,10 +143,8 @@ export function WorkspaceChangesFileGroup({
   folder,
   entries,
   collapsed,
-  reviewCountsByPath,
   onToggle,
   onOpenChange,
-  onOpenReviewPath,
   renderFolderIcon,
   renderFileIcon,
   visibleStatus,
@@ -199,9 +173,7 @@ export function WorkspaceChangesFileGroup({
           key={`${change.source}:${change.path}`}
           change={change}
           folder={folder}
-          reviewCount={reviewCountsByPath[change.path] ?? 0}
           onOpenChange={onOpenChange}
-          onOpenReviewPath={onOpenReviewPath}
           renderFileIcon={renderFileIcon}
           visibleStatus={visibleStatus}
         />

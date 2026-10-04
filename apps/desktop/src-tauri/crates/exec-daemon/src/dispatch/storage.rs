@@ -20,8 +20,6 @@ pub(super) fn dispatch(
     match name {
         "storage_usage" => usage(services).and_then(|usage| to_json(&usage)),
         "storage_reclaim" => {
-            exec_domain::storage::remove_directory_contents(&services.private_roots.review_cache)
-                .map_err(|_| unavailable())?;
             exec_domain::store::backup::retire_stale_backups(&services.private_roots.backups)
                 .map_err(|_| unavailable())?;
             usage(services).and_then(|usage| to_json(&usage))

@@ -1,0 +1,85 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
+
+const mocks = vi.hoisted(() => ({ resolve: vi.fn(), metadata: vi.fn(), read: vi.fn() }));
+vi.mock('../../../../platform/tauri/files/entries.js', () => ({ resolveWorkspaceFileLink: mocks.resolve }));
+vi.mock('../../../../platform/tauri/files/content.js', () => ({ getFileMetadata: mocks.metadata, readWorkspaceFile: mocks.read }));
+
+import { useOpenPlanInWorkspace, type OpenPlanInWorkspacePorts } from '../useOpenPlanInWorkspace.js';
+
+let host: HTMLDivElement;
+let root: Root;
+let open: ReturnType<typeof useOpenPlanInWorkspace>['openPlanInWorkspace'];
+let tabs: WorkspaceTabsState;
+const calls: string[] = [];
+const ports: OpenPlanInWorkspacePorts = {
+  activeThreadIdRef: { current: 'thread-active' },
+  setWorkspaceTabs: (update) => {
+    calls.push('tabs');
+    tabs = typeof update === 'function' ? update(tabs) : update;
+  },
+  openThreadWorkspace: (threadId) => calls.push(`switch:${threadId}`),
+  setRouteDirect: (route) => calls.push(`route:${route}`),
+};
+
+function Probe(): null {
+  open = useOpenPlanInWorkspace(ports).openPlanInWorkspace;
+  return null;
+}
+
+const PATH = '/work/tree/.exec/plans/EXE-42-port/plan.md';
+
+beforeEach(async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement('div');
+  root = createRoot(host);
+  tabs = emptyWorkspaceTabs();
+  calls.length = 0;
+  mocks.resolve.mockResolvedValue({ name: 'plan.md', path: PATH, kind: 'file' });
+  mocks.metadata.mockResolvedValue({ mode: 'editable' });
+  mocks.read.mockResolvedValue({ content: '# Plan\n' });
+  await act(async () => root.render(<Probe />));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.clearAllMocks();
+});
+
+test('resolves the plan file by name inside the chat worktree, then switches and opens it there', async () => {
+  await open({ threadId: 'thread-agent', folder: 'EXE-42-port', file: 'plan.md' });
+
+  expect(mocks.resolve).toHaveBeenCalledWith('thread-agent', '.exec/plans/EXE-42-port/plan.md');
+  // The switch restores that chat's saved tabs first; the plan tab lands on top.
+  expect(calls).toEqual(['switch:thread-agent', 'tabs']);
+  const tab = tabs.tabs.find((candidate) => candidate.id === tabs.activeId);
+  expect(tab).toMatchObject({ kind: 'markdown', path: PATH, threadId: 'thread-agent', content: '# Plan\n' });
+});
+
+test('a review report resolves under .exec/reviews in the same worktree', async () => {
+  await open({ threadId: 'thread-agent', reviewFile: '20261003-143015-k3x9.md' });
+  expect(mocks.resolve).toHaveBeenCalledWith('thread-agent', '.exec/reviews/20261003-143015-k3x9.md');
+  mocks.resolve.mockResolvedValueOnce(null);
+  await expect(open({ threadId: 'thread-agent', reviewFile: 'gone.md' }))
+    .rejects.toThrow('That review is not in this plan\'s workspace.');
+});
+
+test('in the active chat it opens the file without switching', async () => {
+  await open({ threadId: 'thread-active', folder: 'EXE-42-port', file: 'plan.md' });
+  expect(calls).toEqual(['route:live', 'tabs']);
+});
+
+test('a missing or non-editable file fails before anything changes', async () => {
+  mocks.resolve.mockResolvedValueOnce(null);
+  await expect(open({ threadId: 'thread-agent', folder: 'EXE-42-port', file: 'plan.md' }))
+    .rejects.toThrow('That plan file is not in this plan\'s workspace.');
+  mocks.metadata.mockResolvedValueOnce({ mode: 'binary' });
+  await expect(open({ threadId: 'thread-agent', folder: 'EXE-42-port', file: 'plan.md' }))
+    .rejects.toThrow('That plan file cannot be edited here.');
+
+  expect(calls).toEqual([]);
+  expect(tabs.tabs).toEqual([]);
+});

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { GoalBoardGoal } from '../model/goal-board.js';
+import type { GoalRecord } from '../model/goal-record.js';
 import type { GoalTabRun } from '../model/goal-tab.js';
 
 /** The workspace owns Git lifecycle and renders its existing Changes surface here. */
@@ -8,9 +8,9 @@ export function GoalTabChanges({
   run,
   renderChanges,
 }: {
-  goal: GoalBoardGoal;
+  goal: GoalRecord;
   run: GoalTabRun | null;
-  renderChanges?: (context: { goal: GoalBoardGoal; run: GoalTabRun | null }) => ReactNode;
+  renderChanges?: (context: { goal: GoalRecord; run: GoalTabRun | null }) => ReactNode;
 }): React.JSX.Element {
   if (renderChanges) return <>{renderChanges({ goal, run })}</>;
   if (!run) {

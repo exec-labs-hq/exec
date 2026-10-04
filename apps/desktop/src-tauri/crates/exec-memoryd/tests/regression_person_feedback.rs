@@ -34,7 +34,14 @@ fn person_feedback_is_retrievable_and_correctable_without_double_counting() {
     let person = MemoryMutationAuthority::Person;
     assert_eq!(person_feedback(&conn, &memory.id).unwrap(), None);
 
-    submit_feedback(&mut conn, &memory.id, FeedbackRating::Helpful, None, &person).unwrap();
+    submit_feedback(
+        &mut conn,
+        &memory.id,
+        FeedbackRating::Helpful,
+        None,
+        &person,
+    )
+    .unwrap();
     assert_eq!(
         person_feedback(&conn, &memory.id).unwrap(),
         Some(FeedbackRating::Helpful)
@@ -42,11 +49,25 @@ fn person_feedback_is_retrievable_and_correctable_without_double_counting() {
     assert_eq!(counts(&conn, &memory.id), (1, 0, 1));
 
     // Repeating the same choice is idempotent.
-    submit_feedback(&mut conn, &memory.id, FeedbackRating::Helpful, None, &person).unwrap();
+    submit_feedback(
+        &mut conn,
+        &memory.id,
+        FeedbackRating::Helpful,
+        None,
+        &person,
+    )
+    .unwrap();
     assert_eq!(counts(&conn, &memory.id), (1, 0, 1));
 
     // Correcting the choice replaces it and reverses the earlier signal.
-    submit_feedback(&mut conn, &memory.id, FeedbackRating::Outdated, None, &person).unwrap();
+    submit_feedback(
+        &mut conn,
+        &memory.id,
+        FeedbackRating::Outdated,
+        None,
+        &person,
+    )
+    .unwrap();
     assert_eq!(
         person_feedback(&conn, &memory.id).unwrap(),
         Some(FeedbackRating::Outdated)

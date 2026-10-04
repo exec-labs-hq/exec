@@ -20,6 +20,24 @@
   button.addEventListener('click', () => {
     button.textContent = 'Clicked';
   });
+  const leak = { blocks: [], timer: null };
+  window.__execQaMemoryLeak = leak;
+  const leakButton = document.createElement('button');
+  leakButton.textContent = 'Retain 96 MiB';
+  leakButton.style.cssText = button.style.cssText;
+  leakButton.addEventListener('click', () => {
+    if (leak.timer !== null || leak.blocks.length > 0) return;
+    leak.timer = window.setInterval(() => {
+      const block = new Uint8Array(4 * 1024 * 1024);
+      block.fill(0xa5);
+      leak.blocks.push(block);
+      leakButton.textContent = `Retained ${leak.blocks.length * 4} MiB`;
+      if (leak.blocks.length === 24) {
+        window.clearInterval(leak.timer);
+        leak.timer = null;
+      }
+    }, 100);
+  });
   for (const eventName of ['mousemove', 'mousedown', 'mouseup', 'click', 'keydown', 'input', 'wheel']) {
     panel.addEventListener(eventName, () => { events.textContent = `Events: ${eventName}`; }, true);
   }
@@ -36,6 +54,6 @@
   const bottom = document.createElement('div');
   bottom.textContent = 'Bottom reached';
   scroll.append(filler, bottom);
-  panel.append(title, button, input, scroll, events);
+  panel.append(title, button, leakButton, input, scroll, events);
   document.body.append(panel);
 })();

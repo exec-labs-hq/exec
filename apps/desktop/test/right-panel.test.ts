@@ -43,10 +43,6 @@ const agentSessionRowSource = readFileSync(
   'utf8',
 );
 const consoleRightPanelRegionSource = readFileSync(new URL('../ui/app/console/composition/ConsoleRightPanelRegion.tsx', import.meta.url), 'utf8');
-const reviewFindingContextSource = readFileSync(
-  new URL('../ui/features/reviews/model/review-finding-context.ts', import.meta.url),
-  'utf8',
-);
 const openWorkspaceFileSource = readFileSync(
   new URL('../ui/features/workspace/files/useOpenWorkspaceFile.ts', import.meta.url),
   'utf8',
@@ -124,7 +120,7 @@ test('the right panel consolidates file-name search into Files', () => {
   const renderedTabs = [...workspaceRailDestinationsSource.matchAll(/<TabBtn id="([^"]+)"/g)]
     .map((match) => match[1]);
   assert.deepEqual(renderedTabs, ['all', 'changes', 'sessions']);
-  assert.match(workspaceRightPanelHostSource, /<WorkspaceRailDestinations[\s\S]*?reviewCommentCount=\{0\}/);
+  assert.doesNotMatch(workspaceRightPanelHostSource, /reviewCommentCount/);
   assert.doesNotMatch(workspaceRailDestinationsSource, /id="search"/);
   assert.match(workspaceRightPanelControllerSource, /useWorkspaceFileSearch\(\{ enabled: tab === 'all', filesVersion, rootPath \}\)/);
   assert.match(workspacePublicSource, /useWorkspaceFileSearch.*files\/useWorkspaceFileSearch/);
@@ -157,8 +153,7 @@ test('the final Workspace rail owns its shell, destination header, and Changes b
   assert.match(workspacePublicSource, /WorkspaceRightPanelHost.*right-panel\/WorkspaceRightPanelHost/);
   assert.match(workspaceRightPanelHostSource, /<WorkspaceRailShell[\s\S]*?<WorkspaceRailBranches/);
   assert.doesNotMatch(workspaceRightPanelHostSource, /WorkspaceRightPanelPlans|PlanInspector/);
-  assert.match(workspaceRightPanelChangesSource, /onOpenReviewPath=\{\(\) => onRequestReview\(\)\}/);
-  assert.match(workspaceRightPanelChangesSource, /<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
+  assert.match(workspaceRightPanelChangesSource, /<WorkspaceReviewSection[\s\S]*?<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
   assert.match(workspaceRailShellSource, /Math\.min\((?:640|clampedMax), Math\.max\(260, window\.innerWidth - moveEvent\.clientX\)\)/);
   assert.match(workspaceRailShellSource, /root\.dataset\.resizing = 'true';[\s\S]*?delete root\.dataset\.resizing;/);
   assert.match(workspaceRailShellSource, /window\.removeEventListener\('pointermove', onMove\);[\s\S]*?document\.body\.style\.cursor = ''/);
@@ -170,9 +165,7 @@ test('the final Workspace rail reaches only final presentation owners', () => {
     workspaceRightPanelChangesSource,
     workspaceRightPanelControllerSource,
   ]) assert.doesNotMatch(source, /console\//);
-  assert.match(workspaceRightPanelChangesSource, /reviewFindingGroupContext[\s\S]*features\/reviews\/public/);
-  assert.doesNotMatch(reviewFindingContextSource, /console\/|shared\/ipc/);
-  assert.match(reviewFindingContextSource, /These are reviewers' opinions, not verified defects/);
+  assert.match(workspaceRightPanelChangesSource, /WorkspaceReviewSection[\s\S]*features\/reviews\/public/);
 });
 
 test('the history destination uses the shared history glyph', () => {

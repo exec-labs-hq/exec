@@ -16,7 +16,9 @@ pub struct PrivateRoots {
     pub root: PathBuf,
     pub models: PathBuf,
     pub conversations: PathBuf,
-    pub review_cache: PathBuf,
+    /// Where the retired multi-reviewer system kept its copies. Nothing
+    /// writes here any more; boot reconciliation deletes what is left.
+    pub retired_review_cache: PathBuf,
     pub archived: PathBuf,
     pub backups: PathBuf,
     pub diagnostics: PathBuf,
@@ -45,7 +47,7 @@ impl PrivateRoots {
         Self {
             models: app_data.join("models"),
             conversations: app_data.join("conversations"),
-            review_cache: app_data.join("cache").join("reviews"),
+            retired_review_cache: app_data.join("cache").join("reviews"),
             archived: app_data.join("archived"),
             backups: app_data.join("backups"),
             diagnostics: app_data.join("diagnostics"),
@@ -54,37 +56,16 @@ impl PrivateRoots {
         }
     }
 
-    pub fn all(&self) -> [&Path; 8] {
+    pub fn all(&self) -> [&Path; 7] {
         [
             &self.root,
             &self.models,
             &self.conversations,
-            &self.review_cache,
             &self.archived,
             &self.backups,
             &self.diagnostics,
             &self.work_scopes,
         ]
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReviewBatchPaths {
-    pub root: PathBuf,
-    pub indexes: PathBuf,
-}
-
-impl ReviewBatchPaths {
-    pub fn run(&self, run_id: &str) -> PathBuf {
-        self.root.join("runs").join(safe_path_component(run_id))
-    }
-}
-
-pub fn allocate_review_batch_paths(roots: &PrivateRoots, batch_id: &str) -> ReviewBatchPaths {
-    let root = roots.review_cache.join(safe_path_component(batch_id));
-    ReviewBatchPaths {
-        indexes: root.join("index"),
-        root,
     }
 }
 
@@ -160,16 +141,5 @@ mod tests {
             "wt-1",
         );
         assert!(path.to_string_lossy().contains("714ef986"));
-    }
-
-    #[test]
-    fn review_batches_stay_inside_private_cache() {
-        let roots = PrivateRoots::from_app_data(Path::new("/private/app-data"));
-        for hostile in ["../escape", "/absolute", "..", "a/b"] {
-            let paths = allocate_review_batch_paths(&roots, hostile);
-            assert!(paths.root.starts_with(&roots.review_cache));
-            assert!(paths.indexes.starts_with(&paths.root));
-            assert!(paths.run(hostile).starts_with(&paths.root));
-        }
     }
 }

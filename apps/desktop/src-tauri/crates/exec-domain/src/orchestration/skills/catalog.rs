@@ -1,3 +1,5 @@
+use super::review::REVIEW_FILES;
+
 /// The hidden file that proves a skill directory is Exec's to manage.
 pub const MANAGED_MARKER: &str = ".exec-managed";
 
@@ -26,11 +28,6 @@ const ORCHESTRATOR_FILES: &[SkillFile] = &[SkillFile {
 const WORKER_FILES: &[SkillFile] = &[SkillFile {
     path: "SKILL.md",
     contents: WORKER_SKILL,
-}];
-
-const REVIEW_FILES: &[SkillFile] = &[SkillFile {
-    path: "SKILL.md",
-    contents: REVIEW_SKILL,
 }];
 
 pub fn skills() -> [Skill; 5] {
@@ -461,68 +458,4 @@ You may use native sub-agents for short-lived task or context splitting. They
 remain children of this coding agent and appear inside this conversation, not as
 Exec workers. Use `execctl delegate status` to inspect yourself and
 `execctl delegate stop-self` only to end yourself.
-"#;
-
-const REVIEW_SKILL: &str = r#"---
-name: exec-review
-description: Review the current worktree and record one durable report per review run.
----
-
-# Review
-
-Use this skill when asked to review a worktree or its changes.
-
-## Outcome
-
-Write one durable report for this review run at `.exec/reviews/<review-run-id>.md`.
-Never overwrite a prior report.
-The report is the source of truth for finding state.
-
-## Review procedure
-
-1. Inspect `git status`, the relevant diff, and the changed code.
-2. Read applicable repository instructions before judging the change.
-3. Report only concrete, actionable findings on the repository codebase. Do not report findings against Exec's internal scratchpads or review run reports in `.exec/`.
-4. Create `.exec/reviews/` if necessary and write the report atomically before finishing.
-
-## Report format
-
-Use a unique sortable review-run id such as `20260920-143015-<short-id>`.
-
-```markdown
-# Review <review-run-id>
-
-- Scope: worktree
-- Status: complete
-- Reviewed: <UTC timestamp>
-- Base: <HEAD or unavailable>
-
-## Summary
-
-<short result>
-
-## Findings
-
-- [ ] REV-001 - <severity> - <short title>
-  - Location: <path and line>
-  - Evidence: <what was observed>
-  - Recommended action: <specific next step>
-
-## Addressed
-
-- [x] REV-002 - <short title>
-  - Resolution: <change and verification evidence>
-```
-
-Use `[ ]` for an open finding and `[x]` only when the worktree contains evidence that addresses it.
-Move an addressed finding to `## Addressed`.
-If there are no findings, keep `## Findings` and write `None.`.
-
-## Boundaries
-
-- Review the current worktree. Do not create a snapshot, background batch, or alternate checkout.
-- Do not critique internal Exec metadata, scratchpads, or prior review reports.
-- Do not edit product code unless the person explicitly asks for a fix.
-- Do not place secrets, credentials, or large copied source in the report.
-- Keep the review conversation in the selected chat or terminal. The report is the durable handoff.
 "#;

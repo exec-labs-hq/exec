@@ -28,11 +28,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 278);
-  assert.equal(inventory.core_command_count, 201);
-  assert.equal(inventory.shell_command_count, 77);
+  assert.equal(inventory.command_count, 267);
+  assert.equal(inventory.core_command_count, 194);
+  assert.equal(inventory.shell_command_count, 73);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 201);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 194);
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 18);
   assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 29);
   assert.deepEqual(
@@ -47,8 +47,8 @@ test('the derived event inventory matches the authored events contract and prese
     events: Array<{ event: string; delivery: string; scope: string }>;
   };
 
-  assert.equal(inventory.protocol_event_count, 14);
-  assert.equal(inventory.events.length, 14);
+  assert.equal(inventory.protocol_event_count, 13);
+  assert.equal(inventory.events.length, 13);
   assert.deepEqual(
     new Set(inventory.events.map((event) => event.event)),
     new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
@@ -69,7 +69,6 @@ test('the derived event inventory matches the authored events contract and prese
       'operation:terminal',
       'pty-data',
       'pty-exit',
-      'review:changed',
       'terminal-agents-changed',
     ]),
   );

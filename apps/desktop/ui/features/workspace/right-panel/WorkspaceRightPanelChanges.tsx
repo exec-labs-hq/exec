@@ -9,7 +9,7 @@ import {
   iconUrl,
   type IconManifest,
 } from '../files/model/material-icons.js';
-import { reviewFindingGroupContext } from '../../../features/reviews/public.js';
+import { WorkspaceReviewSection } from '../../../features/reviews/public.js';
 import type { WorkspaceFileMenuTarget } from '../files/components/WorkspaceFileContextMenu.js';
 import { WorkspaceChangesActionBar } from '../changes/components/WorkspaceChangesActionBar.js';
 import { WorkspaceChangesFileList } from '../changes/components/WorkspaceChangesFileList.js';
@@ -25,7 +25,8 @@ import type { WorkspaceGitChanges } from '../changes/useWorkspaceGitChanges.js';
 import type { RightPanelProps } from './model.js';
 
 interface WorkspaceRightPanelChangesProps extends Pick<RightPanelProps,
-  'onOpenChange' | 'onOpenUnsavedChange' | 'onRequestReview' | 'rootPath' | 'unsavedChanges'
+  'onOpenChange' | 'onOpenUnsavedChange' | 'onOpenWorkspacePath' | 'onRequestReview' | 'repository' | 'rootPath'
+  | 'thread' | 'unsavedChanges'
 > {
   collapsedChangeFolders: Record<string, boolean>;
   entryActions: WorkspaceEntryActions;
@@ -38,11 +39,11 @@ interface WorkspaceRightPanelChangesProps extends Pick<RightPanelProps,
   toggleSection: () => void;
 }
 
-/** Changes remains a file list; Review is a fresh destination selected in a modal. */
+/** The changed files, the newest review of them, and the Review and pull request actions. */
 export function WorkspaceRightPanelChanges({
   collapsedChangeFolders, entryActions, fileTree, gitChanges, onOpenChange,
-  onOpenUnsavedChange, onRequestReview, rootLabel, rootPath, sectionCollapsed,
-  tabIsChanges, toggleChangeFolder, toggleSection, unsavedChanges,
+  onOpenUnsavedChange, onOpenWorkspacePath, onRequestReview, repository, rootLabel, rootPath,
+  sectionCollapsed, tabIsChanges, thread, toggleChangeFolder, toggleSection, unsavedChanges,
 }: WorkspaceRightPanelChangesProps): React.JSX.Element {
   const { changes, changesError, changesLoading, refreshGitChanges } = gitChanges;
 
@@ -63,14 +64,16 @@ export function WorkspaceRightPanelChanges({
   return <div className="flex min-h-0 flex-1 flex-col">
     <WorkspaceChangesFileList rootPath={rootPath} rootLabel={rootLabel}
       tree={buildWorkspaceChangesTree(visibleChanges)} loading={changesLoading} error={changesError}
-      sectionCollapsed={sectionCollapsed} reviewCountsByPath={{}}
+      sectionCollapsed={sectionCollapsed}
       onToggleSection={toggleSection}
       onRootContextMenu={rootMenuTarget ? (event) => entryActions.openFileMenu(event, rootMenuTarget) : undefined}
       onRootKeyDown={rootMenuTarget ? (event) => entryActions.openFileMenuFromKeyboard(event, rootMenuTarget) : undefined} onRefresh={refreshGitChanges}
       isFolderCollapsed={(folder) => collapsedChangeFolders[folder] ?? false}
       onToggleFolder={toggleChangeFolder}
-      onOpenChange={openVisibleChange} onOpenReviewPath={() => onRequestReview()}
+      onOpenChange={openVisibleChange}
       renderFolderIcon={renderFolderIcon} renderFileIcon={renderFileIcon} visibleStatus={visibleGitStatus} />
+    <WorkspaceReviewSection repositoryId={repository?.id ?? null} threadId={thread?.id ?? null}
+      onOpenPath={onOpenWorkspacePath} />
     <WorkspaceChangesActionBar onReview={onRequestReview} />
   </div>;
 }

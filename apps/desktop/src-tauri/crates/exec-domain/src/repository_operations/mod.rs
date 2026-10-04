@@ -87,13 +87,6 @@ pub trait ArchiveSupervisor: Send + Sync {
         user_id: String,
         thread_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), ServiceError>> + Send + 'a>>;
-
-    fn release_worktree_reviews<'a>(
-        &'a self,
-        user_id: &'a str,
-        thread_id: &'a str,
-        worktree: &'a Path,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 }
 
 /// Marker that preserves exclusive archive admission until final settlement.

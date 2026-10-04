@@ -22,7 +22,6 @@ services/api/
 │   ├── db/                   # Postgres pgx connection pool and transaction helpers
 │   ├── clerkorg/             # Clerk organization and member synchronization
 │   ├── clerkwebhooks/        # Clerk webhook signature verification and routing
-│   ├── goals/                # Goal and Run projection domain
 │   ├── inference/            # Provider-neutral model gateway (Chatter, Decider, Catalog, Policy)
 │   │   ├── inferencetest/    # In-memory fake provider and usage recorder for tests
 │   │   └── providers/        # One adapter package per vendor; only place an SDK is imported
@@ -41,7 +40,7 @@ services/api/
 ## Where to Create New Files
 
 1. **New API Endpoint / Cloud Capability:**
-   - Place in `internal/<domain>/` (e.g. `internal/goals/`).
+   - Place in `internal/<domain>/` (e.g. `internal/loops/`).
    - Keep files single-responsibility: `handler.go` (HTTP), `service.go` (business logic), `repository.go` (SQL).
    - Each file must stay **< 250 lines**.
 2. **Database Schema Changes:**

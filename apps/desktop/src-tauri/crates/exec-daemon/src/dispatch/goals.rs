@@ -4,10 +4,17 @@
 mod files;
 #[path = "goals/mutations.rs"]
 mod mutations;
+#[path = "goals/plans.rs"]
+mod plans;
+#[cfg(test)]
+#[path = "goals/plans_e2e_tests.rs"]
+mod plans_e2e_tests;
 #[path = "goals/queries.rs"]
 mod queries;
 #[path = "goals/reports.rs"]
 mod reports;
+#[path = "goals/reviews.rs"]
+mod reviews;
 #[path = "goals/runs.rs"]
 mod runs;
 #[path = "goals/schedule_list.rs"]
@@ -33,13 +40,16 @@ pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
         "goal_archive"
-            | "goal_board_list"
             | "goal_create"
             | "goal_get"
             | "goal_schedule_list"
             | "goal_set_schedule"
             | "goal_track_conversation"
             | "goal_update"
+            | "plan_board_list"
+            | "plan_file_read"
+            | "review_plan_list"
+            | "review_workspace_list"
             | "run_acknowledge"
             | "run_delegation_status"
             | "run_get"
@@ -62,11 +72,13 @@ pub(super) fn dispatch(
         return super::orchestration::dispatch(services, context, name, payload);
     }
     match name {
-        "goal_board_list" | "goal_get" | "run_get" | "run_list" => {
-            queries::dispatch(services, context, name, payload)
-        }
+        "goal_get" | "run_get" | "run_list" => queries::dispatch(services, context, name, payload),
         "goal_archive" | "goal_create" | "goal_update" => {
             mutations::dispatch(services, context, name, payload)
+        }
+        "plan_board_list" | "plan_file_read" => plans::dispatch(services, context, name, payload),
+        "review_plan_list" | "review_workspace_list" => {
+            reviews::dispatch(services, context, name, payload)
         }
         "goal_set_schedule" => schedules::dispatch(services, context, payload),
         "goal_schedule_list" => schedule_list::dispatch(services, context, payload),
@@ -92,13 +104,16 @@ mod tests {
     fn exposes_the_complete_goal_unary_inventory() {
         let expected = [
             "goal_archive",
-            "goal_board_list",
             "goal_create",
             "goal_get",
             "goal_schedule_list",
             "goal_set_schedule",
             "goal_track_conversation",
             "goal_update",
+            "plan_board_list",
+            "plan_file_read",
+            "review_plan_list",
+            "review_workspace_list",
             "run_acknowledge",
             "run_delegation_status",
             "run_get",

@@ -30,7 +30,6 @@ export const WORKSPACE_SPLIT_LAYOUTS = {
   goal: { defaultLeftRatio: 0.5, status: 'planned' },
   edit: { defaultLeftRatio: 0.5, status: 'planned' },
   diff: { defaultLeftRatio: 0.5, status: 'planned' },
-  'review-finding': { defaultLeftRatio: 0.5, status: 'planned' },
   terminal: { defaultLeftRatio: 0.5, status: 'planned' },
   markdown: { defaultLeftRatio: 0.5, status: 'implemented' },
   output: { defaultLeftRatio: 0.5, status: 'planned' },

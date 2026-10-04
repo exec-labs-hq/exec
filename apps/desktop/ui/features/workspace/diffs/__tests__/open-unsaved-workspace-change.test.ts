@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 
 import { openEditTab, updateEditTab } from '../../../../entities/workspace-tab/model/file-tabs.js';
-import { openDiffTab, updateDiffTab } from '../../../../entities/workspace-tab/model/diff-tabs.js';
+import { openDiffTab } from '../../../../entities/workspace-tab/model/diff-tabs.js';
 import { openMarkdownTab } from '../../../../entities/workspace-tab/model/markdown-tabs.js';
 import type { WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 import { openUnsavedWorkspaceChange } from '../useOpenUnsavedWorkspaceChange.js';

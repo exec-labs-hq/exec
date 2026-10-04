@@ -25,8 +25,16 @@ fn list_and_detail_expose_a_readable_session_summary() {
     .unwrap();
     let events = [
         (1, "developer", "This is an Exec Managed chat."),
-        (2, "user", "# AGENTS.md instructions for ~/repo\n\n<INSTRUCTIONS>long</INSTRUCTIONS>"),
-        (3, "user", "<USER_REQUEST>\n  Fix the usage   button\nalignment\n</USER_REQUEST>"),
+        (
+            2,
+            "user",
+            "# AGENTS.md instructions for ~/repo\n\n<INSTRUCTIONS>long</INSTRUCTIONS>",
+        ),
+        (
+            3,
+            "user",
+            "<USER_REQUEST>\n  Fix the usage   button\nalignment\n</USER_REQUEST>",
+        ),
         (4, "user", "Second request"),
     ];
     for (sequence, role, content) in events {
@@ -49,16 +57,34 @@ fn list_and_detail_expose_a_readable_session_summary() {
         .unwrap();
     }
     let untitled = insert_or_get_trajectory(
-        &mut conn, "user", "pi", "pi-native", Some("proj_alpha"), "hash", 900, "full_auto", "pi session pi-native",
+        &mut conn,
+        "user",
+        "pi",
+        "pi-native",
+        Some("proj_alpha"),
+        "hash",
+        900,
+        "full_auto",
+        "pi session pi-native",
     )
     .unwrap();
 
     let (page, _) = list_trajectories(&conn, Some("proj_alpha"), None, None, 10, None).unwrap();
     let summary = |id: &str| page.iter().find(|t| t.id == id).unwrap().summary.clone();
-    assert_eq!(summary(&trajectory.id).as_deref(), Some("Fix the usage button alignment"));
-    assert_eq!(summary(&untitled.id), None, "no request means no invented summary");
     assert_eq!(
-        get_trajectory(&conn, &trajectory.id).unwrap().summary.as_deref(),
+        summary(&trajectory.id).as_deref(),
+        Some("Fix the usage button alignment")
+    );
+    assert_eq!(
+        summary(&untitled.id),
+        None,
+        "no request means no invented summary"
+    );
+    assert_eq!(
+        get_trajectory(&conn, &trajectory.id)
+            .unwrap()
+            .summary
+            .as_deref(),
         Some("Fix the usage button alignment")
     );
 }

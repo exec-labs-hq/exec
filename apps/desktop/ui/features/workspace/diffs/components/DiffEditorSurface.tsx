@@ -1,13 +1,12 @@
 import Editor, { DiffEditor, type DiffOnMount, type OnMount } from '@monaco-editor/react';
 
-import type { DiffWorkspaceTab, ReviewFindingContext } from '../../../../entities/workspace-tab/model/types.js';
+import type { DiffWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import { defineExecMonacoTheme, EXEC_MONACO_THEME } from '../../documents/monaco/theme.js';
 import { surfaceBottomInset } from '../model/composer-clearance.js';
 import '../../documents/monaco/workers.js';
 
 interface DiffEditorSurfaceProps {
   bottomInset: number;
-  finding: ReviewFindingContext | null;
   modelUris: { original: string; modified: string };
   mountDiffEditor: DiffOnMount;
   mountEditor: OnMount;
@@ -17,10 +16,10 @@ interface DiffEditorSurfaceProps {
 }
 
 /** Monaco's editable and comparison surfaces, sharing one file identity. */
-export function DiffEditorSurface({ bottomInset, finding, modelUris, mountDiffEditor, mountEditor, onChange, split, tab }: DiffEditorSurfaceProps): React.JSX.Element {
+export function DiffEditorSurface({ bottomInset, modelUris, mountDiffEditor, mountEditor, onChange, split, tab }: DiffEditorSurfaceProps): React.JSX.Element {
   return (
     <div className="min-h-0 flex-1">
-      {finding || tab.mode === 'diff' ? (
+      {tab.mode === 'diff' ? (
         <DiffEditor
           original={tab.original!}
           modified={tab.content!}
@@ -36,9 +35,8 @@ export function DiffEditorSurface({ bottomInset, finding, modelUris, mountDiffEd
             renderSideBySide: split,
             renderIndicators: true,
             renderMarginRevertIcon: false,
-            wordWrap: finding ? 'on' : 'off',
-            diffWordWrap: finding ? 'on' : 'off',
-            scrollbar: finding ? { horizontal: 'hidden' } : undefined,
+            wordWrap: 'off',
+            diffWordWrap: 'off',
             hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 4, revealLineCount: 10 },
             minimap: { enabled: false },
             scrollBeyondLastLine: false,

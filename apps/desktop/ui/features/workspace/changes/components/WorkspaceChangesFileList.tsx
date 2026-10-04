@@ -29,7 +29,6 @@ export interface WorkspaceChangesFileListProps {
   loading: boolean;
   error: string | null;
   sectionCollapsed: boolean;
-  reviewCountsByPath: Readonly<Record<string, number>>;
   onToggleSection: () => void;
   onRootContextMenu?: MouseEventHandler<HTMLButtonElement>;
   onRootKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
@@ -37,7 +36,6 @@ export interface WorkspaceChangesFileListProps {
   isFolderCollapsed: (folder: string) => boolean;
   onToggleFolder: (folder: string) => void;
   onOpenChange: (change: VisibleWorkspaceChange) => void;
-  onOpenReviewPath: (path: string) => void;
   renderFolderIcon: (name: string, expanded: boolean) => ReactNode;
   renderFileIcon: (name: string) => ReactNode;
   visibleStatus: (status: ChangeEntry['status']) => WorkspaceChangeStatus;
@@ -52,7 +50,6 @@ export function WorkspaceChangesFileList({
   loading,
   error,
   sectionCollapsed,
-  reviewCountsByPath,
   onToggleSection,
   onRootContextMenu,
   onRootKeyDown,
@@ -60,7 +57,6 @@ export function WorkspaceChangesFileList({
   isFolderCollapsed,
   onToggleFolder,
   onOpenChange,
-  onOpenReviewPath,
   renderFolderIcon,
   renderFileIcon,
   visibleStatus,
@@ -120,11 +116,9 @@ export function WorkspaceChangesFileList({
             <WorkspaceChangesFileTreeRows
               nodes={treeNodes}
               depth={0}
-              reviewCountsByPath={reviewCountsByPath}
               isFolderCollapsed={isFolderCollapsed}
               onToggleFolder={onToggleFolder}
               onOpenChange={onOpenChange}
-              onOpenReviewPath={onOpenReviewPath}
               renderFolderIcon={renderFolderIcon}
               renderFileIcon={renderFileIcon}
               visibleStatus={visibleStatus}

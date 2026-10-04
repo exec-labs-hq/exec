@@ -114,12 +114,11 @@ pub struct ConversationAttachmentKey {
 /// What a short-lived session is being used for.
 ///
 /// Ownership alone cannot tell these apart, because both carry an opaque owner
-/// id, and they have different admission rules: review sessions may run
-/// together, while a document turn is deliberately a singleton so that exactly
-/// one agent can be writing a person's open document.
+/// id, and they have different admission rules: a document turn is
+/// deliberately a singleton so that exactly one agent can be writing a
+/// person's open document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScopedSessionKind {
-    WorkspaceReview,
     Document,
     /// A short-lived, private writer run for a background memory lesson.
     MemoryLesson,

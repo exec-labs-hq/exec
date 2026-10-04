@@ -2,14 +2,9 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 
 use super::super::db_error;
-use super::{
-    enqueue_goal_projection_by_id_in_transaction, enqueue_run_projection_by_id_in_transaction,
-};
-use crate::goal::{
-    next_goal_key, slug_base_from_objective, title_from_objective, GoalSlug, KeyPrefix,
-};
+use super::key_allocation::allocate_goal_key;
+use crate::goal::{slug_base_from_objective, title_from_objective, GoalSlug};
 
-const KEY_PREFIX: &str = "EXE";
 pub(crate) const CHAT_RUN_MAX_SECONDS: i64 = 3_600;
 
 pub(crate) struct ConversationGoal {
@@ -131,7 +126,6 @@ pub(crate) fn ensure_chat_run(
             ],
         )
         .map_err(db_error)?;
-    enqueue_run_projection_by_id_in_transaction(transaction, user_id, &run_id, now_ms)?;
     Ok(ChatRunAdmission {
         id: run_id,
         tracking_key: goal.created.then_some(goal.key),
@@ -177,9 +171,7 @@ pub(crate) fn ensure_chat_goal(
     let title = title_from_objective(objective)
         .ok_or_else(|| "Goal objective is not valid.".to_string())?;
     let slug = allocate_goal_slug(transaction, user_id, repository_id, objective)?;
-    let prefix = KeyPrefix::parse(KEY_PREFIX).map_err(|error| error.to_string())?;
-    let key =
-        next_goal_key(transaction, repository_id, &prefix).map_err(|error| error.to_string())?;
+    let key = allocate_goal_key(transaction, repository_id)?;
     transaction
         .execute(
             "INSERT INTO goals(
@@ -198,7 +190,6 @@ pub(crate) fn ensure_chat_goal(
             ],
         )
         .map_err(db_error)?;
-    enqueue_goal_projection_by_id_in_transaction(transaction, user_id, &id, now_ms)?;
     Ok(ConversationGoal {
         id,
         slug,

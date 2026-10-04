@@ -35,7 +35,7 @@ export type ConsoleRoute =
   | { kind: 'loops'; key: LoopsRouteKey }
   | { kind: 'memory'; key: MemoryRouteKey };
 
-/** The generic Goal board surface consumed by the route composition boundary. */
+/** The Plans board surface (route kind `goals`, kept for saved routes) consumed by the route composition boundary. */
 export type ConsoleGoalsRoute = { kind: 'goals' } | null;
 
 /** The memory route surface consumed by the route composition boundary. */

@@ -1,4 +1,3 @@
-import { Icon } from '@astryxdesign/core/Icon';
 import { createPortal } from 'react-dom';
 import { HarnessIcon } from '../../../../agents/public.js';
 import { SettingsGlyph } from '../../../../../components/icons/index.js';

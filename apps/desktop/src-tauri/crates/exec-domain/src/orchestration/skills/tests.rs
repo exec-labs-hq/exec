@@ -1,6 +1,4 @@
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
-use std::process::Command;
 
 use crate::store::Store;
 
@@ -74,14 +72,19 @@ fn a_first_publish_writes_plain_files_without_marker() {
         "plan-template.md",
         "technical-prd-template.md",
         "design-prd-template.md",
+        "decision-template.md",
         "planning-driver.py",
+        "plan_grammar.py",
+        "plan_store.py",
+        "plan_quality.py",
+        "plan_commands.py",
     ] {
         assert!(planning_dir.join(path).is_file(), "missing {path}");
     }
     assert!(
         std::fs::read_to_string(planning_dir.join("artifact-contract.md"))
             .unwrap()
-            .contains(".exec/goals/<goal-slug>/runs/<run-id>")
+            .contains(".exec/plans/<KEY>-<slug>/")
     );
 
     let cu_dir = home.path().join(".claude/skills/exec-computer-use");
@@ -382,8 +385,15 @@ fn review_skill_is_published_into_the_reviewed_worktree_only() {
     ] {
         let body = std::fs::read_to_string(worktree.path().join(path)).unwrap();
         assert!(body.contains("# Review"));
-        assert!(body.contains(".exec/reviews/<review-run-id>.md"));
-        assert!(body.contains("[ ]"));
+        assert!(body.contains("`.exec/reviews/<id>.md`"));
+        assert!(body.contains("Re-check every open finding of the previous review"));
+        let example = worktree
+            .path()
+            .join(path)
+            .with_file_name("example-report.md");
+        assert!(std::fs::read_to_string(example)
+            .unwrap()
+            .contains("exec: review/v1"));
     }
 }
 
@@ -396,10 +406,10 @@ fn planning_skill_is_published_into_the_plan_worktree_only() {
 
     let directory = worktree.path().join(".agents/skills/exec-planning");
     let skill = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
-    let driver = std::fs::read_to_string(directory.join("planning-driver.py")).unwrap();
+    let driver = std::fs::read_to_string(directory.join("plan_store.py")).unwrap();
     assert!(skill.contains("EXEC_PLANNING_DIR"));
     assert!(skill.contains(".exec/plans"));
-    assert!(driver.contains("technical-prd"));
+    assert!(skill.contains("Plan state"));
     assert!(driver.contains("unsafe file"));
     assert!(!worktree
         .path()
@@ -419,92 +429,6 @@ fn planning_skill_never_replaces_a_user_owned_directory() {
         std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
         "my planning skill"
     );
-}
-
-#[cfg(unix)]
-#[test]
-fn planning_driver_validates_the_native_run_local_layout() {
-    let worktree = tempdir();
-    std::fs::create_dir(worktree.path().join(".git")).unwrap();
-    let planning = worktree
-        .path()
-        .join(".exec/goals/add-oauth/runs/run-1/planning");
-    std::fs::create_dir_all(&planning).unwrap();
-    std::fs::write(
-        planning.join("request.md"),
-        "# Planning request\n\nAdd OAuth.\n",
-    )
-    .unwrap();
-    std::fs::write(
-        planning.join("plan.md"),
-        "# Plan: Add OAuth\n\n## Outcome\n\nAdd device flow for signed-in users.\n\n## Evidence\n\nThe existing authorization route is browser-only.\n\n## Steps\n\n1. Add the device grant. Proof: integration test.\n\n## Validation\n\n- Run the focused integration test.\n",
-    )
-    .unwrap();
-    publish_planning_skill(worktree.path()).unwrap();
-    let driver = worktree
-        .path()
-        .join(".agents/skills/exec-planning/planning-driver.py");
-
-    let validate = Command::new("python3")
-        .arg(&driver)
-        .arg("validate")
-        .current_dir(worktree.path())
-        .env("EXEC_PLANNING_DIR", &planning)
-        .env("EXEC_RUN_ID", "run-1")
-        .output()
-        .unwrap();
-    assert!(validate.status.success(), "{validate:?}");
-
-    let create = Command::new("python3")
-        .arg(&driver)
-        .args(["create", "technical-prd"])
-        .current_dir(worktree.path())
-        .env("EXEC_PLANNING_DIR", &planning)
-        .env("EXEC_RUN_ID", "run-1")
-        .output()
-        .unwrap();
-    assert!(create.status.success(), "{create:?}");
-    assert!(planning.join("technical-prd.md").is_file());
-
-    let incomplete = Command::new("python3")
-        .arg(&driver)
-        .arg("validate")
-        .current_dir(worktree.path())
-        .env("EXEC_PLANNING_DIR", &planning)
-        .env("EXEC_RUN_ID", "run-1")
-        .output()
-        .unwrap();
-    assert!(!incomplete.status.success());
-
-    std::fs::write(
-        planning.join("technical-prd.md"),
-        "# Technical PRD: OAuth device flow\n\n## Decision\n\nUse the existing authorization service to issue a bounded device-code grant.\n\n## Current evidence\n\nThe browser-only route already owns signed-in account validation.\n\n## Verification\n\n- Exercise the focused grant integration test and the expired-code recovery case.\n",
-    )
-    .unwrap();
-    let completed = Command::new("python3")
-        .arg(&driver)
-        .arg("validate")
-        .current_dir(worktree.path())
-        .env("EXEC_PLANNING_DIR", &planning)
-        .env("EXEC_RUN_ID", "run-1")
-        .output()
-        .unwrap();
-    assert!(completed.status.success(), "{completed:?}");
-
-    use std::os::unix::fs::symlink;
-    let goal = worktree.path().join(".exec/goals/add-oauth");
-    let redirected = worktree.path().join(".exec/redirected-goal");
-    std::fs::rename(&goal, &redirected).unwrap();
-    symlink(&redirected, &goal).unwrap();
-    let linked = Command::new("python3")
-        .arg(&driver)
-        .arg("init")
-        .current_dir(worktree.path())
-        .env("EXEC_PLANNING_DIR", &planning)
-        .env("EXEC_RUN_ID", "run-1")
-        .output()
-        .unwrap();
-    assert!(!linked.status.success());
 }
 
 #[test]

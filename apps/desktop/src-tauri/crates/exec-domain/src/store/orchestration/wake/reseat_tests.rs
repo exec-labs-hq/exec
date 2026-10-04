@@ -254,15 +254,6 @@ fn reseat_is_atomic_preserves_runtime_state_and_is_compare_and_set() {
         )
         .unwrap();
     assert_eq!(preserved, (2, 1, 7, 7, 8, 4));
-    let projection_version: i64 = connection
-        .query_row(
-            "SELECT payload_version FROM goal_projection_outbox
-             WHERE target_kind='run' AND target_id='run-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(projection_version, 2);
 }
 
 #[test]

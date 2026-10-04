@@ -1,101 +1,172 @@
-//! Run-local planning documents for an explicitly requested planning session.
+//! The committed plan folder for one Goal: `.exec/plans/<KEY>-<slug>/`.
 //!
-//! The Goal and Run identity comes from SQLite. This module only projects that
-//! identity into a safe, agent-readable document directory. It deliberately
-//! does not restore the retired Plan product, its comments, or review jobs.
+//! SQLite owns which folder a Goal uses: a name is chosen here once, reserved
+//! on the Goal row, and reused from then on, so a renamed Goal or another
+//! person's plan with the same key never changes it. This module only projects
+//! that name into a safe, agent-readable folder. The folder is committed with the
+//! repository and outlives the disposable worktree that created it. It
+//! deliberately does not restore the retired Plan product, its comments, or
+//! review jobs.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::layout::safe_component;
-use crate::exec::{fsync_dir, read_bounded, resolve_exec_directory};
+use crate::exec::plan::templates::{render, HeaderValues, PLAN_TEMPLATE};
+use crate::exec::plan::{parse_folder_name, MAX_SLUG_CHARS, MAX_SUMMARY_CHARS, MAX_TITLE_CHARS};
+use crate::exec::{fsync_dir, resolve_exec_directory};
 
 pub(crate) const PLAN_FILE: &str = "plan.md";
 pub(crate) const REQUEST_FILE: &str = "request.md";
 pub(crate) const MAX_PLANNING_FILE_BYTES: usize = 64 * 1024;
 
 const REQUEST_MARKER: &str = "<!-- exec-planning-request:v1 -->";
-const PLAN_SCAFFOLD: &str = "<!-- exec-planning:v1 -->\n# Plan\n\n## Outcome\n\n## Evidence\n\n## Approach\n\n## Steps\n\n## Validation\n\n## Risks\n";
+const SLUG_WORDS: usize = 6;
+const PLANS_ERROR: &str = "the plans directory is not inside the worktree";
 
-/// Provision the mutable plan and immutable source request for one already
-/// materialized Run. Retries preserve agent-authored plan content.
+/// Most `-<n>` suffixes tried before giving up on a free folder name.
+const MAX_NAME_ATTEMPTS: usize = 99;
+
+/// A folder name for a Goal that has none yet: `<key>-<slug>`, or
+/// `<key>-<slug>-2` and up when a folder of that name is already in this
+/// checkout. An existing folder is never adopted, because it may be another
+/// person's plan that happens to share this key.
+pub(crate) fn new_folder_name(root: &Path, key: &str, title: &str) -> io::Result<String> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "plan folder name is not valid");
+    let slug = folder_slug(title);
+    for attempt in 1..=MAX_NAME_ATTEMPTS {
+        let folder = if attempt == 1 {
+            format!("{key}-{slug}")
+        } else {
+            let suffix = format!("-{attempt}");
+            let base: String = slug.chars().take(MAX_SLUG_CHARS - suffix.len()).collect();
+            format!("{key}-{}{suffix}", base.trim_end_matches('-'))
+        };
+        if parse_folder_name(&folder).ok() != Some(key) {
+            return Err(invalid());
+        }
+        if !folder_exists(root, &folder)? {
+            return Ok(folder);
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free plan folder name",
+    ))
+}
+
+/// Provision the Goal's plan folder, or complete the one already there.
+///
+/// `plan.md` and `request.md` are each created once and never compared or
+/// rewritten, which preserves everything the agent or a person wrote since.
 pub(crate) fn provision(
     root: &Path,
-    slug: &str,
-    run_id: &str,
+    folder: &str,
+    title: &str,
     request: &str,
 ) -> io::Result<PathBuf> {
+    let key = folder_key(folder)?;
     if request.trim().is_empty() || request.len() > MAX_PLANNING_FILE_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "planning request is not valid",
         ));
     }
-    let directory = planning_dir(root, slug, run_id, true)?;
-    write_immutable(
+    let directory = resolve_exec_directory(root, &[".exec", "plans", folder], true, PLANS_ERROR)?;
+    write_if_absent(
         &directory.join(REQUEST_FILE),
         format!("{REQUEST_MARKER}\n# Planning request\n\n{request}\n").as_bytes(),
     )?;
-    write_initial_plan(&directory.join(PLAN_FILE))?;
+    let plan = render(
+        PLAN_TEMPLATE,
+        &HeaderValues {
+            id: key,
+            kind: "feature",
+            title: &bounded_line(title, MAX_TITLE_CHARS, "Plan"),
+            summary: &bounded_line(request, MAX_SUMMARY_CHARS, "Plan request"),
+            updated: &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        },
+    );
+    write_if_absent(&directory.join(PLAN_FILE), plan.as_bytes())?;
     fsync_dir(&directory)?;
     Ok(directory)
 }
 
-/// Return the provisioned directory only when its two required documents are
-/// safe regular files. This lets a resumed planning session recover the same
+/// The Goal's plan folder when its two required files are safe regular
+/// files. This lets a resumed planning session recover the same
 /// native-authorized path without recreating anything.
-pub(crate) fn existing(root: &Path, slug: &str, run_id: &str) -> io::Result<Option<PathBuf>> {
-    let directory = match planning_dir(root, slug, run_id, false) {
-        Ok(directory) => directory,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
+pub(crate) fn existing(root: &Path, folder: &str) -> io::Result<Option<PathBuf>> {
+    folder_key(folder)?;
+    if !folder_exists(root, folder)? {
+        return Ok(None);
+    }
+    let directory = resolve_exec_directory(root, &[".exec", "plans", folder], false, PLANS_ERROR)?;
     for name in [REQUEST_FILE, PLAN_FILE] {
         require_regular(&directory.join(name))?;
     }
     Ok(Some(directory))
 }
 
-fn planning_dir(root: &Path, slug: &str, run_id: &str, create: bool) -> io::Result<PathBuf> {
-    let slug = safe_component(slug);
-    let run_id = safe_component(run_id);
-    resolve_exec_directory(
-        root,
-        &[".exec", "goals", &slug, "runs", &run_id, "planning"],
-        create,
-        "the Run planning directory is not inside the worktree",
-    )
+fn folder_key(folder: &str) -> io::Result<&str> {
+    parse_folder_name(folder)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.code.as_str()))
 }
 
-fn write_immutable(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    match OpenOptions::new().write(true).create_new(true).open(path) {
-        Ok(mut file) => {
-            file.write_all(bytes)?;
-            file.sync_all()?;
-            fsync_dir(path.parent().expect("planning file has a parent"))
-        }
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            require_regular(path)?;
-            if read_bounded(path, MAX_PLANNING_FILE_BYTES as u64)? == bytes {
-                Ok(())
-            } else {
-                Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "immutable planning request already differs",
-                ))
-            }
-        }
+/// Whether anything, even a link, already holds this name under `.exec/plans`.
+fn folder_exists(root: &Path, folder: &str) -> io::Result<bool> {
+    let plans = match resolve_exec_directory(root, &[".exec", "plans"], false, PLANS_ERROR) {
+        Ok(plans) => plans,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    match fs::symlink_metadata(plans.join(folder)) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
 }
 
-fn write_initial_plan(path: &Path) -> io::Result<()> {
+/// Lowercase alphanumeric words from the title: the first six, joined by `-`,
+/// at most 40 characters, never starting or ending with `-`.
+pub(crate) fn folder_slug(title: &str) -> String {
+    let lowered = title.to_ascii_lowercase();
+    let words: Vec<&str> = lowered
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(SLUG_WORDS)
+        .collect();
+    let mut slug = words.join("-");
+    slug.truncate(MAX_SLUG_CHARS);
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() {
+        "plan".to_string()
+    } else {
+        slug.to_string()
+    }
+}
+
+/// One line of at most `max` characters: whitespace collapsed, never empty.
+fn bounded_line(text: &str, max: usize, fallback: &str) -> String {
+    let line: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(max)
+        .collect();
+    let line = line.trim_end();
+    if line.is_empty() {
+        fallback.to_string()
+    } else {
+        line.to_string()
+    }
+}
+
+fn write_if_absent(path: &Path, bytes: &[u8]) -> io::Result<()> {
     match OpenOptions::new().write(true).create_new(true).open(path) {
         Ok(mut file) => {
-            file.write_all(PLAN_SCAFFOLD.as_bytes())?;
-            file.sync_all()?;
-            fsync_dir(path.parent().expect("planning file has a parent"))
+            file.write_all(bytes)?;
+            file.sync_all()
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => require_regular(path),
         Err(error) => Err(error),
@@ -107,60 +178,8 @@ fn require_regular(path: &Path) -> io::Result<()> {
         Ok(metadata) if !metadata.file_type().is_symlink() && metadata.is_file() => Ok(()),
         Ok(_) => Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Run planning file is unsafe",
+            "plan folder file is unsafe",
         )),
         Err(error) => Err(error),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::PathBuf;
-
-    use super::{existing, provision, PLAN_FILE, REQUEST_FILE};
-
-    fn root() -> PathBuf {
-        let root = std::env::temp_dir().join(format!("exec-run-planning-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        root
-    }
-
-    #[test]
-    fn provisions_one_run_local_plan_without_rewriting_agent_content() {
-        let root = root();
-        let directory = provision(&root, "oauth-device-flow", "run-1", "Add device flow.").unwrap();
-        fs::write(directory.join(PLAN_FILE), "# Agent plan\n").unwrap();
-        let repeated = provision(&root, "oauth-device-flow", "run-1", "Add device flow.").unwrap();
-
-        assert_eq!(directory, repeated);
-        assert!(fs::read_to_string(directory.join(REQUEST_FILE))
-            .unwrap()
-            .contains("Add device flow."));
-        assert_eq!(
-            fs::read_to_string(directory.join(PLAN_FILE)).unwrap(),
-            "# Agent plan\n"
-        );
-        assert_eq!(
-            existing(&root, "oauth-device-flow", "run-1").unwrap(),
-            Some(directory)
-        );
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn refuses_a_linked_plan_file() {
-        use std::os::unix::fs::symlink;
-
-        let root = root();
-        let directory = provision(&root, "oauth-device-flow", "run-1", "Add device flow.").unwrap();
-        let outside = root.join("outside.md");
-        fs::write(&outside, "outside").unwrap();
-        fs::remove_file(directory.join(PLAN_FILE)).unwrap();
-        symlink(&outside, directory.join(PLAN_FILE)).unwrap();
-
-        assert!(existing(&root, "oauth-device-flow", "run-1").is_err());
-        let _ = fs::remove_dir_all(root);
     }
 }

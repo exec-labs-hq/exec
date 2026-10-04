@@ -11,8 +11,8 @@ use exec_domain::fs::{
     inspect_file, markdown_worktree, read_file_contents, read_file_range_contents,
     read_registered_directory, rename_markdown_file_in_thread, rename_workspace_entry_in_place,
     restore_markdown_file_in_worktree, save_file_atomically, search_large_file_contents,
-    workspace_directory_path, workspace_entry_path, workspace_worktree, FileEntryKind,
-    EDITABLE_LIMIT,
+    workspace_directory_path, workspace_entry_path, workspace_file_link_entry, workspace_worktree,
+    FileEntryKind, EDITABLE_LIMIT,
 };
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
@@ -30,6 +30,8 @@ pub(super) fn supports(name: &str) -> bool {
             | "search_large_file"
             | "write_file"
             | "read_dir"
+            | "resolve_workspace_file_link"
+            | "authorize_document_path"
             | "create_workspace_entry"
             | "rename_workspace_entry"
             | "create_markdown_file"
@@ -102,6 +104,23 @@ pub(super) fn dispatch(
                 .map_err(|_| fs_error("The repository folder could not be read."))?;
             to_json(&entries)
         }
+        "authorize_document_path" => {
+            // The shell mints the descriptor capability itself, so it needs the
+            // validated path and the roots the opened handle is re-checked against.
+            let args: PathArgs = decode(payload)?;
+            let roots = services
+                .store
+                .registered_roots(user_id)
+                .map_err(|_| ServiceError::internal())?;
+            let path = ensure_registered_path(Path::new(&args.path), &roots)
+                .map_err(|_| ServiceError::new("io_failed", "This file is unavailable.", true))?;
+            to_json(&serde_json::json!({ "path": path, "roots": roots }))
+        }
+        "resolve_workspace_file_link" => {
+            let args: ResolveLinkArgs = decode(payload)?;
+            let worktree = workspace_worktree(&services.store, user_id, &args.thread_id)?;
+            to_json(&workspace_file_link_entry(&worktree, &args.relative_path)?)
+        }
         "create_workspace_entry" => {
             let args: CreateWorkspaceArgs = decode(payload)?;
             let worktree = workspace_worktree(&services.store, user_id, &args.thread_id)?;
@@ -157,7 +176,7 @@ pub(super) fn dispatch(
     }
 }
 
-fn registered_path(
+pub(super) fn registered_path(
     services: &Services,
     user_id: &str,
     raw: &str,
@@ -205,6 +224,13 @@ struct WriteArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct ResolveLinkArgs {
+    thread_id: String,
+    relative_path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct CreateWorkspaceArgs {
     thread_id: String,
     parent_path: String,
@@ -243,3 +269,7 @@ struct RestoreMarkdownArgs {
     path: String,
     content: String,
 }
+
+#[cfg(test)]
+#[path = "filesystem_tests.rs"]
+mod tests;

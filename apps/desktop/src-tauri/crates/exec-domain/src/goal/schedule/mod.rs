@@ -2,7 +2,6 @@
 
 pub mod calendar;
 pub mod notifications;
-pub mod outbox;
 pub mod runner;
 pub mod runtime;
 pub mod scheduler;
@@ -17,14 +16,6 @@ pub const GOALS_PER_PASS: i64 = 100;
 /// A bounded background pass either completes or reports a finite reason code.
 pub type PassOutcome = Result<(), &'static str>;
 
-#[cfg(test)]
-mod outbox_claim_tests;
-#[cfg(test)]
-mod outbox_retry_tests;
-#[cfg(test)]
-mod outbox_tests;
-#[cfg(test)]
-mod outbox_tombstone_tests;
 #[cfg(test)]
 mod runtime_characterization_tests;
 #[cfg(test)]

@@ -160,7 +160,6 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
             dirty: false,
             error: null,
             hasErrors: false,
-            reviewFinding: null,
           });
           break;
       }

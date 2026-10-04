@@ -1,6 +1,5 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
-use super::super::goals::enqueue_run_projection_by_id_in_transaction;
 use super::super::{db_error, Store};
 use super::run_read::read_run;
 use super::types::{RunView, WorkerScope};
@@ -136,9 +135,6 @@ impl Store {
                 params![run_id, user_id, now_ms],
             )
             .map_err(db_error)?;
-        if changed > 0 {
-            enqueue_run_projection_by_id_in_transaction(&transaction, user_id, run_id, now_ms)?;
-        }
         transaction.commit().map_err(db_error)?;
         Ok(changed > 0)
     }

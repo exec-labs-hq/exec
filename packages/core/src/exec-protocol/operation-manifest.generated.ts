@@ -5,9 +5,9 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'agent_session_continue', area: 'agent_sessions', lane: 'unary' },
   { name: 'agent_session_resume', area: 'agent_sessions', lane: 'unary' },
   { name: 'archive_task_conversation', area: 'tasks', lane: 'unary' },
+  { name: 'authorize_document_path', area: 'filesystem', lane: 'unary' },
   { name: 'cancel_operation', area: 'operation', lane: 'unary' },
   { name: 'check_scaffold_requirements', area: 'repository_operations', lane: 'unary' },
-  { name: 'cloud_goal_list', area: 'cloud', lane: 'unary' },
   { name: 'coding_harness_usage_report', area: 'agent_sessions', lane: 'unary' },
   { name: 'collection_disable_repository_sharing', area: 'store', lane: 'unary' },
   { name: 'collection_enable_repository_sharing', area: 'store', lane: 'unary' },
@@ -32,7 +32,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'git_review_status', area: 'git', lane: 'unary' },
   { name: 'git_status', area: 'git', lane: 'unary' },
   { name: 'goal_archive', area: 'goals', lane: 'unary' },
-  { name: 'goal_board_list', area: 'goals', lane: 'unary' },
   { name: 'goal_create', area: 'goals', lane: 'unary' },
   { name: 'goal_get', area: 'goals', lane: 'unary' },
   { name: 'goal_schedule_list', area: 'goals', lane: 'unary' },
@@ -101,6 +100,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'memory_trajectory_list', area: 'memory', lane: 'unary' },
   { name: 'memory_trajectory_process', area: 'memory', lane: 'unary' },
   { name: 'memory_update', area: 'memory', lane: 'unary' },
+  { name: 'open_path_external', area: 'filesystem', lane: 'unary' },
   { name: 'orchestration_ask_parent', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_builtin_roles', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_delegation_catalog', area: 'orchestration', lane: 'unary' },
@@ -146,6 +146,8 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'organization_mutation_get', area: 'cloud', lane: 'unary' },
   { name: 'organization_update', area: 'cloud', lane: 'unary' },
   { name: 'organization_usage_get', area: 'cloud', lane: 'unary' },
+  { name: 'plan_board_list', area: 'goals', lane: 'unary' },
+  { name: 'plan_file_read', area: 'goals', lane: 'unary' },
   { name: 'pty_close', area: 'pty', lane: 'stream' },
   { name: 'pty_close_thread', area: 'pty', lane: 'stream' },
   { name: 'pty_create', area: 'pty', lane: 'stream' },
@@ -159,21 +161,12 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'read_file_range', area: 'filesystem', lane: 'unary' },
   { name: 'rename_markdown_file', area: 'filesystem', lane: 'unary' },
   { name: 'rename_workspace_entry', area: 'filesystem', lane: 'unary' },
+  { name: 'resolve_workspace_file_link', area: 'filesystem', lane: 'unary' },
   { name: 'restore_markdown_file', area: 'filesystem', lane: 'unary' },
-  { name: 'review_consented_providers', area: 'review', lane: 'unary' },
-  { name: 'review_current_tree', area: 'review', lane: 'unary' },
-  { name: 'review_grant_provider_consent', area: 'review', lane: 'unary' },
-  { name: 'review_list_workspace_batches', area: 'review', lane: 'unary' },
-  { name: 'review_operation_status', area: 'review', lane: 'unary' },
-  { name: 'review_prepare_worktree', area: 'review', lane: 'unary' },
-  { name: 'review_reconcile', area: 'review', lane: 'unary' },
-  { name: 'review_revoke_provider_consent', area: 'review', lane: 'unary' },
-  { name: 'review_secret_shaped_paths', area: 'review', lane: 'unary' },
-  { name: 'review_start_workspace_batch', area: 'review', lane: 'unary' },
-  { name: 'review_stop_batch', area: 'review', lane: 'unary' },
-  { name: 'review_stop_run', area: 'review', lane: 'unary' },
-  { name: 'review_workspace_comments', area: 'review', lane: 'unary' },
-  { name: 'review_workspace_finding_view', area: 'review', lane: 'unary' },
+  { name: 'reveal_path', area: 'filesystem', lane: 'unary' },
+  { name: 'reveal_workspace_entry', area: 'filesystem', lane: 'unary' },
+  { name: 'review_plan_list', area: 'goals', lane: 'unary' },
+  { name: 'review_workspace_list', area: 'goals', lane: 'unary' },
   { name: 'run_acknowledge', area: 'goals', lane: 'unary' },
   { name: 'run_delegation_status', area: 'goals', lane: 'unary' },
   { name: 'run_get', area: 'goals', lane: 'unary' },
@@ -209,9 +202,9 @@ export type CoreOperationName =
   | 'agent_session_continue'
   | 'agent_session_resume'
   | 'archive_task_conversation'
+  | 'authorize_document_path'
   | 'cancel_operation'
   | 'check_scaffold_requirements'
-  | 'cloud_goal_list'
   | 'coding_harness_usage_report'
   | 'collection_disable_repository_sharing'
   | 'collection_enable_repository_sharing'
@@ -236,7 +229,6 @@ export type CoreOperationName =
   | 'git_review_status'
   | 'git_status'
   | 'goal_archive'
-  | 'goal_board_list'
   | 'goal_create'
   | 'goal_get'
   | 'goal_schedule_list'
@@ -305,6 +297,7 @@ export type CoreOperationName =
   | 'memory_trajectory_list'
   | 'memory_trajectory_process'
   | 'memory_update'
+  | 'open_path_external'
   | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
   | 'orchestration_delegation_catalog'
@@ -350,6 +343,8 @@ export type CoreOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
+  | 'plan_board_list'
+  | 'plan_file_read'
   | 'pty_close'
   | 'pty_close_thread'
   | 'pty_create'
@@ -363,21 +358,12 @@ export type CoreOperationName =
   | 'read_file_range'
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
+  | 'resolve_workspace_file_link'
   | 'restore_markdown_file'
-  | 'review_consented_providers'
-  | 'review_current_tree'
-  | 'review_grant_provider_consent'
-  | 'review_list_workspace_batches'
-  | 'review_operation_status'
-  | 'review_prepare_worktree'
-  | 'review_reconcile'
-  | 'review_revoke_provider_consent'
-  | 'review_secret_shaped_paths'
-  | 'review_start_workspace_batch'
-  | 'review_stop_batch'
-  | 'review_stop_run'
-  | 'review_workspace_comments'
-  | 'review_workspace_finding_view'
+  | 'reveal_path'
+  | 'reveal_workspace_entry'
+  | 'review_plan_list'
+  | 'review_workspace_list'
   | 'run_acknowledge'
   | 'run_delegation_status'
   | 'run_get'
@@ -413,9 +399,9 @@ export type UnaryOperationName =
   | 'agent_session_continue'
   | 'agent_session_resume'
   | 'archive_task_conversation'
+  | 'authorize_document_path'
   | 'cancel_operation'
   | 'check_scaffold_requirements'
-  | 'cloud_goal_list'
   | 'coding_harness_usage_report'
   | 'collection_disable_repository_sharing'
   | 'collection_enable_repository_sharing'
@@ -437,7 +423,6 @@ export type UnaryOperationName =
   | 'git_review_status'
   | 'git_status'
   | 'goal_archive'
-  | 'goal_board_list'
   | 'goal_create'
   | 'goal_get'
   | 'goal_schedule_list'
@@ -499,6 +484,7 @@ export type UnaryOperationName =
   | 'memory_trajectory_list'
   | 'memory_trajectory_process'
   | 'memory_update'
+  | 'open_path_external'
   | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
   | 'orchestration_delegation_catalog'
@@ -544,26 +530,19 @@ export type UnaryOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
+  | 'plan_board_list'
+  | 'plan_file_read'
   | 'read_dir'
   | 'read_file'
   | 'read_file_range'
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
+  | 'resolve_workspace_file_link'
   | 'restore_markdown_file'
-  | 'review_consented_providers'
-  | 'review_current_tree'
-  | 'review_grant_provider_consent'
-  | 'review_list_workspace_batches'
-  | 'review_operation_status'
-  | 'review_prepare_worktree'
-  | 'review_reconcile'
-  | 'review_revoke_provider_consent'
-  | 'review_secret_shaped_paths'
-  | 'review_start_workspace_batch'
-  | 'review_stop_batch'
-  | 'review_stop_run'
-  | 'review_workspace_comments'
-  | 'review_workspace_finding_view'
+  | 'reveal_path'
+  | 'reveal_workspace_entry'
+  | 'review_plan_list'
+  | 'review_workspace_list'
   | 'run_acknowledge'
   | 'run_delegation_status'
   | 'run_get'

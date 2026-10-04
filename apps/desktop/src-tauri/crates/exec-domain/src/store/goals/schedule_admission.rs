@@ -7,7 +7,6 @@ use super::schedule_decisions::{
     live_run_skip_reason, record_schedule_decision, MAX_RECORDED_MISSES,
 };
 use super::{
-    enqueue_goal_projection_by_id_in_transaction, enqueue_run_projection_in_transaction,
     GoalSchedule, GoalScheduleAdmission, GoalScheduleSkipReason, MissedGoalOccurrence, RunRecord,
     RunTrigger,
 };
@@ -256,10 +255,6 @@ impl Store {
             )?;
             GoalScheduleAdmission::Skipped(reason)
         };
-        enqueue_goal_projection_by_id_in_transaction(&transaction, user_id, goal_id, now_ms)?;
-        if let GoalScheduleAdmission::Admitted(run) = &outcome {
-            enqueue_run_projection_in_transaction(&transaction, run, now_ms)?;
-        }
         transaction.commit().map_err(db_error)?;
         Ok(outcome)
     }

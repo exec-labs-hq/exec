@@ -9,12 +9,22 @@ mod discovery;
 mod files;
 mod planning;
 mod planning_driver;
+mod planning_py_commands;
+mod planning_py_grammar;
+mod planning_py_store;
 mod publish;
+mod review;
 
 #[cfg(test)]
 mod destination_tests;
 #[cfg(test)]
 mod discovery_tests;
+#[cfg(test)]
+mod planning_driver_edge_tests;
+#[cfg(test)]
+mod planning_driver_flow_tests;
+#[cfg(test)]
+mod planning_driver_tests;
 #[cfg(test)]
 mod tests;
 

@@ -1,7 +1,28 @@
 use rusqlite::{params, OptionalExtension};
 
 use super::super::{db_error, Store};
-use super::{RunOpenLocation, RunQueueDepths, RunReportSources};
+
+#[derive(Debug, Clone)]
+pub struct RunOpenLocation {
+    pub run_id: String,
+    pub thread_id: Option<String>,
+    pub report_available: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RunReportSources {
+    pub worktree_path: Option<String>,
+    pub repository_path: Option<String>,
+    pub relative_path: String,
+    pub commit_sha: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RunQueueDepths {
+    pub waiting: i64,
+    pub executing: i64,
+    pub oldest_waiting_at_ms: Option<i64>,
+}
 
 impl Store {
     pub fn run_open_location(

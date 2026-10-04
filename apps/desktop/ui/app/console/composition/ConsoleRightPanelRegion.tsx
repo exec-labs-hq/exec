@@ -8,7 +8,7 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 
 /** Keeps the live right rail mounted while its grid column animates. */
 export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element | null {
-  const { conversation, document, review, root, shell, workspace, workspaceCommands } = ports;
+  const { conversation, document, review, root, workspace, workspaceCommands } = ports;
   const activeThread = workspace.activeThread;
   if (!root.routeState.isLive || !activeThread) return null;
   return (
@@ -46,8 +46,13 @@ export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPo
           };
         }}
         onOpenChange={(change) => workspaceCommands.openWorkspaceDiff(change, 'head')}
-        onOpenReviewFinding={workspaceCommands.openWorkspaceReviewFinding}
         onRequestReview={review.openWorktreeReview}
+        onOpenWorkspacePath={async (relativePath) => {
+          const entry = await workspaceCommands.resolveWorkspaceFileLink(relativePath);
+          if (entry === null) return false;
+          workspaceCommands.openWorkspaceFile(entry);
+          return true;
+        }}
         onOpenUnsavedChange={workspaceCommands.openUnsavedWorkspaceChange}
         width={workspace.rightWidth}
         onResizeWidth={workspace.setRightWidth}
@@ -58,8 +63,6 @@ export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPo
         onResumeAgentSession={workspaceCommands.resumeAgentSession}
         onContinueAgentSession={workspaceCommands.continueAgentSession}
         onManageAgents={workspaceCommands.openAgentSettings}
-        onAttachReviewContext={conversation.onAttachReviewContext}
-        onOpenReviewSettings={() => shell.navigate('settings:agents')}
       />
     </ExecErrorBoundary>
   );

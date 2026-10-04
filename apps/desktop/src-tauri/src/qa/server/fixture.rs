@@ -11,7 +11,10 @@ impl Session {
             .get_webview_window(&label)
             .ok_or("QA window missing")?;
         let script = if clear {
-            "document.getElementById('exec-qa-smoke')?.remove()"
+            "window.clearInterval(window.__execQaMemoryLeak?.timer); \
+             window.__execQaMemoryLeak?.blocks.splice(0); \
+             delete window.__execQaMemoryLeak; \
+             document.getElementById('exec-qa-smoke')?.remove()"
         } else {
             include_str!("../smoke_fixture.js")
         };

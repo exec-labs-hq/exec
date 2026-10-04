@@ -2,7 +2,7 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::super::{db_error, Store};
 use super::runs::row_to_run;
-use super::{enqueue_run_projection_in_transaction, RunRecord};
+use super::RunRecord;
 
 fn claimed_job_is_owned(
     transaction: &Transaction<'_>,
@@ -108,7 +108,6 @@ impl Store {
         }
         let run = read_run(&transaction, user_id, run_id)?
             .ok_or_else(|| "Run is unavailable.".to_string())?;
-        enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(Some(run))
     }
@@ -162,7 +161,6 @@ impl Store {
             .map_err(db_error)?;
         let run = read_run(&transaction, user_id, run_id)?
             .ok_or_else(|| "Run is unavailable.".to_string())?;
-        enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(Some(run))
     }

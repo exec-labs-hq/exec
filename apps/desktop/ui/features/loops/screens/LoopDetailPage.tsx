@@ -17,7 +17,6 @@ export function LoopDetailPage({
   onEdit,
   onTogglePause,
   onDelete,
-  onOpenBoard,
 }: LoopDetailPageProps): React.JSX.Element {
   const schedule = loop.schedule;
   const state =
@@ -61,13 +60,6 @@ export function LoopDetailPage({
             >
               Edit schedule
             </button>
-            <button
-              type="button"
-              onClick={onOpenBoard}
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-sm border border-border bg-card px-3 text-[12px] font-medium text-foreground shadow-2xs transition-colors hover:bg-muted hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              View Goal board
-            </button>
             <LoopDetailOverflowMenu loop={loop} onTogglePause={onTogglePause} onDelete={onDelete} />
           </div>
         </header>
@@ -92,10 +84,6 @@ export function LoopDetailPage({
 
         {/* Expandable Execution Runs Section */}
         <LoopRunsSection goalId={loop.id} />
-
-        <p className="mt-4 text-[11.5px] text-muted-foreground">
-          Execution history and current work are on the Goal board.
-        </p>
       </div>
     </div>
   );

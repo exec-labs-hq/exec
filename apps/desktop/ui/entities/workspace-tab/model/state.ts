@@ -7,7 +7,6 @@ import type {
   GoalWorkspaceTab,
   MarkdownWorkspaceTab,
   OutputWorkspaceTab,
-  ReviewFindingWorkspaceTab,
   TerminalWorkspaceTab,
 } from './types.js';
 
@@ -16,7 +15,6 @@ export type WorkspaceTab =
   | GoalWorkspaceTab
   | EditWorkspaceTab
   | DiffWorkspaceTab
-  | ReviewFindingWorkspaceTab
   | TerminalWorkspaceTab
   | MarkdownWorkspaceTab
   | OutputWorkspaceTab

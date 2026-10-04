@@ -28,6 +28,7 @@ import {
   Sun,
   Terminal,
   Trash2,
+  TriangleAlert,
   User,
   Users,
   Workflow,
@@ -61,6 +62,7 @@ export const SearchRowGlyph: IconType = Search;
 export const WorkspacesRowGlyph: IconType = Clock;
 export const HelpGlyph: IconType = CircleHelp;
 export const InfoGlyph: IconType = Info;
+export const WarningGlyph: IconType = TriangleAlert;
 export const PanelToggleGlyph: IconType = PanelRight;
 export const ChevronDownGlyph: IconType = ChevronDown;
 export const ChevronRightGlyph: IconType = ChevronRight;

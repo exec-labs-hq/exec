@@ -78,7 +78,13 @@ vi.mock('../../../terminal/public.js', () => ({
 vi.mock('../../../../platform/tauri/harness/catalog.js', () => ({
   getHarnessModels: vi.fn().mockResolvedValue({
     models: [
-      { id: 'gpt-5-review', displayName: 'GPT-5 Review', isDefault: true },
+      {
+        id: 'gpt-5-review',
+        displayName: 'GPT-5 Review',
+        isDefault: true,
+        efforts: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }],
+        defaultEffort: 'high',
+      },
       { id: 'o3-mini', displayName: 'o3-mini', isDefault: false },
     ],
   }),
@@ -159,7 +165,45 @@ describe('ReviewRequestModal', () => {
       kind: 'managed',
       harnessId: 'codex',
       modelId: 'gpt-5-review',
+      effort: 'high',
+      reviewer: 'Codex Agent / GPT-5 Review / High',
     });
+  });
+
+  test('one effort is chosen for the one model, and a model without efforts hides the row', async () => {
+    const onSubmit = vi.fn();
+    await act(async () => {
+      root.render(
+        <ReviewRequestModal open request={defaultRequest} threadId="thread-1" onClose={vi.fn()} onSubmit={onSubmit} />,
+      );
+    });
+    const choose = async (label: string, value: string): Promise<void> => {
+      const select = host.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement;
+      await act(async () => {
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+
+    await choose('Effort', 'low');
+    await act(async () => {
+      (host.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    });
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({
+      effort: 'low',
+      reviewer: 'Codex Agent / GPT-5 Review / Low',
+    }));
+
+    await choose('Model', 'o3-mini');
+    expect(host.querySelector('select[aria-label="Effort"]')).toBeNull();
+    await act(async () => {
+      (host.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    });
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({
+      modelId: 'o3-mini',
+      effort: null,
+      reviewer: 'Codex Agent / o3-mini',
+    }));
   });
 
   test('selecting a terminal agent displays CLI default and submits terminal destination in the background', async () => {
@@ -203,6 +247,7 @@ describe('ReviewRequestModal', () => {
       icon: 'claude_code',
       acceptsLaunchPrompt: true,
       modelId: 'native-default',
+      reviewer: 'Claude Terminal',
     });
   });
 

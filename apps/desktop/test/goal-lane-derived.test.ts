@@ -1,5 +1,6 @@
 /**
- * The board lane is a read model derived from the newest Run.
+ * No direct Goal operation accepts or stores a lane: a Goal's progress is
+ * read from its Runs, never written.
  *
  * This source contract protects the only remote write boundary for direct Goal
  * operations. It intentionally reads the authored operation inventory and the
@@ -31,7 +32,6 @@ const goalTypes = read('../src-tauri/crates/exec-domain/src/store/goals/types.rs
 
 const DIRECT_GOAL_OPERATIONS = [
   'goal_archive',
-  'goal_board_list',
   'goal_create',
   'goal_get',
   'goal_schedule_list',
@@ -44,7 +44,6 @@ type GoalDispatchModule = 'mutations' | 'queries' | 'schedule_list' | 'schedules
 
 const operationInputs: Record<(typeof DIRECT_GOAL_OPERATIONS)[number], readonly [GoalDispatchModule, string]> = {
   goal_archive: ['mutations', 'GoalArchiveArgs'],
-  goal_board_list: ['queries', 'GoalBoardArgs'],
   goal_create: ['mutations', 'GoalCreateArgs'],
   goal_get: ['queries', 'GoalGetArgs'],
   goal_schedule_list: ['schedule_list', 'GoalScheduleListArgs'],

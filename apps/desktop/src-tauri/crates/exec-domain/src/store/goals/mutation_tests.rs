@@ -77,32 +77,16 @@ fn archiving_preserves_the_record() {
         .unwrap();
     assert_eq!(archived.archived_at_ms, Some(12));
     assert_eq!(archived.version, created.version + 1);
-    assert!(store.goal("user-1", "one").unwrap().is_some());
-    assert!(store
-        .goal_board_page("user-1", "repository-1", None, 1)
-        .unwrap()
-        .items
-        .is_empty());
+    assert_eq!(
+        store.goal("user-1", "one").unwrap().unwrap().archived_at_ms,
+        Some(12)
+    );
 }
 
 #[test]
-fn board_and_run_history_use_bounded_stable_keysets() {
+fn run_history_uses_a_bounded_stable_keyset() {
     let store = fixture();
-    for index in 0..201 {
-        create_goal(&store, &format!("{index:03}"), 10);
-    }
-    let first = store
-        .goal_board_page("user-1", "repository-1", None, 10_000)
-        .unwrap();
-    assert_eq!(first.items.len(), 200);
-    let cursor = first.next_cursor.as_deref().unwrap();
-    let second = store
-        .goal_board_page("user-1", "repository-1", Some(cursor), 200)
-        .unwrap();
-    assert_eq!(second.items.len(), 1);
-    assert!(second.next_cursor.is_none());
-
-    let goal = first.items[0].goal.clone();
+    let goal = create_goal(&store, "one", 10);
     for attempt in 1..=2 {
         store
             .create_run(&NewRun {
@@ -157,9 +141,6 @@ fn malformed_cursors_and_other_owners_are_not_accepted() {
             ["user-2", "other@example.test"],
         )
         .unwrap();
-    assert!(store
-        .goal_board_page("user-1", "repository-1", Some("not-a-cursor"), 1)
-        .is_err());
     assert!(store
         .goal_runs_page("user-1", &created.id, Some("v1:0:"), 1)
         .is_err());

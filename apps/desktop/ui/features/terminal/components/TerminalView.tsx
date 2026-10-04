@@ -16,6 +16,7 @@ export interface TerminalViewProps {
   readonly launch?: TerminalLaunch;
   readonly workerOutcome?: TerminalWorkerOutcome;
   readonly onClose?: () => void;
+  readonly onOpenBrowserUrl?: (url: string) => void;
 }
 
 function workerSentence(displayName: string, liveness?: string, failureCode?: string | null): string {
@@ -42,6 +43,7 @@ export function TerminalView({
   launch = { kind: 'shell' },
   workerOutcome,
   onClose,
+  onOpenBrowserUrl,
 }: TerminalViewProps): React.JSX.Element {
   const session = useTerminalSessionState(threadId, slotId);
   const run = useThreadRun(threadId);
@@ -117,7 +119,7 @@ export function TerminalView({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="min-h-0 flex-1">
-        <TerminalPane slotId={slotId} threadId={threadId} cwd={cwd} launch={launch} active bottomGutter="0px" />
+        <TerminalPane slotId={slotId} threadId={threadId} cwd={cwd} launch={launch} active bottomGutter="0px" onOpenBrowserUrl={onOpenBrowserUrl} />
       </div>
       {(isAgent || isWorker) && stopped ? (
         <div role="status" aria-live="polite" className="flex h-9 shrink-0 items-center gap-2 border-t border-border px-3 text-[11px]">

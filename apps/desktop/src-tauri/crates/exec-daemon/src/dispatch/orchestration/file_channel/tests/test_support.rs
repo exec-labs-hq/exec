@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine;
 use exec_domain::orchestration::delegation::WorkerDelegationRequest;
@@ -10,12 +9,11 @@ use exec_domain::store::orchestration::{
 };
 use exec_domain::VerifiedPrincipal;
 use serde_json::json;
+use tempfile::{Builder, TempDir};
 
 use super::super::envelope::RequestEnvelope;
 use crate::boot::Daemon;
 use crate::delegation::sign_file_request_for_test;
-
-static NEXT_FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct Fixture {
     pub(super) daemon: Daemon,
@@ -25,6 +23,8 @@ pub(super) struct Fixture {
     pub(super) secondary_directory: PathBuf,
     pub(super) primary_capability: String,
     pub(super) control_worker_id: String,
+    // Drop after the daemon releases its database and runtime.
+    _root: TempDir,
 }
 
 fn principal() -> VerifiedPrincipal {
@@ -35,11 +35,11 @@ fn principal() -> VerifiedPrincipal {
     }
 }
 
-fn fixture_root() -> PathBuf {
-    let id = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("execd-file-channel-{}-{id}", std::process::id()));
-    fs::create_dir_all(&root).expect("create fixture root");
-    root
+fn fixture_root() -> TempDir {
+    Builder::new()
+        .prefix(&format!("execd-file-channel-{}-", std::process::id()))
+        .tempdir()
+        .expect("create fixture root")
 }
 
 fn admission_request<'a>() -> AdmitWorker<'a> {
@@ -143,9 +143,9 @@ fn prepare_directory(daemon: &Daemon, worker: &FileChannelWorker) -> PathBuf {
 
 pub(super) fn fixture() -> Fixture {
     let root = fixture_root();
-    let worktree = root.join("worktree");
+    let worktree = root.path().join("worktree");
     fs::create_dir_all(&worktree).expect("create fixture worktree");
-    let daemon = crate::boot::boot(&root).expect("boot daemon");
+    let daemon = crate::boot::boot_test_fixture(root.path()).expect("boot daemon");
     let worktree_path = worktree.to_string_lossy().into_owned();
     {
         let connection = daemon
@@ -252,6 +252,7 @@ pub(super) fn fixture() -> Fixture {
         secondary_directory,
         primary_capability: environment.capability,
         control_worker_id: control.worker_id,
+        _root: root,
     }
 }
 

@@ -24,7 +24,7 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev qa-dev dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
+.PHONY: help install dev qa-dev qa-stop dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
         harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         transcript-scale transcript-soak \
@@ -43,6 +43,7 @@ help:
 	@echo "  make stop          Stop local Exec development, then remove API containers and images."
 	@echo "  make dev           Start the full local stack in this terminal with labeled diagnostics."
 	@echo "  make qa-dev        Start a separate Exec QA window on a same-login virtual display."
+	@echo "  make qa-stop       Stop isolated QA and remove its rebuildable Rust output."
 	@echo "  make dev-smoke     Bounded API startup verification."
 	@echo "  make run           Alias for make dev."
 	@echo "  make api           Apply migrations, then run only the local Go API."
@@ -159,6 +160,10 @@ dev: env-check infra engine
 
 qa-dev:
 	@node "$(ROOT)/scripts/qa/start-qa.mjs"
+
+qa-stop:
+	@node "$(ROOT)/scripts/qa/stop-qa.mjs"
+	@cargo clean --manifest-path "$(TAURI)/Cargo.toml" --target-dir "$(TAURI)/target/qa"
 
 dev-smoke: env-check infra engine
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"

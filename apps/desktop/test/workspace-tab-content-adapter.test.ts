@@ -7,8 +7,6 @@ const renderer = read('../ui/app/console/composition/render/useWorkspaceTabConte
 const adapter = read('../ui/features/workspace/components/WorkspaceTabContentAdapter.tsx');
 const workspacePublic = read('../ui/features/workspace/public.ts');
 const terminalView = read('../ui/features/terminal/components/TerminalView.tsx');
-const reviewFindingAnnotation = read('../ui/features/reviews/components/ReviewFindingAnnotation.tsx');
-const reviewFindingView = read('../ui/features/reviews/components/ReviewFindingView.tsx');
 const documentRenderers = [
   read('../ui/features/workspace/documents/code/CodeEditor.tsx'),
   read('../ui/features/workspace/documents/large-file/LargeFileView.tsx'),
@@ -23,31 +21,28 @@ test('Workspace tab rendering is feature-owned', () => {
 });
 
 test('every workspace tab kind retains its existing child and callback boundaries', () => {
-  for (const kind of ['goal', 'chat', 'markdown', 'edit', 'review-finding', 'output', 'browser', 'computer', 'terminal']) {
+  for (const kind of ['goal', 'chat', 'markdown', 'edit', 'output', 'browser', 'computer', 'terminal']) {
     assert.match(adapter, new RegExp(`tab\\.kind === '${kind}'`), `${kind} tab branch must remain`);
   }
   assert.doesNotMatch(adapter, /PlanEditorPage|onStartPlanImplementation/);
   assert.match(adapter, /<HarnessThreadView[\s\S]*?onReconnect=\{\(\) => onReconnect\(tab\.sessionId!\)\}[\s\S]*?onSnapshotLoaded=/);
   assert.match(adapter, /<MarkdownDocumentView[\s\S]*?onChange=\{\(content\) => onMarkdownChange\(tab, content\)\}/);
   assert.match(adapter, /<CodeEditor[\s\S]*?onDiagnosticsChange=\{\(hasErrors\) => onEditDiagnosticsChange\(tab, hasErrors\)\}/);
-  assert.match(adapter, /<DiffView[\s\S]*?onFixReviewFinding=\{onFixReviewFinding\}/);
+  assert.match(adapter, /<DiffView[\s\S]*?onSave=\{\(\) => onDiffSave\(tab\)\}/);
+  assert.doesNotMatch(adapter, /review-finding|ReviewFinding/);
   assert.match(adapter, /<TerminalView[\s\S]*?onClose=\{\(\) => onCloseTerminal\(tab\.id\)\}/);
   assert.doesNotMatch(adapter, /console\//);
   assert.match(adapter, /TerminalView.*terminal\/public\.js/);
-  assert.match(adapter, /ReviewFindingAnnotation.*reviews\/public\.js/);
   assert.match(adapter, /GoalTabPage.*goals\/public\.js/);
 });
 
-test('terminal and review tab leaves are final-owned', () => {
-  for (const source of [terminalView, reviewFindingAnnotation, reviewFindingView]) {
+test('terminal tab leaves are final-owned', () => {
+  for (const source of [terminalView]) {
     assert.ok(source.split('\n').length < 200);
     assert.doesNotMatch(source, /console\//);
   }
   assert.match(terminalView, /restartTerminalSession\(threadId, slotId\)/);
   assert.match(terminalView, /role="status" aria-live="polite"/);
-  assert.match(reviewFindingAnnotation, /Fix with AI/);
-  assert.match(reviewFindingAnnotation, /onFix\(finding\)/);
-  assert.match(reviewFindingView, /This file is no longer part of the current changes\./);
 });
 
 test('workspace document renderers are final-owned', () => {

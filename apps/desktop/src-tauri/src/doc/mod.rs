@@ -12,13 +12,11 @@ pub mod capability;
 pub mod classify;
 pub mod protocol;
 
-use std::path::Path;
 use std::sync::Arc;
 
 use crate::auth::AuthService;
-use crate::fs::ensure_registered_path;
+use crate::daemon_supervisor::DaemonSupervisor;
 use crate::reliability::ServiceError;
-use crate::store::Store;
 
 pub use capability::{DocumentRegistry, DocumentSource};
 
@@ -32,32 +30,39 @@ pub use capability::{DocumentRegistry, DocumentSource};
 pub async fn open_document(
     path: String,
     registry: tauri::State<'_, Arc<DocumentRegistry>>,
-    store: tauri::State<'_, Arc<Store>>,
+    supervisor: tauri::State<'_, Arc<DaemonSupervisor>>,
     auth: tauri::State<'_, Arc<AuthService>>,
 ) -> Result<DocumentSource, ServiceError> {
-    let user_id = auth.current_user_id().ok_or_else(|| {
-        ServiceError::new(
+    if auth.current_user_id().is_none() {
+        return Err(ServiceError::new(
             "authentication_required",
             "Sign in to open repository files.",
             false,
-        )
-    })?;
+        ));
+    }
     let registry = registry.inner().clone();
-    let store = store.inner().clone();
+    let supervisor = supervisor.inner().clone();
 
-    // Opening touches the filesystem, so it runs off the UI thread under the
+    // The engine owns the workspace list, so it authorizes the path. Opening
+    // touches the filesystem, so both steps run off the UI thread under the
     // same finite budget every other filesystem command uses.
     crate::fs::run_finite_fs(move || {
-        let roots = store
-            .registered_roots(&user_id)
-            .map_err(|_| ServiceError::internal())?;
-        let resolved = ensure_registered_path(Path::new(&path), &roots)
-            .map_err(|_| ServiceError::new("io_failed", "This file is unavailable.", true))?;
+        let grant: DocumentGrant = serde_json::from_value(supervisor.call(
+            "authorize_document_path".to_owned(),
+            serde_json::json!({ "path": path }),
+        )?)
+        .map_err(|_| ServiceError::internal())?;
         // `roots` travels with the path because the registry re-checks the
         // descriptor it actually opened, not the path it was asked for.
-        registry.mint(&resolved, &roots)
+        registry.mint(&grant.path, &grant.roots)
     })
     .await
+}
+
+#[derive(serde::Deserialize)]
+struct DocumentGrant {
+    path: std::path::PathBuf,
+    roots: Vec<String>,
 }
 
 /// Closes a document.

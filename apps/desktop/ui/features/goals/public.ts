@@ -1,4 +1,3 @@
-export { GoalBoard } from './board/GoalBoard.js';
 export { GoalTabPage } from './tab/GoalTabPage.js';
 export { GoalsPage } from './screens/GoalsPage.js';
 export { GoalsRouteScreen } from './screens/GoalsRouteScreen.js';
@@ -7,5 +6,5 @@ export { isGoalsRoute } from './model/route.js';
 export type { GoalTabDetail, GoalTabRun, GoalTabView } from './model/goal-tab.js';
 export { trackConversationGoal } from './api/track.js';
 export type { TrackedConversationGoal } from './api/track.js';
-export { useOpenGoalInWorkspace } from './workspace/useOpenGoalInWorkspace.js';
-export { runResumeWakes } from './api/runs.js';
+export { useOpenPlanInWorkspace } from './workspace/useOpenPlanInWorkspace.js';
+export type { PlanFileTarget } from './workspace/useOpenPlanInWorkspace.js';

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
 
 import type { ComposerContextItem, ComposerSendFailure, ComposerSubmitRequest } from '../model/contracts.js';
 import {
@@ -42,13 +42,11 @@ export interface ComposerRuntime extends WorkspaceComposerDestination {
   initialText: string;
   onContextCleared: () => void;
   onContextConsumed: () => void;
-  onAttachReviewContext: (items: readonly ComposerContextItem[]) => void;
   onInitialPastedTextAttachmentsApplied: (attachments: readonly PromptPastedTextAttachment[]) => void;
   onInitialTextApplied: (text: string) => void;
   onRemoveContextItem: (id: string) => void;
   onSendFailureHandled: (id: number) => void;
   onSubmitRequestHandled: (id: number) => void;
-  reviewFindingRequestId: { current: number };
   sendFailure: ComposerSendFailure | null;
   setComposerContext: Setter<ComposerContextItem[]>;
   setComposerSendFailure: Setter<ComposerSendFailure | null>;
@@ -71,7 +69,6 @@ export function useComposerRuntime({ home, workspace }: UseComposerRuntimeOption
   const [composerContext, setComposerContext] = useState<ComposerContextItem[]>([]);
   const [composerSubmitRequest, setComposerSubmitRequest] = useState<ComposerSubmitRequest | null>(null);
   const [composerSendFailure, setComposerSendFailure] = useState<ComposerSendFailure | null>(null);
-  const reviewFindingRequestId = useRef(0);
   const destination = useWorkspaceComposerDestination({
     ...workspace,
     pinnedDocumentTabId: pinnedPromptDocumentId,
@@ -83,12 +80,6 @@ export function useComposerRuntime({ home, workspace }: UseComposerRuntimeOption
   });
   const onContextCleared = useCallback(() => {
     setComposerContext([]);
-  }, []);
-  const onAttachReviewContext = useCallback((items: readonly ComposerContextItem[]) => {
-    setComposerContext((current) => {
-      const known = new Set(current.map((item) => item.id));
-      return [...current, ...items.filter((item) => !known.has(item.id))];
-    });
   }, []);
   const onRemoveContextItem = useCallback((id: string) => {
     setComposerContext((current) => current.filter((item) => item.id !== id));
@@ -106,7 +97,6 @@ export function useComposerRuntime({ home, workspace }: UseComposerRuntimeOption
     focusRequest: workspaceComposerFocusRequest,
     initialPastedTextAttachments: home.pendingComposerPastedText,
     initialText: home.pendingComposerText,
-    onAttachReviewContext,
     onContextCleared,
     onContextConsumed: onContextCleared,
     onInitialPastedTextAttachmentsApplied: home.takePendingComposerPastedText,
@@ -114,7 +104,6 @@ export function useComposerRuntime({ home, workspace }: UseComposerRuntimeOption
     onRemoveContextItem,
     onSendFailureHandled,
     onSubmitRequestHandled,
-    reviewFindingRequestId,
     sendFailure: composerSendFailure,
     setComposerContext,
     setComposerSendFailure,

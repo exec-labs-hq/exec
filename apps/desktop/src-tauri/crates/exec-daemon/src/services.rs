@@ -12,7 +12,6 @@ use exec_domain::goal::schedule::runtime::GoalScheduleRuntime;
 use exec_domain::harness_host::runtime::HarnessHostRuntime;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
 use exec_domain::pty::PtyManager;
-use exec_domain::review::ReviewCoordinator;
 use exec_domain::store::Store;
 use exec_domain::tasks::TaskService;
 use exec_domain::terminal_agents::TerminalAgentService;
@@ -31,7 +30,6 @@ pub struct Services {
     pub ptys: Arc<PtyManager>,
     pub harness: Arc<HarnessHostRuntime>,
     pub tasks: Arc<TaskService>,
-    pub review: Arc<ReviewCoordinator>,
     /// Local integration discovery and the ephemeral continuation tickets it
     /// owns belong to the daemon, alongside the Store they are validated
     /// against. Keeping them here prevents a desktop restart from producing a
@@ -45,8 +43,8 @@ pub struct Services {
     /// One wake handle is shared by commands and the loop host. A command must
     /// wake the runtime the daemon actually runs, never an orphaned runtime.
     pub loop_runtime: Arc<GoalScheduleRuntime>,
-    /// The one live native-session authority used by foreground dispatch,
-    /// review, and background loops. It holds no persisted bearer credential.
+    /// The one live native-session authority used by foreground dispatch and
+    /// background loops. It holds no persisted bearer credential.
     pub session: Arc<SessionAuthority>,
     pub cloud: Arc<DaemonCloudGateway>,
     /// In-memory grants for supervised coding agents. These are distinct from

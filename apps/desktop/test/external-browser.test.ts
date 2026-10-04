@@ -132,16 +132,17 @@ test("native shell enables the scoped Tauri opener and has no custom URL process
 });
 
 test("Windows external paths bypass cmd.exe argument reparsing", async () => {
-  // Path opening now happens in two shell sites: the scoped filesystem opener
-  // and the daemon shell-effect responder (which reveals harness configuration).
+  // Path opening happens in two shell sites: the daemon shell-effect responder
+  // (open and reveal of daemon-authorized paths) and the document opener.
   // Neither may reach the OS through cmd.exe, whose argument reparsing is an
-  // injection risk; the Windows opener uses ShellExecuteW instead.
-  const [filesystem, effects, windowsShell] = await Promise.all([
-    source("src-tauri/src/fs/commands/open.rs"),
+  // injection risk; the Windows open path uses ShellExecuteW instead.
+  const [effects, documents, windowsShell] = await Promise.all([
     source("src-tauri/src/daemon_supervisor/effects.rs"),
+    source("src-tauri/src/doc/mod.rs"),
     source("src-tauri/src/windows_shell.rs"),
   ]);
 
-  assert.doesNotMatch(`${filesystem}\n${effects}`, /["']cmd["'][\s\S]{0,120}["']\/C["']/);
+  assert.doesNotMatch(`${effects}\n${documents}`, /["']cmd["'][\s\S]{0,120}["']\/C["']/);
+  assert.match(effects, /windows_shell::open_path/);
   assert.match(windowsShell, /ShellExecuteW/);
 });

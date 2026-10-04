@@ -806,19 +806,6 @@ body {
   outline: none !important;
 }
 
-/* Review annotation inside a Monaco view zone -----------------------------------
-   Monaco answers any focused element inside the editor with its own blue focus
-   outline (`--vscode-focusBorder`), a colour this product does not own and one
-   that no design token can reach. The annotation card is focused
-   programmatically so assistive tech lands on the finding, and its action
-   carries the Exec focus ring, so both opt out of Monaco's.
-   The element selector keeps this above Monaco's `[tabindex="-1"]:focus` rule
-   regardless of the order Monaco injects its stylesheet. */
-.monaco-editor section.exec-review-annotation:focus,
-.monaco-editor .exec-review-annotation button:focus {
-  outline: none;
-}
-
 /* Visible sleek scrollbar for modal content and objectives */
 .exec-scrollable {
   overflow-y: scroll !important;

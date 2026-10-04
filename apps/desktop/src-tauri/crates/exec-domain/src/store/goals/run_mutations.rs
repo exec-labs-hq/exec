@@ -1,9 +1,9 @@
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::board::RUN_COLUMNS;
+use super::goal_rows::RUN_COLUMNS;
 use super::runs::row_to_run;
-use super::{enqueue_run_projection_in_transaction, RunRecord};
+use super::RunRecord;
 use crate::goal::RunPhase;
 
 fn read_run(
@@ -74,7 +74,6 @@ impl Store {
             .map_err(db_error)?;
         let run = read_run(&transaction, user_id, run_id)?
             .ok_or_else(|| "Run is unavailable.".to_string())?;
-        enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(run)
     }
@@ -114,7 +113,6 @@ impl Store {
             .map_err(db_error)?;
         let run = read_run(&transaction, user_id, run_id)?
             .ok_or_else(|| "Run is unavailable.".to_string())?;
-        enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(run)
     }

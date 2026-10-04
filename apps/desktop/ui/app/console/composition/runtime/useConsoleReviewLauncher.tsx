@@ -2,7 +2,10 @@ import { useCallback, useState } from 'react';
 
 import {
   ReviewRequestModal,
+  newReviewReportId,
+  previousReview,
   reviewPrompt,
+  reviewWorkspaceList,
   type ReviewDestination,
   type ReviewRequest,
 } from '../../../../features/reviews/public.js';
@@ -22,7 +25,7 @@ interface ConsoleReviewLauncherInput {
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;
 }
 
-/** Launches every Review as an isolated managed chat or terminal session. */
+/** Launches each review as a fresh managed chat or terminal session with one reviewer. */
 export function useConsoleReviewLauncher({
   composer,
   root,
@@ -48,10 +51,19 @@ export function useConsoleReviewLauncher({
     setBusy(true);
     setError(null);
     try {
-      const prompt = reviewPrompt(request);
+      // Name the plan and the previous review so a re-review re-checks the
+      // right findings. Without them the report could land on the wrong card,
+      // so a failed lookup stops here rather than guessing.
+      const reviews = await reviewWorkspaceList(thread.repositoryId, thread.id);
+      const prompt = reviewPrompt({
+        reportId: newReviewReportId(new Date()),
+        planFolder: reviews.planFolder,
+        previousReportId: previousReview(reviews.reports, reviews.planFolder)?.id ?? null,
+        reviewer: destination.reviewer,
+      });
       if (destination.kind === 'managed') {
         const ready = await composer.startFreshHarnessSession(destination.harnessId, destination.modelId);
-        await composer.submitHarnessText(prompt, [], prompt, ready);
+        await composer.submitHarnessText(prompt, [], prompt, ready, destination.effort);
         root.setRouteDirect('live');
       } else {
         const agent = {

@@ -1,0 +1,101 @@
+import { openFindingsLabel } from '../../reviews/public.js';
+import { planLaneTitle, type PlanBoardItem, type PlanFile } from './plan-board.js';
+
+/** The tab id of the project overview in the plan modal. */
+export const OVERVIEW_TAB = 'overview';
+/** The tab id of the plan's reviews. File tabs end in `.md`, so it never collides. */
+export const REVIEWS_TAB = 'reviews';
+
+const DEFAULT_KIND = 'feature';
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/**
+ * The only state a card states beyond its column: something needs a person.
+ * Everything else is already said by the lane the card sits in.
+ */
+export function planAttention(item: PlanBoardItem): string | null {
+  if (item.invalidReason !== null) return 'Invalid header';
+  if (item.lane === 'planned') return 'Awaiting approval';
+  return null;
+}
+
+/** `2 open findings` when the plan's newest review has open findings, else null. */
+export function planReviewAttention(item: PlanBoardItem): string | null {
+  const review = item.latestReview;
+  return review !== null && review.openCount > 0 ? openFindingsLabel(review.openCount) : null;
+}
+
+/** How loudly a plan's state reads: matches the Settings status tones. */
+export type PlanTone = 'success' | 'attention' | 'neutral' | 'danger';
+
+/** The state label and its tone, for a status pill. */
+export function planState(item: PlanBoardItem): { label: string; tone: PlanTone } {
+  if (item.invalidReason !== null) return { label: 'Invalid header', tone: 'danger' };
+  if (item.lane === 'planned') return { label: 'Awaiting approval', tone: 'attention' };
+  if (item.lane === 'done') return { label: 'Done', tone: 'success' };
+  return { label: planLaneTitle(item.lane), tone: 'neutral' };
+}
+
+/** `Bug`, `Ideation`, or `Decision`. Null for the common case, Feature. */
+export function planKindBadge(item: PlanBoardItem): string | null {
+  return item.kind === DEFAULT_KIND ? null : capitalize(item.kind);
+}
+
+/** The modal subtitle: `EXE-42 · Feature · Awaiting approval`. */
+export function planMetaLine(item: PlanBoardItem): string {
+  return [item.id, capitalize(item.kind), planAttention(item) ?? planLaneTitle(item.lane)].join(' · ');
+}
+
+/** One sentence on what happens next, for the overview status row. */
+export function planNextStep(item: PlanBoardItem): string {
+  if (item.invalidReason !== null) return 'Fix the header in plan.md to move this plan.';
+  switch (item.lane) {
+    case 'drafting': return 'The agent is still drafting this plan.';
+    case 'planned': return 'Reply "approved" in chat to start building.';
+    case 'approved': return 'Approved. The agent starts building next.';
+    case 'building': return item.checklistTotal > 0
+      ? `${item.checklistDone} of ${item.checklistTotal} checklist items done.`
+      : 'The agent is building this plan.';
+    case 'done': return 'This plan is done.';
+  }
+}
+
+/** `Tech PRD 1 · Port config`, or just `Plan`. */
+export function planFileTitle(file: PlanFile): string {
+  return file.topic === null ? file.label : `${file.label} · ${file.topic}`;
+}
+
+export interface PlanTab {
+  /** `overview` or a file name. */
+  id: string;
+  label: string;
+  /** Full file name for the tooltip. */
+  hint: string | null;
+  /** Open findings to show beside the label, or null. */
+  count: number | null;
+}
+
+/** The project overview, one tab per plan file, then Reviews once the plan has one. */
+export function planTabs(item: PlanBoardItem): PlanTab[] {
+  return [
+    { id: OVERVIEW_TAB, label: 'Overview', hint: null, count: null },
+    ...item.files.map((file) => ({ id: file.name, label: file.label, hint: file.name, count: null })),
+    ...(item.latestReview === null
+      ? []
+      : [{ id: REVIEWS_TAB, label: 'Reviews', hint: null, count: item.latestReview.openCount > 0 ? item.latestReview.openCount : null }]),
+  ];
+}
+
+/** The plan file "Open in editor" opens from a tab: that file, or plan.md. */
+export function planEditorFile(item: PlanBoardItem, tab: string): string {
+  if (tab !== OVERVIEW_TAB && item.files.some((file) => file.name === tab)) return tab;
+  return 'plan.md';
+}
+
+/** Whole percent of checklist items done, 0 when there are none. */
+export function planProgress(done: number, total: number): number {
+  return total === 0 ? 0 : Math.round((Math.min(done, total) / total) * 100);
+}

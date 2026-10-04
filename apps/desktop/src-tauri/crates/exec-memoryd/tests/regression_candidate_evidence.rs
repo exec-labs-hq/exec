@@ -12,7 +12,15 @@ use memory_v2::migrated_database;
 fn candidate_evidence_resolves_the_referenced_session_event() {
     let mut conn = migrated_database();
     let trajectory = insert_or_get_trajectory(
-        &mut conn, "user", "antigravity", "conv-1", Some("proj_alpha"), "hash", 1_000, "full_auto", "t",
+        &mut conn,
+        "user",
+        "antigravity",
+        "conv-1",
+        Some("proj_alpha"),
+        "hash",
+        1_000,
+        "full_auto",
+        "t",
     )
     .unwrap();
     let event_id = insert_trajectory_event(
@@ -47,7 +55,10 @@ fn candidate_evidence_resolves_the_referenced_session_event() {
     let evidence = list_evidence(&conn, EvidenceOwner::Candidate("cand_1")).unwrap();
     assert_eq!(evidence.len(), 1);
     let item = &evidence[0];
-    assert_eq!(item.excerpt.as_deref(), Some("Don't edit generated files; run the codegen script."));
+    assert_eq!(
+        item.excerpt.as_deref(),
+        Some("Don't edit generated files; run the codegen script.")
+    );
     assert_eq!(item.trajectory_id.as_deref(), Some(trajectory.id.as_str()));
     assert_eq!(item.harness_id.as_deref(), Some("antigravity"));
     assert_eq!(item.role.as_deref(), Some("user"));

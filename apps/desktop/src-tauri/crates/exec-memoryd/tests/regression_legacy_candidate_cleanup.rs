@@ -17,8 +17,12 @@ fn insert(conn: &Connection, id: &str, origin: &str, status: &str, title: &str, 
 }
 
 fn status(conn: &Connection, id: &str) -> String {
-    conn.query_row("SELECT status FROM memory_candidates WHERE id = ?1", [id], |row| row.get(0))
-        .unwrap()
+    conn.query_row(
+        "SELECT status FROM memory_candidates WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -26,9 +30,23 @@ fn retires_only_pending_legacy_failure_log_suggestions() {
     let conn = migrated_database();
     let log = "When encountering: 36:55: execution error: System Events got an error\n\nSolution applied successfully";
     insert(&conn, "log", "legacy", "pending", "Fix for bash", log);
-    insert(&conn, "approved_log", "legacy", "approved", "Fix for bash", log);
+    insert(
+        &conn,
+        "approved_log",
+        "legacy",
+        "approved",
+        "Fix for bash",
+        log,
+    );
     insert(&conn, "scan", "scan", "pending", "Fix for bash", log);
-    insert(&conn, "rule", "legacy", "pending", "Run the package script", "Use npm run build before release.");
+    insert(
+        &conn,
+        "rule",
+        "legacy",
+        "pending",
+        "Run the package script",
+        "Use npm run build before release.",
+    );
 
     conn.execute_batch(MIGRATION_0019_SQL).unwrap();
 

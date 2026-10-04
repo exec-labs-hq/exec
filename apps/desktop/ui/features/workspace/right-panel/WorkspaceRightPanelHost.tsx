@@ -21,7 +21,7 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
   const rootLabel = workspaceRootLabel(props.rootPath, props.repository?.name);
   return <WorkspaceRailShell onResizeWidth={props.onResizeWidth} header={
     <WorkspaceRailDestinations activeTab={controller.tab}
-      reviewCommentCount={0} onSelect={controller.selectRailDestination} />
+      onSelect={controller.selectRailDestination} />
   }>
     <WorkspaceRailBranches tab={controller.tab}
       sessions={<WorkspaceRightPanelSessions repository={props.repository} thread={props.thread}
@@ -34,7 +34,8 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
         tabIsChanges={controller.tab === 'changes'} toggleSection={controller.toggleSection}
         toggleChangeFolder={controller.toggleChangeFolder}
         onOpenChange={props.onOpenChange} onOpenUnsavedChange={props.onOpenUnsavedChange}
-        onRequestReview={props.onRequestReview} />}
+        onRequestReview={props.onRequestReview} repository={props.repository} thread={props.thread}
+        onOpenWorkspacePath={props.onOpenWorkspacePath} />}
       files={<WorkspaceRightPanelFiles rootPath={props.rootPath} rootLabel={rootLabel} activeFilePath={props.activeFilePath}
         fileTree={controller.fileTree} fileSearch={controller.fileSearch} entryActions={controller.entryActions}
         sectionCollapsed={controller.sectionCollapsed} tabIsFiles={controller.tab === 'all'} toggleSection={controller.toggleSection}

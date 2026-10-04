@@ -19,7 +19,6 @@ type Dependencies struct {
 	Organizations     *handlers.Organizations
 	OrganizationUsage *handlers.OrganizationUsage
 	Loops             *handlers.Loops
-	Goals             *handlers.Goals
 	Orchestration     *handlers.Orchestration
 	Inference         *handlers.Inference
 	// OrganizationMemberships authorizes routes that act on a user's own data
@@ -65,9 +64,6 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		}
 		if d.Loops != nil {
 			mountLoops(p, d.Loops)
-		}
-		if d.Goals != nil {
-			mountGoals(p, d.Goals)
 		}
 		if d.Orchestration != nil {
 			mountOrchestration(p, d.Orchestration)
@@ -171,20 +167,6 @@ func mountLoops(r chi.Router, h *handlers.Loops) {
 		scoped.With(capability(organizations.CapabilityLoopsWrite)).Put("/{loop_id}", h.Put)
 		scoped.With(capability(organizations.CapabilityLoopsRead)).Get("/{loop_id}/runs", h.ListRuns)
 		scoped.With(capability(organizations.CapabilityLoopsWrite)).Put("/{loop_id}/runs/{run_id}", h.PutRun)
-	})
-}
-
-// mountGoals registers the organization-scoped team projection. Writes are
-// complete device snapshots and the Goals service enforces ownership after the
-// capability gate, so a teammate can never publish another person's execution.
-func mountGoals(r chi.Router, h *handlers.Goals) {
-	r.Route("/v1/organizations/{organization_id}/goals", func(scoped chi.Router) {
-		scoped.Use(authmw.RequireActiveOrganization)
-		scoped.With(capability(organizations.CapabilityGoalsRead)).Get("/", h.List)
-		scoped.With(capability(organizations.CapabilityGoalsRead)).Get("/{goal_id}", h.Get)
-		scoped.With(capability(organizations.CapabilityGoalsWrite)).Put("/{goal_id}", h.Put)
-		scoped.With(capability(organizations.CapabilityGoalsRead)).Get("/{goal_id}/runs", h.ListRuns)
-		scoped.With(capability(organizations.CapabilityGoalsWrite)).Put("/{goal_id}/runs/{run_id}", h.PutRun)
 	})
 }
 

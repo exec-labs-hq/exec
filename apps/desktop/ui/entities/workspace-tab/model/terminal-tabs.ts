@@ -1,5 +1,4 @@
 import { createWorkspaceTabId } from './id.js';
-import { activateTab } from './state.js';
 import type { WorkspaceTabsState } from './state.js';
 import type { TerminalLaunch, TerminalWorkspaceTab } from './types.js';
 

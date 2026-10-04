@@ -3,7 +3,7 @@
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
-use super::support::{goal_unavailable, invalid_request, repository_unavailable, storage_error};
+use super::support::{goal_unavailable, invalid_request, storage_error};
 use crate::dispatch::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
@@ -15,33 +15,11 @@ pub(super) fn dispatch(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
-        "goal_board_list" => board(services, context, decode(payload)?),
         "goal_get" => goal(services, context, decode(payload)?),
         "run_get" => run(services, context, decode(payload)?),
         "run_list" => runs(services, context, decode(payload)?),
         other => Err(unsupported(other)),
     }
-}
-
-fn board(
-    services: &Services,
-    context: &RequestContext,
-    args: GoalBoardArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let page = services
-        .store
-        .goal_board_page(
-            &context.principal.user_id,
-            &args.repository_id,
-            args.cursor.as_deref(),
-            args.limit.unwrap_or(50),
-        )
-        .map_err(|error| match error.as_str() {
-            "Repository is unavailable." => repository_unavailable(),
-            "Goal cursor is malformed" => invalid_request("That page cursor is invalid."),
-            _ => storage_error(error),
-        })?;
-    to_json(&page)
 }
 
 fn goal(
@@ -101,14 +79,6 @@ fn runs(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct GoalBoardArgs {
-    repository_id: String,
-    cursor: Option<String>,
-    limit: Option<i64>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct GoalGetArgs {
     goal_id: String,
     run_cursor: Option<String>,
@@ -133,7 +103,7 @@ struct RunListArgs {
 mod tests {
     use serde::de::DeserializeOwned;
 
-    use super::{GoalBoardArgs, GoalGetArgs, RunGetArgs, RunListArgs};
+    use super::{GoalGetArgs, RunGetArgs, RunListArgs};
 
     fn rejects_unknown<T: DeserializeOwned>(value: serde_json::Value) {
         assert!(serde_json::from_value::<T>(value).is_err());
@@ -141,13 +111,10 @@ mod tests {
 
     #[test]
     fn read_requests_are_strict_snake_case() {
-        assert!(serde_json::from_value::<GoalBoardArgs>(serde_json::json!({
-            "repository_id": "repo-1", "cursor": null, "limit": 20
+        assert!(serde_json::from_value::<GoalGetArgs>(serde_json::json!({
+            "goal_id": "goal-1", "run_cursor": null, "run_limit": 20
         }))
         .is_ok());
-        rejects_unknown::<GoalBoardArgs>(serde_json::json!({
-            "repository_id": "repo-1", "lane": "done"
-        }));
         rejects_unknown::<GoalGetArgs>(serde_json::json!({
             "goal_id": "goal-1", "run_cursor": null, "lane": "done"
         }));

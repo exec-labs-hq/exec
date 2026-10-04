@@ -1,8 +1,6 @@
 //! Workspace store operations.
 //!
-//! These mirror `src/store.rs` in the desktop shell. `delete_repository` is not
-//! served here: it first releases repository reviews through a desktop handle,
-//! so it stays a shell concern until that release path is portable.
+//! These mirror `src/store.rs` in the desktop shell.
 
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
@@ -60,21 +58,6 @@ pub(super) fn dispatch(
         }
         "delete_repository" => {
             let args: RepositoryArgs = decode(payload)?;
-            let released =
-                services
-                    .runtime
-                    .block_on(exec_domain::review::release_repository_reviews(
-                        services.review.clone(),
-                        user,
-                        &args.repository_id,
-                    ));
-            if !released {
-                return Err(ServiceError::new(
-                    "repository_release_incomplete",
-                    "This repository could not be removed. Try again.",
-                    true,
-                ));
-            }
             services
                 .store
                 .soft_delete_repository(user, &args.repository_id)

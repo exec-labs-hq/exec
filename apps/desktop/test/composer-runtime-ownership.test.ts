@@ -23,7 +23,6 @@ test('Composer runtime owns cross-surface dock state through narrow Workspace po
   assert.match(runtime, /const \[composerSendFailure, setComposerSendFailure\] = useState/);
   assert.match(runtime, /useWorkspaceComposerDestination\(\{[\s\S]*?pinnedDocumentTabId: pinnedPromptDocumentId,[\s\S]*?pinnedTerminalTabId: pinnedPromptTerminalTabId,[\s\S]*?\}, \{[\s\S]*?setPinnedDocumentTabId: setPinnedPromptDocumentId,[\s\S]*?setPinnedTerminalTabId: setPinnedPromptTerminalTabId,/);
   assert.match(runtime, /current\.filter\(\(item\) => item\.id !== id\)/);
-  assert.match(runtime, /new Set\(current\.map\(\(item\) => item\.id\)\)/);
   assert.match(runtime, /onInitialTextApplied: home\.takePendingComposerText,/);
   assert.match(runtime, /onInitialPastedTextAttachmentsApplied: home\.takePendingComposerPastedText,/);
   assert.match(runtime, /onContextConsumed: onContextCleared,/);

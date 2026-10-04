@@ -1,4 +1,4 @@
-import type { GoalBoardGoal, RunOutcome, RunPhase } from './goal-board.js';
+import type { GoalRecord, RunOutcome, RunPhase } from './goal-record.js';
 
 export type GoalTabView = 'runs' | 'plan' | 'changes';
 
@@ -33,7 +33,7 @@ export interface GoalTabRunPage {
 }
 
 export interface GoalTabDetail {
-  goal: GoalBoardGoal;
+  goal: GoalRecord;
   runs: GoalTabRunPage;
 }
 
@@ -134,7 +134,7 @@ function decodeRunPage(value: unknown): GoalTabRunPage {
   return { items: page.items.map(decodeRun), nextCursor: nullableString(page.nextCursor, 'runs.nextCursor') };
 }
 
-export function decodeGoalTabGoal(value: unknown): GoalBoardGoal {
+export function decodeGoalTabGoal(value: unknown): GoalRecord {
   const goal = record(value, 'Goal');
   return {
     id: stringValue(goal.id, 'goal.id'), userId: stringValue(goal.userId, 'goal.userId'),

@@ -72,7 +72,7 @@ func seedOrganization(t *testing.T, pool *pgxpool.Pool) string {
 	return orgID
 }
 
-func goalProjection(id string, version int64, remote string) LoopProjection {
+func loopProjection(id string, version int64, remote string) LoopProjection {
 	return LoopProjection{
 		ID:            id,
 		Project:       cloudrepos.Identity{CanonicalRemote: remote, Origin: cloudrepos.OriginRemote, DisplayName: "Acme"},
@@ -97,11 +97,11 @@ func TestLoopProjectionIsMonotonic(t *testing.T) {
 	loopID := "loop_t" + uniqueSuffix()
 	remote := "https://github.com/acme/" + uniqueSuffix()
 
-	if _, err := service.PutLoop(ctx, org, owner, goalProjection(loopID, 1, remote)); err != nil {
+	if _, err := service.PutLoop(ctx, org, owner, loopProjection(loopID, 1, remote)); err != nil {
 		t.Fatalf("first projection: %v", err)
 	}
 
-	newer := goalProjection(loopID, 4, remote)
+	newer := loopProjection(loopID, 4, remote)
 	newer.State = StatePaused
 	if _, err := service.PutLoop(ctx, org, owner, newer); err != nil {
 		t.Fatalf("newer projection: %v", err)
@@ -109,7 +109,7 @@ func TestLoopProjectionIsMonotonic(t *testing.T) {
 
 	// A version gap is not an error. A device whose intermediate update was lost
 	// still publishes complete state, so there is nothing to reconstruct.
-	stale := goalProjection(loopID, 2, remote)
+	stale := loopProjection(loopID, 2, remote)
 	stale.State = StateEnabled
 	applied, err := service.PutLoop(ctx, org, owner, stale)
 	if err != nil {
@@ -138,11 +138,11 @@ func TestLoopIdentifierCannotReachAnotherTenant(t *testing.T) {
 	loopID := "loop_t" + uniqueSuffix()
 
 	if _, err := service.PutLoop(ctx, firstOrg, firstOwner,
-		goalProjection(loopID, 1, "https://github.com/acme/"+uniqueSuffix())); err != nil {
+		loopProjection(loopID, 1, "https://github.com/acme/"+uniqueSuffix())); err != nil {
 		t.Fatal(err)
 	}
 
-	intruder := goalProjection(loopID, 99, "https://github.com/other/"+uniqueSuffix())
+	intruder := loopProjection(loopID, 99, "https://github.com/other/"+uniqueSuffix())
 	intruder.Name, intruder.Objective = "Stolen", "Stolen"
 	for _, actor := range []struct {
 		name string
@@ -182,7 +182,7 @@ func TestLocalOnlyProjectLoopsAreOwnerVisibleOnly(t *testing.T) {
 	org, owner, teammate := seedOrganization(t, pool), seedUser(t, pool), seedUser(t, pool)
 	loopID := "loop_t" + uniqueSuffix()
 
-	private := goalProjection(loopID, 1, "")
+	private := loopProjection(loopID, 1, "")
 	private.Project = cloudrepos.Identity{Origin: cloudrepos.OriginLocal, DisplayName: "Scratch"}
 	if _, err := service.PutLoop(ctx, org, owner, private); err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestRunProjectionMonotonicAndOwnerOnly(t *testing.T) {
 	org, owner, teammate := seedOrganization(t, pool), seedUser(t, pool), seedUser(t, pool)
 	loopID, runID := "loop_t"+uniqueSuffix(), "run_t"+uniqueSuffix()
 	if _, err := service.PutLoop(ctx, org, owner,
-		goalProjection(loopID, 1, "https://github.com/acme/"+uniqueSuffix())); err != nil {
+		loopProjection(loopID, 1, "https://github.com/acme/"+uniqueSuffix())); err != nil {
 		t.Fatal(err)
 	}
 

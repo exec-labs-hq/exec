@@ -5,8 +5,11 @@
 //! Every renderer-supplied path is validated against a registered repository
 //! root, so a Goal or Run can never write outside its real worktree.
 
+pub mod file_cache;
 pub mod file_channel;
 pub mod goal;
+pub mod plan;
+pub mod review;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -32,3 +35,6 @@ mod types;
 pub use types::*;
 mod workspace_files;
 pub use workspace_files::*;
+
+#[cfg(test)]
+mod file_cache_tests;

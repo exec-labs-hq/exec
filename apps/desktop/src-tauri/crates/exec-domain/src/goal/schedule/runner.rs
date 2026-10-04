@@ -11,7 +11,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::cloud_api::CloudGateway;
 use crate::event_sink::EventSink;
 use crate::store::Store;
 
@@ -37,30 +36,13 @@ pub trait CurrentUser: Send + Sync {
     fn current_user_id(&self) -> Option<String>;
 }
 
-/// Resolves the signed-in user and the organization selected by that session.
-///
-/// Projection credentials are organization-bound, so an outbox pass must never
-/// attempt rows owned by another organization. A missing organization simply
-/// leaves all rows pending until the user selects one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GoalProjectionScope {
-    pub user_id: String,
-    pub organization_id: Option<String>,
-}
-
-pub trait CurrentGoalProjectionScope: Send + Sync {
-    fn current_goal_projection_scope(&self) -> Option<GoalProjectionScope>;
-}
-
 /// The capabilities the Goal schedule passes need, chosen by the host process.
 pub struct GoalScheduleHost {
     pub runtime: Arc<GoalScheduleRuntime>,
     pub store: Arc<Store>,
     pub events: Arc<dyn EventSink>,
     pub notifications: Arc<dyn GoalNotificationDelivery>,
-    pub cloud: Arc<dyn CloudGateway>,
     pub current_user: Arc<dyn CurrentUser>,
-    pub projection_scope: Arc<dyn CurrentGoalProjectionScope>,
 }
 
 type Pass = fn(Arc<GoalScheduleHost>, String) -> Pin<Box<dyn Future<Output = PassOutcome> + Send>>;
@@ -79,38 +61,9 @@ pub fn start(host: Arc<GoalScheduleHost>) {
             .await
         })
     });
-    spawn_pass_loop(host.clone(), "notifications", |host, user| {
+    spawn_pass_loop(host, "notifications", |host, user| {
         Box::pin(async move {
             super::notifications::notification_pass(host.notifications.as_ref(), &host.store, &user)
-                .await
-        })
-    });
-    spawn_pass_loop(host.clone(), "projection_outbox", |host, user| {
-        Box::pin(async move {
-            let Some(scope) = host.projection_scope.current_goal_projection_scope() else {
-                return Ok(());
-            };
-            if scope.user_id != user {
-                return Err("goal_projection_scope_mismatch");
-            }
-            let Some(organization_id) = scope.organization_id else {
-                return Ok(());
-            };
-            let claim_store = host.store.clone();
-            let claim_user = user.clone();
-            let claim_organization = organization_id.clone();
-            let claimed = tokio::task::spawn_blocking(move || {
-                claim_store.claim_unassigned_goal_projections(
-                    &claim_user,
-                    &claim_organization,
-                    now_ms(),
-                )
-            })
-            .await;
-            if !matches!(claimed, Ok(Ok(_))) {
-                return Err("goal_projection_claim_failed");
-            }
-            super::outbox::outbox_pass(host.cloud.as_ref(), &host.store, &user, &organization_id)
                 .await
         })
     });

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "protocol_event_count": 14,
+  "protocol_event_count": 13,
   "events": [
     {
       "event": "exec://goal-schedules-changed",
@@ -66,11 +66,6 @@
       "event": "pty-data",
       "delivery": "owner-stream",
       "scope": "owner"
-    },
-    {
-      "event": "review:changed",
-      "delivery": "durable-state",
-      "scope": "principal"
     }
   ]
 }

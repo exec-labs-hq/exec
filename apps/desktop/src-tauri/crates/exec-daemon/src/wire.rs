@@ -122,6 +122,7 @@ pub enum WireShellEffect {
     TrashWorkspaceEntry { path: String, is_directory: bool },
     ChooseArtifactSavePath { suggested_name: String },
     OpenLocalPath { path: String },
+    RevealLocalPath { path: String },
 }
 
 /// The only values a native effect handler can return to the daemon.

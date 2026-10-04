@@ -1,9 +1,9 @@
 use rusqlite::{params, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::board::read_goal;
+use super::goal_rows::read_goal;
 use super::schedule::{next_due_after_ms, validate_schedule_duration};
-use super::{enqueue_goal_projection_by_id_in_transaction, GoalSchedule, Schedule, ScheduleState};
+use super::{GoalSchedule, Schedule, ScheduleState};
 
 const MAX_TITLE_BYTES: usize = 200;
 const MAX_OBJECTIVE_BYTES: usize = 16 * 1024;
@@ -66,7 +66,6 @@ impl Store {
         if changed != 1 {
             return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
         }
-        enqueue_goal_projection_by_id_in_transaction(&transaction, user_id, goal_id, now_ms)?;
         transaction.commit().map_err(db_error)?;
         drop(connection);
         self.goal_schedule(user_id, goal_id)?

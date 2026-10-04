@@ -1,13 +1,13 @@
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::board::require_live_repository;
 use super::definition_materialization::materialize_goal_definition;
+use super::goal_rows::require_live_repository;
+use super::key_allocation::allocate_goal_key;
 use super::schedule::validate_schedule_duration;
-use super::{enqueue_goal_projection_by_id_in_transaction, CreateScheduledGoal, GoalSchedule};
-use crate::goal::{next_goal_key, slug_base_from_objective, GoalSlug, KeyPrefix};
+use super::{CreateScheduledGoal, GoalSchedule};
+use crate::goal::{slug_base_from_objective, GoalSlug};
 
-const KEY_PREFIX: &str = "EXE";
 const MAX_TITLE_BYTES: usize = 200;
 const MAX_OBJECTIVE_BYTES: usize = 16 * 1024;
 
@@ -40,7 +40,6 @@ impl Store {
             .map_err(|error| error.to_string())?;
         let next_due_at_ms =
             super::schedule::next_due_after_ms(request.schedule, request.state, request.now_ms)?;
-        let prefix = KeyPrefix::parse(KEY_PREFIX).map_err(|error| error.to_string())?;
         let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -52,8 +51,7 @@ impl Store {
             request.repository_id,
             request.objective,
         )?;
-        let key = next_goal_key(&transaction, request.repository_id, &prefix)
-            .map_err(|error| error.to_string())?;
+        let key = allocate_goal_key(&transaction, request.repository_id)?;
         transaction
             .execute(
                 "INSERT INTO goals(
@@ -78,12 +76,6 @@ impl Store {
                 ],
             )
             .map_err(db_error)?;
-        enqueue_goal_projection_by_id_in_transaction(
-            &transaction,
-            request.user_id,
-            request.id,
-            request.now_ms,
-        )?;
         if materialize_artifacts {
             materialize_goal_definition(
                 &transaction,

@@ -23,7 +23,6 @@ pub mod paths;
 pub mod pty;
 pub mod reliability;
 pub mod repository_operations;
-pub mod review;
 pub mod storage;
 pub mod store;
 pub mod subscriber;

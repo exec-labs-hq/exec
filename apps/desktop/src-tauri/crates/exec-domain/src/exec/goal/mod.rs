@@ -18,4 +18,6 @@ mod run_dir;
 pub(crate) use brief::{write_brief, GoalBrief};
 
 #[cfg(test)]
+mod planning_tests;
+#[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 const EXEC_PLANNING_INSTRUCTION = [
   'Use the exec-planning skill.',
-  'This is an Exec Plan-mode session. Create and validate the run-local Markdown plan before replying.',
-  'Keep the chat response very brief. Do not modify product files, start reviews, or delegate work.',
+  'This is an Exec Plan-mode session. Create and validate the Markdown plan folder before replying.',
+  'Keep the chat response very brief. Do not modify product files, start reviews, or delegate work until the plan is approved.',
   '',
   'User request:',
 ].join('\n');

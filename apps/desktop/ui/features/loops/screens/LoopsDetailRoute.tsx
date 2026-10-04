@@ -49,7 +49,6 @@ export function LoopsDetailRoute({
         onEdit={() => controller.setDraft(draftFromLoop(loop))}
         onTogglePause={() => controller.togglePause(loop)}
         onDelete={() => controller.setConfirmDelete(loop)}
-        onOpenBoard={() => onNavigate('plans')}
       />
 
       <LoopActionConfirmations

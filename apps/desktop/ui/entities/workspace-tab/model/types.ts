@@ -1,8 +1,4 @@
 import type { FileMetadata } from '../../workspace/model/file-metadata.js';
-import type {
-  WorkspaceReviewComment,
-  WorkspaceReviewFindingGroup,
-} from '../../workspace/model/review.js';
 
 interface WorkspaceTabBase<Kind extends string> {
   id: string;
@@ -83,23 +79,6 @@ export interface DiffWorkspaceTab extends WorkspaceTabBase<'diff'> {
   dirty: boolean;
   error: string | null;
   hasErrors: boolean;
-  /** Transient review context rendered at a validated source line, never saved content. */
-  reviewFinding: ReviewFindingContext | null;
-}
-
-/** The durable comment and captured-tree identity behind an open review finding. */
-export interface ReviewFindingContext {
-  comment: WorkspaceReviewComment;
-  /** Present when several reports are shown as one consensus finding. */
-  group?: WorkspaceReviewFindingGroup;
-  reviewedTreeOid: string;
-  /** The best-effort tree read when this finding was opened. */
-  currentTreeOid: string | null;
-}
-
-/** A source-less review finding gets a detail tab rather than a fabricated file. */
-export interface ReviewFindingWorkspaceTab extends WorkspaceTabBase<'review-finding'> {
-  finding: ReviewFindingContext;
 }
 
 /**

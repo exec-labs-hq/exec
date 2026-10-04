@@ -1,9 +1,7 @@
 use rusqlite::{params, OptionalExtension, Row, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::{
-    enqueue_goal_projection_by_id_in_transaction, GoalRecord, GoalSchedule, GoalScheduleUpdate,
-};
+use super::{GoalRecord, GoalSchedule, GoalScheduleUpdate};
 use crate::goal::schedule::{from_ms, shortest_interval_seconds, to_ms, Schedule, ScheduleState};
 use crate::goal::GoalSlug;
 
@@ -136,12 +134,6 @@ impl Store {
         if changed != 1 {
             return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
         }
-        enqueue_goal_projection_by_id_in_transaction(
-            &transaction,
-            user_id,
-            goal_id,
-            update.now_ms,
-        )?;
         transaction.commit().map_err(db_error)?;
         drop(connection);
         self.goal_schedule(user_id, goal_id)?
@@ -196,7 +188,6 @@ impl Store {
         if changed != 1 {
             return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
         }
-        enqueue_goal_projection_by_id_in_transaction(&transaction, user_id, goal_id, now_ms)?;
         transaction.commit().map_err(db_error)?;
         drop(connection);
         self.goal(user_id, goal_id)?

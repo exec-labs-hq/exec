@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::run_notifications::enqueue_run_notification;
 use super::runs::row_to_run;
-use super::{enqueue_run_projection_in_transaction, ClaimedRunJob, RunRecord};
+use super::{ClaimedRunJob, RunRecord};
 
 pub const RUN_JOB_LEASE_MS: i64 = 30_000;
 pub const MAX_RUN_JOB_ATTEMPTS: i64 = 5;
@@ -74,7 +74,6 @@ fn settle_failed(
         .map_err(db_error)?;
     if let Some(run) = read_run(transaction, user_id, run_id)? {
         enqueue_run_notification(transaction, &run, now_ms)?;
-        enqueue_run_projection_in_transaction(transaction, &run, now_ms)?;
     }
     Ok(())
 }
@@ -133,7 +132,6 @@ impl Store {
             .map_err(db_error)?;
         let run = read_run(&transaction, user_id, &run_id)?
             .ok_or_else(|| "Run is unavailable.".to_string())?;
-        enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(Some(ClaimedRunJob {
             objective: run.brief_snapshot.clone(),
@@ -224,9 +222,6 @@ impl Store {
                         params![&run_id, now_ms],
                     )
                     .map_err(db_error)?;
-                if let Some(run) = read_run(&transaction, user_id, &run_id)? {
-                    enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
-                }
             }
         }
         let overdue = {
@@ -254,7 +249,6 @@ impl Store {
                 .map_err(db_error)?;
             if let Some(run) = read_run(&transaction, user_id, &run_id)? {
                 enqueue_run_notification(&transaction, &run, now_ms)?;
-                enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
             }
         }
         transaction.commit().map_err(db_error)?;

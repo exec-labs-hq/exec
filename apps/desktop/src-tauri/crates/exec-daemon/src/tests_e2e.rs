@@ -61,9 +61,10 @@ fn daemon_boot_publishes_the_complete_planning_skill_to_a_fresh_compatible_home(
         .contains("# Exec Planning"));
     assert!(std::fs::read_to_string(skill.join("artifact-contract.md"))
         .expect("planning artifact contract")
-        .contains(".exec/goals/<goal-slug>/runs/<run-id>/"));
-    assert!(std::fs::read_to_string(skill.join("planning-driver.py"))
-        .expect("planning skill driver")
+        .contains(".exec/plans/<KEY>-<slug>/"));
+    assert!(skill.join("planning-driver.py").is_file());
+    assert!(std::fs::read_to_string(skill.join("plan_store.py"))
+        .expect("planning skill store module")
         .contains("EXEC_PLANNING_DIR"));
 
     drop(daemon);

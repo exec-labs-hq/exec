@@ -1,12 +1,9 @@
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::board::{read_goal, RUN_COLUMNS};
+use super::goal_rows::{read_goal, RUN_COLUMNS};
 use super::runs::row_to_run;
-use super::{
-    enqueue_goal_projection_in_transaction, enqueue_run_projection_in_transaction,
-    GoalRunAdmission, GoalRunSkipReason, RunRecord,
-};
+use super::{GoalRunAdmission, GoalRunSkipReason, RunRecord};
 
 const MAX_REQUEST_ID_BYTES: usize = 128;
 
@@ -155,8 +152,6 @@ impl Store {
             .map_err(db_error)?;
         let run = read_run_for_key(&transaction, user_id, &activation_key)?
             .ok_or_else(|| "Run was not persisted.".to_string())?;
-        enqueue_goal_projection_in_transaction(&transaction, &goal, now_ms)?;
-        enqueue_run_projection_in_transaction(&transaction, &run, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(GoalRunAdmission::Admitted(run))
     }

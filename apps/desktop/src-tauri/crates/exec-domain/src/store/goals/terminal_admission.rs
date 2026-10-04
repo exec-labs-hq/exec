@@ -15,12 +15,8 @@ use sha2::{Digest, Sha256};
 
 use super::super::{db_error, Store};
 use super::admission::allocate_goal_slug;
-use super::{
-    enqueue_goal_projection_by_id_in_transaction, enqueue_run_projection_by_id_in_transaction,
-};
-use crate::goal::{next_goal_key, title_from_objective, KeyPrefix};
-
-const KEY_PREFIX: &str = "EXE";
+use super::key_allocation::allocate_goal_key;
+use crate::goal::title_from_objective;
 
 /// A terminal session is bounded but generous: it can legitimately stay open for
 /// a long working day before its ceiling is a safety net rather than a policy.
@@ -132,7 +128,6 @@ impl Store {
                 params![run_id, now_ms],
             )
             .map_err(db_error)?;
-        enqueue_run_projection_by_id_in_transaction(&transaction, user_id, &run_id, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(Some(run_id))
     }
@@ -248,7 +243,6 @@ fn ensure_terminal_run(
             params![run_id, thread_id, terminal_slot_id, harness_id, now_ms],
         )
         .map_err(db_error)?;
-    enqueue_run_projection_by_id_in_transaction(transaction, user_id, &run_id, now_ms)?;
 
     Ok(Some(TerminalRunAdmission {
         run_id,
@@ -294,9 +288,7 @@ fn ensure_terminal_goal(
     let title = title_from_objective(objective)
         .ok_or_else(|| "Goal objective is not valid.".to_string())?;
     let slug = allocate_goal_slug(transaction, user_id, repository_id, objective)?;
-    let prefix = KeyPrefix::parse(KEY_PREFIX).map_err(|error| error.to_string())?;
-    let key =
-        next_goal_key(transaction, repository_id, &prefix).map_err(|error| error.to_string())?;
+    let key = allocate_goal_key(transaction, repository_id)?;
     transaction
         .execute(
             "INSERT INTO goals(
@@ -315,6 +307,5 @@ fn ensure_terminal_goal(
             ],
         )
         .map_err(db_error)?;
-    enqueue_goal_projection_by_id_in_transaction(transaction, user_id, &goal_id, now_ms)?;
     Ok(goal_id)
 }

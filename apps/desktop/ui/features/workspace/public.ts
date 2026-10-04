@@ -30,7 +30,7 @@ export { WorkspaceRailBranches } from './rail/WorkspaceRailBranches.js';
 export { WorkspaceRailChangesBranch } from './rail/WorkspaceRailChangesBranch.js';
 export { WorkspaceRailDestinations } from './rail/WorkspaceRailDestinations.js';
 export { WorkspaceRailShell } from './rail/WorkspaceRailShell.js';
-export type { WorkspaceRailChangesView, WorkspaceRailTab } from './rail/model.js';
+export type { WorkspaceRailTab } from './rail/model.js';
 export {
   relativePath,
   SEARCH_RESULT_LIMIT,
@@ -90,8 +90,4 @@ export type {
 export { WorkspaceChrome } from './screens/WorkspaceChrome.js';
 export { WorkspaceScreen } from './screens/WorkspaceScreen.js';
 export { WorkspaceRightPanelHost } from './right-panel/WorkspaceRightPanelHost.js';
-export type {
-  ReviewFindingOpenRequest,
-  RightPanelProps,
-  WorkspaceReviewComposerContextItem,
-} from './right-panel/model.js';
+export type { RightPanelProps } from './right-panel/model.js';

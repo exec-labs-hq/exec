@@ -309,12 +309,6 @@
       "area": "shell"
     },
     {
-      "name": "cloud_goal_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
       "name": "coding_harness_usage_report",
       "scope": "core",
       "lane": "unary",
@@ -514,12 +508,6 @@
     },
     {
       "name": "goal_archive",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "goal_board_list",
       "scope": "core",
       "lane": "unary",
       "area": "goals"
@@ -952,9 +940,9 @@
     },
     {
       "name": "open_path_external",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "orchestration_ask_parent",
@@ -1239,6 +1227,18 @@
       "area": "shell"
     },
     {
+      "name": "plan_board_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
+      "name": "plan_file_read",
+      "scope": "core",
+      "lane": "unary",
+      "area": "goals"
+    },
+    {
       "name": "pty_close",
       "scope": "core",
       "lane": "stream",
@@ -1293,6 +1293,12 @@
       "area": "shell"
     },
     {
+      "name": "authorize_document_path",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "read_dir",
       "scope": "core",
       "lane": "unary",
@@ -1330,8 +1336,8 @@
     },
     {
       "name": "resolve_workspace_file_link",
-      "scope": "shell",
-      "lane": "shell",
+      "scope": "core",
+      "lane": "unary",
       "area": "filesystem"
     },
     {
@@ -1366,99 +1372,27 @@
     },
     {
       "name": "reveal_path",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "reveal_workspace_entry",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "review_consented_providers",
       "scope": "core",
       "lane": "unary",
-      "area": "review"
+      "area": "filesystem"
     },
     {
-      "name": "review_current_tree",
+      "name": "review_plan_list",
       "scope": "core",
       "lane": "unary",
-      "area": "review"
+      "area": "goals"
     },
     {
-      "name": "review_prepare_worktree",
+      "name": "review_workspace_list",
       "scope": "core",
       "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_grant_provider_consent",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_list_workspace_batches",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_operation_status",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_reconcile",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_revoke_provider_consent",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_secret_shaped_paths",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_start_workspace_batch",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_stop_batch",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_stop_run",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_workspace_comments",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
-    },
-    {
-      "name": "review_workspace_finding_view",
-      "scope": "core",
-      "lane": "unary",
-      "area": "review"
+      "area": "goals"
     },
     {
       "name": "run_acknowledge",

@@ -1,7 +1,9 @@
 import '@xterm/xterm/css/xterm.css';
 
 import { FitAddon } from '@xterm/addon-fit';
-import { Terminal, type ITheme } from '@xterm/xterm';
+import { Terminal, type ILink, type ITheme } from '@xterm/xterm';
+
+import { openExternalUrl } from '../../../platform/tauri/window.js';
 
 import {
   onPtyData,
@@ -27,10 +29,20 @@ interface TerminalViewRecord {
   fit: FitAddon;
   input: { dispose: () => void };
   resize: { dispose: () => void };
+  linkProvider: { dispose: () => void };
 }
 
 const views = new Map<string, Map<string, TerminalViewRecord>>();
 const listenerCleanup = new Map<string, () => void>();
+const linkHandlers = new Map<string, (url: string) => void>();
+
+export function setTerminalLinkHandler(threadId: string, slotId: string, handler: (url: string) => void): void {
+  linkHandlers.set(`${threadId}:${slotId}`, handler);
+}
+
+export function clearTerminalLinkHandler(threadId: string, slotId: string): void {
+  linkHandlers.delete(`${threadId}:${slotId}`);
+}
 
 const cssVar = (name: string, fallback: string): string =>
   typeof window === 'undefined' ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -62,9 +74,43 @@ export function terminalViewRecord(threadId: string, slotId: string): TerminalVi
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
+  const linkProvider = term.registerLinkProvider({
+    provideLinks(bufferLineNumber: number, callback: (links: ILink[] | undefined) => void): void {
+      const line = term.buffer.active.getLine(bufferLineNumber - 1);
+      if (!line) {
+        callback(undefined);
+        return;
+      }
+      const lineText = line.translateToString(true);
+      const urlRegex = /(?:https?:\/\/|www\.)[^\s<>"'()[\]]+/gi;
+      const links: ILink[] = [];
+      let match: RegExpExecArray | null;
+      while ((match = urlRegex.exec(lineText)) !== null) {
+        const rawUrl = match[0];
+        const normalizedUrl = rawUrl.startsWith('www.') ? `https://${rawUrl}` : rawUrl;
+        const startX = match.index + 1;
+        const endX = match.index + rawUrl.length;
+        links.push({
+          range: {
+            start: { x: startX, y: bufferLineNumber },
+            end: { x: endX, y: bufferLineNumber },
+          },
+          text: normalizedUrl,
+          decorations: { pointerCursor: true, underline: true },
+          activate(_event: MouseEvent, text: string) {
+            const handler = linkHandlers.get(`${threadId}:${slotId}`);
+            if (handler) handler(text);
+            else void openExternalUrl(text);
+          },
+        });
+      }
+      callback(links.length > 0 ? links : undefined);
+    },
+  });
   const record: TerminalViewRecord = {
     term,
     fit,
+    linkProvider,
     input: term.onData((data) => {
       const wireId = terminalOwner.snapshot(threadId, slotId)?.wireId;
       if (wireId) void ptyWrite(wireId, data);
@@ -97,7 +143,9 @@ function disposeTerminalView(threadId: string, slotId: string): void {
   if (!slots || !record) return;
   record.input.dispose();
   record.resize.dispose();
+  record.linkProvider.dispose();
   record.term.dispose();
+  linkHandlers.delete(`${threadId}:${slotId}`);
   slots.delete(slotId);
   if (slots.size === 0) views.delete(threadId);
 }

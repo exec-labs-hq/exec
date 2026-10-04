@@ -16,7 +16,6 @@ use exec_domain::harness_host::runtime::{HarnessHostRuntime, HarnessRuntimeCapab
 use exec_domain::orchestration::skills::publish_first_use;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
 use exec_domain::pty::PtyManager;
-use exec_domain::review::{ReviewCapabilities, ReviewCoordinator};
 use exec_domain::store::Store;
 use exec_domain::tasks::TaskService;
 use exec_domain::terminal_agents::TerminalAgentService;
@@ -80,6 +79,20 @@ pub fn boot(data_root: &Path) -> Result<Daemon, Box<dyn std::error::Error>> {
 
 /// Opens all daemon-owned state and begins daemon-owned background work.
 pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std::error::Error>> {
+    boot_configured(config, true)
+}
+
+/// Focused unit fixtures drive daemon work explicitly and own a temporary root.
+/// Skip perpetual work and the Memory child so the root can be removed on drop.
+#[cfg(test)]
+pub(crate) fn boot_test_fixture(data_root: &Path) -> Result<Daemon, Box<dyn std::error::Error>> {
+    boot_configured(&DaemonBootConfig::temporary(data_root), false)
+}
+
+fn boot_configured(
+    config: &DaemonBootConfig,
+    start_background_services: bool,
+) -> Result<Daemon, Box<dyn std::error::Error>> {
     let data_root = &config.data_root;
     let home = &config.home_root;
     let lock = DataRootLock::acquire(data_root)?;
@@ -193,18 +206,6 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
         publish_first_use(&store, home, now);
     }
 
-    // The review lifecycle coordinator. Its reconciliation is per-user, so on
-    // the signed-out M6 root it does nothing until a session owns it (M7); this
-    // completes the brain-owned registration the work order requires.
-    let review = Arc::new(ReviewCoordinator::new(
-        store.clone(),
-        harness.clone(),
-        ReviewCapabilities {
-            events: events.clone() as Arc<dyn EventSink>,
-            private_roots: private.clone(),
-        },
-    ));
-
     let terminal_agents = TerminalAgentService::new();
     let agent_sessions = AgentSessionService::new();
     let coding_harness_usage = CodingHarnessUsageService::new();
@@ -217,14 +218,16 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     let memory = Arc::new(
         crate::memory::MemorySupervisor::new(&private.root).map_err(|e| boxed(e.message))?,
     );
-    if let Err(error) = background.block_on(memory.start()) {
-        eprintln!("[execd] memory service startup deferred: {}", error.message);
+    if start_background_services {
+        if let Err(error) = background.block_on(memory.start()) {
+            eprintln!("[execd] memory service startup deferred: {}", error.message);
+        }
+        let completion_hints = {
+            let _runtime = background.enter();
+            crate::memory::hints::MemoryCompletionHints::start(memory.manager().clone())
+        };
+        ptys.set_memory_completion_sink(completion_hints);
     }
-    let completion_hints = {
-        let _runtime = background.enter();
-        crate::memory::hints::MemoryCompletionHints::start(memory.manager().clone())
-    };
-    ptys.set_memory_completion_sink(completion_hints);
     let judge_executor = crate::memory::judge_exec::JudgeExecutor::new(cloud.clone());
     let memory_provider = crate::memory::MemoryProvider::new(
         memory.manager().clone(),
@@ -238,7 +241,6 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
         ptys,
         harness: harness.clone(),
         tasks,
-        review,
         terminal_agents,
         agent_sessions,
         coding_harness_usage,
@@ -263,7 +265,9 @@ pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std
     // daemon holds for its lifetime. These are the loops the M6 work order says
     // execd must own; on the temporary root they tick and no-op while signed
     // out, exactly as the desktop does.
-    start_background_loops(&background, &services, judge_executor);
+    if start_background_services {
+        start_background_loops(&background, &services, judge_executor);
+    }
 
     Ok(Daemon {
         services,
@@ -325,9 +329,7 @@ fn start_background_loops(
         store: services.store.clone(),
         events: services.events.clone() as Arc<dyn EventSink>,
         notifications: Arc::new(DaemonNotificationDelivery),
-        cloud: services.cloud.clone(),
         current_user: services.session.clone(),
-        projection_scope: services.session.clone(),
     });
 
     let guard = runtime.enter();

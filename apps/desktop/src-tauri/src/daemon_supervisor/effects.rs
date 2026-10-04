@@ -33,12 +33,27 @@ impl ShellEffectResponder for DesktopEffects {
             WireShellEffect::ChooseArtifactSavePath { suggested_name } => {
                 choose_save_path(&self.app, &suggested_name)
             }
-            WireShellEffect::OpenLocalPath { path } => {
-                tauri_plugin_opener::open_path(path, None::<&str>)
+            WireShellEffect::OpenLocalPath { path } => open_local_path(&path),
+            WireShellEffect::RevealLocalPath { path } => {
+                tauri_plugin_opener::reveal_item_in_dir(path)
                     .map(|_| WireShellEffectResult::Completed)
                     .unwrap_or(WireShellEffectResult::Failed)
             }
         }
+    }
+}
+
+/// Open a daemon-authorized path with its default application. Windows goes
+/// through `ShellExecuteW` so the path is never reparsed as `cmd.exe` arguments.
+fn open_local_path(path: &str) -> WireShellEffectResult {
+    #[cfg(target_os = "windows")]
+    let opened = crate::windows_shell::open_path(std::ffi::OsStr::new(path)).is_ok();
+    #[cfg(not(target_os = "windows"))]
+    let opened = tauri_plugin_opener::open_path(path, None::<&str>).is_ok();
+    if opened {
+        WireShellEffectResult::Completed
+    } else {
+        WireShellEffectResult::Failed
     }
 }
 

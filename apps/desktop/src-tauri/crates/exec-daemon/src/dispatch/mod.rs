@@ -26,7 +26,6 @@ mod operation;
 pub(crate) mod orchestration;
 pub(crate) mod pty;
 mod repository_operations;
-mod review;
 mod storage;
 mod store;
 mod support;
@@ -80,7 +79,6 @@ const AREAS: &[(AreaSupports, AreaDispatch)] = &[
         repository_operations::supports,
         repository_operations::dispatch,
     ),
-    (review::supports, review::dispatch),
     (terminal_agents::supports, terminal_agents::dispatch),
     (storage::supports, storage::dispatch),
     (tasks::supports, tasks::dispatch),

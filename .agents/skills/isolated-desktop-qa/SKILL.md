@@ -79,3 +79,5 @@ For bridge validation, start/reuse `make qa-dev`, run `python3 scripts/qa/contro
 | `applied: true`, but no visible change | Do not record a pass. Inspect the screenshot, UI state, and agent/terminal process; use a fresh tab if the old terminal is unresponsive. |
 
 The socket and screenshot are private to the selected app-data root. Treat signed-in frames as sensitive. Stop **only the dev process you started** when finished; do not stop the user's pre-existing stack. For implementation details and platform limits, read [same-login runtime](references/same-login-runtime.md). For temporary UI event tracing during a bug fix, read [diagnostic overlay](references/overlay.md).
+
+For the separate signed-out QA profile, run `make qa-stop` from the repository root when finished. It stops this checkout's QA launcher, app, and port 5174 server, which releases the app's retained memory, then removes only the QA Rust build output. It is safe to run again when QA is already stopped. Do not use `make stop` for QA; that target also stops ordinary development and Docker services.

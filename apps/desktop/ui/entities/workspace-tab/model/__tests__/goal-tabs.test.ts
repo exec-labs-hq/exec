@@ -1,28 +1,8 @@
 import assert from 'node:assert/strict';
 import { deserializeWorkspaceTabs } from '../deserialization-v1.js';
-import { openGoalTab, setGoalTabView } from '../goal-tabs.js';
+import { setGoalTabView } from '../goal-tabs.js';
 import type { WorkspaceTabsState } from '../state.js';
 import { test } from 'vitest';
-
-test('goals are first-class tabs deduplicated by Goal identity', () => {
-  let state: WorkspaceTabsState = { tabs: [], activeId: '' };
-  state = openGoalTab(state, {
-    goalId: 'goal-auth', planId: 'plan-auth', title: 'Authentication',
-  });
-  const goalTabId = state.activeId;
-
-  state = openGoalTab(state, {
-    goalId: 'goal-auth', planId: 'plan-auth', title: 'Renamed remotely',
-  });
-
-  assert.equal(state.activeId, goalTabId);
-  assert.equal(state.tabs.filter((tab) => tab.kind === 'goal').length, 1);
-  const goal = state.tabs.find((tab) => tab.id === goalTabId);
-  assert.ok(goal?.kind === 'goal');
-  assert.equal(goal.goalId, 'goal-auth');
-  assert.equal(goal.planId, 'plan-auth');
-  assert.equal(goal.title, 'Renamed remotely');
-});
 
 test('a stale v1 Plan tab is discarded instead of manufacturing a Goal tab', () => {
   const restored = deserializeWorkspaceTabs(JSON.stringify({
@@ -41,14 +21,15 @@ test('a stale v1 Plan tab is discarded instead of manufacturing a Goal tab', () 
   assert.equal(restored.activeId, '');
 });
 
-test('opening an existing Goal honors an explicit view and view changes persist by tab id', () => {
-  let state: WorkspaceTabsState = { tabs: [], activeId: '' };
-  state = openGoalTab(state, { goalId: 'goal-auth', planId: 'plan-auth', title: 'Authentication' });
-  const tabId = state.activeId;
-  state = openGoalTab(state, {
-    goalId: 'goal-auth', planId: 'plan-auth', title: 'Authentication', view: 'changes',
-  });
-  state = setGoalTabView(state, tabId, 'plan');
+test('a restored Goal tab persists view changes by tab id, and the retired Plan view maps to Activity', () => {
+  let state: WorkspaceTabsState = {
+    tabs: [{ id: 'goal-tab-1', kind: 'goal', goalId: 'goal-auth', planId: 'plan-auth', title: 'Authentication', view: 'runs' }],
+    activeId: 'goal-tab-1',
+  };
+  state = setGoalTabView(state, 'goal-tab-1', 'changes');
+  assert.equal(state.tabs[0]?.kind === 'goal' && state.tabs[0].view, 'changes');
+
+  state = setGoalTabView(state, 'goal-tab-1', 'plan');
 
   const tab = state.tabs[0];
   assert.ok(tab?.kind === 'goal');

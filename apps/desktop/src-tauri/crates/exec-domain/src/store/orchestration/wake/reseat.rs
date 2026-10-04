@@ -7,7 +7,7 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::super::super::{db_error, Store};
-use crate::store::goals::{enqueue_run_projection_by_id_in_transaction, RunRecord};
+use crate::store::goals::RunRecord;
 
 /// The durable context required to create a replacement parent conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,7 +146,6 @@ impl Store {
             transaction.commit().map_err(db_error)?;
             return Ok(None);
         }
-        enqueue_run_projection_by_id_in_transaction(&transaction, user_id, run_id, now_ms)?;
         transaction.commit().map_err(db_error)?;
         drop(connection);
 

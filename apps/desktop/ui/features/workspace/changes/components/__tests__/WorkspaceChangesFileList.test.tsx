@@ -33,9 +33,8 @@ afterEach(async () => {
   host.remove();
 });
 
-test('preserves unsaved-first file rows, review navigation, and refresh accessibility', async () => {
+test('preserves unsaved-first file rows, file navigation, and refresh accessibility', async () => {
   const onOpenChange = vi.fn();
-  const onOpenReviewPath = vi.fn();
   const onRefresh = vi.fn();
   await act(async () => {
     root.render(
@@ -46,13 +45,11 @@ test('preserves unsaved-first file rows, review navigation, and refresh accessib
         loading={false}
         error={null}
         sectionCollapsed={false}
-        reviewCountsByPath={{ 'src/saved.ts': 2 }}
         onToggleSection={vi.fn()}
         onRefresh={onRefresh}
         isFolderCollapsed={() => false}
         onToggleFolder={vi.fn()}
         onOpenChange={onOpenChange}
-        onOpenReviewPath={onOpenReviewPath}
         renderFolderIcon={(name) => <span data-folder-icon={name} />}
         renderFileIcon={(name) => <span data-file-icon={name} />}
         visibleStatus={(status) => ({ label: status, className: 'text-success' })}
@@ -69,10 +66,6 @@ test('preserves unsaved-first file rows, review navigation, and refresh accessib
   const rowButton = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('draft.ts'));
   await act(async () => rowButton?.click());
   expect(onOpenChange).toHaveBeenCalledWith(expect.objectContaining({ source: 'unsaved', path: 'src/draft.ts' }));
-
-  const reviewButton = host.querySelector<HTMLButtonElement>('[aria-label="2 AI review comments on src/saved.ts"]');
-  await act(async () => reviewButton?.click());
-  expect(onOpenReviewPath).toHaveBeenCalledWith('src/saved.ts');
 });
 
 test('keeps the fixed review and placeholder pull-request action order', async () => {

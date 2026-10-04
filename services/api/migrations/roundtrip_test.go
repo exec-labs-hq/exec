@@ -103,13 +103,13 @@ func triggerExists(t *testing.T, db *sql.DB, table, trigger string) bool {
 
 func TestPlanRetirementPreservesGoalAndRunHistoryAcrossRollback(t *testing.T) {
 	db := migrationDB(t)
-	migrate(t, db, "up")
+	// 000026 later drops the Goal tables, so this test works at version 25.
+	migrateUpTo(t, db, 25)
 	// Just before 000018_retire_plans, the migration under test.
 	migrateDownTo(t, db, 17)
 
 	t.Cleanup(func() {
 		migrate(t, db, "up")
-		exec(t, db, `DELETE FROM retired_plans.goal_plan_links WHERE goal_id='goal_retirement_rt'`)
 		exec(t, db, `DELETE FROM organizations WHERE id='org_retirementrt'`)
 		exec(t, db, `DELETE FROM users WHERE id='user_retirementrt'`)
 	})
@@ -134,7 +134,7 @@ func TestPlanRetirementPreservesGoalAndRunHistoryAcrossRollback(t *testing.T) {
 		'run_retirement_rt','org_retirementrt','goal_retirement_rt',1,1,'plan','planning',1
 	)`)
 
-	migrate(t, db, "up")
+	migrateUpTo(t, db, 25)
 
 	var origin, trigger, archivedPlanID string
 	if err := db.QueryRow(`SELECT origin FROM goals WHERE id='goal_retirement_rt'`).Scan(&origin); err != nil {

@@ -66,11 +66,6 @@
       "event": "pty-data",
       "delivery": "owner-stream",
       "scope": "owner"
-    },
-    {
-      "event": "review:changed",
-      "delivery": "durable-state",
-      "scope": "principal"
     }
   ]
 }

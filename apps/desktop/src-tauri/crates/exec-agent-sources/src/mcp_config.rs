@@ -63,7 +63,9 @@ pub fn antigravity_memory_tools_status(user_home: &Path) -> SourceMcpToolsStatus
         .unwrap_or_default();
     tools_status(|tool| {
         let permission = format!("mcp(exec/{tool})");
-        allow.iter().any(|value| value.as_str() == Some(&permission))
+        allow
+            .iter()
+            .any(|value| value.as_str() == Some(&permission))
     })
 }
 
@@ -266,7 +268,10 @@ mod tests {
             antigravity_memory_tools_status(tmp.path()),
             SourceMcpToolsStatus::NotConfigured
         );
-        assert!(!agy_dir.join("settings.json").exists(), "probe must not write");
+        assert!(
+            !agy_dir.join("settings.json").exists(),
+            "probe must not write"
+        );
 
         let partial = json!({ "permissions": { "allow": [
             "mcp(exec/memory_search)", "mcp(exec/memory_get)", "mcp(exec/memory_feedback)",

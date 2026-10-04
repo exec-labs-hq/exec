@@ -42,7 +42,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     terminal: { openTerminalAgentTab: terminal.openTerminalAgentTab },
     workspace: { setValue: root.setWorkspace },
   });
-  const goals = useConsoleGoalAssembly({ root, shell, workspace });
+  const goals = useConsoleGoalAssembly({ root, workspace });
   const conversation = useConsoleConversationCore({ root, shell, workspace });
   const lifecycle = useConsoleConversationLifecycle({ conversation, root, shell, workspace });
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });

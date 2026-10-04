@@ -5,18 +5,16 @@
 
 mod admission;
 mod artifact_materialization;
-mod board;
 mod conversation_tracking;
 mod definition_materialization;
 mod goal_creation;
+mod goal_rows;
+mod key_allocation;
 mod manual_admission;
 mod mutations;
-mod projection_claim;
-mod projection_index;
-mod projection_outbox;
-mod projection_outbox_drain;
-mod projection_payload;
-mod projections;
+mod plan_board;
+mod plan_provisioning;
+mod review_reports;
 mod run_access;
 mod run_admission_types;
 mod run_job_activation;
@@ -40,27 +38,19 @@ mod types;
 pub(crate) use crate::goal::schedule::{Schedule, ScheduleState};
 pub(crate) use admission::{ensure_chat_goal, ensure_chat_run, ChatRunAdmission};
 pub use conversation_tracking::TrackedConversationGoal;
-pub(crate) use projection_outbox::{
-    archive_repository_goals_and_enqueue_in_transaction,
-    enqueue_goal_projection_by_id_in_transaction, enqueue_goal_projection_in_transaction,
-    enqueue_run_projection_by_id_in_transaction, enqueue_run_projection_in_transaction,
-};
-pub use projection_outbox::{ClaimedGoalProjection, GoalProjectionTarget};
-pub use projection_outbox_drain::GOAL_PROJECTION_LEASE_MS;
-pub use projections::{
-    GoalProjection, GoalScheduleDecision, RunCreatedCursor, RunOpenLocation, RunQueueDepths,
-    RunReportSources,
-};
+pub(crate) use mutations::archive_repository_goals_in_transaction;
+pub use plan_board::PlanQueryError;
+pub use review_reports::{PlanReviews, WorkspaceReviews};
+pub use run_access::{RunOpenLocation, RunQueueDepths, RunReportSources};
 pub use run_admission_types::{GoalRunAdmission, GoalRunSkipReason};
 pub use schedule_definition_types::GoalScheduleDefinition;
 pub use schedule_runtime_types::{ClaimedRunJob, OpenRunCondition, RunNotice};
 pub use terminal_admission::TerminalRunAdmission;
 pub use terminal_reports::TerminalRunReport;
 pub use types::{
-    CreateGoal, CreateScheduledGoal, GoalBoardPage, GoalCard, GoalCursor, GoalDetail, GoalOrigin,
-    GoalPatch, GoalPriority, GoalRecord, GoalRunCursor, GoalSchedule, GoalScheduleAdmission,
-    GoalScheduleSkipReason, GoalScheduleUpdate, MissedGoalOccurrence, NewRun, RunListPage,
-    RunRecord, RunTrigger,
+    CreateGoal, CreateScheduledGoal, GoalDetail, GoalOrigin, GoalPatch, GoalPriority, GoalRecord,
+    GoalRunCursor, GoalSchedule, GoalScheduleAdmission, GoalScheduleSkipReason, GoalScheduleUpdate,
+    MissedGoalOccurrence, NewRun, RunListPage, RunRecord, RunTrigger,
 };
 
 #[cfg(test)]
@@ -69,6 +59,15 @@ mod goal_creation_tests;
 #[cfg(test)]
 #[path = "goals/mutation_tests.rs"]
 mod mutation_tests;
+#[cfg(test)]
+#[path = "goals/plan_board_tests.rs"]
+mod plan_board_tests;
+#[cfg(test)]
+#[path = "goals/plan_provisioning_tests.rs"]
+mod plan_provisioning_tests;
+#[cfg(test)]
+#[path = "goals/review_reports_tests.rs"]
+mod review_reports_tests;
 #[cfg(test)]
 #[path = "goals/run_job_activation_tests.rs"]
 mod run_job_activation_tests;

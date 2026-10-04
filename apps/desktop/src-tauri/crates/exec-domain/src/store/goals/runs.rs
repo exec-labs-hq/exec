@@ -1,11 +1,8 @@
 use rusqlite::{params, OptionalExtension, Row, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::board::{read_goal, RUN_COLUMNS};
-use super::{
-    enqueue_goal_projection_by_id_in_transaction, enqueue_run_projection_by_id_in_transaction,
-    GoalDetail, GoalRunCursor, NewRun, RunListPage, RunRecord, RunTrigger,
-};
+use super::goal_rows::{read_goal, RUN_COLUMNS};
+use super::{GoalDetail, GoalRunCursor, NewRun, RunListPage, RunRecord, RunTrigger};
 use crate::goal::{RunOutcome, RunPhase};
 
 const RUN_PAGE_LIMIT: i64 = 200;
@@ -186,18 +183,6 @@ impl Store {
                 ],
             )
             .map_err(db_error)?;
-        enqueue_goal_projection_by_id_in_transaction(
-            &transaction,
-            request.user_id,
-            request.goal_id,
-            request.now_ms,
-        )?;
-        enqueue_run_projection_by_id_in_transaction(
-            &transaction,
-            request.user_id,
-            request.id,
-            request.now_ms,
-        )?;
         transaction.commit().map_err(db_error)?;
         drop(connection);
         self.run(request.user_id, request.id)?

@@ -3,10 +3,11 @@ package migrations_test
 import "testing"
 
 // 000017 is deliberately additive. Its rollback removes only the projection
-// tables, and applying it again must restore a valid isolated schema.
+// tables, and applying it again must restore a valid isolated schema. 000026
+// later drops these tables, so this test works at version 25.
 func TestGoalsMigrationRoundTrip(t *testing.T) {
 	db := migrationDB(t)
-	migrate(t, db, "up")
+	migrateUpTo(t, db, 25)
 	// Clean before and after, so a failed earlier run cannot poison this one.
 	cleanup := func() {
 		_, _ = db.Exec(`DELETE FROM goals WHERE organization_id='org_goalrt'`)
@@ -16,8 +17,8 @@ func TestGoalsMigrationRoundTrip(t *testing.T) {
 	}
 	cleanup()
 	t.Cleanup(func() {
-		migrate(t, db, "up")
 		cleanup()
+		migrate(t, db, "up")
 	})
 
 	if _, err := db.Exec(`INSERT INTO users(id,email,email_verified,display_name,given_name)
@@ -52,7 +53,7 @@ func TestGoalsMigrationRoundTrip(t *testing.T) {
 		t.Fatalf("goal projection tables survived down migration: goals=%v goal_runs=%v", goals, runs)
 	}
 
-	migrate(t, db, "up")
+	migrateUpTo(t, db, 25)
 	if _, err := db.Exec(`INSERT INTO goals(id,organization_id,cloud_repository_id,owner_user_id,goal_key,slug,title,
 		origin,priority,version) VALUES('goal_rt_after','org_goalrt','repo_goal_rt','user_goalrt','EXE-2','goal-after',
 		'Goal after rollback','chat','none',1)`); err != nil {

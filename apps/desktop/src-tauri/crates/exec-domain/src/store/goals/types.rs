@@ -2,12 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::goal::{GoalKey, GoalSlug, RunOutcome, RunPhase};
 
-#[path = "board_types.rs"]
-mod board_types;
 #[path = "schedule_types.rs"]
 mod schedule_types;
 
-pub use board_types::{GoalBoardRepository, GoalCard, GoalScheduleCard, LocalWorkerAggregate};
 pub use schedule_types::{
     CreateScheduledGoal, GoalSchedule, GoalScheduleAdmission, GoalScheduleSkipReason,
     GoalScheduleUpdate, MissedGoalOccurrence,
@@ -193,25 +190,11 @@ pub struct RunRecord {
     pub updated_at_ms: i64,
 }
 
-/// One stable keyset position in a Goal board ordered by newest update first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GoalCursor {
-    pub updated_at_ms: i64,
-    pub goal_id: String,
-}
-
 /// One stable keyset position in a Goal's Run history ordered by newest attempt first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoalRunCursor {
     pub attempt_no: i64,
     pub run_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoalBoardPage {
-    pub items: Vec<GoalCard>,
-    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

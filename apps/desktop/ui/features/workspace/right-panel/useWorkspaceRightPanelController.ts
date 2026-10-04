@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import type { WorkspaceRailTab } from '../rail/model.js';
 import { useWorkspaceFileTree, type WorkspaceFileTree } from '../files/useWorkspaceFileTree.js';
 import { useWorkspaceFileSearch, type WorkspaceFileSearch } from '../files/useWorkspaceFileSearch.js';

@@ -57,40 +57,40 @@ function parseParams(notification: Notification): NotificationParams {
 
 const CATALOG: Record<string, KindPresentation> = {
   'goals.run.blocked': {
-    sourceLabel: 'Goal',
+    sourceLabel: 'Loop',
     tone: 'warning',
     headline: (notification) => reasonText(notification.reasonCode) ?? 'Needs a look',
     action: () => ({
-      label: 'Open Goals',
-      route: 'goals',
+      label: 'Open Loops',
+      route: 'loops',
     }),
   },
   'goals.run.failed': {
-    sourceLabel: 'Goal',
+    sourceLabel: 'Loop',
     tone: 'error',
     headline: (notification) =>
       reasonText(notification.reasonCode) ?? 'Run stopped with an error',
     action: () => ({
-      label: 'Open Goals',
-      route: 'goals',
+      label: 'Open Loops',
+      route: 'loops',
     }),
   },
   'goals.run.time_limit': {
-    sourceLabel: 'Goal',
+    sourceLabel: 'Loop',
     tone: 'warning',
     headline: () => 'Reached its time limit',
     action: () => ({
-      label: 'Open Goals',
-      route: 'goals',
+      label: 'Open Loops',
+      route: 'loops',
     }),
   },
   'goals.run.ready': {
-    sourceLabel: 'Goal',
+    sourceLabel: 'Loop',
     tone: 'success',
     headline: () => 'Finished - report ready',
     action: () => ({
-      label: 'Open Goals',
-      route: 'goals',
+      label: 'Open Loops',
+      route: 'loops',
     }),
   },
 };
@@ -148,8 +148,12 @@ export function sourcesOf(notifications: Notification[]): string[] {
   return [...seen].sort((a, b) => a.localeCompare(b));
 }
 
-/** `goals` → `Goals`. The producer id is never shown raw. */
+/**
+ * `memory` → `Memory`. The producer id is never shown raw. Loop runs still
+ * report under their historic `goals` producer id.
+ */
 export function sourceTitle(source: string): string {
+  if (source === 'goals') return 'Loops';
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
 

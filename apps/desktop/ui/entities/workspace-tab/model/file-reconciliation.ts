@@ -14,7 +14,6 @@ export function reconcileRenamedWorkspacePath(
     if (tab.kind !== 'edit' && tab.kind !== 'diff' && tab.kind !== 'markdown') return tab;
     if (tab.path !== fromPath) return tab;
     if (tab.kind === 'diff') {
-      if (tab.reviewFinding) return tab;
       changed = true;
       const suffix = metadata.path.startsWith(`${tab.worktreePath}/`)
         ? metadata.path.slice(tab.worktreePath.length + 1)
@@ -36,7 +35,6 @@ export function reconcileRenamedWorkspaceEntry(
   let changed = false;
   const tabs = state.tabs.map((tab) => {
     if ((tab.kind !== 'edit' && tab.kind !== 'diff' && tab.kind !== 'markdown')
-      || (tab.kind === 'diff' && tab.reviewFinding)
       || !isWorkspaceEntryPath(tab.path, fromPath)) return tab;
     const path = rebasedWorkspacePath(tab.path, fromPath, entry.path);
     const name = path.split('/').at(-1) ?? tab.title;
@@ -59,8 +57,7 @@ export function removeWorkspaceEntryTabs(
   entryPath: string,
 ): WorkspaceTabsState {
   const tabs = state.tabs.filter((tab) => {
-    if ((tab.kind !== 'edit' && tab.kind !== 'diff' && tab.kind !== 'markdown')
-      || (tab.kind === 'diff' && tab.reviewFinding)) return true;
+    if (tab.kind !== 'edit' && tab.kind !== 'diff' && tab.kind !== 'markdown') return true;
     return !isWorkspaceEntryPath(tab.path, entryPath);
   });
   if (tabs.length === state.tabs.length) return state;

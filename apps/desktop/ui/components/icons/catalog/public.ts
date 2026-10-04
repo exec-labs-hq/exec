@@ -4,7 +4,7 @@ export {
   HelpGlyph, InfoGlyph, LightModeGlyph, MemoryGlyph, MemoryStickGlyph, NotificationGlyph, OpenRefGlyph, OrchestrationGlyph,
   PanelToggleGlyph, PinGlyph, PriorityUrgentGlyph, ProfileGlyph, SearchGlyph,
   SearchRowGlyph, SettingsGlyph, ShieldGlyph, SidebarToggleGlyph, SkillsGlyph, TeamGlyph,
-  UsageGlyph, WorkspacesRowGlyph,
+  UsageGlyph, WarningGlyph, WorkspacesRowGlyph,
 } from './navigation.js';
 export {
   AddRepositoryGlyph, AgentGlyph, ArchiveGlyph, AttachGlyph, BrowserGlyph, CheckGlyph,

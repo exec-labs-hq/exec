@@ -3,7 +3,6 @@
 //! Every desktop-to-cloud request goes through one client that owns bearer-token
 //! admission, finite deadlines, response-size bounds, and safe error mapping.
 
-pub mod goals;
 pub mod orchestration;
 pub mod organizations;
 

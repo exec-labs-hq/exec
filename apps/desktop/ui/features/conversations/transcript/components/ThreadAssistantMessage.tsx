@@ -46,7 +46,11 @@ function TranscriptMarkdownLink({ href, children }: { href: string; children: Re
         className={MARKDOWN_LINK_CLASS}
         onClick={(event) => {
           event.preventDefault();
-          void openExternalUrl(target.href);
+          if (workspaceFileLinks?.openBrowserUrl) {
+            workspaceFileLinks.openBrowserUrl(target.href);
+          } else {
+            void openExternalUrl(target.href);
+          }
         }}
       >
         {children}

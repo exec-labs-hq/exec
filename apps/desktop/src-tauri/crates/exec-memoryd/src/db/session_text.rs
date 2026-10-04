@@ -89,14 +89,20 @@ mod tests {
 
     #[test]
     fn skips_injected_instructions() {
-        assert_eq!(person_request("# AGENTS.md instructions for ~/repo\n<INSTRUCTIONS>"), None);
+        assert_eq!(
+            person_request("# AGENTS.md instructions for ~/repo\n<INSTRUCTIONS>"),
+            None
+        );
         assert_eq!(person_request("<environment_context>\n<cwd>/x</cwd>"), None);
         assert_eq!(person_request("   "), None);
     }
 
     #[test]
     fn keeps_plain_prompts_and_truncates_safely() {
-        assert_eq!(person_request("  who created you ?  ").as_deref(), Some("who created you ?"));
+        assert_eq!(
+            person_request("  who created you ?  ").as_deref(),
+            Some("who created you ?")
+        );
         assert_eq!(one_line("a\n\n b   c", 80), "a b c");
         assert_eq!(one_line("ééééééééééé", 6), "ééé...");
     }

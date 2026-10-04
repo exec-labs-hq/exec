@@ -75,7 +75,7 @@ export function SidebarPrimaryActions({
       </button>
       <button className={`${ACTION_ROW} ${isGoalsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('goals')}>
         <Icon icon={TargetGlyph} size="sm" color="inherit" />
-        Goals
+        Plans
       </button>
       <button className={`${ACTION_ROW} ${isLoopsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('loops')}>
         <Icon icon={LoopGlyph} size="sm" color="inherit" />

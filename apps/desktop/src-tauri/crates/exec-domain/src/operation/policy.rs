@@ -46,35 +46,6 @@ pub const WORKTREE: OperationPolicy = OperationPolicy {
     cleanup_timeout: Duration::from_secs(5),
 };
 
-/// One Git object-database step taken to capture or export an AI review input.
-///
-/// The inactivity deadline deliberately equals the hard deadline. `git add -A`,
-/// `write-tree`, and `checkout-index` are silent by design: they emit nothing
-/// until they finish, so an inactivity deadline shorter than the hard one would
-/// terminate a large but perfectly healthy capture and report it as a stall.
-/// The single 30-second bound is the review preparation budget, and it is the
-/// only deadline that applies here.
-pub const REVIEW_CAPTURE: OperationPolicy = OperationPolicy {
-    inactivity_timeout: Duration::from_secs(30),
-    hard_timeout: Duration::from_secs(30),
-    cancel_grace: Duration::from_secs(2),
-    cleanup_timeout: Duration::from_secs(5),
-};
-
-/// Fanning one exported review source directory out to a second reviewer.
-///
-/// Separate from [`REVIEW_CAPTURE`] because a copy is bounded by disk
-/// throughput rather than by Git, and separate from [`WORKTREE`] because the
-/// review budget caps the input at 512 MiB per run. Two minutes is generous for
-/// that ceiling on a copy-on-write clone and still finite on the plain-copy
-/// fallback.
-pub const REVIEW_EXPORT: OperationPolicy = OperationPolicy {
-    inactivity_timeout: Duration::from_secs(2 * 60),
-    hard_timeout: Duration::from_secs(2 * 60),
-    cancel_grace: Duration::from_secs(2),
-    cleanup_timeout: Duration::from_secs(5),
-};
-
 /// One vendor-owned browser or device authorization flow.
 ///
 /// It is intentionally separate from finite file operations: a person may need

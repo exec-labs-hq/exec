@@ -1,17 +1,6 @@
-use crate::auth::AuthService;
 use crate::reliability::ServiceError;
 
 const FINITE_FS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-pub(crate) fn current_user(auth: &AuthService) -> Result<String, ServiceError> {
-    auth.current_user_id().ok_or_else(|| {
-        ServiceError::new(
-            "authentication_required",
-            "Sign in to access repository files.",
-            false,
-        )
-    })
-}
 
 /// Runs filesystem work off the UI thread under one shared finite budget.
 ///

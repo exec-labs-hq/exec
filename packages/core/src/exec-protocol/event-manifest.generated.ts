@@ -13,7 +13,6 @@ export const CORE_EVENT_MANIFEST = [
   { event: "exec://orchestration-changed", delivery: 'durable-state', scope: 'principal' },
   { event: "pty-exit", delivery: 'owner-stream', scope: 'owner' },
   { event: "pty-data", delivery: 'owner-stream', scope: 'owner' },
-  { event: "review:changed", delivery: 'durable-state', scope: 'principal' },
 ] as const;
 
 export type CoreEventName = (typeof CORE_EVENT_MANIFEST)[number]['event'];

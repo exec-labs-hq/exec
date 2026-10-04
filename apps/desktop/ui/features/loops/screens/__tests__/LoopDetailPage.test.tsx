@@ -38,8 +38,7 @@ afterEach(async () => {
   document.body.querySelectorAll('[role="menu"]').forEach((menu) => menu.remove());
 });
 
-test('edits a recurring definition and routes executions to the Goal board', async () => {
-  const onOpenBoard = vi.fn();
+test('edits a recurring definition, with run history on this page', async () => {
   const onEdit = vi.fn();
   await act(async () => root.render(
     <LoopDetailPage
@@ -49,18 +48,14 @@ test('edits a recurring definition and routes executions to the Goal board', asy
       onEdit={onEdit}
       onTogglePause={vi.fn()}
       onDelete={vi.fn()}
-      onOpenBoard={onOpenBoard}
     />,
   ));
 
   expect(host.textContent).toContain('Daily at 01:00');
-  expect(host.textContent).toContain('Execution history and current work are on the Goal board.');
+  expect(host.textContent).not.toContain('Goal board');
   await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')]
     .find((button) => button.textContent === 'Edit schedule')?.click());
-  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => button.textContent === 'View Goal board')?.click());
   expect(onEdit).toHaveBeenCalledOnce();
-  expect(onOpenBoard).toHaveBeenCalledOnce();
 });
 
 test('the active detail screen has no Loop run-history dependency', () => {

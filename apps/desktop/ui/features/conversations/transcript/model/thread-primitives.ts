@@ -23,10 +23,11 @@ export interface ThreadAssistantMessageProps {
   workspaceFileLinks?: WorkspaceFileLinkPort;
 }
 
-/** Resolves and opens transcript file links through the active workspace only. */
+/** Resolves and opens transcript file and web links through the active workspace only. */
 export interface WorkspaceFileLinkPort {
   resolveWorkspaceFileLink: (relativePath: string) => Promise<FileNode | null>;
   openWorkspaceFile: (file: FileNode) => void;
+  openBrowserUrl?: (url: string) => void;
 }
 
 export interface ThreadApprovalChoice {

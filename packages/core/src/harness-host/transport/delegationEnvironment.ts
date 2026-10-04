@@ -5,6 +5,8 @@ import type { WorkerDelegationEnvironment } from '../adapter.js';
 const MAX_CAPABILITY_BYTES = 8 * 1024;
 const MAX_PATH_BYTES = 4 * 1024;
 const MAX_IDENTITY_BYTES = 512;
+/** `<KEY>-<slug>`, the plan folder grammar shared with the Rust parser. */
+const PLAN_FOLDER = /^EXE-[1-9][0-9]{0,8}-[a-z0-9-]{1,40}$/;
 
 /** Converts the daemon's closed contract into child environment variables. */
 export function delegationEnvironmentForChild(
@@ -47,19 +49,16 @@ function validatePlanningDirectory(
     throw new Error('Planning directory is valid only for a root Run.');
   }
   requireAbsolutePath(planningDirectory, 'planning directory');
-  requirePathComponent(fileIdentity.runId, 'run id');
   if (planningDirectory.split(/[\\/]+/).some((part) => part === '.' || part === '..')) {
     throw new Error('Invalid worker planning directory.');
   }
   const parts = normalize(planningDirectory).split(sep).filter(Boolean);
-  const suffix = parts.slice(-6);
-  if (suffix.length !== 6
+  const suffix = parts.slice(-3);
+  // The plan folder is committed with the repository, so it outlives any Run.
+  if (suffix.length !== 3
     || suffix[0] !== '.exec'
-    || suffix[1] !== 'goals'
-    || !isSafeGoalSlug(suffix[2])
-    || suffix[3] !== 'runs'
-    || suffix[4] !== fileIdentity.runId
-    || suffix[5] !== 'planning') {
+    || suffix[1] !== 'plans'
+    || !PLAN_FOLDER.test(suffix[2])) {
     throw new Error('Invalid worker planning directory.');
   }
   return normalize(planningDirectory);
@@ -102,15 +101,4 @@ function requireText(value: string, limit: number, label: string): void {
 function requireAbsolutePath(value: string, label: string): void {
   requireText(value, MAX_PATH_BYTES, label);
   if (!isAbsolute(value)) throw new Error(`Invalid worker ${label}.`);
-}
-
-function requirePathComponent(value: string, label: string): void {
-  requireText(value, MAX_IDENTITY_BYTES, label);
-  if (value === '.' || value === '..' || /[\\/]/.test(value)) {
-    throw new Error(`Invalid worker ${label}.`);
-  }
-}
-
-function isSafeGoalSlug(value: string): boolean {
-  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 }

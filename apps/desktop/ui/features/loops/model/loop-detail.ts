@@ -7,6 +7,5 @@ export interface LoopDetailPageProps {
   onEdit: () => void;
   onTogglePause: () => void;
   onDelete: () => void;
-  onOpenBoard: () => void;
   onBack: () => void;
 }

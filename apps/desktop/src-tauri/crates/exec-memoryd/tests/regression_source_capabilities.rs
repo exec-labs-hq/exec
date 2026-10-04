@@ -100,7 +100,9 @@ async fn list_sources_reports_memory_tools_status_for_configurable_sources() {
         .await
         .unwrap();
 
-    let res = dispatch_op(&db, &health, MemoryOp::ListSources).await.unwrap();
+    let res = dispatch_op(&db, &health, MemoryOp::ListSources)
+        .await
+        .unwrap();
     let exec_memory_protocol::responses::MemoryResult::ListSources(sources) = res else {
         panic!("Expected ListSources");
     };

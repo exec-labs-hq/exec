@@ -1,7 +1,6 @@
 //! Repository mutation workflows and their owner-scoped operation delivery.
 
 use std::future::Future;
-use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -109,7 +108,6 @@ pub(super) fn dispatch(
             let args: ArchiveArgs = decode(payload)?;
             let supervisor = Arc::new(DaemonArchiveSupervisor {
                 runtime: services.harness.clone(),
-                review: services.review.clone(),
             });
             to_json(&services.runtime.block_on(
                 exec_domain::repository_operations::start_archive_worktree(
@@ -130,7 +128,6 @@ pub(super) fn dispatch(
 
 struct DaemonArchiveSupervisor {
     runtime: Arc<HarnessHostRuntime>,
-    review: Arc<exec_domain::review::ReviewCoordinator>,
 }
 
 struct DaemonArchiveLease {
@@ -161,20 +158,6 @@ impl ArchiveSupervisor for DaemonArchiveSupervisor {
             self.runtime.clone(),
             user_id,
             thread_id,
-        ))
-    }
-
-    fn release_worktree_reviews<'a>(
-        &'a self,
-        user_id: &'a str,
-        thread_id: &'a str,
-        worktree: &'a Path,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(exec_domain::review::release_worktree_reviews(
-            self.review.clone(),
-            user_id,
-            thread_id,
-            worktree,
         ))
     }
 }

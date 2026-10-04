@@ -1,18 +1,32 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::ops::Deref;
 
 use exec_domain::orchestration::wake::WAKE_COOLDOWN_MS;
+use tempfile::{Builder, TempDir};
 
 use super::pump_wakes;
 use crate::services::Services;
 
-static NEXT_SCRATCH_ID: AtomicU64 = AtomicU64::new(0);
+pub(super) struct WakeFixture {
+    daemon: crate::boot::Daemon,
+    // Drop after the daemon releases its database and runtime.
+    _root: TempDir,
+}
 
-pub(super) fn services_with_active_run() -> Services {
-    let unique = NEXT_SCRATCH_ID.fetch_add(1, Ordering::Relaxed);
-    let root = scratch_root(unique);
-    let daemon = crate::boot::boot(&root).expect("boot");
-    let services = daemon.services.clone();
+impl Deref for WakeFixture {
+    type Target = Services;
+
+    fn deref(&self) -> &Self::Target {
+        &self.daemon.services
+    }
+}
+
+pub(super) fn services_with_active_run() -> WakeFixture {
+    let root = Builder::new()
+        .prefix(&format!("execd-wake-{}-", std::process::id()))
+        .tempdir()
+        .expect("temporary wake root");
+    let daemon = crate::boot::boot_test_fixture(root.path()).expect("boot");
+    let services = &daemon.services;
     services.store.lock_connection().unwrap().execute_batch(
         "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@e.com',1,1);
          INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at) VALUES('repo-1','user-1','E','local','/tmp/x','main',1,1);
@@ -33,7 +47,10 @@ pub(super) fn services_with_active_run() -> Services {
             [now],
         )
         .unwrap();
-    services
+    WakeFixture {
+        daemon,
+        _root: root,
+    }
 }
 
 pub(super) fn wake_row(services: &Services) -> Option<(i64, i64, i64, Option<String>)> {
@@ -109,12 +126,23 @@ pub(super) fn anchor(services: &Services) {
     advance(services, WAKE_COOLDOWN_MS + 1);
 }
 
-fn scratch_root(unique: u64) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "execd-wake-{}-{}-{unique}",
-        std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    directory
+#[test]
+fn fixture_removes_temporary_root_after_return_and_panic() {
+    let services = services_with_active_run();
+    let root = services.private_roots.root.clone();
+    assert!(root.exists());
+    drop(services);
+    assert!(!root.exists(), "fixture root remains after normal return");
+
+    let mut panic_root = None;
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let services = services_with_active_run();
+        panic_root = Some(services.private_roots.root.clone());
+        panic!("intentional fixture failure");
+    }));
+    assert!(outcome.is_err());
+    assert!(
+        !panic_root.expect("panic fixture root").exists(),
+        "fixture root remains after panic"
+    );
 }

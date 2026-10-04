@@ -1,7 +1,7 @@
 use rusqlite::params;
 
 use super::*;
-use crate::goal::{GoalLane, GoalSlug, RunPhase};
+use crate::goal::{GoalSlug, RunPhase};
 use crate::store::Store;
 
 fn fixture() -> Store {
@@ -51,12 +51,9 @@ fn creates_a_goal_with_a_repository_scoped_key() {
 }
 
 #[test]
-fn board_derives_its_lane_from_the_latest_run_and_excludes_archived_goals() {
+fn a_run_attaches_to_its_goal_and_archiving_keeps_both() {
     let store = fixture();
     create_goal(&store, "goal-1");
-    let initial = store.goal_board("user-1", "repository-1").unwrap();
-    assert_eq!(initial[0].lane, GoalLane::Scheduled);
-
     store
         .create_run(&NewRun {
             id: "run-1",
@@ -72,20 +69,25 @@ fn board_derives_its_lane_from_the_latest_run_and_excludes_archived_goals() {
             now_ms: 11,
         })
         .unwrap();
-    let board = store.goal_board("user-1", "repository-1").unwrap();
-    assert_eq!(board[0].lane, GoalLane::NeedsYou);
-    assert_eq!(board[0].latest_run.as_ref().unwrap().id, "run-1");
+    let detail = store
+        .goal_detail("user-1", "goal-1", None, 10)
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.runs.items[0].id, "run-1");
+    assert_eq!(detail.runs.items[0].phase, RunPhase::NeedsHuman);
 
-    let version = store.goal("user-1", "goal-1").unwrap().unwrap().version;
+    let version = detail.goal.version;
     assert!(store
         .archive_goal("user-1", "goal-1", version, 12)
         .unwrap()
         .archived_at_ms
         .is_some());
-    assert!(store
-        .goal_board("user-1", "repository-1")
+    let archived = store
+        .goal_detail("user-1", "goal-1", None, 10)
         .unwrap()
-        .is_empty());
+        .unwrap();
+    assert!(archived.goal.archived_at_ms.is_some());
+    assert_eq!(archived.runs.items.len(), 1);
 }
 
 #[test]
@@ -116,25 +118,6 @@ fn a_run_cannot_be_created_for_a_goal_another_person_owns() {
     });
 
     assert!(result.is_err());
-}
-
-#[test]
-fn organization_scoped_projections_do_not_expose_another_workspace() {
-    let store = fixture();
-    create_goal(&store, "goal-1");
-
-    assert_eq!(
-        store.goal_organization("user-1", "goal-1").unwrap(),
-        Some("org_1".into())
-    );
-    assert!(store
-        .goal_projections_for_organization("user-1", "org_2")
-        .unwrap()
-        .is_empty());
-    assert!(store
-        .goal_organization("user-2", "goal-1")
-        .unwrap()
-        .is_none());
 }
 
 #[test]

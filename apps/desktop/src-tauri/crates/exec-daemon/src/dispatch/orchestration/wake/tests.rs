@@ -159,14 +159,68 @@ fn a_failed_delivery_does_not_spin_the_scheduler() {
     assert_eq!(spent, 1, "the debounce must coalesce repeated passes");
 }
 
+/// Put the parent back in a deliverable-looking state. A failed resume marks
+/// the parent `failed`, which by itself stops further wakes; the budget exists
+/// for a parent that keeps looking ready while every send still fails, such
+/// as one a person or a repair keeps reviving.
+fn revive_parent(services: &crate::services::Services) {
+    services
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE conversations SET state='idle' WHERE id='parent-1'",
+            [],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_parent_that_cannot_be_resumed_stops_costing_wakes() {
+    // The fixture parent has no native session, so its first send fails and
+    // marks it failed. Later passes must see it as unavailable and spend
+    // nothing, however much time passes or mail arrives.
+    let services = services_with_active_run();
+    anchor(&services);
+    for index in 0..5 {
+        services
+            .store
+            .mailbox_append(
+                "worker-a",
+                1,
+                "progress",
+                "step",
+                &format!("key-{index}"),
+                1,
+            )
+            .unwrap();
+        pump_wakes(&services);
+        advance(&services, WAKE_COOLDOWN_MS + 1);
+    }
+
+    let (_, _, spent, skip) = wake_row(&services).expect("wake was recorded");
+    assert_eq!(
+        spent, 1,
+        "only the attempt that found the parent broken is spent"
+    );
+    assert_eq!(skip.as_deref(), Some("parent_unavailable"));
+    assert_eq!(
+        paused_at(&services),
+        None,
+        "an unavailable parent is not a budget pause"
+    );
+}
+
 #[test]
 fn the_budget_bounds_a_parent_that_can_never_receive_a_turn() {
-    // The worst realistic case: mail keeps arriving, the parent can never be
-    // delivered to, and the scheduler keeps running. The budget must cap the
-    // total cost within one window rather than retrying forever.
+    // The worst realistic case: mail keeps arriving, the parent keeps looking
+    // ready but can never be delivered to, and the scheduler keeps running.
+    // The budget must cap the total cost within one window rather than
+    // retrying forever.
     let services = services_with_active_run();
     anchor(&services);
     for index in 0..40 {
+        revive_parent(&services);
         services
             .store
             .mailbox_append(
@@ -203,6 +257,7 @@ fn the_budget_bounds_a_parent_that_can_never_receive_a_turn() {
     // Continuing approves another batch.
     assert!(services.store.resume_parent_wakes("run-1", 1).unwrap());
     assert_eq!(paused_at(&services), None);
+    revive_parent(&services);
     pump_wakes(&services);
     let (_, _, spent, _) = wake_row(&services).expect("wake row");
     assert_eq!(spent, 1, "resuming restarts autonomous progress");

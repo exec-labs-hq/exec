@@ -15,7 +15,7 @@ import type { LoopsRootProps } from '../model/loops-root-props.js';
 import { useLoops } from './useLoopsIndex.js';
 import { useLoopsRootDrafts } from './useLoopsRootDrafts.js';
 
-/** Definition management actions. Goal executions stay on the Goal board. */
+/** Definition management actions. Run history shows on each loop. */
 export function useLoopsRootController({
   route,
   projects,

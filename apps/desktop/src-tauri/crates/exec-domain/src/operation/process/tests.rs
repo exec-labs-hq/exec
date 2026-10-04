@@ -68,10 +68,13 @@ async fn output_is_bounded_without_blocking_pipe_drain() {
 async fn meaningful_output_refreshes_inactivity_deadline() {
     let progress_count = Arc::new(AtomicUsize::new(0));
     let count = progress_count.clone();
+    // The whole run (0.8s) outlasts the inactivity window (0.6s), so it only
+    // finishes if each output refreshes the deadline. Each gap (0.4s) keeps
+    // 0.2s of slack, so a loaded machine does not turn a pass into a timeout.
     let output = run(
         shell(
-            "printf a; sleep .04; printf b; sleep .04; printf c",
-            test_policy(Duration::from_millis(70), Duration::from_secs(1)),
+            "printf a; sleep .4; printf b; sleep .4; printf c",
+            test_policy(Duration::from_millis(600), Duration::from_secs(5)),
         )
         .on_progress(Arc::new(move |_| {
             count.fetch_add(1, Ordering::Relaxed);

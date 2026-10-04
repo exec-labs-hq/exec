@@ -31,9 +31,7 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
     'features/workspace/diffs/components/DiffView.tsx',
     'features/workspace/documents/output/OutputView.tsx',
     'features/workspace/documents/large-file/LargeFileView.tsx',
-    'features/reviews/workspace/WorkspaceReviewFindingCard.tsx',
     'features/settings/primitives/components/SettingsButton.tsx',
-    'features/reviews/components/ReviewProgress.tsx',
     'organization/OrganizationGate.tsx',
     'auth/main.tsx',
   ]) {
@@ -47,14 +45,12 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
   assert.match(read('features/conversations/transcript/components/ThreadLoadingIndicator.tsx'), /ThreadLoadingIndicator/);
 });
 
-test('the Changes review badge names its count on hover and never uses a custom rotating icon', () => {
-  assert.match(workspaceRailDestinations, /workspaceReviewCommentCountLabel/);
-  assert.match(workspaceRailDestinations, /<Tooltip content=\{badge > 0 \? workspaceReviewCommentCountLabel\(badge\) : label\} hasHoverIndication=\{false\}>/);
+test('the rail destinations name themselves on hover and never use a custom rotating icon', () => {
+  assert.match(workspaceRailDestinations, /<Tooltip content=\{label\} hasHoverIndication=\{false\}>/);
   assert.doesNotMatch(workspaceRailDestinations, /animate-spin/);
 });
 
-test('review finding opening and sidebar waits never fall back to text-only loading states', () => {
-  assert.match(read('features/reviews/workspace/WorkspaceReviewFindingCard.tsx'), /<LoadingIndicator size="sm" label="Opening finding" visuallyHidden \/>/);
+test('sidebar waits never fall back to text-only loading states', () => {
   assert.match(workspaceChangesList, /<LoadingIndicator label="Loading changes"/);
   assert.match(workspaceFileTree, /<LoadingIndicator label="Loading files"/);
   assert.match(workspaceFileSearchResults, /<LoadingIndicator label="Searching files"/);

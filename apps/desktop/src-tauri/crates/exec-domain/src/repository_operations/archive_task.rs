@@ -17,7 +17,6 @@ pub(super) async fn run(operation: ArchiveOperation) {
         operation_id,
         cancellation,
     } = operation;
-    let worktree = PathBuf::from(&thread.worktree_path);
     let mark_store = store.clone();
     let mark_user = user_id.clone();
     let mark_thread = thread.id.clone();
@@ -64,23 +63,6 @@ pub(super) async fn run(operation: ArchiveOperation) {
             &operation_id,
             OperationState::Failed,
             error,
-        );
-        return;
-    }
-    if !supervisor
-        .release_worktree_reviews(&user_id, &thread.id, &worktree)
-        .await
-    {
-        restore_thread(&store, &user_id, &thread.id).await;
-        finish_failure(
-            operations.as_ref(),
-            &operation_id,
-            OperationState::Failed,
-            ServiceError::new(
-                "worktree_archive_incomplete",
-                "This workspace could not be archived. Try again.",
-                true,
-            ),
         );
         return;
     }

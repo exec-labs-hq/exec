@@ -213,3 +213,24 @@ fn a_replayed_file_returns_the_first_reply_without_a_second_dispatch() {
     );
     assert_eq!(report_count(&fixture.daemon, &fixture.primary), 1);
 }
+
+#[test]
+fn fixture_removes_temporary_root_after_return_and_panic() {
+    let first_fixture = fixture();
+    let root = first_fixture.daemon.services.private_roots.root.clone();
+    assert!(root.exists());
+    drop(first_fixture);
+    assert!(!root.exists(), "fixture root remains after normal return");
+
+    let mut panic_root = None;
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let fixture = fixture();
+        panic_root = Some(fixture.daemon.services.private_roots.root.clone());
+        panic!("intentional fixture failure");
+    }));
+    assert!(outcome.is_err());
+    assert!(
+        !panic_root.expect("panic fixture root").exists(),
+        "fixture root remains after panic"
+    );
+}

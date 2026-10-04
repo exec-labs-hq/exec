@@ -1,9 +1,8 @@
 import { ConsoleRouteContent } from './ConsoleRouteContent.js';
 import { NotificationsPage } from '../../../features/notifications/public.js';
-import { GoalsPage, runResumeWakes } from '../../../features/goals/public.js';
+import { GoalsPage } from '../../../features/goals/public.js';
 import { MemoryPage } from '../../../features/memory/public.js';
 import { PlaceholderPage } from '../model/pages.js';
-import { errorMessage } from '../../../platform/tauri/operations.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
@@ -33,22 +32,8 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
           <GoalsPage
             repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
             activeRepositoryId={workspaceRuntime.activeRepository?.id ?? null}
-            organizationId={conversation.activeOrganizationId}
-            currentUserId={root.currentUser?.id ?? null}
-            onOpenGoal={(item, initialView) => {
-              void goals.openGoalInWorkspace(item, initialView).catch((error: unknown) => {
-                shell.setRepositoryFlowError(errorMessage(error));
-              });
-            }}
-            onContinueGoalRun={async ({ id, threadId }) => {
-              try {
-                await runResumeWakes(id, threadId);
-              } catch (error) {
-                shell.setRepositoryFlowError(errorMessage(error));
-              }
-              shell.navigate(`thread:${threadId}`);
-            }}
-            onGoalBoardError={(error) => shell.setRepositoryFlowError(errorMessage(error))}
+            onOpenChat={(threadId) => shell.navigate(`thread:${threadId}`)}
+            onOpenPlanFile={goals.openPlanInWorkspace}
           />
         ),
       }}

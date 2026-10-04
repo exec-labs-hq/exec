@@ -13,9 +13,7 @@ use std::time::Duration;
 
 use exec_domain::cloud_api::{send_authorized, CloudApiClient, CloudGateway, Request};
 use exec_domain::goal::schedule::notifications::GoalNotificationDelivery;
-use exec_domain::goal::schedule::runner::{
-    CurrentGoalProjectionScope, CurrentUser, GoalProjectionScope,
-};
+use exec_domain::goal::schedule::runner::CurrentUser;
 use exec_domain::harness_host::runtime::{HarnessRequestDiagnostics, HarnessSecrets};
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::Store;
@@ -431,15 +429,6 @@ impl GoalNotificationDelivery for DaemonNotificationDelivery {
 impl CurrentUser for SessionAuthority {
     fn current_user_id(&self) -> Option<String> {
         self.principal().map(|principal| principal.user_id)
-    }
-}
-
-impl CurrentGoalProjectionScope for SessionAuthority {
-    fn current_goal_projection_scope(&self) -> Option<GoalProjectionScope> {
-        self.principal().map(|principal| GoalProjectionScope {
-            user_id: principal.user_id,
-            organization_id: principal.organization_id,
-        })
     }
 }
 

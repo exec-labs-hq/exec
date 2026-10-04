@@ -1,5 +1,11 @@
 use super::catalog::{Skill, SkillFile};
 use super::planning_driver::PLANNING_DRIVER;
+use super::planning_py_commands::PLAN_COMMANDS_PY;
+use super::planning_py_grammar::PLAN_GRAMMAR_PY;
+use super::planning_py_store::{PLAN_QUALITY_PY, PLAN_STORE_PY};
+use crate::exec::plan::templates::{
+    DECISION_TEMPLATE, DESIGN_PRD_TEMPLATE, PLAN_TEMPLATE, TECHNICAL_PRD_TEMPLATE,
+};
 
 pub(super) const PLANNING_FILES: &[SkillFile] = &[
     SkillFile {
@@ -23,8 +29,28 @@ pub(super) const PLANNING_FILES: &[SkillFile] = &[
         contents: DESIGN_PRD_TEMPLATE,
     },
     SkillFile {
+        path: "decision-template.md",
+        contents: DECISION_TEMPLATE,
+    },
+    SkillFile {
         path: "planning-driver.py",
         contents: PLANNING_DRIVER,
+    },
+    SkillFile {
+        path: "plan_grammar.py",
+        contents: PLAN_GRAMMAR_PY,
+    },
+    SkillFile {
+        path: "plan_store.py",
+        contents: PLAN_STORE_PY,
+    },
+    SkillFile {
+        path: "plan_quality.py",
+        contents: PLAN_QUALITY_PY,
+    },
+    SkillFile {
+        path: "plan_commands.py",
+        contents: PLAN_COMMANDS_PY,
     },
 ];
 
@@ -37,17 +63,19 @@ pub fn planning_skill() -> Skill {
 
 const PLANNING_SKILL: &str = r#"---
 name: exec-planning
-description: Create a concise, evidence-based plan in the current Exec run's durable planning artifacts.
+description: Create, validate, and advance a plan folder under .exec/plans for the current Exec Plan-mode chat.
 ---
 
 # Exec Planning
 
 Use this skill for an implementation plan.
+Plan when the work spans more than one file, a contract, UI, or a migration.
 
-## First, find the artifact boundary
+## First, find the plan folder
 
 - If `EXEC_PLANNING_DIR` is absent, return a brief chat plan only. Do not create files.
-- If `EXEC_PLANNING_DIR` is present, it is the only place for this run's planning documents.
+- If `EXEC_PLANNING_DIR` is present, it is this plan's folder, `.exec/plans/<KEY>-<slug>/`, and the only place for its documents.
+  It is committed with the repository.
 - Run `python3 .agents/skills/exec-planning/planning-driver.py init`, then read `request.md`, `artifact-contract.md`, and the relevant source and tests.
 - Do not use `EXEC_RUN_DIR` for planning. It is temporary agent coordination state.
 
@@ -62,145 +90,121 @@ Use short tables for three or more mappings. Use ASCII only when it clarifies an
 ```
 
 Keep the plan brief. Prefer 3-7 ordered steps and one proof per step.
+End every plan and PRD with its checklist: one verifiable step per item, written as the work is planned.
 
-## Add PRDs only when their decision is material
+## Add documents only when their decision is material
 
-Create a PRD through the driver, then fill it from repository evidence:
+Create each document through the driver, then fill it from repository evidence:
 
 ```sh
-python3 .agents/skills/exec-planning/planning-driver.py create technical-prd
-python3 .agents/skills/exec-planning/planning-driver.py create design-prd
+python3 .agents/skills/exec-planning/planning-driver.py create technical-prd <slug>
+python3 .agents/skills/exec-planning/planning-driver.py create design-prd <slug>
+python3 .agents/skills/exec-planning/planning-driver.py create decision <slug>
 ```
 
-Create `technical-prd.md` for a material contract, migration, reliability, security, or cross-service decision.
-Create `design-prd.md` for a material UI, interaction, responsive, accessibility, or copy decision.
-Do not create either merely to make the run look complete.
+Create a technical PRD for a material contract, migration, reliability, security, or cross-service decision.
+Create a design PRD for a material UI, interaction, responsive, accessibility, or copy decision.
+Create a decision record when two or more viable approaches exist and the choice would be expensive to rediscover.
+Do not create any of them merely to make the plan look complete.
+A slug is 1 to 40 characters of `a-z`, `0-9`, and `-`.
 
-## Finish
+## Plan state
 
-Run `python3 .agents/skills/exec-planning/planning-driver.py validate` before replying.
-In chat, give the plan location and a 2-4 bullet summary. Do not implement product changes, start a review, delegate work, or create a second Goal or Run unless the user separately asks.
+The `status` line in the `plan.md` header is the only record of plan state.
+Never hand-edit the `exec`, `id`, `status`, or `updated` lines, or line 11. Use the driver.
+You may edit `title` and `summary` within their limits.
+`kind` starts as `feature`. Change it to `bug`, `ideation`, or `decision` only together with the Checklist section: ideation and decision plans have none.
+
+```sh
+python3 .agents/skills/exec-planning/planning-driver.py status
+python3 .agents/skills/exec-planning/planning-driver.py validate
+python3 .agents/skills/exec-planning/planning-driver.py set-status plan <drafting|planned|approved|building|done>
+python3 .agents/skills/exec-planning/planning-driver.py checklist <plan|file> add "<text>"
+python3 .agents/skills/exec-planning/planning-driver.py checklist <plan|file> done <Cn>
+python3 .agents/skills/exec-planning/planning-driver.py checklist <plan|file> undo <Cn>
+```
+
+`<file>` is `plan` or a file stem such as `technical-prd-01-port-config`.
+
+- After `validate` passes, run `set-status plan planned`, then say exactly: `EXE-<n> is planned. Reply "approved" to start implementation.`
+- Run `set-status plan approved` only after the user replies `approved`.
+- A human may also approve by editing the `status` line by hand. Before implementing, always run `status`.
+  The `status` line is the truth: line 11 may still say "Not approved yet." after a hand edit, and the next driver status change rewrites it.
+- Run `set-status plan building` only when `plan.md` is approved, then implement.
+- Tick items with `checklist <file> done <Cn>` as each one completes.
+- Run `set-status plan done` only when every item is checked and validation passed.
+- On a change request, run `set-status plan drafting`, revise, validate, and set planned again.
+
+The driver refuses `planned` until every file is valid, `building` until `plan.md` is approved, and `done` while any checklist item is unchecked.
+
+## Finish a planning turn
+
+Run `validate` before replying.
+In chat, give the plan location and a 2-4 bullet summary.
+Until the plan is approved, do not implement product changes, start a review, delegate work, or create a second Goal or Run unless the user separately asks.
 
 ## Ownership boundaries
 
-The native host owns Goal and Run identity, lifecycle files, and `request.md`.
-You own only `plan.md`, and the optional PRDs in `EXEC_PLANNING_DIR`.
-Never recreate retired `.exec/plans`, or create comments, AI reviews, revisions, manifests, or plan-board records.
+The native host owns Goal and Run identity, lifecycle files, the plan folder, and `request.md`.
+You own `plan.md` and the other plan documents in `EXEC_PLANNING_DIR`.
+Write only through the driver or by editing those files. Never write elsewhere under `.exec`,
+except to tick a finding you fixed in `.exec/reviews/`, exactly as the `exec-review` skill describes.
+Never create comments, AI reviews, revisions, manifests, or database records for a plan.
 "#;
 
-const ARTIFACT_CONTRACT: &str = r#"# Planning artifact contract
+const ARTIFACT_CONTRACT: &str = r#"# Plan folder contract
 
-Each Plan-mode conversation has one existing Goal and one existing Run.
-The native host provisions this directory before the agent starts:
+Each Plan-mode conversation has one existing Goal.
+The native host provisions this committed folder before the agent starts:
 
 ```text
-.exec/goals/<goal-slug>/runs/<run-id>/
-├── identity.json          host-owned
-├── brief.md               host-owned
-├── tasks.md               host-owned
-├── state.json             host-owned
-├── journal/               host-owned
-├── reports/               host-owned
-└── planning/
-    ├── request.md         host-owned, immutable source request
-    ├── plan.md            agent-owned, required
-    ├── technical-prd.md   agent-owned, optional
-    └── design-prd.md      agent-owned, optional
+<checkout>/.exec/plans/<KEY>-<slug>/
+├── plan.md                       required, plan header
+├── request.md                    host-owned, no header
+├── technical-prd-NN-<slug>.md    optional, doc header, checklist required
+├── design-prd-NN-<slug>.md       optional, doc header, checklist required
+└── decision-<slug>.md            optional, doc header, no checklist
 ```
 
-Only write the agent-owned Markdown files shown above.
-Do not write elsewhere under `.exec`, including `.exec/runs/`, and do not make a parallel `.exec/plans` or `.exec/planning` tree.
+Folder: `EXE-<n>-<slug>`. At most 16 files. Other file names are ignored by Exec and refused by the driver.
+Keep the template headings: `validate` checks them and refuses leftover template placeholders.
 
-The driver rejects links, unexpected targets, and incomplete plans.
+Plan header, lines 1-9, then a blank line 10 and a note on line 11:
+
+```text
+---
+exec: plan/v1
+id: EXE-42
+kind: feature
+status: planned
+title: Websocket port follows the dev server port
+summary: One port source shared by dev server and websocket
+updated: 2026-10-02T14:02:00Z
+---
+
+> Human approval required. Not approved yet.
+```
+
+- `kind`: `feature`, `bug`, `ideation`, `decision`.
+- `status`: `drafting`, `planned`, `approved`, `building`, `done`.
+- `title` is 1-80 characters, `summary` is 1-140, `updated` is a UTC time like the example.
+- The driver writes line 11: `> Human approval required. Not approved yet.` for drafting and planned, `> Approved by human.` otherwise.
+
+Document header (PRDs and decisions) has the same nine lines with `exec: doc/v1`, a `kind` equal to the file prefix (`technical-prd`, `design-prd`, `decision`), and no `approved` status.
+
+Checklist, at the end of the file:
+
+```text
+## Checklist
+
+<!-- exec-checklist:v1 agent-managed -->
+- [x] C1 Add src/config/port.ts
+- [ ] C2 Change dev server to read port.ts
+```
+
+- Items are `- [ ] C<n> <text>` or `- [x] C<n> <text>`: ids ascending, 1-30 items, text up to 100 characters, no nesting.
+- Required in `plan.md` of kind `feature` or `bug`, and in every PRD. Forbidden in `ideation` and `decision` plans and in decision records.
+
+The driver rejects links, unexpected targets, and invalid files.
 It never publishes or mutates product files.
-"#;
-
-const PLAN_TEMPLATE: &str = r#"# Plan: <observable outcome>
-
-## Outcome
-
-- Goal: <what changes and for whom>
-- Non-goal: <what remains outside this run>
-
-## Evidence
-
-| Surface | Current behavior | Change driver |
-| --- | --- | --- |
-| `<path>` | <observed fact> | <why it matters> |
-
-## Flow
-
-```text
-[entry] -> [current boundary] -> [changed behavior] -> [observable proof]
-```
-
-## Ordered changes
-
-1. `<path>: <symbol>` - <smallest change>. Proof: <test or observable check>.
-2. `<path>: <symbol>` - <dependent change>. Proof: <test or observable check>.
-3. `<path>: <symbol>` - <regression coverage or cleanup>. Proof: <test or manual QA>.
-
-## Validation
-
-- `<command or scenario>` - <what it proves>.
-
-## Risks / decisions
-
-- <only material risk, compatibility boundary, or unresolved question>
-"#;
-
-const TECHNICAL_PRD_TEMPLATE: &str = r#"# Technical PRD: <decision>
-
-## Decision
-
-<One sentence describing the chosen technical boundary.>
-
-## Current evidence
-
-| Path / contract | Current fact | Consequence |
-| --- | --- | --- |
-| `<path>` | <observed behavior> | <required handling> |
-
-## Proposed flow
-
-```text
-[input] -> [validation] -> [owner] -> [durable state] -> [observable result]
-```
-
-## Invariants and compatibility
-
-- <must always remain true>
-- <migration, rollback, failure, or security behavior>
-
-## Verification
-
-- <targeted automated test and end-to-end evidence>
-"#;
-
-const DESIGN_PRD_TEMPLATE: &str = r#"# Design PRD: <experience>
-
-## User outcome
-
-<What a person can now understand or complete.>
-
-## States
-
-| State | Entry | UI behavior | Exit / recovery |
-| --- | --- | --- | --- |
-| Default | <trigger> | <visible controls> | <next action> |
-
-## Interaction flow
-
-```text
-[intent] -> [input] -> [feedback] -> [success or recoverable error]
-```
-
-## Responsive and accessibility constraints
-
-- <mobile or narrow-layout rule>
-- <keyboard, focus, screen-reader, or motion rule>
-
-## Visual verification
-
-- <specific desktop and mobile scenario>
 "#;

@@ -71,7 +71,10 @@ export function useBrowserTabCommands({
   setWorkspaceTabs,
   workspaceTabsRef,
   shownSplitTabId = null,
-}: UseBrowserTabCommandsOptions): { createBrowserTab: () => string } {
+}: UseBrowserTabCommandsOptions): {
+  createBrowserTab: () => string;
+  openBrowserUrl: (url: string) => string;
+} {
   const shownTabIdRef = useRef(shownSplitTabId);
   const releasedBeforeOpenRef = useRef(new Set<string>());
   shownTabIdRef.current = shownSplitTabId;
@@ -108,6 +111,23 @@ export function useBrowserTabCommands({
     placeBrowserTab(browserTab, true);
     return browserTab.webviewLabel;
   }, [placeBrowserTab]);
+
+  const openBrowserUrl = useCallback((url: string): string => {
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    const existing = workspaceTabsRef.current.tabs.find(
+      (tab): tab is BrowserWorkspaceTab => tab.kind === 'browser' && tab.url === trimmed,
+    );
+    if (existing) {
+      setWorkspaceSplit({ tabId: existing.id, side: 'right', group: 'browser' });
+      setWorkspaceRailVisibility({ sidebarOpen: false, filesPanelOpen: false });
+      setRouteDirect('live');
+      return existing.webviewLabel;
+    }
+    const browserTab = newBrowserTab(trimmed);
+    placeBrowserTab(browserTab, true);
+    return browserTab.webviewLabel;
+  }, [placeBrowserTab, setRouteDirect, setWorkspaceRailVisibility, setWorkspaceSplit, workspaceTabsRef]);
 
   // Listener lifetimes must not follow render-time callback identities. In
   // particular, changing activeThreadId changes placement but must not leave a
@@ -269,5 +289,5 @@ export function useBrowserTabCommands({
     };
   }, []);
 
-  return { createBrowserTab };
+  return { createBrowserTab, openBrowserUrl };
 }

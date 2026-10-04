@@ -25,7 +25,9 @@ pub(super) fn attach_summaries(
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
     for record in records.iter_mut() {
         let messages = statement
-            .query_map(params![record.id, CANDIDATE_MESSAGES], |row| row.get::<_, String>(0))
+            .query_map(params![record.id, CANDIDATE_MESSAGES], |row| {
+                row.get::<_, String>(0)
+            })
             .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
         for message in messages {
             let message = message.map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;

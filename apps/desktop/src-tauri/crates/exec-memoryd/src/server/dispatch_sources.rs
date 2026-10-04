@@ -49,7 +49,10 @@ pub async fn dispatch_source_op(
             let s = db
                 .with_write(move |conn| configure_source(conn, &source_id, enabled, content_level))
                 .await?;
-            Ok(MemoryResult::ConfigureSource(with_mcp_tools(s, &user_home())))
+            Ok(MemoryResult::ConfigureSource(with_mcp_tools(
+                s,
+                &user_home(),
+            )))
         }
         MemoryOp::RefreshSource { source_id } => {
             let sid = source_id.clone();

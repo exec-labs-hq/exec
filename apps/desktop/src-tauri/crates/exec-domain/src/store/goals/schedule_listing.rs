@@ -10,8 +10,7 @@ const REPOSITORY_NAME_COLUMN: usize = 13;
 impl Store {
     /// List the active recurrence definitions a local owner can edit.
     ///
-    /// This deliberately has no organization predicate. Local scheduling must
-    /// remain available before cloud ownership has been projected.
+    /// Scheduling is local, so this deliberately has no organization predicate.
     pub fn goal_schedule_definitions(
         &self,
         user_id: &str,

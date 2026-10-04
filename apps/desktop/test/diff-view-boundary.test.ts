@@ -9,12 +9,11 @@ test('the canonical diff view is final-owned', () => {
   const view = read('features/workspace/diffs/components/DiffView.tsx');
   const editor = read('features/workspace/diffs/components/DiffEditorSurface.tsx');
   const lifecycle = read('features/workspace/diffs/hooks/useDiffEditorLifecycle.ts');
-  const zone = read('features/workspace/diffs/hooks/useReviewFindingViewZone.tsx');
   const contracts = read('features/workspace/diffs/model/diff-contracts.ts');
 
   assert.match(adapter, /from '\.\.\/diffs\/public\.js'/);
   for (const [path, source] of [
-    ['DiffView', view], ['DiffEditorSurface', editor], ['useDiffEditorLifecycle', lifecycle], ['useReviewFindingViewZone', zone],
+    ['DiffView', view], ['DiffEditorSurface', editor], ['useDiffEditorLifecycle', lifecycle],
   ] as const) {
     assert.ok(source.split('\n').length < 200, `${path} must remain bounded`);
     assert.doesNotMatch(source, /console\//, `${path} must not import Console`);
@@ -25,6 +24,4 @@ test('the canonical diff view is final-owned', () => {
   assert.match(editor, /originalModelPath=\{modelUris\.original\}/);
   assert.match(editor, /modifiedModelPath=\{modelUris\.modified\}/);
   assert.match(lifecycle, /KeyMod\.CtrlCmd \| instance\.KeyCode\.KeyS/);
-  assert.match(zone, /changeViewZones/);
-  assert.match(zone, /root\.unmount\(\)/);
 });

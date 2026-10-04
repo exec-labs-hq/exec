@@ -4,9 +4,11 @@ import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 
 import type { TerminalLaunch } from '../runtime/session-owner/contracts.js';
 import {
+  clearTerminalLinkHandler,
   dockTerminalView,
   fitTerminalView,
   isTauriTerminalRuntime,
+  setTerminalLinkHandler,
   terminalOwner,
   terminalTheme,
   terminalViewRecord,
@@ -20,6 +22,7 @@ export interface TerminalPaneProps {
   bottomGutter?: string;
   launch?: TerminalLaunch;
   onEscapeFocus?: () => void;
+  onOpenBrowserUrl?: (url: string) => void;
 }
 
 /** Imperatively docks the worktree-local xterm view before WebKit paints. */
@@ -31,6 +34,7 @@ export function TerminalPane({
   bottomGutter = '0px',
   launch,
   onEscapeFocus,
+  onOpenBrowserUrl,
 }: TerminalPaneProps): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const escapeRef = useRef(onEscapeFocus);
@@ -75,6 +79,18 @@ export function TerminalPane({
       void terminalOwner.reveal(threadId, slotId, cwd, launch);
     });
   }, [active, slotId, threadId]);
+
+  useLayoutEffect(() => {
+    if (!isTauriTerminalRuntime) return;
+    if (onOpenBrowserUrl) {
+      setTerminalLinkHandler(threadId, slotId, onOpenBrowserUrl);
+    } else {
+      clearTerminalLinkHandler(threadId, slotId);
+    }
+    return () => {
+      clearTerminalLinkHandler(threadId, slotId);
+    };
+  }, [onOpenBrowserUrl, slotId, threadId]);
 
   if (!isTauriTerminalRuntime) {
     return <div data-terminal-pane={slotId} className="flex h-full items-start bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed">Terminal</div>;

@@ -53,7 +53,8 @@ mock.module('../ui/platform/tauri/harness/conversations.js', {
 
 const { HarnessComposer } = await import('../ui/features/conversations/composer/components/HarnessComposer.js');
 const { resetReadyHarnesses } = await import('../ui/features/agents/public.js');
-const { FIX_REVIEW_FINDING_PROMPT } = await import('../ui/features/conversations/composer/context/public.js');
+/** The ask a surface sends along with what it attached. */
+const FIX_REVIEW_FINDING_PROMPT = 'Fix the attached review finding.';
 
 const FINDING = {
   id: 'review:c1',

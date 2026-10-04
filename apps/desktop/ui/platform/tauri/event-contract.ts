@@ -184,9 +184,6 @@ export interface EventPayloadMap {
   // Notification events are invalidations. Consumers refetch their snapshots;
   // notification content never travels in a broadcast payload.
   'exec://notifications-changed': EmptyPayload;
-  // Review events are identifier-only invalidations. Review content is read
-  // from the coordinator's authenticated immutable projection.
-  'review:changed': import('../../features/reviews/model/contracts.js').ReviewChanged;
   // Delegation events are hints to refetch, never carriers of content. They
   // hold only the affected thread; the renderer re-reads its narrow snapshot.
   'exec://orchestration-changed': OrchestrationChangedPayload;

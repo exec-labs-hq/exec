@@ -7,7 +7,7 @@ import {
   openStoredChatTab,
 } from '../chat-tabs.js';
 import { deserializeWorkspaceTabs } from '../deserialization-v1.js';
-import { openDiffTab, updateDiffTab, updateDiffTabById } from '../diff-tabs.js';
+import { openDiffTab } from '../diff-tabs.js';
 import { openEditTab } from '../file-tabs.js';
 import { reconcileRenamedWorkspacePath } from '../file-reconciliation.js';
 import { MAX_RETAINED_TERMINALS, MAX_WORKSPACE_TABS, pruneWorkspaceTabs } from '../limits.js';
@@ -211,57 +211,6 @@ test('terminal tabs deduplicate by both worktree and slot identity', () => {
   assert.equal(state.tabs.filter((tab) => tab.kind === 'terminal').length, 2);
 });
 
-test('a live-file refresh cannot overwrite a review snapshot with the same path', () => {
-  let state = chatTabState('thread-1');
-  const finding = {
-    comment: {
-      id: 'finding-1',
-      runId: 'run-1',
-      path: 'src/app.ts',
-      startLine: 2,
-      endLine: 2,
-      severity: 'high' as const,
-      title: 'Keep the reviewed version visible',
-      body: 'The snapshot must remain immutable.',
-      harnessId: 'pi',
-      modelId: 'pi-default',
-    },
-    reviewedTreeOid: 'reviewed-tree',
-    currentTreeOid: 'current-tree',
-  };
-  state = openDiffTab(state, {
-    name: 'app.ts',
-    path: '/repo/src/app.ts',
-    relPath: 'src/app.ts',
-    worktreePath: '/repo',
-    reviewFinding: finding,
-  });
-  const snapshot = state.tabs.find(
-    (tab) => tab.kind === 'diff' && tab.reviewFinding?.comment.id === finding.comment.id,
-  );
-  assert.ok(snapshot && snapshot.kind === 'diff');
-  state = updateDiffTabById(state, snapshot.id, {
-    original: 'before\n',
-    content: 'reviewed\n',
-    savedContent: 'reviewed\n',
-    language: 'typescript',
-  });
-
-  state = openDiffTab(state, {
-    name: 'app.ts', path: '/repo/src/app.ts', relPath: 'src/app.ts', worktreePath: '/repo',
-  });
-  state = updateDiffTab(state, '/repo/src/app.ts', {
-    original: 'before\n',
-    content: 'live and newer\n',
-    savedContent: 'live and newer\n',
-    language: 'typescript',
-  });
-
-  const reviewed = state.tabs.find((tab) => tab.id === snapshot.id);
-  assert.ok(reviewed && reviewed.kind === 'diff');
-  assert.equal(reviewed.content, 'reviewed\n');
-});
-
 test('pinning moves a tab to the pinned group and unpinning restores its original order', () => {
   let state = chatTabState('thread-1');
   state = openTerminalTab(state, {
@@ -341,7 +290,7 @@ test('renaming a Markdown file repoints every live workspace file tab without ch
   state = reconcileRenamedWorkspacePath(state, '/repo/notes.md', renamed);
 
   for (const tab of state.tabs) {
-    if (tab.kind === 'edit' || (tab.kind === 'diff' && !tab.reviewFinding) || tab.kind === 'markdown') {
+    if (tab.kind === 'edit' || tab.kind === 'diff' || tab.kind === 'markdown') {
       assert.equal(tab.path, '/repo/design.v2.md');
       assert.equal(tab.title, 'design.v2.md');
     }

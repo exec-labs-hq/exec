@@ -1,8 +1,8 @@
 use rusqlite::{params, Transaction, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::board::read_goal;
-use super::{enqueue_goal_projection_in_transaction, GoalPatch, GoalRecord};
+use super::goal_rows::read_goal;
+use super::{GoalPatch, GoalRecord};
 
 const MAX_TITLE_BYTES: usize = 200;
 const MAX_OBJECTIVE_BYTES: usize = 16 * 1024;
@@ -81,7 +81,6 @@ impl Store {
             return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
         }
         let goal = updated_goal(&transaction, user_id, goal_id)?;
-        enqueue_goal_projection_in_transaction(&transaction, &goal, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(goal)
     }
@@ -111,8 +110,26 @@ impl Store {
             return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
         }
         let goal = updated_goal(&transaction, user_id, goal_id)?;
-        enqueue_goal_projection_in_transaction(&transaction, &goal, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(goal)
     }
+}
+
+/// Archive every live Goal a repository owns, in the transaction that hides
+/// the repository, so no Goal outlives its repository.
+pub(crate) fn archive_repository_goals_in_transaction(
+    transaction: &Transaction<'_>,
+    user_id: &str,
+    repository_id: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    transaction
+        .execute(
+            "UPDATE goals
+             SET archived_at_ms=?1,updated_at_ms=?1,version=version+1
+             WHERE user_id=?2 AND repository_id=?3 AND archived_at_ms IS NULL",
+            params![now_ms, user_id, repository_id],
+        )
+        .map_err(db_error)?;
+    Ok(())
 }

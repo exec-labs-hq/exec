@@ -79,7 +79,8 @@ const seen: {
   split: unknown;
   route: string | null;
   create: (() => string) | null;
-} = { tabs: null, railCalls: 0, splitCalls: 0, split: null, route: null, create: null };
+  openUrl: ((url: string) => string) | null;
+} = { tabs: null, railCalls: 0, splitCalls: 0, split: null, route: null, create: null, openUrl: null };
 
 function Harness({
   activeThreadId = null,
@@ -92,7 +93,7 @@ function Harness({
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   seen.tabs = tabs;
-  const { createBrowserTab } = useBrowserTabCommands({
+  const { createBrowserTab, openBrowserUrl } = useBrowserTabCommands({
     activeThreadId,
     setRouteDirect: (route) => { seen.route = route; },
     setWorkspaceRailVisibility: () => { seen.railCalls += 1; },
@@ -102,6 +103,7 @@ function Harness({
     shownSplitTabId,
   });
   seen.create = createBrowserTab;
+  seen.openUrl = openBrowserUrl;
   return null;
 }
 
@@ -187,6 +189,30 @@ test("an agent's tab is shown when no browser is showing", async () => {
 
   expect(seen.tabs!.tabs.at(-1)).toMatchObject({ id: 'browser:agent-1', webviewLabel: 'browser-agent-1' });
   expect(seen.split).toEqual({ tabId: 'browser:agent-1', side: 'right', group: 'browser' });
+  expect(seen.tabs!.activeId).toBe(chat.id);
+});
+
+test('openBrowserUrl creates a browser tab with the target url and places it in split', async () => {
+  await act(async () => root.render(<Harness />));
+
+  await act(async () => {
+    seen.openUrl?.('https://example.org/docs');
+  });
+
+  const created = seen.tabs!.tabs.find((tab) => tab.kind === 'browser' && tab.url === 'https://example.org/docs');
+  expect(created).toBeDefined();
+  expect(seen.split).toEqual({ tabId: created!.id, side: 'right', group: 'browser' });
+  expect(seen.tabs!.activeId).toBe(chat.id);
+});
+
+test('openBrowserUrl focuses existing tab if the url is already open', async () => {
+  await act(async () => root.render(<Harness />));
+
+  await act(async () => {
+    seen.openUrl?.('https://example.com');
+  });
+
+  expect(seen.split).toEqual({ tabId: browser.id, side: 'right', group: 'browser' });
   expect(seen.tabs!.activeId).toBe(chat.id);
 });
 

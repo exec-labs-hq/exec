@@ -17,7 +17,6 @@ pub use memory_outbox::{MemoryOutboxRecord, MemoryRepositoryScope, MEMORY_OUTBOX
 pub mod migrations;
 pub mod notifications;
 pub mod orchestration;
-pub mod reviews;
 pub mod root;
 pub mod tasks;
 
@@ -39,12 +38,6 @@ use root::rows::{repository_from_row, thread_from_row};
 pub struct Store {
     connection: Mutex<Connection>,
 }
-
-/// The fixed result name is persisted in the review-operation journal.
-///
-/// Keeping it beside that durable schema lets review delivery change its
-/// implementation without making the database depend on a delivery module.
-pub const WORKSPACE_REVIEW_RESULT_FILE: &str = "review-result.json";
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

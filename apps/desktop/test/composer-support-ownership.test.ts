@@ -34,14 +34,12 @@ test('Composer support is final-owned', () => {
 
 test('Composer support consumers use narrow final ports', () => {
   for (const path of [
-    'features/reviews/composer/useReviewFindingComposerAction.ts',
     'features/voice/runtime/useVoiceTranscriptDelivery.ts',
     'features/workspace/documents/markdown/composer/MarkdownDocumentComposer.tsx',
   ]) {
     const source = read(path);
     assert.doesNotMatch(source, /console\/(?:composer-context|session-target|useExpandableComposer)/);
   }
-  assert.match(read('features/reviews/composer/useReviewFindingComposerAction.ts'), /conversations\/composer\/context\/public/);
   assert.match(read('features/voice/runtime/useVoiceTranscriptDelivery.ts'), /conversations\/(?:composer\/context\/public|session-target-public)/);
   assert.match(read('features/workspace/documents/markdown/composer/MarkdownDocumentComposer.tsx'), /conversations\/composer\/expandable\/public/);
 });

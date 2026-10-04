@@ -18,9 +18,8 @@ export interface ReviewRequestModalProps {
 }
 
 /**
- * Modern agent & model selector dialog for code reviews.
- * Unifies ready managed harnesses and launchable terminal agents into a cohesive,
- * Settings-aligned presentation, delegating launch mechanics in the background.
+ * Starts one review: one coding agent, one model, and one effort. The review
+ * runs as an ordinary chat or terminal session that uses the review skill.
  */
 export function ReviewRequestModal({
   open,
@@ -39,9 +38,12 @@ export function ReviewRequestModal({
     models,
     loadingModels,
     effectiveModelId,
+    efforts,
+    effectiveEffort,
     canSubmit,
     selectAgent,
     selectModel,
+    selectEffort,
     createDestination,
   } = useReviewAgentSelection(isAvailable, threadId);
 
@@ -100,14 +102,17 @@ export function ReviewRequestModal({
 
         {selectedAgent && (
           <div>
-            <p className="mb-1.5 px-0.5 type-hint font-medium text-muted-foreground">Model configuration</p>
+            <p className="mb-1.5 px-0.5 type-hint font-medium text-muted-foreground">Model and effort</p>
             <ReviewModelConfigRow
               agent={selectedAgent}
               models={models}
               loading={loadingModels}
               selectedModelId={effectiveModelId}
+              efforts={efforts}
+              selectedEffort={effectiveEffort}
               disabled={busy}
               onSelectModel={selectModel}
+              onSelectEffort={selectEffort}
             />
           </div>
         )}

@@ -51,10 +51,6 @@ const workspaceChangesActionBarSource = readFileSync(
   new URL('../ui/features/workspace/changes/components/WorkspaceChangesActionBar.tsx', import.meta.url),
   'utf8',
 );
-const reviewRailSource = readFileSync(
-  new URL('../ui/features/reviews/workspace/WorkspaceReviewRail.tsx', import.meta.url),
-  'utf8',
-);
 
 const changes: ChangeEntry[] = [
   { path: 'z-last.ts', status: 'M', additions: 3, deletions: 1 },
@@ -115,7 +111,6 @@ test('Changes keeps review as an action without adding a top-level destination',
     /if \(tab === 'changes'\) return changes;/,
     'Changes remains a dedicated generic workspace destination',
   );
-  assert.match(workspaceRightPanelChangesSource, /onOpenReviewPath=\{\(\) => onRequestReview\(\)\}/);
   assert.match(workspaceRightPanelChangesSource, /<WorkspaceChangesActionBar onReview=\{onRequestReview\} \/>/);
   assert.doesNotMatch(workspaceRightPanelChangesSource, /SegmentedControl/, 'review remains an action rather than a local view switch');
 });
@@ -127,7 +122,6 @@ test('workspace review has one home and never a competing button beside the file
   assert.equal(workspaceRightPanelChangesSource.match(/<WorkspaceChangesActionBar\b/g)?.length, 1);
   assert.equal(workspaceChangesActionBarSource.match(/label="Review"/g)?.length, 1);
   assert.match(workspaceChangesActionBarSource, /onClick=\{onReview\}/);
-  assert.doesNotMatch(reviewRailSource, /Review again/, 'running a review belongs to the toolbar control');
 });
 
 test('completion card presents totals and only previews the most relevant files', () => {

@@ -3282,6 +3282,33 @@ const MIGRATION_V57: &str = r#"
 ALTER TABLE memory_ingest_outbox ADD COLUMN project_id TEXT;
 "#;
 
+// The committed plan folder a Goal owns, `<key>-<slug>`, reserved the first
+// time Plan mode provisions it. Plans are matched to their Goal by this exact
+// name, never by key, because a key is only unique on one machine.
+const MIGRATION_V58: &str = r#"
+ALTER TABLE goals ADD COLUMN plan_folder TEXT
+  CHECK(plan_folder IS NULL OR length(plan_folder) BETWEEN 6 AND 54);
+"#;
+
+// Goals and Runs are no longer uploaded to the cloud. Plans travel with the
+// repository, so the queue of pending uploads has no reader and is dropped.
+const MIGRATION_V59: &str = r#"
+DROP TABLE IF EXISTS goal_projection_outbox;
+"#;
+
+// The multi-reviewer system is retired. A review is now an ordinary chat that
+// writes a report file under `.exec/reviews/`, so these tables have no reader
+// or writer. Children drop before their parents.
+const MIGRATION_V60: &str = r#"
+DROP TABLE IF EXISTS workspace_review_comments;
+DROP TABLE IF EXISTS workspace_review_runs;
+DROP TABLE IF EXISTS workspace_review_cleanup_operations;
+DROP TABLE IF EXISTS workspace_review_batches;
+DROP TABLE IF EXISTS review_run_operations;
+DROP TABLE IF EXISTS review_batch_operations;
+DROP TABLE IF EXISTS review_provider_consent;
+"#;
+
 const V39_VERSION: i64 = 39;
 const V41_VERSION: i64 = 41;
 
@@ -3664,6 +3691,21 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 57,
         sql: MIGRATION_V57,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 58,
+        sql: MIGRATION_V58,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 59,
+        sql: MIGRATION_V59,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 60,
+        sql: MIGRATION_V60,
         suspends_foreign_keys: false,
     },
 ];
@@ -4348,6 +4390,9 @@ mod tests {
         (55, "8dd69ba585825271"),
         (56, "15f92b4d45ff78b7"),
         (57, "f495215607d3b403"),
+        (58, "e1d19958113f69f2"),
+        (59, "d7c77d54d098c799"),
+        (60, "69b552fc8e00ebcb"),
     ];
 
     fn fresh() -> Connection {
@@ -5602,6 +5647,88 @@ mod tests {
             .unwrap();
         assert_eq!(workspace_batches, 1);
         assert_eq!(plan_batches, 0);
+    }
+
+    #[test]
+    fn v59_drops_the_goal_upload_queue_with_its_pending_rows() {
+        let connection = fresh();
+        run_through(&connection, 58).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO goal_projection_outbox(
+                   target_kind,target_id,serial_key,user_id,organization_id,goal_id,payload,
+                   payload_version,state,not_before_ms,created_at_ms,updated_at_ms)
+                 VALUES('goal','goal-1','goal-1','user-1','org_1','goal-1','{}',1,'pending',1,1,1);",
+            )
+            .unwrap();
+        run_through(&connection, 59).unwrap();
+        let tables: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'goal_projection_outbox%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 0, "the table and both indexes are gone");
+    }
+
+    #[test]
+    fn v60_drops_every_table_of_the_retired_review_system_with_its_rows() {
+        let connection = fresh();
+        run_through(&connection, 59).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@example.com',1,1);
+                 INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
+                   VALUES('repo-1','user-1','Exec','local','/tmp/x','main',1,1);
+                 INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path)
+                   VALUES('thread-1','repo-1','user-1','T',1,1,1,'b','/tmp/x');
+                 INSERT INTO workspace_review_batches(id,user_id,thread_id,repository_id,base_commit,head_commit,tree_oid,changed_file_count,created_at)
+                   VALUES('batch-1','user-1','thread-1','repo-1','a','b','c',1,1);
+                 INSERT INTO workspace_review_runs(id,batch_id,harness_id,model_id,reviewer_order,comment_limit,state)
+                   VALUES('run-1','batch-1','codex','gpt',0,10,'queued');
+                 INSERT INTO workspace_review_comments(id,run_id,severity,title,body,created_at)
+                   VALUES('comment-1','run-1','high','T','B',1);",
+            )
+            .unwrap();
+        run_through(&connection, 60).unwrap();
+        let remaining: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE name LIKE '%review_batch%' OR name LIKE '%review_run%'
+                    OR name LIKE 'workspace_review%' OR name LIKE 'review_provider%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining, 0, "every table and index is gone");
+        let threads: i64 = connection
+            .query_row("SELECT COUNT(*) FROM threads", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(threads, 1, "the workspaces the reviews were about remain");
+    }
+
+    #[test]
+    fn v58_adds_an_empty_plan_folder_to_existing_goals() {
+        let connection = fresh();
+        run_through(&connection, 57).unwrap();
+        let before: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('goals') WHERE name='plan_folder'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(before, 0, "V57 must stay as originally applied");
+        run_through(&connection, 58).unwrap();
+        let (column, nullable): (i64, i64) = connection
+            .query_row(
+                "SELECT COUNT(*), MIN(\"notnull\" = 0) FROM pragma_table_info('goals') WHERE name='plan_folder'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((column, nullable), (1, 1));
     }
 
     #[test]

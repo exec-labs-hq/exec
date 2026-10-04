@@ -3,7 +3,6 @@ type WorkspaceTabIdPrefix =
   | 'goal'
   | 'edit'
   | 'diff'
-  | 'review-finding'
   | 'terminal'
   | 'markdown'
   | 'output'

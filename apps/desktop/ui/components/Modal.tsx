@@ -10,10 +10,18 @@ export interface ModalProps {
   onSubmit?: () => void;
   children?: ReactNode;
   footer?: ReactNode;
-  width?: number;
+  width?: number | string;
+  /** Overrides the default cap, for a large two-pane surface. */
+  maxHeight?: string;
   busy?: boolean;
   density?: 'default' | 'compact';
   purpose?: 'info' | 'form' | 'required';
+  /**
+   * Render `children` edge to edge with no header, padding, form, or footer,
+   * for a surface that draws its own frame (a rail and pane split, say).
+   * `title` still names the dialog for assistive technology.
+   */
+  bare?: boolean;
 }
 
 /** Shared form-dialog shell with the existing Command+Enter convention. */
@@ -26,9 +34,11 @@ export function Modal({
   children,
   footer,
   width = 640,
+  maxHeight = 'min(760px, calc(100vh - 48px))',
   busy = false,
   density = 'default',
   purpose = 'info',
+  bare = false,
 }: ModalProps): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pointerDownOutside = useRef(false);
@@ -84,25 +94,29 @@ export function Modal({
   return (
     <Dialog
       ref={dialogRef}
-      className={`exec-modal${density === 'compact' ? ' exec-modal--compact' : ''}`}
+      className={bare ? undefined : `exec-modal${density === 'compact' ? ' exec-modal--compact' : ''}`}
+      aria-label={bare ? title : undefined}
+      padding={bare ? 0 : undefined}
       isOpen={open}
       onOpenChange={(next) => { if (!next) onClose(); }}
       purpose={purpose}
       width={width}
-      maxHeight="min(760px, calc(100vh - 48px))"
+      maxHeight={maxHeight}
     >
-      <form
-        aria-busy={busy}
-        onSubmit={(event) => { event.preventDefault(); if (!busy) onSubmit?.(); }}
-        onKeyDown={(event) => { if (event.key === 'Enter' && event.metaKey && !busy) { event.preventDefault(); onSubmit?.(); } }}
-      >
-        <Layout
-          height="auto"
-          header={<DialogHeader title={title} subtitle={subtitle} onOpenChange={() => onClose()} />}
-          content={children != null ? <LayoutContent>{children}</LayoutContent> : undefined}
-          footer={footer ? <LayoutFooter>{footer}</LayoutFooter> : undefined}
-        />
-      </form>
+      {bare ? children : (
+        <form
+          aria-busy={busy}
+          onSubmit={(event) => { event.preventDefault(); if (!busy) onSubmit?.(); }}
+          onKeyDown={(event) => { if (event.key === 'Enter' && event.metaKey && !busy) { event.preventDefault(); onSubmit?.(); } }}
+        >
+          <Layout
+            height="auto"
+            header={<DialogHeader title={title} subtitle={subtitle} onOpenChange={() => onClose()} />}
+            content={children != null ? <LayoutContent>{children}</LayoutContent> : undefined}
+            footer={footer ? <LayoutFooter>{footer}</LayoutFooter> : undefined}
+          />
+        </form>
+      )}
     </Dialog>
   );
 }

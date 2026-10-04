@@ -48,10 +48,6 @@ const (
 	// can make them. There is no device registry yet to widen this safely.
 	CapabilityLoopsRead  Capability = "loops.read"
 	CapabilityLoopsWrite Capability = "loops.write"
-	// Goals are the team execution projection. As with Loops, every active
-	// member can read it while the service narrows writes to the owning device.
-	CapabilityGoalsRead  Capability = "goals.read"
-	CapabilityGoalsWrite Capability = "goals.write"
 	// Orchestration configuration - delegation settings, roles, and authored
 	// skills - is shared team state, so reading and writing it are both ordinary
 	// member capabilities, like loops. A role a teammate
@@ -67,8 +63,6 @@ var memberCapabilities = []Capability{
 	CapabilityUsageReadSelf,
 	CapabilityLoopsRead,
 	CapabilityLoopsWrite,
-	CapabilityGoalsRead,
-	CapabilityGoalsWrite,
 	CapabilityOrchestrationRead,
 	CapabilityOrchestrationWrite,
 }

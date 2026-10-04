@@ -3,7 +3,6 @@ import {
   useThreadConversationNavigation,
 } from '../../../../features/conversations/public.js';
 import { useDelegatedWorkerTabs } from '../../../../features/orchestration/public.js';
-import { useOpenReviewFinding, useReviewFindingComposerAction } from '../../../../features/reviews/public.js';
 import {
   useBrowserTabCommands,
   useComputerTabCommands,
@@ -62,7 +61,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     workspaceTabsByThreadRef: workspace.workspaceTabsByThreadRef,
     workspaceThreads: root.workspace.threads,
   });
-  const { createBrowserTab } = useBrowserTabCommands({
+  const { createBrowserTab, openBrowserUrl } = useBrowserTabCommands({
     activeThreadId: workspace.activeThreadId,
     setRouteDirect: root.setRouteDirect,
     setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,
@@ -146,19 +145,6 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     workspaceTabs: workspace.workspaceTabs,
   });
-  const { fixReviewFindingWithAI } = useReviewFindingComposerAction({
-    setComposerContext: conversation.setComposerContext,
-    setComposerSubmitRequest: conversation.setComposerSubmitRequest,
-    setVoiceMode: root.voice.actions.setVoiceMode,
-    setWorkspaceComposerFocusRequest: conversation.setWorkspaceComposerFocusRequest,
-  });
-  const { openWorkspaceReviewFinding } = useOpenReviewFinding({
-    activeThread: workspace.activeThread,
-    activeThreadIdRef: workspace.activeThreadIdRef,
-    reviewFindingRequestId: conversation.reviewFindingRequestId,
-    setRouteDirect: root.setRouteDirect,
-    setWorkspaceTabs: workspace.setWorkspaceTabs,
-  });
   const { openUnsavedWorkspaceChange } = useOpenUnsavedWorkspaceChange({
     activeThread: workspace.activeThread,
     setRouteDirect: root.setRouteDirect,
@@ -171,14 +157,13 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     createBrowserTab,
     createMarkdownTab,
     dismissWorkspaceTabs,
-    fixReviewFindingWithAI,
     moveWorkspaceTabToSplit,
+    openBrowserUrl,
     openThreadConversation,
     openUnsavedWorkspaceChange,
     openWorkspaceDiff,
     openWorkspaceFile,
     resolveWorkspaceFileLink,
-    openWorkspaceReviewFinding,
     startNewHarnessChat,
   };
 }

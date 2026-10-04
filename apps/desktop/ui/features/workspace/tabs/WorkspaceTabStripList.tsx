@@ -56,12 +56,7 @@ export function WorkspaceTabStripList({
         const working = isAgentTab && workingTabIds.has(tab.id);
         const delegated = isAgentTab && tab.delegation !== undefined;
         const hasErrors = (tab.kind === 'edit' || tab.kind === 'diff') && tab.hasErrors;
-        const contextLabel = tab.kind === 'diff'
-          ? tab.reviewFinding ? 'Reviewed snapshot' : 'Working Tree'
-          : tab.kind === 'review-finding' ? 'AI review' : null;
-        const isReviewFinding = (tab.kind === 'diff' && tab.reviewFinding !== null)
-          || tab.kind === 'review-finding';
-        const visibleContextLabel = isReviewFinding ? null : contextLabel;
+        const contextLabel = tab.kind === 'diff' ? 'Working Tree' : null;
         // A Markdown draft counts as unsaved even when it is empty: it is not
         // on disk at all, and the dot is the only thing that says so.
         const dirty = tab.kind === 'markdown'
@@ -73,8 +68,6 @@ export function WorkspaceTabStripList({
             ? 'goal'
           : tab.kind === 'diff'
             ? 'diff'
-          : tab.kind === 'review-finding'
-            ? 'review finding'
           : tab.kind === 'terminal'
             ? 'terminal'
           : tab.kind === 'markdown'
@@ -126,7 +119,7 @@ export function WorkspaceTabStripList({
                     <Icon icon={PinGlyph} size="xsm" color="inherit" />
                   </span>
                 )}
-                {visibleContextLabel && <span className="shrink-0 text-muted-foreground">[{visibleContextLabel}]</span>}
+                {contextLabel && <span className="shrink-0 text-muted-foreground">[{contextLabel}]</span>}
               </span>
             </button>
             {!editing && (

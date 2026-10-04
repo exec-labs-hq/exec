@@ -22,8 +22,8 @@ pub(super) fn reconcile(
     write_marker(&private.root.join(".exec-private-root.json"), "private")?;
     remove_finder_metadata(visible, started)?;
 
-    if private.review_cache.exists() {
-        fs::remove_dir_all(&private.review_cache).map_err(|error| error.to_string())?;
+    if private.retired_review_cache.exists() {
+        fs::remove_dir_all(&private.retired_review_cache).map_err(|error| error.to_string())?;
     }
     crate::store::artifacts::ArtifactStore::new(&private.conversations)
         .retry_pending_conversation_removals()?;
@@ -139,15 +139,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn boot_reconciliation_wipes_review_cache_and_keeps_visible_root_code_only() {
+    fn boot_reconciliation_wipes_the_retired_review_cache_and_keeps_visible_root_code_only() {
         let root = std::env::temp_dir().join(format!("exec-reconcile-{}", uuid::Uuid::new_v4()));
         let home = root.join("home");
         let app_data = root.join("app-data");
         let visible = VisibleRoots::from_home(&home);
         let private = PrivateRoots::from_app_data(&app_data);
-        fs::create_dir_all(private.review_cache.join("leaked-batch/runs")).unwrap();
+        fs::create_dir_all(private.retired_review_cache.join("leaked-batch/runs")).unwrap();
         fs::write(
-            private.review_cache.join("leaked-batch/runs/result"),
+            private
+                .retired_review_cache
+                .join("leaked-batch/runs/result"),
             b"stale",
         )
         .unwrap();
@@ -158,7 +160,7 @@ mod tests {
 
         reconcile(&store, &visible, &private).unwrap();
 
-        assert!(!private.review_cache.exists());
+        assert!(!private.retired_review_cache.exists());
         assert!(!visible.root.join("artifacts").exists());
         let mut entries = fs::read_dir(&visible.root)
             .unwrap()

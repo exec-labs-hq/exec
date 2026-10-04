@@ -15,7 +15,6 @@ import (
 	"github.com/exec/api/internal/clerkwebhooks"
 	"github.com/exec/api/internal/config"
 	"github.com/exec/api/internal/db"
-	"github.com/exec/api/internal/goals"
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
@@ -105,9 +104,6 @@ func main() {
 		// Loops need no membership gateway: reads are gated by the organization
 		// capability plus Project visibility, and writes by Loop ownership.
 		httpDeps.Loops = &handlers.Loops{Service: loops.NewService(loops.NewRepository(dbHandles.Pool))}
-		// Goals are the shared, lagging projection of local execution. Their
-		// service accepts only owner-authenticated, monotonic summaries.
-		httpDeps.Goals = &handlers.Goals{Service: goals.NewService(goals.NewRepository(dbHandles.Pool))}
 		// Orchestration configuration is authoritative organization state, read and
 		// written directly, with member-level capabilities and no per-item owner.
 		httpDeps.Orchestration = &handlers.Orchestration{

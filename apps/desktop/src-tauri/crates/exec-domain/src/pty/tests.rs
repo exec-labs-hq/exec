@@ -55,9 +55,7 @@ fn a_delegated_agent_receives_the_packaged_execctl_before_login_path_entries() {
             execctl_directory: Some("/Applications/Exec.app/Contents/MacOS".into()),
             run_dir: Some("/tmp/worktree/.exec/runs/run-1/workers/worker-1".into()),
             run_id: Some("run-1".into()),
-            planning_directory: Some(
-                "/tmp/worktree/.exec/goals/oauth-device-flow/runs/run-1/planning".into(),
-            ),
+            planning_directory: Some("/tmp/worktree/.exec/plans/EXE-1-oauth-device-flow".into()),
             worker_id: Some("worker-1".into()),
             generation: Some(2),
             worker: None,
@@ -85,7 +83,7 @@ fn a_delegated_agent_receives_the_packaged_execctl_before_login_path_entries() {
     assert_eq!(command.get_env("EXEC_RUN_ID"), Some("run-1".as_ref()));
     assert_eq!(
         command.get_env("EXEC_PLANNING_DIR"),
-        Some("/tmp/worktree/.exec/goals/oauth-device-flow/runs/run-1/planning".as_ref())
+        Some("/tmp/worktree/.exec/plans/EXE-1-oauth-device-flow".as_ref())
     );
     assert_eq!(command.get_env("EXEC_WORKER_ID"), Some("worker-1".as_ref()));
     assert_eq!(
