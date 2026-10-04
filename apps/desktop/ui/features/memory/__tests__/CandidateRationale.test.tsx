@@ -65,6 +65,9 @@ it('labels an older quoted correction for rewrite and shows its source session',
   await renderDetail({ candidate: legacy, evidence }, onOpenTrajectory);
 
   expect(host.textContent).toContain('Needs rewrite');
+  expect(host.textContent).toContain('Create new memory');
+  expect(host.textContent).toContain('Older suggestions default to a new memory.');
+  expect(host.textContent).not.toContain('Agent selected');
   expect(host.textContent).toContain('quotes a correction');
   expect(host.textContent).not.toContain('This older suggestion is waiting for review');
   expect(host.textContent).toContain('Suggested for every project');

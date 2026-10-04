@@ -3,7 +3,6 @@ import { BackGlyph, MemoryGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/public.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 import type { MemoryCandidateRecord } from '../model/types.js';
-import { RelationBadge } from './RelationBadge.js';
 
 export function CandidateDetailHeader({ candidate, onBack }: {
   candidate: MemoryCandidateRecord;
@@ -35,7 +34,6 @@ export function CandidateDetailHeader({ candidate, onBack }: {
               <HarnessIcon harnessId={candidate.writer_harness_id} label={formatMemoryAgentName(candidate.writer_harness_id)} size="sm" />
             </span>
           )}
-          <RelationBadge relation={candidate.relation} />
         </div>
       </header>
     </>

@@ -6,6 +6,7 @@ import { ProjectSwitcher } from './ProjectSwitcher.js';
 
 export interface CandidateDraftFormProps {
   candidate: MemoryCandidateRecord;
+  targetTitle?: string;
   title: string;
   body: string;
   scope: MemoryScopeKind;
@@ -18,11 +19,25 @@ export interface CandidateDraftFormProps {
 }
 
 export function CandidateDraftForm({
-  candidate, title, body, scope, onTitleChange, onBodyChange, onScopeChange,
+  candidate, targetTitle, title, body, scope, onTitleChange, onBodyChange, onScopeChange,
   projectId, projects, onProjectChange,
 }: CandidateDraftFormProps): React.JSX.Element {
   const assessment = assessCandidate(candidate);
   const lessonRef = useRef<HTMLTextAreaElement>(null);
+  const saveAction = candidate.relation === 'adds_detail'
+    ? 'Extend existing memory'
+    : candidate.relation === 'replaces'
+      ? 'Replace existing memory'
+      : candidate.relation === 'possible_duplicate'
+        ? 'No save action selected'
+        : 'Create new memory';
+  const saveDetail = candidate.relation === 'possible_duplicate'
+    ? 'This older suggestion has no agent decision and cannot be approved here.'
+    : candidate.relation === 'adds_detail' || candidate.relation === 'replaces'
+      ? targetTitle ? `Existing memory: ${targetTitle}` : 'This action targets the memory selected during drafting.'
+      : candidate.relation == null
+        ? 'Older suggestions default to a new memory.'
+        : 'This lesson will be saved as a separate memory.';
 
   useLayoutEffect(() => {
     const lesson = lessonRef.current;
@@ -49,6 +64,17 @@ export function CandidateDraftForm({
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <h2 id="suggested-lesson-heading" className="type-caption font-semibold text-foreground">Suggested lesson</h2>
         {assessment.needsRewrite && <SettingsStatus label="Needs rewrite" tone="attention" />}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-3">
+        <div className="min-w-0">
+          <p className="type-hint normal-case tracking-normal text-muted-foreground">Save action</p>
+          <p className="mt-0.5 type-caption font-medium text-foreground">{saveAction}</p>
+          <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">{saveDetail}</p>
+        </div>
+        {candidate.relation && candidate.relation !== 'possible_duplicate' && (
+          <SettingsStatus label={candidate.relation === 'new' ? 'Set automatically' : 'Agent selected'} tone="neutral" />
+        )}
       </div>
 
       <div className="flex flex-col gap-2.5 px-4 py-3.5">

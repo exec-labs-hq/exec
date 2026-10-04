@@ -9,7 +9,6 @@ import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
 import { EvidenceList } from '../components/EvidenceList.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
 import { RestoreTargetDialog } from '../components/RestoreTargetDialog.js';
-import { DuplicateResolution } from '../components/DuplicateResolution.js';
 
 export interface CandidateDetailScreenProps {
   candidateId: string;
@@ -102,20 +101,20 @@ export function CandidateDetailScreen({
     target_memory_id: relation === 'new' ? undefined : data?.candidate.target_memory_id ?? undefined,
   });
 
-  const handleApprove = async (selectedRelation?: CandidateApprovalRelation) => {
+  const handleApprove = async () => {
     if (scopeDraft === 'project' && !scopeIdDraft) {
       setError('Choose a project for this suggested lesson.');
       return;
     }
-    const relation = selectedRelation ?? (data?.candidate.relation === 'possible_duplicate'
-      ? null : data?.candidate.relation ?? 'new');
+    const relation = data?.candidate.relation === 'possible_duplicate'
+      ? null : data?.candidate.relation ?? 'new';
     if (!relation) {
-      setError('Choose whether this suggestion is new, adds detail, or replaces the existing memory.');
+      setError('This suggestion has no agent-selected save action.');
       return;
     }
     const needsTarget = relation !== 'new';
     if (needsTarget && !data?.candidate.target_memory_id) {
-      setError('This suggestion no longer has an existing memory to update. Add it as a new memory instead.');
+      setError('This suggestion cannot be approved because its existing memory is missing.');
       return;
     }
     if (needsTarget && target?.status === 'archived') {
@@ -197,15 +196,11 @@ export function CandidateDetailScreen({
     <div className="flex flex-col gap-4">
       <CandidateDetailHeader candidate={candidate} onBack={onBack} />
 
-      <CandidateDraftForm candidate={candidate} title={titleDraft} body={bodyDraft} scope={scopeDraft} onTitleChange={setTitleDraft} onBodyChange={setBodyDraft} onScopeChange={setScopeDraft} projectId={scopeIdDraft} projects={projects} onProjectChange={setScopeIdDraft} />
+      <CandidateDraftForm candidate={candidate} targetTitle={target?.title} title={titleDraft} body={bodyDraft} scope={scopeDraft} onTitleChange={setTitleDraft} onBodyChange={setBodyDraft} onScopeChange={setScopeDraft} projectId={scopeIdDraft} projects={projects} onProjectChange={setScopeIdDraft} />
 
       {error && <SettingsError message={error} />}
 
       {candidate.relation && candidate.relation !== 'new' && <CandidateComparison target={target} proposedBody={bodyDraft} />}
-
-      {candidate.relation === 'possible_duplicate' ? (
-        <DuplicateResolution targetTitle={target?.title ?? 'the existing memory'} busy={isApproving} onResolve={(relation) => void handleApprove(relation)} />
-      ) : null}
 
       <EvidenceList evidence={evidence} onOpenTrajectory={onOpenTrajectory} />
 
