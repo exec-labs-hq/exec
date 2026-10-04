@@ -59,7 +59,7 @@ test('Sidebar external actions use final feature ports', () => {
   assert.match(sidebarHost, /from '..\/command-palette\/ExecCommandPalette\.js';/);
   assert.match(repositoryPanel, /from '..\/..\/projects\/public\.js';/);
   assert.match(repositoryGroup, /from '..\/..\/orchestration\/public\.js';/);
-  assert.match(read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx'), /TargetGlyph/);
+  assert.match(read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx'), /SquareKanban/);
   assert.match(devWorkspace, /from '..\/..\/orchestration\/model\/contracts\.js';/);
   assert.doesNotMatch(
     [sidebarHost, repositoryPanel, repositoryGroup, devWorkspace, read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx')].join('\n'),

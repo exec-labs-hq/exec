@@ -11,16 +11,16 @@ test('the workspace tab create menu consolidates coding agents under a single ca
   const agentMenu = read('features/workspace/tabs/create-menu/components/WorkspaceTabCreateAgentMenu.tsx');
   const controller = read('features/workspace/tabs/create-menu/hooks/useWorkspaceTabCreateMenu.ts');
   const popoverMenu = read('features/workspace/components/WorkspacePopoverMenu.tsx');
-  const icons = read('components/icons/catalog/workspace.ts');
+  const icons = read('components/icons/catalog/navigation.ts');
 
-  // AgentGlyph exists and is exported
-  assert.match(icons, /export const AgentGlyph: IconType = Sparkles;/);
+  // AgentSettingsGlyph exists and is exported
+  assert.match(icons, /export const AgentSettingsGlyph: IconType = Terminal;/);
 
-  // Primary menu must present clean creation options and a single Agents button with AgentGlyph
+  // Primary menu must present clean creation options and a single Agents button with AgentSettingsGlyph
   assert.doesNotMatch(primaryMenu, /label="New plan"/);
   assert.match(primaryMenu, /label="New markdown"/);
   assert.match(primaryMenu, /label="Agents"/);
-  assert.match(primaryMenu, /icon=\{AgentGlyph\}/);
+  assert.match(primaryMenu, /icon=\{AgentSettingsGlyph\}/);
   assert.match(primaryMenu, /trailing=\{<Icon icon=\{ChevronRightGlyph\}/);
   assert.match(primaryMenu, /ariaHasPopup="menu"/);
   assert.match(primaryMenu, /ariaExpanded=\{controller\.submenuOpen\}/);

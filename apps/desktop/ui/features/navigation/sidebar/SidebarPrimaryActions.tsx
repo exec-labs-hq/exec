@@ -1,11 +1,11 @@
 import { Icon } from '@astryxdesign/core/Icon';
+import { SquareKanban } from 'lucide-react';
 import { isLoopsRoute } from '../../loops/public.js';
 import { isGoalsRoute } from '../../goals/public.js';
 import {
   LoopGlyph,
   MemoryGlyph,
   NewGlyph,
-  TargetGlyph,
   SearchRowGlyph,
 } from '../../../components/icons/index.js';
 import { ACTION_ROW } from './model.js';
@@ -74,7 +74,7 @@ export function SidebarPrimaryActions({
         )}
       </button>
       <button className={`${ACTION_ROW} ${isGoalsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('goals')}>
-        <Icon icon={TargetGlyph} size="sm" color="inherit" />
+        <SquareKanban className="size-4" />
         Plans
       </button>
       <button className={`${ACTION_ROW} ${isLoopsRoute(activePage) ? 'bg-accent text-foreground' : ''}`} onClick={() => onNavigate('loops')}>

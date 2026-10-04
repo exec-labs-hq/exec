@@ -1,10 +1,9 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { Icon } from '@astryxdesign/core/Icon';
+import { SquareKanban } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
-import { PlanGlyph } from '../../../components/icons/index.js';
 import { groupPlansByLane, PLAN_BOARD_COLUMN_WIDTH, PLAN_BOARD_COLUMNS } from '../model/plan-board.js';
 import { usePlanBoard } from '../runtime/usePlanBoard.js';
 import { usePlanBoardKeyboard } from './hooks/usePlanBoardKeyboard.js';
@@ -56,9 +55,10 @@ export function PlanBoard({
     return (
       <div className="grid h-full place-items-center px-6">
         <EmptyState
+          className="rounded-card border-2 border-dotted border-muted-foreground/50 px-10 py-6 min-w-[480px] !gap-2.5 whitespace-nowrap [&_*]:whitespace-nowrap [&>div]:max-w-none [&_h3]:leading-tight"
           icon={(
-            <div className="flex size-12 items-center justify-center rounded-card border border-dotted border-border text-muted-foreground">
-              <Icon icon={PlanGlyph} size="md" color="inherit" />
+            <div className="flex size-10 items-center justify-center text-muted-foreground">
+              <SquareKanban className="size-6" />
             </div>
           )}
           title="No plans yet"

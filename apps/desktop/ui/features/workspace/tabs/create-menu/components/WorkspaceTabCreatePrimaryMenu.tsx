@@ -1,6 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import {
-  AgentGlyph,
+  AgentSettingsGlyph,
   BrowserGlyph,
   ChevronRightGlyph,
   DocumentGlyph,
@@ -41,7 +41,7 @@ export function WorkspaceTabCreatePrimaryMenu({
       <WorkspaceMenuRow
         buttonRef={controller.agentsRowRef}
         label="Agents"
-        icon={AgentGlyph}
+        icon={AgentSettingsGlyph}
         active={controller.submenuOpen}
         ariaHasPopup="menu"
         ariaExpanded={controller.submenuOpen}
