@@ -1,6 +1,4 @@
 import {
-  AgentToolCapacityIndicator,
-  useAgentToolCapacity,
   WorkspaceTabStrip,
 } from '../../../../features/workspace/public.js';
 import { trackConversationGoal } from '../../../../features/goals/public.js';
@@ -80,7 +78,6 @@ function resolveWorkingTabIds(
 
 /** Produces the shared primary/split tab-strip renderer. */
 export function useWorkspaceTabStripRenderer({ conversation, document, terminal, workspace, workspaceCommands, root }: WorkspaceTabStripRendererInput) {
-  const capacity = useAgentToolCapacity();
   const workerParentLinks = useWorkerParentLinks();
   const activeRun = useThreadRun(workspace.activeThread?.id ?? null);
   const activeConversationId = workspace.activeWorkspaceTab?.kind === 'chat'
@@ -156,15 +153,14 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       agentOwnedTabId={document.documentAgent.state.run?.tabId ?? null}
       allowNewChat={allowNewChat}
       renderTrailingAccessory={() =>
-        <div className="flex min-w-0 items-stretch gap-1">
-          <AgentToolCapacityIndicator browser={capacity.browser} computer={capacity.computer} />
-          {currentRun ? (
+        currentRun ? (
+          <div className="flex min-w-0 items-stretch gap-1">
             <WorkerTabBadge
               run={currentRun}
               onOpenWorker={openWorker}
             />
-          ) : null}
-        </div>
+          </div>
+        ) : null
       }
       renderTabAccessory={(tab, active) => {
         let workerId: string | null = null;

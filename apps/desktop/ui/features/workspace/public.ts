@@ -72,11 +72,6 @@ export type {
 export type { WorkspaceSplit } from './tabs/model/selectWorkspaceLayout.js';
 export { WorkspaceTabStrip } from './tabs/WorkspaceTabStrip.js';
 export type { WorkspaceTabStripProps } from './tabs/WorkspaceTabStrip.js';
-export { AgentToolCapacityIndicator } from './tabs/components/AgentToolCapacityIndicator.js';
-export {
-  useAgentToolCapacity,
-  type AgentToolCapacitySnapshot,
-} from './tabs/runtime/useAgentToolCapacity.js';
 export { WorkspaceComposerDock } from './layout/WorkspaceComposerDock.js';
 export { useWorkspaceRailControls } from './layout/useWorkspaceRailControls.js';
 export {
