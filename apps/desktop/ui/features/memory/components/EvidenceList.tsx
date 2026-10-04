@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { SettingsButton, SettingsGroup } from '../../settings/public.js';
+import { Icon } from '@astryxdesign/core/Icon';
+import { JumpToAnchorGlyph, QuoteGlyph } from '../../../components/icons/index.js';
+import { HarnessIcon } from '../../agents/public.js';
+import { SettingsButton } from '../../settings/public.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 import { normalizeEpochMs } from '../model/time.js';
 import type { MemoryEvidenceItem } from '../model/types.js';
@@ -18,49 +21,64 @@ function speaker(item: MemoryEvidenceItem): string {
   return 'Agent replied';
 }
 
-function sourceLine(item: MemoryEvidenceItem): string {
-  const parts = [item.harness_id ? formatMemoryAgentName(item.harness_id) : null];
-  if (item.occurred_at) {
-    parts.push(new Date(normalizeEpochMs(item.occurred_at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
-  }
-  return parts.filter(Boolean).join(' · ');
+function dateLabel(timestamp: number | null | undefined): string | null {
+  if (!timestamp) return null;
+  return new Date(normalizeEpochMs(timestamp)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function EvidenceRow({ item, onOpenTrajectory }: { item: MemoryEvidenceItem; onOpenTrajectory?: (id: string) => void }): React.JSX.Element {
+function EvidenceRow({ item, index, onOpenTrajectory }: {
+  item: MemoryEvidenceItem;
+  index: number;
+  onOpenTrajectory?: (id: string) => void;
+}): React.JSX.Element {
   const [expanded, setExpanded] = useState(false);
   const excerpt = item.excerpt?.trim() ?? '';
   const long = excerpt.length > COLLAPSED_CHARS;
   const shown = long && !expanded ? `${excerpt.slice(0, COLLAPSED_CHARS).trimEnd()}...` : excerpt;
-  const source = sourceLine(item);
+  const agentName = item.harness_id ? formatMemoryAgentName(item.harness_id) : null;
+  const date = dateLabel(item.occurred_at);
 
   return (
-    <div className="flex flex-col gap-2 px-3.5 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate type-hint normal-case tracking-normal text-muted-foreground">
-          <span className="font-medium text-foreground">{speaker(item)}</span>
-          {source && <span>{` · ${source}`}</span>}
-        </p>
+    <article className="rounded-card border border-border bg-card/70 p-4 shadow-inset-hairline">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-primary/10 type-hint font-semibold text-primary">
+            {String(index + 1).padStart(2, '0')}
+          </span>
+          <div className="min-w-0">
+            <p className="type-caption font-medium text-foreground">{speaker(item)}</p>
+            {(agentName || date) && (
+              <p className="mt-0.5 flex items-center gap-1.5 type-hint normal-case tracking-normal text-muted-foreground">
+                {item.harness_id && <HarnessIcon harnessId={item.harness_id} label="" size="sm" />}
+                {agentName && <span>{agentName}</span>}
+                {agentName && date && <span aria-hidden="true">·</span>}
+                {date && <span>{date}</span>}
+              </p>
+            )}
+          </div>
+        </div>
         {item.trajectory_id && onOpenTrajectory && (
-          <SettingsButton label="Open session" variant="quiet" onClick={() => onOpenTrajectory(item.trajectory_id!)} />
+          <SettingsButton label="Open session" icon={JumpToAnchorGlyph} variant="quiet" onClick={() => onOpenTrajectory(item.trajectory_id!)} />
         )}
       </div>
-      {excerpt ? (
-        <blockquote className="whitespace-pre-wrap break-words border-l-2 border-border-strong pl-3 type-caption leading-relaxed text-foreground">
-          {shown}
-          {long && (
-            <button
-              type="button"
-              onClick={() => setExpanded((value) => !value)}
-              className="ml-1.5 rounded-sm type-caption font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {expanded ? 'Show less' : 'Show more'}
-            </button>
-          )}
-        </blockquote>
-      ) : (
-        <p className="type-caption text-muted-foreground">This session text is no longer stored.</p>
-      )}
-    </div>
+      <div className="mt-3 rounded-sm border border-border bg-background/50 px-3.5 py-3">
+        {excerpt ? (
+          <blockquote className="whitespace-pre-wrap break-words type-caption leading-relaxed text-foreground/90">
+            {shown}
+            {long && (
+              <button
+                type="button"
+                onClick={() => setExpanded((value) => !value)}
+                aria-expanded={expanded}
+                className="ml-1.5 rounded-sm type-caption font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {expanded ? 'Show less' : 'Show more'}
+              </button>
+            )}
+          </blockquote>
+        ) : <p className="type-caption text-muted-foreground">This session text is no longer stored.</p>}
+      </div>
+    </article>
   );
 }
 
@@ -68,8 +86,21 @@ function EvidenceRow({ item, onOpenTrajectory }: { item: MemoryEvidenceItem; onO
 export function EvidenceList({ evidence, onOpenTrajectory }: EvidenceListProps): React.JSX.Element | null {
   if (evidence.length === 0) return null;
   return (
-    <SettingsGroup title="Evidence" note={`${evidence.length} ${evidence.length === 1 ? 'excerpt' : 'excerpts'}`}>
-      {evidence.map((item) => <EvidenceRow key={item.id} item={item} onOpenTrajectory={onOpenTrajectory} />)}
-    </SettingsGroup>
+    <section aria-labelledby="memory-evidence-heading">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-sm bg-muted text-muted-foreground">
+            <Icon icon={QuoteGlyph} size="sm" color="inherit" />
+          </span>
+          <h2 id="memory-evidence-heading" className="type-caption font-semibold text-foreground">Evidence</h2>
+        </div>
+        <span className="rounded-sm bg-muted px-2 py-1 type-hint normal-case tracking-normal text-muted-foreground">
+          {evidence.length} {evidence.length === 1 ? 'excerpt' : 'excerpts'}
+        </span>
+      </div>
+      <div className="flex flex-col gap-2.5">
+        {evidence.map((item, index) => <EvidenceRow key={item.id} item={item} index={index} onOpenTrajectory={onOpenTrajectory} />)}
+      </div>
+    </section>
   );
 }

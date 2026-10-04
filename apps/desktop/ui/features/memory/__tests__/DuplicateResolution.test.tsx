@@ -26,10 +26,17 @@ describe('DuplicateResolution', () => {
     });
 
     await act(async () => {
-      Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Merge into “Use pnpm”')?.click();
+      Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Merge details'))?.click();
     });
     expect(onResolve).toHaveBeenCalledWith('adds_detail');
-    expect(host.textContent).toContain('Replace “Use pnpm”');
-    expect(host.textContent).toContain('Add as new memory');
+    expect(host.textContent).toContain('Replace memory');
+    expect(host.textContent).toContain('Save separately');
+
+    await act(async () => {
+      Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Replace memory'))?.click();
+      Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Save separately'))?.click();
+    });
+    expect(onResolve).toHaveBeenCalledWith('replaces');
+    expect(onResolve).toHaveBeenCalledWith('new');
   });
 });

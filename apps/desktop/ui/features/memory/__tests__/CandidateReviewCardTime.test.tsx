@@ -27,6 +27,15 @@ describe('CandidateReviewCard', () => {
     }));
 
     expect(html).toContain('1h ago');
-    expect(html).toContain('Drafted by Claude Code');
+    expect(html).toContain('alt="Claude Code"');
+    expect(html).not.toContain('Drafted by');
+    expect(html).not.toContain(candidate.body);
+
+    const piHtml = renderToStaticMarkup(createElement(CandidateReviewCard, {
+      candidate: { ...candidate, writer_harness_id: 'pi' },
+      onClick: () => {},
+    }));
+    expect(piHtml).toContain('alt="Pi"');
+    expect(piHtml).toContain('pi.svg');
   });
 });

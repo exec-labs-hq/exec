@@ -1,11 +1,5 @@
-import {
-  SettingsField,
-  SettingsGroup,
-  SettingsInput,
-  SettingsRow,
-  SettingsSegmented,
-  SettingsStatus,
-} from '../../settings/public.js';
+import { useLayoutEffect, useRef } from 'react';
+import { SettingsSegmented, SettingsStatus } from '../../settings/public.js';
 import { assessCandidate } from '../model/candidate-review.js';
 import type { MemoryCandidateRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
 import { ProjectSwitcher } from './ProjectSwitcher.js';
@@ -28,37 +22,74 @@ export function CandidateDraftForm({
   projectId, projects, onProjectChange,
 }: CandidateDraftFormProps): React.JSX.Element {
   const assessment = assessCandidate(candidate);
+  const lessonRef = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const lesson = lessonRef.current;
+    if (!lesson) return;
+    const fit = () => {
+      lesson.style.height = 'auto';
+      if (lesson.scrollHeight > 0) lesson.style.height = `${lesson.scrollHeight}px`;
+    };
+    fit();
+    const container = lesson.parentElement;
+    if (typeof ResizeObserver === 'undefined' || !container) return;
+    let lastWidth = container.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (container.clientWidth === lastWidth) return;
+      lastWidth = container.clientWidth;
+      fit();
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [body]);
+
   return (
-    <>
-      <SettingsGroup title="Suggested lesson">
-        <div className="flex flex-col gap-3 p-3.5">
-          <SettingsField id="candidate-title" label="Title">
-            <SettingsInput id="candidate-title" value={title} onChange={onTitleChange} />
-          </SettingsField>
-          <SettingsField id="candidate-body" label="Lesson">
-            <textarea id="candidate-body" value={body} onChange={(event) => onBodyChange(event.target.value)} rows={4} className="w-full rounded-sm border border-border bg-card p-2 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus:border-border-strong" />
-          </SettingsField>
-          <SettingsRow title="Scope" control={<SettingsSegmented value={scope} options={[{ value: 'project', label: 'Project' }, { value: 'user_global', label: 'Across projects' }]} onChange={onScopeChange} ariaLabel="Select memory scope" />} />
-          {scope === 'project' ? <SettingsRow
-            title="Project"
-            control={<ProjectSwitcher projects={projects} projectId={projectId} allowAll={false} onChange={onProjectChange} />}
-          /> : null}
+    <section aria-labelledby="suggested-lesson-heading" className="overflow-hidden rounded-card border border-border bg-card/70 shadow-panel">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <h2 id="suggested-lesson-heading" className="type-caption font-semibold text-foreground">Suggested lesson</h2>
+        {assessment.needsRewrite && <SettingsStatus label="Needs rewrite" tone="attention" />}
+      </div>
+
+      <div className="flex flex-col gap-2.5 px-4 py-3.5">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="candidate-title" className="type-hint normal-case tracking-normal text-muted-foreground">Title</label>
+          <input
+            id="candidate-title"
+            value={title}
+            onChange={(event) => onTitleChange(event.target.value)}
+            className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) focus:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
+          />
         </div>
-      </SettingsGroup>
-      <SettingsGroup title="Why this was suggested">
-        <div className="flex flex-col gap-2 p-3.5">
-          <p className="type-caption text-foreground">{assessment.rationale}</p>
-          {assessment.needsRewrite && (
-            <div className="flex flex-col gap-1.5">
-              <div><SettingsStatus label="Needs rewrite" tone="attention" /></div>
-              <p className="type-caption text-muted-foreground">
-                {assessment.issues.join(' ')} Rewrite it as an instruction an agent can follow, or dismiss it.
-              </p>
-            </div>
-          )}
-          {assessment.scopeNote && <p className="type-caption text-muted-foreground">{assessment.scopeNote}</p>}
+        <div className="flex flex-col gap-1">
+          <label htmlFor="candidate-body" className="type-hint normal-case tracking-normal text-muted-foreground">Lesson</label>
+          <textarea
+            ref={lessonRef}
+            id="candidate-body"
+            value={body}
+            onChange={(event) => onBodyChange(event.target.value)}
+            rows={2}
+            className="w-full resize-none overflow-hidden rounded-sm border border-border bg-background/60 px-3 py-2.5 type-caption leading-relaxed text-foreground outline-none transition-colors duration-(--duration-fast) focus:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
+          />
         </div>
-      </SettingsGroup>
-    </>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+          <span className="type-hint normal-case tracking-normal text-muted-foreground">Scope</span>
+          <SettingsSegmented value={scope} options={[{ value: 'project', label: 'Project' }, { value: 'user_global', label: 'Across projects' }]} onChange={onScopeChange} ariaLabel="Select memory scope" />
+        </div>
+        {scope === 'project' && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="type-hint normal-case tracking-normal text-muted-foreground">Project</span>
+            <ProjectSwitcher projects={projects} projectId={projectId} allowAll={false} onChange={onProjectChange} />
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-border bg-muted/30 px-4 py-3">
+        <p className="type-hint normal-case tracking-normal text-muted-foreground">Why this was suggested</p>
+        <p className="mt-1 type-caption leading-relaxed text-foreground/85">{assessment.rationale}</p>
+        {assessment.needsRewrite && <p className="mt-2 type-caption text-warning">{assessment.issues.join(' ')} Rewrite it as an instruction an agent can follow, or dismiss it.</p>}
+        {assessment.scopeNote && <p className="mt-2 type-caption text-muted-foreground">{assessment.scopeNote}</p>}
+      </div>
+    </section>
   );
 }

@@ -81,6 +81,7 @@ it('explains a current suggestion with its writer and situation', async () => {
   expect(host.textContent).toContain('Drafted by Codex');
   expect(host.textContent).toContain('editing schema.json');
   expect(host.textContent).not.toContain('Needs rewrite');
+  expect(host.textContent).not.toContain('How this relates');
 });
 
 it('flags weak suggestions in the review list', async () => {

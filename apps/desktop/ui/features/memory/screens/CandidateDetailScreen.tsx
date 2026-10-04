@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { BackGlyph } from '../../../components/icons/index.js';
 import { getCandidate, getMemory, restoreMemory } from '../api/client.js';
 import type { CandidateApprovalRelation, CandidateDetail, MemoryRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
 import { SettingsButton, SettingsError } from '../../settings/public.js';
 import { CandidateDraftForm } from '../components/CandidateDraftForm.js';
+import { CandidateDetailHeader } from '../components/CandidateDetailHeader.js';
+import { CandidateComparison } from '../components/CandidateComparison.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
 import { EvidenceList } from '../components/EvidenceList.js';
-import { CandidateRelationDetails } from '../components/CandidateRelationDetails.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
 import { RestoreTargetDialog } from '../components/RestoreTargetDialog.js';
 import { DuplicateResolution } from '../components/DuplicateResolution.js';
@@ -175,10 +174,7 @@ export function CandidateDetailScreen({
     }
   };
 
-  if (loading && !data) {
-    return <MemoryDetailSkeleton />;
-  }
-
+  if (loading && !data) return <MemoryDetailSkeleton />;
   if (!data) {
     return (
       <div className="py-8 text-center">
@@ -198,33 +194,22 @@ export function CandidateDetailScreen({
       : 'Approve memory';
 
   return (
-    <div className="flex flex-col gap-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="flex items-center gap-1.5 self-start type-button text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <Icon icon={BackGlyph} size="xsm" color="inherit" />
-        Review
-      </button>
-
-      <div>
-        <h1 className="type-display text-foreground">Review suggested lesson</h1>
-        <p className="mt-1 type-caption text-muted-foreground">This is not available to coding agents yet.</p>
-      </div>
+    <div className="flex flex-col gap-4">
+      <CandidateDetailHeader candidate={candidate} onBack={onBack} />
 
       <CandidateDraftForm candidate={candidate} title={titleDraft} body={bodyDraft} scope={scopeDraft} onTitleChange={setTitleDraft} onBodyChange={setBodyDraft} onScopeChange={setScopeDraft} projectId={scopeIdDraft} projects={projects} onProjectChange={setScopeIdDraft} />
 
       {error && <SettingsError message={error} />}
 
-      <CandidateRelationDetails candidate={candidate} target={target} />
+      {candidate.relation && candidate.relation !== 'new' && <CandidateComparison target={target} proposedBody={bodyDraft} />}
+
       {candidate.relation === 'possible_duplicate' ? (
         <DuplicateResolution targetTitle={target?.title ?? 'the existing memory'} busy={isApproving} onResolve={(relation) => void handleApprove(relation)} />
       ) : null}
 
       <EvidenceList evidence={evidence} onOpenTrajectory={onOpenTrajectory} />
 
-      <div className="mt-2 flex items-center justify-end gap-2">
+      <div className="mt-1 flex items-center justify-end gap-2 border-t border-border pt-4">
         <SettingsButton
           label="Dismiss"
           variant="quiet"

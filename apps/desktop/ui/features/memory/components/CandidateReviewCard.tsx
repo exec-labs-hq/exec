@@ -2,6 +2,7 @@ import React from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { ChevronRightGlyph } from '../../../components/icons/index.js';
 import { SettingsStatus } from '../../settings/public.js';
+import { HarnessIcon } from '../../agents/public.js';
 import type { MemoryCandidateRecord } from '../model/types.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 import { normalizeEpochMs } from '../model/time.js';
@@ -29,17 +30,6 @@ function formatRelativeTime(timestamp: number): string {
   });
 }
 
-function getOriginDescription(candidate: MemoryCandidateRecord): string {
-  switch (candidate.origin) {
-    case 'scan':
-      return 'Identified from a session pattern';
-    case 'legacy':
-      return 'From an earlier version of Memory';
-    default:
-      return 'Suggested lesson';
-  }
-}
-
 function getDisplayTitle(candidate: MemoryCandidateRecord): string {
   if (candidate.title !== 'User Correction Preference') return candidate.title;
   const directive = candidate.body.replace(/^Instruction:\s*/i, '').split('\n')[0]?.trim();
@@ -58,7 +48,7 @@ export function CandidateReviewCard({
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full flex-col gap-2 p-4 text-left transition-all duration-(--duration-fast) hover:bg-muted/40 active:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+      className="group flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors duration-(--duration-fast) hover:bg-muted/40 active:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
     >
       <div className="flex items-start justify-between gap-3">
         <h3 className="text-sm font-medium text-foreground tracking-tight group-hover:text-primary transition-colors line-clamp-1">
@@ -74,13 +64,9 @@ export function CandidateReviewCard({
         </div>
       </div>
 
-      <p className="type-caption text-muted-foreground/90 line-clamp-2 leading-relaxed">
-        {candidate.body}
-      </p>
-
-      <div className="mt-1 flex items-center justify-between gap-2 type-hint normal-case tracking-normal text-muted-foreground">
-        <span className="text-muted-foreground">
-          {candidate.writer_harness_id ? `Drafted by ${formatMemoryAgentName(candidate.writer_harness_id)}` : getOriginDescription(candidate)}
+      <div className="flex items-center justify-between gap-2 type-hint normal-case tracking-normal text-muted-foreground">
+        <span title={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'}>
+          <HarnessIcon harnessId={candidate.writer_harness_id ?? 'agent'} label={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'} size="sm" />
         </span>
         <span className="shrink-0 text-muted-foreground/80">
           {formatRelativeTime(candidate.created_at)}

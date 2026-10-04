@@ -106,7 +106,7 @@ describe('ReviewQueueScreen', () => {
     expect(host.textContent).toContain('Needs review');
     expect(host.textContent).toContain('1 suggested lesson');
     expect(host.textContent).toContain('Fix proxy in npm');
-    expect(host.textContent).toContain('Identified from a session pattern');
+    expect(host.textContent).not.toContain('Identified from a session pattern');
     expect(host.textContent).toContain('failure fix');
 
     const card = Array.from(host.querySelectorAll('button')).find(
