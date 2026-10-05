@@ -5,8 +5,8 @@ use std::path::Path;
 use exec_domain::harness_host::runtime::operations::discovery::harness_inventory;
 use exec_domain::harness_host::runtime::{
     close_scoped_session, interrupt_scoped_session, open_scoped_session,
-    read_scoped_session_output, send_scoped_session_text_with_effort, ReviewSessionSignal,
-    ScopedSessionKind, HARNESS_TIMEOUT_CODE,
+    read_scoped_session_output, send_scoped_session_text_with_effort, ScopedSessionKind,
+    ScopedSessionSignal, HARNESS_TIMEOUT_CODE,
 };
 use exec_domain::reliability::ServiceError;
 use exec_memory_protocol::{WriterCandidate, WriterError, WriterRequest, WriterUnavailable};
@@ -136,13 +136,13 @@ fn writer_output_failure(error: ServiceError) -> WriterError {
 }
 
 async fn wait_for_writer_turn(
-    mut watcher: Option<UnboundedReceiver<ReviewSessionSignal>>,
+    mut watcher: Option<UnboundedReceiver<ScopedSessionSignal>>,
 ) -> Result<(), WriterUnavailable> {
     let Some(watcher) = watcher.as_mut() else {
         return Err(WriterUnavailable::Failed);
     };
     match tokio::time::timeout(WRITER_DEADLINE, watcher.recv()).await {
-        Ok(Some(ReviewSessionSignal::TurnCompleted)) => Ok(()),
+        Ok(Some(ScopedSessionSignal::TurnCompleted)) => Ok(()),
         Ok(_) => Err(WriterUnavailable::Failed),
         Err(_) => Err(WriterUnavailable::TimedOut),
     }

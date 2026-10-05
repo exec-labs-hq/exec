@@ -5,14 +5,6 @@ use crate::goal::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
 use crate::goal::GoalSlug;
 use crate::store::Store;
 
-type ScheduleFields = (
-    Option<String>,
-    Option<String>,
-    Option<i64>,
-    Option<i64>,
-    Option<i64>,
-);
-
 fn fixture() -> Store {
     let store = Store::open_in_memory().unwrap();
     store
@@ -99,80 +91,6 @@ fn setting_a_schedule_persists_validated_json_and_a_future_due_time() {
 }
 
 #[test]
-fn an_empty_objective_is_refused_before_a_schedule_can_be_enabled() {
-    let store = fixture();
-    let created = create_goal(&store, "objective", 1_700_000_000_000);
-    let error = store
-        .update_goal(
-            "user-1",
-            &created.id,
-            created.version,
-            &GoalPatch {
-                title: None,
-                objective: Some(" \n "),
-                priority: None,
-            },
-            1_700_000_000_001,
-        )
-        .expect_err("an empty objective cannot become a scheduled definition");
-    assert_eq!(error, "Goal objective is not valid.");
-}
-
-#[test]
-fn paused_schedules_are_not_due_and_clearing_removes_every_schedule_field() {
-    let store = fixture();
-    let created = create_goal(&store, "one", 1_700_000_000_000);
-    let paused = store
-        .set_goal_schedule(
-            "user-1",
-            &created.id,
-            GoalScheduleUpdate {
-                expected_version: created.version,
-                schedule: &schedule(),
-                state: ScheduleState::Paused,
-                max_run_seconds: 3_600,
-                now_ms: 1_700_000_000_000,
-            },
-        )
-        .unwrap();
-
-    assert_eq!(paused.next_due_at_ms, None);
-    assert!(store
-        .due_scheduled_goals("user-1", i64::MAX, 100)
-        .unwrap()
-        .is_empty());
-
-    let cleared = store
-        .clear_goal_schedule("user-1", &created.id, paused.version, 1_700_000_000_001)
-        .unwrap();
-    assert_eq!(cleared.version, paused.version + 1);
-    assert!(store
-        .goal_schedule("user-1", &created.id)
-        .unwrap()
-        .is_none());
-    let fields: ScheduleFields = store
-        .lock_connection()
-        .unwrap()
-        .query_row(
-            "SELECT schedule_json,schedule_state,schedule_max_run_seconds,
-                    next_due_at_ms,schedule_cursor_ms
-             FROM goals WHERE id=?1",
-            [&created.id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
-        )
-        .unwrap();
-    assert_eq!(fields, (None, None, None, None, None));
-}
-
-#[test]
 fn due_reads_are_owner_scoped_ordered_and_hard_capped() {
     let store = fixture();
     let first = create_goal(&store, "first", 1_700_000_000_000);
@@ -237,4 +155,29 @@ fn due_reads_are_owner_scoped_ordered_and_hard_capped() {
             },
         )
         .is_err());
+}
+
+#[test]
+fn paused_schedules_are_not_due() {
+    let store = fixture();
+    let created = create_goal(&store, "one", 1_700_000_000_000);
+    let paused = store
+        .set_goal_schedule(
+            "user-1",
+            &created.id,
+            GoalScheduleUpdate {
+                expected_version: created.version,
+                schedule: &schedule(),
+                state: ScheduleState::Paused,
+                max_run_seconds: 3_600,
+                now_ms: 1_700_000_000_000,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(paused.next_due_at_ms, None);
+    assert!(store
+        .due_scheduled_goals("user-1", i64::MAX, 100)
+        .unwrap()
+        .is_empty());
 }

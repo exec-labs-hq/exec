@@ -44,8 +44,8 @@ impl HarnessHostRuntime {
             admission_gates: Mutex::new(HashMap::new()),
             attachment_gates: Mutex::new(HashMap::new()),
             scoped_sessions: Arc::new(Mutex::new(HashMap::new())),
-            review_watchers: Arc::new(Mutex::new(HashMap::new())),
-            retired_review_sessions: Arc::new(Mutex::new(VecDeque::new())),
+            scoped_session_watchers: Arc::new(Mutex::new(HashMap::new())),
+            retired_scoped_sessions: Arc::new(Mutex::new(VecDeque::new())),
             background_liveness: Arc::new(BackgroundLiveness::default()),
         }
     }
@@ -124,8 +124,8 @@ impl HarnessHostRuntime {
                 events: self.events.clone(),
                 user_id: user_id.to_owned(),
                 scoped_sessions: self.scoped_sessions.clone(),
-                review_watchers: self.review_watchers.clone(),
-                retired_review_sessions: self.retired_review_sessions.clone(),
+                scoped_session_watchers: self.scoped_session_watchers.clone(),
+                retired_scoped_sessions: self.retired_scoped_sessions.clone(),
                 background_liveness: self.background_liveness.clone(),
                 worker_capability_revoker: self.worker_capability_revoker.clone(),
             });

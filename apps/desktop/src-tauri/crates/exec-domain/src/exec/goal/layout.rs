@@ -30,6 +30,7 @@ pub(crate) fn safe_component(value: &str) -> String {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn exec_root(root: &Path, create: bool) -> io::Result<PathBuf> {
     resolve_exec_directory(root, &[".exec"], create, GOAL_DIRECTORY_ERROR)
 }

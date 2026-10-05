@@ -28,11 +28,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 272);
-  assert.equal(inventory.core_command_count, 199);
+  assert.equal(inventory.command_count, 266);
+  assert.equal(inventory.core_command_count, 193);
   assert.equal(inventory.shell_command_count, 73);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 199);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 193);
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 18);
   assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 29);
   assert.deepEqual(

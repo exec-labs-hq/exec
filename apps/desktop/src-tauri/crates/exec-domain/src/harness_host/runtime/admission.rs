@@ -20,30 +20,30 @@ impl HarnessHostRuntime {
             .unwrap_or(true)
     }
 
-    /// Start watching one review session's turn outcome.
+    /// Start watching one scoped session's turn outcome.
     ///
     /// Registered before Host admission, like the scoped-session entry itself, so
     /// an event emitted during adapter startup is already routed rather than
     /// dropped as belonging to nobody.
-    pub(crate) fn watch_review_session(
+    pub(crate) fn watch_scoped_session(
         &self,
         session_id: &str,
-    ) -> UnboundedReceiver<ReviewSessionSignal> {
+    ) -> UnboundedReceiver<ScopedSessionSignal> {
         let (sender, receiver) = unbounded_channel();
-        self.review_watchers
+        self.scoped_session_watchers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(session_id.to_owned(), sender);
         receiver
     }
 
-    /// Stop watching one review session, and remember that it was one.
+    /// Stop watching one scoped session, and remember that it was watched.
     ///
-    /// Only a session this runtime actually watched is retired, so an ordinary
-    /// scoped session closing here does not quietly acquire review semantics.
-    pub(crate) fn unwatch_review_session(&self, session_id: &str) {
+    /// Only a session this runtime actually watched is retired, so a session
+    /// that was never watched does not quietly gain watched semantics.
+    pub(crate) fn unwatch_scoped_session(&self, session_id: &str) {
         let watched = self
-            .review_watchers
+            .scoped_session_watchers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(session_id)
@@ -52,11 +52,11 @@ impl HarnessHostRuntime {
             return;
         }
         let mut retired = self
-            .retired_review_sessions
+            .retired_scoped_sessions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         retired.push_back(session_id.to_owned());
-        while retired.len() > RETIRED_REVIEW_SESSIONS {
+        while retired.len() > RETIRED_SCOPED_SESSIONS {
             retired.pop_front();
         }
     }

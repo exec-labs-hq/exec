@@ -16,7 +16,6 @@ pub(super) fn dispatch(
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
         "goal_get" => goal(services, context, decode(payload)?),
-        "run_get" => run(services, context, decode(payload)?),
         "run_list" => runs(services, context, decode(payload)?),
         other => Err(unsupported(other)),
     }
@@ -41,19 +40,6 @@ fn goal(
         })?
         .ok_or_else(goal_unavailable)?;
     to_json(&detail)
-}
-
-fn run(
-    services: &Services,
-    context: &RequestContext,
-    args: RunGetArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let run = services
-        .store
-        .run(&context.principal.user_id, &args.run_id)
-        .map_err(storage_error)?
-        .ok_or_else(super::support::run_unavailable)?;
-    to_json(&run)
 }
 
 fn runs(
@@ -87,12 +73,6 @@ struct GoalGetArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct RunGetArgs {
-    run_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct RunListArgs {
     goal_id: String,
     cursor: Option<String>,
@@ -103,7 +83,7 @@ struct RunListArgs {
 mod tests {
     use serde::de::DeserializeOwned;
 
-    use super::{GoalGetArgs, RunGetArgs, RunListArgs};
+    use super::{GoalGetArgs, RunListArgs};
 
     fn rejects_unknown<T: DeserializeOwned>(value: serde_json::Value) {
         assert!(serde_json::from_value::<T>(value).is_err());
@@ -117,9 +97,6 @@ mod tests {
         .is_ok());
         rejects_unknown::<GoalGetArgs>(serde_json::json!({
             "goal_id": "goal-1", "run_cursor": null, "lane": "done"
-        }));
-        rejects_unknown::<RunGetArgs>(serde_json::json!({
-            "run_id": "run-1", "path": "/tmp/not-accepted"
         }));
         rejects_unknown::<RunListArgs>(serde_json::json!({
             "goal_id": "goal-1", "unexpected": true

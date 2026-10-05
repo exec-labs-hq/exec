@@ -19,6 +19,7 @@ impl Store {
 
     /// Create a Goal whose root `.exec` record is durable before the definition
     /// becomes visible to the board.
+    #[cfg(test)]
     pub fn create_goal_with_artifacts(
         &self,
         request: &CreateGoal<'_>,

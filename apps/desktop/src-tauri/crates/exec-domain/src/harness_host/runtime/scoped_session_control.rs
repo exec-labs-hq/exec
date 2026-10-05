@@ -131,7 +131,7 @@ pub async fn close_scoped_session(
         Ok(Some(Err(error))) | Err(error) => Err(error),
         Ok(Some(Ok(HarnessResponse::AcknowledgedResult(_))) | None) => {
             runtime.remove_scoped_session(session_id);
-            runtime.unwatch_review_session(session_id);
+            runtime.unwatch_scoped_session(session_id);
             runtime.forget_session(session_id);
             Ok(())
         }

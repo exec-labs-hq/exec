@@ -5,7 +5,6 @@
 
 mod admission;
 mod artifact_materialization;
-mod conversation_tracking;
 mod definition_materialization;
 mod goal_creation;
 mod goal_rows;
@@ -34,17 +33,15 @@ mod terminal_reports;
 mod types;
 
 pub(crate) use crate::goal::schedule::{Schedule, ScheduleState};
-pub(crate) use admission::{ensure_chat_goal, ensure_chat_run, ChatRunAdmission};
-pub use conversation_tracking::TrackedConversationGoal;
+pub(crate) use admission::{ensure_chat_run, ChatRunAdmission};
 pub(crate) use mutations::archive_repository_goals_in_transaction;
-pub use run_access::{RunOpenLocation, RunQueueDepths, RunReportSources};
 pub use run_admission_types::{GoalRunAdmission, GoalRunSkipReason};
 pub use schedule_definition_types::GoalScheduleDefinition;
 pub use schedule_runtime_types::{ClaimedRunJob, OpenRunCondition, RunNotice};
 pub use terminal_admission::TerminalRunAdmission;
 pub use terminal_reports::TerminalRunReport;
 pub use types::{
-    CreateGoal, CreateScheduledGoal, GoalDetail, GoalOrigin, GoalPatch, GoalPriority, GoalRecord,
+    CreateGoal, CreateScheduledGoal, GoalDetail, GoalOrigin, GoalPriority, GoalRecord,
     GoalRunCursor, GoalSchedule, GoalScheduleAdmission, GoalScheduleSkipReason, GoalScheduleUpdate,
     MissedGoalOccurrence, NewRun, RunListPage, RunRecord, RunTrigger,
 };

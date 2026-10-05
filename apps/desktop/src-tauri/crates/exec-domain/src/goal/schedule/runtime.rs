@@ -105,13 +105,6 @@ impl GoalScheduleRuntime {
             }
         }
     }
-
-    pub fn health_snapshot(&self) -> HashMap<&'static str, PassHealth> {
-        match self.health.lock() {
-            Ok(health) => health.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
-    }
 }
 
 impl Default for GoalScheduleRuntime {

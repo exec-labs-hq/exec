@@ -40,35 +40,6 @@ fn create_goal(store: &Store, id: &str, now_ms: i64) -> GoalRecord {
 }
 
 #[test]
-fn versioned_goal_mutations_reject_stale_or_empty_edits() {
-    let store = fixture();
-    let created = create_goal(&store, "one", 10);
-    let empty = GoalPatch {
-        title: None,
-        objective: None,
-        priority: None,
-    };
-    assert!(store
-        .update_goal("user-1", "one", created.version, &empty, 11)
-        .is_err());
-
-    let patch = GoalPatch {
-        title: Some("Strengthen reliability"),
-        objective: None,
-        priority: Some(GoalPriority::High),
-    };
-    let updated = store
-        .update_goal("user-1", "one", created.version, &patch, 12)
-        .unwrap();
-    assert_eq!(updated.title, "Strengthen reliability");
-    assert_eq!(updated.priority, GoalPriority::High);
-    assert_eq!(updated.version, created.version + 1);
-    assert!(store
-        .update_goal("user-1", "one", created.version, &patch, 13)
-        .is_err());
-}
-
-#[test]
 fn archiving_preserves_the_record() {
     let store = fixture();
     let created = create_goal(&store, "one", 10);
@@ -145,20 +116,4 @@ fn malformed_cursors_and_other_owners_are_not_accepted() {
         .goal_runs_page("user-1", &created.id, Some("v1:0:"), 1)
         .is_err());
     assert!(store.goal("user-2", &created.id).unwrap().is_none());
-}
-
-#[test]
-fn objective_writes_are_bounded() {
-    let store = fixture();
-    let created = create_goal(&store, "one", 10);
-    let oversized = "x".repeat(16 * 1024 + 1);
-    let patch = GoalPatch {
-        title: None,
-        objective: Some(&oversized),
-        priority: None,
-    };
-
-    assert!(store
-        .update_goal("user-1", &created.id, created.version, &patch, 11)
-        .is_err());
 }

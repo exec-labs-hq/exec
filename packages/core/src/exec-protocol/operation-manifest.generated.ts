@@ -33,12 +33,9 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'git_review_status', area: 'git', lane: 'unary' },
   { name: 'git_status', area: 'git', lane: 'unary' },
   { name: 'goal_archive', area: 'goals', lane: 'unary' },
-  { name: 'goal_create', area: 'goals', lane: 'unary' },
   { name: 'goal_get', area: 'goals', lane: 'unary' },
   { name: 'goal_schedule_list', area: 'goals', lane: 'unary' },
   { name: 'goal_set_schedule', area: 'goals', lane: 'unary' },
-  { name: 'goal_track_conversation', area: 'goals', lane: 'unary' },
-  { name: 'goal_update', area: 'goals', lane: 'unary' },
   { name: 'harness_artifact_open_local', area: 'harness', lane: 'unary' },
   { name: 'harness_artifact_read_range', area: 'harness', lane: 'unary' },
   { name: 'harness_artifact_save_copy', area: 'harness', lane: 'unary' },
@@ -171,11 +168,8 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'review_workspace_list', area: 'reviews', lane: 'unary' },
   { name: 'run_acknowledge', area: 'orchestration', lane: 'unary' },
   { name: 'run_delegation_status', area: 'orchestration', lane: 'unary' },
-  { name: 'run_get', area: 'goals', lane: 'unary' },
   { name: 'run_list', area: 'goals', lane: 'unary' },
   { name: 'run_list_workers', area: 'orchestration', lane: 'unary' },
-  { name: 'run_read_journal', area: 'goals', lane: 'unary' },
-  { name: 'run_read_report', area: 'goals', lane: 'unary' },
   { name: 'run_resume_wakes', area: 'orchestration', lane: 'unary' },
   { name: 'run_start', area: 'goals', lane: 'unary' },
   { name: 'search_large_file', area: 'filesystem', lane: 'unary' },
@@ -235,12 +229,9 @@ export type CoreOperationName =
   | 'git_review_status'
   | 'git_status'
   | 'goal_archive'
-  | 'goal_create'
   | 'goal_get'
   | 'goal_schedule_list'
   | 'goal_set_schedule'
-  | 'goal_track_conversation'
-  | 'goal_update'
   | 'harness_artifact_open_local'
   | 'harness_artifact_read_range'
   | 'harness_artifact_save_copy'
@@ -373,11 +364,8 @@ export type CoreOperationName =
   | 'review_workspace_list'
   | 'run_acknowledge'
   | 'run_delegation_status'
-  | 'run_get'
   | 'run_list'
   | 'run_list_workers'
-  | 'run_read_journal'
-  | 'run_read_report'
   | 'run_resume_wakes'
   | 'run_start'
   | 'search_large_file'
@@ -434,12 +422,9 @@ export type UnaryOperationName =
   | 'git_review_status'
   | 'git_status'
   | 'goal_archive'
-  | 'goal_create'
   | 'goal_get'
   | 'goal_schedule_list'
   | 'goal_set_schedule'
-  | 'goal_track_conversation'
-  | 'goal_update'
   | 'harness_artifact_open_local'
   | 'harness_artifact_read_range'
   | 'harness_artifact_save_copy'
@@ -557,11 +542,8 @@ export type UnaryOperationName =
   | 'review_workspace_list'
   | 'run_acknowledge'
   | 'run_delegation_status'
-  | 'run_get'
   | 'run_list'
   | 'run_list_workers'
-  | 'run_read_journal'
-  | 'run_read_report'
   | 'run_resume_wakes'
   | 'run_start'
   | 'search_large_file'

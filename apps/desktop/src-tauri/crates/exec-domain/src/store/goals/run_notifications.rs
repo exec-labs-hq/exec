@@ -135,25 +135,6 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)
     }
 
-    /// Acknowledge a condition without altering the Run's durable outcome.
-    pub fn acknowledge_run_condition(
-        &self,
-        user_id: &str,
-        run_id: &str,
-        now_ms: i64,
-    ) -> Result<(), String> {
-        self.lock_connection()?
-            .execute(
-                "UPDATE runs SET acknowledged_at_ms=?3
-                 WHERE id=?1 AND user_id=?2 AND acknowledged_at_ms IS NULL
-                   AND (phase='needs_human'
-                     OR (phase='settled' AND outcome IN ('failed','time_limit_exceeded')))",
-                params![run_id, user_id, now_ms],
-            )
-            .map_err(db_error)?;
-        Ok(())
-    }
-
     /// List organizations which currently own locally visible Goal Runs.
     pub fn run_organizations(&self, user_id: &str) -> Result<Vec<String>, String> {
         let connection = self.lock_connection()?;

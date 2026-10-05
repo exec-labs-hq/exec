@@ -1,7 +1,5 @@
 //! Goal and Run operations backed by the unified local model.
 
-#[path = "goals/files.rs"]
-mod files;
 #[path = "goals/mutations.rs"]
 mod mutations;
 #[path = "goals/queries.rs"]
@@ -18,8 +16,6 @@ mod scheduled;
 mod schedules;
 #[path = "goals/support.rs"]
 mod support;
-#[path = "goals/tracking.rs"]
-mod tracking;
 
 use exec_domain::reliability::ServiceError;
 
@@ -33,19 +29,13 @@ pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
         "goal_archive"
-            | "goal_create"
             | "goal_get"
             | "goal_schedule_list"
             | "goal_set_schedule"
-            | "goal_track_conversation"
-            | "goal_update"
             | "run_acknowledge"
             | "run_delegation_status"
-            | "run_get"
             | "run_list"
             | "run_list_workers"
-            | "run_read_journal"
-            | "run_read_report"
             | "run_resume_wakes"
             | "run_start"
     )
@@ -61,15 +51,11 @@ pub(super) fn dispatch(
         return super::orchestration::dispatch(services, context, name, payload);
     }
     match name {
-        "goal_get" | "run_get" | "run_list" => queries::dispatch(services, context, name, payload),
-        "goal_archive" | "goal_create" | "goal_update" => {
-            mutations::dispatch(services, context, name, payload)
-        }
+        "goal_get" | "run_list" => queries::dispatch(services, context, name, payload),
+        "goal_archive" => mutations::dispatch(services, context, name, payload),
         "goal_set_schedule" => schedules::dispatch(services, context, payload),
         "goal_schedule_list" => schedule_list::dispatch(services, context, payload),
-        "goal_track_conversation" => tracking::dispatch(services, context, payload),
         "run_start" => runs::dispatch(services, context, payload),
-        "run_read_journal" | "run_read_report" => files::dispatch(services, context, name, payload),
         other => Err(super::support::unsupported(other)),
     }
 }
@@ -89,19 +75,13 @@ mod tests {
     fn exposes_the_complete_goal_unary_inventory() {
         let expected = [
             "goal_archive",
-            "goal_create",
             "goal_get",
             "goal_schedule_list",
             "goal_set_schedule",
-            "goal_track_conversation",
-            "goal_update",
             "run_acknowledge",
             "run_delegation_status",
-            "run_get",
             "run_list",
             "run_list_workers",
-            "run_read_journal",
-            "run_read_report",
             "run_resume_wakes",
             "run_start",
         ];

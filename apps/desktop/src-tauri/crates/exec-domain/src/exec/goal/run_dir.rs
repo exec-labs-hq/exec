@@ -79,6 +79,7 @@ pub(crate) fn write_state(
     replace_file_atomic(&path, &state_bytes(state)?)
 }
 
+#[cfg(test)]
 pub(crate) fn read_state_in_dir(directory: &Path) -> io::Result<RunState> {
     let path = directory.join("state.json");
     refuse_link(&path)?;

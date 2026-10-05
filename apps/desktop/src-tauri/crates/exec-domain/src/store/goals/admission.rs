@@ -9,9 +9,7 @@ pub(crate) const CHAT_RUN_MAX_SECONDS: i64 = 3_600;
 
 pub(crate) struct ConversationGoal {
     pub(crate) id: String,
-    pub(crate) slug: GoalSlug,
     pub(crate) key: String,
-    pub(crate) title: String,
     pub(crate) created: bool,
 }
 
@@ -150,20 +148,18 @@ pub(crate) fn ensure_chat_goal(
     }
     let identity = format!("{:x}", Sha256::digest(parent_conversation_id.as_bytes()));
     let id = format!("goal_chat_{identity}");
-    let existing: Option<(String, String, String)> = transaction
+    let existing: Option<String> = transaction
         .query_row(
-            "SELECT slug,key,title FROM goals WHERE id = ?1 AND user_id = ?2",
+            "SELECT key FROM goals WHERE id = ?1 AND user_id = ?2",
             params![id, user_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| row.get(0),
         )
         .optional()
         .map_err(db_error)?;
-    if let Some((slug, key, title)) = existing {
+    if let Some(key) = existing {
         return Ok(ConversationGoal {
             id,
-            slug: GoalSlug::parse(&slug).map_err(|error| error.to_string())?,
             key,
-            title,
             created: false,
         });
     }
@@ -192,9 +188,7 @@ pub(crate) fn ensure_chat_goal(
         .map_err(db_error)?;
     Ok(ConversationGoal {
         id,
-        slug,
         key: key.as_str().to_owned(),
-        title,
         created: true,
     })
 }

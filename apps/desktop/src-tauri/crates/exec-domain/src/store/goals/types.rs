@@ -48,16 +48,6 @@ pub enum GoalPriority {
 }
 
 impl GoalPriority {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
-            Self::Urgent => "urgent",
-        }
-    }
-
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
         match value {
             "none" => Ok(Self::None),
@@ -100,20 +90,6 @@ pub struct GoalRecord {
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub archived_at_ms: Option<i64>,
-}
-
-/// An edit cannot set a Goal's lane because the lane is derived from Runs.
-#[derive(Debug, Clone)]
-pub struct GoalPatch<'a> {
-    pub title: Option<&'a str>,
-    pub objective: Option<&'a str>,
-    pub priority: Option<GoalPriority>,
-}
-
-impl GoalPatch<'_> {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.title.is_none() && self.objective.is_none() && self.priority.is_none()
-    }
 }
 
 #[derive(Debug, Clone)]

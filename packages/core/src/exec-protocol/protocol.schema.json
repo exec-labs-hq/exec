@@ -820,12 +820,9 @@
         "git_review_status",
         "git_status",
         "goal_archive",
-        "goal_create",
         "goal_get",
         "goal_schedule_list",
         "goal_set_schedule",
-        "goal_track_conversation",
-        "goal_update",
         "harness_artifact_open_local",
         "harness_artifact_read_range",
         "harness_artifact_save_copy",
@@ -943,11 +940,8 @@
         "review_workspace_list",
         "run_acknowledge",
         "run_delegation_status",
-        "run_get",
         "run_list",
         "run_list_workers",
-        "run_read_journal",
-        "run_read_report",
         "run_resume_wakes",
         "run_start",
         "search_large_file",
@@ -1086,6 +1080,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "924873229767ca27bc4b9a8d624baae537ca2193eb0ec8eb10a8c963e32d883a",
-  "x-protocol-version": 2454221602
+  "x-protocol-hash": "c54c9a5995bead04b223e4098af5940b80b8f3c42aea8bb12d77151fdc5dfd77",
+  "x-protocol-version": 3310131801
 }

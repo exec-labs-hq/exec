@@ -77,43 +77,4 @@ impl Store {
         transaction.commit().map_err(db_error)?;
         Ok(run)
     }
-
-    /// Requeue a Run only after it has explicitly asked a person to resolve it.
-    pub fn retry_goal_run(
-        &self,
-        user_id: &str,
-        run_id: &str,
-        expected_version: i64,
-        now_ms: i64,
-    ) -> Result<RunRecord, String> {
-        let mut connection = self.lock_connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        let current = mutable_run(&transaction, user_id, run_id, expected_version)?;
-        if current.phase != RunPhase::NeedsHuman || current.outcome.is_some() {
-            return Err("Only a Run that needs attention can be retried.".to_string());
-        }
-        transaction
-            .execute(
-                "UPDATE runs SET phase='planning',version=version+1,updated_at_ms=?3
-                 WHERE id=?1 AND user_id=?2 AND phase='needs_human'",
-                params![run_id, user_id, now_ms],
-            )
-            .map_err(db_error)?;
-        transaction
-            .execute(
-                "INSERT INTO run_jobs(run_id,state,attempt,fence,not_before_ms,created_at_ms,updated_at_ms)
-                 VALUES(?1,'queued',0,0,?2,?2,?2)
-                 ON CONFLICT(run_id) DO UPDATE SET state='queued',attempt=0,
-                   claimed_by=NULL,lease_until_ms=NULL,not_before_ms=?2,last_reason_code=NULL,
-                   updated_at_ms=?2",
-                params![run_id, now_ms],
-            )
-            .map_err(db_error)?;
-        let run = read_run(&transaction, user_id, run_id)?
-            .ok_or_else(|| "Run is unavailable.".to_string())?;
-        transaction.commit().map_err(db_error)?;
-        Ok(run)
-    }
 }

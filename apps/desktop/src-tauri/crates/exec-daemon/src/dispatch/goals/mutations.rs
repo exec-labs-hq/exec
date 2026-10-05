@@ -1,11 +1,9 @@
-//! Owner-scoped Goal mutations.
+//! Owner-scoped Goal archive.
 
-use exec_domain::goal::GoalSlug;
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::goals::{CreateGoal, GoalOrigin, GoalPatch, GoalPriority};
 use serde::Deserialize;
 
-use super::support::{invalid_request, mutation_error, repository_unavailable};
+use super::support::mutation_error;
 use crate::dispatch::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
@@ -17,68 +15,9 @@ pub(super) fn dispatch(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
-        "goal_create" => create(services, context, decode(payload)?),
-        "goal_update" => update(services, context, decode(payload)?),
         "goal_archive" => archive(services, context, decode(payload)?),
         other => Err(unsupported(other)),
     }
-}
-
-fn create(
-    services: &Services,
-    context: &RequestContext,
-    args: GoalCreateArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let slug =
-        GoalSlug::parse(&args.slug).map_err(|_| invalid_request("That Goal slug is not valid."))?;
-    let goal = services
-        .store
-        .create_goal_with_artifacts(&CreateGoal {
-            id: &format!("goal_{}", uuid::Uuid::new_v4()),
-            user_id: &context.principal.user_id,
-            organization_id: context
-                .principal
-                .organization_id
-                .as_deref()
-                .unwrap_or_default(),
-            repository_id: &args.repository_id,
-            slug: &slug,
-            title: &args.title,
-            objective: &args.objective,
-            origin: args.origin,
-            now_ms: services.now_ms(),
-        })
-        .map_err(|error| {
-            if error == "Repository is unavailable." {
-                repository_unavailable()
-            } else {
-                mutation_error(error)
-            }
-        })?;
-    to_json(&goal)
-}
-
-fn update(
-    services: &Services,
-    context: &RequestContext,
-    args: GoalUpdateArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let patch = GoalPatch {
-        title: args.title.as_deref(),
-        objective: args.objective.as_deref(),
-        priority: args.priority,
-    };
-    let goal = services
-        .store
-        .update_goal(
-            &context.principal.user_id,
-            &args.goal_id,
-            args.expected_version,
-            &patch,
-            services.now_ms(),
-        )
-        .map_err(mutation_error)?;
-    to_json(&goal)
 }
 
 fn archive(
@@ -100,26 +39,6 @@ fn archive(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct GoalCreateArgs {
-    repository_id: String,
-    slug: String,
-    title: String,
-    objective: String,
-    origin: GoalOrigin,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct GoalUpdateArgs {
-    goal_id: String,
-    expected_version: i64,
-    title: Option<String>,
-    objective: Option<String>,
-    priority: Option<GoalPriority>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct GoalArchiveArgs {
     goal_id: String,
     expected_version: i64,
@@ -129,29 +48,20 @@ struct GoalArchiveArgs {
 mod tests {
     use serde::de::DeserializeOwned;
 
-    use super::{GoalArchiveArgs, GoalCreateArgs, GoalUpdateArgs};
+    use super::GoalArchiveArgs;
 
     fn rejects_unknown<T: DeserializeOwned>(value: serde_json::Value) {
         assert!(serde_json::from_value::<T>(value).is_err());
     }
 
     #[test]
-    fn mutation_requests_are_strict_and_cannot_set_a_lane() {
-        assert!(serde_json::from_value::<GoalCreateArgs>(serde_json::json!({
-            "repository_id": "repo-1",
-            "slug": "reduce-failures",
-            "title": "Reduce failures",
-            "objective": "Make the suite reliable.",
-            "origin": "chat"
-        }))
-        .is_ok());
-        rejects_unknown::<GoalCreateArgs>(serde_json::json!({
-            "repository_id": "repo-1", "slug": "goal", "title": "Goal",
-            "objective": "", "origin": "chat", "lane": "done"
-        }));
-        rejects_unknown::<GoalUpdateArgs>(serde_json::json!({
-            "goal_id": "goal-1", "expected_version": 1, "unknown": true
-        }));
+    fn archive_request_is_strict() {
+        assert!(
+            serde_json::from_value::<GoalArchiveArgs>(serde_json::json!({
+                "goal_id": "goal-1", "expected_version": 1
+            }))
+            .is_ok()
+        );
         rejects_unknown::<GoalArchiveArgs>(serde_json::json!({
             "goal_id": "goal-1", "expected_version": 1, "force": true
         }));

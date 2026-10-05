@@ -1,7 +1,7 @@
 use rusqlite::{params, OptionalExtension, Row, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::{GoalRecord, GoalSchedule, GoalScheduleUpdate};
+use super::{GoalSchedule, GoalScheduleUpdate};
 use crate::goal::schedule::{from_ms, shortest_interval_seconds, to_ms, Schedule, ScheduleState};
 use crate::goal::GoalSlug;
 
@@ -138,60 +138,6 @@ impl Store {
         drop(connection);
         self.goal_schedule(user_id, goal_id)?
             .ok_or_else(|| "Goal schedule was not persisted.".to_string())
-    }
-
-    /// Remove a recurrence and every cursor derived from it.
-    pub fn clear_goal_schedule(
-        &self,
-        user_id: &str,
-        goal_id: &str,
-        expected_version: i64,
-        now_ms: i64,
-    ) -> Result<GoalRecord, String> {
-        let mut connection = self.lock_connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        let current: Option<(i64, Option<String>)> = transaction
-            .query_row(
-                "SELECT goal.version,goal.schedule_json
-                 FROM goals AS goal
-                 JOIN repositories AS repository
-                   ON repository.id=goal.repository_id
-                  AND repository.user_id=goal.user_id
-                  AND repository.deleted_at IS NULL
-                 WHERE goal.id=?1 AND goal.user_id=?2 AND goal.archived_at_ms IS NULL",
-                params![goal_id, user_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(db_error)?;
-        let Some((version, schedule_json)) = current else {
-            return Err("Goal is unavailable.".to_string());
-        };
-        if version != expected_version {
-            return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
-        }
-        if schedule_json.is_none() {
-            return Err("Goal has no schedule.".to_string());
-        }
-        let changed = transaction
-            .execute(
-                "UPDATE goals
-                 SET schedule_json=NULL,schedule_state=NULL,next_due_at_ms=NULL,
-                     schedule_max_run_seconds=NULL,schedule_cursor_ms=NULL,
-                     version=version+1,updated_at_ms=?3
-                 WHERE id=?1 AND user_id=?2 AND version=?4 AND archived_at_ms IS NULL",
-                params![goal_id, user_id, now_ms, expected_version],
-            )
-            .map_err(db_error)?;
-        if changed != 1 {
-            return Err("This Goal changed since you loaded it. Reload and try again.".to_string());
-        }
-        transaction.commit().map_err(db_error)?;
-        drop(connection);
-        self.goal(user_id, goal_id)?
-            .ok_or_else(|| "Goal was not persisted.".to_string())
     }
 
     /// Read one active Goal recurrence if one is configured.

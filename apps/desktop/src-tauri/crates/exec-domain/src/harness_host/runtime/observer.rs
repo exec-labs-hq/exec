@@ -13,8 +13,9 @@ pub(crate) struct RuntimeEventObserver {
     pub(super) user_id: String,
     pub(super) diagnostics: Arc<TranscriptDiagnosticCounters>,
     pub(super) scoped_sessions: Arc<Mutex<HashMap<String, ScopedSessionOwnership>>>,
-    pub(super) review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
-    pub(super) retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
+    pub(super) scoped_session_watchers:
+        Arc<Mutex<HashMap<String, UnboundedSender<ScopedSessionSignal>>>>,
+    pub(super) retired_scoped_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(super) background_liveness: Arc<BackgroundLiveness>,
     pub(super) worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
 }
@@ -32,7 +33,7 @@ impl RuntimeEventObserver {
             return false;
         };
         let watchers = self
-            .review_watchers
+            .scoped_session_watchers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(watcher) = watchers.get(session_id) else {
@@ -41,7 +42,7 @@ impl RuntimeEventObserver {
             // no conversation for them, which would quarantine a session that
             // finished normally and report a failure to the person.
             return self
-                .retired_review_sessions
+                .retired_scoped_sessions
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .iter()
@@ -49,12 +50,12 @@ impl RuntimeEventObserver {
         };
         let signal = match &envelope.event {
             protocol::HarnessEvent::ApprovalRequestEvent(_)
-            | protocol::HarnessEvent::QuestionEvent(_) => Some(ReviewSessionSignal::NeedsAttention),
-            protocol::HarnessEvent::SessionErrorEvent(_) => Some(ReviewSessionSignal::TurnFailed),
+            | protocol::HarnessEvent::QuestionEvent(_) => Some(ScopedSessionSignal::NeedsAttention),
+            protocol::HarnessEvent::SessionErrorEvent(_) => Some(ScopedSessionSignal::TurnFailed),
             protocol::HarnessEvent::TurnEvent(turn) => match turn.status {
                 protocol::TurnEventStatus::Started => None,
-                protocol::TurnEventStatus::Completed => Some(ReviewSessionSignal::TurnCompleted),
-                _ => Some(ReviewSessionSignal::TurnFailed),
+                protocol::TurnEventStatus::Completed => Some(ScopedSessionSignal::TurnCompleted),
+                _ => Some(ScopedSessionSignal::TurnFailed),
             },
             _ => None,
         };

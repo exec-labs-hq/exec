@@ -47,10 +47,12 @@ pub(crate) fn write_run_identity(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn read_goal_identity_in_dir(directory: &Path) -> io::Result<Option<GoalIdentity>> {
     read_identity(&directory.join("identity.json"), validate_goal_identity)
 }
 
+#[cfg(test)]
 pub(crate) fn read_run_identity_in_dir(directory: &Path) -> io::Result<Option<RunIdentity>> {
     read_identity(&directory.join("identity.json"), validate_run_identity)
 }
@@ -85,6 +87,7 @@ fn write_identity<T: Serialize>(path: &Path, identity: &T) -> io::Result<()> {
     }
 }
 
+#[cfg(test)]
 fn read_identity<T>(path: &Path, validate: fn(&T) -> io::Result<()>) -> io::Result<Option<T>>
 where
     T: for<'a> Deserialize<'a>,

@@ -525,12 +525,6 @@
       "area": "goals"
     },
     {
-      "name": "goal_create",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
       "name": "goal_get",
       "scope": "core",
       "lane": "unary",
@@ -544,18 +538,6 @@
     },
     {
       "name": "goal_set_schedule",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "goal_track_conversation",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "goal_update",
       "scope": "core",
       "lane": "unary",
       "area": "goals"
@@ -1419,12 +1401,6 @@
       "area": "orchestration"
     },
     {
-      "name": "run_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
       "name": "run_list",
       "scope": "core",
       "lane": "unary",
@@ -1435,18 +1411,6 @@
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
-    },
-    {
-      "name": "run_read_journal",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "run_read_report",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
     },
     {
       "name": "run_resume_wakes",
