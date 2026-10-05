@@ -140,9 +140,6 @@ impl PtyLaunch {
                         cmd.env("EXEC_WORKER_ID", worker_id);
                         cmd.env("EXEC_WORKER_GENERATION", generation.to_string());
                     }
-                    if let Some(directory) = delegation.planning_directory {
-                        cmd.env("EXEC_PLANNING_DIR", directory);
-                    }
                     if let Some(directory) = delegation.execctl_directory {
                         child_path = std::env::join_paths(
                             std::iter::once(PathBuf::from(directory))

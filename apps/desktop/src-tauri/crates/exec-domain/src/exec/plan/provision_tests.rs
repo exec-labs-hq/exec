@@ -3,8 +3,10 @@
 use std::fs;
 use std::path::Path;
 
-use super::planning::{existing, folder_slug, new_folder_name, provision, PLAN_FILE, REQUEST_FILE};
-use crate::exec::plan::{derive_lane, Meta, PlanDocument, PlanStatus};
+use super::provision::{
+    create_exclusive, existing, folder_slug, new_folder_name, provision, PLAN_FILE, REQUEST_FILE,
+};
+use super::{derive_lane, Meta, PlanDocument, PlanStatus};
 
 fn root() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
@@ -14,7 +16,7 @@ fn folder_name(directory: &Path) -> String {
     directory.file_name().unwrap().to_str().unwrap().to_string()
 }
 
-fn header(directory: &Path) -> crate::exec::plan::PlanHeader {
+fn header(directory: &Path) -> super::PlanHeader {
     let folder = folder_name(directory);
     let text = fs::read_to_string(directory.join(PLAN_FILE)).unwrap();
     match PlanDocument::parse(&folder, PLAN_FILE, &text).unwrap().meta {
@@ -80,7 +82,7 @@ fn a_suffixed_name_stays_within_the_slug_limit() {
     let second = new_folder_name(root.path(), "EXE-9", &title).unwrap();
 
     assert_eq!(second, format!("EXE-9-{}-2", "a".repeat(38)));
-    assert!(crate::exec::plan::parse_folder_name(&second).is_ok());
+    assert!(super::parse_folder_name(&second).is_ok());
 }
 
 #[test]
@@ -219,4 +221,13 @@ fn linked_plan_paths_are_refused() {
     assert!(provision(root.path(), "EXE-2-title", "Title", "Request.").is_err());
     assert!(new_folder_name(root.path(), "EXE-2", "Title").is_err());
     assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn only_one_chat_can_claim_a_folder() {
+    let root = root();
+    assert!(create_exclusive(root.path(), "EXE-4-add-oauth").unwrap());
+    assert!(!create_exclusive(root.path(), "EXE-4-add-oauth").unwrap());
+    assert!(create_exclusive(root.path(), "EXE-5-add-oauth").unwrap());
+    assert!(create_exclusive(root.path(), "../x").is_err());
 }

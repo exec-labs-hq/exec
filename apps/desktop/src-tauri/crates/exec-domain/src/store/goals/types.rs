@@ -14,7 +14,6 @@ pub use schedule_types::{
 #[serde(rename_all = "snake_case")]
 pub enum GoalOrigin {
     Chat,
-    Plan,
     Schedule,
 }
 
@@ -22,7 +21,6 @@ impl GoalOrigin {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Chat => "chat",
-            Self::Plan => "plan",
             Self::Schedule => "schedule",
         }
     }
@@ -30,7 +28,6 @@ impl GoalOrigin {
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
         match value {
             "chat" => Ok(Self::Chat),
-            "plan" => Ok(Self::Plan),
             "schedule" => Ok(Self::Schedule),
             _ => Err("invalid Goal origin".to_string()),
         }
@@ -111,7 +108,6 @@ pub struct NewRun<'a> {
 #[serde(rename_all = "snake_case")]
 pub enum RunTrigger {
     Chat,
-    Plan,
     Schedule,
     Manual,
 }
@@ -120,7 +116,6 @@ impl RunTrigger {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Chat => "chat",
-            Self::Plan => "plan",
             Self::Schedule => "schedule",
             Self::Manual => "manual",
         }
@@ -129,7 +124,6 @@ impl RunTrigger {
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
         match value {
             "chat" => Ok(Self::Chat),
-            "plan" => Ok(Self::Plan),
             "schedule" => Ok(Self::Schedule),
             "manual" => Ok(Self::Manual),
             _ => Err("invalid Run trigger".to_string()),

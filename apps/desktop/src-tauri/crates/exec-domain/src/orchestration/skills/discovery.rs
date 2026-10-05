@@ -58,10 +58,10 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
                 "Reviewer guide",
                 "How an agent reviews a worktree and records its findings.",
             ),
-            "exec-planning" => (
-                "exec-planning",
-                "Planning",
-                "Create concise, evidence-based run-local implementation plans.",
+            "exec-planner-guide" => (
+                "exec-planner-guide",
+                "Planner guide",
+                "Write a detailed plan folder an agent can follow without drifting.",
             ),
             other => (other, other, "Built-in Exec skill."),
         };

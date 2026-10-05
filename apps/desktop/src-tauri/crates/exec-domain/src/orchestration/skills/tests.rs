@@ -5,7 +5,7 @@ use crate::store::Store;
 use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
 use super::files::{publish_one, Outcome};
 use super::{
-    publish_computer_use_skill, publish_first_use, publish_planning_skill, publish_reviewer_guide,
+    publish_computer_use_skill, publish_first_use, publish_planner_guide, publish_reviewer_guide,
     publish_worker_skill, repair,
 };
 
@@ -61,12 +61,14 @@ fn a_first_publish_writes_plain_files_without_marker() {
         "the vendor file carries no visible version or hash"
     );
     assert!(!directory.join(MANAGED_MARKER).exists());
-    assert!(body.contains("exec-planning"));
-    let planning = home.path().join(".claude/skills/exec-planning/SKILL.md");
+    assert!(body.contains("exec-planner-guide"));
+    let planning = home
+        .path()
+        .join(".claude/skills/exec-planner-guide/SKILL.md");
     assert!(std::fs::read_to_string(planning)
         .unwrap()
-        .contains("# Exec Planning"));
-    let planning_dir = home.path().join(".claude/skills/exec-planning");
+        .contains("# Planner guide"));
+    let planning_dir = home.path().join(".claude/skills/exec-planner-guide");
     for path in [
         "artifact-contract.md",
         "plan-template.md",
@@ -401,10 +403,10 @@ fn review_skill_is_published_into_the_reviewed_worktree_only() {
 fn planning_skill_is_published_into_the_plan_worktree_only() {
     let worktree = tempdir();
 
-    publish_planning_skill(worktree.path()).unwrap();
-    publish_planning_skill(worktree.path()).unwrap();
+    publish_planner_guide(worktree.path()).unwrap();
+    publish_planner_guide(worktree.path()).unwrap();
 
-    let directory = worktree.path().join(".agents/skills/exec-planning");
+    let directory = worktree.path().join(".agents/skills/exec-planner-guide");
     let skill = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
     let driver = std::fs::read_to_string(directory.join("plan_store.py")).unwrap();
     assert!(skill.contains("EXEC_PLANNING_DIR"));
@@ -413,18 +415,18 @@ fn planning_skill_is_published_into_the_plan_worktree_only() {
     assert!(driver.contains("unsafe file"));
     assert!(!worktree
         .path()
-        .join(".claude/skills/exec-planning")
+        .join(".claude/skills/exec-planner-guide")
         .exists());
 }
 
 #[test]
 fn planning_skill_never_replaces_a_user_owned_directory() {
     let worktree = tempdir();
-    let directory = worktree.path().join(".agents/skills/exec-planning");
+    let directory = worktree.path().join(".agents/skills/exec-planner-guide");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("SKILL.md"), "my planning skill").unwrap();
 
-    assert!(publish_planning_skill(worktree.path()).is_err());
+    assert!(publish_planner_guide(worktree.path()).is_err());
     assert_eq!(
         std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
         "my planning skill"

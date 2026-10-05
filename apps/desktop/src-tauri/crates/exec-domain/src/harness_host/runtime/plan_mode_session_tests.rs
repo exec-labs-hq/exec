@@ -1,22 +1,7 @@
 //! A Plan-mode chat launches its agent with the committed plan folder.
 
-use super::conversation_create::attach_control_run_identity;
+use super::conversation_create::{provision_planning_environment, recover_planning_environment};
 use super::*;
-use crate::orchestration::delegation::WorkerDelegationEnvironment as DomainDelegationEnvironment;
-
-fn environment() -> DomainDelegationEnvironment {
-    DomainDelegationEnvironment {
-        capability: "capability".into(),
-        daemon_endpoint: "/tmp/execd.sock".into(),
-        execctl_directory: None,
-        run_dir: None,
-        run_id: None,
-        planning_directory: None,
-        worker_id: None,
-        generation: None,
-        worker: None,
-    }
-}
 
 fn runtime_with_chat(worktree: &Path) -> Arc<HarnessHostRuntime> {
     let store = Arc::new(Store::open_in_memory().unwrap());
@@ -48,19 +33,17 @@ async fn the_plan_chat_environment_points_at_the_committed_plan_folder() {
     let worktree = tempfile::tempdir().unwrap();
     let runtime = runtime_with_chat(worktree.path());
 
-    let launched = attach_control_run_identity(
+    let launched = provision_planning_environment(
         &runtime,
         "user-1",
         "thread-1",
         "conversation-1",
-        "Make the websocket port follow the dev server port",
-        Some("Make the websocket port follow the dev server."),
-        environment(),
+        "Make the websocket port follow the dev server.",
     )
     .await
     .unwrap();
 
-    let directory = launched.planning_directory.expect("planning directory");
+    let directory = launched.directory;
     let folder = Path::new(&directory).file_name().unwrap().to_str().unwrap();
     assert!(
         folder.starts_with("EXE-1-make-the-websocket-port"),
@@ -71,27 +54,60 @@ async fn the_plan_chat_environment_points_at_the_committed_plan_folder() {
     assert!(Path::new(&directory).join("plan.md").is_file());
     assert!(worktree
         .path()
-        .join(".agents/skills/exec-planning/planning-driver.py")
+        .join(".agents/skills/exec-planner-guide/planning-driver.py")
         .is_file());
 }
 
 #[tokio::test]
-async fn an_ordinary_chat_environment_has_no_planning_directory() {
+async fn plan_mode_creates_no_loop_rows() {
     let worktree = tempfile::tempdir().unwrap();
     let runtime = runtime_with_chat(worktree.path());
 
-    let launched = attach_control_run_identity(
+    provision_planning_environment(
         &runtime,
         "user-1",
         "thread-1",
         "conversation-1",
-        "Just a chat",
-        None,
-        environment(),
+        "Make the websocket port follow the dev server.",
     )
     .await
     .unwrap();
 
-    assert_eq!(launched.planning_directory, None);
-    assert!(!worktree.path().join(".exec/plans").exists());
+    let connection = runtime.store.lock_connection().unwrap();
+    for table in ["goals", "runs", "run_jobs"] {
+        let rows: i64 = connection
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+}
+
+#[tokio::test]
+async fn a_resumed_plan_chat_keeps_its_folder_and_an_ordinary_chat_has_none() {
+    let worktree = tempfile::tempdir().unwrap();
+    let runtime = runtime_with_chat(worktree.path());
+    let created = provision_planning_environment(
+        &runtime,
+        "user-1",
+        "thread-1",
+        "conversation-1",
+        "Make the websocket port follow the dev server.",
+    )
+    .await
+    .unwrap();
+
+    let resumed = recover_planning_environment(&runtime, "user-1", "conversation-1")
+        .await
+        .unwrap();
+    let ordinary = recover_planning_environment(&runtime, "user-1", "another-chat")
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resumed.map(|environment| environment.directory),
+        Some(created.directory)
+    );
+    assert!(ordinary.is_none());
 }

@@ -31,8 +31,8 @@ pub(super) fn dispatch(
             // its coding agent can start and coordinate workers through the same
             // execctl door every worker uses. A minting hiccup must never keep a
             // chat from opening, so a normal chat degrades to one without it.
-            // Plan mode is different: it promises a native-owned artifact
-            // directory and must refuse creation when that contract is absent.
+            // Plan mode needs no delegation: its plan folder is provisioned by
+            // the runtime and reaches the agent through its own channel.
             let conversation_id = uuid::Uuid::new_v4().to_string();
             let delegation = issue_session_delegation(
                 services,
@@ -40,13 +40,6 @@ pub(super) fn dispatch(
                 args.thread_id.clone(),
                 conversation_id.clone(),
             );
-            if planning_request.is_some() && delegation.is_none() {
-                return Err(ServiceError::new(
-                    "planning_unavailable",
-                    "This plan could not be prepared. Please try again.",
-                    true,
-                ));
-            }
             to_json(
                 &services
                     .runtime
@@ -82,29 +75,12 @@ pub(super) fn dispatch(
                         false,
                     )
                 })?;
-            let planning_required = services
-                .store
-                .conversation_has_run_planning(&user_id, &args.conversation_id)
-                .map_err(|_| {
-                    ServiceError::new(
-                        "planning_unavailable",
-                        "This plan could not be prepared. Please try again.",
-                        true,
-                    )
-                })?;
             let delegation = issue_session_delegation(
                 services,
                 principal,
                 binding.thread_id,
                 args.conversation_id.clone(),
             );
-            if planning_required && delegation.is_none() {
-                return Err(ServiceError::new(
-                    "planning_unavailable",
-                    "This plan could not be prepared. Please try again.",
-                    true,
-                ));
-            }
             to_json(
                 &services
                     .runtime

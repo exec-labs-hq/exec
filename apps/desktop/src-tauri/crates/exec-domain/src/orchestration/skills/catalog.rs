@@ -45,8 +45,8 @@ pub fn skills() -> [Skill; 5] {
             files: REVIEWER_GUIDE_FILES,
         },
         Skill {
-            name: "exec-planning",
-            files: super::planning::PLANNING_FILES,
+            name: "exec-planner-guide",
+            files: super::planner_guide::PLANNER_GUIDE_FILES,
         },
         Skill {
             name: "exec-computer-use",
@@ -67,8 +67,8 @@ pub(super) fn retired_files(skill: &str) -> &'static [&'static str] {
     }
 }
 
-pub fn planning_skill() -> Skill {
-    super::planning::planning_skill()
+pub fn planner_guide() -> Skill {
+    super::planner_guide::planner_guide()
 }
 
 /// The built-in protocol every delegated worker must receive when no
@@ -139,7 +139,7 @@ Keep durable progress and decisions attached to the Goal; use a Run's state to
 decide what is active now.
 
 When a task needs a concise implementation plan, use the standalone
-`exec-planning` skill. Do not create a persisted product Plan or wait for a
+`exec-planner-guide` skill. Do not create a persisted product Plan or wait for a
 plan-decision record.
 
 ## Commands

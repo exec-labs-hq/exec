@@ -71,7 +71,7 @@ fn seeded_daemon() -> (SeededDaemon, PathBuf) {
             slug: &slug,
             title: "Reduce failures",
             objective: "Make the suite reliable.",
-            origin: GoalOrigin::Plan,
+            origin: GoalOrigin::Chat,
             now_ms: 1,
         })
         .unwrap();

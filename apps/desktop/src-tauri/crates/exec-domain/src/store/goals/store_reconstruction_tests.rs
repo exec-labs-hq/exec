@@ -169,7 +169,7 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
             slug: &GoalSlug::parse("unstarted-goal").unwrap(),
             title: "Keep this definition durable",
             objective: "Retain an unstarted Goal after the database is deleted.",
-            origin: GoalOrigin::Plan,
+            origin: GoalOrigin::Chat,
             now_ms: NOW,
         })
         .unwrap();

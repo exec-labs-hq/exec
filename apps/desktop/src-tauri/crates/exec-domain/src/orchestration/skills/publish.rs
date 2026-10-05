@@ -4,18 +4,18 @@ use std::path::{Path, PathBuf};
 use crate::store::Store;
 
 use super::catalog::{
-    computer_use_skill, planning_skill, reviewer_guide, skills, worker_skill, MANAGED_MARKER,
+    computer_use_skill, planner_guide, reviewer_guide, skills, worker_skill, MANAGED_MARKER,
 };
 use super::files::{
     destinations, is_managed_directory, publish_one, sanitize_slug, skill_fingerprint,
     write_atomic, write_skill, write_user_skill, Outcome,
 };
 
-const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools", "exec-review"];
+const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools", "exec-review", "exec-planning"];
 
 /// Worktree skill directories an older Exec published, removed only when Exec
 /// still manages them.
-const RETIRED_WORKTREE_SKILLS: &[&str] = &["exec-review"];
+const RETIRED_WORKTREE_SKILLS: &[&str] = &["exec-review", "exec-planning"];
 
 /// Destinations an older Exec published into, as `(label, home-relative parent)`.
 const WITHDRAWN_DESTINATIONS: &[(&str, &str)] = &[("codex", ".codex")];
@@ -225,14 +225,15 @@ pub fn publish_reviewer_guide(worktree: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Install the run-planning skill in a verified worktree before a Plan-mode
-/// root starts. Unlike the worker protocol this must be available: the prompt
-/// only advertises durable planning artifacts when their canonical driver was
+/// Install the planner guide in a verified worktree before a Plan-mode chat
+/// starts. Unlike the worker protocol this must be available: the prompt only
+/// advertises durable planning artifacts when their canonical driver was
 /// published successfully.
-pub fn publish_planning_skill(worktree: &Path) -> io::Result<()> {
-    let directory = worktree.join(".agents/skills/exec-planning");
+pub fn publish_planner_guide(worktree: &Path) -> io::Result<()> {
+    withdraw_retired_worktree_skills(worktree);
+    let directory = worktree.join(".agents/skills/exec-planner-guide");
     ensure_worktree_skill_parent(&directory)?;
-    match publish_one(&directory, &planning_skill()) {
+    match publish_one(&directory, &planner_guide()) {
         Outcome::Installed | Outcome::AlreadyManaged => Ok(()),
         Outcome::Conflict => Err(io::Error::new(
             io::ErrorKind::AlreadyExists,

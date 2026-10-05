@@ -4,7 +4,6 @@ use std::fs;
 use std::path::Path;
 
 use crate::store::checkouts::ArtifactQueryError;
-use crate::store::orchestration::ControlRunRequest;
 use crate::store::Store;
 
 const PLAN: &str = include_str!("../../exec/plan/fixtures/valid/feature-planned--plan.md");
@@ -100,22 +99,16 @@ fn one_card_per_folder_across_the_repository_and_its_worktrees() {
 }
 
 #[test]
-fn a_plan_links_only_to_the_chat_of_the_goal_that_reserved_its_folder() {
+fn board_chat_comes_from_plan_sessions() {
     let f = fixture();
-    let run_id = f
-        .store
-        .ensure_control_run(ControlRunRequest {
-            user_id: "user-1",
-            thread_id: "thread-1",
-            conversation_id: "conversation-1",
-            objective: "Make the websocket port follow the dev server port",
-            now_ms: 1_700_000_000_000,
-        })
-        .unwrap()
-        .run_id;
     let artifacts = f
         .store
-        .provision_run_planning("user-1", &run_id, "Make the port follow.")
+        .provision_plan_for_chat(
+            "user-1",
+            "thread-1",
+            "conversation-1",
+            "Make the port follow.",
+        )
         .unwrap();
     let owned = Path::new(&artifacts.directory)
         .file_name()

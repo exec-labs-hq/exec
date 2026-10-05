@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
-use exec_domain::orchestration::skills::publish_planning_skill;
-use exec_domain::store::orchestration::ControlRunRequest;
+use exec_domain::orchestration::skills::publish_planner_guide;
 use exec_domain::VerifiedPrincipal;
 
 use crate::dispatch::RequestContext;
@@ -69,27 +68,17 @@ fn lab() -> Lab {
             worktree = worktree.display(),
         ))
         .unwrap();
-    let run = daemon
-        .services
-        .store
-        .ensure_control_run(ControlRunRequest {
-            user_id: "user-1",
-            thread_id: "thread-1",
-            conversation_id: "conversation-1",
-            objective: "Websocket port follows the dev server port",
-            now_ms: 1_700_000_000_000,
-        })
-        .unwrap();
     let artifacts = daemon
         .services
         .store
-        .provision_run_planning(
+        .provision_plan_for_chat(
             "user-1",
-            &run.run_id,
-            "Make the websocket port follow the dev server.",
+            "thread-1",
+            "conversation-1",
+            "Websocket port follows the dev server port.",
         )
         .unwrap();
-    publish_planning_skill(&worktree).unwrap();
+    publish_planner_guide(&worktree).unwrap();
     let folder = artifacts.directory.rsplit('/').next().unwrap().to_string();
     Lab {
         daemon,
@@ -106,7 +95,7 @@ impl Lab {
         let output = Command::new("python3")
             .arg(
                 self.worktree
-                    .join(".agents/skills/exec-planning/planning-driver.py"),
+                    .join(".agents/skills/exec-planner-guide/planning-driver.py"),
             )
             .args(args)
             .current_dir(&self.worktree)

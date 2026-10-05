@@ -1,7 +1,7 @@
-//! The committed plan folder for one Goal: `.exec/plans/<KEY>-<slug>/`.
+//! The committed plan folder of one Plan-mode chat: `.exec/plans/<KEY>-<slug>/`.
 //!
-//! SQLite owns which folder a Goal uses: a name is chosen here once, reserved
-//! on the Goal row, and reused from then on, so a renamed Goal or another
+//! SQLite owns which folder a chat uses: a name is chosen once, recorded in
+//! `plan_sessions`, and reused from then on, so a renamed chat or another
 //! person's plan with the same key never changes it. This module only projects
 //! that name into a safe, agent-readable folder. The folder is committed with the
 //! repository and outlives the disposable worktree that created it. It
@@ -12,8 +12,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::exec::plan::templates::{render, HeaderValues, PLAN_TEMPLATE};
-use crate::exec::plan::{parse_folder_name, MAX_SLUG_CHARS, MAX_SUMMARY_CHARS, MAX_TITLE_CHARS};
+use super::templates::{render, HeaderValues, PLAN_TEMPLATE};
+use super::{parse_folder_name, MAX_SLUG_CHARS, MAX_SUMMARY_CHARS, MAX_TITLE_CHARS};
 use crate::exec::{fsync_dir, resolve_exec_directory};
 
 pub(crate) const PLAN_FILE: &str = "plan.md";
@@ -27,7 +27,7 @@ const PLANS_ERROR: &str = "the plans directory is not inside the worktree";
 /// Most `-<n>` suffixes tried before giving up on a free folder name.
 const MAX_NAME_ATTEMPTS: usize = 99;
 
-/// A folder name for a Goal that has none yet: `<key>-<slug>`, or
+/// A folder name for a chat that has none yet: `<key>-<slug>`, or
 /// `<key>-<slug>-2` and up when a folder of that name is already in this
 /// checkout. An existing folder is never adopted, because it may be another
 /// person's plan that happens to share this key.
@@ -55,7 +55,30 @@ pub(crate) fn new_folder_name(root: &Path, key: &str, title: &str) -> io::Result
     ))
 }
 
-/// Provision the Goal's plan folder, or complete the one already there.
+/// A request is document content, so it must have text and fit one file.
+pub(crate) fn validate_request(request: &str) -> io::Result<()> {
+    if request.trim().is_empty() || request.len() > MAX_PLANNING_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "planning request is not valid",
+        ));
+    }
+    Ok(())
+}
+
+/// Claim `folder` by creating it, so two chats that picked the same name cannot
+/// both own it. `false` means something already holds the name.
+pub(crate) fn create_exclusive(root: &Path, folder: &str) -> io::Result<bool> {
+    folder_key(folder)?;
+    let plans = resolve_exec_directory(root, &[".exec", "plans"], true, PLANS_ERROR)?;
+    match fs::create_dir(plans.join(folder)) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Provision the chat's plan folder, or complete the one already there.
 ///
 /// `plan.md` and `request.md` are each created once and never compared or
 /// rewritten, which preserves everything the agent or a person wrote since.
@@ -66,12 +89,7 @@ pub(crate) fn provision(
     request: &str,
 ) -> io::Result<PathBuf> {
     let key = folder_key(folder)?;
-    if request.trim().is_empty() || request.len() > MAX_PLANNING_FILE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "planning request is not valid",
-        ));
-    }
+    validate_request(request)?;
     let directory = resolve_exec_directory(root, &[".exec", "plans", folder], true, PLANS_ERROR)?;
     write_if_absent(
         &directory.join(REQUEST_FILE),
@@ -92,7 +110,7 @@ pub(crate) fn provision(
     Ok(directory)
 }
 
-/// The Goal's plan folder when its two required files are safe regular
+/// The chat's plan folder when its two required files are safe regular
 /// files. This lets a resumed planning session recover the same
 /// native-authorized path without recreating anything.
 pub(crate) fn existing(root: &Path, folder: &str) -> io::Result<Option<PathBuf>> {

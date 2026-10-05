@@ -83,6 +83,7 @@ pub async fn open_scoped_session(
                 session_mode: (kind == ScopedSessionKind::MemoryLesson)
                     .then(|| "tool_free_output".into()),
                 delegation_environment: None,
+                planning_environment: None,
             }),
         )
         .await;

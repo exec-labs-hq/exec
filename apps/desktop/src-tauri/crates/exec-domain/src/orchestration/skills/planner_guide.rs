@@ -7,10 +7,10 @@ use crate::exec::plan::templates::{
     DECISION_TEMPLATE, DESIGN_PRD_TEMPLATE, PLAN_TEMPLATE, TECHNICAL_PRD_TEMPLATE,
 };
 
-pub(super) const PLANNING_FILES: &[SkillFile] = &[
+pub(super) const PLANNER_GUIDE_FILES: &[SkillFile] = &[
     SkillFile {
         path: "SKILL.md",
-        contents: PLANNING_SKILL,
+        contents: PLANNER_GUIDE_SKILL,
     },
     SkillFile {
         path: "artifact-contract.md",
@@ -54,19 +54,19 @@ pub(super) const PLANNING_FILES: &[SkillFile] = &[
     },
 ];
 
-pub fn planning_skill() -> Skill {
+pub fn planner_guide() -> Skill {
     Skill {
-        name: "exec-planning",
-        files: PLANNING_FILES,
+        name: "exec-planner-guide",
+        files: PLANNER_GUIDE_FILES,
     }
 }
 
-const PLANNING_SKILL: &str = r#"---
-name: exec-planning
+const PLANNER_GUIDE_SKILL: &str = r#"---
+name: exec-planner-guide
 description: Create, validate, and advance a plan folder under .exec/plans for the current Exec Plan-mode chat.
 ---
 
-# Exec Planning
+# Planner guide
 
 Use this skill for an implementation plan.
 Plan when the work spans more than one file, a contract, UI, or a migration.
@@ -76,7 +76,7 @@ Plan when the work spans more than one file, a contract, UI, or a migration.
 - If `EXEC_PLANNING_DIR` is absent, return a brief chat plan only. Do not create files.
 - If `EXEC_PLANNING_DIR` is present, it is this plan's folder, `.exec/plans/<KEY>-<slug>/`, and the only place for its documents.
   It is committed with the repository.
-- Run `python3 .agents/skills/exec-planning/planning-driver.py init`, then read `request.md`, `artifact-contract.md`, and the relevant source and tests.
+- Run `python3 .agents/skills/exec-planner-guide/planning-driver.py init`, then read `request.md`, `artifact-contract.md`, and the relevant source and tests.
 - Do not use `EXEC_RUN_DIR` for planning. It is temporary agent coordination state.
 
 ## Write for scanning, not for ceremony
@@ -97,9 +97,9 @@ End every plan and PRD with its checklist: one verifiable step per item, written
 Create each document through the driver, then fill it from repository evidence:
 
 ```sh
-python3 .agents/skills/exec-planning/planning-driver.py create technical-prd <slug>
-python3 .agents/skills/exec-planning/planning-driver.py create design-prd <slug>
-python3 .agents/skills/exec-planning/planning-driver.py create decision <slug>
+python3 .agents/skills/exec-planner-guide/planning-driver.py create technical-prd <slug>
+python3 .agents/skills/exec-planner-guide/planning-driver.py create design-prd <slug>
+python3 .agents/skills/exec-planner-guide/planning-driver.py create decision <slug>
 ```
 
 Create a technical PRD for a material contract, migration, reliability, security, or cross-service decision.
@@ -116,12 +116,12 @@ You may edit `title` and `summary` within their limits.
 `kind` starts as `feature`. Change it to `bug`, `ideation`, or `decision` only together with the Checklist section: ideation and decision plans have none.
 
 ```sh
-python3 .agents/skills/exec-planning/planning-driver.py status
-python3 .agents/skills/exec-planning/planning-driver.py validate
-python3 .agents/skills/exec-planning/planning-driver.py set-status plan <drafting|planned|approved|building|done>
-python3 .agents/skills/exec-planning/planning-driver.py checklist <plan|file> add "<text>"
-python3 .agents/skills/exec-planning/planning-driver.py checklist <plan|file> done <Cn>
-python3 .agents/skills/exec-planning/planning-driver.py checklist <plan|file> undo <Cn>
+python3 .agents/skills/exec-planner-guide/planning-driver.py status
+python3 .agents/skills/exec-planner-guide/planning-driver.py validate
+python3 .agents/skills/exec-planner-guide/planning-driver.py set-status plan <drafting|planned|approved|building|done>
+python3 .agents/skills/exec-planner-guide/planning-driver.py checklist <plan|file> add "<text>"
+python3 .agents/skills/exec-planner-guide/planning-driver.py checklist <plan|file> done <Cn>
+python3 .agents/skills/exec-planner-guide/planning-driver.py checklist <plan|file> undo <Cn>
 ```
 
 `<file>` is `plan` or a file stem such as `technical-prd-01-port-config`.
@@ -141,11 +141,11 @@ The driver refuses `planned` until every file is valid, `building` until `plan.m
 
 Run `validate` before replying.
 In chat, give the plan location and a 2-4 bullet summary.
-Until the plan is approved, do not implement product changes, start a review, delegate work, or create a second Goal or Run unless the user separately asks.
+Until the plan is approved, do not implement product changes, start a review, start a Loop, or delegate work unless the user separately asks.
 
 ## Ownership boundaries
 
-The native host owns Goal and Run identity, lifecycle files, the plan folder, and `request.md`.
+The native host owns the plan folder, `request.md`, and the lifecycle files.
 You own `plan.md` and the other plan documents in `EXEC_PLANNING_DIR`.
 Write only through the driver or by editing those files. Never write elsewhere under `.exec`,
 except to tick a finding you fixed in `.exec/reviews/`, exactly as the `exec-reviewer-guide` skill describes.
@@ -154,7 +154,7 @@ Never create comments, AI reviews, revisions, manifests, or database records for
 
 const ARTIFACT_CONTRACT: &str = r#"# Plan folder contract
 
-Each Plan-mode conversation has one existing Goal.
+Each Plan-mode conversation has one plan folder.
 The native host provisions this committed folder before the agent starts:
 
 ```text

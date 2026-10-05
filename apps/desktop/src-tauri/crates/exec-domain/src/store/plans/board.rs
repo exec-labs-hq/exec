@@ -1,6 +1,6 @@
 //! Read-only Plan Board queries.
 //!
-//! The database supplies the project's checkouts and which local Goal owns
+//! The database supplies the project's checkouts and which local chat wrote
 //! which plan folder. The plan files supply everything else. No path,
 //! worktree, or branch leaves this module.
 
@@ -17,18 +17,20 @@ use crate::exec::plan::{parse_file_name, parse_folder_name};
 use crate::exec::review::scan::scan_reviews;
 use crate::exec::review::view::newest_by_plan;
 
-/// The chat of the newest Run that still has an open chat, per plan folder.
+/// The newest chat that still has an open thread, per plan folder.
 const PLAN_CHAT_QUERY: &str = "
-  SELECT goal.plan_folder,
-    (SELECT run.thread_id
-     FROM runs AS run
+  SELECT session.plan_folder,
+    (SELECT newer.thread_id
+     FROM plan_sessions AS newer
      JOIN threads AS thread
-       ON thread.id = run.thread_id AND thread.state = 'active' AND thread.deleted_at IS NULL
-     WHERE run.goal_id = goal.id
-     ORDER BY run.created_at_ms DESC, run.id DESC
+       ON thread.id = newer.thread_id AND thread.state = 'active' AND thread.deleted_at IS NULL
+     WHERE newer.user_id = session.user_id AND newer.repository_id = session.repository_id
+       AND newer.plan_folder = session.plan_folder
+     ORDER BY newer.created_at_ms DESC, newer.conversation_id DESC
      LIMIT 1)
-  FROM goals AS goal
-  WHERE goal.user_id = ?1 AND goal.repository_id = ?2 AND goal.plan_folder IS NOT NULL";
+  FROM plan_sessions AS session
+  WHERE session.user_id = ?1 AND session.repository_id = ?2
+  GROUP BY session.plan_folder";
 
 impl Store {
     /// One card per plan folder in the project, newest first.
@@ -85,8 +87,8 @@ impl Store {
         locate_folder(&project.checkouts.paths, folder).ok_or(ArtifactQueryError::FileUnavailable)
     }
 
-    /// Plan folder to the chat of the local Goal that reserved it. Folders
-    /// from other people's Goals, even with the same key, have no entry.
+    /// Plan folder to the chat that wrote it. Folders from other people's
+    /// sessions, even with the same key, have no entry.
     fn plan_chats(
         &self,
         user_id: &str,

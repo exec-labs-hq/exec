@@ -31,7 +31,7 @@ fn artifact_failure_rolls_back_an_unstarted_goal_definition() {
             slug: &GoalSlug::parse("durable-goal").unwrap(),
             title: "Durable Goal",
             objective: "Keep the definition on disk before making it visible.",
-            origin: GoalOrigin::Plan,
+            origin: GoalOrigin::Chat,
             now_ms: 1,
         })
         .unwrap_err();

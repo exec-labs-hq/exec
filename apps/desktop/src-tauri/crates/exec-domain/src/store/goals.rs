@@ -11,7 +11,6 @@ mod goal_rows;
 mod key_allocation;
 mod manual_admission;
 mod mutations;
-mod plan_provisioning;
 mod run_access;
 mod run_admission_types;
 mod run_job_activation;
@@ -52,9 +51,6 @@ mod goal_creation_tests;
 #[cfg(test)]
 #[path = "goals/mutation_tests.rs"]
 mod mutation_tests;
-#[cfg(test)]
-#[path = "goals/plan_provisioning_tests.rs"]
-mod plan_provisioning_tests;
 #[cfg(test)]
 #[path = "goals/run_job_activation_tests.rs"]
 mod run_job_activation_tests;

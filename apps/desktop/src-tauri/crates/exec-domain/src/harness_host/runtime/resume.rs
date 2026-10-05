@@ -99,13 +99,19 @@ async fn resume_harness_session_with_delegation(
                 &binding.thread_id,
                 &conversation_id,
                 &binding.title,
-                None,
                 environment,
             )
             .await?,
         ),
         None => None,
     };
+
+    let planning_environment = super::conversation_create::recover_planning_environment(
+        &runtime,
+        &user_id,
+        &conversation_id,
+    )
+    .await?;
 
     let response = runtime
         .clone()
@@ -121,6 +127,7 @@ async fn resume_harness_session_with_delegation(
                 worktree_path: scope.working_directory,
                 delegation_environment: delegation_environment
                     .map(super::conversation_create::delegation_for_host),
+                planning_environment,
                 transcript_protocol: Some(match binding.transcript_protocol.as_str() {
                     "v1" => SessionResumeRequestTranscriptProtocol::V1,
                     "v2" => SessionResumeRequestTranscriptProtocol::V2,

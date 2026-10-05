@@ -163,6 +163,6 @@ impl WorkerCapabilityRevoker for NoWorkerCapabilityRevoker {
 }
 
 #[cfg(test)]
-mod plan_provisioning_tests;
+mod plan_mode_session_tests;
 #[cfg(test)]
 mod tests;

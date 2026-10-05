@@ -4,7 +4,6 @@ use std::fs;
 use std::path::Path;
 
 use crate::store::checkouts::ArtifactQueryError;
-use crate::store::orchestration::ControlRunRequest;
 use crate::store::plans::board_tests::{fixture, plan, put};
 
 /// A valid report with one open and one resolved finding.
@@ -40,22 +39,16 @@ fn ids(reports: &[crate::exec::review::view::ReviewReportView]) -> Vec<&str> {
 }
 
 #[test]
-fn a_workspace_lists_its_own_reviews_and_the_plan_it_is_building() {
+fn workspace_reviews_plan_comes_from_plan_sessions() {
     let f = fixture();
-    let run_id = f
-        .store
-        .ensure_control_run(ControlRunRequest {
-            user_id: "user-1",
-            thread_id: "thread-1",
-            conversation_id: "conversation-1",
-            objective: "Make the port follow",
-            now_ms: 1_700_000_000_000,
-        })
-        .unwrap()
-        .run_id;
     let artifacts = f
         .store
-        .provision_run_planning("user-1", &run_id, "Make the port follow.")
+        .provision_plan_for_chat(
+            "user-1",
+            "thread-1",
+            "conversation-1",
+            "Make the port follow.",
+        )
         .unwrap();
     let folder = Path::new(&artifacts.directory)
         .file_name()

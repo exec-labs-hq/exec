@@ -26,9 +26,9 @@ fn discovery_includes_built_ins_when_no_roots_given() {
     assert!(skills.iter().any(|s| s.name == "exec-worker"));
     assert!(skills.iter().any(|s| s.name == "exec-reviewer-guide"));
     assert!(skills.iter().any(|s| {
-        s.name == "exec-planning"
-            && s.label == "Planning"
-            && s.description == "Create concise, evidence-based run-local implementation plans."
+        s.name == "exec-planner-guide"
+            && s.label == "Planner guide"
+            && s.description == "Write a detailed plan folder an agent can follow without drifting."
     }));
 
     assert!(skills.iter().all(|skill| skill.name != "exec-mcp-tools"));

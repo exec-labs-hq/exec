@@ -1,4 +1,4 @@
-//! New Goal keys start above every plan folder already in a checkout.
+//! New Goal keys follow the local Goal sequence and ignore plan folders.
 
 use std::fs;
 
@@ -38,21 +38,7 @@ fn without_plan_folders_the_database_sequence_is_used() {
 }
 
 #[test]
-fn a_pulled_or_worktree_plan_folder_raises_the_next_key() {
-    let (repository, worktree) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let store = store_with(repository.path(), worktree.path());
-    fs::create_dir_all(repository.path().join(".exec/plans/EXE-9-from-a-teammate")).unwrap();
-    fs::create_dir_all(worktree.path().join(".exec/plans/EXE-41-in-a-worktree")).unwrap();
-    // Not plan folders: wrong prefix, bad name, and a file.
-    fs::create_dir_all(repository.path().join(".exec/plans/ABC-900-x")).unwrap();
-    fs::create_dir_all(repository.path().join(".exec/plans/EXE-800")).unwrap();
-    fs::write(repository.path().join(".exec/plans/notes.md"), "x").unwrap();
-
-    assert_eq!(key(&store), "EXE-42");
-}
-
-#[test]
-fn the_database_wins_when_it_is_already_higher() {
+fn plan_folders_never_raise_a_goal_key() {
     let (repository, worktree) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let store = store_with(repository.path(), worktree.path());
     fs::create_dir_all(repository.path().join(".exec/plans/EXE-2-old")).unwrap();
@@ -66,5 +52,7 @@ fn the_database_wins_when_it_is_already_higher() {
         )
         .unwrap();
 
+    assert_eq!(key(&store), "EXE-8");
+    fs::create_dir_all(repository.path().join(".exec/plans/EXE-50-ignored")).unwrap();
     assert_eq!(key(&store), "EXE-8");
 }

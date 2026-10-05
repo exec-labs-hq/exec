@@ -30,16 +30,14 @@ pub struct PlanReviews {
     pub reports: Vec<ReviewReportView>,
 }
 
-/// The chat's checkout, and the plan of its newest Run that has one.
+/// The chat's checkout, and the plan its newest session wrote.
 const WORKSPACE_QUERY: &str = "
   SELECT COALESCE(thread.worktree_path, repository.path),
-    (SELECT goal.plan_folder
-     FROM runs AS run
-     JOIN goals AS goal ON goal.id = run.goal_id
-     WHERE run.thread_id = thread.id AND run.user_id = thread.user_id
-       AND goal.repository_id = thread.repository_id
-       AND goal.plan_folder IS NOT NULL AND goal.archived_at_ms IS NULL
-     ORDER BY run.created_at_ms DESC, run.id DESC
+    (SELECT session.plan_folder
+     FROM plan_sessions AS session
+     WHERE session.thread_id = thread.id AND session.user_id = thread.user_id
+       AND session.repository_id = thread.repository_id
+     ORDER BY session.created_at_ms DESC, session.conversation_id DESC
      LIMIT 1)
   FROM threads AS thread
   JOIN repositories AS repository ON repository.id = thread.repository_id

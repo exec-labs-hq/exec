@@ -3,7 +3,7 @@ import { BUILTIN_SKILLS, skillSourcesLabel } from '../model/skills.js';
 
 describe('BUILTIN_SKILLS', () => {
   test('surfaces the built-in planning skill', () => {
-    expect(BUILTIN_SKILLS).toContainEqual(expect.objectContaining({ name: 'exec-planning' }));
+    expect(BUILTIN_SKILLS).toContainEqual(expect.objectContaining({ name: 'exec-planner-guide' }));
   });
 
   test('does not publish an MCP tool manual', () => {
