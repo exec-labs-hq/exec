@@ -41,6 +41,7 @@ fn claimed_run() -> (Store, ClaimedRunJob) {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: loop_record.version,
                 schedule: &schedule,
                 state: ScheduleState::Enabled,

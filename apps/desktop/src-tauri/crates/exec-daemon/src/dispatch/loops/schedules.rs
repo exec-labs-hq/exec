@@ -1,6 +1,7 @@
 //! Recurring Loop definition mutations.
 
 use exec_domain::loops::schedule::{Schedule, ScheduleState};
+use exec_domain::loops::settings::LoopSettings;
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::loops::CreateLoop;
 use serde::Deserialize;
@@ -42,6 +43,7 @@ fn create(
             schedule: &args.schedule,
             time_limit_seconds: args.time_limit_seconds,
             state: ScheduleState::Enabled,
+            settings: args.settings,
             now_ms: services.now_ms(),
         })
         .map_err(schedule_error)?;
@@ -65,6 +67,7 @@ fn update(
             &args.schedule,
             args.state,
             args.time_limit_seconds,
+            &args.settings,
             services.now_ms(),
         )
         .map_err(schedule_error)?;
@@ -82,6 +85,7 @@ fn schedule_error(error: String) -> ServiceError {
             true,
         ),
         "Loop schedule input is not valid."
+        | "Loop settings are not valid."
         | "Loop schedule duration is not valid."
         | "Schedule clock is invalid."
         | "Schedule has no future occurrence." => {
@@ -106,6 +110,8 @@ struct CreateScheduleArgs {
     goal: String,
     schedule: Schedule,
     time_limit_seconds: i64,
+    #[serde(default)]
+    settings: LoopSettings,
 }
 
 #[derive(Deserialize)]
@@ -118,6 +124,8 @@ struct UpdateScheduleArgs {
     schedule: Schedule,
     state: ScheduleState,
     time_limit_seconds: i64,
+    #[serde(default)]
+    settings: LoopSettings,
 }
 
 #[cfg(test)]

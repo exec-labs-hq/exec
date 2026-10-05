@@ -5,7 +5,7 @@ use super::schedule::{schedule_from_row, SCHEDULE_COLUMNS};
 use super::LoopDefinition;
 
 const SCHEDULE_DEFINITION_LIMIT: i64 = 200;
-const REPOSITORY_NAME_COLUMN: usize = 13;
+const REPOSITORY_NAME_COLUMN: usize = 23;
 
 impl Store {
     /// List the active recurrence definitions a local owner can edit.
@@ -44,6 +44,10 @@ impl Store {
                     time_limit_seconds: schedule.time_limit_seconds,
                     next_due_at_ms: schedule.next_due_at_ms,
                     version: schedule.version,
+                    settings: schedule.settings,
+                    plan_ref: schedule.plan_ref,
+                    completed_at_ms: schedule.completed_at_ms,
+                    pause: schedule.pause,
                 })
             })
             .map_err(db_error)?;

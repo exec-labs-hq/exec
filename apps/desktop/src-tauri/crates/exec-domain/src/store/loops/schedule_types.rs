@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::loops::schedule::{Schedule, ScheduleState};
+use crate::loops::settings::{LoopSettings, SchedulePause};
 use crate::loops::LoopSlug;
 
 use crate::store::runs::RunRecord;
@@ -20,6 +21,7 @@ pub struct CreateLoop<'a> {
     pub schedule: &'a Schedule,
     pub time_limit_seconds: i64,
     pub state: ScheduleState,
+    pub settings: LoopSettings,
     pub now_ms: i64,
 }
 
@@ -40,6 +42,10 @@ pub struct LoopSchedule {
     pub next_due_at_ms: Option<i64>,
     pub schedule_cursor_ms: Option<i64>,
     pub version: i64,
+    pub settings: LoopSettings,
+    pub plan_ref: Option<String>,
+    pub completed_at_ms: Option<i64>,
+    pub pause: Option<SchedulePause>,
 }
 
 /// A validated recurrence update for one Loop.
@@ -49,6 +55,7 @@ pub struct LoopScheduleUpdate<'a> {
     pub schedule: &'a Schedule,
     pub state: ScheduleState,
     pub time_limit_seconds: i64,
+    pub settings: LoopSettings,
     pub now_ms: i64,
 }
 

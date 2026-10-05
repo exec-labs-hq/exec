@@ -31,6 +31,7 @@ fn scheduled_loop_creation_commits_the_definition_and_schedule_together() {
     let store = fixture();
     let stored = store
         .create_loop(&CreateLoop {
+            settings: Default::default(),
             id: "loop-schedule-1",
             user_id: "user-1",
             organization_id: "",
@@ -57,6 +58,7 @@ fn scheduled_loop_creation_commits_the_definition_and_schedule_together() {
 fn invalid_schedule_definition_does_not_leave_an_unscheduled_loop() {
     let store = fixture();
     let result = store.create_loop(&CreateLoop {
+        settings: Default::default(),
         id: "loop-schedule-invalid",
         user_id: "user-1",
         organization_id: "",

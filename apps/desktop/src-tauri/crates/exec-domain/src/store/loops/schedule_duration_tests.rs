@@ -55,6 +55,7 @@ fn recurrence_duration_is_enforced_at_every_durable_definition_boundary() {
     assert_eq!(
         store
             .create_loop(&CreateLoop {
+                settings: Default::default(),
                 id: "scheduled-goal",
                 user_id: "user-1",
                 organization_id: "",
@@ -81,6 +82,7 @@ fn recurrence_duration_is_enforced_at_every_durable_definition_boundary() {
                 "user-1",
                 &loop_record.id,
                 LoopScheduleUpdate {
+                    settings: Default::default(),
                     expected_version: loop_record.version,
                     schedule: &schedule,
                     state: ScheduleState::Enabled,
@@ -101,6 +103,7 @@ fn recurrence_duration_is_enforced_at_every_durable_definition_boundary() {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: loop_record.version,
                 schedule: &schedule,
                 state: ScheduleState::Enabled,
@@ -120,6 +123,7 @@ fn recurrence_duration_is_enforced_at_every_durable_definition_boundary() {
                 &schedule,
                 ScheduleState::Enabled,
                 DAILY_SECONDS,
+                &Default::default(),
                 NOW_MS + 1,
             )
             .unwrap_err(),

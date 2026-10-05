@@ -68,6 +68,9 @@ mod schedule_runtime_tests;
 #[path = "loops/schedule_tests.rs"]
 mod schedule_tests;
 #[cfg(test)]
+#[path = "loops/settings_tests.rs"]
+mod settings_tests;
+#[cfg(test)]
 #[path = "loops/store_reconstruction_tests.rs"]
 mod store_reconstruction_tests;
 #[cfg(test)]

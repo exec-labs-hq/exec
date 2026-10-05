@@ -30,6 +30,7 @@ impl Store {
         materialize_artifacts: bool,
     ) -> Result<LoopSchedule, String> {
         validate_request(request)?;
+        request.settings.validate().map_err(str::to_string)?;
         let schedule_json = request
             .schedule
             .to_json()
@@ -52,8 +53,9 @@ impl Store {
                 "INSERT INTO loops(
                    id,user_id,organization_id,repository_id,slug,name,goal,
                    schedule_json,schedule_state,time_limit_seconds,next_due_at_ms,
-                   created_at_ms,updated_at_ms
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)",
+                   created_at_ms,updated_at_ms,
+                   harness_id,model_id,effort,plan_policy,delete_workspace_on_achieved
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15,?16,?17)",
                 params![
                     request.id,
                     request.user_id,
@@ -67,6 +69,11 @@ impl Store {
                     request.time_limit_seconds,
                     next_due_at_ms,
                     request.now_ms,
+                    request.settings.harness_id,
+                    request.settings.model_id,
+                    request.settings.effort,
+                    request.settings.plan_policy.as_str(),
+                    i64::from(request.settings.delete_workspace_on_achieved),
                 ],
             )
             .map_err(db_error)?;

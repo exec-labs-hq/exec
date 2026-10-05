@@ -48,6 +48,7 @@ fn admitted_run(store: &Store) -> RunRecord {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: loop_record.version,
                 schedule: &schedule,
                 state: ScheduleState::Enabled,
@@ -93,6 +94,7 @@ fn admission_records_missed_occurrences_with_its_current_decision() {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: loop_record.version,
                 schedule: &Schedule {
                     times: vec!["09:30".into()],

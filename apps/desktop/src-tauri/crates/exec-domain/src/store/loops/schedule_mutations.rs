@@ -4,6 +4,7 @@ use super::super::{db_error, Store};
 use super::loop_rows::read_loop;
 use super::schedule::{next_due_after_ms, validate_schedule_duration};
 use super::{LoopSchedule, Schedule, ScheduleState};
+use crate::loops::settings::LoopSettings;
 
 const MAX_TITLE_BYTES: usize = 200;
 const MAX_OBJECTIVE_BYTES: usize = 16 * 1024;
@@ -21,6 +22,7 @@ impl Store {
         schedule: &Schedule,
         state: ScheduleState,
         max_run_seconds: i64,
+        settings: &LoopSettings,
         now_ms: i64,
     ) -> Result<LoopSchedule, String> {
         if title.trim().is_empty()
@@ -31,6 +33,7 @@ impl Store {
             return Err("Loop schedule input is not valid.".to_string());
         }
         validate_schedule_duration(schedule, max_run_seconds)?;
+        settings.validate().map_err(str::to_string)?;
         let schedule_json = schedule.to_json().map_err(|error| error.to_string())?;
         let next_due_at_ms = next_due_after_ms(schedule, state, now_ms)?;
         let mut connection = self.lock_connection()?;
@@ -47,6 +50,10 @@ impl Store {
             .execute(
                 "UPDATE loops SET name=?3,goal=?4,schedule_json=?5,schedule_state=?6,
                      time_limit_seconds=?7,next_due_at_ms=?8,schedule_cursor_ms=NULL,
+                     harness_id=?11,model_id=?12,effort=?13,plan_policy=?14,delete_workspace_on_achieved=?15,
+                     pause_source=CASE WHEN ?6='paused' THEN COALESCE(pause_source,'user') END,
+                     pause_reason=CASE WHEN ?6='paused' THEN pause_reason END,
+                     paused_pursuit_id=CASE WHEN ?6='paused' THEN paused_pursuit_id END,
                      version=version+1,updated_at_ms=?9
                  WHERE id=?1 AND user_id=?2 AND version=?10 AND archived_at_ms IS NULL",
                 params![
@@ -60,6 +67,11 @@ impl Store {
                     next_due_at_ms,
                     now_ms,
                     expected_version,
+                    settings.harness_id,
+                    settings.model_id,
+                    settings.effort,
+                    settings.plan_policy.as_str(),
+                    i64::from(settings.delete_workspace_on_achieved),
                 ],
             )
             .map_err(db_error)?;

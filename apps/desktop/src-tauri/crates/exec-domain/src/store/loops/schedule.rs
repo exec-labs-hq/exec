@@ -3,13 +3,16 @@ use rusqlite::{params, OptionalExtension, Row, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::{LoopSchedule, LoopScheduleUpdate};
 use crate::loops::schedule::{from_ms, shortest_interval_seconds, to_ms, Schedule, ScheduleState};
+use crate::loops::settings::{LoopSettings, PauseSource, PlanPolicy, SchedulePause};
 use crate::loops::LoopSlug;
 
 const DUE_LOOP_LIMIT: i64 = 100;
 pub(super) const SCHEDULE_COLUMNS: &str = "
   lp.id,lp.user_id,lp.organization_id,lp.repository_id,lp.slug,
   lp.name,lp.goal,lp.schedule_json,lp.schedule_state,
-  lp.time_limit_seconds,lp.next_due_at_ms,lp.schedule_cursor_ms,lp.version";
+  lp.time_limit_seconds,lp.next_due_at_ms,lp.schedule_cursor_ms,lp.version,
+  lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved,
+  lp.plan_ref,lp.completed_at_ms,lp.pause_source,lp.pause_reason,lp.paused_pursuit_id";
 
 fn invalid_value(index: usize, error: String) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, error.into())
@@ -38,6 +41,31 @@ pub(super) fn schedule_from_row(row: &Row<'_>) -> rusqlite::Result<LoopSchedule>
         next_due_at_ms: row.get(10)?,
         schedule_cursor_ms: row.get(11)?,
         version: row.get(12)?,
+        settings: LoopSettings {
+            harness_id: row.get(13)?,
+            model_id: row.get(14)?,
+            effort: row.get(15)?,
+            plan_policy: {
+                let text: String = row.get(16)?;
+                PlanPolicy::parse(&text).ok_or_else(|| invalid_value(16, "plan policy".into()))?
+            },
+            delete_workspace_on_achieved: row.get::<_, i64>(17)? != 0,
+        },
+        plan_ref: row.get(18)?,
+        completed_at_ms: row.get(19)?,
+        pause: {
+            let source: Option<String> = row.get(20)?;
+            source
+                .and_then(|source| PauseSource::parse(&source))
+                .map(|source| -> rusqlite::Result<SchedulePause> {
+                    Ok(SchedulePause {
+                        source,
+                        reason: row.get(21)?,
+                        pursuit_id: row.get(22)?,
+                    })
+                })
+                .transpose()?
+        },
     })
 }
 
@@ -88,6 +116,7 @@ impl Store {
         update: LoopScheduleUpdate<'_>,
     ) -> Result<LoopSchedule, String> {
         validate_schedule_duration(update.schedule, update.time_limit_seconds)?;
+        update.settings.validate().map_err(str::to_string)?;
         let schedule_json = update
             .schedule
             .to_json()
@@ -125,6 +154,10 @@ impl Store {
                 "UPDATE loops
                  SET schedule_json=?3,schedule_state=?4,next_due_at_ms=?5,
                      time_limit_seconds=?6,schedule_cursor_ms=NULL,
+                     harness_id=?9,model_id=?10,effort=?11,plan_policy=?12,delete_workspace_on_achieved=?13,
+                     pause_source=CASE WHEN ?4='paused' THEN COALESCE(pause_source,'user') END,
+                     pause_reason=CASE WHEN ?4='paused' THEN pause_reason END,
+                     paused_pursuit_id=CASE WHEN ?4='paused' THEN paused_pursuit_id END,
                      version=version+1,updated_at_ms=?7
                  WHERE id=?1 AND user_id=?2 AND version=?8 AND archived_at_ms IS NULL",
                 params![
@@ -136,6 +169,11 @@ impl Store {
                     update.time_limit_seconds,
                     update.now_ms,
                     update.expected_version,
+                    update.settings.harness_id,
+                    update.settings.model_id,
+                    update.settings.effort,
+                    update.settings.plan_policy.as_str(),
+                    i64::from(update.settings.delete_workspace_on_achieved),
                 ],
             )
             .map_err(db_error)?;

@@ -55,6 +55,7 @@ fn setting_a_schedule_persists_validated_json_and_a_future_due_time() {
             "user-1",
             &created.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: created.version,
                 schedule: &schedule(),
                 state: ScheduleState::Enabled,
@@ -68,6 +69,7 @@ fn setting_a_schedule_persists_validated_json_and_a_future_due_time() {
             "user-1",
             &created.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: created.version,
                 schedule: &schedule(),
                 state: ScheduleState::Enabled,
@@ -99,6 +101,7 @@ fn due_reads_are_owner_scoped_ordered_and_hard_capped() {
             "user-1",
             &first.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: first.version,
                 schedule: &schedule(),
                 state: ScheduleState::Enabled,
@@ -112,6 +115,7 @@ fn due_reads_are_owner_scoped_ordered_and_hard_capped() {
             "user-1",
             &second.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: second.version,
                 schedule: &schedule(),
                 state: ScheduleState::Enabled,
@@ -146,6 +150,7 @@ fn due_reads_are_owner_scoped_ordered_and_hard_capped() {
             "another-user",
             &first.loop_id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: first.version,
                 schedule: &schedule(),
                 state: ScheduleState::Enabled,
@@ -165,6 +170,7 @@ fn paused_schedules_are_not_due() {
             "user-1",
             &created.id,
             LoopScheduleUpdate {
+                settings: Default::default(),
                 expected_version: created.version,
                 schedule: &schedule(),
                 state: ScheduleState::Paused,

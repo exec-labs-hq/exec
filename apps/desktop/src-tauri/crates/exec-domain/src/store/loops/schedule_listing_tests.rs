@@ -33,6 +33,7 @@ fn schedule_definition_list_is_owner_scoped_and_org_less() {
     let store = fixture();
     store
         .create_loop(&CreateLoop {
+            settings: Default::default(),
             id: "loop-schedule-1",
             user_id: "user-1",
             organization_id: "",
