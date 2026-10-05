@@ -23,11 +23,14 @@ const ABSENT_TABLES: &[&str] = &[
     "loop_runs",
     "loop_sync_outbox",
     "loop_workspaces",
-    "loops",
     "orchestration_runs",
     "plan_implementation_worktrees",
     "plan_worktree_bindings",
 ];
+
+// The goals table becomes `loops` in V63. It must never regain the retired
+// Loop system's columns.
+const LEGACY_LOOP_COLUMNS: &[&str] = &["loop_type", "outbox"];
 
 const REMOVED_OPERATIONS: &[&str] = &[
     "cloud_loop_get",
@@ -64,10 +67,7 @@ const REMOVED_OPERATIONS: &[&str] = &[
 
 const RETIRED_PHRASES: &[&str] = &[
     "orchestration run",
-    "loop run",
     "plan implementation",
-    "goal loop",
-    "scheduled loop",
     "plan status",
     "work_item",
     "effort_id",
@@ -75,10 +75,10 @@ const RETIRED_PHRASES: &[&str] = &[
 
 const DELETED_PATHS: &[&str] = &[
     "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/cloud_loops.rs",
-    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/loops",
-    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/loops.rs",
-    "apps/desktop/src-tauri/crates/exec-domain/src/loops",
-    "apps/desktop/src-tauri/crates/exec-domain/src/store/loops",
+    "apps/desktop/src-tauri/crates/exec-domain/src/loops/outbox.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/loops/reaper.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/loops/starter/mod.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/loops/sync.rs",
     "apps/desktop/src-tauri/crates/exec-domain/src/store/root/implementation_worktrees.rs",
     "apps/desktop/src-tauri/crates/exec-domain/src/store/root/plan_bindings.rs",
     "apps/desktop/ui/entities/workspace-tab/model/plan-tabs.ts",
@@ -91,7 +91,8 @@ const DELETED_PATHS: &[&str] = &[
     "apps/desktop/ui/features/loops/screens/TeamLoopDetail.tsx",
     "apps/desktop/ui/features/loops/screens/TeamLoopNotice.tsx",
     "apps/desktop/ui/features/loops/screens/TeamLoops.tsx",
-    "apps/desktop/ui/features/plans",
+    "apps/desktop/ui/features/plans/api/projector.ts",
+    "apps/desktop/ui/features/plans/api/worktrees.ts",
 ];
 
 const PROTOCOL_ARTIFACTS: &[&str] = &[
@@ -149,6 +150,26 @@ fn assert_dropped_tables_are_absent() {
         remaining.is_empty(),
         "dropped tables remain in the current schema: {}",
         remaining.join(", ")
+    );
+
+    let legacy_columns = LEGACY_LOOP_COLUMNS
+        .iter()
+        .filter(|name| {
+            connection
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info('loops') WHERE name = ?1",
+                    [name],
+                    |row| row.get::<_, i64>(0),
+                )
+                .expect("loops column probe")
+                > 0
+        })
+        .copied()
+        .collect::<Vec<_>>();
+    assert!(
+        legacy_columns.is_empty(),
+        "the loops table carries columns of the retired Loop system: {}",
+        legacy_columns.join(", ")
     );
 }
 
