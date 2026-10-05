@@ -79,7 +79,7 @@ export function ArchiveTable({
     {
       key: 'actions',
       header: <span className="sr-only">Actions</span>,
-      width: pixel(192),
+      width: pixel(256),
       align: 'end',
       renderCell: ({ item }) => (
         <div className="flex items-center justify-end gap-2">
