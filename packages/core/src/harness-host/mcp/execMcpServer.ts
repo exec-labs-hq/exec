@@ -27,6 +27,10 @@ export const EXEC_MCP_COMMAND_ENV = 'EXEC_MCP_COMMAND';
 /** The hub's socket, provided by execd; the stub falls back to Exec's data directory. */
 export const EXEC_MCP_SOCKET_ENV = 'EXEC_MCP_SOCKET';
 export const EXEC_HARNESS_ID_ENV = 'EXEC_HARNESS_ID';
+/** One conversation's capability. It lives only in that session's process environment. */
+export const EXEC_MCP_TOKEN_ENV = 'EXEC_MCP_TOKEN';
+const MAX_TOKEN_LENGTH = 256;
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 const MAX_PATH_LENGTH = 4096;
 
@@ -34,6 +38,7 @@ export interface ExecMcpServerOptions {
   readonly projectId?: string | undefined;
   readonly workspacePath?: string | undefined;
   readonly harnessId?: string | undefined;
+  readonly token?: string | undefined;
 }
 
 /** How to launch Exec's MCP server. */
@@ -43,6 +48,7 @@ export interface ExecMcpServer {
   readonly projectId?: string | undefined;
   readonly workspacePath?: string | undefined;
   readonly harnessId?: string | undefined;
+  readonly token?: string | undefined;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -65,6 +71,7 @@ export function execMcpFromEnv(
   let pid: string | undefined;
   let wsPath: string | undefined;
   let harnessId: string | undefined;
+  let token: string | undefined;
   if (typeof options === 'string') {
     if (isAbsolute(options)) {
       wsPath = options;
@@ -75,6 +82,7 @@ export function execMcpFromEnv(
     pid = options.projectId;
     wsPath = options.workspacePath;
     harnessId = options.harnessId;
+    token = validToken(options.token);
   }
   pid = pid ?? env['EXEC_PROJECT_ID'] ?? env['EXEC_MCP_PROJECT_ID'];
   wsPath = wsPath ?? env['EXEC_WORKSPACE_PATH'] ?? env['EXEC_MCP_WORKSPACE_PATH'];
@@ -85,6 +93,7 @@ export function execMcpFromEnv(
     ...(pid ? { projectId: pid } : {}),
     ...(wsPath ? { workspacePath: wsPath } : {}),
     ...(harnessId?.trim() ? { harnessId } : {}),
+    ...(token ? { token } : {}),
   };
 }
 
@@ -219,7 +228,17 @@ function socketEnvironment(server: ExecMcpServer): Record<string, string> {
   if (server.harnessId) {
     env[EXEC_HARNESS_ID_ENV] = server.harnessId;
   }
+  if (server.token) {
+    env[EXEC_MCP_TOKEN_ENV] = server.token;
+  }
   return env;
+}
+
+/** A token is base64url from execd. Anything else is dropped, never passed on. */
+function validToken(value: string | undefined): string | undefined {
+  return value !== undefined && value.length > 0 && value.length <= MAX_TOKEN_LENGTH && TOKEN_PATTERN.test(value)
+    ? value
+    : undefined;
 }
 
 function validPath(value: string | undefined): string | undefined {

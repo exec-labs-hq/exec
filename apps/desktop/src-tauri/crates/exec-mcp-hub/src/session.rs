@@ -13,6 +13,7 @@ use exec_mcp_protocol::tool::ErrorCode;
 use exec_mcp_protocol::{version, SERVER_NAME};
 use serde_json::{json, Value};
 
+use crate::authority::CapabilityAuthority;
 use crate::dispatch::Calls;
 use crate::outbox::{Closer, Outbox};
 use crate::provider::Principal;
@@ -35,6 +36,11 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         Ok(h) => h,
         Err(rejection) => return reject(&mut writer, rejection),
     };
+    let authority = hub.authority();
+    let principal = match identify(&hello, authority.as_deref(), principal) {
+        Ok(principal) => principal,
+        Err(rejection) => return reject(&mut writer, rejection),
+    };
     let Some(_seat) = hub.take_seat() else {
         let message = "Exec is serving too many agent sessions. Try again shortly.";
         return reject(&mut writer, (ErrorCode::Busy, message));
@@ -49,6 +55,7 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         hub.registry.clone(),
         hub.gate.clone(),
         principal,
+        authority,
         outbox.clone(),
     );
     let (project_id, workspace_path, harness_id) = match &hello {
@@ -114,7 +121,7 @@ fn handle(hub: &Hub, calls: &Arc<Calls>, bytes: &[u8]) {
                 outbox.send(jsonrpc::success(&id, json!({})));
             }
             "tools/list" => {
-                let tools = hub.registry.listing();
+                let tools = hub.registry.listing_for(&calls.principal);
                 outbox.send(jsonrpc::success(&id, json!({ "tools": tools })));
             }
             "tools/call" => calls.call(id, &params),
@@ -184,15 +191,34 @@ fn read_hello(
             ErrorCode::InvalidArguments,
             "This Exec speaks a different version. Restart the agent.",
         )),
-        // Reserved for session identity. Refused rather than ignored until
-        // this hub can verify one.
-        Ok(HelloFrame::Hello { token: Some(_), .. }) => Err((
-            ErrorCode::NotAllowed,
-            "This Exec does not accept session tokens yet.",
-        )),
         Ok(hello @ HelloFrame::Hello { .. }) => Ok(hello),
         _ => Err(MALFORMED),
     }
+}
+
+/// The caller's identity: the listener's, unless the hello proves a conversation.
+///
+/// A token this hub cannot verify is refused rather than ignored, so an agent
+/// never silently falls back to fewer tools than it was started with.
+fn identify(
+    hello: &HelloFrame,
+    authority: Option<&dyn CapabilityAuthority>,
+    listener: Principal,
+) -> Result<Principal, Rejection> {
+    let HelloFrame::Hello {
+        token: Some(token), ..
+    } = hello
+    else {
+        return Ok(listener);
+    };
+    const REFUSED: Rejection = (
+        ErrorCode::NotAllowed,
+        "This session's access is not valid. Restart the agent from Exec.",
+    );
+    let scope = authority
+        .and_then(|authority| authority.verify(token))
+        .ok_or(REFUSED)?;
+    Ok(Principal::Conversation(scope))
 }
 
 fn reject(writer: &mut impl Write, (code, message): Rejection) -> io::Result<()> {

@@ -3,6 +3,8 @@
 use std::time::Instant;
 
 use exec_mcp_protocol::tool::{ToolDescriptor, ToolOutcome};
+
+use crate::authority::ConversationScope;
 use serde_json::Value;
 
 /// Who is calling. The listener that accepted the session decides this.
@@ -12,7 +14,10 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Principal {
     /// A process of the same OS user, proven by the socket's peer credentials.
+    /// It sees only the tools that name no scope.
     LocalUser,
+    /// One conversation, proven by the capability its process was started with.
+    Conversation(ConversationScope),
 }
 
 /// One routed tool call.
@@ -25,6 +30,8 @@ pub struct ToolCall {
     /// is keyed on it and released by `Provider::session_ended`.
     pub session: String,
     pub tool: String,
+    /// Who is calling, so a tool derives its subject from this and never from arguments.
+    pub principal: Principal,
     /// Always a JSON object.
     pub arguments: Value,
     /// The hub answers `timeout` at this instant whether or not `call` has

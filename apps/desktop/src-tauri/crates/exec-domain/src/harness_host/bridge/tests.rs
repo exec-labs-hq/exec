@@ -1150,6 +1150,7 @@ async fn the_real_host_process_handshakes_answers_and_shuts_down() {
                 session_mode: None,
                 delegation_environment: None,
                 planning_environment: None,
+                mcp_token: None,
             },
         ))
         .await

@@ -123,6 +123,7 @@ fn descriptors() -> Vec<ToolDescriptor> {
         description: description.to_owned(),
         input_schema: schema,
         effect,
+        scope: None,
         timeout_ms: Some(timeout_ms),
         max_in_flight: None,
     };

@@ -9,6 +9,7 @@
 //! accepted the session. It opens no socket and knows no domain, so the same
 //! engine serves any listener and any provider.
 
+mod authority;
 mod dispatch;
 mod limits;
 mod outbox;
@@ -21,10 +22,11 @@ mod tests;
 
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use exec_mcp_protocol::limits::MAX_SESSIONS;
 
+pub use authority::{CapabilityAuthority, ConversationScope};
 pub use provider::{Principal, Provider, ToolCall};
 pub use registry::Registry;
 
@@ -32,6 +34,7 @@ pub struct Hub {
     registry: Arc<Registry>,
     gate: Arc<limits::Gate>,
     seats: Arc<AtomicUsize>,
+    authority: RwLock<Option<Arc<dyn CapabilityAuthority>>>,
 }
 
 impl Hub {
@@ -40,7 +43,24 @@ impl Hub {
             registry: Arc::new(Registry::default()),
             gate: Arc::new(limits::Gate::default()),
             seats: Arc::new(AtomicUsize::new(0)),
+            authority: RwLock::new(None),
         })
+    }
+
+    /// Let sessions prove which conversation they are. Without an authority a
+    /// hello that carries a token is refused, never ignored.
+    pub fn set_authority(&self, authority: Arc<dyn CapabilityAuthority>) {
+        *self
+            .authority
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(authority);
+    }
+
+    pub(crate) fn authority(&self) -> Option<Arc<dyn CapabilityAuthority>> {
+        self.authority
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub fn registry(&self) -> &Arc<Registry> {

@@ -59,6 +59,8 @@ export interface CreateSessionRequest {
   readonly delegationEnvironment?: WorkerDelegationEnvironment;
   /** The plan folder of a Plan-mode chat. Independent of any delegation. */
   readonly planningEnvironment?: PlanningEnvironment;
+  /** The conversation's Exec tools capability. Reaches only the Exec MCP stub's environment. */
+  readonly mcpToken?: string;
 }
 
 /** Where a Plan-mode agent writes its plan. Only `EXEC_PLANNING_DIR` derives from it. */

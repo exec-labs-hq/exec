@@ -292,6 +292,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const execMcp = restricted ? undefined : execMcpFromEnv(process.env, {
       workspacePath: request.worktreePath,
       harnessId: CLAUDE_CODE_HARNESS_ID,
+      token: request.mcpToken,
     });
     const instructions = restricted ? null : browserToolDeveloperInstructions(execMcp);
     const sessionEnvironment = sessionEnvironmentForChild(

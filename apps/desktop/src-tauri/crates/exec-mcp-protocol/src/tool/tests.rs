@@ -11,6 +11,7 @@ fn descriptor(name: &str) -> ToolDescriptor {
         description: "Reads a page.".into(),
         input_schema: json!({ "type": "object", "properties": {} }),
         effect: Effect::Read,
+        scope: None,
         timeout_ms: None,
         max_in_flight: None,
     }

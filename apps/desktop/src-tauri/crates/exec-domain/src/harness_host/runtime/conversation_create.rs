@@ -6,6 +6,7 @@ use crate::harness_host::protocol::{
 };
 use crate::orchestration::delegation::WorkerDelegationEnvironment as DomainDelegationEnvironment;
 use crate::orchestration::skills::publish_planner_guide;
+use crate::store::mcp_capabilities::CapabilityGrant;
 use crate::store::orchestration::ControlRunRequest;
 
 /// Carry the delegation values across the Harness Host seam unchanged.
@@ -172,6 +173,42 @@ pub async fn create_thread_conversation_with_id(
     delegation_environment: Option<DomainDelegationEnvironment>,
     planning_request: Option<String>,
 ) -> Result<SessionReadyResult, ServiceError> {
+    create_thread_conversation_with_capability(
+        runtime,
+        tasks,
+        user_id,
+        thread_id,
+        harness_id,
+        model_id,
+        title,
+        conversation_id,
+        delegation_environment,
+        planning_request,
+        None,
+    )
+    .await
+}
+
+/// The same, for a conversation that gets its own Exec tools capability.
+///
+/// The capability is issued after the conversation is recorded, because it is
+/// tied to that row, and before the agent process starts, because the process
+/// is the only thing that ever holds the secret. It reaches the process through
+/// the session's environment and nowhere else.
+#[allow(clippy::too_many_arguments)]
+pub async fn create_thread_conversation_with_capability(
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    thread_id: String,
+    harness_id: String,
+    model_id: Option<String>,
+    title: String,
+    conversation_id: String,
+    delegation_environment: Option<DomainDelegationEnvironment>,
+    planning_request: Option<String>,
+    capability: Option<CapabilityGrant>,
+) -> Result<SessionReadyResult, ServiceError> {
     validate_harness_selection(&harness_id, model_id.as_deref())?;
     let _admission = runtime.admit_thread_execution(&user_id, &thread_id).await;
     let scope = owned_execution_scope(
@@ -282,6 +319,40 @@ pub async fn create_thread_conversation_with_id(
         None => None,
     };
 
+    let mcp_token = match capability {
+        Some(grant) => {
+            let store = runtime.store.clone();
+            let (owner, thread, conversation) =
+                (user_id.clone(), thread_id.clone(), conversation_id.clone());
+            let issued = run_ledger(move || {
+                store
+                    .issue_conversation_capability(
+                        &owner,
+                        &thread,
+                        &conversation,
+                        grant.run_id.as_deref(),
+                        grant.deadline_at_ms,
+                        chrono::Utc::now().timestamp_millis(),
+                    )
+                    .map_err(LedgerError::Database)
+            })
+            .await;
+            match issued {
+                Ok(token) => Some(token),
+                Err(error) => {
+                    mark_conversation_failed(
+                        runtime.store.clone(),
+                        user_id.clone(),
+                        conversation_id.clone(),
+                    )
+                    .await;
+                    return Err(error);
+                }
+            }
+        }
+        None => None,
+    };
+
     let response = runtime
         .clone()
         .request(
@@ -297,6 +368,7 @@ pub async fn create_thread_conversation_with_id(
                 session_mode: None,
                 delegation_environment: delegation_environment.map(delegation_for_host),
                 planning_environment,
+                mcp_token,
             }),
         )
         .await;

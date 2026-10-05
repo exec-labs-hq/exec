@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use exec_mcp_hub::{Hub, Provider, ToolCall};
+use exec_mcp_hub::{Hub, Principal, Provider, ToolCall};
 use exec_mcp_protocol::tool::{Effect, ErrorCode, ToolDescriptor, ToolOutcome};
 use serde_json::json;
 
@@ -57,6 +57,7 @@ fn catalog() -> Vec<ToolDescriptor> {
         description: "Read the page.".into(),
         input_schema: json!({ "type": "object" }),
         effect: Effect::Read,
+        scope: None,
         timeout_ms: None,
         max_in_flight: None,
     }]
@@ -95,6 +96,7 @@ fn call_in_background(
             call_id: "call-1".into(),
             session: "session-1".into(),
             tool: "browser_read".into(),
+            principal: Principal::LocalUser,
             arguments: json!({}),
             deadline: Instant::now() + timeout,
         })

@@ -10,12 +10,13 @@ use rusqlite::{params, OptionalExtension, Transaction};
 
 use super::super::db_error;
 use super::super::runs::{row_to_run, RunRecord, RunTrigger, RUN_COLUMNS};
+use super::run_insert::{insert_run, NewRun};
 use super::schedule::settings_from_row;
 use super::LoopSchedule;
 use crate::loops::brief::{build_brief, BriefContext, GUIDE_SKILL};
 use crate::loops::schedule::Schedule;
 use crate::loops::settings::{LoopSettings, PlanPolicy};
-use crate::sessions::spec::{AgentStartSpec, Workspace};
+use crate::sessions::spec::{AgentStartSpec, FrozenSpec, Workspace};
 
 /// Time kept free between the end of a pursuit and the next time.
 pub(super) const PURSUIT_MARGIN_MS: i64 = 10 * 60 * 1000;
@@ -190,17 +191,43 @@ pub(super) fn workspace_title(schedule: &StartableLoop, at_ms: i64) -> String {
     title.chars().take(200).collect()
 }
 
+/// What every Run of a Loop is launched with, frozen so it can be replayed exactly.
+pub(super) fn launch_spec(
+    schedule: &StartableLoop,
+    run_id: &str,
+    workspace: Workspace,
+    planning_request: Option<String>,
+    prompt: &str,
+) -> Result<FrozenSpec, String> {
+    let harness_id = schedule
+        .settings
+        .harness_id
+        .clone()
+        .ok_or_else(|| "Loop has no agent.".to_string())?;
+    AgentStartSpec {
+        repository_id: schedule.repository_id.clone(),
+        workspace,
+        harness_id,
+        model_id: schedule.settings.model_id.clone(),
+        effort: schedule.settings.effort.clone(),
+        prompt: prompt.to_string(),
+        planning_request,
+        requires: vec!["exec_mcp".to_string(), format!("skill:{GUIDE_SKILL}")],
+        tags: vec![
+            format!("loop:{}", schedule.loop_id),
+            format!("run:{run_id}"),
+        ],
+    }
+    .freeze()
+    .map_err(|_| "Loop settings are not valid.".to_string())
+}
+
 /// Insert Run 1 of a pursuit and its job, frozen and queued.
 pub(super) fn insert_first_run(
     transaction: &Transaction<'_>,
     request: &FirstRun<'_>,
 ) -> Result<RunRecord, String> {
     let schedule = request.schedule;
-    let harness_id = schedule
-        .settings
-        .harness_id
-        .clone()
-        .ok_or_else(|| "Loop has no agent.".to_string())?;
     let (workspace, planning, continuing) = match request.resume.as_ref().and_then(|r| r.thread_id)
     {
         Some(thread_id) => (
@@ -230,70 +257,27 @@ pub(super) fn insert_first_run(
         },
     );
     let run_id = format!("run_{}", uuid::Uuid::new_v4());
-    let spec = AgentStartSpec {
-        repository_id: schedule.repository_id.clone(),
-        workspace,
-        harness_id,
-        model_id: schedule.settings.model_id.clone(),
-        effort: schedule.settings.effort.clone(),
-        prompt: brief.clone(),
-        planning_request: planning,
-        requires: vec!["exec_mcp".to_string(), format!("skill:{GUIDE_SKILL}")],
-        tags: vec![
-            format!("loop:{}", schedule.loop_id),
-            format!("run:{run_id}"),
-        ],
-    }
-    .freeze()
-    .map_err(|_| "Loop settings are not valid.".to_string())?;
-    let attempt_no: i64 = transaction
-        .query_row(
-            "SELECT COALESCE(MAX(attempt_no),0)+1 FROM runs WHERE loop_id=?1",
-            [&schedule.loop_id],
-            |row| row.get(0),
-        )
-        .map_err(db_error)?;
-    let remaining_seconds = ((request.deadline_at_ms - request.now_ms) / 1000).clamp(60, 2_592_000);
-    transaction
-        .execute(
-            "INSERT INTO runs(
-               id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
-               activation_key,scheduled_for_ms,thread_id,parent_conversation_id,phase,brief_snapshot,
-               max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,
-               pursuit_id,pursuit_deadline_at_ms,resumes_pursuit_id,previous_run_id,
-               start_spec_json,start_spec_sha256
-             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,'queued',?12,?13,?14,?14,?14,
-                      ?1,?15,?16,?17,?18,?19)",
-            params![
-                run_id,
-                schedule.loop_id,
-                schedule.version,
-                schedule.user_id,
-                schedule.organization_id,
-                schedule.repository_id,
-                attempt_no,
-                request.trigger.as_str(),
-                request.activation_key,
-                request.scheduled_for_ms,
-                request.resume.as_ref().and_then(|r| r.thread_id),
-                brief,
-                remaining_seconds,
-                request.now_ms,
-                request.deadline_at_ms,
-                request.resume.as_ref().map(|r| r.pursuit_id),
-                request.resume.as_ref().map(|r| r.previous_run_id),
-                spec.json,
-                spec.sha256,
-            ],
-        )
-        .map_err(db_error)?;
-    transaction
-        .execute(
-            "INSERT INTO run_jobs(run_id,state,attempt,fence,not_before_ms,created_at_ms,updated_at_ms)
-             VALUES(?1,'queued',0,0,?2,?2,?2)",
-            params![run_id, request.now_ms],
-        )
-        .map_err(db_error)?;
-    read_run_by_activation(transaction, &schedule.user_id, request.activation_key)?
-        .ok_or_else(|| "Run was not persisted.".to_string())
+    let spec = launch_spec(schedule, &run_id, workspace, planning, &brief)?;
+    insert_run(
+        transaction,
+        &NewRun {
+            run_id: &run_id,
+            loop_id: &schedule.loop_id,
+            loop_version: schedule.version,
+            user_id: &schedule.user_id,
+            organization_id: &schedule.organization_id,
+            repository_id: &schedule.repository_id,
+            trigger: request.trigger,
+            activation_key: request.activation_key,
+            scheduled_for_ms: request.scheduled_for_ms,
+            thread_id: request.resume.as_ref().and_then(|r| r.thread_id),
+            brief: &brief,
+            deadline_at_ms: request.deadline_at_ms,
+            now_ms: request.now_ms,
+            pursuit_id: &run_id,
+            resumes_pursuit_id: request.resume.as_ref().map(|r| r.pursuit_id),
+            previous_run_id: request.resume.as_ref().map(|r| r.previous_run_id),
+            spec: &spec,
+        },
+    )
 }

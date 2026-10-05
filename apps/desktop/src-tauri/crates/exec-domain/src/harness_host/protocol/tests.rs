@@ -133,6 +133,7 @@ fn every_frame_round_trips_through_the_wire_format() {
                 session_mode: None,
                 delegation_environment: None,
                 planning_environment: None,
+                mcp_token: None,
             }),
         ),
     ];

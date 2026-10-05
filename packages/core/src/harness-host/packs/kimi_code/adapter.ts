@@ -229,6 +229,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     const execMcp = execMcpFromEnv(process.env, {
       workspacePath: request.worktreePath,
       harnessId: KIMI_CODE_HARNESS_ID,
+      token: request.mcpToken,
     });
     const result = await session.connection?.client.newSession({
       cwd: request.worktreePath,

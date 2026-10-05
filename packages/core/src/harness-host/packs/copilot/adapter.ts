@@ -182,6 +182,7 @@ export class CopilotAdapter implements HarnessAdapter {
       const execMcp = execMcpFromEnv(process.env, {
         workspacePath: request.worktreePath,
         harnessId: COPILOT_HARNESS_ID,
+        token: request.mcpToken,
       });
       if (nativeSessionId === null) {
         const result = await connection.client.newSession({

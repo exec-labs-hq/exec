@@ -227,6 +227,7 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             session_mode: None,
             delegation_environment: None,
             planning_environment: None,
+            mcp_token: None,
         }))
         .await
         .expect("the deterministic Pi session must open");

@@ -84,6 +84,7 @@ pub async fn open_scoped_session(
                     .then(|| "tool_free_output".into()),
                 delegation_environment: None,
                 planning_environment: None,
+                mcp_token: None,
             }),
         )
         .await;

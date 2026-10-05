@@ -91,7 +91,7 @@ fn params_for(label: &str, loop_id: &str) -> String {
     serde_json::json!({ "label": label, "loopId": loop_id }).to_string()
 }
 
-fn condition_write(condition: &OpenRunCondition) -> NotificationWrite {
+pub(crate) fn condition_write(condition: &OpenRunCondition) -> NotificationWrite {
     if let Some(write) = crate::store::loops::paused_condition_notification(condition) {
         return write;
     }

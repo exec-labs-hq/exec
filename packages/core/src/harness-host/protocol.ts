@@ -303,6 +303,11 @@ export interface SessionCreateRequest {
   delegationEnvironment?: WorkerDelegationEnvironment;
   /** The plan folder of a Plan-mode chat, validated again before use. */
   planningEnvironment?: PlanningEnvironment;
+  /**
+   * This conversation's Exec tools capability, for the child's environment only.
+   * Never stored, logged, or sent back, and not part of a resume.
+   */
+  mcpToken?: string;
 }
 
 /** Where a Plan-mode agent writes its plan. */

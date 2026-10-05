@@ -342,6 +342,7 @@ export class CodexAdapter implements HarnessAdapter {
     const execMcp = request.sessionMode === 'tool_free_output' ? null : execMcpFromEnv(process.env, {
       workspacePath: request.worktreePath,
       harnessId: CODEX_HARNESS_ID,
+      token: request.mcpToken,
     });
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'codex',

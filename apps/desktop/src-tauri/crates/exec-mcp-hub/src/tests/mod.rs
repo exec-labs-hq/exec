@@ -1,5 +1,6 @@
 //! Conformance: a real session over a socket pair, driven like an agent would.
 
+mod identity;
 mod support;
 
 use std::io::Write;

@@ -122,6 +122,7 @@ fn descriptors(schemas: &Value) -> Vec<ToolDescriptor> {
                 name,
                 title: None,
                 effect,
+                scope: None,
                 timeout_ms: Some(TOOL_TIMEOUT_MS),
                 max_in_flight: None,
             })

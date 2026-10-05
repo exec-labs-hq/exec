@@ -4,6 +4,7 @@
 use super::spec::AgentStartSpec;
 use super::worker::CancelToken;
 use crate::loops::failure::PauseCode;
+use crate::store::mcp_capabilities::CapabilityGrant;
 
 /// A failure already classified into the pause taxonomy.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,14 +72,7 @@ pub struct SpawnRequest {
     /// What the session's capability is for. The conversation row must exist
     /// before a capability can, so issuing it is part of the spawn, between the
     /// conversation being recorded and the agent process starting.
-    pub capability: CapabilityRequest,
-}
-
-/// The Run a session may report for, and when that stops being true.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CapabilityRequest {
-    pub run_id: Option<String>,
-    pub deadline_at_ms: i64,
+    pub capability: CapabilityGrant,
 }
 
 pub trait SessionEffects: Send + Sync {

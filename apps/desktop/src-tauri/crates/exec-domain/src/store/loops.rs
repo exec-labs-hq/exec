@@ -3,6 +3,7 @@
 //! SQLite owns indexed state and admission invariants.
 //! The append-only Run journal remains beneath the repository exec tree.
 
+mod continuation;
 mod definition_materialization;
 mod events;
 mod loop_creation;
@@ -13,8 +14,12 @@ mod mutations;
 mod pause;
 mod pause_notice;
 mod pursuit;
+mod report;
+mod report_settle;
+mod report_types;
 #[cfg(test)]
 mod run_fixtures;
+mod run_insert;
 mod run_job_activation;
 mod run_job_types;
 mod run_jobs;
@@ -34,6 +39,7 @@ pub(crate) use mutations::archive_repository_loops_in_transaction;
 pub(in crate::store) use pause::pause_run;
 pub use pause::PauseOutcome;
 pub use pause_notice::{notice_body, paused_condition_notification};
+pub use report_types::{Accepted, NextStep, ReportOutcome, ReportRequest, ReportedRun};
 pub use run_job_types::{ClaimedRunJob, OpenRunCondition, PausedCondition};
 pub use schedule_definition_types::LoopDefinition;
 pub use types::{
@@ -56,6 +62,14 @@ mod pause_reconcile_tests;
 #[cfg(test)]
 #[path = "loops/pause_tests.rs"]
 mod pause_tests;
+#[cfg(test)]
+mod report_fixtures;
+#[cfg(test)]
+#[path = "loops/report_refusal_tests.rs"]
+mod report_refusal_tests;
+#[cfg(test)]
+#[path = "loops/report_tests.rs"]
+mod report_tests;
 #[cfg(test)]
 #[path = "loops/run_job_activation_tests.rs"]
 mod run_job_activation_tests;

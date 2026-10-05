@@ -45,8 +45,8 @@ use settlement::*;
 
 pub use archive::{close_conversation_for_archive, close_thread_sessions_for_archive};
 pub use conversation_create::{
-    create_thread_conversation_with_id, send_conversation_text,
-    send_conversation_text_with_recovery_delegation,
+    create_thread_conversation_with_capability, create_thread_conversation_with_id,
+    send_conversation_text, send_conversation_text_with_recovery_delegation,
 };
 pub use diagnostics::HarnessTranscriptDiagnostics;
 pub use events::{

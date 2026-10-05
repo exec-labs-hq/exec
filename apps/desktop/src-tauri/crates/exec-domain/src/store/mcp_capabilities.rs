@@ -22,6 +22,13 @@ pub struct ConversationScope {
     pub capability_id: String,
 }
 
+/// What a new capability is for: the Run it may report for, and until when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityGrant {
+    pub run_id: Option<String>,
+    pub deadline_at_ms: i64,
+}
+
 /// Capabilities outlive their pursuit by this much, so a report that is
 /// retried just after the deadline still finds its answer.
 pub const CAPABILITY_GRACE_MS: i64 = 15 * 60 * 1000;

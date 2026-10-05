@@ -8,9 +8,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use super::effects::{CapabilityRequest, PromptState, SessionEffects, SpawnRequest, StartFailure};
+use super::effects::{PromptState, SessionEffects, SpawnRequest, StartFailure};
 use super::spec::{AgentStartSpec, FrozenSpec, Workspace};
 use crate::loops::failure::PauseCode;
+use crate::store::mcp_capabilities::CapabilityGrant;
 use crate::store::sessions::{StartPatch, StartRequest, StartState};
 use crate::store::Store;
 
@@ -193,7 +194,7 @@ impl Pass<'_> {
                     Workspace::Existing { .. } => "Loop".to_string(),
                 },
                 planning_request: self.spec.planning_request.clone(),
-                capability: CapabilityRequest {
+                capability: CapabilityGrant {
                     run_id: tag_value(&self.request.tags, "run"),
                     deadline_at_ms: self.request.deadline_at_ms,
                 },

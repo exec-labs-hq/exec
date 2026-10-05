@@ -196,6 +196,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
       const execMcp = execMcpFromEnv(process.env, {
         workspacePath: request.worktreePath,
         harnessId: GROK_BUILD_HARNESS_ID,
+        token: request.mcpToken,
       });
       if (nativeSessionId === null) {
         const result = await connection.client.newSession({

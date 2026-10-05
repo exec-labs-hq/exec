@@ -4,6 +4,8 @@
  * These pin the invariants the universal injection depends on: nothing is
  * attached unless execd provided the stub, and when it did, every vendor gets
  * the same stdio server with a path and nothing else (no port, no secret).
+ * The one exception is a conversation's own capability, which travels in the
+ * stub's environment and never in a command, an argument, or a config file.
  */
 
 import assert from 'node:assert/strict';
@@ -106,6 +108,29 @@ test('no descriptor carries a port, a URL, or a bearer', () => {
 test('the child environment carries the socket and nothing else', () => {
   assert.deepEqual(execMcpChildEnvironment({ command: STUB }), {});
   assert.deepEqual(Object.keys(execMcpChildEnvironment(server)), ['EXEC_MCP_SOCKET']);
+});
+
+test('a conversation capability reaches the stub environment by name and never an argument', () => {
+  const token = 'AbC_-123xyz';
+  const withToken = execMcpFromEnv({ EXEC_MCP_COMMAND: STUB, EXEC_MCP_SOCKET: SOCKET }, { token });
+  assert.equal(execMcpChildEnvironment(withToken).EXEC_MCP_TOKEN, token);
+  assert.equal(claudeMcpServers(withToken)[EXEC_MCP_SERVER_NAME]?.env.EXEC_MCP_TOKEN, token);
+  assert.deepEqual(acpMcpServers(withToken)[0]?.env.find((entry) => entry.name === 'EXEC_MCP_TOKEN'), {
+    name: 'EXEC_MCP_TOKEN',
+    value: token,
+  });
+  // Codex gives MCP servers a filtered environment, so only the name is in its arguments.
+  const codexArgs = codexMcpArgs(withToken).join(' ');
+  assert.match(codexArgs, /EXEC_MCP_TOKEN/);
+  assert.ok(!codexArgs.includes(token));
+  assert.equal('EXEC_MCP_TOKEN' in execMcpChildEnvironment(server), false);
+});
+
+test('a malformed capability is dropped rather than passed on', () => {
+  for (const token of ['', 'has space', 'semi;colon', 'x'.repeat(257), 'new\nline']) {
+    const attached = execMcpFromEnv({ EXEC_MCP_COMMAND: STUB }, { token });
+    assert.equal(attached?.token, undefined, JSON.stringify(token));
+  }
 });
 
 test('the child environment carries projectId when provided', () => {

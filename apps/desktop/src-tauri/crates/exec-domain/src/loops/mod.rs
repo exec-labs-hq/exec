@@ -2,9 +2,11 @@
 
 pub mod brief;
 pub mod failure;
+pub mod plan_progress;
 pub mod sanitize;
 pub mod schedule;
 pub mod settings;
 mod slug;
+pub mod verdict;
 
 pub use slug::{slug_base_from_name, title_from_objective, LoopSlug, SlugError};
