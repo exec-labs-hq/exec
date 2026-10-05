@@ -9,20 +9,13 @@ use std::path::PathBuf;
 
 use rusqlite::params;
 
-use super::super::checkouts::{
-    artifact_storage, repository_checkouts, ArtifactQueryError, Checkouts,
-};
+use super::super::checkouts::{artifact_storage, ArtifactQueryError};
 use super::super::Store;
 use crate::exec::plan::board::{board_item, PlanBoard};
 use crate::exec::plan::scan::{locate_folder, read_plan_file, scan_checkouts};
 use crate::exec::plan::{parse_file_name, parse_folder_name};
 use crate::exec::review::scan::scan_reviews;
 use crate::exec::review::view::newest_by_plan;
-
-pub(super) struct Project {
-    pub(super) name: String,
-    pub(super) checkouts: Checkouts,
-}
 
 /// The chat of the newest Run that still has an open chat, per plan folder.
 const PLAN_CHAT_QUERY: &str = "
@@ -44,7 +37,7 @@ impl Store {
         user_id: &str,
         repository_id: &str,
     ) -> Result<PlanBoard, ArtifactQueryError> {
-        let project = self.plan_project(user_id, repository_id)?;
+        let project = self.artifact_project(user_id, repository_id)?;
         let chats = self.plan_chats(user_id, repository_id)?;
         let scan = scan_checkouts(&project.checkouts.paths);
         let reviews = newest_by_plan(&scan_reviews(&project.checkouts.paths).reports);
@@ -88,27 +81,8 @@ impl Store {
         if parse_folder_name(folder).is_err() || parse_file_name(file).is_err() {
             return Err(ArtifactQueryError::InvalidArgument);
         }
-        let project = self.plan_project(user_id, repository_id)?;
+        let project = self.artifact_project(user_id, repository_id)?;
         locate_folder(&project.checkouts.paths, folder).ok_or(ArtifactQueryError::FileUnavailable)
-    }
-
-    pub(super) fn plan_project(
-        &self,
-        user_id: &str,
-        repository_id: &str,
-    ) -> Result<Project, ArtifactQueryError> {
-        let connection = self.lock_connection().map_err(artifact_storage)?;
-        let name: String = connection
-            .query_row(
-                "SELECT name FROM repositories
-                 WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
-                params![repository_id, user_id],
-                |row| row.get(0),
-            )
-            .map_err(|_| ArtifactQueryError::RepositoryUnavailable)?;
-        let checkouts =
-            repository_checkouts(&connection, repository_id).map_err(artifact_storage)?;
-        Ok(Project { name, checkouts })
     }
 
     /// Plan folder to the chat of the local Goal that reserved it. Folders

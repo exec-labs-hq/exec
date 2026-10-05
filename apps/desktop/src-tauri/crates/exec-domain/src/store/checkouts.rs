@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use rusqlite::{params, Connection};
 
+use super::Store;
 use crate::exec::plan::MAX_CHECKOUTS;
 
 /// Why a plan or review file query failed.
@@ -91,4 +92,31 @@ pub(crate) fn repository_checkouts(
     checkouts.paths.truncate(MAX_CHECKOUTS);
     checkouts.threads.truncate(MAX_CHECKOUTS);
     Ok(checkouts)
+}
+
+/// A repository the caller owns, with its display name and checkouts.
+pub(crate) struct Project {
+    pub(crate) name: String,
+    pub(crate) checkouts: Checkouts,
+}
+
+impl Store {
+    pub(crate) fn artifact_project(
+        &self,
+        user_id: &str,
+        repository_id: &str,
+    ) -> Result<Project, ArtifactQueryError> {
+        let connection = self.lock_connection().map_err(artifact_storage)?;
+        let name: String = connection
+            .query_row(
+                "SELECT name FROM repositories
+                 WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
+                params![repository_id, user_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| ArtifactQueryError::RepositoryUnavailable)?;
+        let checkouts =
+            repository_checkouts(&connection, repository_id).map_err(artifact_storage)?;
+        Ok(Project { name, checkouts })
+    }
 }

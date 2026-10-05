@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::Path;
 
-use super::plan_board_tests::{fixture, plan, put};
 use crate::store::checkouts::ArtifactQueryError;
 use crate::store::orchestration::ControlRunRequest;
+use crate::store::plans::board_tests::{fixture, plan, put};
 
 /// A valid report with one open and one resolved finding.
 fn report(id: &str, plan: &str) -> String {

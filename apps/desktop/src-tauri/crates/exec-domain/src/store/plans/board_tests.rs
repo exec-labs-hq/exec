@@ -9,14 +9,14 @@ use crate::store::Store;
 
 const PLAN: &str = include_str!("../../exec/plan/fixtures/valid/feature-planned--plan.md");
 
-pub(super) struct Fixture {
-    pub(super) store: Store,
-    pub(super) repository: tempfile::TempDir,
-    pub(super) worktree: tempfile::TempDir,
+pub(crate) struct Fixture {
+    pub(crate) store: Store,
+    pub(crate) repository: tempfile::TempDir,
+    pub(crate) worktree: tempfile::TempDir,
 }
 
 /// One user's repository, one worktree chat (`thread-1`) in it, and a second user.
-pub(super) fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let repository = tempfile::tempdir().unwrap();
     let worktree = tempfile::tempdir().unwrap();
     let store = Store::open_in_memory().unwrap();
@@ -43,13 +43,13 @@ pub(super) fn fixture() -> Fixture {
     }
 }
 
-pub(super) fn put(root: &Path, folder: &str, file: &str, text: &str) {
+pub(crate) fn put(root: &Path, folder: &str, file: &str, text: &str) {
     let directory = root.join(".exec/plans").join(folder);
     fs::create_dir_all(&directory).unwrap();
     fs::write(directory.join(file), text).unwrap();
 }
 
-pub(super) fn plan(status: &str, updated: &str) -> String {
+pub(crate) fn plan(status: &str, updated: &str) -> String {
     PLAN.replace("status: planned", &format!("status: {status}"))
         .replace("2026-10-02T14:02:00Z", updated)
 }

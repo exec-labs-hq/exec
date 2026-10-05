@@ -12,9 +12,7 @@ mod goal_rows;
 mod key_allocation;
 mod manual_admission;
 mod mutations;
-mod plan_board;
 mod plan_provisioning;
-mod review_reports;
 mod run_access;
 mod run_admission_types;
 mod run_job_activation;
@@ -39,7 +37,6 @@ pub(crate) use crate::goal::schedule::{Schedule, ScheduleState};
 pub(crate) use admission::{ensure_chat_goal, ensure_chat_run, ChatRunAdmission};
 pub use conversation_tracking::TrackedConversationGoal;
 pub(crate) use mutations::archive_repository_goals_in_transaction;
-pub use review_reports::{PlanReviews, WorkspaceReviews};
 pub use run_access::{RunOpenLocation, RunQueueDepths, RunReportSources};
 pub use run_admission_types::{GoalRunAdmission, GoalRunSkipReason};
 pub use schedule_definition_types::GoalScheduleDefinition;
@@ -59,14 +56,8 @@ mod goal_creation_tests;
 #[path = "goals/mutation_tests.rs"]
 mod mutation_tests;
 #[cfg(test)]
-#[path = "goals/plan_board_tests.rs"]
-mod plan_board_tests;
-#[cfg(test)]
 #[path = "goals/plan_provisioning_tests.rs"]
 mod plan_provisioning_tests;
-#[cfg(test)]
-#[path = "goals/review_reports_tests.rs"]
-mod review_reports_tests;
 #[cfg(test)]
 #[path = "goals/run_job_activation_tests.rs"]
 mod run_job_activation_tests;

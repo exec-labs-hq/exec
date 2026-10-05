@@ -59,7 +59,7 @@ impl Store {
         repository_id: &str,
         thread_id: &str,
     ) -> Result<WorkspaceReviews, ArtifactQueryError> {
-        let project = self.plan_project(user_id, repository_id)?;
+        let project = self.artifact_project(user_id, repository_id)?;
         let (checkout, plan_folder) = self.review_workspace(user_id, repository_id, thread_id)?;
         let root = &project.checkouts.paths[0];
         let inherited = if same_directory(&checkout, root) {
@@ -88,7 +88,7 @@ impl Store {
         folder: &str,
     ) -> Result<PlanReviews, ArtifactQueryError> {
         parse_folder_name(folder).map_err(|_| ArtifactQueryError::InvalidArgument)?;
-        let project = self.plan_project(user_id, repository_id)?;
+        let project = self.artifact_project(user_id, repository_id)?;
         let reports = scan_reviews(&project.checkouts.paths)
             .reports
             .iter()

@@ -18,6 +18,8 @@ pub use memory_outbox::{MemoryOutboxRecord, MemoryRepositoryScope, MEMORY_OUTBOX
 pub mod migrations;
 pub mod notifications;
 pub mod orchestration;
+pub mod plans;
+pub mod reviews;
 pub mod root;
 pub mod tasks;
 
