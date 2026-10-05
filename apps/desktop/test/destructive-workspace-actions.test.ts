@@ -24,7 +24,10 @@ test('destructive workspace actions settle documents before releasing archive an
   assert.ok(settled >= 0 && settled < refusal && refusal < leave && leave < unmount);
 
   const archive = actions.slice(actions.indexOf('const archiveThread'));
-  assert.match(archive, /window\.confirm\(`Archive "\$\{thread\.title\}" and remove its active worktree folder\?`\)/);
+  assert.doesNotMatch(archive, /window\.confirm/);
+  const archiveButton = read('../ui/features/navigation/sidebar/SidebarArchiveButton.tsx');
+  assert.match(archiveButton, /<AlertDialog/);
+  assert.match(archiveButton, /onAction=\{\(\) => \{[\s\S]*?onArchive\(thread\.id\);/);
   assert.match(archive, /await releaseDoomedWorktrees\(new Set\(\[threadId\]\)\);[\s\S]*?await terminal\.closeThread\(threadId\);[\s\S]*?await operations\.runOperation\(await startArchiveThreadWorktree\(threadId\)\);/);
   assert.match(archive, /void voice\.unbindConversation\(conversationId\);[\s\S]*?void voice\.release\(\);/);
   assert.match(archive, /error\.name === 'cancelled'/);

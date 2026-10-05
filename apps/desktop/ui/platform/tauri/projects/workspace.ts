@@ -22,6 +22,19 @@ export const loadWorkspace = (): Promise<Workspace> =>
     }))
     : invokeFinite<Workspace>('load_workspace');
 
+/** Read durable archives separately from the active workspace. */
+export const loadArchivedWorkspace = async (): Promise<Workspace> => {
+  const workspace = isBrowserPreview
+    ? await getMockWorkspace()
+    : await invokeFinite<Workspace>('load_workspace', { include_archived: true });
+  return {
+    ...workspace,
+    threads: workspace.threads
+      .filter((thread) => thread.state === 'archived')
+      .sort((left, right) => (right.archivedAt ?? 0) - (left.archivedAt ?? 0)),
+  };
+};
+
 /** Remove a repository and its native workspace metadata. */
 export const deleteRepository = (repositoryId: string): Promise<void> =>
   isBrowserPreview ? Promise.resolve() : invokeFinite('delete_repository', { repository_id: repositoryId });

@@ -92,6 +92,7 @@ export function terminalPromptKeystrokes(text: string): string {
 
 interface TerminalTabLike {
   kind: string;
+  pausedByArchive?: true;
   threadId?: string | null;
   slotId?: string;
   launch?: { kind: string; agentId?: string };
@@ -115,6 +116,7 @@ export function findTerminalAgentTab<T extends TerminalTabLike>(
 ): T | null {
   return tabs.find((tab) =>
     tab.kind === 'terminal'
+    && !tab.pausedByArchive
     && tab.threadId === threadId
     && tab.launch?.kind === 'agent'
     && tab.launch.agentId === agentId) ?? null;

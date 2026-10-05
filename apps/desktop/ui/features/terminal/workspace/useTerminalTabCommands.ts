@@ -74,7 +74,15 @@ export function useTerminalTabCommands({
       setRouteDirect('live');
       return { threadId: thread.id, slotId: existing.slotId };
     }
-    const slotId = terminalPromptSlotId(thread.id, agent.id);
+    const baseSlotId = terminalPromptSlotId(thread.id, agent.id);
+    let slotId = baseSlotId;
+    let suffix = 1;
+    // Keep archived tabs intact. Deterministic selection still deduplicates
+    // repeated opens before React applies the first state update.
+    while (workspaceTabs.tabs.some((tab) => tab.kind === 'terminal'
+      && tab.threadId === thread.id && tab.slotId === slotId)) {
+      slotId = `${baseSlotId}:${suffix++}`;
+    }
     setWorkspaceTabs((current) => openTerminalTab(current, {
       slotId,
       title: nextTerminalAgentTitle(current, agent.name),

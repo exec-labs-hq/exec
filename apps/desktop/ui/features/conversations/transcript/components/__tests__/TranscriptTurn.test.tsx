@@ -168,3 +168,41 @@ test('watchdog stops saving indicator and reveals materialized outcome after tim
   host.remove();
   vi.useRealTimers();
 });
+
+test('renders continuation footer only on the last assistant message of a settled turn', () => {
+  const turnUnsettled: HarnessTranscriptTurn = {
+    kind: 'turn',
+    id: 'turn_1',
+    userItem: item({ id: 'user_1', kind: 'user_message', textContent: 'Do task' }),
+    rows: [
+      { kind: 'item', item: item({ id: 'asst_1', kind: 'assistant_message', textContent: 'Working on it...' }) },
+    ],
+    status: 'working',
+    projection: projection({ lifecycleState: 'catching_up' }),
+  };
+
+  const htmlUnsettled = render(turnUnsettled, {
+    onForkToManaged: () => undefined,
+    onForkToTerminal: () => undefined,
+  });
+  expect(htmlUnsettled).not.toContain('Continue with agent');
+
+  const turnSettledMulti: HarnessTranscriptTurn = {
+    kind: 'turn',
+    id: 'turn_2',
+    userItem: item({ id: 'user_2', kind: 'user_message', textContent: 'Do task' }),
+    rows: [
+      { kind: 'item', item: item({ id: 'asst_1', kind: 'assistant_message', textContent: 'First message' }) },
+      { kind: 'item', item: item({ id: 'asst_2', kind: 'assistant_message', textContent: 'Final message' }) },
+    ],
+    status: 'completed',
+    projection: projection({ terminalState: 'completed', completedAt: 1000 }),
+  };
+
+  const htmlSettled = render(turnSettledMulti, {
+    onForkToManaged: () => undefined,
+    onForkToTerminal: () => undefined,
+  });
+  const matches = htmlSettled.match(/aria-label="Continue with agent"/g);
+  expect(matches).toHaveLength(1);
+});

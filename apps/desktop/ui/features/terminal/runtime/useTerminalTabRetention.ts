@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import type { TerminalLaunch } from './session-owner/contracts.js';
 import { terminalOwner } from './terminalRuntime.js';
@@ -15,7 +15,7 @@ const keyOf = (tab: RetainedTerminalTab): string => `${tab.threadId}\u0000${tab.
 /** Holds one lifecycle reference for each open terminal tab. */
 export function useTerminalTabRetention(tabs: readonly RetainedTerminalTab[]): void {
   const retained = useRef(new Map<string, RetainedTerminalTab>());
-  useEffect(() => {
+  useLayoutEffect(() => {
     const held = retained.current;
     const wanted = new Map(tabs.map((tab) => [keyOf(tab), tab]));
     for (const [key, tab] of wanted) {
@@ -29,7 +29,7 @@ export function useTerminalTabRetention(tabs: readonly RetainedTerminalTab[]): v
       held.delete(key);
     }
   }, [tabs]);
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     const held = retained.current;
     for (const tab of held.values()) terminalOwner.release(tab.threadId, tab.slotId);
     held.clear();

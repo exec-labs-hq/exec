@@ -16,8 +16,7 @@ test('the final selector row retains ordering and Home or Docked layout classes'
   expect(row).toContain("layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3'");
   expect(row.indexOf('<ComposerRepositoryPicker')).toBeLessThan(row.indexOf('<HarnessModelPicker'));
   expect(row.indexOf('<HarnessModelPicker')).toBeLessThan(row.indexOf('<PromptDestinationPicker'));
-  expect(row.indexOf('<PromptDestinationPicker')).toBeLessThan(row.indexOf('<ComposerContextChips'));
-  expect(row.indexOf('<ComposerContextChips')).toBeLessThan(row.indexOf('<ModeToggle\n'));
+  expect(row.indexOf('<PromptDestinationPicker')).toBeLessThan(row.indexOf('<ModeToggle\n'));
 });
 
 test('the final Project picker retains searchable options and clear behavior', () => {

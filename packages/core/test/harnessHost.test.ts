@@ -135,8 +135,12 @@ class FakeAdapter implements HarnessAdapter {
     worktreePath: string;
     nativeSessionId: string;
     modelId?: string;
+    delegationEnvironment?: { capability: string };
   }): Promise<AdapterSessionReady> {
     this.resumeCalls += 1;
+    if (request.delegationEnvironment) {
+      this.delegationCapabilities.push(request.delegationEnvironment.capability);
+    }
     if (this.failResume) throw this.failResume;
     return this.ready({
       sessionId: request.sessionId,
@@ -953,7 +957,7 @@ test('resume rebinds to the vendor session id the ledger recorded', async () => 
   assert.equal(response.payload.binding.nativeSessionId, 'thread_abc');
 });
 
-test('a missing native session seats a fresh attachment for the durable conversation', async () => {
+test('a missing native session preserves the saved identity and reports the failure', async () => {
   const harness = setup();
   harness.adapter.failResume = new AdapterError(
     'unknown_session',
@@ -977,16 +981,14 @@ test('a missing native session seats a fresh attachment for the durable conversa
   );
 
   const response = responses(harness).at(-1);
-  if (response?.t !== 'response' || response.payload?.op !== 'session.ready') {
-    assert.fail('a missing native session must seat a fresh attachment');
-  }
+  if (response?.t !== 'response') assert.fail('the missing session must report its failure');
+  assert.equal(response.ok, false);
+  assert.equal(response.error?.code, 'unknown_session');
   assert.equal(harness.adapter.resumeCalls, 1);
-  assert.equal(harness.adapter.createCalls, 1);
-  assert.equal(response.payload.binding.sessionId, 'conversation-1');
-  assert.equal(response.payload.binding.nativeSessionId, 'native-conversation-1');
+  assert.equal(harness.adapter.createCalls, 0);
 });
 
-test('recovery delegation seats a fresh attachment instead of reviving stale credentials', async () => {
+test('recovery delegation resumes the saved native history with fresh credentials', async () => {
   const harness = setup();
 
   await harness.host.handleLine(
@@ -1010,10 +1012,11 @@ test('recovery delegation seats a fresh attachment instead of reviving stale cre
 
   const response = responses(harness).at(-1);
   if (response?.t !== 'response' || response.payload?.op !== 'session.ready') {
-    assert.fail('recovery delegation must seat a fresh native attachment');
+    assert.fail('recovery delegation must resume the saved native session');
   }
-  assert.equal(harness.adapter.resumeCalls, 0);
-  assert.equal(harness.adapter.createCalls, 1);
+  assert.equal(response.payload.binding.nativeSessionId, 'native-before-restart');
+  assert.equal(harness.adapter.resumeCalls, 1);
+  assert.equal(harness.adapter.createCalls, 0);
   assert.deepEqual(harness.adapter.delegationCapabilities, ['new-daemon-capability']);
 });
 

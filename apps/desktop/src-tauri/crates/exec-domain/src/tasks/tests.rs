@@ -2,9 +2,7 @@ use super::*;
 use crate::store::ledger::NewConversationBinding;
 use crate::store::PublicUser;
 use crate::store::{Store, Thread, ThreadKind};
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -196,6 +194,9 @@ fn archive_task_conversation_is_durable_and_owner_scoped() {
     );
 }
 
+struct RecordingArchiveLease;
+impl TaskArchiveLease for RecordingArchiveLease {}
+
 struct RecordingArchiveSupervisor {
     store: Arc<Store>,
     closed: Mutex<Vec<(String, String, String)>>,
@@ -207,8 +208,7 @@ impl TaskArchiveSupervisor for RecordingArchiveSupervisor {
         user_id: &'a str,
         thread_id: &'a str,
         conversation_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<(), crate::reliability::ServiceError>> + Send + 'a>>
-    {
+    ) -> TaskArchiveCloseFuture<'a> {
         Box::pin(async move {
             // The candidate must still be visible while the process owner
             // acquires its archive lease and closes the session. If archival
@@ -225,7 +225,7 @@ impl TaskArchiveSupervisor for RecordingArchiveSupervisor {
                 thread_id.to_owned(),
                 conversation_id.to_owned(),
             ));
-            Ok(())
+            Ok(Box::new(RecordingArchiveLease) as Box<dyn TaskArchiveLease>)
         })
     }
 }

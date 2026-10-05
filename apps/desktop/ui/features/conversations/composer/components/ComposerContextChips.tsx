@@ -1,7 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
-import { XGlyph } from '../../../../components/icons/index.js';
+import { DocumentGlyph, XGlyph } from '../../../../components/icons/index.js';
 
 interface ComposerContextItem {
   id: string;
@@ -26,15 +26,18 @@ export function ComposerContextChips({
   return contextItems.length === 1 && contextItems[0] ? (
     <span
       title={contextItems[0].detail}
-      className="flex h-6 min-w-0 max-w-[13rem] items-center gap-1 rounded-pill bg-muted pl-2 pr-0.5 type-micro text-muted-foreground"
+      className="inline-flex h-[22px] max-w-[13rem] items-center gap-1.5 rounded-pill border border-border/60 bg-muted/40 pl-1.5 pr-1 text-[11.5px] leading-none text-muted-foreground"
     >
+      <span aria-hidden="true" className="grid h-3 w-3 shrink-0 place-items-center text-icon-secondary">
+        <Icon icon={DocumentGlyph} size="xsm" color="inherit" />
+      </span>
       <span className="min-w-0 truncate">{contextItems[0].label}</span>
       <Tooltip content="Remove attachment" hasHoverIndication={false}>
         <button
           type="button"
           aria-label={`Remove ${contextItems[0].detail}`}
           onClick={() => onRemoveContextItem?.(contextItems[0]!.id)}
-          className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+          className="grid h-4 w-4 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
         >
           <Icon icon={XGlyph} size="xsm" color="inherit" />
         </button>
@@ -43,15 +46,18 @@ export function ComposerContextChips({
   ) : (
     <span
       title={contextItems.map((item) => item.detail).join('\n')}
-      className="flex h-6 items-center gap-1 rounded-pill bg-muted pl-2 pr-0.5 type-micro text-muted-foreground"
+      className="inline-flex h-[22px] max-w-[13rem] items-center gap-1.5 rounded-pill border border-border/60 bg-muted/40 pl-1.5 pr-1 text-[11.5px] leading-none text-muted-foreground"
     >
+      <span aria-hidden="true" className="grid h-3 w-3 shrink-0 place-items-center text-icon-secondary">
+        <Icon icon={DocumentGlyph} size="xsm" color="inherit" />
+      </span>
       <span>{contextItems.length} findings</span>
       <Tooltip content="Remove attached findings" hasHoverIndication={false}>
         <button
           type="button"
           aria-label="Remove attached findings"
           onClick={() => onContextCleared?.()}
-          className="grid h-5 w-5 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+          className="grid h-4 w-4 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
         >
           <Icon icon={XGlyph} size="xsm" color="inherit" />
         </button>

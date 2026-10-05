@@ -110,6 +110,32 @@ impl Store {
         archive_commit: &str,
         archived_at: i64,
     ) -> Result<(), String> {
+        self.finish_thread_archive_with_commit(
+            user_id,
+            thread_id,
+            Some(archive_commit),
+            archived_at,
+        )
+    }
+
+    /// Preserve an orphaned workspace's history without claiming a Git snapshot.
+    /// The archive workflow proves its folder absent while holding admission.
+    pub(crate) fn finish_missing_thread_archive(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        archived_at: i64,
+    ) -> Result<(), String> {
+        self.finish_thread_archive_with_commit(user_id, thread_id, None, archived_at)
+    }
+
+    fn finish_thread_archive_with_commit(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        archive_commit: Option<&str>,
+        archived_at: i64,
+    ) -> Result<(), String> {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction

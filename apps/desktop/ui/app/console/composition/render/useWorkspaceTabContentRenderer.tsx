@@ -15,6 +15,7 @@ import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLaunch
 import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
+import { useForkContinuation } from '../../../../features/conversations/public.js';
 
 interface WorkspaceTabContentRendererInput {
   composer: ReturnType<typeof useConsoleComposerRuntime>;
@@ -38,6 +39,16 @@ export function useWorkspaceTabContentRenderer({
   workspace,
   workspaceCommands,
 }: WorkspaceTabContentRendererInput) {
+  const { forkToManaged, forkToTerminal } = useForkContinuation({
+    activeRepositoryId: workspace.activeRepository?.id ?? null,
+    activeThreadId: workspace.activeThread?.id ?? null,
+    startNewHarnessChat: workspaceCommands.startNewHarnessChat,
+    setComposerContext: conversation.setComposerContext,
+    requestComposerFocus: () => conversation.setWorkspaceComposerFocusRequest((c: number) => c + 1),
+    prefillTerminalAgentPrompt: workspaceCommands.prefillTerminalAgentPrompt,
+    notifyError: (message) => shell.setRepositoryFlowError(message),
+  });
+
   return (tab: WorkspaceTab): React.JSX.Element => {
     const composerOwnsTab = conversation.composerOwnerTab?.id === tab.id;
     return (
@@ -114,6 +125,12 @@ export function useWorkspaceTabContentRenderer({
         onGoalViewChange={(tabId, view) => {
           workspace.setWorkspaceTabs((current) => setGoalTabView(current, tabId, view));
           if (view === 'changes') workspace.showGitChanges();
+        }}
+        onForkToManaged={(harnessId, displayName) => {
+          void forkToManaged(harnessId, displayName, tab);
+        }}
+        onForkToTerminal={(agent) => {
+          void forkToTerminal(agent, tab);
         }}
       />
     );

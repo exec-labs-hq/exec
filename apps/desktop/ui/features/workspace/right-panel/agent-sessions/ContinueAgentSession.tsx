@@ -36,9 +36,7 @@ export function ContinueAgentSession({
   );
   const terminalDestinations = useMemo<Destination[]>(
     () => launchableTerminalAgents(terminalCatalog).map((agent) => ({
-      // The `terminal:` prefix is what native code routes on. Curated ids
-      // arrive qualified, so the prefix is stripped back to the catalog key.
-      id: `terminal:${agent.id.replace(/^terminal:curated:/, '')}`,
+      id: agent.id,
       name: agent.displayName,
       icon: agent.icon,
     })),
@@ -88,7 +86,7 @@ export function ContinueAgentSession({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={chosen ? `Continue with ${chosen.name}?` : COPY.continue}
+        aria-label={chosen ? `Fork with ${chosen.name}?` : COPY.continue}
         className="max-h-[70%] w-full overflow-y-auto border-t border-border bg-sidebar px-3 py-3 shadow-panel"
       >
         {chosen === null ? (
@@ -105,7 +103,7 @@ export function ContinueAgentSession({
               </p>
             ) : (
               <>
-                <DestinationGroup label="Chat agents" items={chatDestinations} onPick={setChosen} />
+                <DestinationGroup label="Managed agents" items={chatDestinations} onPick={setChosen} />
                 <DestinationGroup label="Terminal agents" items={terminalDestinations} onPick={setChosen} />
               </>
             )}
@@ -118,7 +116,7 @@ export function ContinueAgentSession({
         ) : (
           <>
             <h2 className="px-1 text-[12.5px] font-medium text-foreground">
-              Continue with {chosen.name}?
+              Fork with {chosen.name}?
             </h2>
             <p className="px-1 pt-1.5 text-[12px] text-muted-foreground">
               {chosen.name} will use this session as read-only history, and will be given the location of that session&apos;s transcript so it can read it.
@@ -135,7 +133,7 @@ export function ContinueAgentSession({
                 aria-busy={submitting}
                 className={PRIMARY_BUTTON}
               >
-                {submitting ? 'Continuing…' : 'Continue'}
+                {submitting ? 'Forking...' : 'Fork'}
               </button>
             </div>
           </>
@@ -193,6 +191,6 @@ function continuationExplanation(reason: AgentSessionReason | null): string {
     case 'source_unavailable':
       return 'The original session file is no longer available on disk.';
     default:
-      return 'This session cannot be reopened directly in its original terminal.';
+      return 'Forking starts a new session with the full history of this session.';
   }
 }

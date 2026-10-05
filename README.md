@@ -83,3 +83,6 @@ node scripts/ci/audit-harness-cutover.mjs --gate
 ```
 
 Run Rust checks from `apps/desktop/src-tauri` with the active Rust toolchain.
+
+
+python3 scripts/qa/control.py --dev status --> To check the status of the isolated QA window for isolated-qa-skill

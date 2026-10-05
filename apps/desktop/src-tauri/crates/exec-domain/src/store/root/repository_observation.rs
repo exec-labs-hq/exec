@@ -93,8 +93,8 @@ impl Store {
                         created_at: row.get(11)?,
                         updated_at: row.get(12)?,
                     },
-                    retired: row.get::<_, Option<i64>>(13)?.is_some()
-                        || row.get::<_, String>(14)? == "archived",
+                    retired: row.get::<_, Option<i64>>(13)?.is_some(),
+                    archived: row.get::<_, String>(14)? == "archived",
                 })
             })
             .map_err(db_error)?;
@@ -135,7 +135,7 @@ impl Store {
             .execute(
                 "UPDATE threads SET worktree_path='',updated_at=?1 \
                  WHERE id=?2 AND user_id=?3 AND worktree_path=?4 AND kind='repository' \
-                   AND (deleted_at IS NOT NULL OR state='archived')",
+                   AND deleted_at IS NOT NULL",
                 params![
                     chrono::Utc::now().timestamp(),
                     thread_id,

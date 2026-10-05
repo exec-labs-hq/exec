@@ -21,6 +21,12 @@
       "area": "agent_sessions"
     },
     {
+      "name": "agent_session_get_source_path",
+      "scope": "core",
+      "lane": "unary",
+      "area": "agent_sessions"
+    },
+    {
       "name": "agent_session_resume",
       "scope": "core",
       "lane": "unary",
@@ -31,6 +37,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "tasks"
+    },
+    {
+      "name": "authorize_document_path",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "bind_voice_conversation",
@@ -801,6 +813,24 @@
       "area": "memory"
     },
     {
+      "name": "memory_processing_dismiss",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_processing_retry",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_processing_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
       "name": "memory_project_list",
       "scope": "core",
       "lane": "unary",
@@ -832,24 +862,6 @@
     },
     {
       "name": "memory_settings_update",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_processing_status",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_processing_retry",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_processing_dismiss",
       "scope": "core",
       "lane": "unary",
       "area": "memory"
@@ -909,13 +921,13 @@
       "area": "memory"
     },
     {
-      "name": "memory_trajectory_process",
+      "name": "memory_trajectory_list",
       "scope": "core",
       "lane": "unary",
       "area": "memory"
     },
     {
-      "name": "memory_trajectory_list",
+      "name": "memory_trajectory_process",
       "scope": "core",
       "lane": "unary",
       "area": "memory"
@@ -1293,12 +1305,6 @@
       "area": "shell"
     },
     {
-      "name": "authorize_document_path",
-      "scope": "core",
-      "lane": "unary",
-      "area": "filesystem"
-    },
-    {
       "name": "read_dir",
       "scope": "core",
       "lane": "unary",
@@ -1335,16 +1341,16 @@
       "area": "filesystem"
     },
     {
-      "name": "resolve_workspace_file_link",
-      "scope": "core",
-      "lane": "unary",
-      "area": "filesystem"
-    },
-    {
       "name": "request_permission_setup",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "resolve_workspace_file_link",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "restart_core_service",
@@ -1357,6 +1363,12 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "restore_archived_task",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
     },
     {
       "name": "restore_markdown_file",
@@ -1497,6 +1509,18 @@
       "area": "repository_operations"
     },
     {
+      "name": "start_delete_archived_task",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_delete_archived_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
       "name": "start_install_scaffold_requirement",
       "scope": "core",
       "lane": "unary",
@@ -1504,6 +1528,12 @@
     },
     {
       "name": "start_register_repository",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_restore_archived_worktree",
       "scope": "core",
       "lane": "unary",
       "area": "repository_operations"

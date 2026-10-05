@@ -10,6 +10,7 @@ export interface TaskSummary {
   modelDisplayName: string | null;
   state: TaskState;
   updatedAt: number;
+  archivedAt?: number | null;
 }
 
 export interface TaskPage {

@@ -30,7 +30,11 @@ pub(super) fn dispatch(
     let user = &principal.user_id;
     match name {
         "load_workspace" => {
-            let workspace = services.store.load_workspace(user).map_err(db_error)?;
+            let args: WorkspaceArgs = decode(payload)?;
+            let workspace = services
+                .store
+                .load_workspace_with_archives(user, args.include_archived)
+                .map_err(db_error)?;
             to_json(&workspace)
         }
         "collection_repository_sharing_statuses" => {
@@ -70,6 +74,12 @@ pub(super) fn dispatch(
 
 fn now_secs(services: &Services) -> i64 {
     services.now_ms() / 1000
+}
+
+#[derive(Deserialize)]
+struct WorkspaceArgs {
+    #[serde(default)]
+    include_archived: bool,
 }
 
 #[derive(Deserialize)]

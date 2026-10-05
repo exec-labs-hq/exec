@@ -17,6 +17,8 @@ pub struct TaskSummary {
     pub model_display_name: Option<String>,
     pub state: ConversationListActivity,
     pub updated_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

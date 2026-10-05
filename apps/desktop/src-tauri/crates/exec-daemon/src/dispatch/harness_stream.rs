@@ -5,6 +5,7 @@
 
 mod document;
 mod session;
+mod session_delegation;
 
 use exec_domain::reliability::ServiceError;
 

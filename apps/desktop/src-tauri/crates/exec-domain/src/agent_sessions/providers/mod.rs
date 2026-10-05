@@ -1,6 +1,7 @@
 //! Reviewed source adapters and their bounded record helpers.
 
 pub mod antigravity;
+pub mod locate;
 mod claude_code;
 mod codex;
 mod contracts;

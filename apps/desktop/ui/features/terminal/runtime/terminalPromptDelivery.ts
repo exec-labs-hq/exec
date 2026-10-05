@@ -2,12 +2,14 @@ import { ptyWrite, ptyWriteAgentPrompt } from '../../../platform/tauri/terminal/
 import { TERMINAL_SUBMIT_KEY, terminalPromptKeystrokes } from '../model/prompt.js';
 import {
   inputReadiness,
+  PROMPT_DIALOG_WAIT_MS,
   PROMPT_ECHO_TIMEOUT_MS,
   PROMPT_POLL_MS,
   PROMPT_START_TIMEOUT_MS,
   PROMPT_SUBMIT_DELAY_MS,
+  showsStartupDialog,
 } from '../model/terminal-delivery.js';
-import { terminalOwner } from './terminalRuntime.js';
+import { terminalOwner, terminalScreenText } from './terminalRuntime.js';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -19,6 +21,7 @@ function liveWireId(threadId: string, slotId: string): string | null {
 function whenTerminalLive(threadId: string, slotId: string): Promise<string | null> {
   const immediate = liveWireId(threadId, slotId);
   if (immediate) return Promise.resolve(immediate);
+  if (terminalOwner.snapshot(threadId, slotId)?.state === 'closed') return Promise.resolve(null);
   return new Promise((resolve) => {
     let settled = false;
     const settle = (wireId: string | null): void => {
@@ -60,6 +63,29 @@ async function whenReadyForInput(
   }
 }
 
+/**
+ * First-run dialogs (such as "trust this folder") look like a quiet, ready terminal
+ * but swallow typed text. Wait until the person has answered, then until the
+ * program repaints and goes quiet again.
+ */
+async function whenPastStartupDialog(
+  threadId: string,
+  slotId: string,
+  wireId: string,
+): Promise<'ready' | 'gone' | 'blocked'> {
+  const deadline = Date.now() + PROMPT_DIALOG_WAIT_MS;
+  let sawDialog = false;
+  while (showsStartupDialog(terminalScreenText(threadId, slotId)) && Date.now() < deadline) {
+    sawDialog = true;
+    if (liveWireId(threadId, slotId) !== wireId) return 'gone';
+    await delay(PROMPT_POLL_MS * 4);
+  }
+  if (showsStartupDialog(terminalScreenText(threadId, slotId))) return 'blocked';
+  if (!sawDialog) return 'ready';
+  const settled = await whenReadyForInput(threadId, slotId, wireId);
+  return settled === 'gone' ? 'gone' : 'ready';
+}
+
 async function whenEchoed(
   threadId: string,
   slotId: string,
@@ -75,15 +101,21 @@ async function whenEchoed(
   return 'silent';
 }
 
+/**
+ * Writes prompt text to the live terminal PTY.
+ * Note: Newline flattening and carriage-return sanitization are performed upstream
+ * in `terminalPromptKeystrokes` (model/prompt.ts), preserving single-line delivery invariants.
+ */
 export async function sendTerminalPrompt(
   threadId: string,
   slotId: string,
   agentName: string,
   text: string,
+  submit = true,
 ): Promise<void> {
   const keystrokes = terminalPromptKeystrokes(text);
   if (!keystrokes) return;
-  await deliverTerminalPrompt(threadId, slotId, agentName, (wireId) => ptyWrite(wireId, keystrokes));
+  await deliverTerminalPrompt(threadId, slotId, agentName, (wireId) => ptyWrite(wireId, keystrokes), submit);
 }
 
 export async function sendTerminalContinuation(
@@ -101,15 +133,23 @@ export async function deliverTerminalPrompt(
   slotId: string,
   agentName: string,
   write: (wireId: string) => Promise<void>,
+  submit = true,
 ): Promise<void> {
   const stopped = new Error(`${agentName} stopped before it received that message.`);
   const wireId = await whenTerminalLive(threadId, slotId);
-  if (!wireId) throw new Error(`${agentName} isn't running yet. Start it, then send this again.`);
+  if (!wireId) {
+    if (terminalOwner.snapshot(threadId, slotId)?.state === 'closed') throw stopped;
+    throw new Error(`${agentName} hasn't finished starting. Try forking again.`);
+  }
   const readiness = await whenReadyForInput(threadId, slotId, wireId);
   if (readiness === 'gone') throw stopped;
   if (readiness === 'silent') throw new Error(`${agentName} hasn't finished starting. Send this again in a moment.`);
+  const past = await whenPastStartupDialog(threadId, slotId, wireId);
+  if (past === 'gone') throw stopped;
+  if (past === 'blocked') throw new Error('Complete the startup dialog in the terminal, then send this again.');
   const bytesBefore = terminalOwner.outputProgress(threadId, slotId)?.bytes ?? 0;
   await write(wireId);
+  if (!submit) return;
   const echo = await whenEchoed(threadId, slotId, wireId, bytesBefore);
   if (echo === 'gone') throw stopped;
   if (echo === 'silent') throw new Error(`${agentName} didn't take that message. Try sending it again.`);

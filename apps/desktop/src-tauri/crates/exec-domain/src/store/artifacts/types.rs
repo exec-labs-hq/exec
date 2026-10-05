@@ -99,6 +99,7 @@ pub struct ArtifactReadIdentity {
     pub sha256: String,
     pub byte_count: u64,
     pub storage_path: PathBuf,
+    pub media_type: String,
 }
 
 /// One immutable artifact written beneath the configured root.

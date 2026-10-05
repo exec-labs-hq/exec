@@ -10,7 +10,6 @@ use exec_domain::agent_sessions::{
     ContinuationDestination,
 };
 use exec_domain::reliability::ServiceError;
-use exec_domain::terminal_agents::curated_agent;
 
 use super::{catalog, ContinueArgs};
 use crate::services::Services;
@@ -106,8 +105,12 @@ pub(super) fn continue_session(
     user_id: &str,
     args: ContinueArgs,
 ) -> Result<AgentSessionContinueOutcome, ServiceError> {
-    let snapshot =
-        catalog::snapshot_or_build(services, user_id, &args.repository_id, args.thread_id)?;
+    let snapshot = catalog::snapshot_or_build(
+        services,
+        user_id,
+        &args.repository_id,
+        args.thread_id.clone(),
+    )?;
     let row = resume::row_for_token(&snapshot, &args.session_id)
         .cloned()
         .or_else(|_| {
@@ -121,20 +124,14 @@ pub(super) fn continue_session(
     let adapter = providers::adapter(row.provider_id)
         .ok_or_else(|| session_error(AgentSessionReason::SourceFormatChanged))?;
     let destination = continuation_destination(services, user_id, &args.destination_agent_id)?;
-    let source_path = row
-        .source_path
-        .clone()
-        .ok_or_else(|| session_error(AgentSessionReason::ResumeUnsupported))?;
-    drop(
-        resume::revalidate_source(&row, &resume::provider_roots(&catalog::home(services)?))?
-            .ok_or_else(|| session_error(AgentSessionReason::SourceUnavailable))?,
-    );
-    let prompt = continuation::compose(
-        adapter,
-        &row.title,
-        row.recorded_cwd.as_deref(),
-        &source_path,
-    );
+    let prompt = super::source_path::source_path(
+        services,
+        user_id,
+        args.repository_id,
+        args.session_id,
+        args.thread_id,
+    )?
+    .continuation_prompt;
     let display_text = continuation::display_text(adapter.display_name(), &row.title);
     let ticket_id = services.agent_sessions.issue_continuation(
         user_id,
@@ -149,12 +146,18 @@ pub(super) fn continue_session(
             display_text,
         }),
         ContinuationDestination::Terminal(agent_id) => {
-            let descriptor = curated_agent(&agent_id)
-                .ok_or_else(|| session_error(AgentSessionReason::DestinationUnavailable))?;
+            let launch = services
+                .terminal_agents
+                .resolve_launch(&services.store, user_id, &agent_id, None)
+                .map_err(|_| session_error(AgentSessionReason::DestinationUnavailable))?;
+            let icon = agent_id
+                .strip_prefix("terminal:curated:")
+                .unwrap_or("custom_terminal")
+                .to_string();
             Ok(AgentSessionContinueOutcome::Terminal {
-                agent_name: descriptor.display_name.to_string(),
-                icon: agent_id.clone(),
-                agent_id: format!("terminal:curated:{agent_id}"),
+                agent_name: launch.display_name,
+                icon,
+                agent_id,
                 ticket_id,
             })
         }
@@ -199,15 +202,17 @@ fn continuation_destination(
     destination_agent_id: &str,
 ) -> Result<ContinuationDestination, ServiceError> {
     if let Some(agent_id) = destination_agent_id.strip_prefix("terminal:") {
-        if services
+        // Accept the legacy short curated ID and current qualified catalog IDs.
+        let qualified = if agent_id.starts_with("curated:") || agent_id.starts_with("custom:") {
+            destination_agent_id.to_string()
+        } else {
+            format!("terminal:curated:{agent_id}")
+        };
+        services
             .terminal_agents
-            .launchable_curated_ids(&services.store, user_id)
-            .iter()
-            .any(|id| id == agent_id)
-        {
-            return Ok(ContinuationDestination::Terminal(agent_id.to_string()));
-        }
-        return Err(session_error(AgentSessionReason::DestinationUnavailable));
+            .resolve_launch(&services.store, user_id, &qualified, None)
+            .map_err(|_| session_error(AgentSessionReason::DestinationUnavailable))?;
+        return Ok(ContinuationDestination::Terminal(qualified));
     }
     let harness_id = destination_agent_id
         .strip_prefix("chat:")

@@ -16,6 +16,7 @@ vi.mock('../../../../features/reviews/public.js', () =>
   stubs(['useOpenReviewFinding', 'useReviewFindingComposerAction']));
 vi.mock('../../../../features/terminal/public.js', () => ({
   ...stubs(['useAgentSessionCommands', 'useTerminalPromptDelivery']),
+  useTerminalAgentCatalog: () => ({ items: [] }),
   createTerminalSessionId: () => '',
   sendTerminalContinuation: () => undefined,
   sendTerminalPrompt: () => undefined,

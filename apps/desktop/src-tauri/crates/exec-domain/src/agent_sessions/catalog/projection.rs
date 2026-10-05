@@ -18,10 +18,10 @@ pub fn summarize(row: &CatalogRow) -> AgentSessionSummary {
         resume: row.resume,
         resume_reason: row.resume_reason,
         working_copy_label: row.working_copy_label.clone(),
-        // Continuing needs something to read. A row with no readable source
-        // file - an Exec conversation whose provider keeps none - is opened
-        // instead, which is the better action anyway.
-        can_continue: row.source_path.is_some(),
+        can_continue: row.conversation_id.is_some()
+            || row.source_path.is_some()
+            || (matches!(row.provider_id, "opencode" | "antigravity")
+                && row.native_session_id.is_some()),
         stale: row.stale,
     }
 }

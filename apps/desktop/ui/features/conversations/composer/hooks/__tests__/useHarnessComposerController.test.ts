@@ -27,7 +27,7 @@ test('the final controller retains derived Home, Docked, and leaf prop contracts
   expect(controller).toContain("const showWorkModeSelector = layout === 'home' && !!props.onCapture && !!props.onHomeWorkModeChange;");
   expect(controller).toContain("const pickerDestination = layout === 'docked' && !target.terminalAgent && showsPromptDestinationPicker(props.destination)");
   expect(controller).toContain('const terminalRequiresRepository = showWorkModeSelector && target.terminalAgent !== null && selectedRepositoryId === null;');
-  expect(controller).toContain('attachments: { attachments, layout, onRemove: attachmentInput.remove }');
+  expect(controller).toContain('onRemove: attachmentInput.remove');
   expect(controller).toContain('commandPalette: commands.showCommandPalette ? {');
   expect(controller).toContain('dropOverlay: { active: attachmentInput.dragOver }');
   expect(controller).toContain('form: {');

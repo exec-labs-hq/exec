@@ -74,6 +74,9 @@ export class TerminalSessionReconciler {
           if (!this.isCurrent(session, generation, wireId)) return this.store.noteStaleCallback();
           if (session.state === 'closing') return;
           session.wireId = null;
+          if (session.launch.kind === 'agent' || session.launch.kind === 'agent-session') {
+            session.startRequested = false;
+          }
           this.store.transition(session, 'closed');
           void this.reconcile(session);
         },

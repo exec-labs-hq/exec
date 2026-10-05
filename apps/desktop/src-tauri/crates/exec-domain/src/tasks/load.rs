@@ -64,3 +64,22 @@ pub fn load_tasks_for_user(
 fn internal_task_error(_error: String) -> ServiceError {
     ServiceError::internal()
 }
+
+/// Archives remain readable even if their shared execution folder is missing.
+pub fn load_archived_tasks_for_user(
+    store: &Store,
+    user: &str,
+    cursor: Option<&str>,
+    limit: i64,
+) -> Result<TaskPage, ServiceError> {
+    let Some(scope) = store.task_scope(user).map_err(internal_task_error)? else {
+        return Ok(TaskPage {
+            scope_id: String::new(),
+            tasks: Vec::new(),
+            next_cursor: None,
+        });
+    };
+    store
+        .archived_tasks_page(user, &scope.id, cursor, limit)
+        .map_err(internal_task_error)
+}

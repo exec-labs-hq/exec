@@ -83,7 +83,7 @@ export function useTaskRuntime({
 
   const archiveTask = useCallback(async (conversationId: string): Promise<void> => {
     const taskSummary = task.taskState.tasks.find((item) => item.conversationId === conversationId);
-    if (!taskSummary || !window.confirm(`Archive "${taskSummary.title}"?`)) return;
+    if (!taskSummary) return;
 
     try {
       await archiveTaskConversation(conversationId);

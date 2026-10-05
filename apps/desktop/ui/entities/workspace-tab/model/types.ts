@@ -129,6 +129,8 @@ export interface TerminalWorkerOutcome {
 }
 
 export interface TerminalWorkspaceTab extends WorkspaceTabBase<'terminal'> {
+  /** Archive stops the process; opening its saved tab must not launch a replacement. */
+  pausedByArchive?: true;
   /** Stable worktree-local terminal slot. */
   slotId: string;
   /** Immutable owner of the PTY and its worktree. */

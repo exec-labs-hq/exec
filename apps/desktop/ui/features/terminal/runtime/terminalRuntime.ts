@@ -126,6 +126,19 @@ export function terminalViewRecord(threadId: string, slotId: string): TerminalVi
   return record;
 }
 
+/** Text of the visible viewport only, so dismissed dialogs in scrollback never count. */
+export function terminalScreenText(threadId: string, slotId: string): string {
+  const term = views.get(threadId)?.get(slotId)?.term;
+  if (!term) return '';
+  const buffer = term.buffer.active;
+  const lines: string[] = [];
+  for (let row = buffer.baseY; row < buffer.baseY + term.rows; row += 1) {
+    const text = buffer.getLine(row)?.translateToString(true);
+    if (text) lines.push(text);
+  }
+  return lines.join('\n');
+}
+
 export function fitTerminalView(record: TerminalViewRecord, container: HTMLDivElement): void {
   if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
   try { record.fit.fit(); } catch { /* xterm may be mid-layout transition */ }

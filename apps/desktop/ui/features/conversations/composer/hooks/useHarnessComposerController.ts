@@ -154,7 +154,14 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       : 'rounded-t-dock border border-b-0 border-border-strong bg-card/90 shadow-inset-hairline backdrop-blur-xl focus-within:border-border-strong');
 
   return {
-    attachments: { attachments, layout, onRemove: attachmentInput.remove },
+    attachments: {
+      attachments,
+      contextItems,
+      layout,
+      onRemove: attachmentInput.remove,
+      onContextCleared: props.onContextCleared,
+      onRemoveContextItem: props.onRemoveContextItem,
+    },
     commandPalette: commands.showCommandPalette ? {
       commandIndex: commands.commandIndex,
       commands: commands.commands,
@@ -207,7 +214,6 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
         : null,
     selector: {
       aimedTerminalAgent: target.aimedTerminalAgent,
-      contextItems,
       destination: pickerDestination,
       harnessId: target.harnessId,
       homeWorkMode,
@@ -217,13 +223,11 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       models: target.models,
       modelsLoadFailed: target.modelsLoadFailed,
       modelsLoading: target.modelsLoading,
-      onContextCleared: props.onContextCleared,
       onDestinationOpeningChange: presentation.setConversationOpening,
       onHarnessChange: target.chooseHarness,
       onModelChange: target.chooseModel,
       onOpenAgentSettings: props.onOpenAgentSettings,
       onPickerChange: presentation.setPicker,
-      onRemoveContextItem: props.onRemoveContextItem,
       onRepositoryChange: props.onRepositoryChange,
       onRepositorySearchChange: presentation.setRepositorySearch,
       onRetryModels: () => { if (target.harnessId) target.loadModels(target.harnessId, true); },

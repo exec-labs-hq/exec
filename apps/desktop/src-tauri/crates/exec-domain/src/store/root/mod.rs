@@ -1,3 +1,6 @@
+mod archive_delete;
+mod archive_delete_rows;
+mod archive_restore;
 mod connection;
 pub(super) mod errors;
 mod harnesses;
@@ -16,3 +19,8 @@ mod workspace_state;
 pub(super) mod workspace_types;
 
 pub use users::PublicUser;
+
+#[cfg(test)]
+mod archive_delete_tests;
+#[cfg(test)]
+mod archive_restore_tests;

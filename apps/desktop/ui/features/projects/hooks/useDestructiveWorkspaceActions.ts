@@ -2,7 +2,8 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { emptyWorkspaceTabs } from '../../../entities/workspace-tab/model/state.js';
-import { removeStoredWorkspaceTabs } from '../../../entities/workspace-tab/model/browser-storage.js';
+import { loadStoredWorkspaceTabs, removeStoredWorkspaceTabs, saveStoredWorkspaceTabs } from '../../../entities/workspace-tab/model/browser-storage.js';
+import { archiveWorkspaceTabs } from '../../../entities/workspace-tab/model/archive-tabs.js';
 import type { Workspace } from '../../../entities/workspace/model/workspace.js';
 import { startArchiveThreadWorktree } from '../../../platform/tauri/projects/starts.js';
 import { deleteRepository } from '../../../platform/tauri/projects/workspace.js';
@@ -83,30 +84,34 @@ export function useDestructiveWorkspaceActions({
 
   const archiveThread = useCallback(async (threadId: string): Promise<void> => {
     const thread = workspace.value.threads.find((item) => item.id === threadId);
-    if (!thread || !window.confirm(`Archive "${thread.title}" and remove its active worktree folder?`)) return;
+    if (!thread) return;
     const release = await releaseDoomedWorktrees(new Set([threadId]));
     if (release === 'refused') return;
     try {
-      const threadTabs = (
-        workspace.tabsByThreadRef.current[threadId]
-        ?? (workspace.activeThreadId === threadId ? workspace.tabs : null)
-      )?.tabs ?? [];
+      const savedTabs = workspace.activeThreadIdRef.current === threadId
+        ? workspace.tabsRef.current
+        : workspace.tabsByThreadRef.current[threadId] ?? loadStoredWorkspaceTabs(threadId);
+      const threadTabs = savedTabs?.tabs ?? [];
       const sessionIds = new Set(threadTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []));
       for (const conversationId of sessionIds) void voice.unbindConversation(conversationId);
       if (workspace.activeThreadId === threadId) void voice.release();
 
       await terminal.closeThread(threadId);
       await operations.runOperation(await startArchiveThreadWorktree(threadId));
+      if (savedTabs) saveStoredWorkspaceTabs(threadId, archiveWorkspaceTabs(savedTabs));
       const remaining = workspace.value.threads.filter((item) => item.id !== threadId);
       workspace.setValue((current) => ({ ...current, threads: current.threads.filter((item) => item.id !== threadId) }));
       delete workspace.tabsByThreadRef.current[threadId];
-      removeStoredWorkspaceTabs(threadId);
       const repositoryHasThreadsLeft = remaining.some((item) => item.repositoryId === thread.repositoryId);
-      if (workspace.activeThreadId === threadId) workspace.setActiveThreadId(remaining[0]?.id ?? null);
+      if (workspace.activeThreadIdRef.current === threadId) {
+        workspace.setActiveThreadId(null);
+        workspace.setTabs(emptyWorkspaceTabs());
+        navigation.navigate('home');
+      }
       if (!repositoryHasThreadsLeft && release === 'unaffected') navigation.navigate('home');
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) {
-        feedback.setRepositoryFlowError(errorMessage(error));
+        feedback.setRepositoryFlowError(errorMessage(error, 'Could not archive this work tree. Try again.'));
       }
     }
   }, [feedback, navigation, operations, releaseDoomedWorktrees, terminal, voice, workspace]);

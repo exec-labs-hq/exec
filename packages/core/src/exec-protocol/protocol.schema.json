@@ -793,6 +793,7 @@
         "agent_session_catalog_page",
         "agent_session_catalog_refresh",
         "agent_session_continue",
+        "agent_session_get_source_path",
         "agent_session_resume",
         "archive_task_conversation",
         "authorize_document_path",
@@ -934,6 +935,7 @@
         "rename_markdown_file",
         "rename_workspace_entry",
         "resolve_workspace_file_link",
+        "restore_archived_task",
         "restore_markdown_file",
         "reveal_path",
         "reveal_workspace_entry",
@@ -952,8 +954,11 @@
         "start_archive_worktree",
         "start_clone",
         "start_create_worktree",
+        "start_delete_archived_task",
+        "start_delete_archived_worktree",
         "start_install_scaffold_requirement",
         "start_register_repository",
+        "start_restore_archived_worktree",
         "start_scaffold",
         "storage_reclaim",
         "storage_usage",
@@ -1081,6 +1086,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "29c5bc4e831cb4064f69a796614cfdd87033b33aecb77620e12b62c625387077",
-  "x-protocol-version": 700824654
+  "x-protocol-hash": "924873229767ca27bc4b9a8d624baae537ca2193eb0ec8eb10a8c963e32d883a",
+  "x-protocol-version": 2454221602
 }

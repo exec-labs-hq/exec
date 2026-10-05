@@ -1,6 +1,6 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
 import { SquareKanban } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -39,7 +39,13 @@ export function PlanBoard({
   if (!repositoryId) {
     return (
       <div className="grid h-full place-items-center px-6">
-        <EmptyState title="Open a repository" description="Plans appear here after you open a repository." />
+        <EmptyStateCard
+          variant="hero"
+          icon={<SquareKanban className="size-6" />}
+          title="Open a repository"
+          description="Plans appear here after you open a repository."
+          className="min-w-[480px] max-w-[480px] px-10 py-6"
+        />
       </div>
     );
   }
@@ -54,15 +60,12 @@ export function PlanBoard({
   if (items.length === 0) {
     return (
       <div className="grid h-full place-items-center px-6">
-        <EmptyState
-          className="rounded-card border-2 border-dotted border-muted-foreground/50 px-10 py-6 min-w-[480px] !gap-2.5 whitespace-nowrap [&_*]:whitespace-nowrap [&>div]:max-w-none [&_h3]:leading-tight"
-          icon={(
-            <div className="flex size-10 items-center justify-center text-muted-foreground">
-              <SquareKanban className="size-6" />
-            </div>
-          )}
+        <EmptyStateCard
+          variant="hero"
+          icon={<SquareKanban className="size-6" />}
           title="No plans yet"
           description="Plans appear here when an agent creates one in Plan mode."
+          className="min-w-[480px] max-w-[480px] px-10 py-6"
         />
       </div>
     );

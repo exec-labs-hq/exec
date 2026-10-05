@@ -31,7 +31,7 @@ impl Store {
         let connection = self.connection.lock().map_err(|_| "store unavailable")?;
         connection
             .query_row(
-                "SELECT object.conversation_id,object.sha256,object.byte_count,object.storage_path \
+                "SELECT object.conversation_id,object.sha256,object.byte_count,object.storage_path,object.media_type \
                  FROM artifact_objects AS object \
                  WHERE object.id=?1 AND object.user_id=?2 AND object.deleted_at IS NULL AND EXISTS( \
                    SELECT 1 FROM conversation_item_artifacts AS link \
@@ -52,6 +52,7 @@ impl Store {
                             )
                         })?,
                         storage_path: PathBuf::from(row.get::<_, String>(3)?),
+                        media_type: row.get(4)?,
                     })
                 },
             )

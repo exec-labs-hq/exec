@@ -85,3 +85,5 @@ pub fn initial_size(cols: u16, rows: u16) -> PtySize {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, unix))]
+mod workspace_registration_tests;

@@ -5,6 +5,7 @@ import { useNotifications } from '../../notifications/public.js';
 import { badgeLabel } from '../../notifications/model/notification-types.js';
 import {
   AgentSettingsGlyph,
+  ArchiveGlyph,
   BrowserGlyph,
   LockGlyph,
   MemoryGlyph,
@@ -28,6 +29,7 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = 
   { id: 'memory', label: 'Memory', icon: MemoryGlyph },
   { id: 'usage', label: 'Usage', icon: UsageGlyph },
   { id: 'voice', label: 'Voice & Audio', icon: VoiceModeGlyph },
+  { id: 'archive', label: 'Archive', icon: ArchiveGlyph },
   { id: 'permissions', label: 'Permissions', icon: ShieldGlyph },
   { id: 'privacy', label: 'Privacy & Data', icon: LockGlyph },
 ];

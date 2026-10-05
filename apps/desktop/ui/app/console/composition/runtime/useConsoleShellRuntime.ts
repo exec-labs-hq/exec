@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react';
 
 import { loadWorkspace } from '../../../../platform/tauri/projects/workspace.js';
+import { onArchiveRestored } from '../../../../platform/tauri/projects/archive-events.js';
 import { useRepositoryFlow, useRepositoryOperation } from '../../../../features/projects/public.js';
 import { execClerkAppearance } from '../../../../platform/clerk/clerk-appearance.js';
 import { useConfirmLeave } from '../../navigation/public.js';
@@ -47,13 +48,23 @@ export function useConsoleShellRuntime({ root, workspace }: ConsoleShellRuntimeI
 
   useEffect(() => {
     let active = true;
-    void loadWorkspace()
-      .then((stored) => {
-        if (active) root.setWorkspace(stored);
-      })
-      .catch(() => repositoryFlow.setRepositoryFlowError('Projects could not be loaded. Try again.'));
+    let generation = 0;
+    const refresh = () => {
+      const request = ++generation;
+      void loadWorkspace().then((stored) => {
+        if (active && request === generation) root.setWorkspace(stored);
+      }).catch(() => {
+        if (active && request === generation)
+          repositoryFlow.setRepositoryFlowError('Projects could not be loaded. Try again.');
+      });
+    };
+    const stop = onArchiveRestored((kind) => {
+      if (kind === 'project') refresh();
+    });
+    refresh();
     return () => {
       active = false;
+      stop();
     };
   }, []);
 

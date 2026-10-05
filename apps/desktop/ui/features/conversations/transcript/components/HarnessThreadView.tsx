@@ -47,6 +47,9 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
             onViewChanges={props.onViewChanges}
             onReviewChanges={props.onReviewChanges}
             workspaceFileLinks={props.workspaceFileLinks}
+            bottomInset={props.bottomInset}
+            onForkToManaged={props.onForkToManaged}
+            onForkToTerminal={props.onForkToTerminal}
           />
         </>
       )}

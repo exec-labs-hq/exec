@@ -11,6 +11,7 @@ use exec_domain::VerifiedPrincipal;
 use serde::Deserialize;
 
 use super::super::support::{decode, to_json, unsupported};
+use super::session_delegation::issue_session_delegation;
 use crate::services::Services;
 
 pub(super) fn dispatch(
@@ -33,10 +34,12 @@ pub(super) fn dispatch(
             // Plan mode is different: it promises a native-owned artifact
             // directory and must refuse creation when that contract is absent.
             let conversation_id = uuid::Uuid::new_v4().to_string();
-            let delegation = services
-                .delegations
-                .issue_root(principal, args.thread_id.clone(), conversation_id.clone())
-                .ok();
+            let delegation = issue_session_delegation(
+                services,
+                principal,
+                args.thread_id.clone(),
+                conversation_id.clone(),
+            );
             if planning_request.is_some() && delegation.is_none() {
                 return Err(ServiceError::new(
                     "planning_unavailable",
@@ -89,10 +92,12 @@ pub(super) fn dispatch(
                         true,
                     )
                 })?;
-            let delegation = services
-                .delegations
-                .issue_root(principal, binding.thread_id, args.conversation_id.clone())
-                .ok();
+            let delegation = issue_session_delegation(
+                services,
+                principal,
+                binding.thread_id,
+                args.conversation_id.clone(),
+            );
             if planning_required && delegation.is_none() {
                 return Err(ServiceError::new(
                     "planning_unavailable",

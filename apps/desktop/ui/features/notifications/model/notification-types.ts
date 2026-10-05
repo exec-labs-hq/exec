@@ -149,8 +149,8 @@ export function sourcesOf(notifications: Notification[]): string[] {
 }
 
 /**
- * `memory` → `Memory`. The producer id is never shown raw. Loop runs still
- * report under their historic `goals` producer id.
+ * `memory` → `Memory`. The producer id is never shown raw. Existing notifications
+ * retain their historic `goals` producer id.
  */
 export function sourceTitle(source: string): string {
   if (source === 'goals') return 'Loops';

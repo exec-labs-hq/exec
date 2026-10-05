@@ -1,4 +1,6 @@
 import { execFile as execFileCallback } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,11 +102,24 @@ async function assertExecutable(pathname) {
 
 async function stageOne({ source, destination }) {
   await assertExecutable(source);
+  // Watched native rebuilds must not modify unchanged packaging inputs.
+  try {
+    await assertExecutable(destination);
+    if (await digest(source) === await digest(destination)) return;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
   await mkdir(path.dirname(destination), { recursive: true });
   const temporary = `${destination}.${process.pid}.staging`;
   await copyFile(source, temporary);
   await chmod(temporary, 0o755);
   await rename(temporary, destination);
+}
+
+async function digest(pathname) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(pathname)) hash.update(chunk);
+  return hash.digest('hex');
 }
 
 export async function buildAndStage(targets, {
@@ -116,6 +131,7 @@ export async function buildAndStage(targets, {
     await run('cargo', [
       'build',
       '--manifest-path', path.join(root, 'apps', 'desktop', 'src-tauri', 'Cargo.toml'),
+      '--target-dir', path.join(root, 'apps', 'desktop', 'src-tauri', 'target'),
       '--locked',
       '--release',
       '--target', target,

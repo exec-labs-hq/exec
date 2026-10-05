@@ -15,12 +15,18 @@ import { ThreadDecisionReceipt } from './ThreadDecisionReceipt.js';
 import { ThreadQuestionRequest } from './ThreadQuestionRequest.js';
 import { ToolCallRow } from './ToolCallRow.js';
 import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
+import type { TerminalPromptAgent } from '../../../terminal/public.js';
+import { AssistantMessageFooter } from './AssistantMessageFooter.js';
 import { toolChipText } from '../model/tool-presentation.js';
 
 interface TranscriptItemProps {
   item: HarnessLedgerItem;
   decision?: PendingHarnessDecision;
   settled?: SettledHarnessDecision;
+  turnDurationSeconds?: number | null;
+  isLastAssistantItem?: boolean;
+  turnSettled?: boolean;
+  bottomInset?: number;
   onOpenAttachment: (
     item: HarnessLedgerItem,
     attachments: readonly TranscriptAttachment[],
@@ -29,6 +35,8 @@ interface TranscriptItemProps {
   onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
   onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
+  onForkToManaged?: (harnessId: string, displayName: string) => void;
+  onForkToTerminal?: (agent: TerminalPromptAgent) => void;
 }
 
 /** Renders one durable ledger item without owning transcript state or native actions. */
@@ -36,10 +44,16 @@ export function TranscriptItem({
   item,
   decision,
   settled,
+  turnDurationSeconds,
+  isLastAssistantItem,
+  turnSettled,
+  bottomInset,
   onOpenAttachment,
   onRespond,
   onOpenOutput,
   workspaceFileLinks,
+  onForkToManaged,
+  onForkToTerminal,
 }: TranscriptItemProps): JSX.Element | null {
   if (item.kind === 'user_message' || item.kind === 'command') {
     const parsed = parseMessageAttachments(item.textContent);
@@ -74,6 +88,7 @@ export function TranscriptItem({
     );
   }
   if (item.kind === 'assistant_message') {
+    const showFooter = Boolean(isLastAssistantItem && turnSettled);
     return (
       <div className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
         {item.recovered && (
@@ -81,6 +96,16 @@ export function TranscriptItem({
         )}
         <ThreadAssistantMessage content={item.textContent ?? ''} workspaceFileLinks={workspaceFileLinks} />
         <GenericContentBlocks item={item} ArtifactBlock={ArtifactOutputBlock} />
+        {showFooter && (
+          <AssistantMessageFooter
+            content={item.textContent ?? ''}
+            createdAt={item.createdAt}
+            durationSeconds={turnDurationSeconds}
+            bottomInset={bottomInset}
+            onForkToManaged={onForkToManaged}
+            onForkToTerminal={onForkToTerminal}
+          />
+        )}
       </div>
     );
   }

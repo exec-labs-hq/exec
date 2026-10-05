@@ -44,7 +44,7 @@ impl Store {
                 "SELECT conv.user_id, conv.harness_id, conv.native_session_id, repo.path \
                  FROM conversations conv \
                  JOIN threads thread ON thread.id = conv.thread_id \
-                 JOIN repositories repo ON repo.id = thread.repository_id \
+                 LEFT JOIN repositories repo ON repo.id = thread.repository_id \
                  WHERE conv.id = ?1 AND conv.deleted_at IS NULL",
                 params![conversation_id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

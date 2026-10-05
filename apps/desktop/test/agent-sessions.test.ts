@@ -373,7 +373,7 @@ test('session views are final feature owners without a console dependency', () =
 });
 
 test('continuing names its destination and states what is shared', () => {
-  assert.match(continueSource, /Continue with \{chosen\.name\}\?/);
+  assert.match(continueSource, /Fork with \{chosen\.name\}\?/);
   // The disclosure includes the uncomfortable half, or it is not one.
   assert.match(continueSource, /read-only history/);
   assert.match(continueSource, /will be given the location of that session/);
@@ -384,29 +384,29 @@ test('continuing names its destination and states what is shared', () => {
   assert.match(continueSource, /if \(chosen\) setChosen\(null\);\s*else onCancel\(\);/);
 });
 
-test('a continuation excerpt never enters the renderer at all', () => {
-  // The renderer carries a single-use ticket. Native code holds the text and
-  // redeems the ticket inside the ordinary send path.
+test('continuations keep transcript content in native snapshots', () => {
+  // Managed forks redeem a ticket; terminal launch prompts carry only the
+  // handoff instructions and snapshot location, not a transcript excerpt.
   const contract = agentSessionContractSource.slice(
     agentSessionContractSource.indexOf('export type AgentSessionContinueOutcome'),
   );
   assert.doesNotMatch(contract, /prompt|excerpt|transcript/i);
   assert.match(contract, /ticketId: string/);
-  // Both destinations redeem a ticket. Neither is handed the text.
   assert.match(workspaceCommandsSource, /useAgentSessionCommands,[\s\S]*?from '\.\.\/\.\.\/\.\.\/\.\.\/features\/terminal\/public\.js'/);
   assert.match(terminalPortSource, /useAgentSessionCommands.*sessions\/useAgentSessionCommands/);
   assert.match(
     commandsSource,
     /sendHarnessText\(ready\.binding\.sessionId, '', \[\], outcome\.displayText, outcome\.ticketId\)/,
   );
-  assert.match(commandsSource, /sendTerminalContinuation\(target\.threadId, target\.slotId, outcome\.agentName, outcome\.ticketId\)/);
+  assert.match(commandsSource, /await agentSessionGetSourcePath\(repositoryId, session\.id, thread\.id\)/);
+  assert.match(commandsSource, /source\.continuationPrompt, thread\.id, true/);
   assert.doesNotMatch(commandsSource, /outcome\.prompt/);
 });
 
 test('continuation offers both experiences, and routes each to its own delivery', () => {
   assert.match(continueSource, /id: `chat:\$\{harness\.harnessId\}`/);
-  assert.match(continueSource, /id: `terminal:\$\{agent\.id\.replace/);
-  assert.match(continueSource, /label="Chat agents"/);
+  assert.match(continueSource, /id: agent\.id/);
+  assert.match(continueSource, /label="Managed agents"/);
   assert.match(continueSource, /label="Terminal agents"/);
 });
 
@@ -447,6 +447,6 @@ test('Agent Sessions commands preserve active and stored-worktree placement', ()
   assert.match(commandsSource, /platform\/tauri\/harness\/agent-sessions\.js'/);
   assert.match(commandsSource, /if \(outcome\.threadId === activeThreadIdRef\.current\)/);
   assert.match(commandsSource, /workspaceTabsByThreadRef\.current\[thread\.id\] = existing/);
-  assert.match(commandsSource, /if \(outcome\.kind === 'terminal'\)/);
+  assert.match(commandsSource, /if \(destinationAgentId\.startsWith\('terminal:'\)\)/);
   assert.match(commandsSource, /const chat = createUntitledChat\(thread\.id\)/);
 });

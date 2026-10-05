@@ -19,9 +19,9 @@ import {
 import {
   useAgentSessionCommands,
   createTerminalSessionId,
-  sendTerminalContinuation,
   sendTerminalPrompt,
   useTerminalPromptDelivery,
+  useTerminalAgentCatalog,
   type useTerminalTabCommands,
 } from '../../../../features/terminal/public.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
@@ -39,10 +39,13 @@ interface ConsoleWorkspaceCommandsInput {
 
 /** Composes final workspace, terminal, review, and recovery command ports. */
 export function useConsoleWorkspaceCommands({ conversation, root, shell, terminal, workspace }: ConsoleWorkspaceCommandsInput) {
+  const { items: terminalAgents } = useTerminalAgentCatalog();
   const terminalDelivery = useTerminalPromptDelivery({
     activeThread: workspace.activeThread,
+    threads: root.workspace.threads,
     navigate: shell.navigate,
     openTerminalAgentTab: terminal.openTerminalAgentTab,
+    openFreshTerminalAgentTab: terminal.openFreshTerminalAgentTab,
     sendTerminalPrompt,
     workspaceTabs: workspace.workspaceTabs,
   });
@@ -52,9 +55,9 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     activeThreadIdRef: workspace.activeThreadIdRef,
     createTerminalSessionId,
     harnessReadyByConversation: root.harnessReadyByConversation,
-    openTerminalAgentTab: terminal.openTerminalAgentTab,
+    terminalAgents,
+    prefillTerminalAgentPrompt: terminalDelivery.prefillTerminalAgentPrompt,
     openThreadWorkspace: workspace.openThreadWorkspace,
-    sendTerminalContinuation,
     setRouteDirect: root.setRouteDirect,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     workspaceTabs: workspace.workspaceTabs,

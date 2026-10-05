@@ -56,6 +56,23 @@ pub fn db_path(home: &Path) -> PathBuf {
     home.join(".gemini/antigravity-cli/conversation_summaries.db")
 }
 
+/// The readable JSONL transcript Antigravity keeps for one session.
+///
+/// `conversations/<id>.db` is the live store and is not human readable; the
+/// transcript beside the session's `brain` folder is. The full log is preferred.
+/// Returns `None` for an id that is not a safe file name or has no transcript.
+pub fn transcript_path(home: &Path, session_id: &str) -> Option<PathBuf> {
+    let session_id = super::validated_session_id(session_id)?;
+    let logs = home
+        .join(".gemini/antigravity-cli/brain")
+        .join(session_id)
+        .join(".system_generated/logs");
+    ["transcript_full.jsonl", "transcript.jsonl"]
+        .into_iter()
+        .map(|name| logs.join(name))
+        .find(|path| path.is_file())
+}
+
 /// One source-backed Antigravity session fact.
 #[derive(Debug, Clone)]
 pub struct AntigravitySessionFact {

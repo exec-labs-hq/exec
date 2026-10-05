@@ -51,3 +51,5 @@ export type {
   TurnTermination,
 } from './transcript/public.js';
 export { surfaceBottomInset } from './transcript/model/composer-clearance.js';
+export type { ComposerContextItem } from './composer/context/public.js';
+export { useForkContinuation } from './runtime/useForkContinuation.js';

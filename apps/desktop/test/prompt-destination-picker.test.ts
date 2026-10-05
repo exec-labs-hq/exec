@@ -168,15 +168,16 @@ test('every open document can be chosen, and the chosen one is on screen', () =>
   assert.match(destinationHookSource, /onSelectConversation: \(\) => \{?\s*setPinnedDocumentTabId\(null\);/);
 });
 
-test('the destination selector is right-aligned immediately before attached context', () => {
+test('the destination selector stays right-aligned beside the agent selectors', () => {
   const harnessPickerPosition = composerSelectorRowSource.indexOf('<HarnessModelPicker');
   const destinationPickerPosition = composerSelectorRowSource.indexOf('<PromptDestinationPicker');
-  const contextItemsPosition = composerSelectorRowSource.indexOf('<ComposerContextChips');
 
   assert.match(composerControllerSource, /const pickerDestination = layout === 'docked'/);
   assert.match(composerSelectorRowSource, /className="ml-auto flex min-w-0[^"]*items-center gap-1[^"]*"/);
   assert.ok(harnessPickerPosition < destinationPickerPosition);
-  assert.ok(destinationPickerPosition < contextItemsPosition);
+  // Attached session context lives in the attachment row, independently of
+  // the destination selector, and has its own component coverage.
+  assert.doesNotMatch(composerSelectorRowSource, /<ComposerContextChips/);
   assert.match(pickerSource, /bottom-\[calc\(100%\+6px\)\] right-0/);
 });
 

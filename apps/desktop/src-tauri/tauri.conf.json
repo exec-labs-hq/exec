@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.exec.app",
   "build": {
+    "runner": "../../../scripts/build/desktop-cargo-runner.sh",
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
     "beforeDevCommand": "npm run prepare-execd-bundle && npm run dev",

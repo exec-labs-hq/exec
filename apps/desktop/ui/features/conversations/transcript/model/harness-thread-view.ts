@@ -1,4 +1,5 @@
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
+import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { TranscriptOutput } from '../hooks/useTranscriptActions.js';
 import type { TranscriptTask } from './task-markers.js';
 import type { WorkspaceFileLinkPort } from './thread-primitives.js';
@@ -22,4 +23,6 @@ export interface HarnessThreadViewProps {
   onSnapshotLoaded?: (snapshot: HarnessConversationSnapshot) => void;
   onOpenOutput?: (input: TranscriptOutput) => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
+  onForkToManaged?: (harnessId: string, displayName: string) => void;
+  onForkToTerminal?: (agent: TerminalPromptAgent) => void;
 }

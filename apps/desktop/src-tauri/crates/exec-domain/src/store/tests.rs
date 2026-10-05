@@ -813,15 +813,15 @@ fn managed_worktree_repoint_succeeds_without_plan_binding_storage() {
 }
 
 #[test]
-fn retired_worktree_cleanup_succeeds_without_plan_binding_storage() {
+fn archived_worktree_location_cannot_be_retired_by_startup_cleanup() {
     let store = store_with_conversation();
     store.mark_thread_archiving("user-1", "thread-1").unwrap();
     store
         .finish_thread_archive("user-1", "thread-1", "archive-1", 2)
         .unwrap();
-    store
+    assert!(store
         .retire_managed_worktree_path("user-1", "thread-1", "/tmp/thread-1")
-        .unwrap();
+        .is_err());
 
     let connection = store.connection.lock().unwrap();
     let path: String = connection
@@ -831,7 +831,7 @@ fn retired_worktree_cleanup_succeeds_without_plan_binding_storage() {
             |row| row.get(0),
         )
         .unwrap();
-    assert!(path.is_empty());
+    assert_eq!(path, "/tmp/thread-1");
 }
 
 #[test]

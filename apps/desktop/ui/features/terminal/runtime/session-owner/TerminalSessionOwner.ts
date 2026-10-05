@@ -49,6 +49,12 @@ export class TerminalSessionOwner {
 
   reveal(threadId: string, slotId: string, cwd: string, launch: TerminalLaunch = SHELL_LAUNCH): Promise<void> {
     const session = this.store.getOrCreate(threadId, slotId, cwd, launch);
+    // Returning to an ended agent is a view action. Only explicit Restart may
+    // replace its process; opening the view must not silently lose its history.
+    if (session.state === 'closed'
+      && (session.launch.kind === 'agent' || session.launch.kind === 'agent-session')) {
+      return Promise.resolve();
+    }
     session.startRequested = true;
     return this.reconciler.reconcile(session);
   }

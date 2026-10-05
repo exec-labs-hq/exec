@@ -73,6 +73,7 @@ pub struct ManagedWorktreePath {
     pub worktree_path: String,
     pub repository: Repository,
     pub retired: bool,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

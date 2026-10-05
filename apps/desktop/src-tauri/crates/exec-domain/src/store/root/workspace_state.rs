@@ -3,6 +3,15 @@ use crate::store::goals::archive_repository_goals_in_transaction;
 
 impl Store {
     pub fn load_workspace(&self, user_id: &str) -> Result<WorkspaceStore, String> {
+        self.load_workspace_with_archives(user_id, false)
+    }
+
+    /// Settings can include durable archives without changing active workspace hydration.
+    pub fn load_workspace_with_archives(
+        &self,
+        user_id: &str,
+        include_archived: bool,
+    ) -> Result<WorkspaceStore, String> {
         let connection = self.lock_connection()?;
         let mut repositories_statement = connection
             .prepare(
@@ -18,12 +27,23 @@ impl Store {
 
         let mut threads_statement = connection
             .prepare(
-                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at,kind \
-                 FROM threads WHERE user_id=?1 AND kind='repository' AND deleted_at IS NULL AND state='active' ORDER BY last_active DESC",
+                "SELECT id,repository_id, \
+                   CASE WHEN title=id OR title='' OR lower(title)='untitled' THEN \
+                     COALESCE((SELECT conversation.title FROM conversations AS conversation \
+                       WHERE conversation.thread_id=threads.id AND conversation.user_id=?1 \
+                         AND conversation.deleted_at IS NULL AND conversation.title<>'' \
+                         AND EXISTS(SELECT 1 FROM conversation_items AS item \
+                           WHERE item.conversation_id=conversation.id AND item.user_id=?1 \
+                             AND item.kind='user_message' AND item.deleted_at IS NULL) \
+                       ORDER BY conversation.created_at,conversation.id LIMIT 1),title) \
+                   ELSE title END, \
+                   branch,worktree_path,last_active,pinned,created_at,updated_at,state,archive_commit,archived_at,kind \
+                 FROM threads WHERE user_id=?1 AND kind='repository' AND deleted_at IS NULL \
+                   AND (state='active' OR (?2 AND state='archived')) ORDER BY last_active DESC",
             )
             .map_err(db_error)?;
         let threads = threads_statement
-            .query_map([user_id], thread_from_row)
+            .query_map(params![user_id, include_archived], thread_from_row)
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
@@ -90,5 +110,76 @@ impl Store {
             )
             .map_err(db_error)?;
         transaction.commit().map_err(db_error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::store::tests::store_with_conversation;
+
+    #[test]
+    fn legacy_tree_names_use_the_first_saved_task_but_preserve_explicit_titles() {
+        let store = store_with_conversation();
+        store.connection.lock().unwrap().execute_batch(
+            "UPDATE threads SET title=id; \
+             UPDATE conversations SET title='Fix project search performance'; \
+             INSERT INTO conversation_items(id,conversation_id,user_id,sequence,source,kind,content_origin,created_at) \
+               VALUES('item-1','conversation-1','user-1',1,'user','user_message','human_provided',1);",
+        ).unwrap();
+        assert_eq!(
+            store.load_workspace("user-1").unwrap().threads[0].title,
+            "Fix project search performance"
+        );
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute("UPDATE threads SET title='Chosen workspace name'", [])
+            .unwrap();
+        assert_eq!(
+            store.load_workspace("user-1").unwrap().threads[0].title,
+            "Chosen workspace name"
+        );
+        assert!(store
+            .load_workspace("other-user")
+            .unwrap()
+            .threads
+            .is_empty());
+    }
+
+    #[test]
+    fn archive_listing_is_opt_in_owned_and_excludes_incomplete_or_deleted_trees() {
+        let store = store_with_conversation();
+        assert_eq!(store.load_workspace("user-1").unwrap().threads.len(), 1);
+        store.mark_thread_archiving("user-1", "thread-1").unwrap();
+        assert!(store
+            .load_workspace_with_archives("user-1", true)
+            .unwrap()
+            .threads
+            .is_empty());
+        store
+            .finish_thread_archive("user-1", "thread-1", "archive-1", 2)
+            .unwrap();
+        assert!(store.load_workspace("user-1").unwrap().threads.is_empty());
+        let archives = store.load_workspace_with_archives("user-1", true).unwrap();
+        assert_eq!(archives.threads.len(), 1);
+        assert_eq!(
+            archives.threads[0].archive_commit.as_deref(),
+            Some("archive-1")
+        );
+        assert_eq!(archives.threads[0].archived_at, Some(2));
+        assert!(store
+            .load_workspace_with_archives("other-user", true)
+            .unwrap()
+            .threads
+            .is_empty());
+        store
+            .soft_delete_repository("user-1", "repository-1")
+            .unwrap();
+        assert!(store
+            .load_workspace_with_archives("user-1", true)
+            .unwrap()
+            .threads
+            .is_empty());
     }
 }

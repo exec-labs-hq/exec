@@ -7,6 +7,7 @@ import type { TerminalLaunch } from '../runtime/session-owner/contracts.js';
 import type { TerminalWorkerOutcome } from '../../../entities/workspace-tab/model/types.js';
 import { useThreadRun } from '../../orchestration/public.js';
 import { WorkerSettledCard } from './WorkerSettledCard.js';
+import { ArchivedTerminalView } from './ArchivedTerminalView.js';
 
 export interface TerminalViewProps {
   readonly slotId: string;
@@ -15,6 +16,7 @@ export interface TerminalViewProps {
   readonly cwd: string;
   readonly launch?: TerminalLaunch;
   readonly workerOutcome?: TerminalWorkerOutcome;
+  readonly pausedByArchive?: true;
   readonly onClose?: () => void;
   readonly onOpenBrowserUrl?: (url: string) => void;
 }
@@ -42,6 +44,7 @@ export function TerminalView({
   cwd,
   launch = { kind: 'shell' },
   workerOutcome,
+  pausedByArchive,
   onClose,
   onOpenBrowserUrl,
 }: TerminalViewProps): React.JSX.Element {
@@ -73,6 +76,8 @@ export function TerminalView({
   const failureCopy = failure && isAgent ? agentStatusCopy(displayName, 'error', failure as AgentReason) : null;
   const canRestart = isAgent && stopped && failure !== 'definition_unavailable' && failure !== 'disabled';
   const hasOutput = (session?.outputBytes ?? 0) > 0;
+
+  if (pausedByArchive) return <ArchivedTerminalView title={title} onClose={onClose} />;
 
   if (isQueuedWorker) {
     return (

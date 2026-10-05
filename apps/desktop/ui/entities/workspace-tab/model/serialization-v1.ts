@@ -61,6 +61,7 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             threadId: tab.threadId,
             cwd: tab.cwd,
             launch,
+            pausedByArchive: tab.pausedByArchive,
             workerOutcome: tab.workerOutcome,
             delegation: tab.delegation,
           };

@@ -57,7 +57,7 @@ test('the delivery order is wait, type, then submit', () => {
   // they can be tested without a PTY. See `terminal-prompt-delivery.test.ts`.
   const readiness = read('../ui/features/terminal/model/terminal-delivery.ts');
   assert.match(readiness, /export const PROMPT_PAINT_BUDGET_MS = 2_500;/);
-  assert.match(readiness, /export const PROMPT_START_TIMEOUT_MS = 15_000;/);
+  assert.match(readiness, /export const PROMPT_START_TIMEOUT_MS = 45_000;/);
 });
 
 test('one terminal per agent per worktree, found before another is opened', () => {

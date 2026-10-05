@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import path from 'node:path';
 
@@ -9,6 +10,7 @@ import {
   parseStageArguments,
   repositoryRoot,
   stagePlan,
+  buildAndStage,
 } from './build-execd-sidecars.mjs';
 
 test('the sidecar staging CLI accepts only explicit macOS build selections', () => {
@@ -45,4 +47,36 @@ test('Tauri declares every staged executable input', async () => {
     'binaries/exec-memoryd',
     'binaries/exec-memory-ingest',
   ]);
+});
+
+test('each Tauri native rebuild prepares the executables launched beside the app', async () => {
+  const pathname = path.join(repositoryRoot, 'apps', 'desktop', 'src-tauri', 'tauri.conf.json');
+  const config = JSON.parse(await readFile(pathname, 'utf8'));
+  assert.equal(config.build.runner, '../../../scripts/build/desktop-cargo-runner.sh');
+});
+
+test('unchanged executables are not restaged and cannot trigger repeated native reloads', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'exec-staging-'));
+  try {
+    const plan = stagePlan([MACOS_TARGETS[0]], root);
+    for (const entry of plan) {
+      await mkdir(path.dirname(entry.source), { recursive: true });
+      await writeFile(entry.source, `fresh ${entry.name}`);
+      await chmod(entry.source, 0o755);
+    }
+    const options = { root, run: async (command, args) => {
+      assert.equal(command, 'cargo');
+      assert.equal(args[args.indexOf('--target-dir') + 1], path.join(root, 'apps/desktop/src-tauri/target'));
+      return { stdout: '' };
+    } };
+    await buildAndStage([MACOS_TARGETS[0]], options);
+    for (const entry of plan) await utimes(entry.destination, 1, 1);
+    await buildAndStage([MACOS_TARGETS[0]], options);
+    for (const entry of plan) assert.equal((await stat(entry.destination)).mtimeMs, 1000);
+    await writeFile(plan[0].source, 'updated daemon');
+    await buildAndStage([MACOS_TARGETS[0]], options);
+    assert.equal(await readFile(plan[0].destination, 'utf8'), 'updated daemon');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

@@ -16,8 +16,9 @@ test('Harness recovery starts an empty draft only for the active thread', async 
   assert.match(composition, /from '\.\.\/\.\.\/\.\.\/\.\.\/features\/conversations\/public\.js'/);
   assert.match(composition, /const \{ startNewHarnessChat \} = useHarnessRecoveryCommands\(\{[\s\S]*?activeThread: workspace\.activeThread,[\s\S]*?setRouteDirect: root\.setRouteDirect,[\s\S]*?setWorkspaceTabs: workspace\.setWorkspaceTabs,[\s\S]*?\}\)/s);
   assert.match(publicPort, /useHarnessRecoveryCommands.*workspace\/useHarnessRecoveryCommands/);
-  assert.match(command, /if \(!activeThread\) return/);
-  assert.match(command, /addHarnessDraftChat\(current, \{\s*threadId: activeThread\.id,\s*harnessId,\s*selectedModelId,\s*\}\)/s);
+  assert.match(command, /const threadId = targetThreadId \?\? activeThread\?\.id;/);
+  assert.match(command, /if \(!threadId\) return/);
+  assert.match(command, /addHarnessDraftChat\(current, \{\s*threadId,\s*harnessId,\s*selectedModelId,\s*\}\)/s);
   assert.match(command, /setRouteDirect\('live'\)/);
   assert.match(command, /entities\/workspace-tab\/model\/chat-tabs/);
   assert.doesNotMatch(command, /shared\/ipc|sessionId|transcript|setRepositoryFlowError|errorMessage/);

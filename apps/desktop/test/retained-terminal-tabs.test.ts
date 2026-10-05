@@ -21,7 +21,8 @@ test('terminal retention prioritizes active workspace tabs without taking lifecy
   assert.ok(activeAt >= 0 && activeAt < backgroundAt, 'active workspace terminals must be selected first');
   assert.match(retentionSource, /const key = `\$\{tab\.threadId\}:\$\{tab\.slotId\}`/);
   assert.match(retentionSource, /threadId: tab\.threadId,[\s\S]*?slotId: tab\.slotId,[\s\S]*?cwd: tab\.cwd,[\s\S]*?launch: tab\.launch/);
-  assert.match(retentionSource, /activeTerminals\.slice\(-MAX_RETAINED_TERMINALS\)/);
-  assert.match(retentionSource, /backgroundTerminals\.slice\(-remainingSlots\)/);
-  assert.match(retentionSource, /return \[\.\.\.cappedActive, \.\.\.cappedBackground\]/);
+  assert.match(retentionSource, /tab\.launch\.kind !== 'shell'/);
+  assert.match(retentionSource, /activeShells\.slice\(-MAX_RETAINED_TERMINALS\)/);
+  assert.match(retentionSource, /backgroundShells\.slice\(-remainingSlots\)/);
+  assert.match(retentionSource, /return \[\.\.\.agents, \.\.\.cappedActive, \.\.\.cappedBackground\]/);
 });

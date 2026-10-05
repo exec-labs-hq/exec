@@ -76,7 +76,9 @@ test('shows the loading, empty, no-repository, and error states from the Design 
   await render();
   expect(host.textContent).toContain('No plans yet');
   expect(host.textContent).toContain('Plans appear here when an agent creates one in Plan mode.');
-  expect(host.querySelector('.border-dotted')).not.toBeNull();
+  expect(host.querySelector('.border-border')).not.toBeNull();
+  expect(host.querySelector('.border-dashed')).not.toBeNull();
+  expect(host.querySelector('.border-dotted')).toBeNull();
   expect(host.querySelector('.lucide-square-kanban')).not.toBeNull();
 
   await render(null);

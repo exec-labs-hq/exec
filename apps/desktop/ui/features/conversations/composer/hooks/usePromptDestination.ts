@@ -50,6 +50,7 @@ export function usePromptDestination({
       // both are an agent waiting on a keyboard in this worktree, and the prompt
       // box reaches them the same way.
       tab.kind === 'terminal'
+      && !tab.pausedByArchive
       && tab.threadId === activeThreadId
       && tab.launch.kind !== 'shell'
         ? [{

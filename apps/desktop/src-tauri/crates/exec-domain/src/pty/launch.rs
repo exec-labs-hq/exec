@@ -93,6 +93,21 @@ impl PtyLaunch {
         }
     }
 
+    /// Curated Antigravity requires explicit workspace registration even when
+    /// the process cwd is set. Call only after validating the owned worktree;
+    /// custom executables never acquire vendor flags based on their filename.
+    pub(crate) fn with_workspace_registration(mut self, agent_id: &str, cwd: &Path) -> Self {
+        if agent_id == "terminal:curated:antigravity" {
+            if let Self::Agent { args, .. } = &mut self {
+                args.splice(
+                    0..0,
+                    ["--add-dir".into(), cwd.to_string_lossy().into_owned()],
+                );
+            }
+        }
+        self
+    }
+
     /// Build the command line. Program plus literal argv, never a shell string.
     pub(crate) fn into_command(self, cwd: PathBuf) -> Result<CommandBuilder, ServiceError> {
         let mut cmd = match self {

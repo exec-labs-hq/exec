@@ -9,7 +9,8 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import type { ChangeEntry } from '../../../../entities/workspace/model/files.js';
-import { ChevronDownGlyph, ChevronRightGlyph, FolderGlyph, RefreshGlyph } from '../../../../components/icons/index.js';
+import { CheckGlyph, ChevronDownGlyph, ChevronRightGlyph, FolderGlyph, RefreshGlyph } from '../../../../components/icons/index.js';
+import { EmptyStateCard } from '../../../../components/EmptyStateCard.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import {
   buildWorkspaceChangesTree,
@@ -78,8 +79,14 @@ export function WorkspaceChangesFileList({
       ) : error && empty ? (
         <p className="px-2 py-2 text-[13px] text-danger" role="alert">{error}</p>
       ) : empty ? (
-        <div className="grid min-h-40 place-items-center text-center text-[13px] text-muted-foreground">
-          <span>No changes in this worktree.</span>
+        <div className="p-2">
+          <EmptyStateCard
+            variant="hero"
+            icon={CheckGlyph}
+            title="No changes in this worktree."
+            description="Working tree is clean. Any changes you or an agent make will appear here."
+            className="px-4 py-8"
+          />
         </div>
       ) : (
         <div className="flex flex-col">

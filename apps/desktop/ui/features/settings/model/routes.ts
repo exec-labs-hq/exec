@@ -9,6 +9,7 @@ export const SETTINGS_TAB_IDS = [
   'memory',
   'usage',
   'voice',
+  'archive',
   'permissions',
   'privacy',
 ] as const;

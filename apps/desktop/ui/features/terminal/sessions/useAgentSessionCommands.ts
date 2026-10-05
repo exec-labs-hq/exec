@@ -7,8 +7,10 @@ import { bindHarnessChat, createUntitledChat, nameChatFromFirstMessage } from '.
 import { nextTerminalAgentTitle, openTerminalTab } from '../../../entities/workspace-tab/model/terminal-tabs.js';
 import { activateTab, emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { loadStoredWorkspaceTabs } from '../../../entities/workspace-tab/model/browser-storage.js';
-import { agentSessionContinue, agentSessionResume } from '../../../platform/tauri/harness/agent-sessions.js';
+import { agentSessionContinue, agentSessionGetSourcePath, agentSessionResume } from '../../../platform/tauri/harness/agent-sessions.js';
 import { createHarnessSession, sendHarnessText } from '../../../platform/tauri/harness/sessions.js';
+import type { TerminalAgentCatalogItem } from '../../../platform/tauri/terminal/catalog.js';
+import type { TerminalPromptAgent } from '../model/prompt.js';
 
 type HarnessSessionReady = Awaited<ReturnType<typeof createHarnessSession>>;
 
@@ -18,12 +20,9 @@ interface UseAgentSessionCommandsOptions {
   activeThreadIdRef: MutableRefObject<string | null>;
   createTerminalSessionId: () => string;
   harnessReadyByConversation: MutableRefObject<Record<string, HarnessSessionReady>>;
-  openTerminalAgentTab: (
-    thread: Pick<Thread, 'id' | 'worktreePath'>,
-    agent: { id: string; name: string; icon: string },
-  ) => { threadId: string; slotId: string };
+  terminalAgents: readonly Pick<TerminalAgentCatalogItem, 'id' | 'enabled' | 'readiness' | 'displayName' | 'icon' | 'acceptsLaunchPrompt'>[];
+  prefillTerminalAgentPrompt: (agent: TerminalPromptAgent, prompt: string, threadId?: string | null, submit?: boolean) => Promise<void>;
   openThreadWorkspace: (threadId: string) => void;
-  sendTerminalContinuation: (threadId: string, slotId: string, agentName: string, ticketId: string) => Promise<void>;
   setRouteDirect: (route: string) => void;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
   workspaceTabs: WorkspaceTabsState;
@@ -38,9 +37,9 @@ export function useAgentSessionCommands({
   activeThreadIdRef,
   createTerminalSessionId,
   harnessReadyByConversation,
-  openTerminalAgentTab,
+  terminalAgents,
+  prefillTerminalAgentPrompt,
   openThreadWorkspace,
-  sendTerminalContinuation,
   setRouteDirect,
   setWorkspaceTabs,
   workspaceTabs,
@@ -74,6 +73,7 @@ export function useAgentSessionCommands({
       if (outcome.threadId === activeThreadIdRef.current) {
         const existing = workspaceTabs.tabs.find(
           (tab) => tab.kind === 'terminal'
+            && !tab.pausedByArchive
             && tab.launch.kind === 'agent-session'
             && tab.launch.ticketId === outcome.ticketId,
         );
@@ -103,6 +103,7 @@ export function useAgentSessionCommands({
         ?? emptyWorkspaceTabs();
       const existing = base.tabs.find(
         (tab) => tab.kind === 'terminal'
+          && !tab.pausedByArchive
           && tab.launch.kind === 'agent-session'
           && tab.launch.ticketId === outcome.ticketId,
       );
@@ -150,19 +151,24 @@ export function useAgentSessionCommands({
     const thread = activeThread;
     if (!repositoryId || !thread) return 'repository_unavailable';
     try {
-      const outcome = await agentSessionContinue(repositoryId, session.id, destinationAgentId, thread.id);
-      if (outcome.kind === 'terminal') {
-        const target = openTerminalAgentTab(thread, {
-          id: outcome.agentId,
-          name: outcome.agentName,
-          icon: outcome.icon,
-        });
-        await sendTerminalContinuation(target.threadId, target.slotId, outcome.agentName, outcome.ticketId);
+      if (destinationAgentId.startsWith('terminal:')) {
+        const agent = terminalAgents.find((item) => item.id === destinationAgentId && item.enabled && item.readiness === 'ready');
+        if (!agent) return 'destination_unavailable';
+        const source = await agentSessionGetSourcePath(repositoryId, session.id, thread.id);
+        if (activeThreadIdRef.current !== thread.id) return 'working_copy_unavailable';
+        if (!source.continuationPrompt.trim()) return 'source_unavailable';
+        await prefillTerminalAgentPrompt({
+          id: agent.id, name: agent.displayName, icon: agent.icon, acceptsLaunchPrompt: agent.acceptsLaunchPrompt,
+        }, source.continuationPrompt, thread.id, true);
         return null;
       }
+      const outcome = await agentSessionContinue(repositoryId, session.id, destinationAgentId, thread.id);
+      if (activeThreadIdRef.current !== thread.id) return 'working_copy_unavailable';
+      if (outcome.kind !== 'managed') return 'destination_unavailable';
 
       const chat = createUntitledChat(thread.id);
       const ready = await createHarnessSession(thread.id, outcome.harnessId, null);
+      if (activeThreadIdRef.current !== thread.id) return 'working_copy_unavailable';
       harnessReadyByConversation.current[ready.binding.sessionId] = ready;
       setWorkspaceTabs((current) => bindHarnessChat(
         { tabs: [...current.tabs, chat], activeId: chat.id },
@@ -175,6 +181,7 @@ export function useAgentSessionCommands({
       ));
       setRouteDirect('live');
       await sendHarnessText(ready.binding.sessionId, '', [], outcome.displayText, outcome.ticketId);
+      if (activeThreadIdRef.current !== thread.id) return 'working_copy_unavailable';
       setWorkspaceTabs((current) => nameChatFromFirstMessage(
         current,
         ready.binding.sessionId,
@@ -188,8 +195,9 @@ export function useAgentSessionCommands({
     activeRepositoryId,
     activeThread,
     harnessReadyByConversation,
-    openTerminalAgentTab,
-    sendTerminalContinuation,
+    terminalAgents,
+    prefillTerminalAgentPrompt,
+    activeThreadIdRef,
     setRouteDirect,
     setWorkspaceTabs,
   ]);

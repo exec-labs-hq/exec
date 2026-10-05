@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 267,
-  "core_command_count": 194,
+  "command_count": 272,
+  "core_command_count": 199,
   "shell_command_count": 73,
   "commands": [
     {
@@ -18,6 +18,12 @@
     },
     {
       "name": "agent_session_continue",
+      "scope": "core",
+      "lane": "unary",
+      "area": "agent_sessions"
+    },
+    {
+      "name": "agent_session_get_source_path",
       "scope": "core",
       "lane": "unary",
       "area": "agent_sessions"
@@ -1361,6 +1367,12 @@
       "area": "shell"
     },
     {
+      "name": "restore_archived_task",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
       "name": "restore_markdown_file",
       "scope": "core",
       "lane": "unary",
@@ -1499,6 +1511,18 @@
       "area": "repository_operations"
     },
     {
+      "name": "start_delete_archived_task",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_delete_archived_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
       "name": "start_install_scaffold_requirement",
       "scope": "core",
       "lane": "unary",
@@ -1506,6 +1530,12 @@
     },
     {
       "name": "start_register_repository",
+      "scope": "core",
+      "lane": "unary",
+      "area": "repository_operations"
+    },
+    {
+      "name": "start_restore_archived_worktree",
       "scope": "core",
       "lane": "unary",
       "area": "repository_operations"

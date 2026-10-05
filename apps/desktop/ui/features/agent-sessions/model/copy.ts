@@ -28,7 +28,7 @@ export const AGENT_SESSIONS_COPY = {
   lastWeek: 'Last week',
   thisMonth: 'Earlier this month',
   earlier: 'Before that',
-  continue: 'Continue in new session',
+  continue: 'Fork session',
   tryAgain: 'Try again',
   refresh: 'Refresh',
   manageAgents: 'Manage agents',

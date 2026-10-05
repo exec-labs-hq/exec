@@ -479,7 +479,7 @@ test('a resume Codex rejects fails instead of silently starting a new thread', a
   );
 });
 
-test('resume reattaches to the recorded vendor thread id', async () => {
+test('resume reattaches to the recorded vendor thread with fresh delegation instructions', async () => {
   const harness = setup();
 
   const ready = await harness.adapter.resume({
@@ -488,12 +488,19 @@ test('resume reattaches to the recorded vendor thread id', async () => {
     worktreePath: WORKTREE,
     nativeSessionId: THREAD_ID,
     bindingGeneration: 1,
+    delegationEnvironment: {
+      capability: 'fresh-capability',
+      daemonEndpoint: '/tmp/execd.sock',
+      execctlDirectory: '/tmp/exec-bin',
+    },
   });
 
   const resume = harness.channel.requestsFor('thread/resume')[0];
   assert(resume, 'thread/resume request must be sent');
   assert.equal((resume.params as Record<string, unknown>).threadId, THREAD_ID);
   assert.equal(ready.session.nativeSessionId, THREAD_ID);
+  assert.equal(harness.channel.requestsFor('thread/start').length, 0);
+  assert.match(String((resume.params as Record<string, unknown>).developerInstructions), /separate Exec coding agent/i);
 });
 
 // --- the product promise -----------------------------------------------------

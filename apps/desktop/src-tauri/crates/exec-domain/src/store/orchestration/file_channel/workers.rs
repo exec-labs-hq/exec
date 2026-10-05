@@ -74,7 +74,8 @@ JOIN runs AS run ON run.id=worker.run_id
 JOIN threads AS thread ON thread.id=run.thread_id AND thread.user_id=run.user_id
 JOIN orchestration_worker_attempts AS attempt
   ON attempt.worker_id=worker.id AND attempt.generation=worker.current_generation
-WHERE run.phase<>'settled' AND attempt.state IN ('admitting','running')";
+WHERE run.phase<>'settled' AND attempt.state IN ('admitting','running')
+  AND thread.state='active' AND thread.deleted_at IS NULL";
 
 fn file_channel_worker_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileChannelWorker> {
     let role: String = row.get(4)?;
@@ -221,8 +222,18 @@ impl Store {
         run_id: &str,
         worker_id: &str,
     ) -> Result<String, String> {
-        let worker = self
-            .live_file_channel_worker(run_id, worker_id)?
+        // Keep admission state and directory creation under the same Store
+        // lock. Archival cannot mark the thread until this writer finishes,
+        // and a writer arriving after that transition cannot recreate it.
+        let guard = self.lock_connection()?;
+        let worker = guard
+            .query_row(
+                &format!("{LIVE_WORKER_QUERY} AND run.id=?1 AND worker.id=?2"),
+                params![run_id, worker_id],
+                file_channel_worker_from_row,
+            )
+            .optional()
+            .map_err(db_error)?
             .filter(|worker| worker.user_id == user_id)
             .ok_or_else(|| "The file control worker is unavailable.".to_string())?;
         let directory = crate::exec::file_channel::prepare_worker_directory(
@@ -231,6 +242,7 @@ impl Store {
             &worker.worker_id,
         )
         .map_err(|_| "The file control directory is unavailable.".to_string())?;
+        drop(guard);
         Ok(directory.to_string_lossy().into_owned())
     }
 

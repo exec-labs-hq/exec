@@ -3,6 +3,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'agent_session_catalog_page', area: 'agent_sessions', lane: 'unary' },
   { name: 'agent_session_catalog_refresh', area: 'agent_sessions', lane: 'unary' },
   { name: 'agent_session_continue', area: 'agent_sessions', lane: 'unary' },
+  { name: 'agent_session_get_source_path', area: 'agent_sessions', lane: 'unary' },
   { name: 'agent_session_resume', area: 'agent_sessions', lane: 'unary' },
   { name: 'archive_task_conversation', area: 'tasks', lane: 'unary' },
   { name: 'authorize_document_path', area: 'filesystem', lane: 'unary' },
@@ -162,6 +163,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'rename_markdown_file', area: 'filesystem', lane: 'unary' },
   { name: 'rename_workspace_entry', area: 'filesystem', lane: 'unary' },
   { name: 'resolve_workspace_file_link', area: 'filesystem', lane: 'unary' },
+  { name: 'restore_archived_task', area: 'repository_operations', lane: 'unary' },
   { name: 'restore_markdown_file', area: 'filesystem', lane: 'unary' },
   { name: 'reveal_path', area: 'filesystem', lane: 'unary' },
   { name: 'reveal_workspace_entry', area: 'filesystem', lane: 'unary' },
@@ -180,8 +182,11 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'start_archive_worktree', area: 'repository_operations', lane: 'unary' },
   { name: 'start_clone', area: 'repository_operations', lane: 'unary' },
   { name: 'start_create_worktree', area: 'repository_operations', lane: 'unary' },
+  { name: 'start_delete_archived_task', area: 'repository_operations', lane: 'unary' },
+  { name: 'start_delete_archived_worktree', area: 'repository_operations', lane: 'unary' },
   { name: 'start_install_scaffold_requirement', area: 'repository_operations', lane: 'unary' },
   { name: 'start_register_repository', area: 'repository_operations', lane: 'unary' },
+  { name: 'start_restore_archived_worktree', area: 'repository_operations', lane: 'unary' },
   { name: 'start_scaffold', area: 'repository_operations', lane: 'unary' },
   { name: 'storage_reclaim', area: 'storage', lane: 'unary' },
   { name: 'storage_usage', area: 'storage', lane: 'unary' },
@@ -200,6 +205,7 @@ export type CoreOperationName =
   | 'agent_session_catalog_page'
   | 'agent_session_catalog_refresh'
   | 'agent_session_continue'
+  | 'agent_session_get_source_path'
   | 'agent_session_resume'
   | 'archive_task_conversation'
   | 'authorize_document_path'
@@ -359,6 +365,7 @@ export type CoreOperationName =
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
   | 'resolve_workspace_file_link'
+  | 'restore_archived_task'
   | 'restore_markdown_file'
   | 'reveal_path'
   | 'reveal_workspace_entry'
@@ -377,8 +384,11 @@ export type CoreOperationName =
   | 'start_archive_worktree'
   | 'start_clone'
   | 'start_create_worktree'
+  | 'start_delete_archived_task'
+  | 'start_delete_archived_worktree'
   | 'start_install_scaffold_requirement'
   | 'start_register_repository'
+  | 'start_restore_archived_worktree'
   | 'start_scaffold'
   | 'storage_reclaim'
   | 'storage_usage'
@@ -397,6 +407,7 @@ export type UnaryOperationName =
   | 'agent_session_catalog_page'
   | 'agent_session_catalog_refresh'
   | 'agent_session_continue'
+  | 'agent_session_get_source_path'
   | 'agent_session_resume'
   | 'archive_task_conversation'
   | 'authorize_document_path'
@@ -538,6 +549,7 @@ export type UnaryOperationName =
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
   | 'resolve_workspace_file_link'
+  | 'restore_archived_task'
   | 'restore_markdown_file'
   | 'reveal_path'
   | 'reveal_workspace_entry'
@@ -556,8 +568,11 @@ export type UnaryOperationName =
   | 'start_archive_worktree'
   | 'start_clone'
   | 'start_create_worktree'
+  | 'start_delete_archived_task'
+  | 'start_delete_archived_worktree'
   | 'start_install_scaffold_requirement'
   | 'start_register_repository'
+  | 'start_restore_archived_worktree'
   | 'start_scaffold'
   | 'storage_reclaim'
   | 'storage_usage'

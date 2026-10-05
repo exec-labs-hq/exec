@@ -10,6 +10,7 @@ import {
 } from '../model/harness-transcript/public.js';
 import type { TurnDeltaTail } from '../model/stream.js';
 import type { TaskMarker } from '../model/task-markers.js';
+import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import { TaskDelimiter } from './TaskDelimiter.js';
 import { ThreadAssistantMessage } from './ThreadAssistantMessage.js';
 import { TranscriptItem } from './TranscriptItem.js';
@@ -32,6 +33,9 @@ interface HarnessThreadTimelineProps {
   onViewChanges?: () => void;
   onReviewChanges?: () => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
+  bottomInset?: number;
+  onForkToManaged?: (harnessId: string, displayName: string) => void;
+  onForkToTerminal?: (agent: TerminalPromptAgent) => void;
 }
 
 export function HarnessThreadTimeline({
@@ -51,6 +55,9 @@ export function HarnessThreadTimeline({
   onViewChanges,
   onReviewChanges,
   workspaceFileLinks,
+  bottomInset,
+  onForkToManaged,
+  onForkToTerminal,
 }: HarnessThreadTimelineProps): React.JSX.Element {
   return (
     <>
@@ -67,6 +74,11 @@ export function HarnessThreadTimeline({
               onOpenAttachment={onOpenAttachment}
               onRespond={onRespond}
               workspaceFileLinks={workspaceFileLinks}
+              isLastAssistantItem={true}
+              turnSettled={true}
+              bottomInset={bottomInset}
+              onForkToManaged={onForkToManaged}
+              onForkToTerminal={onForkToTerminal}
               {...(onOpenOutput ? { onOpenOutput } : {})}
             />
           );
@@ -94,6 +106,9 @@ export function HarnessThreadTimeline({
             onOpenAttachment={onOpenAttachment}
             onRespond={onRespond}
             workspaceFileLinks={workspaceFileLinks}
+            bottomInset={bottomInset}
+            onForkToManaged={onForkToManaged}
+            onForkToTerminal={onForkToTerminal}
             {...(onOpenOutput ? { onOpenOutput } : {})}
             onViewChanges={onViewChanges}
             onReviewChanges={onReviewChanges}

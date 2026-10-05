@@ -16,8 +16,8 @@ interface UseRetainedTerminalTabsOptions {
 /**
  * Keeps open terminal tabs alive while their views are unmounted.
  *
- * Active-workspace terminals have retention priority. Background workspaces
- * fill only the remaining bounded capacity, without changing tab ownership.
+ * Open agent tabs own their process until explicitly closed or archived.
+ * Ordinary shells keep the existing bounded background retention policy.
  */
 export function useRetainedTerminalTabs({
   activeThreadId,
@@ -29,7 +29,7 @@ export function useRetainedTerminalTabs({
     const seen = new Set<string>();
 
     for (const tab of workspaceTabs.tabs) {
-      if (tab.kind !== 'terminal') continue;
+      if (tab.kind !== 'terminal' || tab.pausedByArchive) continue;
       const key = `${tab.threadId}:${tab.slotId}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -44,7 +44,7 @@ export function useRetainedTerminalTabs({
     const backgroundTerminals: RetainedTerminalTab[] = [];
     for (const threadTabs of Object.values(workspaceTabsByThreadRef.current)) {
       for (const tab of threadTabs.tabs) {
-        if (tab.kind !== 'terminal') continue;
+        if (tab.kind !== 'terminal' || tab.pausedByArchive) continue;
         const key = `${tab.threadId}:${tab.slotId}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -57,10 +57,15 @@ export function useRetainedTerminalTabs({
       }
     }
 
-    const cappedActive = activeTerminals.slice(-MAX_RETAINED_TERMINALS);
+    const agents = [...activeTerminals, ...backgroundTerminals].filter(
+      (tab) => tab.launch.kind !== 'shell',
+    );
+    const activeShells = activeTerminals.filter((tab) => tab.launch.kind === 'shell');
+    const backgroundShells = backgroundTerminals.filter((tab) => tab.launch.kind === 'shell');
+    const cappedActive = activeShells.slice(-MAX_RETAINED_TERMINALS);
     const remainingSlots = MAX_RETAINED_TERMINALS - cappedActive.length;
-    const cappedBackground = remainingSlots > 0 ? backgroundTerminals.slice(-remainingSlots) : [];
-    return [...cappedActive, ...cappedBackground];
+    const cappedBackground = remainingSlots > 0 ? backgroundShells.slice(-remainingSlots) : [];
+    return [...agents, ...cappedActive, ...cappedBackground];
   }, [workspaceTabs.tabs, activeThreadId]);
 
   useTerminalTabRetention(retainedTabs);

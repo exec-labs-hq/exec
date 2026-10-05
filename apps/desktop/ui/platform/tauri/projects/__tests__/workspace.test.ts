@@ -53,6 +53,10 @@ test('browser preview preserves active-worktree filtering without a host call', 
     ...workspace,
     threads: [workspace.threads[0]],
   });
+  await expect(api.loadArchivedWorkspace()).resolves.toEqual({
+    ...workspace,
+    threads: [workspace.threads[1]],
+  });
   await expect(api.getRepositoryDefaults()).resolves.toEqual({ repositoriesRoot: '/mock/exec/repositories' });
   await expect(api.deleteRepository('repository_1')).resolves.toBeUndefined();
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
@@ -64,11 +68,13 @@ test('native workspace hydration retains its finite command literal', async () =
   const api = await import('../workspace.js');
 
   await api.loadWorkspace();
+  await api.loadArchivedWorkspace();
   await api.getRepositoryDefaults();
   await api.deleteRepository('repository_1');
 
   expect(mocks.invokeFinite.mock.calls).toEqual([
     ['load_workspace'],
+    ['load_workspace', { include_archived: true }],
     ['get_repository_defaults'],
     ['delete_repository', { repository_id: 'repository_1' }],
   ]);

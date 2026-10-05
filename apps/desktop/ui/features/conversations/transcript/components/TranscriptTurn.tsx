@@ -10,6 +10,7 @@ import {
   type HarnessTranscriptTurn,
 } from '../model/harness-transcript/public.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
+import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
 import type { WorktreeCompletionSummary } from '../model/completion-summary.js';
 import type { TaskMarker } from '../model/task-markers.js';
@@ -41,6 +42,9 @@ interface TranscriptTurnProps {
   onViewChanges?: () => void;
   onReviewChanges?: () => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
+  bottomInset?: number;
+  onForkToManaged?: (harnessId: string, displayName: string) => void;
+  onForkToTerminal?: (agent: TerminalPromptAgent) => void;
 }
 
 /** Renders one projected conversation turn without owning transcript state or lifecycle. */
@@ -60,6 +64,9 @@ export function TranscriptTurn({
   onViewChanges,
   onReviewChanges,
   workspaceFileLinks,
+  bottomInset,
+  onForkToManaged,
+  onForkToTerminal,
 }: TranscriptTurnProps): JSX.Element {
   const [finalizingTimedOut, setFinalizingTimedOut] = useState(false);
   const lifecycle = turn.projection?.lifecycleState;
@@ -92,18 +99,44 @@ export function TranscriptTurn({
   const showsChangeSummary = turn.id === latestCompletedTurn &&
     materializedOutcome?.primary === 'Task completed' &&
     summaryForTurn !== null && summaryForTurn.filesChanged > 0;
-  const renderItem = (item: HarnessLedgerItem): JSX.Element => (
-    <TranscriptItem
-      key={item.id}
-      item={item}
-      decision={decisionsByItemId.get(item.id)}
-      settled={settledByItemId.get(item.id)}
-      onOpenAttachment={onOpenAttachment}
-      onRespond={onRespond}
-      workspaceFileLinks={workspaceFileLinks}
-      {...(onOpenOutput ? { onOpenOutput } : {})}
-    />
+
+  const isTurnSettled = Boolean(
+    turn.projection?.terminalState ||
+    (turn.status && turn.status !== 'working' && !incompleteTurns.has(turn.id))
   );
+
+  let lastAssistantItemId: string | null = null;
+  for (let i = turn.rows.length - 1; i >= 0; i--) {
+    const row = turn.rows[i];
+    if (row && row.kind === 'item' && row.item.kind === 'assistant_message') {
+      lastAssistantItemId = row.item.id;
+      break;
+    }
+  }
+
+  const renderItem = (item: HarnessLedgerItem): JSX.Element => {
+    const turnDurationSeconds = turn.userItem?.createdAt
+      ? Math.max(0, Math.round(((turn.projection?.completedAt ?? turn.projection?.settledAt ?? item.createdAt) - turn.userItem.createdAt) / 1000))
+      : null;
+    return (
+      <TranscriptItem
+        key={item.id}
+        item={item}
+        decision={decisionsByItemId.get(item.id)}
+        settled={settledByItemId.get(item.id)}
+        turnDurationSeconds={turnDurationSeconds}
+        isLastAssistantItem={item.id === lastAssistantItemId}
+        turnSettled={isTurnSettled}
+        bottomInset={bottomInset}
+        onOpenAttachment={onOpenAttachment}
+        onRespond={onRespond}
+        workspaceFileLinks={workspaceFileLinks}
+        onForkToManaged={onForkToManaged}
+        onForkToTerminal={onForkToTerminal}
+        {...(onOpenOutput ? { onOpenOutput } : {})}
+      />
+    );
+  };
   const content = (
     <section className="flex w-full min-w-0 flex-col gap-2" aria-label="Coding task">
       {turn.userItem && renderItem(turn.userItem)}

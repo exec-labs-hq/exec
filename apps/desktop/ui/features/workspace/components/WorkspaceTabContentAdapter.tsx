@@ -13,7 +13,7 @@ import { OutputView } from '../documents/output/public.js';
 import { DocumentView } from '../documents/reader/public.js';
 import { DiffView } from '../diffs/public.js';
 import { GoalTabPage } from '../../goals/public.js';
-import { TerminalView } from '../../terminal/public.js';
+import { TerminalView, type TerminalPromptAgent } from '../../terminal/public.js';
 import { BrowserView } from '../browser/public.js';
 import { ComputerView } from '../computer/public.js';
 import type {
@@ -63,6 +63,8 @@ export interface WorkspaceTabContentAdapterProps {
   onGoalViewChange: (tabId: string, view: GoalTabView) => void;
   onBrowserPageChange?: (tabId: string, page: { url: string; title: string }) => void;
   onOpenBrowserUrl?: (url: string) => void;
+  onForkToManaged?: (harnessId: string, displayName: string) => void;
+  onForkToTerminal?: (agent: TerminalPromptAgent) => void;
 }
 
 export function WorkspaceTabContentAdapter({
@@ -93,6 +95,8 @@ export function WorkspaceTabContentAdapter({
   onGoalViewChange,
   onBrowserPageChange,
   onOpenBrowserUrl,
+  onForkToManaged,
+  onForkToTerminal,
 }: WorkspaceTabContentAdapterProps): React.JSX.Element {
   if (tab.kind === 'goal') {
     return (
@@ -124,6 +128,8 @@ export function WorkspaceTabContentAdapter({
         workspaceFileLinks={workspaceFileLinks}
         onStateChange={(state) => onConversationStateChange(tab.sessionId!, state)}
         onSnapshotLoaded={(snapshot) => onSnapshotLoaded?.(tab.sessionId!, snapshot)}
+        onForkToManaged={onForkToManaged}
+        onForkToTerminal={onForkToTerminal}
       />
     );
   }
@@ -169,6 +175,7 @@ export function WorkspaceTabContentAdapter({
         cwd={tab.cwd}
         launch={tab.launch}
         workerOutcome={tab.workerOutcome}
+        pausedByArchive={tab.pausedByArchive}
         onClose={() => onCloseTerminal(tab.id)}
         onOpenBrowserUrl={onOpenBrowserUrl ?? workspaceFileLinks?.openBrowserUrl}
       />

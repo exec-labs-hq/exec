@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 
 import { loadTasks } from '../../../platform/tauri/harness/tasks.js';
+import { onArchiveRestored } from '../../../platform/tauri/projects/archive-events.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import { emptyTaskState, mergeTaskPage, taskStateFromPage, type TaskState } from '../model/task-state.js';
 
@@ -51,6 +52,9 @@ export function useTaskState(): TaskRuntimeState {
 
   useEffect(() => {
     void refreshTasks();
+    return onArchiveRestored((kind) => {
+      if (kind === 'task') void refreshTasks();
+    });
   }, [refreshTasks]);
 
   return {

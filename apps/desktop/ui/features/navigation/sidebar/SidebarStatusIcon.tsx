@@ -9,6 +9,7 @@ export interface WorktreeStatus {
 
 interface SidebarStatusIconProps {
   status: WorktreeStatus;
+  focusable?: boolean;
 }
 
 /**
@@ -16,7 +17,7 @@ interface SidebarStatusIconProps {
  * Renders an ultra-smooth, subpixel-precise vector icon for the status indicator.
  * Avoids scaled 24x24 rasters/strokes that look pixelated or jitter when rotated.
  */
-export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX.Element {
+export function SidebarStatusIcon({ status, focusable = true }: SidebarStatusIconProps): React.JSX.Element {
   const icon = (() => {
     switch (status.state) {
       case 'working':
@@ -99,16 +100,25 @@ export function SidebarStatusIcon({ status }: SidebarStatusIconProps): React.JSX
     }
   })();
 
+  const indicator = (
+    <span
+      tabIndex={focusable ? 0 : undefined}
+      role="status"
+      aria-label={status.label}
+      title={focusable ? undefined : status.label}
+      className="inline-flex cursor-default items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    >
+      {icon}
+      {!focusable && <span className="sr-only">{status.label}</span>}
+    </span>
+  );
+
+  // A row button supplies keyboard focus and the accessible status text.
+  if (!focusable) return indicator;
+
   return (
     <Tooltip content={status.label} hasHoverIndication={false}>
-      <span
-        tabIndex={0}
-        role="status"
-        aria-label={status.label}
-        className="inline-flex cursor-default items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      >
-        {icon}
-      </span>
+      {indicator}
     </Tooltip>
   );
 }

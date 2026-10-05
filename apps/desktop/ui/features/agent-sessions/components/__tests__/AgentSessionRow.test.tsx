@@ -100,7 +100,7 @@ test('makes a safe continuation primary while retaining the unavailable copy', a
   const primary = host.querySelector<HTMLButtonElement>('button[title="Fix the tests"]');
   expect(primary?.textContent).toContain('Deleted');
   expect(primary?.textContent).toContain('Previous project');
-  expect(primary?.getAttribute('aria-label')).toContain('Continue in new session is available');
+  expect(primary?.getAttribute('aria-label')).toContain('Fork session is available');
   await act(async () => primary?.click());
   expect(onContinue).toHaveBeenCalledOnce();
   expect(onActivate).not.toHaveBeenCalled();

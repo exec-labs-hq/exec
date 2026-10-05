@@ -13,6 +13,27 @@ impl Store {
         cursor: Option<&str>,
         limit: i64,
     ) -> Result<TaskPage, String> {
+        self.tasks_page_with_state(user_id, scope_id, cursor, limit, false)
+    }
+
+    pub fn archived_tasks_page(
+        &self,
+        user_id: &str,
+        scope_id: &str,
+        cursor: Option<&str>,
+        limit: i64,
+    ) -> Result<TaskPage, String> {
+        self.tasks_page_with_state(user_id, scope_id, cursor, limit, true)
+    }
+
+    fn tasks_page_with_state(
+        &self,
+        user_id: &str,
+        scope_id: &str,
+        cursor: Option<&str>,
+        limit: i64,
+        archived: bool,
+    ) -> Result<TaskPage, String> {
         let cursor = cursor.map(TaskCursor::decode).transpose()?;
         let limit = if limit <= 0 {
             TASK_PAGE_DEFAULT
@@ -27,7 +48,7 @@ impl Store {
                         agent_label.display_name,model_label.display_name, \
                         EXISTS(SELECT 1 FROM conversation_turns AS turn \
                                WHERE turn.conversation_id=conversation.id \
-                                 AND turn.terminal_state IS NULL) \
+                                 AND turn.terminal_state IS NULL),conversation.archived_at \
                  FROM conversations AS conversation \
                  JOIN threads AS thread ON thread.id=conversation.thread_id \
                  LEFT JOIN harness_display_labels AS agent_label \
@@ -39,7 +60,8 @@ impl Store {
                   AND conversation.selected_model_id<>'' \
                   AND model_label.model_id=conversation.selected_model_id \
                  WHERE conversation.user_id=?1 AND conversation.thread_id=?2 \
-                   AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
+                   AND conversation.deleted_at IS NULL \
+                   AND ((?6 AND conversation.archived_at IS NOT NULL) OR (NOT ?6 AND conversation.archived_at IS NULL)) \
                    AND thread.user_id=?1 AND thread.kind='task' \
                    AND thread.state='active' AND thread.deleted_at IS NULL \
                    AND (?3 IS NULL OR conversation.updated_at < ?3 \
@@ -56,6 +78,7 @@ impl Store {
                     cursor.as_ref().map(|value| value.updated_at),
                     cursor.as_ref().map(|value| value.conversation_id.as_str()),
                     limit + 1,
+                    archived,
                 ],
                 task_summary_from_row,
             )
@@ -94,5 +117,6 @@ fn task_summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskSummar
         model_display_name: row.get(7)?,
         state: conversation_activity(&state, &binding_state, has_open_turn),
         updated_at: row.get(5)?,
+        archived_at: row.get(9)?,
     })
 }

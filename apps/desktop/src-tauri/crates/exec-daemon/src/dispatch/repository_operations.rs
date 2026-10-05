@@ -23,6 +23,10 @@ pub(super) fn supports(name: &str) -> bool {
             | "start_scaffold"
             | "start_create_worktree"
             | "start_archive_worktree"
+            | "start_delete_archived_worktree"
+            | "start_delete_archived_task"
+            | "restore_archived_task"
+            | "start_restore_archived_worktree"
     )
 }
 
@@ -101,6 +105,70 @@ pub(super) fn dispatch(
                     args.title,
                     services.store.clone(),
                     user_id,
+                ),
+            )?)
+        }
+        "restore_archived_task" => {
+            let args: ArchivedTaskArgs = decode(payload)?;
+            services
+                .runtime
+                .block_on(exec_domain::repository_operations::restore_archived_task(
+                    Arc::new(DaemonArchiveSupervisor {
+                        runtime: services.harness.clone(),
+                    }),
+                    services.store.clone(),
+                    user_id,
+                    args.conversation_id,
+                ))
+        }
+        "start_restore_archived_worktree" => {
+            let args: ArchiveArgs = decode(payload)?;
+            to_json(&services.runtime.block_on(
+                exec_domain::repository_operations::start_restore_archived_worktree(
+                    operations,
+                    Arc::new(DaemonArchiveSupervisor {
+                        runtime: services.harness.clone(),
+                    }),
+                    services.visible_roots.clone(),
+                    services.private_roots.clone(),
+                    args.thread_id,
+                    services.store.clone(),
+                    user_id,
+                ),
+            )?)
+        }
+        "start_delete_archived_task" => {
+            let args: ArchivedTaskArgs = decode(payload)?;
+            let snapshot = services.runtime.block_on(
+                exec_domain::repository_operations::start_delete_archived_task(
+                    operations,
+                    Arc::new(DaemonArchiveSupervisor {
+                        runtime: services.harness.clone(),
+                    }),
+                    services.private_roots.clone(),
+                    services.store.clone(),
+                    user_id,
+                    args.conversation_id,
+                ),
+            )?;
+            to_json(&snapshot)
+        }
+        "start_delete_archived_worktree" => {
+            let args: ArchiveArgs = decode(payload)?;
+            let supervisor = Arc::new(DaemonArchiveSupervisor {
+                runtime: services.harness.clone(),
+            });
+            to_json(&services.runtime.block_on(
+                exec_domain::repository_operations::start_delete_archived_worktree(
+                    operations,
+                    supervisor,
+                    services.events.clone(),
+                    services.private_roots.clone(),
+                    services.visible_roots.clone(),
+                    args.thread_id,
+                    services.store.clone(),
+                    user_id,
+                    services.ptys.clone(),
                 ),
             )?)
         }
@@ -202,4 +270,10 @@ struct CreateWorktreeArgs {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ArchiveArgs {
     thread_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct ArchivedTaskArgs {
+    conversation_id: String,
 }

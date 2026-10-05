@@ -24,8 +24,14 @@ use crate::store::{Repository, Store, Thread, ThreadKind};
 
 mod archive;
 mod archive_finalization;
+mod archive_missing;
+mod archive_recovery;
 mod archive_task;
 mod clone;
+mod delete_archive;
+mod delete_archive_files;
+mod delete_archive_git;
+mod delete_task_archive;
 mod git_runner;
 mod ids;
 mod names;
@@ -33,6 +39,11 @@ mod register;
 mod registration;
 mod repository_state;
 mod requirements;
+mod restore_archive;
+mod restore_archive_git;
+mod restore_archive_paths;
+mod restore_archive_leftovers;
+mod restore_task_archive;
 mod scaffold;
 mod scaffold_support;
 mod support;
@@ -41,6 +52,10 @@ mod worktree;
 mod worktree_base;
 
 pub use archive::start_archive_worktree;
+pub use delete_archive::start_delete_archived_worktree;
+pub use delete_task_archive::start_delete_archived_task;
+pub use restore_archive::start_restore_archived_worktree;
+pub use restore_task_archive::restore_archived_task;
 pub use clone::start_clone;
 pub use register::start_register_repository;
 pub use requirements::{check_scaffold_requirements, start_install_scaffold_requirement};
@@ -93,4 +108,13 @@ pub trait ArchiveSupervisor: Send + Sync {
 pub trait ArchiveLease: Send {}
 
 #[cfg(test)]
+mod archive_tests;
+#[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod delete_archive_tests;
+#[cfg(test)]
+mod archive_test_support;
+#[cfg(test)]
+mod restore_archive_tests;

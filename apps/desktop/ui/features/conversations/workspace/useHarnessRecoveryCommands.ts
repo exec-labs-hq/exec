@@ -16,13 +16,18 @@ export function useHarnessRecoveryCommands({
   setRouteDirect,
   setWorkspaceTabs,
 }: UseHarnessRecoveryCommandsOptions): {
-  startNewHarnessChat: (harnessId: string, selectedModelId: string | null) => void;
+  startNewHarnessChat: (harnessId: string, selectedModelId: string | null, targetThreadId?: string | null) => void;
 } {
   /** The replacement keeps the selected harness/model but never transfers old text. */
-  const startNewHarnessChat = useCallback((harnessId: string, selectedModelId: string | null): void => {
-    if (!activeThread) return;
+  const startNewHarnessChat = useCallback((
+    harnessId: string,
+    selectedModelId: string | null,
+    targetThreadId?: string | null,
+  ): void => {
+    const threadId = targetThreadId ?? activeThread?.id;
+    if (!threadId) return;
     setWorkspaceTabs((current) => addHarnessDraftChat(current, {
-      threadId: activeThread.id,
+      threadId,
       harnessId,
       selectedModelId,
     }));

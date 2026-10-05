@@ -3,7 +3,7 @@ import type { WorkspaceTab, WorkspaceTabsState } from './state.js';
 export const MAX_WORKSPACE_TABS = 30;
 export const MAX_RETAINED_TERMINALS = 10;
 
-/** Prune excess tabs to keep memory and tab bars bounded, protecting active, pinned, and dirty tabs. */
+/** Prune excess tabs, protecting active, pinned, dirty, and open agent tabs. */
 export function pruneWorkspaceTabs(
   state: WorkspaceTabsState,
   maxTabs: number = MAX_WORKSPACE_TABS,
@@ -14,6 +14,7 @@ export function pruneWorkspaceTabs(
   const isProtected = (tab: WorkspaceTab): boolean => {
     if (tab.id === state.activeId) return true;
     if (tab.pinned) return true;
+    if (tab.kind === 'terminal' && tab.launch.kind !== 'shell') return true;
     if (tab.kind === 'edit' && tab.dirty) return true;
     if (tab.kind === 'markdown' && tab.content !== tab.savedContent) return true;
     if (tab.kind === 'diff' && tab.dirty) return true;

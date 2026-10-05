@@ -7,7 +7,6 @@ import { PromptDestinationPicker } from './PromptDestinationPicker.js';
 import type { PromptDestinationOptions } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { HomeWorkMode, RepositoryOption } from '../model/contracts.js';
-import { ComposerContextChips } from './ComposerContextChips.js';
 import { ComposerRepositoryPicker } from './ComposerRepositoryPicker.js';
 
 type ComposerPicker = 'destination' | 'harness' | 'model' | 'repository' | null;
@@ -20,7 +19,6 @@ interface ComposerContextItem {
 
 interface ComposerSelectorRowProps {
   aimedTerminalAgent: TerminalPromptAgent | null;
-  contextItems: readonly ComposerContextItem[];
   destination: PromptDestinationOptions | null;
   harnessId: string | null;
   homeWorkMode: HomeWorkMode;
@@ -30,13 +28,11 @@ interface ComposerSelectorRowProps {
   models: HarnessModel[];
   modelsLoadFailed: boolean;
   modelsLoading: boolean;
-  onContextCleared?: () => void;
   onDestinationOpeningChange: (opening: boolean) => void;
   onHarnessChange: (harnessId: string) => void;
   onModelChange: (modelId: string) => void;
   onOpenAgentSettings: () => void;
   onPickerChange: (picker: ComposerPicker) => void;
-  onRemoveContextItem?: (id: string) => void;
   onRepositoryChange?: (repositoryId: string | null) => void;
   onRepositorySearchChange: (search: string) => void;
   onRetryModels: () => void;
@@ -58,7 +54,6 @@ interface ComposerSelectorRowProps {
 /** View-only prompt selector row; state and every side effect remain in its caller. */
 export function ComposerSelectorRow({
   aimedTerminalAgent,
-  contextItems,
   destination,
   harnessId,
   homeWorkMode,
@@ -68,13 +63,11 @@ export function ComposerSelectorRow({
   models,
   modelsLoadFailed,
   modelsLoading,
-  onContextCleared,
   onDestinationOpeningChange,
   onHarnessChange,
   onModelChange,
   onOpenAgentSettings,
   onPickerChange,
-  onRemoveContextItem,
   onRepositoryChange,
   onRepositorySearchChange,
   onRetryModels,
@@ -127,20 +120,13 @@ export function ComposerSelectorRow({
         onRetryModels={onRetryModels}
         onOpenAgentSettings={onOpenAgentSettings}
       />
-      {(destination || contextItems.length > 0) && (
+      {destination && (
         <div className="ml-auto flex min-w-0 shrink items-center gap-1 flex-wrap sm:flex-nowrap">
-          {destination && (
-            <PromptDestinationPicker
-              options={destination}
-              open={picker === 'destination'}
-              onOpenChange={(open) => onPickerChange(open ? 'destination' : null)}
-              onOpeningChange={onDestinationOpeningChange}
-            />
-          )}
-          <ComposerContextChips
-            contextItems={contextItems}
-            onContextCleared={onContextCleared}
-            onRemoveContextItem={onRemoveContextItem}
+          <PromptDestinationPicker
+            options={destination}
+            open={picker === 'destination'}
+            onOpenChange={(open) => onPickerChange(open ? 'destination' : null)}
+            onOpeningChange={onDestinationOpeningChange}
           />
         </div>
       )}

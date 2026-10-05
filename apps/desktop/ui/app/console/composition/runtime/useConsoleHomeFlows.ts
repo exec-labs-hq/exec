@@ -14,6 +14,7 @@ import {
 } from '../../../../features/terminal/public.js';
 import type { useWorkspaceTabsRuntime } from '../../../../features/workspace/public.js';
 import type { Workspace } from '../../../../entities/workspace/model/workspace.js';
+import { worktreeNameFromPrompt } from '../../../../entities/workspace/model/worktree-name.js';
 import { nameChatFromFirstMessage } from '../../../../entities/workspace-tab/model/chat-tabs.js';
 import type { WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 import type { createHarnessSession as CreateHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
@@ -62,7 +63,7 @@ export function useConsoleHomeFlows({
     feedback.setBusy(true);
     feedback.setError(null);
     try {
-      const thread = await operations.runOperation(await startCreateThreadWorktree(repositoryId, ''));
+      const thread = await operations.runOperation(await startCreateThreadWorktree(repositoryId, worktreeNameFromPrompt(displayOutcome)));
       workspace.setValue((current) => ({ ...current, threads: [thread, ...current.threads] }));
       if (!agent) {
         home.seedPendingComposerDraft(outcome, pastedText);
@@ -100,7 +101,7 @@ export function useConsoleHomeFlows({
     feedback.setBusy(true);
     feedback.setError(null);
     try {
-      const thread = await operations.runOperation(await startCreateThreadWorktree(repositoryId, ''));
+      const thread = await operations.runOperation(await startCreateThreadWorktree(repositoryId, worktreeNameFromPrompt(outcome)));
       workspace.setValue((current) => ({ ...current, threads: [thread, ...current.threads] }));
       navigation.openThreadWorkspace(thread.id, true);
       if (agent.acceptsLaunchPrompt && launchPromptDeliverable(outcome)) {

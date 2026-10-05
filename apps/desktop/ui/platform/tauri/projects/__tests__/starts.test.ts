@@ -71,7 +71,7 @@ test('browser preview preserves project operation snapshots and mock workspace u
     kind: 'archive_worktree', state: 'succeeded', result: { threadId: 'wt-00000' },
   });
   expect(workspace.threads[0]).toMatchObject({
-    id: 'wt-00000', state: 'archived', archiveCommit: 'mock-archive', archivedAt: 123, updatedAt: 123,
+    id: 'wt-00000', state: 'archived', archiveCommit: 'mock-archive', archivedAt: 0, updatedAt: 123,
   });
   expect(workspace.repositories.map((repository) => repository.path)).toEqual([
     '/projects/local', '/projects/starter', '/projects/clone', '/projects/exec',

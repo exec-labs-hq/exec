@@ -23,6 +23,8 @@ pub async fn create_agent(
     tokio::task::spawn_blocking(move || {
         let cwd = validate_thread_worktree(&user_id, &thread_id, None, &store)?;
         let launch = agents.resolve_launch(&store, &user_id, &agent_id, prompt.as_deref())?;
+        let launch = PtyLaunch::agent(launch.program, launch.args)
+            .with_workspace_registration(&agent_id, &cwd);
 
         // Admit the board Run before the process is live, so the observer's first
         // transition lands on an existing Run. A launch prompt is the objective;
@@ -61,7 +63,7 @@ pub async fn create_agent(
             cwd,
             cols,
             rows,
-            PtyLaunch::agent(launch.program, launch.args),
+            launch,
             &manager,
             Some(Box::new(observer)),
         )
@@ -88,6 +90,11 @@ pub async fn create_agent_session(
             .redeem_ticket(&user_id, &ticket_id)
             .ok_or_else(unavailable_session)?;
         let cwd = validate_thread_worktree(&user_id, &ticket.thread_id, None, &store)?;
+        // The immutable, owner-redeemed ticket identifies its native provider.
+        // Antigravity's provider is the curated Antigravity terminal adapter.
+        let agent_id = format!("terminal:curated:{}", ticket.provider_id);
+        let launch = PtyLaunch::agent(ticket.launch.program.clone(), ticket.launch.args.clone())
+            .with_workspace_registration(&agent_id, &cwd);
 
         let liveness = manager.clone();
         let is_live = move |holder: &str| liveness.is_live(holder);
@@ -111,7 +118,7 @@ pub async fn create_agent_session(
             cwd,
             cols,
             rows,
-            PtyLaunch::agent(ticket.launch.program.clone(), ticket.launch.args.clone()),
+            launch,
             &manager,
             None,
         );

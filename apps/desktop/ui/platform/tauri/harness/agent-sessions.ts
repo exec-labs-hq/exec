@@ -60,6 +60,15 @@ export const agentSessionResume = (
       thread_id: threadId,
     });
 
+export interface AgentSessionSourcePathOutcome {
+  sessionId: string;
+  title: string;
+  providerId?: string | null;
+  sourcePath?: string | null;
+  recordedCwd?: string | null;
+  continuationPrompt: string;
+}
+
 /** Compose a native-owned handover for a new managed or Terminal session. */
 export const agentSessionContinue = (
   repositoryId: string,
@@ -73,5 +82,26 @@ export const agentSessionContinue = (
       repository_id: repositoryId,
       session_id: sessionId,
       destination_agent_id: destinationAgentId,
+      thread_id: threadId,
+    });
+
+/** Retrieve the source path and continuation context for an agent session. */
+export const agentSessionGetSourcePath = (
+  repositoryId: string,
+  sessionId: string,
+  threadId: string | null,
+): Promise<AgentSessionSourcePathOutcome> =>
+  isBrowserPreview
+    ? Promise.resolve({
+      sessionId,
+      title: 'Session',
+      providerId: null,
+      sourcePath: null,
+      recordedCwd: null,
+      continuationPrompt: `Continue work from prior session ${sessionId}.`,
+    })
+    : invokeFinite('agent_session_get_source_path', {
+      repository_id: repositoryId,
+      session_id: sessionId,
       thread_id: threadId,
     });

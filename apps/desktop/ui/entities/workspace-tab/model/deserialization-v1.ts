@@ -67,7 +67,8 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
         }
         case 'terminal': {
           if (!item.slotId || !item.threadId || item.cwd === undefined || !item.launch) continue;
-          const launch: TerminalLaunch = item.launch.kind === 'agent-session'
+          const pausedByArchive = item.pausedByArchive === true;
+          const launch: TerminalLaunch = item.launch.kind === 'agent-session' && !pausedByArchive
             ? { kind: 'shell' }
             : item.launch;
           const delegation = deserializeDelegation(item.delegation);
@@ -75,13 +76,14 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
           tabs.push({
             id: item.id,
             kind: 'terminal',
-            title: item.launch.kind === 'agent-session' ? 'Terminal' : item.title,
+            title: item.launch.kind === 'agent-session' && !pausedByArchive ? 'Terminal' : item.title,
             pinned: item.pinned,
             unpinnedIndex: item.unpinnedIndex,
             slotId: item.slotId,
             threadId: item.threadId,
             cwd: item.cwd,
             launch,
+            ...(pausedByArchive ? { pausedByArchive: true as const } : {}),
             ...(workerOutcome ? { workerOutcome } : {}),
             ...(delegation ? { delegation } : {}),
           });

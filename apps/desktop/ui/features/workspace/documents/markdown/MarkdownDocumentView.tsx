@@ -12,6 +12,8 @@ import { BLOCK_LANE_WIDTH, PROSE_WIDTH } from '../canvas/theme/public.js';
 import { MarkdownPreview } from './MarkdownPreview.js';
 import { MarkdownSourceCanvas } from './components/MarkdownSourceCanvas.js';
 import type { MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
+import { EmptyStateCard } from '../../../../components/EmptyStateCard.js';
+import { DocumentGlyph } from '../../../../components/icons/index.js';
 import { DocumentToolbar, type DocumentMode } from '../toolbar/public.js';
 
 export interface MarkdownDocumentViewProps {
@@ -131,9 +133,13 @@ export function MarkdownDocumentView({
             {tab.content.trim().length > 0 ? (
               <MarkdownPreview content={tab.content} />
             ) : (
-              <p className="type-caption text-muted-foreground">
-                This document is empty. Choose Edit to write it, or ask an agent below.
-              </p>
+              <EmptyStateCard
+                variant="hero"
+                icon={DocumentGlyph}
+                title="This document is empty"
+                description="Choose Edit to write it, or ask an agent below."
+                className="mt-8"
+              />
             )}
           </div>
         ) : (

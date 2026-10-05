@@ -15,6 +15,71 @@ pub(super) struct ArchiveFinalization {
 }
 
 pub(super) async fn finish(operation: ArchiveFinalization) {
+    match super::archive_recovery::finish_if_removed(&operation).await {
+        Ok(true) => {
+            finish_success(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                &ArchivedThreadResult {
+                    thread_id: operation.thread.id,
+                },
+                "Work tree archived. Any leftover files are kept until the archive is deleted.",
+            );
+            return;
+        }
+        Ok(false) => {}
+        Err(error) => {
+            restore_thread(&operation.store, &operation.user_id, &operation.thread.id).await;
+            let state = if error.code == "cancelled" {
+                OperationState::Cancelled
+            } else {
+                OperationState::Failed
+            };
+            finish_failure(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                state,
+                error,
+            );
+            return;
+        }
+    }
+    // Check the saved receipt first. A previously removed folder can still
+    // have a snapshot whose ref must remain tracked for permanent deletion.
+    match super::archive_missing::finish_if_missing(
+        operation.store.clone(),
+        operation.user_id.clone(),
+        operation.thread.clone(),
+        operation.cancellation.clone(),
+    )
+    .await
+    {
+        Ok(true) => {
+            finish_success(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                &ArchivedThreadResult { thread_id: operation.thread.id },
+                "Work tree archived. Its folder was already missing; conversation history was kept.",
+            );
+            return;
+        }
+        Ok(false) => {}
+        Err(error) => {
+            restore_thread(&operation.store, &operation.user_id, &operation.thread.id).await;
+            let state = if error.code == "cancelled" {
+                OperationState::Cancelled
+            } else {
+                OperationState::Failed
+            };
+            finish_failure(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                state,
+                error,
+            );
+            return;
+        }
+    }
     let ArchiveFinalization {
         operations,
         store,

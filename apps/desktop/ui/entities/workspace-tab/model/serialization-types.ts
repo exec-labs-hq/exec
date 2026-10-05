@@ -23,6 +23,7 @@ export interface SerializedWorkspaceTab {
   slotId?: string;
   cwd?: string;
   launch?: TerminalLaunch;
+  pausedByArchive?: true;
   workerOutcome?: TerminalWorkerOutcome;
   delegation?: {
     workerId: string;

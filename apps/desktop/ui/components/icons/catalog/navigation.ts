@@ -13,6 +13,7 @@ import {
   Copy,
   Database,
   ExternalLink,
+  GitFork,
   Info,
   MemoryStick,
   Minimize2,
@@ -56,6 +57,7 @@ export const PinGlyph: IconType = Pin;
 export const EditGlyph: IconType = Pencil;
 export const ForgetGlyph: IconType = Trash2;
 export const CopyGlyph: IconType = Copy;
+export const ForkGlyph: IconType = GitFork;
 export const OpenRefGlyph: IconType = ExternalLink;
 export const PriorityUrgentGlyph: IconType = CircleAlert;
 export const SearchRowGlyph: IconType = Search;

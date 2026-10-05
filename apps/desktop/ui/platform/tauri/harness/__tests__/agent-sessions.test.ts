@@ -57,6 +57,14 @@ test('browser preview preserves empty pages and unavailable session actions', as
   await expect(api.agentSessionContinue('repository_1', 'session_1', 'codex', 'thread_1')).rejects.toThrow(
     'Agent sessions are unavailable in the browser preview.',
   );
+  await expect(api.agentSessionGetSourcePath('repository_1', 'session_1', 'thread_1')).resolves.toEqual({
+    sessionId: 'session_1',
+    title: 'Session',
+    providerId: null,
+    sourcePath: null,
+    recordedCwd: null,
+    continuationPrompt: 'Continue work from prior session session_1.',
+  });
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 
@@ -69,6 +77,7 @@ test('native calls preserve command literals and snake_case payloads', async () 
   await api.agentSessionCatalogRefresh('repository_1', 'thread_1', 50);
   await api.agentSessionResume('repository_1', 'session_1', 'thread_1');
   await api.agentSessionContinue('repository_1', 'session_1', 'codex', 'thread_1');
+  await api.agentSessionGetSourcePath('repository_1', 'session_1', 'thread_1');
 
   expect(mocks.invokeFinite.mock.calls).toEqual([
     ['agent_session_catalog_page', { repository_id: 'repository_1', cursor: null, limit: 50 }],
@@ -78,6 +87,11 @@ test('native calls preserve command literals and snake_case payloads', async () 
       repository_id: 'repository_1',
       session_id: 'session_1',
       destination_agent_id: 'codex',
+      thread_id: 'thread_1',
+    }],
+    ['agent_session_get_source_path', {
+      repository_id: 'repository_1',
+      session_id: 'session_1',
       thread_id: 'thread_1',
     }],
   ]);

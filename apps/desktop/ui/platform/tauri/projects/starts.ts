@@ -147,7 +147,7 @@ const archiveMockThreadWorktree = async (threadId: string): Promise<void> => {
   const now = Date.now();
   workspace.threads = workspace.threads.map((thread) =>
     thread.id === threadId
-      ? { ...thread, state: 'archived', archiveCommit: 'mock-archive', archivedAt: now, updatedAt: now }
+      ? { ...thread, state: 'archived', archiveCommit: 'mock-archive', archivedAt: Math.floor(now / 1000), updatedAt: now }
       : thread,
   );
 };

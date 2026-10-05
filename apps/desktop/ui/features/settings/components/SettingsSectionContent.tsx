@@ -1,4 +1,5 @@
 import { AgentSettingsPage } from '../agents/public.js';
+import { ArchiveSettingsPage } from '../archive/ArchiveSettingsPage.js';
 import { OrchestrationSettingsPage } from '../orchestration/public.js';
 import { SkillsSettingsPage } from '../skills/public.js';
 import { MemorySettingsPage } from '../memory/public.js';
@@ -65,6 +66,7 @@ export function SettingsSectionContent({
 }): React.JSX.Element {
   switch (activeTab) {
     case 'agents': return <AgentSettingsPage />;
+    case 'archive': return <ArchiveSettingsPage />;
     case 'orchestration': return <OrchestrationSettingsPage />;
     case 'skills': return <SkillsSettingsPage />;
     case 'memory': return <MemorySettingsPage />;

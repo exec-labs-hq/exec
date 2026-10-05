@@ -3,13 +3,36 @@ use crate::harness_host::protocol::{
     HarnessEvent, HarnessEventEnvelope, TurnEvent, TurnEventStatus,
 };
 use crate::store::tests::store_with_conversation;
+use crate::store::{Thread, ThreadKind};
 
-fn prepared_store() -> Store {
+fn prepared_store(thread_id: &str) -> Store {
     let store = store_with_conversation();
+    if thread_id == "task-scope-1" {
+        store
+            .ensure_task_scope(
+                "user-1",
+                &Thread {
+                    id: thread_id.into(),
+                    repository_id: None,
+                    kind: ThreadKind::Task,
+                    title: "Tasks".into(),
+                    branch: String::new(),
+                    worktree_path: "/managed/work/task-scope-1".into(),
+                    last_active: 1,
+                    pinned: false,
+                    created_at: 1,
+                    updated_at: 1,
+                    state: "active".into(),
+                    archive_commit: None,
+                    archived_at: None,
+                },
+            )
+            .unwrap();
+    }
     store
         .create_conversation_binding(NewConversationBinding {
             id: "codex-1",
-            thread_id: "thread-1",
+            thread_id,
             user_id: "user-1",
             title: "Fix the auth bridge",
             title_source: "generated",
@@ -67,7 +90,7 @@ fn prepared_store() -> Store {
 
 #[test]
 fn terminal_managed_turn_emits_a_project_scoped_completion_hint() {
-    let store = prepared_store();
+    let store = prepared_store("thread-1");
     let event = HarnessEventEnvelope {
         event_id: "turn-finished".into(),
         session_id: Some("codex-1".into()),
@@ -99,4 +122,40 @@ fn terminal_managed_turn_emits_a_project_scoped_completion_hint() {
         Some("/tmp/exec"),
         "managed events must send the repository path for canonical Memory scoping"
     );
+}
+
+#[test]
+fn task_harness_events_persist_without_a_repository() {
+    let store = prepared_store("task-scope-1");
+    let event = HarnessEventEnvelope {
+        event_id: "task-turn-finished".into(),
+        session_id: Some("codex-1".into()),
+        binding_generation: Some(1),
+        exec_turn_id: Some("turn-1".into()),
+        runtime: None,
+        sequence: 1,
+        at: 200,
+        event: HarnessEvent::TurnEvent(TurnEvent {
+            kind: "turn".into(),
+            native_turn_id: "native-task-turn-1".into(),
+            status: TurnEventStatus::Completed,
+        }),
+    };
+
+    store.append_harness_event("codex-1", &event, 200).unwrap();
+
+    let outbox = store.fetch_memory_outbox(10).unwrap();
+    let turn = outbox
+        .into_iter()
+        .find(|record| record.event_kind == "turn")
+        .expect("a task must persist its turn without a project");
+    assert_eq!(turn.native_session_id, "native-session-1");
+    assert_eq!(turn.project_id, None);
+    assert_eq!(turn.id, "outbox:task-turn-finished");
+    let timeline = store
+        .conversation_timeline("user-1", "codex-1", 0, 100)
+        .unwrap();
+    assert!(timeline
+        .iter()
+        .any(|item| item.id == "event:task-turn-finished"));
 }

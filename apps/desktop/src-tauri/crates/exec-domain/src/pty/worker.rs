@@ -83,6 +83,13 @@ pub fn spawn_supervised_worker(
 ) -> Result<(), ServiceError> {
     let cwd = validate_thread_worktree(&user_id, &thread_id, None, &store)?;
     let launch = agents.resolve_launch(&store, &user_id, &harness_id, prompt.as_deref())?;
+    let launch = match delegation {
+        Some(delegation) => {
+            PtyLaunch::agent_with_delegation(launch.program, launch.args, delegation)
+        }
+        None => PtyLaunch::agent(launch.program, launch.args),
+    }
+    .with_workspace_registration(&harness_id, &cwd);
     let supervisor = Arc::new(Mutex::new(Supervisor::with_started_at(
         store,
         worker_id.clone(),
@@ -111,12 +118,7 @@ pub fn spawn_supervised_worker(
         cwd,
         DEFAULT_COLS,
         DEFAULT_ROWS,
-        match delegation {
-            Some(delegation) => {
-                PtyLaunch::agent_with_delegation(launch.program, launch.args, delegation)
-            }
-            None => PtyLaunch::agent(launch.program, launch.args),
-        },
+        launch,
         manager,
         Some(Box::new(observer)),
     )?;
