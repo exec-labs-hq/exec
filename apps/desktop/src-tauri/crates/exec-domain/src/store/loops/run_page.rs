@@ -76,6 +76,7 @@ pub struct PageEvent {
 #[serde(rename_all = "camelCase")]
 pub struct PageWorkspace {
     pub thread_id: String,
+    pub conversation_id: Option<String>,
     pub branch: String,
     pub archived: bool,
 }
@@ -179,14 +180,15 @@ impl Store {
         let workspace = match thread_id {
             Some(thread_id) => connection
                 .query_row(
-                    "SELECT branch,state,deleted_at FROM threads WHERE id=?1 AND user_id=?2",
-                    params![thread_id, user_id],
+                    "SELECT branch,state,deleted_at,(SELECT parent_conversation_id FROM runs WHERE id=?3 AND user_id=?2) FROM threads WHERE id=?1 AND user_id=?2",
+                    params![thread_id, user_id, run_id],
                     |row| {
                         let state: String = row.get(1)?;
                         let deleted: Option<i64> = row.get(2)?;
                         Ok(PageWorkspace {
                             thread_id: thread_id.clone(),
                             branch: row.get(0)?,
+                            conversation_id: row.get(3)?,
                             archived: state != "active" || deleted.is_some(),
                         })
                     },

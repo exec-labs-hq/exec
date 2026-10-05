@@ -3,7 +3,7 @@
 use exec_domain::loops::schedule::{Schedule, ScheduleState};
 use exec_domain::loops::settings::LoopSettings;
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::loops::CreateLoop;
+use exec_domain::store::loops::SaveDefinition;
 use serde::Deserialize;
 
 use super::support::{invalid_request, loop_unavailable, repository_unavailable, storage_error};
@@ -29,21 +29,18 @@ fn create(
 ) -> Result<serde_json::Value, ServiceError> {
     let schedule = services
         .store
-        .create_loop_with_artifacts(&CreateLoop {
-            id: &format!("loop_{}", uuid::Uuid::new_v4()),
+        .save_loop_definition(&SaveDefinition {
+            loop_id: &format!("loop_{}", uuid::Uuid::new_v4()),
             user_id: &context.principal.user_id,
-            organization_id: context
-                .principal
-                .organization_id
-                .as_deref()
-                .unwrap_or_default(),
-            repository_id: &args.repository_id,
+            repository_id: Some(&args.repository_id),
+            expected_version: None,
             name: &args.name,
             goal: &args.goal,
-            schedule: &args.schedule,
-            time_limit_seconds: args.time_limit_seconds,
+            schedule: args.schedule.as_ref(),
             state: ScheduleState::Enabled,
-            settings: args.settings,
+            time_limit_seconds: args.time_limit_seconds,
+            settings: Some(&args.settings),
+            plan_ref: Some(args.plan_ref.as_deref()),
             now_ms: services.now_ms(),
         })
         .map_err(schedule_error)?;
@@ -58,18 +55,20 @@ fn update(
 ) -> Result<serde_json::Value, ServiceError> {
     let schedule = services
         .store
-        .update_loop_definition(
-            &context.principal.user_id,
-            &args.loop_id,
-            args.expected_version,
-            &args.name,
-            &args.goal,
-            &args.schedule,
-            args.state,
-            args.time_limit_seconds,
-            &args.settings,
-            services.now_ms(),
-        )
+        .save_loop_definition(&SaveDefinition {
+            loop_id: &args.loop_id,
+            user_id: &context.principal.user_id,
+            repository_id: None,
+            expected_version: Some(args.expected_version),
+            name: &args.name,
+            goal: &args.goal,
+            schedule: args.schedule.as_ref(),
+            state: args.state,
+            time_limit_seconds: args.time_limit_seconds,
+            settings: args.settings.as_ref(),
+            plan_ref: args.plan_ref.as_ref().map(|p| p.as_deref()),
+            now_ms: services.now_ms(),
+        })
         .map_err(schedule_error)?;
     services.loop_runtime.wake();
     to_json(&schedule)
@@ -86,6 +85,7 @@ fn schedule_error(error: String) -> ServiceError {
         ),
         "Loop schedule input is not valid."
         | "Loop settings are not valid."
+        | "The selected plan is unavailable."
         | "Loop schedule duration is not valid."
         | "Schedule clock is invalid."
         | "Schedule has no future occurrence." => {
@@ -108,10 +108,11 @@ struct CreateScheduleArgs {
     repository_id: String,
     name: String,
     goal: String,
-    schedule: Schedule,
+    schedule: Option<Schedule>,
     time_limit_seconds: i64,
     #[serde(default)]
     settings: LoopSettings,
+    plan_ref: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -121,16 +122,31 @@ struct UpdateScheduleArgs {
     expected_version: i64,
     name: String,
     goal: String,
-    schedule: Schedule,
+    schedule: Option<Schedule>,
     state: ScheduleState,
     time_limit_seconds: i64,
     #[serde(default)]
-    settings: LoopSettings,
+    settings: Option<LoopSettings>,
+    #[serde(default, deserialize_with = "plan_patch")]
+    plan_ref: Option<Option<String>>,
+}
+
+fn plan_patch<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 
 #[cfg(test)]
 mod tests {
     use super::LoopSetScheduleArgs;
+
+    #[test]
+    fn a_manual_definition_accepts_its_agent_choices_and_no_schedule() {
+        assert!(serde_json::from_value::<LoopSetScheduleArgs>(serde_json::json!({
+            "action":"create","repository_id":"repository-1","name":"CI","goal":"CI stays green",
+            "schedule":null,"time_limit_seconds":7200,"plan_ref":null,
+            "settings":{"harnessId":"codex","modelId":null,"effort":"high","planPolicy":"none","deleteWorkspaceOnAchieved":false}
+        })).is_ok());
+    }
 
     #[test]
     fn schedule_requests_are_strict_and_never_accept_a_lane() {

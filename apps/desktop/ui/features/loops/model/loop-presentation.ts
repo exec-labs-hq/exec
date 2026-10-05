@@ -1,6 +1,7 @@
 import type { LoopSchedule } from './contracts.js';
 
-export function scheduleSummary(schedule: LoopSchedule): string {
+export function scheduleSummary(schedule: LoopSchedule | null): string {
+  if (!schedule) return 'Manual';
   const at = timesPhrase(schedule.times);
   if (schedule.weekdays === 0b111_1111) return `Daily at ${at}`;
   if (schedule.weekdays === 0b001_1111) return `Weekdays at ${at}`;

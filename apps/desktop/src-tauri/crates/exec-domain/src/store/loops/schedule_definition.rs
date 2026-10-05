@@ -109,7 +109,7 @@ fn validate_request(request: &CreateLoop<'_>) -> Result<(), String> {
     Ok(())
 }
 
-fn allocate_slug(
+pub(super) fn allocate_slug(
     transaction: &Transaction<'_>,
     user_id: &str,
     repository_id: &str,

@@ -22,8 +22,24 @@ export interface LoopView {
   name: string;
   goal: string;
   state: LoopState;
-  schedule: LoopSchedule;
+  schedule: LoopSchedule | null;
   timeLimitSeconds: number;
   nextDueAtMs: number | null;
   version: number;
+  settings?: LoopSettings;
+  planRef?: string | null;
+  completedAtMs?: number | null;
+  pause?: {source: 'user' | 'system'; reason: string | null; pursuitId: string | null} | null;
 }
+
+export interface LoopSettings {
+  harnessId: string | null;
+  modelId: string | null;
+  effort: string | null;
+  planPolicy: 'none' | 'agent';
+  deleteWorkspaceOnAchieved: boolean;
+}
+
+export const defaultLoopSettings = (): LoopSettings => ({
+  harnessId: null, modelId: null, effort: null, planPolicy: 'agent', deleteWorkspaceOnAchieved: true,
+});

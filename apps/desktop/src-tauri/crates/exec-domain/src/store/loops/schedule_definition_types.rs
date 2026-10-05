@@ -12,7 +12,7 @@ pub struct LoopDefinition {
     pub repository_name: String,
     pub name: String,
     pub goal: String,
-    pub schedule: Schedule,
+    pub schedule: Option<Schedule>,
     pub state: ScheduleState,
     pub time_limit_seconds: i64,
     pub next_due_at_ms: Option<i64>,

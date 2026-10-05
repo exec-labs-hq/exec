@@ -1,8 +1,10 @@
 use rusqlite::params;
 
 use super::super::{db_error, Store};
-use super::schedule::{schedule_from_row, SCHEDULE_COLUMNS};
+use super::schedule::{settings_from_row, SCHEDULE_COLUMNS};
 use super::LoopDefinition;
+use crate::loops::schedule::{Schedule, ScheduleState};
+use crate::loops::settings::{PauseSource, SchedulePause};
 
 const SCHEDULE_DEFINITION_LIMIT: i64 = 200;
 const REPOSITORY_NAME_COLUMN: usize = 23;
@@ -23,31 +25,53 @@ impl Store {
                   AND repository.deleted_at IS NULL
                  WHERE lp.user_id=?1
                    AND lp.archived_at_ms IS NULL
-                   AND lp.schedule_json IS NOT NULL
-                   AND lp.schedule_state IS NOT NULL
-                   AND lp.time_limit_seconds IS NOT NULL
                  ORDER BY lp.updated_at_ms DESC,lp.id ASC
                  LIMIT ?2"
             ))
             .map_err(db_error)?;
         let rows = statement
             .query_map(params![user_id, SCHEDULE_DEFINITION_LIMIT], |row| {
-                let schedule = schedule_from_row(row)?;
+                let raw: Option<String> = row.get(7)?;
+                let schedule = raw
+                    .map(|raw| {
+                        Schedule::from_json(&raw).map_err(|error| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                7,
+                                rusqlite::types::Type::Text,
+                                error.to_string().into(),
+                            )
+                        })
+                    })
+                    .transpose()?;
+                let state: Option<String> = row.get(8)?;
+                let source: Option<String> = row.get(20)?;
+                let pause = source
+                    .and_then(|s| PauseSource::parse(&s))
+                    .map(|source| -> rusqlite::Result<SchedulePause> {
+                        Ok(SchedulePause {
+                            source,
+                            reason: row.get(21)?,
+                            pursuit_id: row.get(22)?,
+                        })
+                    })
+                    .transpose()?;
                 Ok(LoopDefinition {
-                    loop_id: schedule.loop_id,
-                    repository_id: schedule.repository_id,
+                    loop_id: row.get(0)?,
+                    repository_id: row.get(3)?,
                     repository_name: row.get(REPOSITORY_NAME_COLUMN)?,
-                    name: schedule.name,
-                    goal: schedule.goal,
-                    schedule: schedule.schedule,
-                    state: schedule.state,
-                    time_limit_seconds: schedule.time_limit_seconds,
-                    next_due_at_ms: schedule.next_due_at_ms,
-                    version: schedule.version,
-                    settings: schedule.settings,
-                    plan_ref: schedule.plan_ref,
-                    completed_at_ms: schedule.completed_at_ms,
-                    pause: schedule.pause,
+                    name: row.get(5)?,
+                    goal: row.get(6)?,
+                    schedule,
+                    state: state
+                        .and_then(|s| ScheduleState::parse(&s).ok())
+                        .unwrap_or(ScheduleState::Enabled),
+                    time_limit_seconds: row.get::<_, Option<i64>>(9)?.unwrap_or(7200),
+                    next_due_at_ms: row.get(10)?,
+                    version: row.get(12)?,
+                    settings: settings_from_row(row, 13)?,
+                    plan_ref: row.get(18)?,
+                    completed_at_ms: row.get(19)?,
+                    pause,
                 })
             })
             .map_err(db_error)?;

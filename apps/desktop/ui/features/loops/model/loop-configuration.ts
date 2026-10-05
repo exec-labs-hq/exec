@@ -1,5 +1,5 @@
 import type { Repository } from '../../../entities/workspace/model/workspace.js';
-import { ALL_WEEKDAYS, MAX_TIMES_PER_DAY, type LoopSchedule, type LoopView } from './contracts.js';
+import { defaultLoopSettings, ALL_WEEKDAYS, MAX_TIMES_PER_DAY, type LoopSettings, type LoopSchedule, type LoopView } from './contracts.js';
 import { hasWeekday } from './loop-presentation.js';
 import { parseLocalTime } from './schedule-preview.js';
 
@@ -14,7 +14,10 @@ export interface LoopDraft {
   projectId: string;
   goal: string;
   schedule: LoopSchedule;
+  scheduled?: boolean;
   timeLimitSeconds: number;
+  settings?: LoopSettings;
+  planRef?: string | null;
 }
 
 export interface LoopConfigurationProps {
@@ -35,6 +38,7 @@ export interface LoopConfigurationProps {
 export function emptyDraft(projectId = '', goal = ''): LoopDraft {
   return {
     name: '',
+    scheduled: true,
     projectId,
     goal,
     schedule: {
@@ -43,6 +47,8 @@ export function emptyDraft(projectId = '', goal = ''): LoopDraft {
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     },
     timeLimitSeconds: 7200,
+    settings: defaultLoopSettings(),
+    planRef: null,
   };
 }
 
@@ -52,7 +58,10 @@ export function draftFromLoop(loop: LoopView): LoopDraft {
     projectId: loop.projectId,
     goal: loop.goal,
     schedule: loop.schedule ?? emptyDraft().schedule,
+    scheduled: loop.schedule !== null,
     timeLimitSeconds: loop.timeLimitSeconds,
+    settings: loop.settings ?? defaultLoopSettings(),
+    planRef: loop.planRef ?? null,
   };
 }
 
@@ -61,15 +70,19 @@ export function toScheduleDefinition(draft: LoopDraft): {
   repositoryId: string;
   name: string;
   goal: string;
-  schedule: LoopSchedule;
+  schedule: LoopSchedule | null;
   timeLimitSeconds: number;
+  settings?: LoopSettings;
+  planRef?: string | null;
 } {
   return {
     repositoryId: draft.projectId,
     name: draft.name.trim(),
     goal: draft.goal.trim(),
-    schedule: draft.schedule,
+    schedule: draft.scheduled === false ? null : draft.schedule,
     timeLimitSeconds: draft.timeLimitSeconds,
+    settings: draft.settings ?? defaultLoopSettings(),
+    planRef: draft.planRef ?? null,
   };
 }
 
@@ -98,6 +111,8 @@ export function draftProblem(draft: LoopDraft): string | null {
   if (!draft.name.trim()) return 'Give this Loop a name.';
   if (!draft.projectId) return 'Choose a Project.';
   if (!draft.goal.trim()) return 'Describe what this Loop should do.';
+  if (new TextEncoder().encode(draft.goal.trim()).length > 16 * 1024) return 'Keep the goal under 16 KB.';
+  if (draft.scheduled === false) return null;
   if (draft.schedule.weekdays === 0) return 'Choose at least one day.';
   const { times } = draft.schedule;
   if (times.length === 0 || times.length > MAX_TIMES_PER_DAY) return 'Choose one to six times.';

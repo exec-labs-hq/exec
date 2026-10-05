@@ -4,6 +4,7 @@
 //! The append-only Run journal remains beneath the repository exec tree.
 
 mod agent_view;
+mod configuration;
 mod continuation;
 mod definition_materialization;
 mod engine_queries;
@@ -43,6 +44,7 @@ mod workspace;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
 pub use agent_view::{HistoryPursuit, LoopStatus, DEFAULT_HISTORY, MAX_HISTORY};
+pub use configuration::SaveDefinition;
 pub use engine_queries::{OverdueRun, RunLaunch, UnclosedRun};
 pub use live_queries::{AwaitingReport, RunHealth};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
@@ -130,3 +132,7 @@ mod unreported_tests;
 #[cfg(test)]
 #[path = "loops/live_queries_tests.rs"]
 mod live_queries_tests;
+
+#[cfg(test)]
+#[path = "loops/configuration_tests.rs"]
+mod configuration_tests;

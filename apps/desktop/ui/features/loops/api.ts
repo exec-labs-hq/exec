@@ -1,4 +1,4 @@
-import type { LoopSchedule, LoopState, LoopView } from './model/contracts.js';
+import type { LoopSchedule, LoopSettings, LoopState, LoopView } from './model/contracts.js';
 import { getPreviewLoops } from './preview.js';
 import { invokeFinite } from '../../platform/tauri/client.js';
 import { isBrowserPreview } from '../../platform/tauri/runtime.js';
@@ -7,8 +7,10 @@ export interface LoopDefinitionInput {
   repositoryId: string;
   name: string;
   goal: string;
-  schedule: LoopSchedule;
+  schedule: LoopSchedule | null;
   timeLimitSeconds: number;
+  settings?: LoopSettings;
+  planRef?: string | null;
 }
 
 export async function loopList(): Promise<LoopView[]> {
@@ -26,6 +28,8 @@ export const loopCreate = (definition: LoopDefinitionInput): Promise<void> =>
     goal: definition.goal,
     schedule: definition.schedule,
     time_limit_seconds: definition.timeLimitSeconds,
+    ...(definition.settings ? {settings: definition.settings} : {}),
+    ...(definition.planRef !== undefined ? {plan_ref: definition.planRef} : {}),
   });
 
 export const loopUpdate = (
@@ -43,6 +47,8 @@ export const loopUpdate = (
     schedule: definition.schedule,
     state,
     time_limit_seconds: definition.timeLimitSeconds,
+    ...(definition.settings ? {settings: definition.settings} : {}),
+    ...(definition.planRef !== undefined ? {plan_ref: definition.planRef} : {}),
   });
 
 export const loopArchive = (loopId: string, expectedVersion: number): Promise<void> =>
@@ -57,10 +63,18 @@ function decodeScheduleDefinition(value: unknown): LoopView {
     name: stringValue(definition.name, 'name'),
     goal: stringValue(definition.goal, 'goal'),
     state: enumValue(definition.state, ['enabled', 'paused'], 'state'),
-    schedule: decodeSchedule(definition.schedule),
+    schedule: definition.schedule === null ? null : decodeSchedule(definition.schedule),
     timeLimitSeconds: positiveNumber(definition.timeLimitSeconds, 'timeLimitSeconds'),
     nextDueAtMs: nullableNumber(definition.nextDueAtMs, 'nextDueAtMs'),
     version: positiveNumber(definition.version, 'version'),
+    ...(definition.planPolicy !== undefined ? {settings: {
+      harnessId: nullableString(definition.harnessId, 'harnessId'),
+      modelId: nullableString(definition.modelId, 'modelId'),
+      effort: nullableString(definition.effort, 'effort'),
+      planPolicy: enumValue(definition.planPolicy, ['none', 'agent'], 'planPolicy'),
+      deleteWorkspaceOnAchieved: booleanValue(definition.deleteWorkspaceOnAchieved),
+    }, planRef: nullableString(definition.planRef, 'planRef'), completedAtMs: nullableNumber(definition.completedAtMs, 'completedAtMs'),
+    pause: decodePause(definition.pause)} : {}),
   };
 }
 
@@ -103,4 +117,22 @@ function nullableNumber(value: unknown, name: string): number | null {
 function enumValue<T extends string>(value: unknown, values: readonly T[], name: string): T {
   if (typeof value !== 'string' || !values.includes(value as T)) throw new Error(`${name} is invalid.`);
   return value as T;
+}
+
+function nullableString(value: unknown, name: string): string | null {
+  return value === null ? null : stringValue(value, name);
+}
+function booleanValue(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new Error('Loop cleanup choice is invalid.');
+  return value;
+}
+
+function decodePause(value: unknown): LoopView['pause'] {
+  if (value === null) return null;
+  const pause = record(value, 'Loop pause');
+  return {
+    source: enumValue(pause.source, ['user', 'system'], 'pause.source'),
+    reason: nullableString(pause.reason, 'pause.reason'),
+    pursuitId: nullableString(pause.pursuitId, 'pause.pursuitId'),
+  };
 }
