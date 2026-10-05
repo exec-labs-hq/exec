@@ -1,4 +1,3 @@
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,14 +8,11 @@ use exec_protocol::TerminalErrorCode;
 use tauri::Emitter;
 
 use super::{
-    current_principal, daemon_binary, effects, engine_unavailable, exec_mcp_path,
-    incompatible_engine, DaemonSupervisor, NativeCredentials, CONNECT_RETRY, CONNECT_TIMEOUT,
+    current_principal, effects, engine_unavailable, incompatible_engine, DaemonSupervisor,
+    NativeCredentials, CONNECT_RETRY, CONNECT_TIMEOUT,
 };
 
 const INCOMPATIBLE_PEER_GRACE: Duration = Duration::from_secs(3);
-const OWNED_CHILD_STOP_GRACE: Duration = Duration::from_secs(5);
-const OWNED_CHILD_KILL_GRACE: Duration = Duration::from_secs(1);
-const CHILD_EXIT_POLL: Duration = Duration::from_millis(50);
 
 enum ConnectionFailure {
     Unavailable,
@@ -32,6 +28,9 @@ impl DaemonSupervisor {
     pub(super) fn connect_or_spawn(
         self: &Arc<Self>,
     ) -> Result<(), exec_domain::reliability::ServiceError> {
+        if super::service::managed_background() {
+            super::service::ensure(self)?;
+        }
         match self.connect_live() {
             Ok(()) => return Ok(()),
             Err(ConnectionFailure::Incompatible) => match self.resolve_incompatible_peer()? {
@@ -40,7 +39,7 @@ impl DaemonSupervisor {
             },
             Err(ConnectionFailure::Unavailable) => {}
         }
-        self.spawn_owned()?;
+        self.start_process()?;
         let deadline = Instant::now() + CONNECT_TIMEOUT;
         while Instant::now() < deadline {
             match self.connect_live() {
@@ -63,6 +62,10 @@ impl DaemonSupervisor {
     fn resolve_incompatible_peer(
         self: &Arc<Self>,
     ) -> Result<IncompatiblePeerResolution, exec_domain::reliability::ServiceError> {
+        if super::service::managed_background() {
+            super::service::restart(self)?;
+            return Ok(IncompatiblePeerResolution::ReadyToSpawn);
+        }
         if self.owned_child_running() {
             self.stop_owned_child_and_wait()?;
             return Ok(IncompatiblePeerResolution::ReadyToSpawn);
@@ -137,98 +140,6 @@ impl DaemonSupervisor {
             }
         });
     }
-
-    fn spawn_owned(&self) -> Result<(), exec_domain::reliability::ServiceError> {
-        if self.owned_child_running() {
-            return Ok(());
-        }
-        let binary = daemon_binary()?;
-        let exec_mcp = exec_mcp_path(&binary);
-        let mcp_socket = self.data_root.join(exec_daemon::mcp::SOCKET_NAME);
-        let mut command = Command::new(binary);
-        command
-            .arg("--data-root")
-            .arg(&self.data_root)
-            .arg("--home-root")
-            .arg(&self.home_root)
-            // The engine must not outlive this app: if the desktop crashes or is
-            // force-killed, an orphaned daemon would keep the data-root lock and
-            // block the next launch. It watches this process and drains when gone.
-            .arg("--exit-with-parent")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        if crate::qa::enabled() {
-            command.arg("--isolated-qa");
-        }
-        // execd hands both to every agent it launches (`exec_domain::mcp_registration`).
-        if let Some(exec_mcp) = exec_mcp {
-            command.env(exec_domain::mcp_registration::COMMAND_ENV, exec_mcp);
-            command.env("EXEC_MCP_SOCKET", mcp_socket);
-        } else {
-            command.env_remove(exec_domain::mcp_registration::COMMAND_ENV);
-            command.env_remove("EXEC_MCP_SOCKET");
-        }
-        let child = command.spawn().map_err(|_| engine_unavailable())?;
-        *self.child.lock().map_err(|_| engine_unavailable())? = Some(child);
-        Ok(())
-    }
-
-    pub(super) fn client(&self) -> Option<Arc<exec_daemon::client::DaemonClient>> {
-        self.client.lock().ok()?.clone()
-    }
-
-    pub(super) fn clear_client(&self) {
-        if let Ok(mut client) = self.client.lock() {
-            if let Some(client) = client.take() {
-                client.close();
-            }
-        }
-    }
-
-    fn owned_child_running(&self) -> bool {
-        let Ok(mut child) = self.child.lock() else {
-            return false;
-        };
-        let Some(child) = child.as_mut() else {
-            return false;
-        };
-        child.try_wait().ok().flatten().is_none()
-    }
-
-    fn owned_child_exited(&self) -> bool {
-        let Ok(mut child) = self.child.lock() else {
-            return false;
-        };
-        child
-            .as_mut()
-            .and_then(|child| child.try_wait().ok())
-            .flatten()
-            .is_some()
-    }
-
-    pub(super) fn stop_owned_child(&self) {
-        let child = self.child.lock().ok().and_then(|mut child| child.take());
-        if let Some(child) = child {
-            request_child_stop(&child);
-        }
-    }
-
-    pub(super) fn stop_owned_child_and_wait(
-        &self,
-    ) -> Result<(), exec_domain::reliability::ServiceError> {
-        let Some(mut child) = self.child.lock().ok().and_then(|mut child| child.take()) else {
-            return Ok(());
-        };
-        request_child_stop(&child);
-        if wait_for_child_exit(&mut child, OWNED_CHILD_STOP_GRACE) {
-            return Ok(());
-        }
-        let _ = child.kill();
-        wait_for_child_exit(&mut child, OWNED_CHILD_KILL_GRACE)
-            .then_some(())
-            .ok_or_else(engine_unavailable)
-    }
 }
 
 fn classify_connection_error(error: DaemonClientError) -> ConnectionFailure {
@@ -242,29 +153,6 @@ fn classify_connection_error(error: DaemonClientError) -> ConnectionFailure {
             ConnectionFailure::Unavailable
         }
     }
-}
-
-fn request_child_stop(child: &std::process::Child) {
-    #[cfg(unix)]
-    unsafe {
-        let _ = libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = child.kill();
-    }
-}
-
-fn wait_for_child_exit(child: &mut std::process::Child, timeout: Duration) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        match child.try_wait() {
-            Ok(Some(_)) => return true,
-            Ok(None) => thread::sleep(CHILD_EXIT_POLL),
-            Err(_) => return false,
-        }
-    }
-    child.try_wait().ok().flatten().is_some()
 }
 
 #[cfg(test)]

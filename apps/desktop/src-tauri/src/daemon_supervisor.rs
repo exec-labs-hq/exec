@@ -1,15 +1,17 @@
 //! Lifecycle and invocation boundary for the daemon-owned Exec brain.
 //!
-//! The desktop owns only its child process, the authenticated client channel,
+//! The desktop owns its development child or attaches to the packaged login service,
 //! and native-only effects. SQLite, background work, and all core commands are
 //! exclusively owned by `execd`.
 
+mod children;
 mod credentials;
 mod effects;
 pub(crate) mod harness;
 mod process;
 pub(crate) mod pty;
 mod routing;
+mod service;
 
 use std::path::PathBuf;
 use std::process::Child;
@@ -196,6 +198,15 @@ impl DaemonSupervisor {
     pub(crate) fn publish_session(&self) -> Result<(), ServiceError> {
         let epoch = self.session_epoch.fetch_add(1, Ordering::AcqRel) + 1;
         let principal = current_principal(&self.auth);
+        if exec_daemon::accounts::publish_native_account(
+            &self.data_root,
+            principal.as_ref().map(|p| p.user_id.as_str()),
+        )
+        .is_err()
+        {
+            self.clear_client();
+            return Err(engine_unavailable());
+        }
         let Some(client) = self.client() else {
             return Err(engine_unavailable());
         };
@@ -241,7 +252,7 @@ impl DaemonSupervisor {
         self.publish_health(ServiceHealth::reconnecting());
         let supervisor = self.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = supervisor.restart() {
+            if let Err(error) = supervisor.start() {
                 supervisor.reconnecting.store(false, Ordering::Release);
                 supervisor.publish_failure_health(&error);
             }
