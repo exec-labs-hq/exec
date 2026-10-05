@@ -19,9 +19,8 @@ test('destructive workspace actions settle documents before releasing archive an
   const release = actions.slice(actions.indexOf('const releaseDoomedWorktrees'));
   const settled = release.indexOf('await document.settleForThreads(doomedThreadIds)');
   const refusal = release.indexOf('An agent is still working in this workspace. Stop it and try again.');
-  const leave = release.indexOf('await navigation.confirmLeave()');
-  const unmount = release.indexOf("navigation.setRouteDirect('home')");
-  assert.ok(settled >= 0 && settled < refusal && refusal < leave && leave < unmount);
+  assert.ok(settled >= 0 && settled < refusal);
+  assert.match(release, /if \(!\(await document\.settleForThreads\(doomedThreadIds\)\)\) \{[\s\S]*?return 'refused';/);
 
   const archive = actions.slice(actions.indexOf('const archiveThread'));
   assert.doesNotMatch(archive, /window\.confirm/);

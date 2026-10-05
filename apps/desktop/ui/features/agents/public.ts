@@ -10,3 +10,4 @@ export {
 } from './harness-inventory.js';
 export type { HarnessInventoryStatus, ReadyHarnesses } from './harness-inventory.js';
 export { agentStatusCopy } from './model/readiness.js';
+export { formatHarnessName } from './model/harness-name.js';

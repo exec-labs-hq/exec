@@ -130,48 +130,6 @@ test('a new implementation session preserves an existing worktree layout', () =>
   assert.equal(active?.kind === 'chat' ? active.sessionId : null, 'new-session');
 });
 
-test('an implementation chat can open beside its originating Goal tab', () => {
-  const goalTab = {
-    id: 'goal-auth',
-    kind: 'goal' as const,
-    goalId: 'goal-auth',
-    planId: 'plan-auth',
-    title: 'Authentication',
-    view: 'runs' as const,
-  };
-  let state: WorkspaceTabsState = { tabs: [goalTab], activeId: goalTab.id };
-  state = addBoundHarnessChat(state, {
-    threadId: 'implementation-thread',
-    sessionId: 'implementation-session',
-    harnessId: 'codex',
-    selectedModelId: 'gpt-5.6-codex',
-  });
-
-  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['goal', 'chat']);
-  assert.equal(state.activeId, state.tabs[1]?.id);
-});
-
-test('a Goal tab in an existing workspace preserves existing tabs and stays active', () => {
-  let state = chatTabState('thread-1');
-  state = openTerminalTab(state, {
-    slotId: 'terminal-1', title: 'Terminal', threadId: 'thread-1', cwd: '/repo',
-  });
-  const goalTab = {
-    id: 'goal-new',
-    kind: 'goal' as const,
-    goalId: 'goal-new',
-    planId: 'plan-new',
-    title: 'Untitled goal',
-    view: 'runs' as const,
-  };
-  state = { tabs: [...state.tabs, goalTab], activeId: goalTab.id };
-
-  assert.equal(state.tabs.length, 3);
-  assert.deepEqual(state.tabs.map((tab) => tab.kind), ['chat', 'terminal', 'goal']);
-  assert.equal(state.activeId, state.tabs[2]?.id);
-  assert.equal(state.tabs[2]?.kind === 'goal' ? state.tabs[2].goalId : null, 'goal-new');
-});
-
 test('dismissing a chat tab detaches the view without closing its durable conversation', () => {
   let state = chatTabState('thread-1');
   state = openStoredChatTab(state, {
@@ -433,14 +391,6 @@ test('workspace tab serialization stores metadata only and restores tab structur
       error: null,
       hasErrors: false,
     },
-    {
-      id: 'goal-tab-1',
-      kind: 'goal',
-      title: 'Migration Goal',
-      goalId: 'goal-xyz',
-      planId: 'plan-xyz',
-      view: 'runs',
-    },
   ];
 
   const state: WorkspaceTabsState = {
@@ -455,7 +405,7 @@ test('workspace tab serialization stores metadata only and restores tab structur
   const restored = deserializeWorkspaceTabs(serialized);
   assert.ok(restored);
   assert.equal(restored.activeId, 'term-tab-1');
-  assert.equal(restored.tabs.length, 4);
+  assert.equal(restored.tabs.length, 3);
 
   const restoredChat = restored.tabs.find((t) => t.id === 'chat-tab-1');
   assert.ok(restoredChat && restoredChat.kind === 'chat');
@@ -486,11 +436,6 @@ test('workspace tab serialization stores metadata only and restores tab structur
   assert.equal(restoredEdit.path, '/repo/main.ts');
   assert.equal(restoredEdit.content, null); // edit content reloaded on demand, not in manifest
 
-  const restoredGoal = restored.tabs.find((t) => t.id === 'goal-tab-1');
-  assert.ok(restoredGoal && restoredGoal.kind === 'goal');
-  assert.equal(restoredGoal.goalId, 'goal-xyz');
-  assert.equal(restoredGoal.planId, 'plan-xyz');
-  assert.equal(restoredGoal.view, 'runs');
 });
 
 test('legacy terminal worker outcomes restore without a report source or revision', () => {

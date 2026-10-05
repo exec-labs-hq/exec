@@ -26,8 +26,8 @@ test('root consumes final route, Workspace, Loop, and Usage derivations', () => 
   assert.doesNotMatch(rootState, /parseCadenceRoute\(route\)/);
 
   assert.match(route, /isSettingsUsageRoute: route === 'settings:usage'/);
-  assert.match(route, /const goalsRoute: ConsoleGoalsRoute = parsed\.kind === 'goals' \? \{ kind: 'goals' \} : null;/);
-  assert.match(route, /\['plans', \{ kind: 'goals', key: 'plans' \}\]/);
+  assert.match(route, /const plansRoute: ConsolePlansRoute = parsed\.kind === 'plans' \? \{ kind: 'plans' \} : null;/);
+  assert.match(route, /\['plans', \{ kind: 'plans', key: 'plans' \}\]/);
   assert.match(workspace, /thread\.id === activeThreadId/);
   assert.match(workspace, /repository\.id === activeThread\?\.repositoryId/);
   assert.match(loops, /clearDraftOutsideNewRoute\(route\)/);

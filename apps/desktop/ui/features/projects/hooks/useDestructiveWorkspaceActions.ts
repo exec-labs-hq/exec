@@ -10,7 +10,7 @@ import { deleteRepository } from '../../../platform/tauri/projects/workspace.js'
 import { errorMessage, type OperationSnapshot } from '../../../platform/tauri/operations.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
-type Release = 'refused' | 'unmounted' | 'unaffected';
+type Release = 'refused' | 'unaffected';
 
 export interface DestructiveWorkspaceActionsOptions {
   document: {
@@ -20,7 +20,6 @@ export interface DestructiveWorkspaceActionsOptions {
     setRepositoryFlowError: Setter<string | null>;
   };
   navigation: {
-    confirmLeave: () => Promise<boolean>;
     navigate: (route: string) => void;
     setRouteDirect: (route: string) => void;
   };
@@ -49,7 +48,7 @@ export interface DestructiveWorkspaceActionsOptions {
 
 /**
  * Removes worktree-backed state only after document turns have settled and the
- * visible Goal surface has consented to leave. It owns archive and deletion
+ * workspace can be released safely. It owns archive and deletion
  * sequencing; root supplies its live state and external actions as narrow ports.
  */
 export function useDestructiveWorkspaceActions({
@@ -71,16 +70,8 @@ export function useDestructiveWorkspaceActions({
       feedback.setRepositoryFlowError('An agent is still working in this workspace. Stop it and try again.');
       return 'refused';
     }
-    const activeGoal = workspace.tabsRef.current.tabs.find(
-      (tab) => tab.id === workspace.tabsRef.current.activeId && tab.kind === 'goal',
-    );
-    if (!activeGoal || !workspace.activeThreadIdRef.current || !doomedThreadIds.has(workspace.activeThreadIdRef.current)) {
-      return 'unaffected';
-    }
-    if (!(await navigation.confirmLeave())) return 'refused';
-    navigation.setRouteDirect('home');
-    return 'unmounted';
-  }, [document, feedback, navigation, workspace]);
+    return 'unaffected';
+  }, [document, feedback]);
 
   const archiveThread = useCallback(async (threadId: string): Promise<void> => {
     const thread = workspace.value.threads.find((item) => item.id === threadId);

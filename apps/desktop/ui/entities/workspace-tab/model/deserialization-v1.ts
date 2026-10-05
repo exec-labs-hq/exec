@@ -1,5 +1,5 @@
 import type { WorkspaceTabsState } from './state.js';
-import type { GoalTabView, TerminalLaunch, TerminalWorkerOutcome } from './types.js';
+import type { TerminalLaunch, TerminalWorkerOutcome } from './types.js';
 import type { SerializedWorkspaceTabsState } from './serialization-types.js';
 
 function deserializeDelegation(value: unknown): { workerId: string; roleName: string } | undefined {
@@ -35,10 +35,6 @@ function deserializeWorkerOutcome(value: unknown): TerminalWorkerOutcome | undef
 function isTerminalWorkerLiveness(value: unknown): value is TerminalWorkerOutcome['liveness'] {
   return typeof value === 'string'
     && ['queued', 'starting', 'working', 'waiting_for_children', 'needs_parent', 'quiet', 'ready', 'stopping', 'stopped', 'failed'].includes(value);
-}
-
-function isGoalTabView(value: unknown): value is GoalTabView {
-  return value === 'runs' || value === 'plan' || value === 'changes';
 }
 
 export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null {
@@ -89,26 +85,6 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
           });
           break;
         }
-        case 'goal':
-          if (
-            typeof item.goalId !== 'string'
-            || item.goalId.length === 0
-            || (item.planId !== null && typeof item.planId !== 'string')
-            || !isGoalTabView(item.view)
-          ) continue;
-          tabs.push({
-            id: item.id,
-            kind: 'goal',
-            title: item.title,
-            pinned: item.pinned,
-            unpinnedIndex: item.unpinnedIndex,
-            goalId: item.goalId,
-            planId: item.planId,
-            // A persisted Plan subview has no screen after Plan retirement.
-            // Keep the Goal tab and its identity, but open the durable Activity view.
-            view: item.view === 'plan' ? 'runs' : item.view,
-          });
-          break;
         case 'edit':
           if (!item.path) continue;
           tabs.push({

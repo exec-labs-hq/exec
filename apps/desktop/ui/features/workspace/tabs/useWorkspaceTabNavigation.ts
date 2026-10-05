@@ -1,17 +1,8 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
-
-import { activateTab, type WorkspaceTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
-
-type WorkspaceRailVisibility = {
-  sidebarOpen: boolean;
-  filesPanelOpen: boolean;
-};
+import { activateTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 
 interface UseWorkspaceTabNavigationOptions {
-  activeWorkspaceTab: WorkspaceTab | null;
-  confirmLeave: () => Promise<boolean>;
   setActiveThreadId: Dispatch<SetStateAction<string | null>>;
-  setWorkspaceRailVisibility: Dispatch<SetStateAction<WorkspaceRailVisibility>>;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
   workspaceTabs: WorkspaceTabsState;
 }
@@ -21,38 +12,18 @@ export interface WorkspaceTabNavigationPort {
   activateWorkspaceTab: (id: string) => void;
 }
 
-/** Activates tabs only after preserving the active Goal's leave guard. */
+/** Activates a workspace tab and updates the chat's owning thread. */
 export function useWorkspaceTabNavigation({
-  activeWorkspaceTab,
-  confirmLeave,
   setActiveThreadId,
-  setWorkspaceRailVisibility,
   setWorkspaceTabs,
   workspaceTabs,
 }: UseWorkspaceTabNavigationOptions): WorkspaceTabNavigationPort {
   const activateWorkspaceTab = useCallback((id: string): void => {
     const tab = workspaceTabs.tabs.find((item) => item.id === id);
     if (!tab || tab.id === workspaceTabs.activeId) return;
-    const activate = (): void => {
-      if (tab.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
-      if (tab.kind === 'goal') {
-        setWorkspaceRailVisibility((current) => ({ ...current, filesPanelOpen: true }));
-      }
-      setWorkspaceTabs((current) => activateTab(current, id));
-    };
-    if (activeWorkspaceTab?.kind === 'goal') {
-      void confirmLeave().then((mayLeave) => { if (mayLeave) activate(); });
-      return;
-    }
-    activate();
-  }, [
-    activeWorkspaceTab,
-    confirmLeave,
-    setActiveThreadId,
-    setWorkspaceRailVisibility,
-    setWorkspaceTabs,
-    workspaceTabs,
-  ]);
+    if (tab.kind === 'chat' && tab.threadId) setActiveThreadId(tab.threadId);
+    setWorkspaceTabs((current) => activateTab(current, id));
+  }, [setActiveThreadId, setWorkspaceTabs, workspaceTabs]);
 
   return { activateWorkspaceTab };
 }

@@ -25,7 +25,6 @@ export interface ConsoleComposerSurfaceProps {
   };
   document: { id: string; props: DocumentComposerProps } | null;
   voice: VoiceClusterProps;
-  isGoalActive: boolean;
   conversation: HarnessComposerProps;
 }
 
@@ -45,7 +44,6 @@ export function ConsoleComposerSurface({
   task,
   document,
   voice,
-  isGoalActive,
   conversation,
 }: ConsoleComposerSurfaceProps): React.JSX.Element {
   return (
@@ -58,7 +56,6 @@ export function ConsoleComposerSurface({
       voiceMode={voiceMode}
       taskOrNoThread={hasTaskConversation || !hasActiveThread}
       hasDocument={document !== null}
-      suppressConversation={isGoalActive}
       renderTaskSurface={() => (
         <TaskComposer
           {...task.runtime}

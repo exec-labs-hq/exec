@@ -25,7 +25,6 @@ function props(overrides: Partial<WorkspaceComposerDockProps> = {}): WorkspaceCo
     voiceMode: false,
     taskOrNoThread: false,
     hasDocument: false,
-    suppressConversation: false,
     renderTaskSurface: vi.fn(() => <span>Task</span>),
     renderDocumentSurface: vi.fn(() => <span>Document</span>),
     renderVoiceSurface: vi.fn(() => <span>Voice</span>),
@@ -72,7 +71,7 @@ test('mounts only while live and preserves the dock geometry', async () => {
   expect(dock.firstElementChild?.className).toContain('max-w-[860px]');
 });
 
-test('chooses exactly one surface in task, document, voice, plan, conversation order', async () => {
+test('chooses exactly one surface in task, document, voice, conversation order', async () => {
   const task = await render({ taskOrNoThread: true, hasDocument: true, voiceMode: true });
   expect(task.renderTaskSurface).toHaveBeenCalledOnce();
   expect(task.renderDocumentSurface).not.toHaveBeenCalled();
@@ -85,14 +84,10 @@ test('chooses exactly one surface in task, document, voice, plan, conversation o
   expect(document.renderVoiceSurface).not.toHaveBeenCalled();
   expect(host.textContent).toBe('Document');
 
-  const voice = await render({ voiceMode: true, suppressConversation: true });
+  const voice = await render({ voiceMode: true });
   expect(voice.renderVoiceSurface).toHaveBeenCalledOnce();
   expect(host.textContent).toBe('Voice');
   expect(host.firstElementChild?.className).toContain('pb-5');
-
-  const plan = await render({ suppressConversation: true });
-  expect(plan.renderConversationSurface).not.toHaveBeenCalled();
-  expect(host.textContent).toBe('');
 
   const conversation = await render();
   expect(conversation.renderConversationSurface).toHaveBeenCalledOnce();

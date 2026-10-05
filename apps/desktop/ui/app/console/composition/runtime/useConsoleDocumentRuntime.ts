@@ -48,7 +48,7 @@ export function useConsoleDocumentRuntime({
   const destructive = useDestructiveWorkspaceActions({
     document: { settleForThreads: documentRuntime.documentAgentRef.current.settleForThreads },
     feedback: { setRepositoryFlowError: shell.setRepositoryFlowError },
-    navigation: { confirmLeave: shell.confirmLeave, navigate: shell.navigate, setRouteDirect: root.setRouteDirect },
+    navigation: { navigate: shell.navigate, setRouteDirect: root.setRouteDirect },
     operations: { runOperation: shell.runOperation },
     terminal: { closeThread: closeTerminalThread },
     voice: { release: root.voice.actions.release, unbindConversation: unbindVoiceConversation },
@@ -65,7 +65,6 @@ export function useConsoleDocumentRuntime({
     },
   });
   const tabLifecycle = useWorkspaceTabLifecycle({
-    confirmLeave: shell.confirmLeave,
     dismissWorkspaceTabs: workspaceCommands.dismissWorkspaceTabs,
     documentAgentTabId: documentRuntime.documentAgent.state.run?.tabId ?? null,
     invalidateConversationList: conversation.invalidateConversationList,

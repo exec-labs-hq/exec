@@ -21,7 +21,7 @@ test('Workspace tab rendering is feature-owned', () => {
 });
 
 test('every workspace tab kind retains its existing child and callback boundaries', () => {
-  for (const kind of ['goal', 'chat', 'markdown', 'edit', 'output', 'browser', 'computer', 'terminal']) {
+  for (const kind of ['chat', 'markdown', 'edit', 'output', 'browser', 'computer', 'terminal']) {
     assert.match(adapter, new RegExp(`tab\\.kind === '${kind}'`), `${kind} tab branch must remain`);
   }
   assert.doesNotMatch(adapter, /PlanEditorPage|onStartPlanImplementation/);
@@ -33,7 +33,6 @@ test('every workspace tab kind retains its existing child and callback boundarie
   assert.match(adapter, /<TerminalView[\s\S]*?onClose=\{\(\) => onCloseTerminal\(tab\.id\)\}/);
   assert.doesNotMatch(adapter, /console\//);
   assert.match(adapter, /TerminalView.*terminal\/public\.js/);
-  assert.match(adapter, /GoalTabPage.*goals\/public\.js/);
 });
 
 test('terminal tab leaves are final-owned', () => {

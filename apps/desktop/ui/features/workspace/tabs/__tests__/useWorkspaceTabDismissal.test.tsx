@@ -81,7 +81,6 @@ test('a failed browser close keeps the workspace tab open for native recovery', 
     observedTabs = workspaceTabs;
     const { dismissWorkspaceTabs } = useWorkspaceTabDismissal({ workspaceTabs });
     const { closeWorkspaceTab } = useWorkspaceTabLifecycle({
-      confirmLeave: vi.fn().mockResolvedValue(true),
       dismissWorkspaceTabs,
       documentAgentTabId: null,
       invalidateConversationList: vi.fn(),
