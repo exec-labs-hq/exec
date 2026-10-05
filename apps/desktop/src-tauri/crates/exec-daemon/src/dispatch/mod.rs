@@ -14,7 +14,7 @@ mod filesystem;
 mod filesystem_effects;
 mod git;
 mod loops;
-pub(crate) use loops::{pump_scheduled_run_jobs, write_terminal_run_reports};
+pub(crate) use loops::write_terminal_run_reports;
 mod harness;
 mod harness_effects;
 pub(crate) mod harness_stream;

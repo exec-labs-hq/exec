@@ -416,18 +416,6 @@ fn start_background_loops(
         })
         .expect("queue drain thread");
 
-    // Loop Run setup is daemon-owned durable work. It intentionally operates
-    // from the Run's persisted owner rather than a selected organization, so a
-    // scheduled Loop remains startable offline and without a workspace.
-    let loop_run_services = services.clone();
-    std::thread::Builder::new()
-        .name("exec-run-engine".to_string())
-        .spawn(move || loop {
-            crate::dispatch::pump_scheduled_run_jobs(&loop_run_services);
-            std::thread::sleep(RUN_ENGINE_TICK);
-        })
-        .expect("goal Run engine thread");
-
     // Terminal report creation has a distinct owner from Run admission. A
     // settlement can happen through a deadline, an explicit stop, or failed
     // setup, and the report writer reconciles all of those paths uniformly.
@@ -471,7 +459,6 @@ fn start_background_loops(
 /// promptly, and far above anything that would make an idle machine busy: a
 /// pass over zero active runs is a single indexed query.
 const WAKE_SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(5);
-const RUN_ENGINE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 const RUN_REPORT_WRITER_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Development and packaged evidence stay apart, matching the desktop recorder.

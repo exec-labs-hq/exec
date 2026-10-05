@@ -124,15 +124,20 @@ fn a_run_cannot_be_created_for_a_loop_another_person_owns() {
 fn manual_admission_is_idempotent_and_a_stop_cancels_the_queued_job() {
     let store = fixture();
     let loop_record = create_unscheduled_loop(&store, "loop-1");
+    store
+        .lock_connection()
+        .unwrap()
+        .execute("UPDATE loops SET harness_id='codex'", [])
+        .unwrap();
     let run = match store
-        .admit_manual_loop_run("user-1", &loop_record.id, "request-1", 600, 20)
+        .admit_manual_loop_run("user-1", &loop_record.id, "request-1", 20)
         .unwrap()
     {
         LoopRunAdmission::Admitted(run) => run,
         _ => panic!("the owned Loop should admit one Run"),
     };
     let repeated = store
-        .admit_manual_loop_run("user-1", &loop_record.id, "request-1", 600, 21)
+        .admit_manual_loop_run("user-1", &loop_record.id, "request-1", 21)
         .unwrap();
     assert!(matches!(repeated, LoopRunAdmission::Existing(existing) if existing.id == run.id));
 

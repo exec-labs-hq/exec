@@ -4,4 +4,18 @@
 //! so a crash is repaired by reading it. Loops use this to start the agent of a
 //! Run, and later work can use it for any host-started session.
 
+pub mod effects;
+pub mod service;
 pub mod spec;
+pub mod worker;
+
+#[cfg(test)]
+mod fake_effects;
+#[cfg(test)]
+mod service_tests;
+#[cfg(test)]
+mod worker_failure_tests;
+#[cfg(test)]
+mod worker_fixtures;
+#[cfg(test)]
+mod worker_tests;

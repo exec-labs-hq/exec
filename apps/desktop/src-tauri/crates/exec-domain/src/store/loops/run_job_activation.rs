@@ -1,8 +1,8 @@
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
+use super::super::runs::row_to_run;
+use super::super::runs::RunRecord;
 use super::super::{db_error, Store};
-use super::records::row_to_run;
-use super::RunRecord;
 
 fn claimed_job_is_owned(
     transaction: &Transaction<'_>,
@@ -67,19 +67,21 @@ impl Store {
         Ok(users)
     }
 
-    /// Bind a newly seated parent while the claimed Run remains preparing.
+    /// Bind a started session to its Run in one step.
     ///
-    /// The job fence remains the sole authority until this transaction commits.
-    /// A stale process can create a native session, but it cannot attach that
-    /// session to a later claimant's Run.
+    /// The session worker has already created the work tree, the conversation,
+    /// and delivered the first message. The job fence is the sole authority
+    /// until this commits, so a stale engine cannot attach a session to a Run a
+    /// later claimant owns. A Run that settled meanwhile stays settled.
     #[allow(clippy::too_many_arguments)]
-    pub fn bind_claimed_run_job_parent(
+    pub fn bind_started_run_job(
         &self,
         user_id: &str,
         run_id: &str,
         worker_id: &str,
         fence: i64,
-        parent_conversation_id: &str,
+        thread_id: &str,
+        conversation_id: &str,
         now_ms: i64,
     ) -> Result<Option<RunRecord>, String> {
         let mut connection = self.lock_connection()?;
@@ -93,57 +95,16 @@ impl Store {
         let changed = transaction
             .execute(
                 "UPDATE runs
-                 SET parent_conversation_id=?3,
-                     version=version+1,updated_at_ms=?4
-                 WHERE id=?1 AND user_id=?2 AND thread_id=(
-                   SELECT thread_id FROM conversations
-                   WHERE id=?3 AND user_id=?2 AND deleted_at IS NULL
-                 ) AND phase='preparing' AND parent_conversation_id IS NULL",
-                params![run_id, user_id, parent_conversation_id, now_ms,],
-            )
-            .map_err(db_error)?;
-        if changed != 1 {
-            transaction.commit().map_err(db_error)?;
-            return Ok(None);
-        }
-        let run = read_run(&transaction, user_id, run_id)?
-            .ok_or_else(|| "Run is unavailable.".to_string())?;
-        transaction.commit().map_err(db_error)?;
-        Ok(Some(run))
-    }
-
-    /// Start a parent-bound Run only after its opening objective was accepted.
-    ///
-    /// Binding first lets the opening parent delegate against the durable Run,
-    /// but the job remains claimed until its first message has been accepted.
-    /// The same fence therefore guards both irreversible edges.
-    #[allow(clippy::too_many_arguments)]
-    pub fn start_bound_run_job(
-        &self,
-        user_id: &str,
-        run_id: &str,
-        worker_id: &str,
-        fence: i64,
-        parent_conversation_id: &str,
-        now_ms: i64,
-    ) -> Result<Option<RunRecord>, String> {
-        let mut connection = self.lock_connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        if !claimed_job_is_owned(&transaction, run_id, worker_id, fence)? {
-            transaction.commit().map_err(db_error)?;
-            return Ok(None);
-        }
-        let changed = transaction
-            .execute(
-                "UPDATE runs
-                 SET phase='running',started_at_ms=?4,
-                     deadline_at_ms=?4 + (max_run_seconds * 1000),
-                     version=version+1,updated_at_ms=?4
-                 WHERE id=?1 AND user_id=?2 AND parent_conversation_id=?3
-                   AND phase='preparing'",
-                params![run_id, user_id, parent_conversation_id, now_ms],
+                 SET thread_id=?3,parent_conversation_id=?4,phase='running',started_at_ms=?5,
+                     deadline_at_ms=COALESCE(pursuit_deadline_at_ms,?5 + (max_run_seconds * 1000)),
+                     version=version+1,updated_at_ms=?5
+                 WHERE id=?1 AND user_id=?2 AND phase='preparing' AND parent_conversation_id IS NULL
+                   AND EXISTS(SELECT 1 FROM conversations AS conversation
+                              JOIN threads AS thread ON thread.id=conversation.thread_id
+                              WHERE conversation.id=?4 AND conversation.thread_id=?3
+                                AND conversation.user_id=?2 AND conversation.deleted_at IS NULL
+                                AND thread.repository_id=runs.repository_id)",
+                params![run_id, user_id, thread_id, conversation_id, now_ms],
             )
             .map_err(db_error)?;
         if changed == 0 {
@@ -152,9 +113,14 @@ impl Store {
         }
         transaction
             .execute(
+                "UPDATE threads SET loop_id=(SELECT loop_id FROM runs WHERE id=?2) WHERE id=?1",
+                params![thread_id, run_id],
+            )
+            .map_err(db_error)?;
+        transaction
+            .execute(
                 "UPDATE run_jobs
-                 SET state='succeeded',claimed_by=NULL,lease_until_ms=NULL,
-                     updated_at_ms=?4
+                 SET state='succeeded',claimed_by=NULL,lease_until_ms=NULL,updated_at_ms=?4
                  WHERE run_id=?1 AND state='claimed' AND claimed_by=?2 AND fence=?3",
                 params![run_id, worker_id, fence, now_ms],
             )
@@ -163,5 +129,46 @@ impl Store {
             .ok_or_else(|| "Run is unavailable.".to_string())?;
         transaction.commit().map_err(db_error)?;
         Ok(Some(run))
+    }
+
+    /// Begin the next start attempt for a claimed Run: the next idempotency key.
+    ///
+    /// Only a fenced owner may do this, and only before a session is bound.
+    pub fn next_run_start_attempt(
+        &self,
+        user_id: &str,
+        run_id: &str,
+        worker_id: &str,
+        fence: i64,
+        now_ms: i64,
+    ) -> Result<Option<i64>, String> {
+        let mut connection = self.lock_connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        if !claimed_job_is_owned(&transaction, run_id, worker_id, fence)? {
+            transaction.commit().map_err(db_error)?;
+            return Ok(None);
+        }
+        let changed = transaction
+            .execute(
+                "UPDATE runs SET start_attempt=start_attempt+1,updated_at_ms=?3
+                 WHERE id=?1 AND user_id=?2 AND phase='preparing'",
+                params![run_id, user_id, now_ms],
+            )
+            .map_err(db_error)?;
+        let attempt = if changed == 1 {
+            transaction
+                .query_row(
+                    "SELECT start_attempt FROM runs WHERE id=?1",
+                    [run_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?
+        } else {
+            None
+        };
+        transaction.commit().map_err(db_error)?;
+        Ok(attempt)
     }
 }

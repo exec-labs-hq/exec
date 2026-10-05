@@ -47,6 +47,8 @@ ALTER TABLE runs ADD COLUMN pause_summary TEXT
   CHECK(pause_summary IS NULL OR length(pause_summary) <= 400);
 ALTER TABLE runs ADD COLUMN pause_detail TEXT
   CHECK(pause_detail IS NULL OR length(pause_detail) <= 2048);
+-- A Run that began before pursuits existed is a pursuit of one.
+UPDATE runs SET pursuit_id = id WHERE loop_id IS NOT NULL;
 CREATE INDEX runs_pursuit_idx ON runs(loop_id, pursuit_id, attempt_no)
   WHERE pursuit_id IS NOT NULL;
 CREATE INDEX runs_deadline_idx ON runs(pursuit_deadline_at_ms)

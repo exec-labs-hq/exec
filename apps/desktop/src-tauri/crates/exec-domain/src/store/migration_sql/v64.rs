@@ -21,6 +21,7 @@ CREATE TABLE agent_start_requests(
     'session_created','prompt_sending','prompted','failed'
   )),
   reason_code          TEXT,
+  reason_detail        TEXT CHECK(reason_detail IS NULL OR length(reason_detail) <= 2048),
   lease_epoch          INTEGER NOT NULL DEFAULT 0,
   lease_expires_at_ms  INTEGER,
   deadline_at_ms       INTEGER NOT NULL,

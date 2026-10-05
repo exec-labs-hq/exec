@@ -10,8 +10,6 @@ mod reports;
 mod runs;
 #[path = "loops/schedule_list.rs"]
 mod schedule_list;
-#[path = "loops/scheduled.rs"]
-mod scheduled;
 #[path = "loops/schedules.rs"]
 mod schedules;
 #[path = "loops/support.rs"]
@@ -23,7 +21,6 @@ use crate::dispatch::RequestContext;
 use crate::services::Services;
 
 pub(crate) use reports::write_terminal_run_reports;
-pub(crate) use scheduled::pump_scheduled_run_jobs;
 
 pub(super) fn supports(name: &str) -> bool {
     matches!(

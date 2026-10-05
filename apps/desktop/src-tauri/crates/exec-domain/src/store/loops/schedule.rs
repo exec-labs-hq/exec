@@ -41,16 +41,7 @@ pub(super) fn schedule_from_row(row: &Row<'_>) -> rusqlite::Result<LoopSchedule>
         next_due_at_ms: row.get(10)?,
         schedule_cursor_ms: row.get(11)?,
         version: row.get(12)?,
-        settings: LoopSettings {
-            harness_id: row.get(13)?,
-            model_id: row.get(14)?,
-            effort: row.get(15)?,
-            plan_policy: {
-                let text: String = row.get(16)?;
-                PlanPolicy::parse(&text).ok_or_else(|| invalid_value(16, "plan policy".into()))?
-            },
-            delete_workspace_on_achieved: row.get::<_, i64>(17)? != 0,
-        },
+        settings: settings_from_row(row, 13)?,
         plan_ref: row.get(18)?,
         completed_at_ms: row.get(19)?,
         pause: {
@@ -66,6 +57,19 @@ pub(super) fn schedule_from_row(row: &Row<'_>) -> rusqlite::Result<LoopSchedule>
                 })
                 .transpose()?
         },
+    })
+}
+
+/// The five settings columns, starting at `offset`.
+pub(super) fn settings_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<LoopSettings> {
+    let plan: String = row.get(offset + 3)?;
+    Ok(LoopSettings {
+        harness_id: row.get(offset)?,
+        model_id: row.get(offset + 1)?,
+        effort: row.get(offset + 2)?,
+        plan_policy: PlanPolicy::parse(&plan)
+            .ok_or_else(|| invalid_value(offset + 3, "plan policy".into()))?,
+        delete_workspace_on_achieved: row.get::<_, i64>(offset + 4)? != 0,
     })
 }
 

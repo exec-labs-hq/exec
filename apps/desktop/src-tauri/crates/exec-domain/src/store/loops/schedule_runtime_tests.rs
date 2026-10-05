@@ -48,7 +48,7 @@ fn admitted_run(store: &Store) -> RunRecord {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
-                settings: Default::default(),
+                settings: crate::loops::settings::LoopSettings::codex_for_tests(),
                 expected_version: loop_record.version,
                 schedule: &schedule,
                 state: ScheduleState::Enabled,
@@ -94,7 +94,7 @@ fn admission_records_missed_occurrences_with_its_current_decision() {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
-                settings: Default::default(),
+                settings: crate::loops::settings::LoopSettings::codex_for_tests(),
                 expected_version: loop_record.version,
                 schedule: &Schedule {
                     times: vec!["09:30".into()],
@@ -214,29 +214,42 @@ fn fenced_job_failure_settles_once_and_queues_one_notification() {
         .unwrap();
 
     assert_eq!(claimed.run.id, run.id);
+    let other = ClaimedRunJob {
+        worker_id: "worker-2".into(),
+        ..claimed.clone()
+    };
     assert!(store
         .fail_run_job(
-            "user-1",
-            &run.id,
-            "worker-1",
-            claimed.fence,
-            "setup_failed",
+            &claimed,
+            crate::loops::failure::PauseCode::AgentSpawnFailed,
+            &Default::default(),
             now_ms + 1,
         )
         .unwrap());
     assert!(!store
         .fail_run_job(
-            "user-1",
-            &run.id,
-            "worker-1",
-            claimed.fence,
-            "stale",
+            &other,
+            crate::loops::failure::PauseCode::AgentError,
+            &Default::default(),
             now_ms + 2,
         )
         .unwrap());
 
-    let notices = store.claim_run_notifications("user-1", now_ms + 1).unwrap();
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].run_id, run.id);
-    assert_eq!(notices[0].loop_id, "loop-1");
+    let open = store.open_run_conditions("user-1").unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].run_id, run.id);
+    assert_eq!(open[0].loop_id, "loop-1");
+    let inbox: i64 = store
+        .lock_connection()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM notifications WHERE subject_id=?1",
+            [&run.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        inbox, 1,
+        "the pause wrote its one inbox row, and the stale failure wrote none"
+    );
 }

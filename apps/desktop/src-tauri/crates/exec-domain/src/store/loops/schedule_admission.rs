@@ -1,7 +1,10 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
-use super::super::runs::row_to_run;
 use super::super::{db_error, Store};
+use super::pursuit::{
+    insert_first_run, pursuit_deadline_ms, read_run_by_activation as read_run_for_activation,
+    FirstRun,
+};
 use super::schedule::{next_due_after_ms, schedule_from_row, SCHEDULE_COLUMNS};
 use super::schedule_decisions::{
     live_run_skip_reason, record_schedule_decision, MAX_RECORDED_MISSES,
@@ -9,27 +12,36 @@ use super::schedule_decisions::{
 use super::{LoopSchedule, LoopScheduleAdmission, LoopScheduleSkipReason, MissedLoopOccurrence};
 use crate::store::runs::{RunRecord, RunTrigger};
 
-fn read_run_for_activation(
+/// Admit Run 1 of a pursuit for one scheduled occurrence, or say why not.
+fn admit_pursuit(
     transaction: &rusqlite::Transaction<'_>,
-    user_id: &str,
+    schedule: &LoopSchedule,
     activation_key: &str,
-) -> Result<Option<RunRecord>, String> {
-    transaction
-        .query_row(
-            "SELECT id,loop_id,user_id,organization_id,repository_id,attempt_no,
-                    trigger,thread_id,parent_conversation_id,phase,outcome,
-                    brief_snapshot,max_run_seconds,report_timestamp_ms,
-                    created_at_ms,updated_at_ms,version,
-                    scheduled_for_ms,deadline_at_ms,started_at_ms,ended_at_ms,loop_version,reseat_count
-             FROM runs WHERE activation_key=?1 AND user_id=?2",
-            params![activation_key, user_id],
-            |row| row_to_run(row, 0).map(|run| run.expect("selected Run exists")),
-        )
-        .optional()
-        .map_err(db_error)
+    scheduled_for_ms: i64,
+    now_ms: i64,
+) -> Result<Result<RunRecord, LoopScheduleSkipReason>, String> {
+    if schedule.settings.harness_id.is_none() {
+        return Ok(Err(LoopScheduleSkipReason::AgentNotChosen));
+    }
+    let Ok(deadline_at_ms) = pursuit_deadline_ms(&schedule.into(), now_ms) else {
+        return Ok(Err(LoopScheduleSkipReason::TooCloseToNextTime));
+    };
+    insert_first_run(
+        transaction,
+        &FirstRun {
+            schedule: &schedule.into(),
+            trigger: RunTrigger::Schedule,
+            activation_key,
+            scheduled_for_ms: Some(scheduled_for_ms),
+            deadline_at_ms,
+            now_ms,
+            resume: None,
+        },
+    )
+    .map(Ok)
 }
 
-fn read_loop_schedule(
+pub(super) fn read_loop_schedule(
     transaction: &rusqlite::Transaction<'_>,
     user_id: &str,
     loop_id: &str,
@@ -49,23 +61,6 @@ fn read_loop_schedule(
             ),
             params![loop_id, user_id],
             schedule_from_row,
-        )
-        .optional()
-        .map_err(db_error)
-}
-
-fn active_repository_thread_id(
-    transaction: &rusqlite::Transaction<'_>,
-    schedule: &LoopSchedule,
-) -> Result<Option<String>, String> {
-    transaction
-        .query_row(
-            "SELECT id FROM threads
-             WHERE user_id=?1 AND repository_id=?2 AND kind='repository'
-               AND state='active' AND deleted_at IS NULL
-             ORDER BY last_active DESC,id ASC LIMIT 1",
-            params![&schedule.user_id, &schedule.repository_id],
-            |row| row.get(0),
         )
         .optional()
         .map_err(db_error)
@@ -93,60 +88,6 @@ fn advance_schedule(
         )
         .map_err(db_error)?;
     Ok(())
-}
-
-fn admit_run(
-    transaction: &rusqlite::Transaction<'_>,
-    schedule: &LoopSchedule,
-    thread_id: &str,
-    activation_key: &str,
-    scheduled_for_ms: i64,
-    now_ms: i64,
-) -> Result<RunRecord, String> {
-    let attempt_no: i64 = transaction
-        .query_row(
-            "SELECT COALESCE(MAX(attempt_no),0)+1 FROM runs WHERE loop_id=?1",
-            [&schedule.loop_id],
-            |row| row.get(0),
-        )
-        .map_err(db_error)?;
-    let run_id = format!("run_{}", uuid::Uuid::new_v4());
-    transaction
-        .execute(
-            "INSERT INTO runs(
-               id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
-               activation_key,scheduled_for_ms,thread_id,parent_conversation_id,phase,
-               brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms
-             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12,?13,?14,?15,?15,?15)",
-            params![
-                &run_id,
-                &schedule.loop_id,
-                schedule.version,
-                &schedule.user_id,
-                &schedule.organization_id,
-                &schedule.repository_id,
-                attempt_no,
-                RunTrigger::Schedule.as_str(),
-                activation_key,
-                scheduled_for_ms,
-                thread_id,
-                "queued",
-                &schedule.goal,
-                schedule.time_limit_seconds,
-                now_ms,
-            ],
-        )
-        .map_err(db_error)?;
-    transaction
-        .execute(
-            "INSERT INTO run_jobs(
-               run_id,state,attempt,fence,not_before_ms,created_at_ms,updated_at_ms
-             ) VALUES(?1,'queued',0,0,?2,?2,?2)",
-            params![&run_id, now_ms],
-        )
-        .map_err(db_error)?;
-    read_run_for_activation(transaction, &schedule.user_id, activation_key)?
-        .ok_or_else(|| "Scheduled Run was not persisted.".to_string())
 }
 
 impl Store {
@@ -207,51 +148,53 @@ impl Store {
                 now_ms,
             )?;
             LoopScheduleAdmission::Skipped(reason)
-        } else if let Some(thread_id) = active_repository_thread_id(&transaction, &schedule)? {
-            let run = admit_run(
+        } else {
+            match admit_pursuit(
                 &transaction,
                 &schedule,
-                &thread_id,
                 &activation_key,
                 scheduled_for_ms,
                 now_ms,
-            )?;
-            advance_schedule(
-                &transaction,
-                &schedule,
-                scheduled_for_ms,
-                next_due_at_ms,
-                now_ms,
-            )?;
-            record_schedule_decision(
-                &transaction,
-                loop_id,
-                Some(scheduled_for_ms),
-                "admitted",
-                "admitted",
-                Some(&run.id),
-                now_ms,
-            )?;
-            LoopScheduleAdmission::Admitted(run)
-        } else {
-            let reason = LoopScheduleSkipReason::NoActiveRepositoryThread;
-            advance_schedule(
-                &transaction,
-                &schedule,
-                scheduled_for_ms,
-                next_due_at_ms,
-                now_ms,
-            )?;
-            record_schedule_decision(
-                &transaction,
-                loop_id,
-                Some(scheduled_for_ms),
-                "skipped",
-                reason.as_str(),
-                None,
-                now_ms,
-            )?;
-            LoopScheduleAdmission::Skipped(reason)
+            )? {
+                Ok(run) => {
+                    advance_schedule(
+                        &transaction,
+                        &schedule,
+                        scheduled_for_ms,
+                        next_due_at_ms,
+                        now_ms,
+                    )?;
+                    record_schedule_decision(
+                        &transaction,
+                        loop_id,
+                        Some(scheduled_for_ms),
+                        "admitted",
+                        "admitted",
+                        Some(&run.id),
+                        now_ms,
+                    )?;
+                    LoopScheduleAdmission::Admitted(run)
+                }
+                Err(reason) => {
+                    advance_schedule(
+                        &transaction,
+                        &schedule,
+                        scheduled_for_ms,
+                        next_due_at_ms,
+                        now_ms,
+                    )?;
+                    record_schedule_decision(
+                        &transaction,
+                        loop_id,
+                        Some(scheduled_for_ms),
+                        "skipped",
+                        reason.as_str(),
+                        None,
+                        now_ms,
+                    )?;
+                    LoopScheduleAdmission::Skipped(reason)
+                }
+            }
         };
         transaction.commit().map_err(db_error)?;
         Ok(outcome)

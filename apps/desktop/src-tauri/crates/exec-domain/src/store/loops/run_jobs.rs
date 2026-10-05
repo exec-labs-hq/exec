@@ -1,9 +1,11 @@
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
+use super::super::runs::row_to_run;
+use super::super::runs::RunRecord;
 use super::super::{db_error, Store};
-use super::records::row_to_run;
-use super::run_notifications::enqueue_run_notification;
-use super::{ClaimedRunJob, RunRecord};
+use super::pause_run;
+use super::ClaimedRunJob;
+use crate::loops::failure::{PauseCode, PauseFacts};
 
 pub const RUN_JOB_LEASE_MS: i64 = 30_000;
 pub const MAX_RUN_JOB_ATTEMPTS: i64 = 5;
@@ -54,27 +56,17 @@ fn settle_failed(
     transaction: &Transaction<'_>,
     user_id: &str,
     run_id: &str,
-    reason_code: &str,
+    code: PauseCode,
+    facts: &PauseFacts,
     now_ms: i64,
 ) -> Result<(), String> {
+    pause_run(transaction, user_id, run_id, code, facts, None, now_ms)?;
     transaction
         .execute(
-            "UPDATE runs
-             SET phase='settled',outcome='failed',ended_at_ms=?3,
-                 version=version+1,updated_at_ms=?3
-             WHERE id=?1 AND user_id=?2 AND phase<>'settled'",
-            params![run_id, user_id, now_ms],
+            "UPDATE run_jobs SET state='dead',last_reason_code=?2 WHERE run_id=?1",
+            params![run_id, code.as_str()],
         )
         .map_err(db_error)?;
-    transaction
-        .execute(
-            "UPDATE run_jobs SET last_reason_code=?2 WHERE run_id=?1",
-            params![run_id, reason_code],
-        )
-        .map_err(db_error)?;
-    if let Some(run) = read_run(transaction, user_id, run_id)? {
-        enqueue_run_notification(transaction, &run, now_ms)?;
-    }
     Ok(())
 }
 
@@ -125,7 +117,8 @@ impl Store {
         }
         transaction
             .execute(
-                "UPDATE runs SET phase='preparing',version=version+1,updated_at_ms=?2
+                "UPDATE runs SET phase='preparing',start_attempt=MAX(start_attempt,1),
+                     version=version+1,updated_at_ms=?2
                  WHERE id=?1 AND phase='queued'",
                 params![&run_id, now_ms],
             )
@@ -171,41 +164,42 @@ impl Store {
         let expired = {
             let mut statement = transaction
                 .prepare(
-                    "SELECT job.run_id,job.attempt,run.parent_conversation_id FROM run_jobs AS job
+                    "SELECT job.run_id,job.attempt FROM run_jobs AS job
                      JOIN runs AS run ON run.id=job.run_id
                      WHERE job.state='claimed' AND job.lease_until_ms<=?1 AND run.user_id=?2",
                 )
                 .map_err(db_error)?;
             let rows = statement
                 .query_map(params![now_ms, user_id], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                    ))
+                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
                 })
                 .map_err(db_error)?;
-            rows.collect::<rusqlite::Result<Vec<(String, i64, Option<String>)>>>()
+            rows.collect::<rusqlite::Result<Vec<(String, i64)>>>()
                 .map_err(db_error)?
         };
         let mut changed = 0;
-        for (run_id, attempt, parent_conversation_id) in expired {
+        for (run_id, attempt) in expired {
             changed += 1;
-            if parent_conversation_id.is_some() || attempt >= MAX_RUN_JOB_ATTEMPTS {
-                let reason_code = if parent_conversation_id.is_some() {
-                    "parent_bound_before_start_expired"
-                } else {
-                    "setup_attempts_exhausted"
-                };
+            if attempt >= MAX_RUN_JOB_ATTEMPTS {
                 transaction
                     .execute(
                         "UPDATE run_jobs SET state='dead',claimed_by=NULL,lease_until_ms=NULL,
-                           fence=fence+1,last_reason_code=?2,updated_at_ms=?3
-                         WHERE run_id=?1",
-                        params![&run_id, reason_code, now_ms],
+                           fence=fence+1,updated_at_ms=?2 WHERE run_id=?1",
+                        params![&run_id, now_ms],
                     )
                     .map_err(db_error)?;
-                settle_failed(&transaction, user_id, &run_id, reason_code, now_ms)?;
+                let facts = PauseFacts {
+                    error: Some("the start was claimed five times without finishing".into()),
+                    ..PauseFacts::default()
+                };
+                settle_failed(
+                    &transaction,
+                    user_id,
+                    &run_id,
+                    PauseCode::InternalError,
+                    &facts,
+                    now_ms,
+                )?;
             } else {
                 transaction
                     .execute(
@@ -224,63 +218,29 @@ impl Store {
                     .map_err(db_error)?;
             }
         }
-        let overdue = {
-            let mut statement = transaction
-                .prepare(
-                    "SELECT id FROM runs
-                     WHERE user_id=?1 AND phase='running' AND deadline_at_ms IS NOT NULL
-                       AND deadline_at_ms<=?2",
-                )
-                .map_err(db_error)?;
-            let rows = statement
-                .query_map(params![user_id, now_ms], |row| row.get::<_, String>(0))
-                .map_err(db_error)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(db_error)?
-        };
-        for run_id in overdue {
-            changed += 1;
-            transaction
-                .execute(
-                    "UPDATE runs SET phase='settled',outcome='time_limit_exceeded',ended_at_ms=?3,
-                       version=version+1,updated_at_ms=?3 WHERE id=?1 AND user_id=?2",
-                    params![&run_id, user_id, now_ms],
-                )
-                .map_err(db_error)?;
-            if let Some(run) = read_run(&transaction, user_id, &run_id)? {
-                enqueue_run_notification(&transaction, &run, now_ms)?;
-            }
-        }
         transaction.commit().map_err(db_error)?;
         Ok(changed)
     }
 
-    /// Settle a claimed setup job as failed only when its fence is current.
+    /// Pause the pursuit of a claimed Run, only while the claim's fence is current.
     pub fn fail_run_job(
         &self,
-        user_id: &str,
-        run_id: &str,
-        worker_id: &str,
-        fence: i64,
-        reason_code: &str,
+        claimed: &ClaimedRunJob,
+        code: PauseCode,
+        facts: &PauseFacts,
         now_ms: i64,
     ) -> Result<bool, String> {
+        let user_id = &claimed.run.user_id;
+        let run_id = &claimed.run.id;
         let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        if !owns_claim(&transaction, run_id, worker_id, fence)? {
+        if !owns_claim(&transaction, run_id, &claimed.worker_id, claimed.fence)? {
             transaction.commit().map_err(db_error)?;
             return Ok(false);
         }
-        transaction
-            .execute(
-                "UPDATE run_jobs SET state='dead',claimed_by=NULL,lease_until_ms=NULL,
-                   last_reason_code=?2,updated_at_ms=?3 WHERE run_id=?1",
-                params![run_id, reason_code, now_ms],
-            )
-            .map_err(db_error)?;
-        settle_failed(&transaction, user_id, run_id, reason_code, now_ms)?;
+        settle_failed(&transaction, user_id, run_id, code, facts, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(true)
     }

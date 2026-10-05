@@ -44,12 +44,23 @@ fn settled_run(root: &Path) -> (Store, String) {
             now_ms: NOW,
         })
         .unwrap();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute("UPDATE loops SET harness_id='codex'", [])
+        .unwrap();
     let LoopRunAdmission::Admitted(run) = store
-        .admit_manual_loop_run("user-1", &goal.id, "report-test", 600, NOW + 1)
+        .admit_manual_loop_run("user-1", &goal.id, "report-test", NOW + 1)
         .unwrap()
     else {
         panic!("manual Loop Run must be admitted");
     };
+    // A report is written beside the work tree, so the Run is given one.
+    store
+        .lock_connection()
+        .unwrap()
+        .execute("UPDATE runs SET thread_id='thread-1'", [])
+        .unwrap();
     let stopped = store
         .stop_loop_run("user-1", &run.id, run.version, NOW + 2)
         .unwrap();

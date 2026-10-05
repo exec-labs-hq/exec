@@ -258,10 +258,24 @@ fn a_pause_before_any_work_tree_exists_settles_a_run_that_has_no_thread() {
     store
         .lock_connection()
         .unwrap()
-        .execute("UPDATE runs SET phase='queued',thread_id=NULL,parent_conversation_id=NULL", [])
+        .execute(
+            "UPDATE runs SET phase='queued',thread_id=NULL,parent_conversation_id=NULL",
+            [],
+        )
         .unwrap();
-    let outcome = pause(&store, PauseCode::NetworkUnavailable, "could not resolve host", NOW);
+    let outcome = pause(
+        &store,
+        PauseCode::NetworkUnavailable,
+        "could not resolve host",
+        NOW,
+    );
     assert!(outcome.newly_paused && outcome.thread_id.is_none());
     let connection = store.lock_connection().unwrap();
-    assert_eq!(text(&connection, "SELECT phase||'|'||COALESCE(thread_id,'none') FROM runs"), "settled|none");
+    assert_eq!(
+        text(
+            &connection,
+            "SELECT phase||'|'||COALESCE(thread_id,'none') FROM runs"
+        ),
+        "settled|none"
+    );
 }

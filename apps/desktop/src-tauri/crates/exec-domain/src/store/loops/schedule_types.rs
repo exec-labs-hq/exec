@@ -71,7 +71,8 @@ pub enum LoopScheduleAdmission {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopScheduleSkipReason {
     Paused,
-    NoActiveRepositoryThread,
+    AgentNotChosen,
+    TooCloseToNextTime,
     NonexistentLocalTime,
     ExecUnavailable,
     SupersededByNewerOccurrence,
@@ -83,7 +84,8 @@ impl LoopScheduleSkipReason {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Paused => "schedule_paused",
-            Self::NoActiveRepositoryThread => "no_active_repository_thread",
+            Self::AgentNotChosen => "agent_not_chosen",
+            Self::TooCloseToNextTime => "too_close_to_next_time",
             Self::NonexistentLocalTime => "nonexistent_local_time",
             Self::ExecUnavailable => "exec_unavailable",
             Self::SupersededByNewerOccurrence => "superseded_by_newer_occurrence",

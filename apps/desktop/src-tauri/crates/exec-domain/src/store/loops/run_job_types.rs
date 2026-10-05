@@ -1,6 +1,6 @@
 use crate::runs::{RunOutcome, RunPhase};
 
-use super::RunRecord;
+use super::super::runs::RunRecord;
 
 /// A queued Run job claimed by one local worker under a monotonic fence.
 #[derive(Debug, Clone)]
@@ -11,19 +11,6 @@ pub struct ClaimedRunJob {
     pub fence: i64,
     pub attempt: i64,
     pub worker_id: String,
-}
-
-/// One notification effect ready for best-effort operating-system delivery.
-#[derive(Debug, Clone)]
-pub struct RunNotice {
-    pub run_id: String,
-    pub run_version: i64,
-    pub loop_id: String,
-    pub organization_id: String,
-    pub repository_id: String,
-    pub loop_title: String,
-    pub phase: RunPhase,
-    pub outcome: Option<RunOutcome>,
 }
 
 /// A Run that currently needs a person's attention.

@@ -12,8 +12,13 @@ mod manual_admission;
 mod mutations;
 mod pause;
 mod pause_notice;
+mod pursuit;
 #[cfg(test)]
 mod run_fixtures;
+mod run_job_activation;
+mod run_job_types;
+mod run_jobs;
+mod run_notifications;
 mod schedule;
 mod schedule_admission;
 mod schedule_availability;
@@ -26,8 +31,10 @@ mod types;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
+pub(in crate::store) use pause::pause_run;
 pub use pause::PauseOutcome;
 pub use pause_notice::{notice_body, paused_condition_notification};
+pub use run_job_types::{ClaimedRunJob, OpenRunCondition, PausedCondition};
 pub use schedule_definition_types::LoopDefinition;
 pub use types::{
     CreateLoop, CreateUnscheduledLoop, LoopDetail, LoopRecord, LoopSchedule, LoopScheduleAdmission,
@@ -49,6 +56,9 @@ mod pause_reconcile_tests;
 #[cfg(test)]
 #[path = "loops/pause_tests.rs"]
 mod pause_tests;
+#[cfg(test)]
+#[path = "loops/run_job_activation_tests.rs"]
+mod run_job_activation_tests;
 #[cfg(test)]
 #[path = "loops/schedule_admission_tests.rs"]
 mod schedule_admission_tests;

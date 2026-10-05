@@ -53,7 +53,7 @@ fn configured_loop(store: &Store) -> (String, i64) {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
-                settings: Default::default(),
+                settings: crate::loops::settings::LoopSettings::codex_for_tests(),
                 expected_version: loop_record.version,
                 schedule: &schedule(),
                 state: ScheduleState::Enabled,
@@ -151,7 +151,7 @@ fn thread_worktree_snapshot(store: &Store) -> ThreadWorktreeSnapshot {
 }
 
 #[test]
-fn scheduled_admission_reuses_the_existing_thread_without_worktree_mutation() {
+fn scheduled_admission_never_touches_a_thread_or_a_worktree() {
     let store = fixture();
     let (loop_id, scheduled_for_ms) = configured_loop(&store);
     let before = thread_worktree_snapshot(&store);

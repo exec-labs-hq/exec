@@ -108,6 +108,11 @@ impl AgentStartSpec {
         Ok(FrozenSpec { json, sha256 })
     }
 
+    /// Decode a stored specification. Validation is `freeze`'s job, at the door.
+    pub fn from_json(json: &str) -> Result<Self, SpecError> {
+        serde_json::from_str(json).map_err(|_| SpecError::Invalid)
+    }
+
     /// The tags as stored: a JSON array, which cannot be confused by a comma.
     pub fn tags_json(&self) -> String {
         serde_json::to_string(&self.tags).unwrap_or_else(|_| "[]".to_string())

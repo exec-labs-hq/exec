@@ -52,7 +52,7 @@ pub(in crate::store) fn pause_notification(paused: &PausedRun<'_>) -> Notificati
 
 /// The row a still-open paused Run must keep, rebuilt from what the pause saved.
 pub fn paused_condition_notification(
-    condition: &crate::store::runs::OpenRunCondition,
+    condition: &super::OpenRunCondition,
 ) -> Option<NotificationWrite> {
     let pause = condition.pause.as_ref()?;
     Some(pause_notification(&PausedRun {

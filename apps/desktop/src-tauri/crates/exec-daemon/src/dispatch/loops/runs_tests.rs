@@ -8,7 +8,7 @@ use exec_domain::store::runs::{LoopRunAdmission, LoopRunSkipReason};
 use exec_domain::VerifiedPrincipal;
 use tempfile::{Builder, TempDir};
 
-use super::{start, RunStartArgs, RunStartOutcome, DEFAULT_MAX_RUN_SECONDS};
+use super::{start, RunStartArgs, RunStartOutcome};
 use crate::dispatch::RequestContext;
 
 struct SeededDaemon {
@@ -109,18 +109,34 @@ fn start_request_is_strict_and_never_accepts_a_lane() {
 }
 
 #[test]
-fn unavailable_repository_thread_is_a_finite_start_outcome() {
-    let outcome = RunStartOutcome::from(LoopRunAdmission::Skipped(
-        LoopRunSkipReason::NoActiveRepositoryThread,
-    ));
-    assert_eq!(outcome.run_id, None);
-    assert!(!outcome.admitted);
-    assert_eq!(outcome.reason_code, Some("no_active_repository_thread"));
+fn every_refusal_is_a_finite_start_outcome() {
+    for (reason, code) in [
+        (LoopRunSkipReason::AgentNotChosen, "agent_not_chosen"),
+        (LoopRunSkipReason::NotPaused, "not_paused"),
+        (LoopRunSkipReason::WorkspaceRemoved, "workspace_removed"),
+        (
+            LoopRunSkipReason::TooCloseToNextTime,
+            "too_close_to_next_time",
+        ),
+        (LoopRunSkipReason::RunStillActive, "already_running"),
+    ] {
+        let outcome = RunStartOutcome::from(LoopRunAdmission::Skipped(reason));
+        assert_eq!(outcome.run_id, None);
+        assert!(!outcome.admitted);
+        assert_eq!(outcome.reason_code, Some(code));
+    }
 }
 
 #[test]
-fn start_admits_the_owned_loop_in_its_existing_repository_thread() {
+fn start_admits_the_owned_loop_as_a_queued_pursuit_with_no_work_tree_yet() {
     let (daemon, worktree) = seeded_daemon();
+    daemon
+        .services
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute("UPDATE loops SET harness_id='codex'", [])
+        .unwrap();
     let result = start(
         &daemon.services,
         &context(),
@@ -140,19 +156,19 @@ fn start_admits_the_owned_loop_in_its_existing_repository_thread() {
         .unwrap()
         .unwrap();
     assert_eq!(run.repository_id, "repository-1");
-    assert_eq!(run.thread_id.as_deref(), Some("thread-1"));
-    assert_eq!(run.parent_conversation_id, None);
-    assert_eq!(run.max_run_seconds, DEFAULT_MAX_RUN_SECONDS);
-    let artifacts = worktree
-        .join(".exec/loops/reduce-failures/runs")
-        .join(&run.id);
     assert_eq!(
-        fs::read_to_string(artifacts.join("tasks.md")).unwrap(),
-        "# Tasks\n\n1. Make the suite reliable.\n"
+        run.thread_id, None,
+        "the session start makes the work tree, later"
     );
-    assert!(artifacts.join("brief.md").is_file());
-    assert!(artifacts.join("state.json").is_file());
-    assert!(artifacts.join("journal").is_dir());
+    assert_eq!(run.parent_conversation_id, None);
+    assert_eq!(
+        run.max_run_seconds, 7_200,
+        "a Loop with no limit gets the default"
+    );
+    assert!(
+        !worktree.join(".exec/loops").exists(),
+        "no record is written until a work tree exists"
+    );
     // The contract under test is that starting a Loop ENQUEUES a run job
     // for the run. That is proven by the row existing. The job state
     // machine itself is covered deterministically, without a live pump, in

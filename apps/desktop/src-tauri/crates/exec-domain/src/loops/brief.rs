@@ -6,10 +6,12 @@
 /// The guide every Loop agent is told to use.
 pub const GUIDE_SKILL: &str = "exec-loops-guide";
 
-const STARTING_STEPS: &str = "Use the exec-loops-guide skill. Call loop_status first, then loop_history, \
+const STARTING_STEPS: &str =
+    "Use the exec-loops-guide skill. Call loop_status first, then loop_history, \
 read the plan if there is one, and do the next unchecked item. When you stop, call loop_report.";
 
-const CONTINUING_STEPS: &str = "Use the exec-loops-guide skill. Call loop_status first, read the plan, \
+const CONTINUING_STEPS: &str =
+    "Use the exec-loops-guide skill. Call loop_status first, read the plan, \
 do the next unchecked item, and call loop_report when you stop.";
 
 /// What a Run is told besides the goal.
@@ -24,15 +26,28 @@ pub struct BriefContext<'a> {
 }
 
 pub fn build_brief(goal: &str, context: &BriefContext<'_>) -> String {
-    let mut brief = format!("Goal:\n{}\n", goal.trim());
-    if let Some(summary) = context.previous_summary.filter(|text| !text.trim().is_empty()) {
-        brief.push_str(&format!("\nWhat the previous Run said:\n{}\n", summary.trim()));
+    let mut brief = format!("Your goal:\n{}\n", goal.trim());
+    if let Some(summary) = context
+        .previous_summary
+        .filter(|text| !text.trim().is_empty())
+    {
+        brief.push_str(&format!(
+            "\nWhat the previous Run said:\n{}\n",
+            summary.trim()
+        ));
     }
-    if let Some(message) = context.person_message.filter(|text| !text.trim().is_empty()) {
+    if let Some(message) = context
+        .person_message
+        .filter(|text| !text.trim().is_empty())
+    {
         brief.push_str(&format!("\nThe person says: {}\n", message.trim()));
     }
     brief.push('\n');
-    brief.push_str(if context.continuing { CONTINUING_STEPS } else { STARTING_STEPS });
+    brief.push_str(if context.continuing {
+        CONTINUING_STEPS
+    } else {
+        STARTING_STEPS
+    });
     brief
 }
 
@@ -47,9 +62,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_first_run_gets_the_goal_and_the_steps() {
+    fn a_first_run_gets_what_to_achieve_and_the_steps() {
         let brief = build_brief("  Keep CI green.  ", &BriefContext::default());
-        assert!(brief.starts_with("Goal:\nKeep CI green.\n"));
+        assert!(brief.starts_with("Your goal:\nKeep CI green.\n"));
         assert!(brief.contains("loop_status first, then loop_history"));
         assert!(!brief.contains("previous Run"));
     }
@@ -74,7 +89,11 @@ mod tests {
     fn empty_context_adds_nothing() {
         let brief = build_brief(
             "G",
-            &BriefContext { previous_summary: Some("  "), person_message: Some(""), continuing: false },
+            &BriefContext {
+                previous_summary: Some("  "),
+                person_message: Some(""),
+                continuing: false,
+            },
         );
         assert!(!brief.contains("previous Run") && !brief.contains("The person says"));
     }

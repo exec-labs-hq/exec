@@ -1,5 +1,6 @@
 use super::*;
 use crate::loops::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
+use crate::loops::settings::LoopSettings;
 use crate::loops::LoopSlug;
 use crate::runs::RunPhase;
 use crate::store::runs::{RunRecord, RunTrigger};
@@ -33,7 +34,18 @@ fn schedule() -> Schedule {
     }
 }
 
+fn codex() -> LoopSettings {
+    LoopSettings {
+        harness_id: Some("codex".into()),
+        ..LoopSettings::default()
+    }
+}
+
 fn configured_loop(store: &Store) -> LoopSchedule {
+    configured_loop_with(store, codex())
+}
+
+fn configured_loop_with(store: &Store, settings: LoopSettings) -> LoopSchedule {
     let slug = LoopSlug::parse("scheduled-reliability").unwrap();
     let loop_record = store
         .create_unscheduled_loop(&CreateUnscheduledLoop {
@@ -52,7 +64,7 @@ fn configured_loop(store: &Store) -> LoopSchedule {
             "user-1",
             &loop_record.id,
             LoopScheduleUpdate {
-                settings: Default::default(),
+                settings,
                 expected_version: loop_record.version,
                 schedule: &schedule(),
                 state: ScheduleState::Enabled,
@@ -71,7 +83,7 @@ fn admitted_run(outcome: LoopScheduleAdmission) -> RunRecord {
 }
 
 #[test]
-fn scheduled_admission_creates_one_planning_run_and_queued_job() {
+fn scheduled_admission_creates_one_queued_pursuit_and_job() {
     let store = fixture();
     let loop_record = configured_loop(&store);
     let scheduled_for_ms = loop_record.next_due_at_ms.unwrap();
@@ -89,8 +101,28 @@ fn scheduled_admission_creates_one_planning_run_and_queued_job() {
 
     assert_eq!(run.trigger, RunTrigger::Schedule);
     assert_eq!(run.phase, RunPhase::Queued);
-    assert_eq!(run.thread_id.as_deref(), Some("thread-1"));
+    assert!(
+        run.thread_id.is_none(),
+        "the work tree is made later, by the session start"
+    );
     assert_eq!(run.max_run_seconds, 3_600);
+    let frozen: (String, i64, String, String) = store
+        .lock_connection()
+        .unwrap()
+        .query_row(
+            "SELECT pursuit_id,pursuit_deadline_at_ms,start_spec_json,start_spec_sha256 FROM runs WHERE id=?1",
+            [&run.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(frozen.0, run.id, "the first Run's id is the pursuit's id");
+    assert_eq!(frozen.1, scheduled_for_ms + 1 + 3_600_000);
+    assert!(frozen.2.contains(r#""harnessId":"codex""#) && frozen.2.contains(r#""mode":"new""#));
+    assert!(
+        frozen.2.contains("Improve reliability - "),
+        "the work tree is titled by Loop and time"
+    );
+    assert_eq!(frozen.3.len(), 64);
     let persisted: (String, i64, i64, i64) = store
         .lock_connection()
         .unwrap()
@@ -154,19 +186,10 @@ fn duplicate_activation_returns_the_existing_run_when_the_clock_moves_back() {
 }
 
 #[test]
-fn missing_active_repository_thread_is_skipped_without_fabrication() {
+fn a_loop_with_no_agent_is_skipped_without_a_run() {
     let store = fixture();
-    let loop_record = configured_loop(&store);
+    let loop_record = configured_loop_with(&store, LoopSettings::default());
     let scheduled_for_ms = loop_record.next_due_at_ms.unwrap();
-    store
-        .lock_connection()
-        .unwrap()
-        .execute(
-            "UPDATE threads SET state='archived' WHERE id='thread-1'",
-            [],
-        )
-        .unwrap();
-
     let outcome = store
         .admit_loop(
             "user-1",
@@ -178,7 +201,7 @@ fn missing_active_repository_thread_is_skipped_without_fabrication() {
 
     assert_eq!(
         outcome,
-        LoopScheduleAdmission::Skipped(LoopScheduleSkipReason::NoActiveRepositoryThread)
+        LoopScheduleAdmission::Skipped(LoopScheduleSkipReason::AgentNotChosen)
     );
     let facts: (i64, String, String) = store
         .lock_connection()
@@ -192,10 +215,7 @@ fn missing_active_repository_thread_is_skipped_without_fabrication() {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap();
-    assert_eq!(
-        facts,
-        (0, "skipped".into(), "no_active_repository_thread".into())
-    );
+    assert_eq!(facts, (0, "skipped".into(), "agent_not_chosen".into()));
 }
 
 #[test]
@@ -203,15 +223,7 @@ fn skipped_schedule_decisions_are_retained_with_a_fixed_bound() {
     const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
 
     let store = fixture();
-    let loop_record = configured_loop(&store);
-    store
-        .lock_connection()
-        .unwrap()
-        .execute(
-            "UPDATE threads SET state='archived' WHERE id='thread-1'",
-            [],
-        )
-        .unwrap();
+    let loop_record = configured_loop_with(&store, LoopSettings::default());
     let first_occurrence = loop_record.next_due_at_ms.unwrap();
     for offset in 0..=50 {
         let occurrence = first_occurrence + (offset * DAY_MS);
@@ -219,7 +231,7 @@ fn skipped_schedule_decisions_are_retained_with_a_fixed_bound() {
             store
                 .admit_loop("user-1", &loop_record.loop_id, occurrence, occurrence + 1)
                 .unwrap(),
-            LoopScheduleAdmission::Skipped(LoopScheduleSkipReason::NoActiveRepositoryThread)
+            LoopScheduleAdmission::Skipped(LoopScheduleSkipReason::AgentNotChosen)
         );
     }
 

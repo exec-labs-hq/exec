@@ -58,6 +58,15 @@ impl Default for LoopSettings {
 }
 
 impl LoopSettings {
+    /// Settings that let a Loop start, for fixtures.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn codex_for_tests() -> Self {
+        Self {
+            harness_id: Some("codex".into()),
+            ..Self::default()
+        }
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         let id_ok = |value: &Option<String>| {
             value

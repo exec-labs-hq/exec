@@ -79,14 +79,17 @@ fn existing_loops_get_safe_defaults_and_no_agent() {
 }
 
 #[test]
-fn runs_get_pursuit_columns_that_start_empty() {
+fn runs_get_pursuit_columns_and_an_earlier_run_is_a_pursuit_of_one() {
     let connection = migrated();
     let row = text(
         &connection,
         "SELECT COALESCE(pursuit_id,'-')||'|'||start_attempt||'|'||reminder_count||'|'||
                 COALESCE(children_closed_at_ms,'-')||'|'||COALESCE(verdict,'-') FROM runs",
     );
-    assert_eq!(row, "-|0|0|-|-");
+    assert_eq!(
+        row, "run-live|0|0|-|-",
+        "an earlier Loop Run is a pursuit of one"
+    );
 }
 
 #[test]

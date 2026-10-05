@@ -4,8 +4,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::runs::{RunOutcome, RunPhase};
+use crate::store::loops::OpenRunCondition;
 use crate::store::notifications::NotificationWrite;
-use crate::store::runs::{OpenRunCondition, RunNotice};
 use crate::store::Store;
 
 use super::PassOutcome;
@@ -24,48 +24,17 @@ pub trait LoopNotificationDelivery: Send + Sync {
 
 /// Put what Loops know into the inbox, then let the inbox decide who to tell.
 ///
-/// Two paths, because Loops have two kinds of fact.
-///
-/// Something that *happened* - a Run became ready - comes from the durable
-/// effect queue, keyed by the Run and its version, so a pass that runs twice
-/// writes one row.
-///
-/// Something that is *true right now* - a Run is blocked, failed, or out of
-/// time and nobody has acknowledged it - is reconciled from the Run rows
-/// themselves. That is what makes retrying a Run, acknowledging it, or deleting
-/// its Loop close the notification without any of them having to remember to.
+/// A Run that paused wrote its own row in the pause transaction. What this pass
+/// adds is the guarantee: every Run that is *still* stopped and unacknowledged
+/// is stated again, so a lost row comes back, and retrying a Run,
+/// acknowledging it, or deleting its Loop closes the row without any of them
+/// having to remember to. A Run that finished well writes its `ready` event in
+/// the settlement itself.
 pub async fn notification_pass(
     delivery: &dyn LoopNotificationDelivery,
     store: &Arc<Store>,
     user_id: &str,
 ) -> PassOutcome {
-    let claim_store = store.clone();
-    let claim_user = user_id.to_string();
-    let Ok(Ok(happened)) = tokio::task::spawn_blocking(move || {
-        claim_store.claim_run_notifications(&claim_user, now_ms())
-    })
-    .await
-    else {
-        return Err("notification_claim_failed");
-    };
-
-    let write_store = store.clone();
-    let write_user = user_id.to_string();
-    let recorded = tokio::task::spawn_blocking(move || {
-        let now = now_ms();
-        for notice in &happened {
-            // Only the event. The conditions are reconciled below, and writing
-            // them from here as well would be two owners for one row.
-            let write = event_write(notice, now);
-            write_store.upsert_notification(&write_user, &notice.organization_id, &write, now)?;
-        }
-        Ok::<(), String>(())
-    })
-    .await;
-    if !matches!(recorded, Ok(Ok(()))) {
-        return Err("notification_write_failed");
-    }
-
     let condition_store = store.clone();
     let condition_user = user_id.to_string();
     let Ok(Ok(open)) =
@@ -120,22 +89,6 @@ fn now_ms() -> i64 {
 
 fn params_for(label: &str, loop_id: &str) -> String {
     serde_json::json!({ "label": label, "loopId": loop_id }).to_string()
-}
-
-fn event_write(notice: &RunNotice, occurred_at_ms: i64) -> NotificationWrite {
-    let kind = notification_kind(notice.phase, notice.outcome);
-    NotificationWrite {
-        kind: kind.into(),
-        dedupe_key: format!("{kind}:{}:{}", notice.run_id, notice.run_version),
-        subject_kind: "run".into(),
-        subject_id: notice.run_id.clone(),
-        group_key: Some(format!("goal:{}", notice.loop_id)),
-        project_id: Some(notice.repository_id.clone()),
-        reason_code: notice.outcome.map(outcome_reason),
-        params: params_for(&notice.loop_title, &notice.loop_id),
-        item_count: 1,
-        occurred_at_ms,
-    }
 }
 
 fn condition_write(condition: &OpenRunCondition) -> NotificationWrite {
