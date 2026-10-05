@@ -5,11 +5,14 @@ use exec_domain::exec::plan::parse_folder_name;
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
-use super::plans::plan_error;
-use super::support::invalid_request;
+use super::artifact_errors::{artifact_error, invalid_request};
 use crate::dispatch::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
+
+pub(super) fn supports(name: &str) -> bool {
+    matches!(name, "review_plan_list" | "review_workspace_list")
+}
 
 pub(super) fn dispatch(
     services: &Services,
@@ -36,7 +39,7 @@ fn workspace(
             &args.repository_id,
             &args.thread_id,
         )
-        .map_err(plan_error)?;
+        .map_err(artifact_error)?;
     to_json(&reviews)
 }
 
@@ -54,7 +57,7 @@ fn plan(
             &args.repository_id,
             &args.folder,
         )
-        .map_err(plan_error)?;
+        .map_err(artifact_error)?;
     to_json(&reviews)
 }
 
@@ -73,5 +76,5 @@ struct PlanArgs {
 }
 
 #[cfg(test)]
-#[path = "reviews_tests.rs"]
+#[path = "reviews/reviews_tests.rs"]
 mod tests;

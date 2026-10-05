@@ -8,6 +8,7 @@
 //! success. Voice operations are shell in-process and are never routed here.
 
 mod agent_sessions;
+mod artifact_errors;
 mod cloud;
 mod filesystem;
 mod filesystem_effects;
@@ -24,8 +25,10 @@ mod memory_sources;
 mod notifications;
 mod operation;
 pub(crate) mod orchestration;
+mod plans;
 pub(crate) mod pty;
 mod repository_operations;
+mod reviews;
 mod storage;
 mod store;
 mod support;
@@ -72,6 +75,8 @@ const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (filesystem_effects::supports, filesystem_effects::dispatch),
     (git::supports, git::dispatch),
     (goals::supports, goals::dispatch),
+    (plans::supports, plans::dispatch),
+    (reviews::supports, reviews::dispatch),
     (harness::supports, harness::dispatch),
     (harness_effects::supports, harness_effects::dispatch),
     (operation::supports, operation::dispatch),
