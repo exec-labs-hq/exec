@@ -1,6 +1,6 @@
 //! What the Loop engine asks every second, each answer bounded and indexed.
 
-use rusqlite::{params, TransactionBehavior};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::super::runs::{row_to_run, RUN_COLUMNS};
 use super::super::{db_error, Store};
@@ -13,6 +13,16 @@ pub struct OverdueRun {
     pub user_id: String,
     pub run_id: String,
     pub conversation_id: Option<String>,
+    pub start_attempt: i64,
+    /// The Loop's own limit, for the words of the pause.
+    pub time_limit_seconds: Option<i64>,
+}
+
+/// What a Run was admitted to be launched with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunLaunch {
+    pub spec_json: String,
+    pub pursuit_deadline_at_ms: i64,
     pub start_attempt: i64,
 }
 
@@ -108,10 +118,11 @@ impl Store {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
-                "SELECT user_id,id,parent_conversation_id,start_attempt FROM runs
-                 WHERE loop_id IS NOT NULL AND phase<>'settled'
-                   AND pursuit_deadline_at_ms IS NOT NULL AND pursuit_deadline_at_ms<=?1
-                 ORDER BY pursuit_deadline_at_ms LIMIT ?2",
+                "SELECT run.user_id,run.id,run.parent_conversation_id,run.start_attempt,lp.time_limit_seconds
+                 FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id
+                 WHERE run.phase<>'settled'
+                   AND run.pursuit_deadline_at_ms IS NOT NULL AND run.pursuit_deadline_at_ms<=?1
+                 ORDER BY run.pursuit_deadline_at_ms LIMIT ?2",
             )
             .map_err(db_error)?;
         let rows = statement
@@ -121,10 +132,31 @@ impl Store {
                     run_id: row.get(1)?,
                     conversation_id: row.get(2)?,
                     start_attempt: row.get(3)?,
+                    time_limit_seconds: row.get(4)?,
                 })
             })
             .map_err(db_error)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)
+    }
+
+    /// The frozen launch of a Run, for submitting it to the session service.
+    pub fn run_launch(&self, user_id: &str, run_id: &str) -> Result<Option<RunLaunch>, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT start_spec_json,pursuit_deadline_at_ms,start_attempt FROM runs
+                 WHERE id=?1 AND user_id=?2 AND loop_id IS NOT NULL
+                   AND start_spec_json IS NOT NULL AND pursuit_deadline_at_ms IS NOT NULL",
+                params![run_id, user_id],
+                |row| {
+                    Ok(RunLaunch {
+                        spec_json: row.get(0)?,
+                        pursuit_deadline_at_ms: row.get(1)?,
+                        start_attempt: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
     }
 
     /// Settled Loop Runs whose session is open and has no stop requested yet.

@@ -222,6 +222,7 @@ impl Pass<'_> {
                     &user,
                     &self.request.conversation_id,
                     &self.spec.prompt,
+                    self.spec.effort.as_deref(),
                     self.cancel,
                 )?;
             }

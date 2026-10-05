@@ -5,12 +5,13 @@
 //! Run, and later work can use it for any host-started session.
 
 pub mod effects;
+pub mod requirements;
 pub mod service;
 pub mod spec;
 pub mod worker;
 
-#[cfg(test)]
-mod fake_effects;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_effects;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]

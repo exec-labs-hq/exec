@@ -78,8 +78,7 @@ use toolchain::{
     runtime_install_command, scaffold_setup_failure, tool_command,
 };
 use worktree_base::resolve_worktree_base;
-#[cfg(test)]
-use worktree_base::{remote_default_branch, valid_branch_name};
+pub use worktree_base::{remote_default_branch, valid_branch_name};
 
 /// Boxed asynchronous admission result for the archive lifecycle capability.
 pub type ArchiveAdmissionFuture<'a> =

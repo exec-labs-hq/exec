@@ -159,3 +159,30 @@ fn bound_runs_are_the_ones_a_restart_interrupts() {
         "a start in progress is the session worker's"
     );
 }
+
+#[test]
+fn a_run_carries_the_launch_it_was_admitted_with() {
+    let store = fixture(Some("enabled"), None);
+    assert!(
+        store.run_launch("user-1", "run-1").unwrap().is_none(),
+        "a Run with no frozen launch has none"
+    );
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET start_spec_json='{}',pursuit_deadline_at_ms=?1,start_attempt=2",
+            [NOW + 5],
+        )
+        .unwrap();
+    let launch = store.run_launch("user-1", "run-1").unwrap().unwrap();
+    assert_eq!(
+        (
+            launch.spec_json.as_str(),
+            launch.pursuit_deadline_at_ms,
+            launch.start_attempt
+        ),
+        ("{}", NOW + 5, 2)
+    );
+    assert!(store.run_launch("user-2", "run-1").unwrap().is_none());
+}

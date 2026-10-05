@@ -15,6 +15,7 @@ pub mod delegation;
 pub mod dispatch;
 pub mod file_signing;
 pub mod lock;
+pub mod loop_engine;
 pub mod mcp;
 pub mod memory;
 pub mod operations;

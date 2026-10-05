@@ -35,10 +35,11 @@ mod schedule_definition_types;
 mod schedule_listing;
 mod schedule_mutations;
 mod types;
+mod workspace;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
 pub use agent_view::{HistoryPursuit, LoopStatus, DEFAULT_HISTORY, MAX_HISTORY};
-pub use engine_queries::{OverdueRun, UnclosedRun};
+pub use engine_queries::{OverdueRun, RunLaunch, UnclosedRun};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
 pub(in crate::store) use pause::pause_run;
 pub use pause::PauseOutcome;

@@ -2,12 +2,12 @@ use super::*;
 
 /// Extract the default branch only from Git's symbolic remote-HEAD form.
 /// Other output is treated as unavailable rather than becoming a ref argument.
-pub(super) fn remote_default_branch(output: &str) -> Option<String> {
+pub fn remote_default_branch(output: &str) -> Option<String> {
     let branch = output.trim().strip_prefix("origin/")?;
     valid_branch_name(branch).then(|| branch.to_string())
 }
 
-pub(super) fn valid_branch_name(branch: &str) -> bool {
+pub fn valid_branch_name(branch: &str) -> bool {
     !branch.is_empty()
         && branch.len() <= 512
         && !branch.starts_with('-')

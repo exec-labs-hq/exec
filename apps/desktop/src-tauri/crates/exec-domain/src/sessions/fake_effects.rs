@@ -219,7 +219,14 @@ impl SessionEffects for FakeEffects {
         *self.prompt.lock().unwrap()
     }
 
-    fn send_prompt(&self, _: &str, _: &str, _: &str, _: &CancelToken) -> Result<(), StartFailure> {
+    fn send_prompt(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: &CancelToken,
+    ) -> Result<(), StartFailure> {
         self.enter("send_prompt")
     }
 

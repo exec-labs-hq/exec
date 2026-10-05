@@ -131,6 +131,7 @@ pub trait SessionEffects: Send + Sync {
         user_id: &str,
         conversation_id: &str,
         text: &str,
+        effort: Option<&str>,
         cancel: &CancelToken,
     ) -> Result<(), StartFailure>;
     /// Interrupt and close a conversation. Idempotent, and fine for one that never existed.

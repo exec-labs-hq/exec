@@ -41,6 +41,9 @@ pub struct Daemon {
     /// Runs the brain-owned background loops. Dropping it stops them, which the
     /// drain does before the SQLite checkpoint so no pass writes mid-checkpoint.
     pub background: Option<tokio::runtime::Runtime>,
+    /// Starts agents for admitted Loop Runs. Dropping it asks its threads to stop,
+    /// before the background runtime they call into goes away.
+    pub loop_engine: Option<crate::loop_engine::LoopEngine>,
     /// Held to keep the OS lock; released on drop during the drain.
     pub _lock: DataRootLock,
 }
@@ -276,15 +279,19 @@ fn boot_configured(
     // daemon holds for its lifetime. These are the loops the M6 work order says
     // execd must own; on the temporary root they tick and no-op while signed
     // out, exactly as the desktop does.
-    if start_background_services {
+    let loop_engine = if start_background_services {
         start_background_loops(&background, &services, judge_executor);
-    }
+        Some(crate::loop_engine::start(&services))
+    } else {
+        None
+    };
 
     Ok(Daemon {
         services,
         socket_path,
         token,
         background: Some(background),
+        loop_engine,
         _lock: lock,
     })
 }
