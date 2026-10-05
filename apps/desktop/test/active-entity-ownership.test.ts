@@ -31,6 +31,9 @@ test('root consumes final route, Workspace, Loop, and Usage derivations', () => 
   assert.match(workspace, /thread\.id === activeThreadId/);
   assert.match(workspace, /repository\.id === activeThread\?\.repositoryId/);
   assert.match(loops, /clearDraftOutsideNewRoute\(route\)/);
-  assert.match(loops, /activeOrganizationId: active\?\.id \?\? null/);
+  assert.match(loops, /route: parseLoopsRoute\(route\)/);
+  assert.match(loops, /export interface LoopsRouteContext \{\s*route: LoopsRoute \| null;\s*\}/);
+  assert.doesNotMatch(loops, /activeOrganizationId|useOrganization|organization\/|teamId/);
+  assert.doesNotMatch(conversationCore, /useLoopsRouteContext\(\{[^}]*activeOrganizationId/);
   assert.match(usage, /const requested = scope !== null \|\| isSettingsUsageRoute;/);
 });

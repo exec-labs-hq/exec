@@ -8,6 +8,7 @@ const sidebarController = read('../ui/features/navigation/sidebar/useSidebarCont
 const repositoryPanel = read('../ui/features/navigation/sidebar/SidebarRepositoryPanel.tsx');
 const repositoryGroup = read('../ui/features/navigation/sidebar/SidebarRepositoryGroup.tsx');
 const devWorkspace = read('../ui/features/navigation/sidebar/SidebarDevWorkspace.tsx');
+const secondaryWorktreeRow = read('../ui/features/navigation/sidebar/SidebarSecondaryWorktreeRow.tsx');
 const tasksPanel = read('../ui/features/navigation/sidebar/SidebarTasksPanel.tsx');
 const sidebarModel = read('../ui/features/navigation/sidebar/model.ts');
 const accountButton = read('../ui/features/navigation/sidebar/SidebarAccountButton.tsx');
@@ -15,7 +16,7 @@ const repositoryMenu = read('../ui/features/projects/components/RepositoryMenu.t
 const activityCard = read('../ui/features/orchestration/components/ActivityCard.tsx');
 const commandPalette = read('../ui/features/navigation/command-palette/ExecCommandPalette.tsx');
 const homeEntryFlow = read('../ui/features/home/hooks/useHomeEntryFlow.ts');
-const sidebarSource = [sidebarHost, sidebarController, repositoryPanel, repositoryGroup, devWorkspace, tasksPanel, sidebarModel, accountButton].join('\n');
+const sidebarSource = [sidebarHost, sidebarController, repositoryPanel, repositoryGroup, devWorkspace, secondaryWorktreeRow, tasksPanel, sidebarModel, accountButton].join('\n');
 
 test("the unified rail has no workspace mode switcher", () => {
   assert.doesNotMatch(sidebarSource, /WorkspaceSwitcher|WorkspaceMode|onModeChange|mode === 'work'/);
@@ -61,8 +62,10 @@ test('Sidebar external actions use final feature ports', () => {
   assert.match(repositoryGroup, /from '..\/..\/orchestration\/public\.js';/);
   assert.match(read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx'), /SquareKanban/);
   assert.match(devWorkspace, /from '..\/..\/orchestration\/model\/contracts\.js';/);
+  assert.match(devWorkspace, /SidebarSecondaryWorktreeRow/);
+  assert.match(secondaryWorktreeRow, /from '..\/..\/loops\/public\.js';/);
   assert.doesNotMatch(
-    [sidebarHost, repositoryPanel, repositoryGroup, devWorkspace, read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx')].join('\n'),
+    [sidebarHost, repositoryPanel, repositoryGroup, devWorkspace, secondaryWorktreeRow, read('../ui/features/navigation/sidebar/SidebarPrimaryActions.tsx')].join('\n'),
     /console\/(?:modals\/RepositoryMenu|orchestration\/ActivityCard|ExecCommandPalette|loops\/loop-ui|cadence\/cadence-model)/,
   );
 
