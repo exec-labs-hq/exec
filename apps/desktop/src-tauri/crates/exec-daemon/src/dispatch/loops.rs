@@ -32,6 +32,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "run_acknowledge"
             | "run_delegation_status"
             | "loop_run_list"
+            | "loop_run_get"
             | "run_list_workers"
             | "run_resume_wakes"
             | "loop_run_start"
@@ -48,7 +49,9 @@ pub(super) fn dispatch(
         return super::orchestration::dispatch(services, context, name, payload);
     }
     match name {
-        "loop_get" | "loop_run_list" => queries::dispatch(services, context, name, payload),
+        "loop_get" | "loop_run_list" | "loop_run_get" => {
+            queries::dispatch(services, context, name, payload)
+        }
         "loop_archive" => mutations::dispatch(services, context, name, payload),
         "loop_save" => schedules::dispatch(services, context, payload),
         "loop_list" => schedule_list::dispatch(services, context, payload),
@@ -78,6 +81,7 @@ mod tests {
             "run_acknowledge",
             "run_delegation_status",
             "loop_run_list",
+            "loop_run_get",
             "run_list_workers",
             "run_resume_wakes",
             "loop_run_start",

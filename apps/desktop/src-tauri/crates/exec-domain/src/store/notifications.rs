@@ -8,9 +8,11 @@ mod delivery;
 mod query;
 mod reconciliation;
 mod records;
+mod target;
 mod types;
 
 pub(in crate::store) use reconciliation::upsert_within;
+pub use target::NotificationTarget;
 pub use types::{
     InboxCursor, InboxFilter, NotificationRecord, NotificationSummary, NotificationWrite,
 };

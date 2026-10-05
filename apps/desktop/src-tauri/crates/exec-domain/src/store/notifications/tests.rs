@@ -106,3 +106,64 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
         .upsert_notification("user-1", "org-1", &write("made.up.kind", "x"), NOW)
         .is_err());
 }
+
+/// A person's own Loop notices are in the local partition, and every
+/// workspace they switch to still shows them. Another workspace's rows never leak.
+#[test]
+fn local_loop_notices_are_visible_in_every_workspace_and_other_workspaces_are_not() {
+    let store = store_with_conversation();
+    store
+        .upsert_notification("user-1", "", &write("loops.run.blocked", "run-local"), NOW)
+        .unwrap();
+    store
+        .upsert_notification("user-1", "org-1", &write("loops.run.ready", "run-org"), NOW)
+        .unwrap();
+    store
+        .upsert_notification(
+            "user-1",
+            "org-2",
+            &write("loops.run.ready", "run-other"),
+            NOW,
+        )
+        .unwrap();
+    let subjects = |org: &str| {
+        let mut rows: Vec<String> = store
+            .list_notifications("user-1", org, InboxFilter::All, None, None)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.subject_id)
+            .collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(subjects("org-1"), ["run-local", "run-org"]);
+    assert_eq!(
+        subjects(""),
+        ["run-local"],
+        "with no workspace chosen only the local partition"
+    );
+    assert_eq!(
+        store
+            .notification_summary("user-1", "org-1")
+            .unwrap()
+            .unread,
+        2
+    );
+    let local_id = store
+        .list_notifications("user-1", "", InboxFilter::All, None, None)
+        .unwrap()[0]
+        .id
+        .clone();
+    store
+        .mark_notifications_read("user-1", "org-1", std::slice::from_ref(&local_id), NOW)
+        .unwrap();
+    store
+        .dismiss_notification("user-1", "org-1", &local_id, NOW)
+        .unwrap();
+    assert_eq!(
+        subjects("org-1"),
+        ["run-org"],
+        "a local notice can be dismissed from any workspace"
+    );
+    assert_eq!(subjects("org-2"), ["run-other"]);
+}

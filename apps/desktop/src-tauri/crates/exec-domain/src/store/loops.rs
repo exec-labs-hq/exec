@@ -19,6 +19,7 @@ mod pursuit;
 mod report;
 mod report_settle;
 mod report_types;
+mod resume;
 #[cfg(test)]
 mod run_fixtures;
 mod run_insert;
@@ -26,6 +27,7 @@ mod run_job_activation;
 mod run_job_types;
 mod run_jobs;
 mod run_notifications;
+mod run_page;
 mod schedule;
 mod schedule_admission;
 mod schedule_availability;
@@ -46,6 +48,7 @@ pub use pause::PauseOutcome;
 pub use pause_notice::{notice_body, paused_condition_notification};
 pub use report_types::{Accepted, NextStep, ReportOutcome, ReportRequest, ReportedRun};
 pub use run_job_types::{ClaimedRunJob, OpenRunCondition, PausedCondition};
+pub use run_page::{PageResume, RunPage};
 pub use schedule_definition_types::LoopDefinition;
 pub use types::{
     CreateLoop, CreateUnscheduledLoop, LoopDetail, LoopRecord, LoopSchedule, LoopScheduleAdmission,
@@ -87,6 +90,9 @@ mod resume_tests;
 #[cfg(test)]
 #[path = "loops/run_job_activation_tests.rs"]
 mod run_job_activation_tests;
+#[cfg(test)]
+#[path = "loops/run_page_tests.rs"]
+mod run_page_tests;
 #[cfg(test)]
 #[path = "loops/schedule_admission_tests.rs"]
 mod schedule_admission_tests;

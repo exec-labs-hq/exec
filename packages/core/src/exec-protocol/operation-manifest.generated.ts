@@ -25,6 +25,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'exec_mark_notifications_read', area: 'notifications', lane: 'unary' },
   { name: 'exec_notification_summary', area: 'notifications', lane: 'unary' },
   { name: 'exec_reconcile_notifications', area: 'notifications', lane: 'unary' },
+  { name: 'exec_resolve_notification_target', area: 'notifications', lane: 'unary' },
   { name: 'get_file_metadata', area: 'filesystem', lane: 'unary' },
   { name: 'get_operation', area: 'operation', lane: 'unary' },
   { name: 'get_repository_defaults', area: 'workspace_paths', lane: 'unary' },
@@ -63,6 +64,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'loop_archive', area: 'loops', lane: 'unary' },
   { name: 'loop_get', area: 'loops', lane: 'unary' },
   { name: 'loop_list', area: 'loops', lane: 'unary' },
+  { name: 'loop_run_get', area: 'loops', lane: 'unary' },
   { name: 'loop_run_list', area: 'loops', lane: 'unary' },
   { name: 'loop_run_start', area: 'loops', lane: 'unary' },
   { name: 'loop_save', area: 'loops', lane: 'unary' },
@@ -221,6 +223,7 @@ export type CoreOperationName =
   | 'exec_mark_notifications_read'
   | 'exec_notification_summary'
   | 'exec_reconcile_notifications'
+  | 'exec_resolve_notification_target'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -259,6 +262,7 @@ export type CoreOperationName =
   | 'loop_archive'
   | 'loop_get'
   | 'loop_list'
+  | 'loop_run_get'
   | 'loop_run_list'
   | 'loop_run_start'
   | 'loop_save'
@@ -414,6 +418,7 @@ export type UnaryOperationName =
   | 'exec_mark_notifications_read'
   | 'exec_notification_summary'
   | 'exec_reconcile_notifications'
+  | 'exec_resolve_notification_target'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -445,6 +450,7 @@ export type UnaryOperationName =
   | 'loop_archive'
   | 'loop_get'
   | 'loop_list'
+  | 'loop_run_get'
   | 'loop_run_list'
   | 'loop_run_start'
   | 'loop_save'

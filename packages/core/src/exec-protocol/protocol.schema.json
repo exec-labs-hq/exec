@@ -812,6 +812,7 @@
         "exec_mark_notifications_read",
         "exec_notification_summary",
         "exec_reconcile_notifications",
+        "exec_resolve_notification_target",
         "get_file_metadata",
         "get_operation",
         "get_repository_defaults",
@@ -843,6 +844,7 @@
         "loop_archive",
         "loop_get",
         "loop_list",
+        "loop_run_get",
         "loop_run_list",
         "loop_run_start",
         "loop_save",
@@ -1080,6 +1082,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "ca2325e2e60a036989aa737c56cbab8daa34518c2b7d055685d69cbd398b2f69",
-  "x-protocol-version": 3391301090
+  "x-protocol-hash": "4182f9053df2fd7fe74a71ef147ff28fd153f3af1ee2728402d39d72f94b509a",
+  "x-protocol-version": 1099102469
 }

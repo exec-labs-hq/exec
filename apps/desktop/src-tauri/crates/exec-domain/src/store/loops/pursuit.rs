@@ -6,7 +6,7 @@
 //! Loop later never changes a Run already admitted.
 
 use chrono::TimeZone;
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::super::db_error;
 use super::super::runs::{row_to_run, RunRecord, RunTrigger, RUN_COLUMNS};
@@ -59,7 +59,7 @@ impl From<&LoopSchedule> for StartableLoop {
 }
 
 pub(super) fn read_startable(
-    transaction: &Transaction<'_>,
+    transaction: &Connection,
     user_id: &str,
     loop_id: &str,
 ) -> Result<Option<StartableLoop>, String> {

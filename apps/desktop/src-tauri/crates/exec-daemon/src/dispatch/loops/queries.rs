@@ -17,6 +17,7 @@ pub(super) fn dispatch(
     match name {
         "loop_get" => get(services, context, decode(payload)?),
         "loop_run_list" => runs(services, context, decode(payload)?),
+        "loop_run_get" => run_page(services, context, decode(payload)?),
         other => Err(unsupported(other)),
     }
 }
@@ -40,6 +41,24 @@ fn get(
         })?
         .ok_or_else(loop_unavailable)?;
     to_json(&detail)
+}
+
+fn run_page(
+    services: &Services,
+    context: &RequestContext,
+    args: RunPageArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let page = services
+        .store
+        .loop_run_page(
+            &context.principal.user_id,
+            &args.loop_id,
+            &args.run_id,
+            services.now_ms(),
+        )
+        .map_err(storage_error)?
+        .ok_or_else(|| ServiceError::new("run_unavailable", "That Run no longer exists.", false))?;
+    to_json(&page)
 }
 
 fn runs(
@@ -73,6 +92,13 @@ struct LoopGetArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct RunPageArgs {
+    loop_id: String,
+    run_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct RunListArgs {
     loop_id: String,
     cursor: Option<String>,
@@ -83,7 +109,7 @@ struct RunListArgs {
 mod tests {
     use serde::de::DeserializeOwned;
 
-    use super::{LoopGetArgs, RunListArgs};
+    use super::{LoopGetArgs, RunListArgs, RunPageArgs};
 
     fn rejects_unknown<T: DeserializeOwned>(value: serde_json::Value) {
         assert!(serde_json::from_value::<T>(value).is_err());
@@ -97,6 +123,13 @@ mod tests {
         .is_ok());
         rejects_unknown::<LoopGetArgs>(serde_json::json!({
             "loop_id": "loop-1", "run_cursor": null, "lane": "done"
+        }));
+        assert!(serde_json::from_value::<RunPageArgs>(serde_json::json!({
+            "loop_id": "loop-1", "run_id": "run-1"
+        }))
+        .is_ok());
+        rejects_unknown::<RunPageArgs>(serde_json::json!({
+            "loop_id": "loop-1", "run_id": "run-1", "user_id": "someone"
         }));
         rejects_unknown::<RunListArgs>(serde_json::json!({
             "loop_id": "loop-1", "unexpected": true

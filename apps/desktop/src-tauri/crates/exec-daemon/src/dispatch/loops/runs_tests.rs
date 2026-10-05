@@ -289,6 +289,51 @@ fn start_admits_the_owned_loop_as_a_queued_pursuit_with_no_work_tree_yet() {
 }
 
 #[test]
+fn the_run_page_is_read_for_the_owner_and_refused_to_everyone_else() {
+    let (daemon, _worktree) = seeded_daemon();
+    daemon
+        .services
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute("UPDATE loops SET harness_id='codex'", [])
+        .unwrap();
+    let started = start(
+        &daemon.services,
+        &context(),
+        RunStartArgs {
+            loop_id: "loop-1".to_string(),
+            request_id: "request-1".to_string(),
+            resume_pursuit_id: None,
+            message: None,
+        },
+    )
+    .unwrap();
+    let run_id = started["runId"].as_str().unwrap();
+    let page = crate::dispatch::loops::dispatch(
+        &daemon.services,
+        &context(),
+        "loop_run_get",
+        serde_json::json!({ "loop_id": "loop-1", "run_id": run_id }),
+    )
+    .unwrap();
+    assert_eq!(page["run"]["number"], 1);
+    assert_eq!(page["run"]["phase"], "queued");
+    assert_eq!(page["loop"]["name"], "Reduce failures");
+    assert_eq!(page["resume"]["refusal"], "loop_working");
+    let mut stranger = context();
+    stranger.principal.user_id = "user-2".into();
+    let refused = crate::dispatch::loops::dispatch(
+        &daemon.services,
+        &stranger,
+        "loop_run_get",
+        serde_json::json!({ "loop_id": "loop-1", "run_id": run_id }),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "run_unavailable");
+}
+
+#[test]
 fn fixture_removes_temporary_root_after_return_and_panic() {
     let (daemon, worktree) = seeded_daemon();
     let root = daemon.services.private_roots.root.clone();

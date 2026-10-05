@@ -453,6 +453,12 @@
       "area": "notifications"
     },
     {
+      "name": "exec_resolve_notification_target",
+      "scope": "core",
+      "lane": "unary",
+      "area": "notifications"
+    },
+    {
       "name": "expand_session",
       "scope": "shell",
       "lane": "shell",
@@ -517,30 +523,6 @@
       "scope": "core",
       "lane": "unary",
       "area": "git"
-    },
-    {
-      "name": "loop_archive",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "loop_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "loop_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
-      "name": "loop_save",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
     },
     {
       "name": "harness_artifact_open_local",
@@ -715,6 +697,48 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "loop_archive",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_run_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_run_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_run_start",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_save",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
     },
     {
       "name": "memory_archive",
@@ -1401,12 +1425,6 @@
       "area": "orchestration"
     },
     {
-      "name": "loop_run_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
-    },
-    {
       "name": "run_list_workers",
       "scope": "core",
       "lane": "unary",
@@ -1417,12 +1435,6 @@
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
-    },
-    {
-      "name": "loop_run_start",
-      "scope": "core",
-      "lane": "unary",
-      "area": "loops"
     },
     {
       "name": "save_clerk_client_token",

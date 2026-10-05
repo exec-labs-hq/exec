@@ -8,6 +8,10 @@ use super::{InboxCursor, InboxFilter, NotificationRecord, NotificationSummary};
 impl Store {
     /// One page of the inbox.
     ///
+    /// A person's own Loop notices live in the local partition (`organization_id`
+    /// of `''`) and are visible whichever workspace is active, so every read and
+    /// write here covers the active workspace and that partition.
+    ///
     /// The order is the whole reading experience and it is expressed once, here:
     /// open alerts that need somebody first and oldest-first among themselves,
     /// because the thing waiting longest is the thing most likely forgotten;
@@ -23,8 +27,9 @@ impl Store {
         after: Option<InboxCursor>,
     ) -> Result<Vec<NotificationRecord>, String> {
         let connection = self.lock_connection()?;
-        let mut clauses =
-            String::from("user_id = ?1 AND organization_id = ?2 AND dismissed_at_ms IS NULL");
+        let mut clauses = String::from(
+            "user_id = ?1 AND organization_id IN (?2, '') AND dismissed_at_ms IS NULL",
+        );
         if filter == InboxFilter::NeedsAction {
             clauses.push_str(
                 " AND shape = 'alert' AND severity = 'action' AND resolved_at_ms IS NULL",
@@ -88,7 +93,7 @@ impl Store {
         let unread: i64 = connection
             .query_row(
                 "SELECT COUNT(*) FROM notifications \
-                 WHERE user_id = ?1 AND organization_id = ?2 \
+                 WHERE user_id = ?1 AND organization_id IN (?2, '') \
                    AND read_at_ms IS NULL AND dismissed_at_ms IS NULL \
                    AND resolved_at_ms IS NULL",
                 params![user_id, organization_id],
@@ -98,7 +103,7 @@ impl Store {
         let mut statement = connection
             .prepare(
                 "SELECT source, COUNT(*) FROM notifications \
-                 WHERE user_id = ?1 AND organization_id = ?2 AND shape = 'alert' \
+                 WHERE user_id = ?1 AND organization_id IN (?2, '') AND shape = 'alert' \
                    AND severity = 'action' AND resolved_at_ms IS NULL \
                    AND dismissed_at_ms IS NULL \
                  GROUP BY source",
@@ -134,7 +139,7 @@ impl Store {
             transaction
                 .execute(
                     "UPDATE notifications SET read_at_ms = ?3 \
-                     WHERE user_id = ?1 AND organization_id = ?2 AND read_at_ms IS NULL",
+                     WHERE user_id = ?1 AND organization_id IN (?2, '') AND read_at_ms IS NULL",
                     params![user_id, organization_id, now_ms],
                 )
                 .map_err(db_error)?;
@@ -143,7 +148,7 @@ impl Store {
                 transaction
                     .execute(
                         "UPDATE notifications SET read_at_ms = ?4 \
-                         WHERE id = ?1 AND user_id = ?2 AND organization_id = ?3 \
+                         WHERE id = ?1 AND user_id = ?2 AND organization_id IN (?3, '') \
                            AND read_at_ms IS NULL",
                         params![id, user_id, organization_id, now_ms],
                     )
@@ -170,7 +175,7 @@ impl Store {
             .execute(
                 "UPDATE notifications \
                  SET dismissed_at_ms = ?4, read_at_ms = COALESCE(read_at_ms, ?4) \
-                 WHERE id = ?1 AND user_id = ?2 AND organization_id = ?3",
+                 WHERE id = ?1 AND user_id = ?2 AND organization_id IN (?3, '')",
                 params![id, user_id, organization_id, now_ms],
             )
             .map_err(db_error)?;

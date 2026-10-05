@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 266,
-  "core_command_count": 193,
+  "command_count": 268,
+  "core_command_count": 195,
   "shell_command_count": 73,
   "commands": [
     {
@@ -455,6 +455,12 @@
       "area": "notifications"
     },
     {
+      "name": "exec_resolve_notification_target",
+      "scope": "core",
+      "lane": "unary",
+      "area": "notifications"
+    },
+    {
       "name": "expand_session",
       "scope": "shell",
       "lane": "shell",
@@ -708,6 +714,12 @@
     },
     {
       "name": "loop_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_run_get",
       "scope": "core",
       "lane": "unary",
       "area": "loops"
