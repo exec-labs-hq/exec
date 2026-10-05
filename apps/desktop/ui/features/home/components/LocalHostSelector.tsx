@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { LaptopGlyph, NewGlyph } from '../../../components/icons/index.js';
 import { getLocalHostname } from '../../../platform/tauri/app.js';
@@ -7,6 +8,7 @@ import { getLocalHostname } from '../../../platform/tauri/app.js';
 export interface LocalHostSelectorProps {
   className?: string;
   defaultOpen?: boolean;
+  connectTooltipOpen?: boolean;
 }
 
 /**
@@ -16,6 +18,7 @@ export interface LocalHostSelectorProps {
 export function LocalHostSelector({
   className = '',
   defaultOpen = false,
+  connectTooltipOpen,
 }: LocalHostSelectorProps): React.JSX.Element {
   const [open, setOpen] = useState(defaultOpen);
   const [hostname, setHostname] = useState('Abduls-MacBook-Pro.local');
@@ -83,16 +86,25 @@ export function LocalHostSelector({
             <span className="text-muted-foreground/60">•</span>
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{hostname}</span>
           </div>
-          <div className="my-2 border-t border-border" />
-          <button
-            type="button"
-            disabled
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-muted-foreground/60 cursor-not-allowed"
-            aria-disabled="true"
+          <div className="-mx-2.5 my-2 border-t border-border" />
+          <Tooltip
+            content="Coming soon"
+            hasHoverIndication={false}
+            placement="below"
+            isOpen={connectTooltipOpen}
           >
-            <Icon icon={NewGlyph} size="sm" color="inherit" />
-            <span>Connect new host</span>
-          </button>
+            <div className="w-full" title="Coming soon">
+              <button
+                type="button"
+                disabled
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-[13px] text-muted-foreground/60 cursor-not-allowed"
+                aria-disabled="true"
+              >
+                <Icon icon={NewGlyph} size="sm" color="inherit" />
+                <span>Connect new host</span>
+              </button>
+            </div>
+          </Tooltip>
         </div>
       )}
     </div>

@@ -20,3 +20,9 @@ test('LocalHostSelector renders popover with host name and disabled connect acti
   expect(markup).toContain('Connect new host');
   expect(markup).toContain('disabled=""');
 });
+
+test('LocalHostSelector renders coming soon tooltip for connect new host', () => {
+  const markup = renderToStaticMarkup(<LocalHostSelector defaultOpen connectTooltipOpen />);
+  expect(markup).toContain('title="Coming soon"');
+});
+
