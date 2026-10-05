@@ -10,6 +10,10 @@ const authRootSource = readFileSync(
   new URL('../ui/app/console/providers/ConsoleAuthRoot.tsx', import.meta.url),
   'utf8',
 );
+const accountLoopsSource = readFileSync(
+  new URL('../ui/app/console/providers/AccountLoopsBoundary.tsx', import.meta.url),
+  'utf8',
+);
 const reloadSource = readFileSync(
   new URL('../ui/app/console/providers/ReloadOnAuthSessionChange.tsx', import.meta.url),
   'utf8',
@@ -51,12 +55,16 @@ test('the console mount and signed-in provider tree preserve their exact order',
     '<Show when="signed-in">',
     '<OrganizationProvider>',
     '<OrganizationGate>',
-    '<LoopsProvider>',
+    '<AccountLoopsBoundary>',
     '<OrchestrationProvider>',
     '<NotificationProvider>',
     '{children}',
   ], 'signed-in provider tree');
   assert.match(authRootSource, /signInFallbackRedirectUrl="\/auth\/"/);
+  assert.match(accountLoopsSource, /from '@clerk\/react'/);
+  assert.match(accountLoopsSource, /const \{user\} = useUser\(\);/);
+  assert.match(accountLoopsSource, /<LoopsProvider userId=\{user\?\.id \?\? null\}>\{children\}<\/LoopsProvider>/);
+  assert.doesNotMatch(accountLoopsSource, /<(?:div|main|section)[\s>]/);
   assert.match(entrySource, /<ConsoleAuthRoot>\s*<ExecConsoleApp \/>\s*<\/ConsoleAuthRoot>/);
 
   const signedIn = authRootSource.match(
