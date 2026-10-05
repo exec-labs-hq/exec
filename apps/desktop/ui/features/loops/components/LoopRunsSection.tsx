@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../components/icons/index.js';
-import { goalTabGet } from '../../goals/api/goal-tab.js';
-import type { GoalTabRun } from '../../goals/model/goal-tab.js';
+import { loopGet } from '../api/runs.js';
+import type { LoopRun } from '../model/loop-run.js';
 import { runRestartLabel } from '../model/run-restart-label.js';
 import { SidebarStatusIcon, type WorktreeStatus } from '../../navigation/sidebar/SidebarStatusIcon.js';
 import { formatMoment } from '../model/loop-time-formatters.js';
 
-function deriveRunStatus(run: GoalTabRun): WorktreeStatus {
+function deriveRunStatus(run: LoopRun): WorktreeStatus {
   if (
     run.phase === 'needs_human' ||
     run.phase === 'review' ||
@@ -41,14 +41,14 @@ function runDurationLabel(startedAtMs: number | null, endedAtMs: number | null):
 
 /** Expandable schedule runs matching the Settings worker role aesthetic. */
 export function LoopRunsSection({ goalId }: { goalId: string }): React.JSX.Element {
-  const [runs, setRuns] = useState<GoalTabRun[]>([]);
+  const [runs, setRuns] = useState<LoopRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    goalTabGet(goalId)
+    loopGet(goalId)
       .then((detail) => {
         if (active) {
           setRuns(detail.runs.items);
