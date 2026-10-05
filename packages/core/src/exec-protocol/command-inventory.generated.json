@@ -1244,13 +1244,13 @@
       "name": "plan_board_list",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "plans"
     },
     {
       "name": "plan_file_read",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "plans"
     },
     {
       "name": "pty_close",
@@ -1400,25 +1400,25 @@
       "name": "review_plan_list",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "reviews"
     },
     {
       "name": "review_workspace_list",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "reviews"
     },
     {
       "name": "run_acknowledge",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "orchestration"
     },
     {
       "name": "run_delegation_status",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "orchestration"
     },
     {
       "name": "run_get",
@@ -1436,7 +1436,7 @@
       "name": "run_list_workers",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "orchestration"
     },
     {
       "name": "run_read_journal",
@@ -1454,7 +1454,7 @@
       "name": "run_resume_wakes",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "orchestration"
     },
     {
       "name": "run_start",
