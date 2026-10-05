@@ -41,8 +41,8 @@ mod repository_state;
 mod requirements;
 mod restore_archive;
 mod restore_archive_git;
-mod restore_archive_paths;
 mod restore_archive_leftovers;
+mod restore_archive_paths;
 mod restore_task_archive;
 mod scaffold;
 mod scaffold_support;
@@ -52,13 +52,13 @@ mod worktree;
 mod worktree_base;
 
 pub use archive::start_archive_worktree;
+pub use clone::start_clone;
 pub use delete_archive::start_delete_archived_worktree;
 pub use delete_task_archive::start_delete_archived_task;
-pub use restore_archive::start_restore_archived_worktree;
-pub use restore_task_archive::restore_archived_task;
-pub use clone::start_clone;
 pub use register::start_register_repository;
 pub use requirements::{check_scaffold_requirements, start_install_scaffold_requirement};
+pub use restore_archive::start_restore_archived_worktree;
+pub use restore_task_archive::restore_archived_task;
 pub use scaffold::start_scaffold;
 pub use scaffold_support::ScaffoldRequirements;
 pub use worktree::start_create_worktree;
@@ -113,8 +113,8 @@ mod archive_tests;
 mod tests;
 
 #[cfg(test)]
-mod delete_archive_tests;
-#[cfg(test)]
 mod archive_test_support;
+#[cfg(test)]
+mod delete_archive_tests;
 #[cfg(test)]
 mod restore_archive_tests;

@@ -94,9 +94,15 @@ fn transcript_path_prefers_the_full_log_and_rejects_unsafe_ids() {
     std::fs::create_dir_all(&logs).unwrap();
     assert!(super::transcript_path(&home, id).is_none());
     std::fs::write(logs.join("transcript.jsonl"), "{}").unwrap();
-    assert_eq!(super::transcript_path(&home, id), Some(logs.join("transcript.jsonl")));
+    assert_eq!(
+        super::transcript_path(&home, id),
+        Some(logs.join("transcript.jsonl"))
+    );
     std::fs::write(logs.join("transcript_full.jsonl"), "{}").unwrap();
-    assert_eq!(super::transcript_path(&home, id), Some(logs.join("transcript_full.jsonl")));
+    assert_eq!(
+        super::transcript_path(&home, id),
+        Some(logs.join("transcript_full.jsonl"))
+    );
     assert!(super::transcript_path(&home, "../escape").is_none());
     std::fs::remove_dir_all(&home).ok();
 }

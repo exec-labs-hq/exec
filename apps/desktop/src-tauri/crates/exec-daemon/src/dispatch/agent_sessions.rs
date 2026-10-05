@@ -5,10 +5,10 @@
 
 #[path = "agent_sessions/catalog.rs"]
 mod catalog;
-#[path = "agent_sessions/resume.rs"]
-mod resume;
 #[path = "agent_sessions/handoff_export.rs"]
 mod handoff_export;
+#[path = "agent_sessions/resume.rs"]
+mod resume;
 #[path = "agent_sessions/source_path.rs"]
 mod source_path;
 #[path = "agent_sessions/usage.rs"]
