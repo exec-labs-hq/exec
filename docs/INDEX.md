@@ -8,6 +8,7 @@ This index organizes the technical specifications, research documents, and archi
 
 - **[System Architecture & Boundaries](ARCHITECTURE.md):** High-level component topology, runtime boundaries, and IPC protocols.
 - **[Universal Agent Contract](../AGENTS.md):** Core engineering standards, code sizing limits, and master verification gates.
+- **[Loops and Plans](architecture/loops-and-plans.md):** The Plan, Loop, Goal, and Run vocabulary, ownership, and dependency rules.
 - **[Architecture & Engineering Rules](architecture/):** Specialized contracts for modularity, security, reliability, and error copy.
 
 ---

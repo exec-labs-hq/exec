@@ -4,7 +4,7 @@ use std::path::Path;
 use super::*;
 
 #[path = "no_legacy_surface_support.rs"]
-mod support;
+pub(in crate::store) mod support;
 
 use support::{
     assert_phrases_are_absent, assert_tokens_are_absent, collect_live_text_files,

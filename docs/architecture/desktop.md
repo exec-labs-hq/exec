@@ -91,12 +91,12 @@ ui/features/<feature-name>/
 2. **`agents/`**: Agent catalog, model options, vendor capabilities, and profile definitions.
 3. **`conversations/`**: Chat transcript, streaming markdown bubbles, composer (`ComposerInput`, `ComposerAttachments`, `ComposerCommandPalette`), and prompt targets.
 4. **`home/`**: Main dashboard screen, recent worktrees, stats, and quick-start actions.
-5. **`loops/`**: Autonomous loop executions, background task triggers, and run status cards.
+5. **`loops/`**: Loops: goal, schedule, plan setting, runs until the goal is achieved.
 6. **`navigation/`**: Left navigation sidebar, command palette (`⌘K`), and quick switcher.
 7. **`notifications/`**: System notification panel, alert feed, and status indicators.
 8. **`orchestration/`**: Multi-agent delegation, team assignment, and runtime progress trackers.
 9. **`organizations/`**: Org switcher, team membership, invitations, and role management.
-10. **`plans/`**: Plan board (kanban lanes), plan inspector, editor, checklists, and worktrees.
+10. **`plans/`**: Plan board, plan modal, plan files, reviews tab. Reads `.exec/plans`. Never touches loops.
 11. **`projects/`**: Project folder picker, workspace initializer, and project deletion safeguards.
 12. **`reviews/`**: Code review workspace, findings list, Monaco diff decorations, and reviewer picker.
 13. **`settings/`**: Application settings (general, terminal, agents, skills, appearance, orchestration).
