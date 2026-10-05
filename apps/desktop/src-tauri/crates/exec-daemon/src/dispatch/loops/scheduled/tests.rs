@@ -115,7 +115,7 @@ fn claimed_run() -> (Arc<Store>, exec_domain::store::runs::ClaimedRunJob, PathBu
         })
         .unwrap();
     let schedule = Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     };

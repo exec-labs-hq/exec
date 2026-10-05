@@ -5,7 +5,8 @@ use chrono_tz::Tz;
 /// every pass over every Loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedSchedule {
-    pub time: NaiveTime,
+    /// Strictly increasing local times of day.
+    pub times: Vec<NaiveTime>,
     pub weekdays: i64,
     pub zone: Tz,
 }

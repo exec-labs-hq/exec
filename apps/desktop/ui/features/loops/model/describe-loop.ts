@@ -123,7 +123,7 @@ export function describeLoop(sentence: string): DescribedLoop {
   return {
     name: nameFromSentence(text),
     goal,
-    schedule: days ? { weekdays: days.mask, localTime } : null,
+    schedule: days ? { weekdays: days.mask, times: [localTime] } : null,
     found,
   };
 }

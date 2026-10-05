@@ -22,7 +22,7 @@ fn fixture() -> Store {
 
 fn schedule() -> Schedule {
     Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     }
@@ -55,5 +55,5 @@ fn schedule_definition_list_is_owner_scoped_and_org_less() {
     let payload = serde_json::to_value(&definitions[0]).unwrap();
     assert!(payload.get("latestRun").is_none());
     assert!(payload.get("workers").is_none());
-    assert_eq!(payload["schedule"]["localTime"], "09:30");
+    assert_eq!(payload["schedule"]["times"], serde_json::json!(["09:30"]));
 }

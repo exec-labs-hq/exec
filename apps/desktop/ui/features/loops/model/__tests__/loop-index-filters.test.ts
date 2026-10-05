@@ -11,7 +11,7 @@ function loop(overrides: Partial<LoopView> = {}): LoopView {
     name: 'Dependency drift',
     goal: 'Inspect dependency updates and flag breaking changes.',
     state: 'enabled',
-    schedule: { localTime: '09:00', weekdays: 0b001_1111, timezone: 'UTC' },
+    schedule: { times: ['09:00'], weekdays: 0b001_1111, timezone: 'UTC' },
     timeLimitSeconds: 7200,
     version: 1,
     nextDueAtMs: null,

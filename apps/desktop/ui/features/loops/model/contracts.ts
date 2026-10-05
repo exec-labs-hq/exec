@@ -1,11 +1,15 @@
 /** Typed local schedule-definition view models. */
 export type LoopState = 'enabled' | 'paused';
 
+/** The most times a single day can carry. */
+export const MAX_TIMES_PER_DAY = 6;
+
 /** Every day in the Monday-first weekday mask used by Loop schedules. */
 export const ALL_WEEKDAYS = 0b111_1111;
 
 export interface LoopSchedule {
-  localTime: string;
+  /** One to six `HH:MM` times a day, strictly increasing. */
+  times: string[];
   weekdays: number;
   timezone: string;
 }

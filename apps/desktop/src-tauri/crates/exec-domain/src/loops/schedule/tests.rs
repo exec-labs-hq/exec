@@ -5,18 +5,16 @@ use super::{Schedule, ScheduleState, ALL_WEEKDAYS};
 #[test]
 fn persisted_json_requires_a_resolvable_schedule() {
     let schedule = Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     };
 
     let encoded = schedule.to_json().unwrap();
     assert_eq!(Schedule::from_json(&encoded).unwrap(), schedule);
+    assert!(Schedule::from_json(r#"{"times":["9:30"],"weekdays":127,"timezone":"UTC"}"#).is_err());
     assert!(
-        Schedule::from_json(r#"{"localTime":"9:30","weekdays":127,"timezone":"UTC"}"#).is_err()
-    );
-    assert!(
-        Schedule::from_json(r#"{"localTime":"09:30","weekdays":127,"timezone":"Local"}"#).is_err()
+        Schedule::from_json(r#"{"times":["09:30"],"weekdays":127,"timezone":"Local"}"#).is_err()
     );
 }
 
@@ -32,7 +30,7 @@ fn enabled_and_paused_states_have_stable_storage_names() {
 #[test]
 fn next_occurrence_is_strictly_after_the_given_instant() {
     let schedule = Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     };

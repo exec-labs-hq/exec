@@ -59,12 +59,20 @@ pub(super) fn next_due_after_ms(
         .ok_or_else(|| "Schedule has no future occurrence.".to_string())
 }
 
+/// Seconds kept free between the end of one pursuit and the next time, so the
+/// next time always finds a free Loop.
+const PURSUIT_MARGIN_SECONDS: i64 = 600;
+
+/// A pursuit must finish inside its time limit, and the limit must leave the
+/// margin before the next occurrence, measured at the smallest gap of the week.
 pub(super) fn validate_schedule_duration(
     schedule: &Schedule,
-    max_run_seconds: i64,
+    time_limit_seconds: i64,
 ) -> Result<(), String> {
-    let shortest_interval_seconds = shortest_interval_seconds(schedule.weekdays);
-    if !(60..=2_592_000).contains(&max_run_seconds) || max_run_seconds >= shortest_interval_seconds
+    let resolved = schedule.resolve().map_err(|error| error.to_string())?;
+    let gap = shortest_interval_seconds(resolved.weekdays, &resolved.times);
+    if !(60..=2_592_000).contains(&time_limit_seconds)
+        || time_limit_seconds + PURSUIT_MARGIN_SECONDS > gap
     {
         return Err("Loop schedule duration is not valid.".to_string());
     }

@@ -16,7 +16,7 @@ test('schedule definitions are loaded from the owner-scoped Loop operation', asy
   mocks.invokeFinite.mockResolvedValue([{
     loopId: 'loop_1', repositoryId: 'repository_1', repositoryName: 'Exec',
     name: 'Dependency drift', goal: 'Inspect dependencies.',
-    schedule: { localTime: '09:00', weekdays: 31, timezone: 'UTC' },
+    schedule: { times: ['09:00'], weekdays: 31, timezone: 'UTC' },
     state: 'enabled', timeLimitSeconds: 3600, nextDueAtMs: null, version: 2,
   }]);
   const api = await import('../api.js');
@@ -24,7 +24,7 @@ test('schedule definitions are loaded from the owner-scoped Loop operation', asy
   await expect(api.loopList()).resolves.toEqual([{
     id: 'loop_1', projectId: 'repository_1', projectName: 'Exec',
     name: 'Dependency drift', goal: 'Inspect dependencies.',
-    schedule: { localTime: '09:00', weekdays: 31, timezone: 'UTC' },
+    schedule: { times: ['09:00'], weekdays: 31, timezone: 'UTC' },
     state: 'enabled', timeLimitSeconds: 3600, nextDueAtMs: null, version: 2,
   }]);
   expect(mocks.invokeFinite).toHaveBeenCalledWith('loop_list', {});
@@ -38,7 +38,7 @@ test('schedule mutations retain the bounded Loop contract', async () => {
     repositoryId: 'repository_1',
     name: 'Release notes',
     goal: 'Write release notes.',
-    schedule: { localTime: '09:30', weekdays: 31, timezone: 'UTC' },
+    schedule: { times: ['09:30'], weekdays: 31, timezone: 'UTC' },
     timeLimitSeconds: 3600,
   };
 

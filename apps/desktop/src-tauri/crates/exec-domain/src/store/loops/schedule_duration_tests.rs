@@ -1,3 +1,4 @@
+use super::schedule::validate_schedule_duration;
 use super::*;
 use crate::loops::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
 use crate::loops::LoopSlug;
@@ -24,7 +25,7 @@ fn fixture() -> Store {
 
 fn daily_schedule() -> Schedule {
     Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     }
@@ -131,4 +132,24 @@ fn recurrence_duration_is_enforced_at_every_durable_definition_boundary() {
             .unwrap(),
         scheduled
     );
+}
+
+#[test]
+fn a_time_limit_must_clear_the_smallest_gap_of_the_week_by_the_margin() {
+    let schedule = Schedule {
+        times: vec!["09:00".into(), "10:00".into()],
+        weekdays: ALL_WEEKDAYS,
+        timezone: "UTC".into(),
+    };
+    // Gap is one hour: a 50 minute limit leaves the ten minute margin exactly.
+    assert!(validate_schedule_duration(&schedule, 3000).is_ok());
+    assert!(validate_schedule_duration(&schedule, 3001).is_err());
+    // The wrap from the last time to the next day's first is a gap too.
+    let wrapped = Schedule {
+        times: vec!["01:00".into(), "23:00".into()],
+        weekdays: ALL_WEEKDAYS,
+        timezone: "UTC".into(),
+    };
+    assert!(validate_schedule_duration(&wrapped, 6600).is_ok());
+    assert!(validate_schedule_duration(&wrapped, 6601).is_err());
 }

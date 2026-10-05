@@ -27,7 +27,7 @@ fn fixture() -> Store {
 
 fn schedule() -> Schedule {
     Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     }

@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 
-use super::super::{Schedule, ScheduleError, ALL_WEEKDAYS};
+use super::super::{Schedule, ScheduleError, ALL_WEEKDAYS, MAX_TIMES_PER_DAY};
 
 use super::time::is_zero_padded_time;
 use super::types::{DueOccurrence, MissedOccurrence, ResolvedSchedule};
@@ -21,17 +21,27 @@ impl ResolvedSchedule {
         if schedule.weekdays < 1 || schedule.weekdays > ALL_WEEKDAYS {
             return Err(ScheduleError::Malformed);
         }
-        if !is_zero_padded_time(&schedule.local_time) {
+        if schedule.times.is_empty() || schedule.times.len() > MAX_TIMES_PER_DAY {
             return Err(ScheduleError::Malformed);
         }
-        let time = NaiveTime::parse_from_str(&schedule.local_time, "%H:%M")
-            .map_err(|_| ScheduleError::Malformed)?;
+        let mut times = Vec::with_capacity(schedule.times.len());
+        for text in &schedule.times {
+            if !is_zero_padded_time(text) {
+                return Err(ScheduleError::Malformed);
+            }
+            let time =
+                NaiveTime::parse_from_str(text, "%H:%M").map_err(|_| ScheduleError::Malformed)?;
+            if times.last().is_some_and(|previous| *previous >= time) {
+                return Err(ScheduleError::Malformed);
+            }
+            times.push(time);
+        }
         let zone = schedule
             .timezone
             .parse()
             .map_err(|_| ScheduleError::UnknownTimezone)?;
         Ok(Self {
-            time,
+            times,
             weekdays: schedule.weekdays,
             zone,
         })
@@ -44,8 +54,8 @@ impl ResolvedSchedule {
 
     /// Resolve one local calendar entry using the earlier instant for fall-back
     /// ambiguity and no instant for spring-forward gaps.
-    fn instant_on(&self, date: NaiveDate) -> Option<DateTime<Utc>> {
-        match self.zone.from_local_datetime(&date.and_time(self.time)) {
+    fn instant_on(&self, date: NaiveDate, time: NaiveTime) -> Option<DateTime<Utc>> {
+        match self.zone.from_local_datetime(&date.and_time(time)) {
             chrono::LocalResult::Single(at) => Some(at.with_timezone(&Utc)),
             chrono::LocalResult::Ambiguous(earlier, _) => Some(earlier.with_timezone(&Utc)),
             chrono::LocalResult::None => None,
@@ -60,9 +70,11 @@ impl ResolvedSchedule {
             if !self.selects(date) {
                 continue;
             }
-            match self.instant_on(date) {
-                Some(at) if at > after => return Some(at),
-                _ => continue,
+            for time in &self.times {
+                match self.instant_on(date, *time) {
+                    Some(at) if at > after => return Some(at),
+                    _ => continue,
+                }
             }
         }
         None
@@ -85,27 +97,32 @@ impl ResolvedSchedule {
             if !self.selects(date) {
                 continue;
             }
-            let Some(instant) = self.instant_on(date) else {
-                if latest.is_some() {
-                    missed.push(MissedOccurrence {
-                        occurrence: None,
-                        nonexistent_local_time: true,
+            for time in self.times.iter().rev() {
+                let Some(instant) = self.instant_on(date, *time) else {
+                    if latest.is_some() {
+                        missed.push(MissedOccurrence {
+                            occurrence: None,
+                            nonexistent_local_time: true,
+                        });
+                    }
+                    continue;
+                };
+                if instant > at {
+                    continue;
+                }
+                if not_before.is_some_and(|floor| instant <= floor) {
+                    return latest.map(|scheduled_for| DueOccurrence {
+                        scheduled_for,
+                        missed,
                     });
                 }
-                continue;
-            };
-            if instant > at {
-                continue;
-            }
-            if not_before.is_some_and(|floor| instant <= floor) {
-                break;
-            }
-            match latest {
-                None => latest = Some(instant),
-                Some(_) => missed.push(MissedOccurrence {
-                    occurrence: Some(instant),
-                    nonexistent_local_time: false,
-                }),
+                match latest {
+                    None => latest = Some(instant),
+                    Some(_) => missed.push(MissedOccurrence {
+                        occurrence: Some(instant),
+                        nonexistent_local_time: false,
+                    }),
+                }
             }
         }
         latest.map(|scheduled_for| DueOccurrence {

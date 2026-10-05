@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 
 fn schedule(local_time: &str, weekdays: i64, timezone: &str) -> Schedule {
     Schedule {
-        local_time: local_time.to_string(),
+        times: vec![local_time.to_string()],
         weekdays,
         timezone: timezone.to_string(),
     }
@@ -176,16 +176,108 @@ fn a_malformed_time_or_mask_is_refused() {
     );
 }
 
-/// Must agree with `ShortestIntervalSeconds` in the Go service, which refuses
-/// a time limit at least this long.
+fn nine() -> Vec<chrono::NaiveTime> {
+    vec![chrono::NaiveTime::from_hms_opt(9, 0, 0).unwrap()]
+}
+
 #[test]
-fn the_shortest_interval_matches_the_service() {
+fn the_shortest_interval_is_the_smallest_gap_of_the_week() {
     const DAY: i64 = 24 * 60 * 60;
-    assert_eq!(shortest_interval_seconds(ALL_WEEKDAYS), DAY);
-    assert_eq!(shortest_interval_seconds(0b000_0001), 7 * DAY);
-    assert_eq!(shortest_interval_seconds(0b001_1111), DAY);
-    assert_eq!(shortest_interval_seconds(0b000_1001), 3 * DAY);
+    assert_eq!(shortest_interval_seconds(ALL_WEEKDAYS, &nine()), DAY);
+    assert_eq!(shortest_interval_seconds(0b000_0001, &nine()), 7 * DAY);
+    assert_eq!(shortest_interval_seconds(0b001_1111, &nine()), DAY);
+    assert_eq!(shortest_interval_seconds(0b000_1001, &nine()), 3 * DAY);
     // Monday and Sunday are adjacent across the week boundary.
-    assert_eq!(shortest_interval_seconds(0b100_0001), DAY);
-    assert_eq!(shortest_interval_seconds(0), 0);
+    assert_eq!(shortest_interval_seconds(0b100_0001, &nine()), DAY);
+    assert_eq!(shortest_interval_seconds(0, &nine()), 0);
+}
+
+#[test]
+fn several_times_in_a_day_shrink_the_shortest_gap() {
+    let times = |texts: &[&str]| -> Vec<chrono::NaiveTime> {
+        texts
+            .iter()
+            .map(|text| chrono::NaiveTime::parse_from_str(text, "%H:%M").unwrap())
+            .collect()
+    };
+    assert_eq!(
+        shortest_interval_seconds(ALL_WEEKDAYS, &times(&["07:00", "13:00", "18:00"])),
+        5 * 3600
+    );
+    // The wrap from the last time to the first of the next selected day counts.
+    assert_eq!(
+        shortest_interval_seconds(ALL_WEEKDAYS, &times(&["01:00", "23:00"])),
+        2 * 3600
+    );
+    // On a weekday-only schedule the weekend is the longest gap, not the shortest.
+    assert_eq!(
+        shortest_interval_seconds(0b001_1111, &times(&["09:00", "17:00"])),
+        8 * 3600
+    );
+}
+
+#[test]
+fn three_times_in_a_day_make_three_occurrences() {
+    let schedule = Schedule {
+        times: vec!["07:00".into(), "13:00".into(), "18:00".into()],
+        weekdays: ALL_WEEKDAYS,
+        timezone: "UTC".into(),
+    };
+    let resolved = ResolvedSchedule::parse(&schedule).unwrap();
+    let mut cursor = at("2026-03-02T00:00:00Z");
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        cursor = resolved.next_after(cursor).unwrap();
+        seen.push(cursor.to_rfc3339());
+    }
+    assert_eq!(
+        seen,
+        [
+            "2026-03-02T07:00:00+00:00",
+            "2026-03-02T13:00:00+00:00",
+            "2026-03-02T18:00:00+00:00",
+            "2026-03-03T07:00:00+00:00",
+        ]
+    );
+}
+
+#[test]
+fn after_a_long_sleep_the_latest_time_is_due_and_earlier_times_are_missed() {
+    let schedule = Schedule {
+        times: vec!["07:00".into(), "13:00".into(), "18:00".into()],
+        weekdays: ALL_WEEKDAYS,
+        timezone: "UTC".into(),
+    };
+    let resolved = ResolvedSchedule::parse(&schedule).unwrap();
+    let due = resolved
+        .latest_due(Some(at("2026-03-02T06:00:00Z")), at("2026-03-02T19:00:00Z"))
+        .unwrap();
+    assert_eq!(due.scheduled_for, at("2026-03-02T18:00:00Z"));
+    let missed: Vec<_> = due
+        .missed
+        .iter()
+        .filter_map(|miss| miss.occurrence)
+        .collect();
+    assert_eq!(
+        missed,
+        vec![at("2026-03-02T13:00:00Z"), at("2026-03-02T07:00:00Z")]
+    );
+}
+
+#[test]
+fn times_must_be_one_to_six_strictly_increasing_zero_padded_values() {
+    let parse = |times: &[&str]| {
+        ResolvedSchedule::parse(&Schedule {
+            times: times.iter().map(|time| (*time).to_string()).collect(),
+            weekdays: ALL_WEEKDAYS,
+            timezone: "UTC".into(),
+        })
+    };
+    assert!(parse(&["09:00"]).is_ok());
+    assert!(parse(&["01:00", "02:00", "03:00", "04:00", "05:00", "06:00"]).is_ok());
+    assert!(parse(&[]).is_err());
+    assert!(parse(&["01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00"]).is_err());
+    assert!(parse(&["13:00", "07:00"]).is_err(), "not increasing");
+    assert!(parse(&["07:00", "07:00"]).is_err(), "duplicate");
+    assert!(parse(&["7:00"]).is_err(), "not zero padded");
 }

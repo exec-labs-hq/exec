@@ -39,7 +39,7 @@ fn admitted_run(store: &Store) -> RunRecord {
         })
         .unwrap();
     let schedule = Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     };
@@ -95,7 +95,7 @@ fn admission_records_missed_occurrences_with_its_current_decision() {
             LoopScheduleUpdate {
                 expected_version: loop_record.version,
                 schedule: &Schedule {
-                    local_time: "09:30".into(),
+                    times: vec!["09:30".into()],
                     weekdays: ALL_WEEKDAYS,
                     timezone: "UTC".into(),
                 },

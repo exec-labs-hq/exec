@@ -67,7 +67,7 @@ function decodeScheduleDefinition(value: unknown): LoopView {
 function decodeSchedule(value: unknown): LoopSchedule {
   const schedule = record(value, 'schedule');
   return {
-    localTime: stringValue(schedule.localTime, 'schedule.localTime'),
+    times: stringList(schedule.times, 'schedule.times'),
     weekdays: positiveNumber(schedule.weekdays, 'schedule.weekdays'),
     timezone: stringValue(schedule.timezone, 'schedule.timezone'),
   };
@@ -81,6 +81,11 @@ function record(value: unknown, name: string): Record<string, unknown> {
 function stringValue(value: unknown, name: string): string {
   if (typeof value !== 'string') throw new Error(`${name} is invalid.`);
   return value;
+}
+
+function stringList(value: unknown, name: string): string[] {
+  if (!Array.isArray(value)) throw new Error(`${name} is invalid.`);
+  return value.map((entry) => stringValue(entry, name));
 }
 
 function positiveNumber(value: unknown, name: string): number {

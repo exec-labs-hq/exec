@@ -13,7 +13,7 @@ import {
 import { PanelRow } from './LoopSurfaceCards.js';
 import { Pill, PillGroup } from './LoopSurfaceControls.js';
 import { LoopScheduleCalendar } from './LoopScheduleCalendar.js';
-import { LoopTimeControl } from './LoopTimeControl.js';
+import { LoopTimesControl } from './LoopTimesControl.js';
 
 export function LoopSchedulePicker({
   schedule,
@@ -82,13 +82,8 @@ export function LoopSchedulePicker({
         }
       />
       <PanelRow
-        label="Time"
-        control={
-          <LoopTimeControl
-            value={schedule.localTime}
-            onChange={(localTime) => onChange({ ...schedule, localTime })}
-          />
-        }
+        label={schedule.times.length > 1 ? 'Times' : 'Time'}
+        control={<LoopTimesControl times={schedule.times} onChange={(times) => onChange({ ...schedule, times })} />}
       />
       <PanelRow
         label="Time zone"

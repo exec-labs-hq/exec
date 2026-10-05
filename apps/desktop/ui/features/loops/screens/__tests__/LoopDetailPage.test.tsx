@@ -16,7 +16,7 @@ function loop(overrides: Partial<LoopView> = {}): LoopView {
   return {
     id: 'loop_1', projectId: 'project_1', name: 'Dependency drift',
     goal: 'Watch dependency drift.', state: 'enabled',
-    schedule: { localTime: '01:00', weekdays: 0b111_1111, timezone: 'UTC' },
+    schedule: { times: ['01:00'], weekdays: 0b111_1111, timezone: 'UTC' },
     timeLimitSeconds: 7200, version: 1, nextDueAtMs: timestamp + 86_400_000,
     projectName: 'Exec', ...overrides,
   };

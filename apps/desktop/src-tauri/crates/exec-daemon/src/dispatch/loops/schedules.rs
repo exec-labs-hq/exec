@@ -132,7 +132,7 @@ mod tests {
                 "repository_id": "repository-1",
                 "name": "Reliability sweep",
                 "goal": "Inspect the service.",
-                "schedule": { "localTime": "09:30", "weekdays": 31, "timezone": "UTC" },
+                "schedule": { "times": ["09:30"], "weekdays": 31, "timezone": "UTC" },
                 "time_limit_seconds": 3600
             }))
             .is_ok()
@@ -144,7 +144,7 @@ mod tests {
                 "expected_version": 2,
                 "name": "Reliability sweep",
                 "goal": "Inspect the service.",
-                "schedule": { "localTime": "09:30", "weekdays": 31, "timezone": "UTC" },
+                "schedule": { "times": ["09:30"], "weekdays": 31, "timezone": "UTC" },
                 "state": "enabled",
                 "time_limit_seconds": 3600,
                 "lane": "done"

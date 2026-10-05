@@ -1,6 +1,10 @@
 import type { Repository } from '../../../entities/workspace/model/workspace.js';
-import { ALL_WEEKDAYS, type LoopSchedule, type LoopView } from './contracts.js';
+import { ALL_WEEKDAYS, MAX_TIMES_PER_DAY, type LoopSchedule, type LoopView } from './contracts.js';
 import { hasWeekday } from './loop-presentation.js';
+import { parseLocalTime } from './schedule-preview.js';
+
+/** Seconds kept free between the end of one pursuit and the next time. */
+const PURSUIT_MARGIN_SECONDS = 600;
 
 /** Bounded choices, plus the honest note that this is a limit and not a budget. */
 export const TIME_LIMITS = [900, 1800, 3600, 7200, 14_400, 28_800];
@@ -34,7 +38,7 @@ export function emptyDraft(projectId = '', goal = ''): LoopDraft {
     projectId,
     goal,
     schedule: {
-      localTime: '09:00',
+      times: ['09:00'],
       weekdays: ALL_WEEKDAYS,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     },
@@ -70,20 +74,23 @@ export function toScheduleDefinition(draft: LoopDraft): {
 }
 
 /** The shortest gap between selected weekdays in the Monday-first mask. */
-export function shortestIntervalSeconds(weekdays: number): number {
-  const day = 24 * 60 * 60;
-  if (weekdays < 1 || weekdays > ALL_WEEKDAYS) return 0;
-  let shortest = 7;
-  for (let from = 0; from < 7; from += 1) {
-    if (!hasWeekday(weekdays, from)) continue;
-    for (let gap = 1; gap <= 7; gap += 1) {
-      if (hasWeekday(weekdays, (from + gap) % 7)) {
-        shortest = Math.min(shortest, gap);
-        break;
-      }
-    }
+export function shortestIntervalSeconds(weekdays: number, times: string[]): number {
+  const week = 7 * 24 * 60;
+  if (weekdays < 1 || weekdays > ALL_WEEKDAYS || times.length === 0) return 0;
+  const minutes = times.map((time) => {
+    const parts = parseLocalTime(time);
+    return parts ? parts.hours * 60 + parts.minutes : 0;
+  });
+  const occurrences = [0, 1, 2, 3, 4, 5, 6]
+    .filter((day) => hasWeekday(weekdays, day))
+    .flatMap((day) => minutes.map((minute) => day * 24 * 60 + minute))
+    .sort((left, right) => left - right);
+  let shortest = occurrences[0]! + week - occurrences[occurrences.length - 1]!;
+  for (let index = 1; index < occurrences.length; index += 1) {
+    const gap = occurrences[index]! - occurrences[index - 1]!;
+    if (gap > 0) shortest = Math.min(shortest, gap);
   }
-  return shortest * day;
+  return shortest * 60;
 }
 
 /** Every reason a draft cannot be saved before the store evaluates it. */
@@ -92,10 +99,16 @@ export function draftProblem(draft: LoopDraft): string | null {
   if (!draft.projectId) return 'Choose a Project.';
   if (!draft.goal.trim()) return 'Describe what this Loop should do.';
   if (draft.schedule.weekdays === 0) return 'Choose at least one day.';
-  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(draft.schedule.localTime)) {
-    return 'Enter a time as HH:MM.';
+  const { times } = draft.schedule;
+  if (times.length === 0 || times.length > MAX_TIMES_PER_DAY) return 'Choose one to six times.';
+  if (times.some((time) => !parseLocalTime(time))) return 'Enter a time as HH:MM.';
+  if (times.some((time, index) => index > 0 && times[index - 1]! >= time)) {
+    return 'List the times from earliest to latest, each once.';
   }
-  if (draft.timeLimitSeconds >= shortestIntervalSeconds(draft.schedule.weekdays)) {
+  if (
+    draft.timeLimitSeconds + PURSUIT_MARGIN_SECONDS >
+    shortestIntervalSeconds(draft.schedule.weekdays, times)
+  ) {
     return 'Shorten the time limit so a scheduled execution finishes before the next one is due.';
   }
   return null;

@@ -32,7 +32,7 @@ fn claimed_run() -> (Store, ClaimedRunJob) {
         })
         .unwrap();
     let schedule = Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     };

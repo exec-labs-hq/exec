@@ -40,7 +40,7 @@ fn create_unscheduled_loop(store: &Store, id: &str, now_ms: i64) -> LoopRecord {
 
 fn schedule() -> Schedule {
     Schedule {
-        local_time: "09:30".into(),
+        times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
         timezone: "UTC".into(),
     }

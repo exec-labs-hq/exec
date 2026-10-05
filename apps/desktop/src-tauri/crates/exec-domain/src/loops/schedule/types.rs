@@ -7,11 +7,15 @@ use super::ResolvedSchedule;
 /// Every weekday selected, which is what a person means by "daily".
 pub const ALL_WEEKDAYS: i64 = 0b111_1111;
 
-/// A stable local wall-clock recurrence for a Loop.
+/// The most times one day can carry.
+pub const MAX_TIMES_PER_DAY: usize = 6;
+
+/// A stable local wall-clock recurrence for a Loop: up to six times on each
+/// selected weekday, kept strictly increasing so the list has one spelling.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Schedule {
-    pub local_time: String,
+    pub times: Vec<String>,
     pub weekdays: i64,
     pub timezone: String,
 }

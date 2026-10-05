@@ -8,7 +8,7 @@ pub mod scheduler;
 mod types;
 
 pub use calendar::{from_ms, shortest_interval_seconds, to_ms, MissedOccurrence, ResolvedSchedule};
-pub use types::{Schedule, ScheduleError, ScheduleState, ALL_WEEKDAYS};
+pub use types::{Schedule, ScheduleError, ScheduleState, ALL_WEEKDAYS, MAX_TIMES_PER_DAY};
 
 /// Loops examined per bounded scheduling pass.
 pub const LOOPS_PER_PASS: i64 = 100;

@@ -19,7 +19,6 @@ const ABSENT_TABLES: &[&str] = &[
     "loop_availability",
     "loop_notification_effects",
     "loop_run_jobs",
-    "loop_run_reports",
     "loop_runs",
     "loop_sync_outbox",
     "loop_workspaces",
