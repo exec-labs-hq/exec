@@ -131,12 +131,12 @@ an independent durable lifecycle, a plan or review handoff, or a worker tab the
 user can inspect. Exec workers share the worktree and return through ordinary
 conversation.
 
-## Goal and Run vocabulary
+## Run vocabulary
 
-A Goal is the durable objective and its repository record. A Run is one
-execution of that Goal. A worker belongs to a Run, not directly to the Goal.
-Keep durable progress and decisions attached to the Goal; use a Run's state to
-decide what is active now.
+A Run is one session of work. A worker belongs to a Run. The Run that tracks
+your delegated work started from this chat and belongs to no Loop. Keep durable
+progress and decisions in the Run's record; use a Run's state to decide what is
+active now.
 
 When a task needs a concise implementation plan, use the standalone
 `exec-planner-guide` skill. Do not create a persisted product Plan or wait for a
@@ -349,13 +349,13 @@ conversation, not as Exec worker tabs.
 
 const WORKER_SKILL: &str = r#"---
 name: exec-worker
-description: How an Exec worker contributes to one Run of a Goal.
+description: How an Exec worker contributes to one Run.
 ---
 
 # Exec Worker
 
 You are a separate Exec coding-agent conversation started by an Exec
-Orchestrator. You contribute to one Run of a Goal. Stay within the assigned
+Orchestrator. You contribute to one Run. Stay within the assigned
 task and return your result to the parent in ordinary conversation.
 
 ## Commands

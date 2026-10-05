@@ -15,9 +15,9 @@ const timestamp = 1_757_000_000_000;
 function loop(overrides: Partial<LoopView> = {}): LoopView {
   return {
     id: 'loop_1', projectId: 'project_1', name: 'Dependency drift',
-    objective: 'Watch dependency drift.', state: 'enabled',
+    goal: 'Watch dependency drift.', state: 'enabled',
     schedule: { localTime: '01:00', weekdays: 0b111_1111, timezone: 'UTC' },
-    maxRunSeconds: 7200, version: 1, nextDueAtMs: timestamp + 86_400_000,
+    timeLimitSeconds: 7200, version: 1, nextDueAtMs: timestamp + 86_400_000,
     projectName: 'Exec', ...overrides,
   };
 }

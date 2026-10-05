@@ -4,7 +4,7 @@ use super::super::{db_error, Store};
 use super::records::row_to_run;
 use super::records::RUN_COLUMNS;
 use super::RunRecord;
-use crate::goal::RunPhase;
+use crate::runs::RunPhase;
 
 fn read_run(
     transaction: &Transaction<'_>,
@@ -37,7 +37,7 @@ fn mutable_run(
 
 impl Store {
     /// Stop a non-preparing Run and prevent a queued job from starting later.
-    pub fn stop_goal_run(
+    pub fn stop_loop_run(
         &self,
         user_id: &str,
         run_id: &str,

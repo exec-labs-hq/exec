@@ -1,5 +1,5 @@
 //! Plan-mode provisioning: one folder per chat, recorded in `plan_sessions`,
-//! and no Goal or Run anywhere.
+//! and no Loop or Run anywhere.
 
 use std::path::Path;
 
@@ -25,7 +25,7 @@ fn count(f: &super::board_tests::Fixture, sql: &str) -> i64 {
 }
 
 #[test]
-fn provisioning_records_a_session_and_creates_no_goal_or_run() {
+fn provisioning_records_a_session_and_creates_no_loop_or_run() {
     let f = fixture();
     let artifacts = f
         .store
@@ -43,7 +43,7 @@ fn provisioning_records_a_session_and_creates_no_goal_or_run() {
         ),
         1
     );
-    assert_eq!(count(&f, "SELECT COUNT(*) FROM goals"), 0);
+    assert_eq!(count(&f, "SELECT COUNT(*) FROM loops"), 0);
     assert_eq!(count(&f, "SELECT COUNT(*) FROM runs"), 0);
 }
 

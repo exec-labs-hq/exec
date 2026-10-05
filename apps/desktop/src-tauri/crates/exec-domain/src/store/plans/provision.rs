@@ -1,5 +1,5 @@
 //! A Plan-mode chat's plan folder: reserved once, provisioned in the chat's
-//! worktree, and recovered on resume. No Goal, Run, or Loop is involved.
+//! worktree, and recovered on resume. No Loop, Run, or Loop is involved.
 
 use std::path::PathBuf;
 
@@ -43,7 +43,7 @@ impl Store {
     ) -> Result<PlanArtifacts, String> {
         validate_request(request).map_err(|_| PLANNING_UNAVAILABLE.to_string())?;
         let (worktree, repository_id) = self.plan_thread(user_id, thread_id)?;
-        let title = crate::goal::title_from_objective(request)
+        let title = crate::loops::title_from_objective(request)
             .unwrap_or_else(|| FALLBACK_TITLE.to_string());
         if let Some(folder) = self.recorded_plan_folder(user_id, conversation_id)? {
             return finish(&worktree, &folder, &title, request);

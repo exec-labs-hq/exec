@@ -27,11 +27,11 @@ fn read_run(
 ) -> Result<Option<RunRecord>, String> {
     transaction
         .query_row(
-            "SELECT id,goal_id,user_id,organization_id,repository_id,attempt_no,
+            "SELECT id,loop_id,user_id,organization_id,repository_id,attempt_no,
                     trigger,thread_id,parent_conversation_id,phase,outcome,
                     brief_snapshot,max_run_seconds,report_timestamp_ms,
                     created_at_ms,updated_at_ms,version,
-                    scheduled_for_ms,deadline_at_ms,started_at_ms,ended_at_ms,goal_version,reseat_count
+                    scheduled_for_ms,deadline_at_ms,started_at_ms,ended_at_ms,loop_version,reseat_count
              FROM runs WHERE id=?1 AND user_id=?2",
             params![run_id, user_id],
             |row| row_to_run(row, 0).map(|run| run.expect("selected Run exists")),

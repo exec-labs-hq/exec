@@ -1,4 +1,4 @@
-//! Read-only, bounded Goal Run artifacts for trusted daemon callers.
+//! Read-only, bounded Loop Run artifacts for trusted daemon callers.
 //!
 //! Callers provide a worktree that they have already authorized and an identity
 //! resolved from the local Run record. This module never accepts a filesystem
@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::goal::GoalSlug;
+use crate::loops::LoopSlug;
 
 use super::base::RecordBase;
 use super::report::{self, ReportRead};
@@ -28,16 +28,16 @@ const MAX_RUN_ID_BYTES: usize = 128;
 /// Run names its Loop; a standalone Run does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunArtifactRef {
-    goal_slug: Option<GoalSlug>,
+    loop_slug: Option<LoopSlug>,
     run_id: String,
 }
 
 impl RunArtifactRef {
     pub fn new(
-        goal_slug: GoalSlug,
+        loop_slug: LoopSlug,
         run_id: impl Into<String>,
     ) -> Result<Self, ArtifactIdentityError> {
-        Self::checked(Some(goal_slug), run_id.into())
+        Self::checked(Some(loop_slug), run_id.into())
     }
 
     /// A Run that belongs to no Loop.
@@ -45,19 +45,19 @@ impl RunArtifactRef {
         Self::checked(None, run_id.into())
     }
 
-    fn checked(goal_slug: Option<GoalSlug>, run_id: String) -> Result<Self, ArtifactIdentityError> {
+    fn checked(loop_slug: Option<LoopSlug>, run_id: String) -> Result<Self, ArtifactIdentityError> {
         if !valid_run_id(&run_id) {
             return Err(ArtifactIdentityError::InvalidRunId);
         }
-        Ok(Self { goal_slug, run_id })
+        Ok(Self { loop_slug, run_id })
     }
 
-    pub fn goal_slug(&self) -> Option<&GoalSlug> {
-        self.goal_slug.as_ref()
+    pub fn loop_slug(&self) -> Option<&LoopSlug> {
+        self.loop_slug.as_ref()
     }
 
     fn base(&self) -> RecordBase<'_> {
-        self.goal_slug
+        self.loop_slug
             .as_ref()
             .map_or(RecordBase::Standalone, |slug| {
                 RecordBase::Loop(slug.as_str())

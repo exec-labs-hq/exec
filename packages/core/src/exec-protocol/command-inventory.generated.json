@@ -521,30 +521,6 @@
       "area": "git"
     },
     {
-      "name": "goal_archive",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "goal_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "goal_schedule_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
-      "name": "goal_set_schedule",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
       "name": "harness_artifact_open_local",
       "scope": "core",
       "lane": "unary",
@@ -717,6 +693,42 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "loop_archive",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_run_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_run_start",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_save",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
     },
     {
       "name": "memory_archive",
@@ -1403,12 +1415,6 @@
       "area": "orchestration"
     },
     {
-      "name": "run_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
-    },
-    {
       "name": "run_list_workers",
       "scope": "core",
       "lane": "unary",
@@ -1419,12 +1425,6 @@
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
-    },
-    {
-      "name": "run_start",
-      "scope": "core",
-      "lane": "unary",
-      "area": "goals"
     },
     {
       "name": "save_clerk_client_token",

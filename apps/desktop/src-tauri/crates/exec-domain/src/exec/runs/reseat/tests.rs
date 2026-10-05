@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::exec::goal::GoalBrief;
+use crate::exec::loops::LoopBrief;
 use crate::exec::runs::run_dir::{append_journal, scaffold_run, RunState};
 use crate::exec::runs::RecordBase;
 
@@ -19,8 +19,8 @@ fn scaffold(root: &Path) {
         root,
         RecordBase::Loop("resume-a-goal"),
         "run-1",
-        &GoalBrief {
-            title: "Resume a Goal".into(),
+        &LoopBrief {
+            title: "Resume a Loop".into(),
             objective: "Continue the durable record.".into(),
         },
         &["Inspect the durable state".into()],
@@ -65,7 +65,7 @@ fn linked_artifacts_are_refused() {
     let outside = root.join("outside.md");
     scaffold(&root);
     fs::write(&outside, "outside").unwrap();
-    let task_path = root.join(".exec/goals/resume-a-goal/runs/run-1/tasks.md");
+    let task_path = root.join(".exec/loops/resume-a-goal/runs/run-1/tasks.md");
     fs::remove_file(&task_path).unwrap();
     std::os::unix::fs::symlink(&outside, task_path).unwrap();
 
@@ -92,7 +92,7 @@ fn reseat_is_recorded_after_existing_journal_entries() {
 
     append_reseat_journal(&root, RecordBase::Loop("resume-a-goal"), "run-1", 2).unwrap();
 
-    let journal = root.join(".exec/goals/resume-a-goal/runs/run-1/journal");
+    let journal = root.join(".exec/loops/resume-a-goal/runs/run-1/journal");
     assert_eq!(
         fs::read_to_string(journal.join("0002_reseat.md")).unwrap(),
         "A replacement parent continued this Run (restart 2)."

@@ -11,50 +11,50 @@ afterEach(() => {
   vi.resetModules();
 });
 
-test('schedule definitions are loaded from the owner-scoped Goal operation', async () => {
+test('schedule definitions are loaded from the owner-scoped Loop operation', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeFinite.mockResolvedValue([{
-    goalId: 'goal_1', repositoryId: 'repository_1', repositoryName: 'Exec',
-    title: 'Dependency drift', objective: 'Inspect dependencies.',
+    loopId: 'loop_1', repositoryId: 'repository_1', repositoryName: 'Exec',
+    name: 'Dependency drift', goal: 'Inspect dependencies.',
     schedule: { localTime: '09:00', weekdays: 31, timezone: 'UTC' },
-    state: 'enabled', maxRunSeconds: 3600, nextDueAtMs: null, version: 2,
+    state: 'enabled', timeLimitSeconds: 3600, nextDueAtMs: null, version: 2,
   }]);
   const api = await import('../api.js');
 
-  await expect(api.goalScheduleList()).resolves.toEqual([{
-    id: 'goal_1', projectId: 'repository_1', projectName: 'Exec',
-    name: 'Dependency drift', objective: 'Inspect dependencies.',
+  await expect(api.loopList()).resolves.toEqual([{
+    id: 'loop_1', projectId: 'repository_1', projectName: 'Exec',
+    name: 'Dependency drift', goal: 'Inspect dependencies.',
     schedule: { localTime: '09:00', weekdays: 31, timezone: 'UTC' },
-    state: 'enabled', maxRunSeconds: 3600, nextDueAtMs: null, version: 2,
+    state: 'enabled', timeLimitSeconds: 3600, nextDueAtMs: null, version: 2,
   }]);
-  expect(mocks.invokeFinite).toHaveBeenCalledWith('goal_schedule_list', {});
+  expect(mocks.invokeFinite).toHaveBeenCalledWith('loop_list', {});
 });
 
-test('schedule mutations retain the bounded Goal schedule contract', async () => {
+test('schedule mutations retain the bounded Loop contract', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeFinite.mockResolvedValue({});
   const api = await import('../api.js');
   const definition = {
     repositoryId: 'repository_1',
-    title: 'Release notes',
-    objective: 'Write release notes.',
+    name: 'Release notes',
+    goal: 'Write release notes.',
     schedule: { localTime: '09:30', weekdays: 31, timezone: 'UTC' },
-    maxRunSeconds: 3600,
+    timeLimitSeconds: 3600,
   };
 
-  await api.goalScheduleCreate(definition);
-  await api.goalScheduleUpdate('goal_1', 2, definition, 'paused');
-  await api.goalScheduleArchive('goal_1', 2);
+  await api.loopCreate(definition);
+  await api.loopUpdate('loop_1', 2, definition, 'paused');
+  await api.loopArchive('loop_1', 2);
 
   expect(mocks.invokeFinite.mock.calls).toEqual([
-    ['goal_set_schedule', {
-      action: 'create', repository_id: 'repository_1', title: 'Release notes',
-      objective: 'Write release notes.', schedule: definition.schedule, max_run_seconds: 3600,
+    ['loop_save', {
+      action: 'create', repository_id: 'repository_1', name: 'Release notes',
+      goal: 'Write release notes.', schedule: definition.schedule, time_limit_seconds: 3600,
     }],
-    ['goal_set_schedule', {
-      action: 'update', goal_id: 'goal_1', expected_version: 2, title: 'Release notes',
-      objective: 'Write release notes.', schedule: definition.schedule, state: 'paused', max_run_seconds: 3600,
+    ['loop_save', {
+      action: 'update', loop_id: 'loop_1', expected_version: 2, name: 'Release notes',
+      goal: 'Write release notes.', schedule: definition.schedule, state: 'paused', time_limit_seconds: 3600,
     }],
-    ['goal_archive', { goal_id: 'goal_1', expected_version: 2 }],
+    ['loop_archive', { loop_id: 'loop_1', expected_version: 2 }],
   ]);
 });

@@ -48,7 +48,7 @@ fn request<'a>(
         harness_id: "codex",
         model_id: None,
         model_effort: None,
-        title: "Worker label must not name the Goal",
+        title: "Worker label must not name the Loop",
         task,
         delegation_receipt_id: None,
         limits: AdmissionLimits {
@@ -61,13 +61,13 @@ fn request<'a>(
 }
 
 #[test]
-fn free_flow_creates_no_goal() {
+fn free_flow_creates_no_loop() {
     let store = fixture();
     let guard = store.lock_connection().unwrap();
     let persisted: (i64, i64, i64) = guard
         .query_row(
             "SELECT
-               (SELECT COUNT(*) FROM goals),
+               (SELECT COUNT(*) FROM loops),
                (SELECT COUNT(*) FROM runs),
                (SELECT COUNT(*) FROM orchestration_workers)",
             [],
@@ -79,7 +79,7 @@ fn free_flow_creates_no_goal() {
 }
 
 #[test]
-fn a_chat_creates_no_goal_row() {
+fn a_chat_creates_no_loop_row() {
     let store = fixture();
     let task = "Find every caller of the auth helper.";
     let AdmissionOutcome::Admitted(first) = store
@@ -104,12 +104,12 @@ fn a_chat_creates_no_goal_row() {
         panic!("the second delegation must be admitted");
     };
     let guard = store.lock_connection().unwrap();
-    let goals: i64 = guard
-        .query_row("SELECT COUNT(*) FROM goals", [], |row| row.get(0))
+    let loops: i64 = guard
+        .query_row("SELECT COUNT(*) FROM loops", [], |row| row.get(0))
         .unwrap();
     let first_run: (Option<String>, Option<i64>, String, String, i64) = guard
         .query_row(
-            "SELECT goal_id, goal_version, trigger, brief_snapshot, attempt_no
+            "SELECT loop_id, loop_version, trigger, brief_snapshot, attempt_no
              FROM runs WHERE id = ?1",
             [&first.run_id],
             |row| {
@@ -125,7 +125,7 @@ fn a_chat_creates_no_goal_row() {
         .unwrap();
     drop(guard);
 
-    assert_eq!(goals, 0);
+    assert_eq!(loops, 0);
     assert_eq!(
         first_run,
         (None, None, "chat".to_string(), task.to_string(), 1)
@@ -184,14 +184,14 @@ fn chat_run_record_lives_under_exec_runs() {
     assert!(record.join("identity.json").is_file());
     assert!(record.join("journal").is_dir());
     assert!(
-        !worktree.join(".exec/goals").exists(),
+        !worktree.join(".exec/loops").exists(),
         "a chat Run writes no Loop directory"
     );
     let _ = fs::remove_dir_all(worktree);
 }
 
 #[test]
-fn a_chat_run_admits_a_mutating_worker_without_a_goal() {
+fn a_chat_run_admits_a_mutating_worker_without_a_loop() {
     let store = fixture();
     let outcome = store
         .admit_worker(&request(
@@ -204,7 +204,7 @@ fn a_chat_run_admits_a_mutating_worker_without_a_goal() {
     let persisted: (i64, i64, i64) = guard
         .query_row(
             "SELECT
-               (SELECT COUNT(*) FROM goals),
+               (SELECT COUNT(*) FROM loops),
                (SELECT COUNT(*) FROM orchestration_workers),
                (SELECT COUNT(*) FROM worktree_write_leases)",
             [],
@@ -240,7 +240,7 @@ fn task_thread_refuses_before_creating_run_state() {
         .unwrap()
         .query_row(
             "SELECT
-               (SELECT COUNT(*) FROM goals),
+               (SELECT COUNT(*) FROM loops),
                (SELECT COUNT(*) FROM runs),
                (SELECT COUNT(*) FROM orchestration_workers)",
             [],

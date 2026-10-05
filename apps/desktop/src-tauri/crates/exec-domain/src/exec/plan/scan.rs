@@ -113,7 +113,7 @@ pub fn scan_checkouts(checkouts: &[PathBuf]) -> ScanResult {
 const MAX_KEY_SCAN_ENTRIES: usize = 10_000;
 
 /// The highest `<n>` of any `EXE-<n>-<slug>` plan folder in these checkouts,
-/// or 0. New Goal keys start above it, so a plan that arrived with a pull
+/// or 0. New Loop keys start above it, so a plan that arrived with a pull
 /// never shares its key with a plan created here afterwards.
 pub fn highest_plan_number(checkouts: &[PathBuf]) -> u64 {
     checkouts

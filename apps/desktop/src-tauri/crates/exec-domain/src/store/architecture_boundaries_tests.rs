@@ -1,5 +1,5 @@
 //! Plans and Reviews depend on files and the neutral checkouts module only.
-//! They must never import Loops, Runs, Goals, or orchestration code.
+//! They must never import Loops, Runs, Loops, or orchestration code.
 //! Runs never import Loops: a Loop may own Runs, but a Run does not know it.
 
 use std::fs;
@@ -26,7 +26,10 @@ const PROTECTED_FILES: &[&str] = &[
 ];
 
 /// Module path segments a protected file may not import.
-const FORBIDDEN_SEGMENTS: &[&str] = &["loops", "runs", "goals", "goal", "orchestration"];
+const FORBIDDEN_SEGMENTS: &[&str] = &["loops", "runs", "orchestration"];
+
+/// Value types every store area may share, never the Loop store.
+const SHARED_VALUE_PREFIXES: &[&str] = &["crate::loops::", "crate::runs::"];
 
 fn is_test_source(path: &Path) -> bool {
     let name = path
@@ -52,11 +55,21 @@ fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
 }
 
 /// The module path segments of one `use` statement, which may span lines.
-fn forbidden_import(statement: &str, forbidden_segments: &[&'static str]) -> Option<&'static str> {
+fn forbidden_import(
+    statement: &str,
+    forbidden_segments: &[&'static str],
+    exempt_prefixes: &[&str],
+) -> Option<&'static str> {
     let body = statement
         .trim_start_matches("pub(crate) ")
         .trim_start_matches("pub ");
     let body = body.strip_prefix("use ")?;
+    if exempt_prefixes
+        .iter()
+        .any(|prefix| body.starts_with(prefix))
+    {
+        return None;
+    }
     let segments: Vec<&str> = body
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|segment| !segment.is_empty())
@@ -67,7 +80,11 @@ fn forbidden_import(statement: &str, forbidden_segments: &[&'static str]) -> Opt
         .copied()
 }
 
-fn violations(files: &[PathBuf], forbidden_segments: &[&'static str]) -> Vec<String> {
+fn violations(
+    files: &[PathBuf],
+    forbidden_segments: &[&'static str],
+    exempt_prefixes: &[&str],
+) -> Vec<String> {
     let mut found = Vec::new();
     for path in files {
         let text = fs::read_to_string(path).unwrap_or_default();
@@ -84,7 +101,9 @@ fn violations(files: &[PathBuf], forbidden_segments: &[&'static str]) -> Vec<Str
             statement.push_str(trimmed);
             statement.push(' ');
             if trimmed.ends_with(';') {
-                if let Some(segment) = forbidden_import(&statement, forbidden_segments) {
+                if let Some(segment) =
+                    forbidden_import(&statement, forbidden_segments, exempt_prefixes)
+                {
                     found.push(format!(
                         "{} imports `{segment}`: {}",
                         path.display(),
@@ -112,7 +131,7 @@ fn protected_files() -> Vec<PathBuf> {
 fn plans_and_reviews_import_no_loop_run_or_orchestration_code() {
     let files = protected_files();
     assert!(files.len() > 5, "the protected trees were not found");
-    let found = violations(&files, FORBIDDEN_SEGMENTS);
+    let found = violations(&files, FORBIDDEN_SEGMENTS, &[]);
     assert!(
         found.is_empty(),
         "boundary violations:\n{}",
@@ -123,24 +142,30 @@ fn plans_and_reviews_import_no_loop_run_or_orchestration_code() {
 #[test]
 fn the_scan_detects_a_forbidden_import() {
     assert_eq!(
-        forbidden_import("use crate::store::goals::GoalRecord;", FORBIDDEN_SEGMENTS),
-        Some("goals")
+        forbidden_import(
+            "use crate::store::loops::LoopRecord;",
+            FORBIDDEN_SEGMENTS,
+            &[]
+        ),
+        Some("loops")
     );
     assert_eq!(
-        forbidden_import("use crate::orchestration::{a, b};", FORBIDDEN_SEGMENTS),
+        forbidden_import("use crate::orchestration::{a, b};", FORBIDDEN_SEGMENTS, &[]),
         Some("orchestration")
     );
     assert_eq!(
         forbidden_import(
             "use super::super::checkouts::ArtifactQueryError;",
-            FORBIDDEN_SEGMENTS
+            FORBIDDEN_SEGMENTS,
+            &[]
         ),
         None
     );
     assert_eq!(
         forbidden_import(
             "use crate::exec::plan::parse_folder_name;",
-            FORBIDDEN_SEGMENTS
+            FORBIDDEN_SEGMENTS,
+            &[]
         ),
         None
     );
@@ -156,7 +181,7 @@ fn runs_import_nothing_from_loops() {
     );
     files.push(root.join("apps/desktop/src-tauri/crates/exec-domain/src/store/runs.rs"));
     assert!(files.len() > 5, "the Run store was not found");
-    let found = violations(&files, &["goals", "loops"]);
+    let found = violations(&files, &["loops"], SHARED_VALUE_PREFIXES);
     assert!(
         found.is_empty(),
         "boundary violations:\n{}",
@@ -165,13 +190,22 @@ fn runs_import_nothing_from_loops() {
 }
 
 #[test]
-fn the_runs_scan_catches_a_loop_import() {
+fn the_runs_scan_catches_a_loop_store_import_but_not_shared_value_types() {
+    let forbidden = ["loops"];
     assert_eq!(
-        forbidden_import("use super::super::goals::GoalRecord;", &["goals", "loops"]),
-        Some("goals")
+        forbidden_import(
+            "use super::super::loops::LoopRecord;",
+            &forbidden,
+            SHARED_VALUE_PREFIXES
+        ),
+        Some("loops")
     );
     assert_eq!(
-        forbidden_import("use crate::goal::RunPhase;", &["goals", "loops"]),
+        forbidden_import(
+            "use crate::loops::LoopSlug;",
+            &forbidden,
+            SHARED_VALUE_PREFIXES
+        ),
         None
     );
 }

@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::exec::goal::GoalBrief;
+use crate::exec::loops::LoopBrief;
 use crate::exec::runs::report::{self, ReportSubject};
 use crate::exec::runs::run_dir::{append_journal, scaffold_run, RunState};
 use crate::exec::runs::RecordBase;
-use crate::goal::GoalSlug;
+use crate::loops::LoopSlug;
 
 use super::*;
 
@@ -22,7 +22,7 @@ fn temporary_root(label: &str) -> PathBuf {
 }
 
 fn run() -> RunArtifactRef {
-    RunArtifactRef::new(GoalSlug::parse("reduce-flaky-tests").unwrap(), "run-1").unwrap()
+    RunArtifactRef::new(LoopSlug::parse("reduce-flaky-tests").unwrap(), "run-1").unwrap()
 }
 
 fn scaffold(root: &Path) {
@@ -30,7 +30,7 @@ fn scaffold(root: &Path) {
         root,
         RecordBase::Loop("reduce-flaky-tests"),
         "run-1",
-        &GoalBrief {
+        &LoopBrief {
             title: "Reduce flaky tests".into(),
             objective: "Find the unstable boundary.".into(),
         },
@@ -77,14 +77,14 @@ fn report_states_preserve_absence_and_bounds() {
     let run = run();
     assert_eq!(read_run_report(&root, &run).unwrap(), RunReport::NotWritten);
 
-    let relative = report::relative_path(run.goal_slug().unwrap().as_str(), run.run_id());
+    let relative = report::relative_path(run.loop_slug().unwrap().as_str(), run.run_id());
     report::write(
         &root,
         &relative,
         &report::render(&ReportSubject {
-            goal_slug: run.goal_slug().unwrap().as_str(),
+            loop_slug: run.loop_slug().unwrap().as_str(),
             run_id: run.run_id(),
-            goal_title: "Reduce flaky tests",
+            loop_title: "Reduce flaky tests",
             objective: "Find the unstable boundary.",
             trigger: "Schedule",
             started_at_ms: 1_757_000_000_000,
@@ -108,7 +108,7 @@ fn report_states_preserve_absence_and_bounds() {
 
 #[test]
 fn invalid_run_id_cannot_select_an_artifact_path() {
-    let error = RunArtifactRef::new(GoalSlug::parse("goal").unwrap(), "../../outside").unwrap_err();
+    let error = RunArtifactRef::new(LoopSlug::parse("goal").unwrap(), "../../outside").unwrap_err();
 
     assert_eq!(error, ArtifactIdentityError::InvalidRunId);
 }
@@ -154,7 +154,7 @@ fn a_linked_journal_entry_is_refused() {
     fs::write(&target, "outside").unwrap();
     std::os::unix::fs::symlink(
         &target,
-        root.join(".exec/goals/reduce-flaky-tests/runs/run-1/journal/0001_progress.md"),
+        root.join(".exec/loops/reduce-flaky-tests/runs/run-1/journal/0001_progress.md"),
     )
     .unwrap();
 

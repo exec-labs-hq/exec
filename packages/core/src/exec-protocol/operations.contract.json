@@ -519,28 +519,28 @@
       "area": "git"
     },
     {
-      "name": "goal_archive",
+      "name": "loop_archive",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "loops"
     },
     {
-      "name": "goal_get",
+      "name": "loop_get",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "loops"
     },
     {
-      "name": "goal_schedule_list",
+      "name": "loop_list",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "loops"
     },
     {
-      "name": "goal_set_schedule",
+      "name": "loop_save",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "loops"
     },
     {
       "name": "harness_artifact_open_local",
@@ -1401,10 +1401,10 @@
       "area": "orchestration"
     },
     {
-      "name": "run_list",
+      "name": "loop_run_list",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "loops"
     },
     {
       "name": "run_list_workers",
@@ -1419,10 +1419,10 @@
       "area": "orchestration"
     },
     {
-      "name": "run_start",
+      "name": "loop_run_start",
       "scope": "core",
       "lane": "unary",
-      "area": "goals"
+      "area": "loops"
     },
     {
       "name": "save_clerk_client_token",

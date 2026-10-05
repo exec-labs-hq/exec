@@ -19,7 +19,7 @@ export interface LoopsPageProps {
   onSelectProject: (projectId: string | null) => void;
 }
 
-/** The Loops surface owns local recurring Goal definitions only. */
+/** The Loops surface owns Loops and their schedules only. */
 export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
   const controller = useLoopsPageController(props.projectId);
   if (controller.status === 'loading' && controller.allLoops.length === 0) {
@@ -28,7 +28,7 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
         <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
           <LoopsHeader
             title="Loop"
-            subtitle="Recurring Goal definitions for work Exec should start on a loop."
+            subtitle="Loops run until their goal is achieved."
           />
           <LoopsGridSkeleton />
         </div>
@@ -41,7 +41,7 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
       <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
         <LoopsHeader
           title="Loop"
-          subtitle="Recurring Goal definitions for work Exec should start on a loop."
+          subtitle="Loops run until their goal is achieved."
         />
         {controller.loops.length === 0 ? (
           <LoopsStartHere

@@ -40,7 +40,7 @@ fn task_thread_requires_repository(
 
 impl Store {
     /// Returns whether this owned parent belongs to a task thread, which
-    /// cannot host a Goal because it has no repository worktree.
+    /// cannot host a Loop because it has no repository worktree.
     pub fn task_thread_requires_repository(
         &self,
         user_id: &str,
@@ -97,7 +97,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
 
-        // A Goal owns durable files in a repository worktree. A task thread
+        // A Loop owns durable files in a repository worktree. A task thread
         // has no repository by design, so reject it before creating any state.
         // Joining the parent preserves the existing parent-scope validation.
         if task_thread_requires_repository(

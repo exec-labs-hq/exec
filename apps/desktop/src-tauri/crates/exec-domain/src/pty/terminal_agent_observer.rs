@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use crate::event_sink::EventSink;
 use crate::memory_hint::{CompletionHint, MemoryCompletionSink};
-use crate::orchestration::events::notify_goal_run_changed;
+use crate::orchestration::events::notify_loop_run_changed;
 use crate::orchestration::terminal::{classify, settlement_from_exit, Activity, ScreenTail};
 use crate::store::Store;
 
@@ -79,7 +79,7 @@ impl TerminalAgentObserver {
             Ok(changed) => {
                 self.last_phase = Some(phase);
                 if let Some(run_id) = changed {
-                    notify_goal_run_changed(self.events.as_ref(), &run_id);
+                    notify_loop_run_changed(self.events.as_ref(), &run_id);
                 }
             }
             Err(_) => self.tracking_disabled = true,

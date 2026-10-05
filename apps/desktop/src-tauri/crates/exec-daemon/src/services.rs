@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use exec_domain::agent_sessions::{AgentSessionService, CodingHarnessUsageService};
-use exec_domain::goal::schedule::runtime::GoalScheduleRuntime;
 use exec_domain::harness_host::runtime::HarnessHostRuntime;
+use exec_domain::loops::schedule::runtime::LoopScheduleRuntime;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
 use exec_domain::pty::PtyManager;
 use exec_domain::store::Store;
@@ -42,7 +42,7 @@ pub struct Services {
     pub operations: Arc<DaemonOperationRegistry>,
     /// One wake handle is shared by commands and the loop host. A command must
     /// wake the runtime the daemon actually runs, never an orphaned runtime.
-    pub loop_runtime: Arc<GoalScheduleRuntime>,
+    pub loop_runtime: Arc<LoopScheduleRuntime>,
     /// The one live native-session authority used by foreground dispatch and
     /// background loops. It holds no persisted bearer credential.
     pub session: Arc<SessionAuthority>,

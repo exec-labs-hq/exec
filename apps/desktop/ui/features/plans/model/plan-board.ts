@@ -49,7 +49,7 @@ export interface PlanBoardItem {
   title: string;
   summary: string;
   updatedAt: string;
-  /** The chat of the local Goal that owns this plan, or null. */
+  /** The chat that wrote this plan, or null. */
   threadId: string | null;
   /** The chat whose worktree holds the copy shown, where "Open in editor" opens it. */
   workspaceThreadId: string | null;

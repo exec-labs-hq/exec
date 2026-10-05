@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::base::{safe_component, RecordBase};
-use crate::exec::goal::{render_brief, GoalBrief};
+use crate::exec::loops::{render_brief, LoopBrief};
 use crate::exec::{fsync_dir, read_bounded, replace_file_atomic, resolve_exec_directory};
 
 pub(crate) const MAX_RUN_FILE_BYTES: usize = 64 * 1024;
@@ -27,7 +27,7 @@ pub(crate) fn scaffold_run(
     root: &Path,
     base: RecordBase<'_>,
     run_id: &str,
-    brief: &GoalBrief,
+    brief: &LoopBrief,
     tasks: &[String],
     state: &RunState,
 ) -> io::Result<PathBuf> {

@@ -11,13 +11,13 @@ const controllerSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), '../hooks/useLoopsRootController.ts'),
   'utf8',
 );
-test('LoopsRoot keeps schedule definitions on the Goal contract', () => {
+test('LoopsRoot keeps schedule definitions on the Loop contract', () => {
   expect(rootSource).not.toContain('model/loop-types');
   expect(rootSource).toContain('useLoopsRootController');
   expect(controllerSource).not.toContain('model/loop-types');
   expect(controllerSource).toContain("from '../api.js'");
-  expect(controllerSource).toContain('goalScheduleCreate');
-  expect(controllerSource).toContain('goalScheduleUpdate');
-  expect(controllerSource).toContain('goalScheduleArchive');
+  expect(controllerSource).toContain('loopCreate');
+  expect(controllerSource).toContain('loopUpdate');
+  expect(controllerSource).toContain('loopArchive');
   expect(controllerSource).not.toContain('useLoopActions');
 });

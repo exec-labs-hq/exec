@@ -25,22 +25,22 @@ pub fn notify_changed_with_sink(events: &dyn crate::event_sink::EventSink, threa
 /// The event the Kanban board listens for. Like every board event it is an
 /// identifier-only invalidation: the renderer re-reads its narrow snapshot, so a
 /// lost event costs a little staleness and never a wrong card.
-pub const GOAL_RUN_CHANGED: &str = "exec://goal-run-changed";
+pub const LOOP_RUN_CHANGED: &str = "exec://loop-run-changed";
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct GoalRunChanged {
+struct LoopRunChanged {
     run_id: String,
 }
 
 /// Nudge the board to refetch the goal that owns this run. Shared by the
 /// scheduler and by terminal-agent admission so both paths speak one event.
-pub fn notify_goal_run_changed(events: &dyn crate::event_sink::EventSink, run_id: &str) {
+pub fn notify_loop_run_changed(events: &dyn crate::event_sink::EventSink, run_id: &str) {
     crate::event_sink::emit(
         events,
         crate::event_sink::EventScope::Everyone,
-        GOAL_RUN_CHANGED,
-        GoalRunChanged {
+        LOOP_RUN_CHANGED,
+        LoopRunChanged {
             run_id: run_id.to_owned(),
         },
     );

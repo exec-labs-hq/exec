@@ -1,0 +1,19 @@
+use serde::Serialize;
+
+use crate::loops::schedule::{Schedule, ScheduleState};
+
+/// The owner-scoped recurrence facts required by the local definition editor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopDefinition {
+    pub loop_id: String,
+    pub repository_id: String,
+    pub repository_name: String,
+    pub name: String,
+    pub goal: String,
+    pub schedule: Schedule,
+    pub state: ScheduleState,
+    pub time_limit_seconds: i64,
+    pub next_due_at_ms: Option<i64>,
+    pub version: i64,
+}

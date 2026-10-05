@@ -8,9 +8,9 @@ export const TIME_LIMITS = [900, 1800, 3600, 7200, 14_400, 28_800];
 export interface LoopDraft {
   name: string;
   projectId: string;
-  objective: string;
+  goal: string;
   schedule: LoopSchedule;
-  maxRunSeconds: number;
+  timeLimitSeconds: number;
 }
 
 export interface LoopConfigurationProps {
@@ -28,17 +28,17 @@ export interface LoopConfigurationProps {
 }
 
 /** A new Loop starts daily at 09:00 in the reader's own timezone. */
-export function emptyDraft(projectId = '', objective = ''): LoopDraft {
+export function emptyDraft(projectId = '', goal = ''): LoopDraft {
   return {
     name: '',
     projectId,
-    objective,
+    goal,
     schedule: {
       localTime: '09:00',
       weekdays: ALL_WEEKDAYS,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     },
-    maxRunSeconds: 7200,
+    timeLimitSeconds: 7200,
   };
 }
 
@@ -46,26 +46,26 @@ export function draftFromLoop(loop: LoopView): LoopDraft {
   return {
     name: loop.name,
     projectId: loop.projectId,
-    objective: loop.objective,
+    goal: loop.goal,
     schedule: loop.schedule ?? emptyDraft().schedule,
-    maxRunSeconds: loop.maxRunSeconds,
+    timeLimitSeconds: loop.timeLimitSeconds,
   };
 }
 
 /** A Loop now owns recurring definitions only. The board owns execution. */
 export function toScheduleDefinition(draft: LoopDraft): {
   repositoryId: string;
-  title: string;
-  objective: string;
+  name: string;
+  goal: string;
   schedule: LoopSchedule;
-  maxRunSeconds: number;
+  timeLimitSeconds: number;
 } {
   return {
     repositoryId: draft.projectId,
-    title: draft.name.trim(),
-    objective: draft.objective.trim(),
+    name: draft.name.trim(),
+    goal: draft.goal.trim(),
     schedule: draft.schedule,
-    maxRunSeconds: draft.maxRunSeconds,
+    timeLimitSeconds: draft.timeLimitSeconds,
   };
 }
 
@@ -90,12 +90,12 @@ export function shortestIntervalSeconds(weekdays: number): number {
 export function draftProblem(draft: LoopDraft): string | null {
   if (!draft.name.trim()) return 'Give this Loop a name.';
   if (!draft.projectId) return 'Choose a Project.';
-  if (!draft.objective.trim()) return 'Describe what this Loop should do.';
+  if (!draft.goal.trim()) return 'Describe what this Loop should do.';
   if (draft.schedule.weekdays === 0) return 'Choose at least one day.';
   if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(draft.schedule.localTime)) {
     return 'Enter a time as HH:MM.';
   }
-  if (draft.maxRunSeconds >= shortestIntervalSeconds(draft.schedule.weekdays)) {
+  if (draft.timeLimitSeconds >= shortestIntervalSeconds(draft.schedule.weekdays)) {
     return 'Shorten the time limit so a scheduled execution finishes before the next one is due.';
   }
   return null;

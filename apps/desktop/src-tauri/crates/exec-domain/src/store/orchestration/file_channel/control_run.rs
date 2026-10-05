@@ -10,7 +10,7 @@ pub struct ControlRunRequest<'a> {
     pub user_id: &'a str,
     pub thread_id: &'a str,
     pub conversation_id: &'a str,
-    /// The initial Goal objective.  A conversation title is a safe fallback
+    /// The initial Loop objective.  A conversation title is a safe fallback
     /// when no first user turn exists yet.
     pub objective: &'a str,
     pub now_ms: i64,
@@ -136,7 +136,7 @@ impl Store {
         })
     }
 
-    /// Read the existing root without creating a new Goal or Run.
+    /// Read the existing root without creating a new Loop or Run.
     pub fn control_run_for_conversation(
         &self,
         user_id: &str,
@@ -205,7 +205,7 @@ impl Store {
             Some("planning_setup_failed"),
             now_ms,
         )?;
-        self.stop_goal_run(user_id, &run_id, version, now_ms)?;
+        self.stop_loop_run(user_id, &run_id, version, now_ms)?;
         Ok(())
     }
 }

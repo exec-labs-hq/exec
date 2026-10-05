@@ -1,16 +1,16 @@
 use super::RunRecord;
 
-/// The durable result of requesting a person-initiated Goal Run.
+/// The durable result of requesting a person-initiated Loop Run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GoalRunAdmission {
+pub enum LoopRunAdmission {
     Admitted(RunRecord),
     Existing(RunRecord),
-    Skipped(GoalRunSkipReason),
+    Skipped(LoopRunSkipReason),
 }
 
-/// A finite reason a person-initiated Goal Run could not be admitted.
+/// A finite reason a person-initiated Loop Run could not be admitted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GoalRunSkipReason {
+pub enum LoopRunSkipReason {
     NoActiveRepositoryThread,
     RunStillActive,
     RunAlreadyQueued,

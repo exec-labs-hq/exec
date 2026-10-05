@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use exec_domain::agent_sessions::{AgentSessionService, CodingHarnessUsageService};
 use exec_domain::event_sink::EventSink;
-use exec_domain::goal::schedule::runner::{self, GoalScheduleHost};
-use exec_domain::goal::schedule::runtime::GoalScheduleRuntime;
 use exec_domain::harness_host::runtime::{HarnessHostRuntime, HarnessRuntimeCapabilities};
+use exec_domain::loops::schedule::runner::{self, LoopScheduleHost};
+use exec_domain::loops::schedule::runtime::LoopScheduleRuntime;
 use exec_domain::orchestration::skills::publish_first_use;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
 use exec_domain::pty::PtyManager;
@@ -210,7 +210,7 @@ fn boot_configured(
     let agent_sessions = AgentSessionService::new();
     let coding_harness_usage = CodingHarnessUsageService::new();
     let operations = DaemonOperationRegistry::new(events.clone());
-    let goal_schedule_runtime = Arc::new(GoalScheduleRuntime::new());
+    let loop_schedule_runtime = Arc::new(LoopScheduleRuntime::new());
     let visible = VisibleRoots::from_home(home);
     let background = build_background_runtime();
     let mcp = exec_mcp_hub::Hub::new();
@@ -245,7 +245,7 @@ fn boot_configured(
         agent_sessions,
         coding_harness_usage,
         operations,
-        loop_runtime: goal_schedule_runtime.clone(),
+        loop_runtime: loop_schedule_runtime.clone(),
         session: session.clone(),
         cloud: cloud.clone(),
         delegations,
@@ -324,7 +324,7 @@ fn start_background_loops(
     services: &Services,
     judge_executor: Arc<crate::memory::judge_exec::JudgeExecutor>,
 ) {
-    let host = Arc::new(GoalScheduleHost {
+    let host = Arc::new(LoopScheduleHost {
         runtime: services.loop_runtime.clone(),
         store: services.store.clone(),
         events: services.events.clone() as Arc<dyn EventSink>,
@@ -416,15 +416,15 @@ fn start_background_loops(
         })
         .expect("queue drain thread");
 
-    // Goal Run setup is daemon-owned durable work. It intentionally operates
+    // Loop Run setup is daemon-owned durable work. It intentionally operates
     // from the Run's persisted owner rather than a selected organization, so a
-    // scheduled Goal remains startable offline and without a workspace.
-    let goal_run_services = services.clone();
+    // scheduled Loop remains startable offline and without a workspace.
+    let loop_run_services = services.clone();
     std::thread::Builder::new()
-        .name("exec-goal-run-engine".to_string())
+        .name("exec-run-engine".to_string())
         .spawn(move || loop {
-            crate::dispatch::pump_scheduled_run_jobs(&goal_run_services);
-            std::thread::sleep(GOAL_RUN_ENGINE_TICK);
+            crate::dispatch::pump_scheduled_run_jobs(&loop_run_services);
+            std::thread::sleep(RUN_ENGINE_TICK);
         })
         .expect("goal Run engine thread");
 
@@ -433,13 +433,13 @@ fn start_background_loops(
     // setup, and the report writer reconciles all of those paths uniformly.
     let report_services = services.clone();
     std::thread::Builder::new()
-        .name("exec-goal-report-writer".to_string())
+        .name("exec-run-report-writer".to_string())
         .spawn(move || loop {
             crate::dispatch::write_terminal_run_reports(
                 &report_services.store,
                 report_services.now_ms(),
             );
-            std::thread::sleep(GOAL_REPORT_WRITER_TICK);
+            std::thread::sleep(RUN_REPORT_WRITER_TICK);
         })
         .expect("goal report writer thread");
 
@@ -471,8 +471,8 @@ fn start_background_loops(
 /// promptly, and far above anything that would make an idle machine busy: a
 /// pass over zero active runs is a single indexed query.
 const WAKE_SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(5);
-const GOAL_RUN_ENGINE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
-const GOAL_REPORT_WRITER_TICK: std::time::Duration = std::time::Duration::from_secs(1);
+const RUN_ENGINE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
+const RUN_REPORT_WRITER_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Development and packaged evidence stay apart, matching the desktop recorder.
 fn diagnostic_channel() -> &'static str {

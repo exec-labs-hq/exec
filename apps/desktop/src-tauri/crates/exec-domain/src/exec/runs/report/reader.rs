@@ -11,7 +11,7 @@ pub(crate) enum ReportRead {
     TooLarge,
 }
 
-/// Read one Goal Run report inside a repository root, with a strict byte bound.
+/// Read one Loop Run report inside a repository root, with a strict byte bound.
 pub fn read(root: &Path, relative: &str) -> Result<String, std::io::Error> {
     match read_state(root, relative)? {
         ReportRead::Available(contents) => Ok(contents),

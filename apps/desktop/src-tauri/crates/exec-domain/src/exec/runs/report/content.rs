@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use super::paths::{descend, refuse, split_components};
 use super::MAX_REPORT_BYTES;
 
-/// The durable details recorded for one Goal Run report.
+/// The durable details recorded for one Loop Run report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportRecord {
     pub relative_path: String,
@@ -15,11 +15,11 @@ pub struct ReportRecord {
     pub commit_sha: Option<String>,
 }
 
-/// The facts rendered into one Goal Run report.
+/// The facts rendered into one Loop Run report.
 pub struct ReportSubject<'a> {
-    pub goal_slug: &'a str,
+    pub loop_slug: &'a str,
     pub run_id: &'a str,
-    pub goal_title: &'a str,
+    pub loop_title: &'a str,
     pub objective: &'a str,
     pub trigger: &'a str,
     pub started_at_ms: i64,
@@ -28,9 +28,9 @@ pub struct ReportSubject<'a> {
 
 /// The immutable terminal facts for a Run report written after settlement.
 pub struct TerminalReportSubject<'a> {
-    pub goal_slug: &'a str,
+    pub loop_slug: &'a str,
     pub run_id: &'a str,
-    pub goal_title: &'a str,
+    pub loop_title: &'a str,
     pub objective: &'a str,
     pub trigger: &'a str,
     pub outcome: &'a str,
@@ -45,7 +45,7 @@ pub fn render(subject: &ReportSubject<'_>) -> String {
         .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
         .unwrap_or_else(|| "unknown".to_string());
     format!(
-        "<!-- exec-goal-run:v1 run_id=\"{run}\" goal_slug=\"{goal}\" -->\n\
+        "<!-- exec-goal-run:v1 run_id=\"{run}\" loop_slug=\"{goal}\" -->\n\
          # {title}\n\n\
          Status: Workspace ready\n\
          Trigger: {trigger}\n\
@@ -57,8 +57,8 @@ pub fn render(subject: &ReportSubject<'_>) -> String {
          An isolated workspace was prepared for this Run.\n\
          No coding agent has run and no code has been changed, reviewed, or published.\n",
         run = escape_inline(subject.run_id),
-        goal = escape_inline(subject.goal_slug),
-        title = escape_inline(subject.goal_title),
+        goal = escape_inline(subject.loop_slug),
+        title = escape_inline(subject.loop_title),
         trigger = escape_inline(subject.trigger),
         started = started,
         limit = format_duration(subject.max_run_seconds),
@@ -88,8 +88,8 @@ pub fn render_terminal(subject: &TerminalReportSubject<'_>) -> String {
          This Run settled with the durable outcome shown above.\n\
          The report does not infer coding, review, or publication from lifecycle state alone.\n",
         run = escape_inline(subject.run_id),
-        goal = goal_attribute(subject.goal_slug),
-        title = escape_inline(subject.goal_title),
+        goal = loop_attribute(subject.loop_slug),
+        title = escape_inline(subject.loop_title),
         outcome = escape_inline(subject.outcome),
         trigger = escape_inline(subject.trigger),
         started = started,
@@ -130,12 +130,12 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// The `goal_slug` marker attribute, absent for a standalone Run.
-fn goal_attribute(slug: &str) -> String {
+/// The `loop_slug` marker attribute, absent for a standalone Run.
+fn loop_attribute(slug: &str) -> String {
     if slug.is_empty() {
         String::new()
     } else {
-        format!(" goal_slug=\"{}\"", escape_inline(slug))
+        format!(" loop_slug=\"{}\"", escape_inline(slug))
     }
 }
 

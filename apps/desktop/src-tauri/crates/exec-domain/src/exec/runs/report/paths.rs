@@ -2,12 +2,12 @@ use std::path::{Path, PathBuf};
 
 use super::safe_fs;
 
-/// Where one Goal Run report lives, relative to the repository root.
-pub fn relative_path(goal_slug: &str, run_id: &str) -> String {
+/// Where one Loop Run report lives, relative to the repository root.
+pub fn relative_path(loop_slug: &str, run_id: &str) -> String {
     format!(
         "{}{}/runs/{}/report.md",
         super::EXEC_REPORT_PREFIX,
-        crate::exec::runs::safe_component(goal_slug),
+        crate::exec::runs::safe_component(loop_slug),
         crate::exec::runs::safe_component(run_id),
     )
 }

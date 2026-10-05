@@ -36,7 +36,7 @@ export function LoopConfigurationForm({
       />
       <div className="space-y-3">
         <LoopConfigurationDefinition draft={draft} editing={editing} projectOptions={projectOptions} onUpdate={update} />
-        <Panel title="Schedule" hint="When Exec should start this Goal.">
+        <Panel title="Schedule" hint="When Exec should start this Loop.">
           <LoopSchedulePicker
             schedule={draft.schedule}
             onChange={(schedule) => update({ schedule })}

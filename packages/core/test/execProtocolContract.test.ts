@@ -57,8 +57,8 @@ test('the derived event inventory matches the authored events contract and prese
   assert.deepEqual(
     new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
     new Set([
-      'exec://goal-run-changed',
-      'exec://goal-schedules-changed',
+      'exec://loop-run-changed',
+      'exec://loops-changed',
       'exec://notifications-changed',
       'exec://orchestration-changed',
       'harness:event',

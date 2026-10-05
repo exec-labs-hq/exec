@@ -3,62 +3,62 @@ import { getPreviewLoops } from './preview.js';
 import { invokeFinite } from '../../platform/tauri/client.js';
 import { isBrowserPreview } from '../../platform/tauri/runtime.js';
 
-export interface GoalScheduleDefinitionInput {
+export interface LoopDefinitionInput {
   repositoryId: string;
-  title: string;
-  objective: string;
+  name: string;
+  goal: string;
   schedule: LoopSchedule;
-  maxRunSeconds: number;
+  timeLimitSeconds: number;
 }
 
-export async function goalScheduleList(): Promise<LoopView[]> {
+export async function loopList(): Promise<LoopView[]> {
   if (isBrowserPreview) return getPreviewLoops();
-  const value = await invokeFinite<unknown>('goal_schedule_list', {});
-  if (!Array.isArray(value)) throw new Error('Goal schedule list is invalid.');
+  const value = await invokeFinite<unknown>('loop_list', {});
+  if (!Array.isArray(value)) throw new Error('Loop list is invalid.');
   return value.map(decodeScheduleDefinition);
 }
 
-export const goalScheduleCreate = (definition: GoalScheduleDefinitionInput): Promise<void> =>
-  invokeFinite('goal_set_schedule', {
+export const loopCreate = (definition: LoopDefinitionInput): Promise<void> =>
+  invokeFinite('loop_save', {
     action: 'create',
     repository_id: definition.repositoryId,
-    title: definition.title,
-    objective: definition.objective,
+    name: definition.name,
+    goal: definition.goal,
     schedule: definition.schedule,
-    max_run_seconds: definition.maxRunSeconds,
+    time_limit_seconds: definition.timeLimitSeconds,
   });
 
-export const goalScheduleUpdate = (
-  goalId: string,
+export const loopUpdate = (
+  loopId: string,
   expectedVersion: number,
-  definition: GoalScheduleDefinitionInput,
+  definition: LoopDefinitionInput,
   state: LoopState,
 ): Promise<void> =>
-  invokeFinite('goal_set_schedule', {
+  invokeFinite('loop_save', {
     action: 'update',
-    goal_id: goalId,
+    loop_id: loopId,
     expected_version: expectedVersion,
-    title: definition.title,
-    objective: definition.objective,
+    name: definition.name,
+    goal: definition.goal,
     schedule: definition.schedule,
     state,
-    max_run_seconds: definition.maxRunSeconds,
+    time_limit_seconds: definition.timeLimitSeconds,
   });
 
-export const goalScheduleArchive = (goalId: string, expectedVersion: number): Promise<void> =>
-  invokeFinite('goal_archive', { goal_id: goalId, expected_version: expectedVersion });
+export const loopArchive = (loopId: string, expectedVersion: number): Promise<void> =>
+  invokeFinite('loop_archive', { loop_id: loopId, expected_version: expectedVersion });
 
 function decodeScheduleDefinition(value: unknown): LoopView {
-  const definition = record(value, 'Goal schedule definition');
+  const definition = record(value, 'Loop');
   return {
-    id: stringValue(definition.goalId, 'goalId'),
+    id: stringValue(definition.loopId, 'loopId'),
     projectId: stringValue(definition.repositoryId, 'repositoryId'),
     projectName: stringValue(definition.repositoryName, 'repositoryName'),
-    name: stringValue(definition.title, 'title'),
-    objective: stringValue(definition.objective, 'objective'),
+    name: stringValue(definition.name, 'name'),
+    goal: stringValue(definition.goal, 'goal'),
     state: enumValue(definition.state, ['enabled', 'paused'], 'state'),
     schedule: decodeSchedule(definition.schedule),
-    maxRunSeconds: positiveNumber(definition.maxRunSeconds, 'maxRunSeconds'),
+    timeLimitSeconds: positiveNumber(definition.timeLimitSeconds, 'timeLimitSeconds'),
     nextDueAtMs: nullableNumber(definition.nextDueAtMs, 'nextDueAtMs'),
     version: positiveNumber(definition.version, 'version'),
   };

@@ -18,7 +18,7 @@ export interface SidebarAgentPopoverProps {
   onClose: () => void;
   workers: PopoverWorkerItem[];
   worktreeName?: string;
-  parentGoal?: string;
+  parentObjective?: string;
   onSelectWorker?: (conversationId: string) => void;
 }
 

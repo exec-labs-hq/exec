@@ -18,18 +18,18 @@ INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updat
         ('conv-chat','thread-2','user-1','Chat','codex',1,1);
 INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,objective,origin,
                   created_at_ms,updated_at_ms,plan_folder)
-  VALUES('goal-plan','user-1','','repo-1','plan-goal','EXE-1','Plan','Plan it','plan',1,50,'EXE-1-add-oauth'),
-        ('goal-chat','user-1','','repo-1','chat-goal','EXE-2','Chat','Chat it','chat',1,1,NULL),
-        ('goal-loop','user-1','','repo-1','loop-goal','EXE-3','Loop','Loop it','schedule',1,1,NULL);
+  VALUES('loop-plan','user-1','','repo-1','plan-goal','EXE-1','Plan','Plan it','plan',1,50,'EXE-1-add-oauth'),
+        ('loop-chat','user-1','','repo-1','chat-goal','EXE-2','Chat','Chat it','chat',1,1,NULL),
+        ('loop-loop','user-1','','repo-1','loop-goal','EXE-3','Loop','Loop it','schedule',1,1,NULL);
 INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
                  parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,
                  report_timestamp_ms,created_at_ms,updated_at_ms)
-  VALUES('run-plan-1','goal-plan','user-1','','repo-1',1,'plan','thread-1','conv-old','settled','succeeded','b',60,1,10,10),
-        ('run-plan-2','goal-plan','user-1','','repo-1',2,'plan','thread-1','conv-new','running',NULL,'b',60,1,20,20),
-        ('run-chat','goal-chat','user-1','','repo-1',1,'chat','thread-2','conv-chat','running',NULL,'b',60,1,1,1);
+  VALUES('run-plan-1','loop-plan','user-1','','repo-1',1,'plan','thread-1','conv-old','settled','succeeded','b',60,1,10,10),
+        ('run-plan-2','loop-plan','user-1','','repo-1',2,'plan','thread-1','conv-new','running',NULL,'b',60,1,20,20),
+        ('run-chat','loop-chat','user-1','','repo-1',1,'chat','thread-2','conv-chat','running',NULL,'b',60,1,1,1);
 INSERT INTO run_jobs(run_id,state,created_at_ms,updated_at_ms) VALUES('run-chat','queued',1,1);
 INSERT INTO goal_schedule_decisions(goal_id,decided_at_ms,decision,reason_code,run_id)
-  VALUES('goal-loop',1,'skipped','still_working',NULL),('goal-plan',2,'admitted','ok','run-plan-2');
+  VALUES('loop-loop',1,'skipped','still_working',NULL),('loop-plan',2,'admitted','ok','run-plan-2');
 ";
 
 fn at_v60() -> Connection {
@@ -157,7 +157,7 @@ fn constraints_and_indexes_are_rebuilt() {
     }
     assert!(connection
         .execute(
-            "UPDATE goals SET origin = 'plan' WHERE id = 'goal-chat'",
+            "UPDATE goals SET origin = 'plan' WHERE id = 'loop-chat'",
             []
         )
         .is_err());
@@ -166,7 +166,7 @@ fn constraints_and_indexes_are_rebuilt() {
         .is_err());
     // Deleting a Goal still cascades to its Runs and their jobs.
     connection
-        .execute("DELETE FROM goals WHERE id = 'goal-chat'", [])
+        .execute("DELETE FROM goals WHERE id = 'loop-chat'", [])
         .unwrap();
     assert_eq!(count(&connection, "SELECT COUNT(*) FROM run_jobs"), 0);
 }

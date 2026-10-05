@@ -7,7 +7,8 @@ use super::super::{db_error, Store};
 use crate::exec::runs::materialize::{materialize_run, RunArtifactSeed};
 use crate::exec::runs::reseat::append_reseat_journal;
 use crate::exec::runs::RecordBase;
-use crate::goal::{title_from_objective, GoalSlug, RunPhase};
+use crate::loops::{title_from_objective, LoopSlug};
+use crate::runs::RunPhase;
 
 struct ArtifactLocation {
     worktree: PathBuf,
@@ -18,16 +19,16 @@ impl Store {
     /// Materialize the disk record for one locally owned Run before work starts.
     ///
     /// The database resolves every identity and worktree path. Disk contents
-    /// never select a Goal or Run, and a retry cannot rewrite immutable Run files.
+    /// never select a Loop or Run, and a retry cannot rewrite immutable Run files.
     pub fn materialize_run_artifacts(&self, user_id: &str, run_id: &str) -> Result<(), String> {
         let connection = self.lock_connection()?;
         let location = connection
             .query_row(
-                "SELECT thread.worktree_path,goal.slug,goal.title,run.id,
+                "SELECT thread.worktree_path,lp.slug,lp.name,run.id,
                         run.attempt_no,run.brief_snapshot,run.phase
                  FROM runs AS run
-                 LEFT JOIN goals AS goal
-                   ON goal.id=run.goal_id AND goal.user_id=run.user_id
+                 LEFT JOIN loops AS lp
+                   ON lp.id=run.loop_id AND lp.user_id=run.user_id
                  JOIN threads AS thread
                    ON thread.id=run.thread_id AND thread.user_id=run.user_id
                   AND thread.repository_id=run.repository_id
@@ -43,7 +44,7 @@ impl Store {
                     let slug = row
                         .get::<_, Option<String>>(1)?
                         .map(|slug| {
-                            GoalSlug::parse(&slug).map_err(|error| {
+                            LoopSlug::parse(&slug).map_err(|error| {
                                 rusqlite::Error::FromSqlConversionFailure(
                                     1,
                                     rusqlite::types::Type::Text,
@@ -106,15 +107,15 @@ impl Store {
 
     /// Append the durable record after a successful parent replacement.
     ///
-    /// The database resolves the worktree, Goal, and restart count before this
+    /// The database resolves the worktree, Loop, and restart count before this
     /// filesystem effect. Callers therefore cannot choose an artifact path.
     pub fn append_reseat_run_journal(&self, user_id: &str, run_id: &str) -> Result<(), String> {
         let connection = self.lock_connection()?;
-        let location: Option<(PathBuf, Option<GoalSlug>, i64)> = connection
+        let location: Option<(PathBuf, Option<LoopSlug>, i64)> = connection
             .query_row(
-                "SELECT thread.worktree_path,goal.slug,run.reseat_count
+                "SELECT thread.worktree_path,lp.slug,run.reseat_count
                  FROM runs AS run
-                 LEFT JOIN goals AS goal ON goal.id=run.goal_id AND goal.user_id=run.user_id
+                 LEFT JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
                  JOIN threads AS thread ON thread.id=run.thread_id AND thread.user_id=run.user_id
                   AND thread.repository_id=run.repository_id AND thread.kind='repository'
                   AND thread.state='active' AND thread.deleted_at IS NULL
@@ -126,7 +127,7 @@ impl Store {
                     let slug = row
                         .get::<_, Option<String>>(1)?
                         .map(|slug| {
-                            GoalSlug::parse(&slug).map_err(|error| {
+                            LoopSlug::parse(&slug).map_err(|error| {
                                 rusqlite::Error::FromSqlConversionFailure(
                                     1,
                                     rusqlite::types::Type::Text,

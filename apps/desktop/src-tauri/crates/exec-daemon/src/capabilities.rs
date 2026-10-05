@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use exec_domain::cloud_api::{send_authorized, CloudApiClient, CloudGateway, Request};
-use exec_domain::goal::schedule::notifications::GoalNotificationDelivery;
-use exec_domain::goal::schedule::runner::CurrentUser;
 use exec_domain::harness_host::runtime::{HarnessRequestDiagnostics, HarnessSecrets};
+use exec_domain::loops::schedule::notifications::LoopNotificationDelivery;
+use exec_domain::loops::schedule::runner::CurrentUser;
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::Store;
 use exec_domain::VerifiedPrincipal;
@@ -416,7 +416,7 @@ impl CloudGateway for DaemonCloudGateway {
 /// shell to deliver.
 pub struct DaemonNotificationDelivery;
 
-impl GoalNotificationDelivery for DaemonNotificationDelivery {
+impl LoopNotificationDelivery for DaemonNotificationDelivery {
     fn deliver<'a>(
         &'a self,
         _store: &'a Arc<Store>,

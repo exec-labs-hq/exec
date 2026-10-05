@@ -71,19 +71,19 @@ export function LoopDetailPage({
           </div>
           <div className="px-4 py-3.5">
             <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
-              {loop.objective}
+              {loop.goal}
             </p>
           </div>
           <div className="grid grid-cols-2 gap-4 px-4 py-3.5 sm:grid-cols-4">
             <Fact label="Project">{loop.projectName}</Fact>
             <Fact label="Schedule">{scheduleSummary(schedule)}</Fact>
             <Fact label="Next due">{loop.state === 'paused' ? 'Paused' : formatMoment(loop.nextDueAtMs)}</Fact>
-            <Fact label="Time limit">{formatDuration(loop.maxRunSeconds)}</Fact>
+            <Fact label="Time limit">{formatDuration(loop.timeLimitSeconds)}</Fact>
           </div>
         </section>
 
         {/* Expandable Execution Runs Section */}
-        <LoopRunsSection goalId={loop.id} />
+        <LoopRunsSection loopId={loop.id} />
       </div>
     </div>
   );

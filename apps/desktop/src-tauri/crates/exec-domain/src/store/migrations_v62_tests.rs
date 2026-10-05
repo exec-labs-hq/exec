@@ -19,22 +19,22 @@ INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updat
 INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,objective,origin,
                   schedule_json,schedule_state,schedule_max_run_seconds,next_due_at_ms,
                   created_at_ms,updated_at_ms)
-  VALUES('goal-chat-a','user-1','','repo-1','chat-a','EXE-1','A','a','chat',NULL,NULL,NULL,NULL,1,1),
-        ('goal-chat-b','user-1','','repo-1','chat-b','EXE-2','B','b','chat',NULL,NULL,NULL,NULL,1,1),
-        ('goal-loop','user-1','','repo-1','loop','EXE-3','Loop','l','schedule',
+  VALUES('loop-chat-a','user-1','','repo-1','chat-a','EXE-1','A','a','chat',NULL,NULL,NULL,NULL,1,1),
+        ('loop-chat-b','user-1','','repo-1','chat-b','EXE-2','B','b','chat',NULL,NULL,NULL,NULL,1,1),
+        ('loop-loop','user-1','','repo-1','loop','EXE-3','Loop','l','schedule',
          '{\"kind\":\"x\"}','enabled',3600,500,1,1),
-        ('goal-tracked','user-1','','repo-1','tracked','EXE-4','Tracked','t','chat',
+        ('loop-tracked','user-1','','repo-1','tracked','EXE-4','Tracked','t','chat',
          '{\"kind\":\"x\"}','paused',3600,NULL,1,1);
 INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
                  parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,
                  report_timestamp_ms,created_at_ms,updated_at_ms)
-  VALUES('run-a','goal-chat-a','user-1','','repo-1',1,'chat','thread-1','conv-a','running',NULL,'a',60,1,1,1),
-        ('run-b','goal-chat-b','user-1','','repo-1',1,'chat','thread-2','conv-b','planning',NULL,'b',60,1,1,1),
-        ('run-loop','goal-loop','user-1','','repo-1',1,'schedule','thread-3',NULL,'needs_human',NULL,'l',60,1,1,1),
-        ('run-done','goal-loop','user-1','','repo-1',2,'manual','thread-3',NULL,'settled','succeeded','l',60,1,1,1);
+  VALUES('run-a','loop-chat-a','user-1','','repo-1',1,'chat','thread-1','conv-a','running',NULL,'a',60,1,1,1),
+        ('run-b','loop-chat-b','user-1','','repo-1',1,'chat','thread-2','conv-b','planning',NULL,'b',60,1,1,1),
+        ('run-loop','loop-loop','user-1','','repo-1',1,'schedule','thread-3',NULL,'needs_human',NULL,'l',60,1,1,1),
+        ('run-done','loop-loop','user-1','','repo-1',2,'manual','thread-3',NULL,'settled','succeeded','l',60,1,1,1);
 INSERT INTO run_jobs(run_id,state,created_at_ms,updated_at_ms) VALUES('run-a','queued',1,1);
 INSERT INTO goal_schedule_decisions(goal_id,decided_at_ms,decision,reason_code,run_id)
-  VALUES('goal-loop',1,'admitted','ok','run-loop'),('goal-loop',2,'skipped','still_working',NULL);
+  VALUES('loop-loop',1,'admitted','ok','run-loop'),('loop-loop',2,'skipped','still_working',NULL);
 ";
 
 fn at_v61() -> Connection {
@@ -68,7 +68,7 @@ fn conversation_runs_lose_their_goal_and_hidden_goals_are_gone() {
     assert_eq!(
         count(
             &connection,
-            "SELECT COUNT(*) FROM goals WHERE id LIKE 'goal-chat-%'"
+            "SELECT COUNT(*) FROM goals WHERE id LIKE 'loop-chat-%'"
         ),
         0
     );
@@ -83,14 +83,14 @@ fn a_scheduled_goal_keeps_its_runs_decisions_and_schedule() {
     assert_eq!(
         count(
             &connection,
-            "SELECT COUNT(*) FROM runs WHERE goal_id='goal-loop'"
+            "SELECT COUNT(*) FROM runs WHERE goal_id='loop-loop'"
         ),
         2
     );
     assert_eq!(
         count(
             &connection,
-            "SELECT next_due_at_ms FROM goals WHERE id='goal-loop'"
+            "SELECT next_due_at_ms FROM goals WHERE id='loop-loop'"
         ),
         500
     );
@@ -108,7 +108,7 @@ fn a_chat_goal_that_was_given_a_schedule_is_a_loop_and_stays() {
     assert_eq!(
         count(
             &connection,
-            "SELECT COUNT(*) FROM goals WHERE id='goal-tracked'"
+            "SELECT COUNT(*) FROM goals WHERE id='loop-tracked'"
         ),
         1
     );
@@ -133,7 +133,7 @@ fn run_phase_queued_replaces_planning_and_review_folds_into_running() {
                 "INSERT INTO runs(id,goal_id,goal_version,user_id,organization_id,repository_id,
                    attempt_no,trigger,thread_id,phase,brief_snapshot,max_run_seconds,
                    report_timestamp_ms,created_at_ms,updated_at_ms)
-                 VALUES('x','goal-loop',1,'user-1','','repo-1',9,'manual','thread-3',?1,'b',60,1,1,1)",
+                 VALUES('x','loop-loop',1,'user-1','','repo-1',9,'manual','thread-3',?1,'b',60,1,1,1)",
                 [dead],
             )
             .is_err());
@@ -154,8 +154,8 @@ fn only_a_queued_loop_run_may_have_no_thread() {
         )
     };
     assert!(insert(None, None, "queued", "no-goal").is_err());
-    assert!(insert(Some("goal-loop"), Some(1), "running", "running-no-thread").is_err());
-    assert!(insert(Some("goal-tracked"), Some(1), "queued", "queued-no-thread").is_ok());
+    assert!(insert(Some("loop-loop"), Some(1), "running", "running-no-thread").is_err());
+    assert!(insert(Some("loop-tracked"), Some(1), "queued", "queued-no-thread").is_ok());
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn a_run_needs_a_goal_version_exactly_when_it_has_a_goal() {
         )
     };
     assert!(insert(None, Some(1)).is_err());
-    assert!(insert(Some("goal-loop"), None).is_err());
+    assert!(insert(Some("loop-loop"), None).is_err());
 }
 
 #[test]

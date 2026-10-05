@@ -3,7 +3,7 @@
  *
  * This reads the sentence for the two things a person almost always says out
  * loud - how often, and at what time - and fills those fields in. It does not
- * call a model, and it does not pretend to understand the work: the objective
+ * call a model, and it does not pretend to understand the work: the goal
  * is the person's own words, unchanged, and every field it sets is visible and
  * editable on the form before anything is created.
  */
@@ -13,7 +13,7 @@ import { formatLocalTime } from './schedule-preview.js';
 
 export interface DescribedLoop {
   name: string;
-  objective: string;
+  goal: string;
   /** Only the parts a sentence can honestly determine. */
   schedule: Omit<LoopSchedule, 'timezone'> | null;
   /** What was read out of the sentence, so the form can say so. */
@@ -107,7 +107,7 @@ export function nameFromSentence(sentence: string): string {
 /** Read a sentence into the fields of the form. */
 export function describeLoop(sentence: string): DescribedLoop {
   const text = sentence.trim();
-  const objective = text;
+  const goal = text;
   const found: string[] = [];
 
   const days = readWeekdays(text);
@@ -122,7 +122,7 @@ export function describeLoop(sentence: string): DescribedLoop {
 
   return {
     name: nameFromSentence(text),
-    objective,
+    goal,
     schedule: days ? { weekdays: days.mask, localTime } : null,
     found,
   };

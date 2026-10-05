@@ -1,7 +1,7 @@
 //! Terminal-agent and resumed-session creation.
 
 use super::super::*;
-use crate::orchestration::events::notify_goal_run_changed;
+use crate::orchestration::events::notify_loop_run_changed;
 use crate::store::Store;
 use crate::terminal_agents::TerminalAgentService;
 
@@ -40,7 +40,7 @@ pub async fn create_agent(
                 objective,
                 context.clock().now_millis(),
             ) {
-                notify_goal_run_changed(context.events().as_ref(), &admission.run_id);
+                notify_loop_run_changed(context.events().as_ref(), &admission.run_id);
             }
         }
 

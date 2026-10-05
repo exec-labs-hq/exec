@@ -7,8 +7,8 @@ export interface LoopsRootProps {
   projects: Repository[];
   /** The active workspace, for reading Loops that run on other people's Macs. */
   organizationId: string | null;
-  /** Carried from Home, so its objective is not typed twice. */
-  draftObjective?: string;
+  /** Carried from Home, so its goal is not typed twice. */
+  draftRequest?: string;
   draftProjectId?: string;
   /** Something Home could not carry across, said once when the form opens. */
   draftNotice?: string;

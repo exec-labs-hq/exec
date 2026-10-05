@@ -14,7 +14,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         route: conversation.route,
         projects: workspace.repositories,
         organizationId: conversation.activeOrganizationId,
-        draftObjective: homeDraft.loopDraft?.objective,
+        draftRequest: homeDraft.loopDraft?.goal,
         draftProjectId: homeDraft.loopDraft?.projectId,
         draftNotice: homeDraft.loopDraft?.notice,
         onNavigate: shell.navigate,

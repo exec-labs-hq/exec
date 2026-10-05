@@ -7,7 +7,7 @@ use crate::exec::resolve_exec_directory;
 
 const RUN_DIRECTORY_ERROR: &str = "the Run directory is not inside the worktree";
 
-/// Match the established report-path component rule for every Goal and Run id.
+/// Match the established report-path component rule for every Loop and Run id.
 ///
 /// The result is always one ordinary path component. In particular, dots never
 /// survive, so an input such as `../../etc` cannot name an ancestor.
@@ -47,7 +47,7 @@ impl RecordBase<'_> {
         match self {
             Self::Loop(slug) => vec![
                 ".exec".into(),
-                "goals".into(),
+                "loops".into(),
                 safe_component(slug),
                 "runs".into(),
                 run_id,

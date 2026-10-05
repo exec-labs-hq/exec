@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
-  goalScheduleArchive,
-  goalScheduleCreate,
-  goalScheduleUpdate,
+  loopArchive,
+  loopCreate,
+  loopUpdate,
 } from '../api.js';
 import {
   draftFromLoop,
@@ -19,7 +19,7 @@ import { useLoopsRootDrafts } from './useLoopsRootDrafts.js';
 export function useLoopsRootController({
   route,
   projects,
-  draftObjective,
+  draftRequest,
   draftProjectId,
   draftNotice,
   onNavigate,
@@ -32,7 +32,7 @@ export function useLoopsRootController({
   const drafts = useLoopsRootDrafts({
     route,
     projects,
-    draftObjective,
+    draftRequest,
     draftProjectId,
     onNavigate,
   });
@@ -63,7 +63,7 @@ export function useLoopsRootController({
 
   const createLoop = useCallback((draft: LoopDraft): void => {
     void run(async () => {
-      await goalScheduleCreate(toScheduleDefinition(draft));
+      await loopCreate(toScheduleDefinition(draft));
       drafts.setDraft(null);
       onNavigate('loops');
     }, 'Schedule created');
@@ -71,7 +71,7 @@ export function useLoopsRootController({
 
   const updateLoop = useCallback((target: LoopView, draft: LoopDraft, state = target.state): void => {
     void run(async () => {
-      await goalScheduleUpdate(target.id, target.version, toScheduleDefinition(draft), state);
+      await loopUpdate(target.id, target.version, toScheduleDefinition(draft), state);
       drafts.setDraft(null);
     }, 'Schedule saved');
   }, [drafts, run]);
@@ -86,7 +86,7 @@ export function useLoopsRootController({
     setConfirmDelete(null);
     if (!target) return;
     void run(async () => {
-      await goalScheduleArchive(target.id, target.version);
+      await loopArchive(target.id, target.version);
       onNavigate('loops');
     }, 'Schedule deleted');
   }, [confirmDelete, onNavigate, run]);

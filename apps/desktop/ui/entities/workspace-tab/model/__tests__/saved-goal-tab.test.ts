@@ -6,7 +6,7 @@ test('deserializeWorkspaceTabs drops a saved goal tab and activates the remainin
     version: 1,
     activeId: 'retired-tab',
     tabs: [
-      { id: 'retired-tab', kind: 'goal', title: 'Old goal', goalId: 'old-goal', planId: null, view: 'runs' },
+      { id: 'retired-tab', kind: 'goal', title: 'Old goal', loopId: 'old-goal', planId: null, view: 'runs' },
       { id: 'chat-tab', kind: 'chat', title: 'Chat', sessionId: 'conversation-1', threadId: 'thread-1' },
     ],
   }));
@@ -19,7 +19,7 @@ test('deserializeWorkspaceTabs drops a saved goal tab and activates the remainin
 test('a saved workspace containing only the retired tab restores empty at version 1', () => {
   const restored = deserializeWorkspaceTabs(JSON.stringify({
     version: 1, activeId: 'retired-tab',
-    tabs: [{ id: 'retired-tab', kind: 'goal', title: 'Old goal', goalId: 'old-goal', planId: null, view: 'changes' }],
+    tabs: [{ id: 'retired-tab', kind: 'goal', title: 'Old goal', loopId: 'old-goal', planId: null, view: 'changes' }],
   }));
   expect(restored).toEqual({ tabs: [], activeId: '' });
 });

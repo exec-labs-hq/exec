@@ -25,15 +25,15 @@ fn write(kind: &str, subject: &str) -> NotificationWrite {
 #[test]
 fn an_alert_ends_by_itself_and_an_event_never_does() {
     let store = store_with_conversation();
-    let open = vec![write("goals.run.blocked", "run-1")];
+    let open = vec![write("loops.run.blocked", "run-1")];
 
     for _ in 0..3 {
         store
-            .reconcile_notifications("user-1", "org-1", "goals", &open, NOW)
+            .reconcile_notifications("user-1", "org-1", "loops", &open, NOW)
             .unwrap();
     }
     store
-        .upsert_notification("user-1", "org-1", &write("goals.run.ready", "run-2"), NOW)
+        .upsert_notification("user-1", "org-1", &write("loops.run.ready", "run-2"), NOW)
         .unwrap();
     let rows = store
         .list_notifications("user-1", "org-1", InboxFilter::All, None, None)
@@ -53,24 +53,24 @@ fn an_alert_ends_by_itself_and_an_event_never_does() {
 
     // The condition ends. Nobody dismissed anything.
     store
-        .reconcile_notifications("user-1", "org-1", "goals", &[], NOW + 1_000)
+        .reconcile_notifications("user-1", "org-1", "loops", &[], NOW + 1_000)
         .unwrap();
     let rows = store
         .list_notifications("user-1", "org-1", InboxFilter::All, None, None)
         .unwrap();
     let alert = rows
         .iter()
-        .find(|row| row.kind == "goals.run.blocked")
+        .find(|row| row.kind == "loops.run.blocked")
         .unwrap();
     assert!(alert.resolved_at_ms.is_some(), "the alert closed itself");
     let event = rows
         .iter()
-        .find(|row| row.kind == "goals.run.ready")
+        .find(|row| row.kind == "loops.run.ready")
         .unwrap();
     assert!(event.resolved_at_ms.is_none(), "the event still happened");
     let summary = store.notification_summary("user-1", "org-1").unwrap();
     assert_eq!(summary.unread, 1, "a problem that ended stops asking");
-    assert_eq!(summary.open_by_source.get("goals"), None);
+    assert_eq!(summary.open_by_source.get("loops"), None);
 }
 
 /// Reconciling one source must not touch another's rows, and a workspace is
@@ -82,13 +82,13 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
         .reconcile_notifications(
             "user-1",
             "org-1",
-            "goals",
-            &[write("goals.run.blocked", "run-1")],
+            "loops",
+            &[write("loops.run.blocked", "run-1")],
             NOW,
         )
         .unwrap();
     let summary = store.notification_summary("user-1", "org-1").unwrap();
-    assert_eq!(summary.open_by_source.get("goals"), Some(&1));
+    assert_eq!(summary.open_by_source.get("loops"), Some(&1));
 
     // A kind that belongs to another source cannot be written through this
     // source, or the next reconcile of that source would delete it.
@@ -97,7 +97,7 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
             "user-1",
             "org-1",
             "another-source",
-            &[write("goals.run.blocked", "run-9")],
+            &[write("loops.run.blocked", "run-9")],
             NOW,
         )
         .is_err());

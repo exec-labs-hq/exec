@@ -1,8 +1,8 @@
 use super::run_jobs::RUN_JOB_LEASE_MS;
 use super::*;
-use crate::goal::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
-use crate::goal::GoalSlug;
-use crate::store::goals::{CreateGoal, GoalScheduleAdmission, GoalScheduleUpdate};
+use crate::loops::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
+use crate::loops::LoopSlug;
+use crate::store::loops::{CreateUnscheduledLoop, LoopScheduleAdmission, LoopScheduleUpdate};
 use crate::store::Store;
 
 const NOW: i64 = 1_700_000_000_000;
@@ -18,16 +18,16 @@ fn claimed_run() -> (Store, ClaimedRunJob) {
          INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at)
            VALUES('parent-1','thread-1','user-1','Scheduled','codex','generated',1,1);"
     ).unwrap();
-    let slug = GoalSlug::parse("scheduled-runtime").unwrap();
-    let goal = store
-        .create_goal(&CreateGoal {
-            id: "goal-1",
+    let slug = LoopSlug::parse("scheduled-runtime").unwrap();
+    let loop_record = store
+        .create_unscheduled_loop(&CreateUnscheduledLoop {
+            id: "loop-1",
             user_id: "user-1",
             organization_id: "",
             repository_id: "repository-1",
             slug: &slug,
-            title: "Run checks",
-            objective: "Check the repository.",
+            name: "Run checks",
+            goal: "Check the repository.",
             now_ms: NOW,
         })
         .unwrap();
@@ -37,22 +37,22 @@ fn claimed_run() -> (Store, ClaimedRunJob) {
         timezone: "UTC".into(),
     };
     let configured = store
-        .set_goal_schedule(
+        .set_loop_schedule(
             "user-1",
-            &goal.id,
-            GoalScheduleUpdate {
-                expected_version: goal.version,
+            &loop_record.id,
+            LoopScheduleUpdate {
+                expected_version: loop_record.version,
                 schedule: &schedule,
                 state: ScheduleState::Enabled,
-                max_run_seconds: 600,
+                time_limit_seconds: 600,
                 now_ms: NOW,
             },
         )
         .unwrap();
-    let GoalScheduleAdmission::Admitted(run) = store
-        .admit_scheduled_goal(
+    let LoopScheduleAdmission::Admitted(run) = store
+        .admit_loop(
             "user-1",
-            &goal.id,
+            &loop_record.id,
             configured.next_due_at_ms.unwrap(),
             NOW + 1,
         )
@@ -83,7 +83,7 @@ fn claimed_run_binds_before_its_opening_message_then_starts() {
         .unwrap()
         .unwrap();
     assert_eq!(bound.parent_conversation_id.as_deref(), Some("parent-1"));
-    assert_eq!(bound.phase, crate::goal::RunPhase::Preparing);
+    assert_eq!(bound.phase, crate::runs::RunPhase::Preparing);
     let state: String = store
         .lock_connection()
         .unwrap()
@@ -106,7 +106,7 @@ fn claimed_run_binds_before_its_opening_message_then_starts() {
         )
         .unwrap()
         .unwrap();
-    assert_eq!(started.phase, crate::goal::RunPhase::Running);
+    assert_eq!(started.phase, crate::runs::RunPhase::Running);
     assert_eq!(started.deadline_at_ms, Some(NOW + 4 + 600_000));
     let state: String = store
         .lock_connection()
@@ -136,7 +136,7 @@ fn a_stale_claim_cannot_attach_a_parent() {
         .is_none());
     let run = store.run("user-1", &claimed.run.id).unwrap().unwrap();
     assert_eq!(run.parent_conversation_id, None);
-    assert_eq!(run.phase, crate::goal::RunPhase::Preparing);
+    assert_eq!(run.phase, crate::runs::RunPhase::Preparing);
 }
 
 #[test]
@@ -159,9 +159,9 @@ fn a_parent_bound_preparing_claim_expiry_settles_instead_of_requeueing() {
         1
     );
     let run = store.run("user-1", &claimed.run.id).unwrap().unwrap();
-    assert_eq!(run.phase, crate::goal::RunPhase::Settled);
-    assert_eq!(run.outcome, Some(crate::goal::RunOutcome::Failed));
-    assert_ne!(run.phase, crate::goal::RunPhase::Running);
+    assert_eq!(run.phase, crate::runs::RunPhase::Settled);
+    assert_eq!(run.outcome, Some(crate::runs::RunOutcome::Failed));
+    assert_ne!(run.phase, crate::runs::RunPhase::Running);
     let job: (String, String) = store
         .lock_connection()
         .unwrap()

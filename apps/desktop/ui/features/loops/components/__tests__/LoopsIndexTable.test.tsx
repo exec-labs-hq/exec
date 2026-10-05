@@ -13,8 +13,8 @@ const read = (path: string): string => readFileSync(resolve(here, path), 'utf8')
 
 const sample: LoopView = {
   id: 'loop_1', projectId: 'project_1', projectName: 'Exec desktop',
-  name: 'Dependency drift', objective: 'Inspect dependency updates.', state: 'enabled',
-  schedule: { localTime: '09:00', weekdays: 0b001_1111, timezone: 'UTC' }, maxRunSeconds: 7200,
+  name: 'Dependency drift', goal: 'Inspect dependency updates.', state: 'enabled',
+  schedule: { localTime: '09:00', weekdays: 0b001_1111, timezone: 'UTC' }, timeLimitSeconds: 7200,
   version: 1, nextDueAtMs: null,
 };
 

@@ -1,4 +1,4 @@
-use crate::goal::{RunOutcome, RunPhase};
+use crate::runs::{RunOutcome, RunPhase};
 
 use super::RunRecord;
 
@@ -18,10 +18,10 @@ pub struct ClaimedRunJob {
 pub struct RunNotice {
     pub run_id: String,
     pub run_version: i64,
-    pub goal_id: String,
+    pub loop_id: String,
     pub organization_id: String,
     pub repository_id: String,
-    pub goal_title: String,
+    pub loop_title: String,
     pub phase: RunPhase,
     pub outcome: Option<RunOutcome>,
 }
@@ -31,9 +31,9 @@ pub struct RunNotice {
 pub struct OpenRunCondition {
     pub organization_id: String,
     pub run_id: String,
-    pub goal_id: String,
+    pub loop_id: String,
     pub repository_id: String,
-    pub goal_title: String,
+    pub loop_title: String,
     pub phase: RunPhase,
     pub outcome: Option<RunOutcome>,
     pub occurred_at_ms: i64,

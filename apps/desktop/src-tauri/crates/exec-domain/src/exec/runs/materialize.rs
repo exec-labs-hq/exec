@@ -1,15 +1,16 @@
-//! Idempotent creation of the durable disk record for one admitted Goal Run.
+//! Idempotent creation of the durable disk record for one admitted Loop Run.
 
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
-use crate::goal::{GoalSlug, RunPhase};
+use crate::loops::LoopSlug;
+use crate::runs::RunPhase;
 
 use super::base::RecordBase;
 use super::identity::write_run_identity;
 use super::run_dir::{scaffold_run, write_state, RunState};
-use crate::exec::goal::{read_brief, read_brief_in_dir, write_brief, GoalBrief};
+use crate::exec::loops::{read_brief, read_brief_in_dir, write_brief, LoopBrief};
 
 /// SQLite-resolved data that is safe to materialize beneath one owned worktree.
 ///
@@ -18,7 +19,7 @@ use crate::exec::goal::{read_brief, read_brief_in_dir, write_brief, GoalBrief};
 #[derive(Debug, Clone)]
 pub(crate) struct RunArtifactSeed {
     /// The owning Loop, or `None` for a standalone Run.
-    pub loop_slug: Option<GoalSlug>,
+    pub loop_slug: Option<LoopSlug>,
     pub run_id: String,
     pub attempt_no: i64,
     pub title: String,
@@ -62,13 +63,13 @@ impl RunArtifactSeed {
     }
 }
 
-/// Establish the Goal definition before any Run state is written.
+/// Establish the Loop definition before any Run state is written.
 ///
-/// A root brief is the durable identity of a Goal. It is created once, then
+/// A root brief is the durable identity of a Loop. It is created once, then
 /// preserved when its objective still matches SQLite. A different objective is
 /// a conflict, not an opportunity to rewrite durable work.
 fn ensure_root_brief(root: &Path, slug: &str, seed: &RunArtifactSeed) -> io::Result<()> {
-    let expected = GoalBrief {
+    let expected = LoopBrief {
         title: seed.title.clone(),
         objective: seed.objective.clone(),
     };
@@ -76,15 +77,15 @@ fn ensure_root_brief(root: &Path, slug: &str, seed: &RunArtifactSeed) -> io::Res
         Ok(existing) if existing.objective == expected.objective => Ok(()),
         Ok(_) => Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Goal brief differs from its durable objective",
+            "Loop brief differs from its durable objective",
         )),
         Err(error) if error.kind() == io::ErrorKind::NotFound => write_brief(root, slug, &expected),
         Err(error) => Err(error),
     }
 }
 
-fn existing_run_brief(root: &Path, seed: &RunArtifactSeed) -> io::Result<GoalBrief> {
-    let initial = || GoalBrief {
+fn existing_run_brief(root: &Path, seed: &RunArtifactSeed) -> io::Result<LoopBrief> {
+    let initial = || LoopBrief {
         title: seed.title.clone(),
         objective: seed.objective.clone(),
     };
@@ -109,7 +110,8 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use crate::goal::{GoalSlug, RunPhase};
+    use crate::loops::LoopSlug;
+    use crate::runs::RunPhase;
 
     use super::{materialize_run, RunArtifactSeed};
 
@@ -122,10 +124,10 @@ mod tests {
 
     fn seed() -> RunArtifactSeed {
         RunArtifactSeed {
-            loop_slug: Some(GoalSlug::parse("durable-goal").unwrap()),
+            loop_slug: Some(LoopSlug::parse("durable-goal").unwrap()),
             run_id: "run-1".to_string(),
             attempt_no: 1,
-            title: "Durable Goal".to_string(),
+            title: "Durable Loop".to_string(),
             objective: "Use the durable objective as the one task.".to_string(),
             phase: RunPhase::Running,
             task_workers: [("worker-1".to_string(), "starting".to_string())]
@@ -135,12 +137,12 @@ mod tests {
     }
 
     #[test]
-    fn materialization_is_idempotent_and_uses_only_the_goal_objective_as_a_task() {
+    fn materialization_is_idempotent_and_uses_only_the_loop_objective_as_a_task() {
         let root = root();
         let seed = seed();
 
         materialize_run(&root, &seed).unwrap();
-        let run = root.join(".exec/goals/durable-goal/runs/run-1");
+        let run = root.join(".exec/loops/durable-goal/runs/run-1");
         let first_tasks = fs::read_to_string(run.join("tasks.md")).unwrap();
         materialize_run(&root, &seed).unwrap();
 
@@ -150,11 +152,11 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(run.join("brief.md")).unwrap(),
-            "<!-- exec-goal-brief:v1 -->\n# Durable Goal\n\n## Objective\n\nUse the durable objective as the one task.\n"
+            "<!-- exec-goal-brief:v1 -->\n# Durable Loop\n\n## Objective\n\nUse the durable objective as the one task.\n"
         );
         assert_eq!(
-            fs::read_to_string(root.join(".exec/goals/durable-goal/brief.md")).unwrap(),
-            "<!-- exec-goal-brief:v1 -->\n# Durable Goal\n\n## Objective\n\nUse the durable objective as the one task.\n"
+            fs::read_to_string(root.join(".exec/loops/durable-goal/brief.md")).unwrap(),
+            "<!-- exec-goal-brief:v1 -->\n# Durable Loop\n\n## Objective\n\nUse the durable objective as the one task.\n"
         );
         assert_eq!(
             fs::read_to_string(run.join("state.json")).unwrap(),
@@ -174,12 +176,12 @@ mod tests {
 
         assert!(materialize_run(&root, &changed).is_err());
         assert!(
-            fs::read_to_string(root.join(".exec/goals/durable-goal/runs/run-1/tasks.md"))
+            fs::read_to_string(root.join(".exec/loops/durable-goal/runs/run-1/tasks.md"))
                 .unwrap()
                 .contains("Use the durable objective as the one task.")
         );
         assert!(
-            fs::read_to_string(root.join(".exec/goals/durable-goal/brief.md"))
+            fs::read_to_string(root.join(".exec/loops/durable-goal/brief.md"))
                 .unwrap()
                 .contains("Use the durable objective as the one task.")
         );
@@ -187,24 +189,24 @@ mod tests {
     }
 
     #[test]
-    fn a_goal_rename_keeps_the_existing_run_brief() {
+    fn a_loop_rename_keeps_the_existing_run_brief() {
         let root = root();
         let seed = seed();
         materialize_run(&root, &seed).unwrap();
         let mut renamed = seed.clone();
-        renamed.title = "Renamed Goal".to_string();
+        renamed.title = "Renamed Loop".to_string();
 
         materialize_run(&root, &renamed).unwrap();
 
         assert!(
-            fs::read_to_string(root.join(".exec/goals/durable-goal/runs/run-1/brief.md"))
+            fs::read_to_string(root.join(".exec/loops/durable-goal/runs/run-1/brief.md"))
                 .unwrap()
-                .contains("# Durable Goal")
+                .contains("# Durable Loop")
         );
         assert!(
-            fs::read_to_string(root.join(".exec/goals/durable-goal/brief.md"))
+            fs::read_to_string(root.join(".exec/loops/durable-goal/brief.md"))
                 .unwrap()
-                .contains("# Durable Goal")
+                .contains("# Durable Loop")
         );
         let _ = fs::remove_dir_all(root);
     }

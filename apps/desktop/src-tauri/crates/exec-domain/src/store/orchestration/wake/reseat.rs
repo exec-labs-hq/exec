@@ -8,14 +8,14 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::super::super::{db_error, Store};
 use crate::exec::runs::RecordBase;
-use crate::goal::title_from_objective;
+use crate::loops::title_from_objective;
 use crate::store::runs::RunRecord;
 
 /// The durable context required to create a replacement parent conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReseatProfile {
     pub run_id: String,
-    pub goal_id: Option<String>,
+    pub loop_id: Option<String>,
     pub user_id: String,
     pub thread_id: String,
     pub repository_id: String,
@@ -30,11 +30,11 @@ pub struct ReseatProfile {
 }
 
 const RESEAT_PROFILE_QUERY: &str = "
-SELECT run.id,run.goal_id,run.user_id,run.thread_id,run.repository_id,
-       thread.worktree_path,goal.slug,goal.title,run.parent_conversation_id,
+SELECT run.id,run.loop_id,run.user_id,run.thread_id,run.repository_id,
+       thread.worktree_path,lp.slug,lp.name,run.parent_conversation_id,
        parent.harness_id,parent.selected_model_id,parent.state,run.brief_snapshot
 FROM runs AS run
-LEFT JOIN goals AS goal ON goal.id=run.goal_id AND goal.user_id=run.user_id
+LEFT JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
 JOIN repositories AS repository ON repository.id=run.repository_id
   AND repository.user_id=run.user_id AND repository.deleted_at IS NULL
 JOIN threads AS thread ON thread.id=run.thread_id
@@ -43,7 +43,7 @@ JOIN threads AS thread ON thread.id=run.thread_id
 LEFT JOIN conversations AS parent ON parent.id=run.parent_conversation_id
 WHERE run.id=?1 AND run.user_id=?2 AND run.parent_conversation_id=?3
   AND run.phase<>'settled'
-  AND (run.goal_id IS NULL OR (goal.id IS NOT NULL AND goal.archived_at_ms IS NULL))
+  AND (run.loop_id IS NULL OR (lp.id IS NOT NULL AND lp.archived_at_ms IS NULL))
   AND (parent.id IS NULL OR parent.deleted_at IS NOT NULL OR parent.state='closed')";
 
 impl ReseatProfile {
@@ -74,7 +74,7 @@ impl Store {
                 |row| {
                     Ok(ReseatProfile {
                         run_id: row.get(0)?,
-                        goal_id: row.get(1)?,
+                        loop_id: row.get(1)?,
                         user_id: row.get(2)?,
                         thread_id: row.get(3)?,
                         repository_id: row.get(4)?,
@@ -140,10 +140,10 @@ impl Store {
                      WHERE repository.id=run.repository_id
                        AND repository.user_id=run.user_id AND repository.deleted_at IS NULL
                    )
-                   AND (run.goal_id IS NULL OR EXISTS(
-                     SELECT 1 FROM goals AS goal
-                     WHERE goal.id=run.goal_id AND goal.user_id=run.user_id
-                       AND goal.archived_at_ms IS NULL
+                   AND (run.loop_id IS NULL OR EXISTS(
+                     SELECT 1 FROM loops AS lp
+                     WHERE lp.id=run.loop_id AND lp.user_id=run.user_id
+                       AND lp.archived_at_ms IS NULL
                    ))
                    AND EXISTS(
                      SELECT 1 FROM conversations AS replacement

@@ -28,7 +28,7 @@ const ABSENT_TABLES: &[&str] = &[
     "plan_worktree_bindings",
 ];
 
-// The goals table becomes `loops` in V63. It must never regain the retired
+// The loops table becomes `loops` in V63. It must never regain the retired
 // Loop system's columns.
 const LEGACY_LOOP_COLUMNS: &[&str] = &["loop_type", "outbox"];
 

@@ -3,7 +3,7 @@ use rusqlite::{params, Transaction, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::records::parse_outcome;
 use super::{OpenRunCondition, RunNotice, RunRecord};
-use crate::goal::{RunOutcome, RunPhase};
+use crate::runs::{RunOutcome, RunPhase};
 
 const NOTICE_LIMIT: i64 = 20;
 const CONDITION_LIMIT: i64 = 200;
@@ -44,10 +44,10 @@ fn notice_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunNotice> {
     Ok(RunNotice {
         run_id: row.get(0)?,
         run_version: row.get(1)?,
-        goal_id: row.get(2)?,
+        loop_id: row.get(2)?,
         organization_id: row.get(3)?,
         repository_id: row.get(4)?,
-        goal_title: row.get(5)?,
+        loop_title: row.get(5)?,
         phase: RunPhase::parse(&phase).map_err(parse_error)?,
         outcome: parse_outcome(outcome).map_err(parse_error)?,
     })
@@ -62,9 +62,9 @@ fn condition_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OpenRunCondit
     Ok(OpenRunCondition {
         organization_id: row.get(0)?,
         run_id: row.get(1)?,
-        goal_id: row.get(2)?,
+        loop_id: row.get(2)?,
         repository_id: row.get(3)?,
-        goal_title: row.get(4)?,
+        loop_title: row.get(4)?,
         phase: RunPhase::parse(&phase).map_err(parse_error)?,
         outcome: parse_outcome(outcome).map_err(parse_error)?,
         occurred_at_ms: row.get(7)?,
@@ -85,11 +85,11 @@ impl Store {
         let notices = {
             let mut statement = transaction
                 .prepare(
-                    "SELECT effect.run_id,effect.run_version,run.goal_id,run.organization_id,
-                            run.repository_id,goal.title,run.phase,run.outcome
+                    "SELECT effect.run_id,effect.run_version,run.loop_id,run.organization_id,
+                            run.repository_id,lp.name,run.phase,run.outcome
                      FROM run_notification_effects AS effect
                      JOIN runs AS run ON run.id=effect.run_id
-                     JOIN goals AS goal ON goal.id=run.goal_id
+                     JOIN loops AS lp ON lp.id=run.loop_id
                      WHERE effect.state='pending' AND effect.available_at_ms<=?1
                        AND run.user_id=?2
                      ORDER BY effect.available_at_ms,effect.run_id LIMIT ?3",
@@ -119,10 +119,10 @@ impl Store {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
-                "SELECT run.organization_id,run.id,run.goal_id,run.repository_id,goal.title,
+                "SELECT run.organization_id,run.id,run.loop_id,run.repository_id,lp.name,
                         run.phase,run.outcome,COALESCE(run.ended_at_ms,run.updated_at_ms)
                  FROM runs AS run
-                 JOIN goals AS goal ON goal.id=run.goal_id
+                 JOIN loops AS lp ON lp.id=run.loop_id
                  WHERE run.user_id=?1 AND run.acknowledged_at_ms IS NULL
                    AND (run.phase='needs_human'
                      OR (run.phase='settled' AND run.outcome IN ('failed','time_limit_exceeded')))
@@ -135,7 +135,7 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)
     }
 
-    /// List organizations which currently own locally visible Goal Runs.
+    /// List organizations which currently own locally visible Loop Runs.
     pub fn run_organizations(&self, user_id: &str) -> Result<Vec<String>, String> {
         let connection = self.lock_connection()?;
         let mut statement = connection

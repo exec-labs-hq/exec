@@ -8,7 +8,7 @@ import { loopGet, LOOP_RUN_PAGE_LIMIT } from '../api/runs.js';
 import { decodeLoopRunPage } from '../model/loop-run.js';
 
 const run = {
-  id: 'run_1', goalId: 'goal_1', userId: 'user_1', organizationId: '', repositoryId: 'repo_1',
+  id: 'run_1', loopId: 'loop_1', userId: 'user_1', organizationId: '', repositoryId: 'repo_1',
   attemptNo: 1, reseatCount: 2, trigger: 'schedule', threadId: 'thread_1', parentConversationId: null,
   phase: 'queued', outcome: null, briefSnapshot: 'Check dependencies.', maxRunSeconds: 3600,
   reportTimestampMs: 0, scheduledForMs: null, deadlineAtMs: null, startedAtMs: null, endedAtMs: null,
@@ -17,9 +17,9 @@ const run = {
 
 test('Loop detail reads bounded run history without decoding a goal record', async () => {
   mocks.invokeFinite.mockResolvedValueOnce({ runs: { items: [run], nextCursor: 'v1:1:run_1' } });
-  const detail = await loopGet('goal_1', 'cursor_1');
-  expect(mocks.invokeFinite).toHaveBeenCalledWith('goal_get', {
-    goal_id: 'goal_1', run_cursor: 'cursor_1', run_limit: LOOP_RUN_PAGE_LIMIT,
+  const detail = await loopGet('loop_1', 'cursor_1');
+  expect(mocks.invokeFinite).toHaveBeenCalledWith('loop_get', {
+    loop_id: 'loop_1', run_cursor: 'cursor_1', run_limit: LOOP_RUN_PAGE_LIMIT,
   });
   expect(detail.runs).toEqual({ items: [run], nextCursor: 'v1:1:run_1' });
 });

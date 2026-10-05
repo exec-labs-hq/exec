@@ -1,4 +1,4 @@
-//! Durable, bounded, and path-safe Goal Run report operations.
+//! Durable, bounded, and path-safe Loop Run report operations.
 
 mod content;
 mod paths;
@@ -19,4 +19,4 @@ pub use reader::{read, read_committed};
 pub(crate) use reader::{read_state, ReportRead};
 
 pub const MAX_REPORT_BYTES: usize = 64 * 1024;
-pub const EXEC_REPORT_PREFIX: &str = ".exec/goals/";
+pub const EXEC_REPORT_PREFIX: &str = ".exec/loops/";

@@ -220,7 +220,7 @@ pub struct DelegationReceiptRequest<'a> {
     pub thread_id: &'a str,
     pub parent_conversation_id: &'a str,
     pub role_id: &'a str,
-    /// The parent agent's stated objective. It becomes the Goal identity on
+    /// The parent agent's stated objective. It becomes the Loop identity on
     /// the first delegation, never a worker display label.
     pub task: &'a str,
     pub idempotency_key: Option<&'a str>,

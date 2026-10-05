@@ -15,7 +15,7 @@ export function LoopConfigurationPolicy({
     <Panel title="Execution policy" hint="Each scheduled execution has a bounded time limit.">
       <PanelRow
         label="Runs on"
-        hint="This computer must be awake and Exec must be running when this Goal is due."
+        hint="This computer must be awake and Exec must be running when this Loop is due."
         control={<span className="text-[12px] text-foreground">This computer</span>}
       />
       <PanelRow
@@ -27,8 +27,8 @@ export function LoopConfigurationPolicy({
               label="Time limit per Run"
               isLabelHidden
               size="sm"
-              value={String(draft.maxRunSeconds)}
-              onChange={(value) => onUpdate({ maxRunSeconds: Number(value) })}
+              value={String(draft.timeLimitSeconds)}
+              onChange={(value) => onUpdate({ timeLimitSeconds: Number(value) })}
               options={TIME_LIMITS.map((seconds) => ({ value: String(seconds), label: formatDuration(seconds) }))}
             />
           </div>

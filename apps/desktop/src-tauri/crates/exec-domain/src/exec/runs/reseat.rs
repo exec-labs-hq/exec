@@ -1,4 +1,4 @@
-//! Bounded, disk-only context used to continue an interrupted Goal Run.
+//! Bounded, disk-only context used to continue an interrupted Loop Run.
 
 use std::io::{self, Read};
 use std::path::Path;
@@ -13,7 +13,7 @@ const MAX_PRIMING_BYTES: usize = MAX_TEXT_BYTES - 1024;
 const MAX_JOURNAL_ENTRIES: usize = 12;
 const MAX_ARTIFACT_BYTES: usize = 64 * 1024;
 
-/// Read a replacement parent's first prompt from the durable Goal Run record.
+/// Read a replacement parent's first prompt from the durable Loop Run record.
 ///
 /// The caller supplies identities resolved from SQLite. This function never
 /// accepts a renderer filesystem path and follows no linked directory or file.
@@ -24,7 +24,7 @@ pub fn read_reseat_prompt(root: &Path, base: RecordBase<'_>, run_id: &str) -> io
     let state = read_text(&run, "state.json")?;
     let journal = newest_journal_entries(&run)?;
     let mut prompt = format!(
-        "Continue this durable Goal Run from its on-disk record.\n\n## Brief\n{brief}\n\n## Tasks\n{tasks}\n\n## State\n{state}\n"
+        "Continue this durable Loop Run from its on-disk record.\n\n## Brief\n{brief}\n\n## Tasks\n{tasks}\n\n## State\n{state}\n"
     );
     for entry in journal {
         append_bounded(&mut prompt, &entry)?;
@@ -92,7 +92,7 @@ fn read_text(directory: &Dir, name: &str) -> io::Result<String> {
     if length > MAX_ARTIFACT_BYTES as u64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Goal Run artifact exceeds its bound",
+            "Loop Run artifact exceeds its bound",
         ));
     }
     let mut bytes = Vec::with_capacity(length as usize);
@@ -101,11 +101,11 @@ fn read_text(directory: &Dir, name: &str) -> io::Result<String> {
     if bytes.len() > MAX_ARTIFACT_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Goal Run artifact exceeds its bound",
+            "Loop Run artifact exceeds its bound",
         ));
     }
     String::from_utf8(bytes)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Goal Run artifact is not text"))
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Loop Run artifact is not text"))
 }
 
 fn newest_journal_entries(run: &Dir) -> io::Result<Vec<String>> {
@@ -140,7 +140,7 @@ fn append_bounded(prompt: &mut String, addition: &str) -> io::Result<()> {
     if prompt.len().saturating_add(addition.len()) > MAX_PRIMING_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Goal Run context exceeds the continuation bound",
+            "Loop Run context exceeds the continuation bound",
         ));
     }
     prompt.push_str(addition);

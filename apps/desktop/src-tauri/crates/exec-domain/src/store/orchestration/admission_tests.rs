@@ -56,7 +56,7 @@ fn admit_for(
 }
 
 #[test]
-fn repository_admission_creates_and_reuses_an_orgless_chat_goal() {
+fn repository_admission_creates_and_reuses_an_orgless_chat_loop() {
     let store = fixture();
     let AdmissionOutcome::Admitted(first) = admit(&store) else {
         panic!("the first worker must be admitted");
@@ -66,7 +66,7 @@ fn repository_admission_creates_and_reuses_an_orgless_chat_goal() {
     };
 
     let guard = store.lock_connection().unwrap();
-    let (goal_id, goal_organization_id, run_organization_id, title, objective, brief, limit): (
+    let (loop_id, loop_organization_id, run_organization_id, title, objective, brief, limit): (
         String,
         String,
         String,
@@ -76,10 +76,10 @@ fn repository_admission_creates_and_reuses_an_orgless_chat_goal() {
         i64,
     ) = guard
         .query_row(
-            "SELECT goal.id, goal.organization_id, run.organization_id,
-                    goal.title, goal.objective, run.brief_snapshot, run.max_run_seconds
+            "SELECT lp.id, lp.organization_id, run.organization_id,
+                    lp.name, lp.goal, run.brief_snapshot, run.max_run_seconds
              FROM runs AS run
-             JOIN goals AS goal ON goal.id = run.goal_id
+             JOIN loops AS lp ON lp.id = run.loop_id
              WHERE run.id = ?1",
             [&first.run_id],
             |row| {
@@ -95,26 +95,26 @@ fn repository_admission_creates_and_reuses_an_orgless_chat_goal() {
             },
         )
         .unwrap();
-    let goal_count: i64 = guard
+    let loop_count: i64 = guard
         .query_row(
-            "SELECT COUNT(*) FROM goals WHERE id = ?1",
-            [&goal_id],
+            "SELECT COUNT(*) FROM loops WHERE id = ?1",
+            [&loop_id],
             |row| row.get(0),
         )
         .unwrap();
 
     assert_eq!(first.run_id, second.run_id);
-    assert_eq!(goal_organization_id, "");
+    assert_eq!(loop_organization_id, "");
     assert_eq!(run_organization_id, "");
     assert_eq!(title, "Find the callers");
     assert_eq!(objective, "Find every caller of the auth helper.");
     assert_eq!(brief, "Find every caller of the auth helper.");
     assert_eq!(limit, 3_600);
-    assert_eq!(goal_count, 1);
+    assert_eq!(loop_count, 1);
 }
 
 #[test]
-fn task_thread_admission_refuses_without_creating_a_goal_run_or_worker() {
+fn task_thread_admission_refuses_without_creating_a_loop_run_or_worker() {
     let store = fixture();
     store
         .lock_connection()
@@ -128,7 +128,7 @@ fn task_thread_admission_refuses_without_creating_a_goal_run_or_worker() {
     let AdmissionOutcome::Refused(reason) =
         admit_for(&store, "task-thread", "task-parent").unwrap()
     else {
-        panic!("a task thread cannot start a Goal-backed worker");
+        panic!("a task thread cannot start a Loop-backed worker");
     };
     let error = crate::orchestration::support::refusal_error(reason);
 
@@ -141,7 +141,7 @@ fn task_thread_admission_refuses_without_creating_a_goal_run_or_worker() {
     let persisted: (i64, i64, i64) = guard
         .query_row(
             "SELECT
-               (SELECT COUNT(*) FROM goals),
+               (SELECT COUNT(*) FROM loops),
                (SELECT COUNT(*) FROM runs),
                (SELECT COUNT(*) FROM orchestration_workers)",
             [],
@@ -168,8 +168,8 @@ fn admission_rejects_a_cross_thread_parent_without_reusing_a_run() {
 
     assert!(admit_for(&store, "thread-2", "parent-1").is_err());
     let guard = store.lock_connection().unwrap();
-    let goals_after_refusal: i64 = guard
-        .query_row("SELECT COUNT(*) FROM goals", [], |row| row.get(0))
+    let loops_after_refusal: i64 = guard
+        .query_row("SELECT COUNT(*) FROM loops", [], |row| row.get(0))
         .unwrap();
     let runs_after_refusal: i64 = guard
         .query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
@@ -181,7 +181,7 @@ fn admission_rejects_a_cross_thread_parent_without_reusing_a_run() {
         panic!("a matching parent must be admitted on its own thread");
     };
 
-    assert_eq!(goals_after_refusal, 1);
+    assert_eq!(loops_after_refusal, 1);
     assert_eq!(runs_after_refusal, 1);
     assert_ne!(first.run_id, second.run_id);
 }

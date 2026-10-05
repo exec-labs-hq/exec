@@ -7,9 +7,9 @@ use super::*;
 
 fn subject() -> ReportSubject<'static> {
     ReportSubject {
-        goal_slug: "reduce-flaky-tests",
+        loop_slug: "reduce-flaky-tests",
         run_id: "run-1",
-        goal_title: "Reduce flaky tests",
+        loop_title: "Reduce flaky tests",
         objective: "Find the flakiest test.\nFix it.",
         trigger: "Schedule",
         started_at_ms: 1_757_000_000_000,
@@ -55,7 +55,7 @@ fn one_relative_path_resolves_in_any_clone() {
 
     assert_eq!(
         relative,
-        ".exec/goals/reduce-flaky-tests/runs/run-1/report.md"
+        ".exec/loops/reduce-flaky-tests/runs/run-1/report.md"
     );
     for root in ["/Users/sam/exec/worktrees/thread-1", "/Users/lee/code/acme"] {
         assert_eq!(
@@ -71,7 +71,7 @@ fn a_linked_directory_cannot_carry_a_read_out_of_the_worktree() {
     let root = temporary_root("read-directory-link");
     let outside = temporary_root("read-directory-link-outside");
     let relative = relative_path("goal", "run-1");
-    let outside_report = outside.join("goals/goal/runs/run-1/report.md");
+    let outside_report = outside.join("loops/goal/runs/run-1/report.md");
     std::fs::create_dir_all(outside_report.parent().unwrap()).unwrap();
     std::fs::write(outside_report, "outside").unwrap();
     std::os::unix::fs::symlink(&outside, root.join(".exec")).unwrap();
@@ -88,7 +88,7 @@ fn a_linked_directory_cannot_carry_a_read_out_of_the_worktree() {
 fn an_oversized_report_is_refused_rather_than_loaded() {
     let root = temporary_root("oversized-read");
     let relative = relative_path("goal", "run-1");
-    let report = root.join(".exec/goals/goal/runs/run-1/report.md");
+    let report = root.join(".exec/loops/goal/runs/run-1/report.md");
     std::fs::create_dir_all(report.parent().unwrap()).unwrap();
     std::fs::write(&report, "x".repeat(MAX_REPORT_BYTES + 1)).unwrap();
 
@@ -143,14 +143,14 @@ fn a_different_report_cannot_overwrite_the_first_report() {
 }
 
 #[test]
-fn a_goal_slug_cannot_escape_the_repository() {
+fn a_loop_slug_cannot_escape_the_repository() {
     let relative = relative_path("../../etc", "run-1");
-    assert_eq!(relative, ".exec/goals/------etc/runs/run-1/report.md");
+    assert_eq!(relative, ".exec/loops/------etc/runs/run-1/report.md");
     assert!(absolute_path(Path::new("/tmp/repository"), &relative).is_some());
     assert!(absolute_path(Path::new("/tmp/repository"), "../secret").is_none());
     assert!(absolute_path(Path::new("/tmp/repository"), "/etc/passwd").is_none());
     assert!(absolute_path(Path::new("/tmp/repository"), "").is_none());
-    assert!(absolute_path(Path::new("/tmp/repository"), ".exec/./goals").is_none());
+    assert!(absolute_path(Path::new("/tmp/repository"), ".exec/./loops").is_none());
 }
 
 #[cfg(unix)]
@@ -164,7 +164,7 @@ fn a_linked_directory_cannot_redirect_a_report_write() {
     let error = write(&root, &relative, "body").unwrap_err();
 
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    assert!(!outside.join("goals").exists());
+    assert!(!outside.join("loops").exists());
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(outside);
 }
@@ -177,7 +177,7 @@ fn a_linked_report_file_is_refused_without_touching_its_target() {
     let target = outside.join("target.md");
     std::fs::write(&target, "original").unwrap();
     let relative = relative_path("goal", "run-1");
-    let directory = root.join(".exec/goals/goal/runs/run-1");
+    let directory = root.join(".exec/loops/goal/runs/run-1");
     std::fs::create_dir_all(&directory).unwrap();
     std::os::unix::fs::symlink(&target, directory.join("report.md")).unwrap();
 
@@ -206,16 +206,16 @@ fn replacing_a_checked_component_with_a_link_cannot_redirect_a_write() {
     std::fs::rename(&original, &moved).unwrap();
     std::os::unix::fs::symlink(&outside, &original).unwrap();
 
-    held.child("goals", true)
+    held.child("loops", true)
         .and_then(|directory| directory.child("goal", true))
         .and_then(|directory| directory.write_create_or_identical("report.md", b"body"))
         .unwrap();
 
     assert_eq!(
-        std::fs::read_to_string(moved.join("goals/goal/report.md")).unwrap(),
+        std::fs::read_to_string(moved.join("loops/goal/report.md")).unwrap(),
         "body"
     );
-    assert!(!outside.join("goals").exists());
+    assert!(!outside.join("loops").exists());
     assert!(write(&root, &relative_path("goal", "run-1"), "body").is_err());
     let _ = std::fs::remove_file(original);
     let _ = std::fs::remove_dir_all(root);

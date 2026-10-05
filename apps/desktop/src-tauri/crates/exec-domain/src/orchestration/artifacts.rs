@@ -14,7 +14,7 @@ pub(super) struct MaterializedWorkerDirectory {
     pub worker_skill_published: bool,
 }
 
-/// Ensure the durable Goal Run record exists before a newly admitted worker
+/// Ensure the durable Loop Run record exists before a newly admitted worker
 /// gets a conversation or process that could change the worktree.
 pub(super) async fn materialize_before_work(
     events: &dyn EventSink,
@@ -57,15 +57,15 @@ pub(super) async fn materialize_before_work(
             &worker_id,
             generation,
             "failed",
-            Some("goal_artifacts_unavailable"),
+            Some("run_artifacts_unavailable"),
             now_ms(),
         )
     })
     .await;
     notify_changed_with_sink(events, thread_id);
     Err(ServiceError::new(
-        "goal_artifacts_unavailable",
-        "This Goal's durable record could not be prepared. Try again.",
+        "run_artifacts_unavailable",
+        "This Loop's durable record could not be prepared. Try again.",
         true,
     ))
 }

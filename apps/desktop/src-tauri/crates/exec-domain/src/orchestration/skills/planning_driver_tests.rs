@@ -158,7 +158,7 @@ fn driver_refuses_a_directory_that_is_not_a_plan_folder_of_this_worktree() {
     fs::create_dir_all(&outside).unwrap();
     for bad in [
         outside.clone(),
-        sandbox.root.join(".exec/goals/x/runs/r/planning"),
+        sandbox.root.join(".exec/loops/x/runs/r/planning"),
         sandbox.root.join(".exec/plans/not-a-key"),
         sandbox.root.join(".exec/plans").join(FOLDER).join(".."),
         PathBuf::from("relative/.exec/plans/EXE-1-x"),

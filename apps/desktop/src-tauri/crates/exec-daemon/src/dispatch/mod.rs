@@ -13,8 +13,8 @@ mod cloud;
 mod filesystem;
 mod filesystem_effects;
 mod git;
-mod goals;
-pub(crate) use goals::{pump_scheduled_run_jobs, write_terminal_run_reports};
+mod loops;
+pub(crate) use loops::{pump_scheduled_run_jobs, write_terminal_run_reports};
 mod harness;
 mod harness_effects;
 pub(crate) mod harness_stream;
@@ -74,7 +74,7 @@ const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (filesystem::supports, filesystem::dispatch),
     (filesystem_effects::supports, filesystem_effects::dispatch),
     (git::supports, git::dispatch),
-    (goals::supports, goals::dispatch),
+    (loops::supports, loops::dispatch),
     (plans::supports, plans::dispatch),
     (reviews::supports, reviews::dispatch),
     (harness::supports, harness::dispatch),

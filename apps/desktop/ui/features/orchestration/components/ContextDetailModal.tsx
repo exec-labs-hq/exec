@@ -200,7 +200,7 @@ function OrchestratorDetailContent({
         />
       </div>
 
-      {/* Orchestration Goal if available */}
+      {/* Orchestration objective if available */}
       {fullObjective && (
         <div className="flex flex-col gap-1">
           <span className="text-[11px] font-medium text-muted-foreground">

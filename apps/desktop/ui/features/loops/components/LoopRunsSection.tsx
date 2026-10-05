@@ -39,7 +39,7 @@ function runDurationLabel(startedAtMs: number | null, endedAtMs: number | null):
 }
 
 /** Expandable schedule runs matching the Settings worker role aesthetic. */
-export function LoopRunsSection({ goalId }: { goalId: string }): React.JSX.Element {
+export function LoopRunsSection({ loopId }: { loopId: string }): React.JSX.Element {
   const [runs, setRuns] = useState<LoopRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export function LoopRunsSection({ goalId }: { goalId: string }): React.JSX.Eleme
   useEffect(() => {
     let active = true;
     setLoading(true);
-    loopGet(goalId)
+    loopGet(loopId)
       .then((detail) => {
         if (active) {
           setRuns(detail.runs.items);
@@ -60,7 +60,7 @@ export function LoopRunsSection({ goalId }: { goalId: string }): React.JSX.Eleme
     return () => {
       active = false;
     };
-  }, [goalId]);
+  }, [loopId]);
 
   if (loading && runs.length === 0) {
     return (

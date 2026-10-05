@@ -37,6 +37,6 @@ WORKERS (orchestration)              unchanged
 |---|---|
 | `.exec/plans/EXE-<n>-<slug>/` | Plan documents, committed |
 | `.exec/reviews/<id>.md` | Review reports, committed |
-| `.exec/loops/<slug>/pursuits/<pursuit-id>/runs/<nn>-<run-id>/` | One Loop Run record, committed |
+| `.exec/loops/<slug>/runs/<run-id>/` | One Loop Run record, committed |
 | `.exec/runs/<run-id>/record/` | A standalone chat Run record, ignored |
 | `.exec/runs/<run-id>/workers/<worker-id>/` | File control, ignored |

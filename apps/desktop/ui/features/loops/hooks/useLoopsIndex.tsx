@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { goalScheduleList } from '../api.js';
+import { loopList } from '../api.js';
 import type { LoopsContextValue, LoopsStatus } from '../model/runtime.js';
 import { on } from '../../../platform/tauri/events.js';
 
@@ -26,7 +26,7 @@ export function LoopsProvider({ children }: { children: ReactNode }): React.JSX.
   const refresh = useCallback(async () => {
     const current = ++generation.current;
     try {
-      const nextLoops = await goalScheduleList();
+      const nextLoops = await loopList();
       if (current !== generation.current) return;
       setLoops(nextLoops);
       setStatus('ready');
@@ -39,8 +39,8 @@ export function LoopsProvider({ children }: { children: ReactNode }): React.JSX.
   useEffect(() => {
     void refresh();
     const listeners = [
-      on('exec://goal-schedules-changed', () => void refresh()),
-      on('exec://goal-run-changed', () => void refresh()),
+      on('exec://loops-changed', () => void refresh()),
+      on('exec://loop-run-changed', () => void refresh()),
     ];
     return () => {
       for (const listener of listeners) void listener.then((off) => off());

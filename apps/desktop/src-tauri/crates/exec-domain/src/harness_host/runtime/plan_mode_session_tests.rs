@@ -50,7 +50,7 @@ async fn the_plan_chat_environment_points_at_the_committed_plan_folder() {
         "{folder}"
     );
     assert!(directory.ends_with(&format!(".exec/plans/{folder}")));
-    assert!(!directory.contains("/goals/"));
+    assert!(!directory.contains("/loops/"));
     assert!(Path::new(&directory).join("plan.md").is_file());
     assert!(worktree
         .path()
@@ -74,7 +74,7 @@ async fn plan_mode_creates_no_loop_rows() {
     .unwrap();
 
     let connection = runtime.store.lock_connection().unwrap();
-    for table in ["goals", "runs", "run_jobs"] {
+    for table in ["loops", "runs", "run_jobs"] {
         let rows: i64 = connection
             .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
                 row.get(0)

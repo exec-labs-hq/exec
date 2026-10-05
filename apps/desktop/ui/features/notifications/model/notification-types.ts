@@ -41,7 +41,7 @@ interface KindPresentation {
 interface NotificationParams {
   /** The subject's own name. */
   label?: string;
-  goalId?: string;
+  loopId?: string;
   [key: string]: unknown;
 }
 
@@ -56,7 +56,7 @@ function parseParams(notification: Notification): NotificationParams {
 }
 
 const CATALOG: Record<string, KindPresentation> = {
-  'goals.run.blocked': {
+  'loops.run.blocked': {
     sourceLabel: 'Loop',
     tone: 'warning',
     headline: (notification) => reasonText(notification.reasonCode) ?? 'Needs a look',
@@ -65,7 +65,7 @@ const CATALOG: Record<string, KindPresentation> = {
       route: 'loops',
     }),
   },
-  'goals.run.failed': {
+  'loops.run.failed': {
     sourceLabel: 'Loop',
     tone: 'error',
     headline: (notification) =>
@@ -75,7 +75,7 @@ const CATALOG: Record<string, KindPresentation> = {
       route: 'loops',
     }),
   },
-  'goals.run.time_limit': {
+  'loops.run.time_limit': {
     sourceLabel: 'Loop',
     tone: 'warning',
     headline: () => 'Reached its time limit',
@@ -84,7 +84,7 @@ const CATALOG: Record<string, KindPresentation> = {
       route: 'loops',
     }),
   },
-  'goals.run.ready': {
+  'loops.run.ready': {
     sourceLabel: 'Loop',
     tone: 'success',
     headline: () => 'Finished - report ready',
@@ -149,11 +149,9 @@ export function sourcesOf(notifications: Notification[]): string[] {
 }
 
 /**
- * `memory` → `Memory`. The producer id is never shown raw. Existing notifications
- * retain their historic `goals` producer id.
+ * `memory` → `Memory`. The producer id is never shown raw.
  */
 export function sourceTitle(source: string): string {
-  if (source === 'goals') return 'Loops';
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
 

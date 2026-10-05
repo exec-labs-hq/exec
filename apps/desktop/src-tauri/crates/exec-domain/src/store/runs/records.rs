@@ -2,14 +2,14 @@ use rusqlite::{params, OptionalExtension, Row};
 
 use super::super::{db_error, Store};
 use super::{RunCursor, RunRecord, RunTrigger};
-use crate::goal::{RunOutcome, RunPhase};
+use crate::runs::{RunOutcome, RunPhase};
 
 pub(crate) const RUN_COLUMNS: &str = "
-  run.id,run.goal_id,run.user_id,run.organization_id,run.repository_id,run.attempt_no,
+  run.id,run.loop_id,run.user_id,run.organization_id,run.repository_id,run.attempt_no,
   run.trigger,run.thread_id,run.parent_conversation_id,run.phase,run.outcome,
   run.brief_snapshot,run.max_run_seconds,run.report_timestamp_ms,
   run.created_at_ms,run.updated_at_ms,run.version,
-  run.scheduled_for_ms,run.deadline_at_ms,run.started_at_ms,run.ended_at_ms,run.goal_version,
+  run.scheduled_for_ms,run.deadline_at_ms,run.started_at_ms,run.ended_at_ms,run.loop_version,
   run.reseat_count";
 const CURSOR_PREFIX: &str = "v1";
 const CURSOR_ID_LIMIT: usize = 128;
@@ -40,8 +40,8 @@ pub(crate) fn row_to_run(row: &Row<'_>, offset: usize) -> rusqlite::Result<Optio
     let outcome: Option<String> = row.get(offset + 10)?;
     Ok(Some(RunRecord {
         id,
-        goal_id: row.get(offset + 1)?,
-        goal_version: row.get(offset + 21)?,
+        loop_id: row.get(offset + 1)?,
+        loop_version: row.get(offset + 21)?,
         user_id: row.get(offset + 2)?,
         organization_id: row.get(offset + 3)?,
         repository_id: row.get(offset + 4)?,

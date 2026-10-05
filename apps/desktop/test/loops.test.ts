@@ -120,17 +120,17 @@ test('the renderer refuses a time limit that outlasts its own schedule', () => {
     ...emptyDraft('repository-1', 'Watch drift.'),
     name: 'Nightly',
     schedule: { localTime: '01:00', weekdays: 0b111_1111, timezone: 'UTC' },
-    maxRunSeconds: DAY,
+    timeLimitSeconds: DAY,
   };
   assert.match(draftProblem(draft) ?? '', /Shorten the time limit/);
-  assert.equal(draftProblem({ ...draft, maxRunSeconds: 7200 }), null);
+  assert.equal(draftProblem({ ...draft, timeLimitSeconds: 7200 }), null);
 });
 
 test('the form refuses to submit an incomplete Loop', () => {
   const base = emptyDraft('repository-1');
   assert.match(draftProblem(base) ?? '', /name/);
   assert.match(draftProblem({ ...base, name: 'X' }) ?? '', /Describe/);
-  assert.equal(draftProblem({ ...base, name: 'X', objective: 'Do the thing.' }), null);
+  assert.equal(draftProblem({ ...base, name: 'X', goal: 'Do the thing.' }), null);
 });
 
 test('durations read the way a person would say them', () => {
@@ -213,15 +213,20 @@ test('a template is a recurring schedule definition, and never a promise of a co
 
   for (const template of LOOP_TEMPLATES) {
     assert.ok(template.name.trim().length > 0);
-    assert.ok(template.objective.trim().length > 40, `${template.id} needs a real objective`);
-    assert.ok(template.maxRunSeconds > 0);
+    assert.ok(template.goal.trim().length > 40, `${template.id} needs a real goal`);
+    assert.doesNotMatch(
+      template.goal,
+      /^(Compare|Collect|Find|Run|Report|Search|Measure|Build|Check)\b/,
+      `${template.id} states an outcome, not a first step`,
+    );
+    assert.ok(template.timeLimitSeconds > 0);
     assert.ok(TEMPLATE_CATEGORIES.includes(template.category));
     assert.match(template.schedule.localTime, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
     assert.ok(template.schedule.weekdays > 0);
     // Exec has no connectors. A template naming one would be an empty promise.
     for (const vendor of ['Slack', 'Sentry', 'Datadog', 'Jira', 'PagerDuty', 'Pylon']) {
       assert.equal(
-        `${template.name} ${template.blurb} ${template.objective}`.includes(vendor),
+        `${template.name} ${template.blurb} ${template.goal}`.includes(vendor),
         false,
         `${template.id} must not promise ${vendor}`,
       );
@@ -251,7 +256,7 @@ test('a described Loop keeps the words a person wrote', () => {
   const sentence =
     'Every Monday at 9am, collect every TODO in the codebase and say how old each one is';
   const read = describeLoop(sentence);
-  assert.equal(read.objective, sentence, 'the objective is never rewritten');
+  assert.equal(read.goal, sentence, 'the goal is never rewritten');
   assert.equal(read.schedule?.weekdays, 0b000_0001);
   assert.equal(read.schedule?.localTime, '09:00');
   assert.ok(read.found.length >= 2, 'what was understood is reported back');

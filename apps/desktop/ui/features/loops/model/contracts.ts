@@ -1,7 +1,7 @@
 /** Typed local schedule-definition view models. */
 export type LoopState = 'enabled' | 'paused';
 
-/** Every day in the Monday-first weekday mask used by Goal schedules. */
+/** Every day in the Monday-first weekday mask used by Loop schedules. */
 export const ALL_WEEKDAYS = 0b111_1111;
 
 export interface LoopSchedule {
@@ -10,16 +10,16 @@ export interface LoopSchedule {
   timezone: string;
 }
 
-/** A Goal recurrence rendered by the retained schedule-definition surface. */
+/** A Loop and its schedule, as the Loops screens show it. */
 export interface LoopView {
   id: string;
   projectId: string;
   projectName: string;
   name: string;
-  objective: string;
+  goal: string;
   state: LoopState;
   schedule: LoopSchedule;
-  maxRunSeconds: number;
+  timeLimitSeconds: number;
   nextDueAtMs: number | null;
   version: number;
 }

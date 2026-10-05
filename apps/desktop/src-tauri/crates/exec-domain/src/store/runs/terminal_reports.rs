@@ -4,7 +4,7 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use crate::exec::runs::report::{self, ReportRecord, TerminalReportSubject};
 use crate::exec::runs::RecordBase;
-use crate::goal::{title_from_objective, GoalSlug};
+use crate::loops::{title_from_objective, LoopSlug};
 
 use super::super::{db_error, Store};
 
@@ -16,8 +16,8 @@ pub struct TerminalRunReport {
     pub run_id: String,
     pub worktree_path: String,
     /// The owning Loop, or `None` for a standalone Run.
-    pub loop_slug: Option<GoalSlug>,
-    pub goal_title: String,
+    pub loop_slug: Option<LoopSlug>,
+    pub loop_title: String,
     pub objective: String,
     pub trigger: String,
     pub outcome: String,
@@ -39,12 +39,12 @@ impl Store {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
-                "SELECT run.id,thread.worktree_path,goal.slug,goal.title,run.brief_snapshot,
+                "SELECT run.id,thread.worktree_path,lp.slug,lp.name,run.brief_snapshot,
                         run.trigger,run.outcome,
                         COALESCE(run.started_at_ms,run.created_at_ms),
                         COALESCE(run.ended_at_ms,run.updated_at_ms),run.max_run_seconds
                  FROM runs AS run
-                 LEFT JOIN goals AS goal ON goal.id=run.goal_id AND goal.user_id=run.user_id
+                 LEFT JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
                  JOIN threads AS thread ON thread.id=run.thread_id AND thread.user_id=run.user_id
                  WHERE run.phase='settled'
                    AND NOT EXISTS(SELECT 1 FROM run_reports AS report WHERE report.run_id=run.id)
@@ -57,7 +57,7 @@ impl Store {
                 let slug = row
                     .get::<_, Option<String>>(2)?
                     .map(|slug| {
-                        GoalSlug::parse(&slug).map_err(|error| {
+                        LoopSlug::parse(&slug).map_err(|error| {
                             rusqlite::Error::FromSqlConversionFailure(
                                 2,
                                 rusqlite::types::Type::Text,
@@ -75,7 +75,7 @@ impl Store {
                     run_id: row.get(0)?,
                     worktree_path: row.get(1)?,
                     loop_slug: slug,
-                    goal_title: title,
+                    loop_title: title,
                     objective,
                     trigger: row.get(5)?,
                     outcome: row.get(6)?,
@@ -178,9 +178,9 @@ impl Store {
             });
         let relative = base.report_relative_path(&report.run_id);
         let body = report::render_terminal(&TerminalReportSubject {
-            goal_slug: report.loop_slug.as_ref().map_or("", GoalSlug::as_str),
+            loop_slug: report.loop_slug.as_ref().map_or("", LoopSlug::as_str),
             run_id: &report.run_id,
-            goal_title: &report.goal_title,
+            loop_title: &report.loop_title,
             objective: &report.objective,
             trigger: &report.trigger,
             outcome: &report.outcome,

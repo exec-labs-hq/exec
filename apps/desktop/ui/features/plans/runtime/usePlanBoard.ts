@@ -97,7 +97,7 @@ export function usePlanBoard(repositoryId: string | null): PlanBoardState {
     };
     const timer = setInterval(refreshIfVisible, PLAN_POLL_MS);
     document.addEventListener('visibilitychange', refreshIfVisible);
-    const listener = on('exec://goal-run-changed', () => void load());
+    const listener = on('exec://loop-run-changed', () => void load());
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshIfVisible);

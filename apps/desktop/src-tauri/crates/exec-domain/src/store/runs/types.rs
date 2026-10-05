@@ -1,11 +1,11 @@
 use serde::Serialize;
 
-use crate::goal::{RunOutcome, RunPhase};
+use crate::runs::{RunOutcome, RunPhase};
 
 #[derive(Debug, Clone)]
 pub struct NewRun<'a> {
     pub id: &'a str,
-    pub goal_id: &'a str,
+    pub loop_id: &'a str,
     pub user_id: &'a str,
     pub thread_id: &'a str,
     pub parent_conversation_id: Option<&'a str>,
@@ -48,9 +48,9 @@ impl RunTrigger {
 #[serde(rename_all = "camelCase")]
 pub struct RunRecord {
     pub id: String,
-    pub goal_id: Option<String>,
+    pub loop_id: Option<String>,
     #[serde(skip)]
-    pub goal_version: Option<i64>,
+    pub loop_version: Option<i64>,
     pub user_id: String,
     pub organization_id: String,
     pub repository_id: String,
@@ -73,7 +73,7 @@ pub struct RunRecord {
     pub updated_at_ms: i64,
 }
 
-/// One stable keyset position in a Goal's Run history ordered by newest attempt first.
+/// One stable keyset position in a Loop's Run history ordered by newest attempt first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunCursor {
     pub attempt_no: i64,
