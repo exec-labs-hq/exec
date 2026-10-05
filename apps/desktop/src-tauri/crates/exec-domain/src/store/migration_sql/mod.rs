@@ -4,3 +4,4 @@
 //! fingerprint stay in `migrations.rs`.
 
 pub(super) mod v61;
+pub(super) mod v62;

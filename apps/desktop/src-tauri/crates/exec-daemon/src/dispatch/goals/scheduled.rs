@@ -7,7 +7,7 @@ use exec_domain::harness_host::runtime::{
     WorkerCapabilityRevoker,
 };
 use exec_domain::orchestration::launch_profile::managed_launch_profile;
-use exec_domain::store::goals::ClaimedRunJob;
+use exec_domain::store::runs::ClaimedRunJob;
 use exec_domain::store::Store;
 use exec_domain::VerifiedPrincipal;
 
@@ -183,7 +183,11 @@ fn seat_claimed_run<H: ParentSessionHost>(
         fail_claim(&store, &claimed, "run_materialization_failed", now_ms)?;
         return Ok(());
     }
-    let title = match store.goal(user_id, &claimed.run.goal_id)? {
+    let (Some(goal_id), Some(thread_id)) = (&claimed.run.goal_id, &claimed.run.thread_id) else {
+        fail_claim(&store, &claimed, "goal_unavailable", now_ms)?;
+        return Ok(());
+    };
+    let title = match store.goal(user_id, goal_id)? {
         Some(goal) => goal.title,
         None => {
             fail_claim(&store, &claimed, "goal_unavailable", now_ms)?;
@@ -196,11 +200,10 @@ fn seat_claimed_run<H: ParentSessionHost>(
         return Ok(());
     }
     for candidate in candidates {
-        let conversation_id =
-            match host.create_parent(user_id, &claimed.run.thread_id, &title, &candidate) {
-                Ok(id) => id,
-                Err(_) => continue,
-            };
+        let conversation_id = match host.create_parent(user_id, thread_id, &title, &candidate) {
+            Ok(id) => id,
+            Err(_) => continue,
+        };
         let bound = store.bind_claimed_run_job_parent(
             user_id,
             &claimed.run.id,

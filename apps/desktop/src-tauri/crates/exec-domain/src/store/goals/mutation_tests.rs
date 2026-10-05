@@ -1,5 +1,6 @@
 use super::*;
 use crate::goal::{GoalSlug, RunPhase};
+use crate::store::runs::{NewRun, RunTrigger};
 use crate::store::Store;
 
 fn fixture() -> Store {
@@ -33,7 +34,6 @@ fn create_goal(store: &Store, id: &str, now_ms: i64) -> GoalRecord {
             slug: &slug,
             title: "Improve reliability",
             objective: "Make the service resilient.",
-            origin: GoalOrigin::Chat,
             now_ms,
         })
         .unwrap()

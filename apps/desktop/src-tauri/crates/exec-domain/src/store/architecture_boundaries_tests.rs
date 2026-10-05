@@ -1,5 +1,6 @@
 //! Plans and Reviews depend on files and the neutral checkouts module only.
 //! They must never import Loops, Runs, Goals, or orchestration code.
+//! Runs never import Loops: a Loop may own Runs, but a Run does not know it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,7 +52,7 @@ fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
 }
 
 /// The module path segments of one `use` statement, which may span lines.
-fn forbidden_import(statement: &str) -> Option<&'static str> {
+fn forbidden_import(statement: &str, forbidden_segments: &[&'static str]) -> Option<&'static str> {
     let body = statement
         .trim_start_matches("pub(crate) ")
         .trim_start_matches("pub ");
@@ -60,13 +61,13 @@ fn forbidden_import(statement: &str) -> Option<&'static str> {
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|segment| !segment.is_empty())
         .collect();
-    FORBIDDEN_SEGMENTS
+    forbidden_segments
         .iter()
         .find(|forbidden| segments.contains(forbidden))
         .copied()
 }
 
-fn violations(files: &[PathBuf]) -> Vec<String> {
+fn violations(files: &[PathBuf], forbidden_segments: &[&'static str]) -> Vec<String> {
     let mut found = Vec::new();
     for path in files {
         let text = fs::read_to_string(path).unwrap_or_default();
@@ -83,7 +84,7 @@ fn violations(files: &[PathBuf]) -> Vec<String> {
             statement.push_str(trimmed);
             statement.push(' ');
             if trimmed.ends_with(';') {
-                if let Some(segment) = forbidden_import(&statement) {
+                if let Some(segment) = forbidden_import(&statement, forbidden_segments) {
                     found.push(format!(
                         "{} imports `{segment}`: {}",
                         path.display(),
@@ -111,7 +112,7 @@ fn protected_files() -> Vec<PathBuf> {
 fn plans_and_reviews_import_no_loop_run_or_orchestration_code() {
     let files = protected_files();
     assert!(files.len() > 5, "the protected trees were not found");
-    let found = violations(&files);
+    let found = violations(&files, FORBIDDEN_SEGMENTS);
     assert!(
         found.is_empty(),
         "boundary violations:\n{}",
@@ -122,19 +123,55 @@ fn plans_and_reviews_import_no_loop_run_or_orchestration_code() {
 #[test]
 fn the_scan_detects_a_forbidden_import() {
     assert_eq!(
-        forbidden_import("use crate::store::goals::GoalRecord;"),
+        forbidden_import("use crate::store::goals::GoalRecord;", FORBIDDEN_SEGMENTS),
         Some("goals")
     );
     assert_eq!(
-        forbidden_import("use crate::orchestration::{a, b};"),
+        forbidden_import("use crate::orchestration::{a, b};", FORBIDDEN_SEGMENTS),
         Some("orchestration")
     );
     assert_eq!(
-        forbidden_import("use super::super::checkouts::ArtifactQueryError;"),
+        forbidden_import(
+            "use super::super::checkouts::ArtifactQueryError;",
+            FORBIDDEN_SEGMENTS
+        ),
         None
     );
     assert_eq!(
-        forbidden_import("use crate::exec::plan::parse_folder_name;"),
+        forbidden_import(
+            "use crate::exec::plan::parse_folder_name;",
+            FORBIDDEN_SEGMENTS
+        ),
+        None
+    );
+}
+
+#[test]
+fn runs_import_nothing_from_loops() {
+    let root = repository_root();
+    let mut files = Vec::new();
+    rust_files(
+        &root.join("apps/desktop/src-tauri/crates/exec-domain/src/store/runs"),
+        &mut files,
+    );
+    files.push(root.join("apps/desktop/src-tauri/crates/exec-domain/src/store/runs.rs"));
+    assert!(files.len() > 5, "the Run store was not found");
+    let found = violations(&files, &["goals", "loops"]);
+    assert!(
+        found.is_empty(),
+        "boundary violations:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_runs_scan_catches_a_loop_import() {
+    assert_eq!(
+        forbidden_import("use super::super::goals::GoalRecord;", &["goals", "loops"]),
+        Some("goals")
+    );
+    assert_eq!(
+        forbidden_import("use crate::goal::RunPhase;", &["goals", "loops"]),
         None
     );
 }

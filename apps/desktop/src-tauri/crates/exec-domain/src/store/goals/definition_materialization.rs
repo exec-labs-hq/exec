@@ -5,11 +5,10 @@ use std::path::Path;
 use rusqlite::{params, OptionalExtension, Transaction};
 
 use super::super::db_error;
-use crate::exec::goal::identity::write_goal_identity;
 use crate::exec::goal::{write_brief, GoalBrief};
 use crate::goal::GoalSlug;
 
-/// Write a Goal's durable identity before its SQLite transaction commits.
+/// Write a Goal's durable brief before its SQLite transaction commits.
 ///
 /// A Goal needs an active repository worktree because its root record belongs
 /// in `.exec/goals`. Failing before commit prevents SQLite from exposing a
@@ -19,7 +18,6 @@ pub(super) fn materialize_goal_definition(
     user_id: &str,
     repository_id: &str,
     slug: &GoalSlug,
-    key: &str,
     title: &str,
     objective: &str,
 ) -> Result<(), String> {
@@ -43,16 +41,13 @@ pub(super) fn materialize_goal_definition(
         return Err("Goal artifacts are unavailable.".to_string());
     };
     let root = Path::new(&worktree);
-    write_goal_identity(root, slug.as_str(), key)
-        .and_then(|()| {
-            write_brief(
-                root,
-                slug.as_str(),
-                &GoalBrief {
-                    title: title.to_owned(),
-                    objective: objective.to_owned(),
-                },
-            )
-        })
-        .map_err(|_| "Goal artifacts are unavailable.".to_string())
+    write_brief(
+        root,
+        slug.as_str(),
+        &GoalBrief {
+            title: title.to_owned(),
+            objective: objective.to_owned(),
+        },
+    )
+    .map_err(|_| "Goal artifacts are unavailable.".to_string())
 }

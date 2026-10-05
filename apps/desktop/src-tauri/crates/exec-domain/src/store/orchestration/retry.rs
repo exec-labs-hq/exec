@@ -134,7 +134,6 @@ impl Store {
             worker_id: worker_id.to_string(),
             generation: next,
             lease_fence,
-            tracking_key: None,
         }))
     }
 }

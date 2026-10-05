@@ -10,6 +10,7 @@ pub mod file_channel;
 pub mod goal;
 pub mod plan;
 pub mod review;
+pub mod runs;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};

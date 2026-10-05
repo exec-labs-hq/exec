@@ -1,7 +1,7 @@
 //! Person-initiated Goal Run admission.
 
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::goals::{GoalRunAdmission, GoalRunSkipReason};
+use exec_domain::store::runs::{GoalRunAdmission, GoalRunSkipReason};
 use serde::{Deserialize, Serialize};
 
 use super::support::{goal_unavailable, invalid_request, storage_error};

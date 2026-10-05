@@ -10,7 +10,7 @@ import { decodeLoopRunPage } from '../model/loop-run.js';
 const run = {
   id: 'run_1', goalId: 'goal_1', userId: 'user_1', organizationId: '', repositoryId: 'repo_1',
   attemptNo: 1, reseatCount: 2, trigger: 'schedule', threadId: 'thread_1', parentConversationId: null,
-  phase: 'planning', outcome: null, briefSnapshot: 'Check dependencies.', maxRunSeconds: 3600,
+  phase: 'queued', outcome: null, briefSnapshot: 'Check dependencies.', maxRunSeconds: 3600,
   reportTimestampMs: 0, scheduledForMs: null, deadlineAtMs: null, startedAtMs: null, endedAtMs: null,
   version: 1, createdAtMs: 1, updatedAtMs: 2,
 };

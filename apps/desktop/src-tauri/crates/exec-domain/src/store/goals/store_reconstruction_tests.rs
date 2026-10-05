@@ -4,14 +4,17 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::params;
 
-use crate::exec::goal::artifacts::{read_run_report, RunArtifactRef, RunReport};
-use crate::exec::goal::reconstruct::{reconstruct, ReconstructedGoal, ReconstructedWorkerLiveness};
+use crate::exec::goal::reconstruct::{
+    reconstruct, reconstruct_standalone_runs, ReconstructedRun, ReconstructedWorkerLiveness,
+};
 use crate::exec::goal::GoalBrief;
-use crate::goal::GoalSlug;
-use crate::store::goals::{CreateGoal, GoalOrigin, GoalRecord, RunRecord};
+use crate::exec::runs::artifacts::{read_run_report, RunArtifactRef, RunReport};
+use crate::goal::{title_from_objective, GoalSlug};
+use crate::store::goals::CreateGoal;
 use crate::store::orchestration::{
     Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
 };
+use crate::store::runs::RunRecord;
 use crate::store::Store;
 
 const NOW: i64 = 1_700_000_000_000;
@@ -94,10 +97,10 @@ fn admit(store: &Store, parent_conversation_id: &str, task: &str) -> Admission {
     }
 }
 
-fn goal_and_run(store: &Store, run_id: &str) -> (GoalRecord, RunRecord) {
+fn run_of(store: &Store, run_id: &str) -> RunRecord {
     let run = store.run("user-1", run_id).unwrap().unwrap();
-    let goal = store.goal("user-1", &run.goal_id).unwrap().unwrap();
-    (goal, run)
+    assert_eq!(run.goal_id, None, "a chat Run belongs to no Loop");
+    run
 }
 
 fn close_and_replace_parent(store: &Store, run: &RunRecord) {
@@ -144,11 +147,17 @@ fn delete_sqlite(database: &Path) {
     }
 }
 
-fn reconstructed_goal<'a>(goals: &'a [ReconstructedGoal], slug: &str) -> &'a ReconstructedGoal {
-    goals
-        .iter()
-        .find(|goal| goal.slug == slug)
-        .unwrap_or_else(|| panic!("missing reconstructed Goal {slug}"))
+fn standalone_run<'a>(runs: &'a [ReconstructedRun], id: &str) -> &'a ReconstructedRun {
+    runs.iter()
+        .find(|run| run.id == id)
+        .unwrap_or_else(|| panic!("missing reconstructed Run {id}"))
+}
+
+fn run_brief(objective: &str) -> GoalBrief {
+    GoalBrief {
+        title: title_from_objective(objective).unwrap(),
+        objective: objective.to_owned(),
+    }
 }
 
 #[test]
@@ -169,7 +178,6 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
             slug: &GoalSlug::parse("unstarted-goal").unwrap(),
             title: "Keep this definition durable",
             objective: "Retain an unstarted Goal after the database is deleted.",
-            origin: GoalOrigin::Chat,
             now_ms: NOW,
         })
         .unwrap();
@@ -186,7 +194,7 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
         .materialize_run_artifacts("user-1", &terminal_admission.run_id)
         .unwrap();
 
-    let (active_goal, active_run) = goal_and_run(&store, &active_admission.run_id);
+    let active_run = run_of(&store, &active_admission.run_id);
     close_and_replace_parent(&store, &active_run);
 
     assert!(store
@@ -206,9 +214,8 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
         .unwrap();
     assert_eq!(store.write_terminal_run_reports(NOW + 4), 1);
 
-    let (terminal_goal, terminal_run) = goal_and_run(&store, &terminal_admission.run_id);
-    let terminal_reference =
-        RunArtifactRef::new(terminal_goal.slug.clone(), terminal_run.id.clone()).unwrap();
+    let terminal_run = run_of(&store, &terminal_admission.run_id);
+    let terminal_reference = RunArtifactRef::standalone(terminal_run.id.clone()).unwrap();
     let RunReport::Available {
         contents: terminal_report,
     } = read_run_report(&worktree, &terminal_reference).unwrap()
@@ -219,10 +226,13 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
     delete_sqlite(&database);
 
     let reconstructed = reconstruct(&worktree).unwrap();
-    assert_eq!(reconstructed.len(), 3);
-
-    let unstarted = reconstructed_goal(&reconstructed, unstarted_goal.slug.as_str());
-    assert_eq!(unstarted.key.as_deref(), Some(unstarted_goal.key.as_str()));
+    assert_eq!(
+        reconstructed.len(),
+        1,
+        "only the Loop has a directory under goals"
+    );
+    let unstarted = &reconstructed[0];
+    assert_eq!(unstarted.slug, unstarted_goal.slug.as_str());
     assert_eq!(
         unstarted.brief,
         GoalBrief {
@@ -232,20 +242,15 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
     );
     assert!(unstarted.runs.is_empty());
 
-    let active = reconstructed_goal(&reconstructed, active_goal.slug.as_str());
-    assert_eq!(active.key.as_deref(), Some(active_goal.key.as_str()));
-    assert_eq!(
-        active.brief,
-        GoalBrief {
-            title: active_goal.title.clone(),
-            objective: active_goal.objective.clone(),
-        }
-    );
-    assert_eq!(active.runs.len(), 1);
-    let active_run_on_disk = &active.runs[0];
-    assert_eq!(active_run_on_disk.id, active_run.id);
+    let standalone = reconstruct_standalone_runs(&worktree).unwrap();
+    assert_eq!(standalone.len(), 2);
+
+    let active_run_on_disk = standalone_run(&standalone, &active_run.id);
     assert_eq!(active_run_on_disk.attempt_no, Some(active_run.attempt_no));
-    assert_eq!(active_run_on_disk.brief, active.brief);
+    assert_eq!(
+        active_run_on_disk.brief,
+        run_brief("Keep the active Run durable.")
+    );
     assert_eq!(active_run_on_disk.state.phase, "running");
     assert_eq!(
         active_run_on_disk.state.task_workers,
@@ -258,23 +263,15 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
         ReconstructedWorkerLiveness::Unavailable
     );
 
-    let terminal = reconstructed_goal(&reconstructed, terminal_goal.slug.as_str());
-    assert_eq!(terminal.key.as_deref(), Some(terminal_goal.key.as_str()));
-    assert_eq!(
-        terminal.brief,
-        GoalBrief {
-            title: terminal_goal.title.clone(),
-            objective: terminal_goal.objective.clone(),
-        }
-    );
-    assert_eq!(terminal.runs.len(), 1);
-    let terminal_run_on_disk = &terminal.runs[0];
-    assert_eq!(terminal_run_on_disk.id, terminal_run.id);
+    let terminal_run_on_disk = standalone_run(&standalone, &terminal_run.id);
     assert_eq!(
         terminal_run_on_disk.attempt_no,
         Some(terminal_run.attempt_no)
     );
-    assert_eq!(terminal_run_on_disk.brief, terminal.brief);
+    assert_eq!(
+        terminal_run_on_disk.brief,
+        run_brief("Write a final report for the terminal Run.")
+    );
     assert_eq!(terminal_run_on_disk.state.phase, "settled");
     assert_eq!(
         terminal_run_on_disk.state.task_workers,

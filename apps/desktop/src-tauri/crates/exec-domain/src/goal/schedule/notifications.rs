@@ -4,8 +4,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::goal::{RunOutcome, RunPhase};
-use crate::store::goals::{OpenRunCondition, RunNotice};
 use crate::store::notifications::NotificationWrite;
+use crate::store::runs::{OpenRunCondition, RunNotice};
 use crate::store::Store;
 
 use super::PassOutcome;

@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use exec_domain::exec::goal::report;
+use exec_domain::exec::runs::report;
 use exec_domain::goal::GoalSlug;
-use exec_domain::store::goals::{CreateGoal, GoalOrigin, GoalRunAdmission};
+use exec_domain::store::goals::CreateGoal;
+use exec_domain::store::runs::GoalRunAdmission;
 use exec_domain::store::Store;
 
 use super::write_terminal_run_reports;
@@ -40,7 +41,6 @@ fn settled_run(root: &Path) -> (Store, String) {
             slug: &GoalSlug::parse("terminal-report").unwrap(),
             title: "Write final report",
             objective: "Record the durable terminal state.",
-            origin: GoalOrigin::Schedule,
             now_ms: NOW,
         })
         .unwrap();

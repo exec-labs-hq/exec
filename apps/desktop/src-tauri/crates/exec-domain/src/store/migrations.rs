@@ -3344,6 +3344,9 @@ mod v41_tests;
 #[cfg(test)]
 #[path = "migrations_v61_tests.rs"]
 mod v61_tests;
+#[cfg(test)]
+#[path = "migrations_v62_tests.rs"]
+mod v62_tests;
 
 /// Compute the reset set from the live V38 schema. The named plan bindings and
 /// in-flight lease are part of the rule; only the orchestration prefix matches
@@ -3714,6 +3717,11 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 61,
         sql: super::migration_sql::v61::SQL,
+        suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 62,
+        sql: super::migration_sql::v62::SQL,
         suspends_foreign_keys: true,
     },
 ];
@@ -4402,6 +4410,7 @@ mod tests {
         (59, "d7c77d54d098c799"),
         (60, "69b552fc8e00ebcb"),
         (61, "a269835bee797171"),
+        (62, "98ebb7fcc4ab1c11"),
     ];
 
     fn fresh() -> Connection {

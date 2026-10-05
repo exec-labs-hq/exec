@@ -1,5 +1,5 @@
 use crate::goal::GoalSlug;
-use crate::store::goals::{CreateGoal, GoalOrigin, GoalScheduleAdmission, GoalScheduleUpdate};
+use crate::store::goals::{CreateGoal, GoalScheduleAdmission, GoalScheduleUpdate};
 use crate::store::Store;
 
 use super::{Schedule, ScheduleState, ALL_WEEKDAYS};
@@ -45,7 +45,6 @@ fn configured_goal(store: &Store) -> (String, i64) {
             slug: &slug,
             title: "Keep an existing repository thread",
             objective: "Run only through the active repository thread.",
-            origin: GoalOrigin::Schedule,
             now_ms: 1_700_000_000_000,
         })
         .expect("create Goal");

@@ -2,6 +2,7 @@ use rusqlite::params;
 
 use super::*;
 use crate::goal::{GoalSlug, RunPhase};
+use crate::store::runs::{GoalRunAdmission, NewRun, RunTrigger};
 use crate::store::Store;
 
 fn fixture() -> Store {
@@ -35,18 +36,16 @@ fn create_goal(store: &Store, id: &str) -> GoalRecord {
             slug: &slug,
             title: "Improve reliability",
             objective: "Make the service resilient.",
-            origin: GoalOrigin::Chat,
             now_ms: 10,
         })
         .unwrap()
 }
 
 #[test]
-fn creates_a_goal_with_a_repository_scoped_key() {
+fn creates_a_goal() {
     let store = fixture();
     let created = create_goal(&store, "goal-1");
 
-    assert_eq!(created.key.as_str(), "EXE-1");
     assert_eq!(store.goal("user-1", "goal-1").unwrap(), Some(created));
 }
 
@@ -110,7 +109,7 @@ fn a_run_cannot_be_created_for_a_goal_another_person_owns() {
         thread_id: "thread-1",
         parent_conversation_id: None,
         trigger: RunTrigger::Manual,
-        phase: RunPhase::Planning,
+        phase: RunPhase::Queued,
         brief_snapshot: "Do not use another person's Goal",
         max_run_seconds: 60,
         report_timestamp_ms: 11,

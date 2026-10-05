@@ -120,9 +120,6 @@ pub async fn start_terminal_worker(
         AdmissionOutcome::Admitted(admission) => admission,
         AdmissionOutcome::Refused(reason) => return Err(refusal_error(reason)),
     };
-    // A route fallback remains the original delegation, so its successful
-    // response retains the first-creation notice exactly once.
-    let tracking_key = admission.tracking_key.clone();
 
     let materialized = materialize_before_work(
         context.events().as_ref(),
@@ -252,7 +249,6 @@ pub async fn start_terminal_worker(
                     model_effort: None,
                     title,
                     role_name: role.name.clone(),
-                    tracking_key,
                 });
             }
             Err(error) => {

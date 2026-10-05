@@ -11,13 +11,12 @@ import { formatMoment } from '../model/loop-time-formatters.js';
 function deriveRunStatus(run: LoopRun): WorktreeStatus {
   if (
     run.phase === 'needs_human' ||
-    run.phase === 'review' ||
     run.outcome === 'failed' ||
     run.outcome === 'time_limit_exceeded'
   ) {
     return { state: 'attention', label: 'Needs attention' };
   }
-  if (run.phase === 'running' || run.phase === 'preparing' || run.phase === 'planning') {
+  if (run.phase === 'running' || run.phase === 'preparing') {
     return { state: 'working', label: 'Working' };
   }
   if (run.outcome === 'stopped') {

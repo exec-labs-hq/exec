@@ -3,7 +3,6 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::definition_materialization::materialize_goal_definition;
 use super::goal_rows::require_live_repository;
-use super::key_allocation::allocate_goal_key;
 use super::schedule::validate_schedule_duration;
 use super::{CreateScheduledGoal, GoalSchedule};
 use crate::goal::{slug_base_from_objective, GoalSlug};
@@ -51,21 +50,19 @@ impl Store {
             request.repository_id,
             request.objective,
         )?;
-        let key = allocate_goal_key(&transaction, request.repository_id)?;
         transaction
             .execute(
                 "INSERT INTO goals(
-                   id,user_id,organization_id,repository_id,slug,key,title,objective,origin,
+                   id,user_id,organization_id,repository_id,slug,title,objective,
                    schedule_json,schedule_state,schedule_max_run_seconds,next_due_at_ms,
                    created_at_ms,updated_at_ms
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'schedule',?9,?10,?11,?12,?13,?13)",
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)",
                 params![
                     request.id,
                     request.user_id,
                     request.organization_id,
                     request.repository_id,
                     slug.as_str(),
-                    key.as_str(),
                     request.title.trim(),
                     request.objective.trim(),
                     schedule_json,
@@ -82,7 +79,6 @@ impl Store {
                 request.user_id,
                 request.repository_id,
                 &slug,
-                key.as_str(),
                 request.title.trim(),
                 request.objective.trim(),
             )?;

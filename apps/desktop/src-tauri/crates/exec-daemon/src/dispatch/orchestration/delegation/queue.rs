@@ -124,7 +124,7 @@ fn drain_one(
         .delegation_receipt_for_queue(&request.queue_id)
         .ok()
         .flatten();
-    match start_delegated_worker_inner(services, context, args, selected, receipt_id, None) {
+    match start_delegated_worker_inner(services, context, args, selected, receipt_id) {
         Ok(_) => {
             let _ = services.store.queue_remove(&queue_id);
             notify(services, &request.thread_id);
@@ -158,7 +158,6 @@ pub(super) fn start_delegated_worker_inner(
     args: DelegatedStartArgs,
     selected: &exec_domain::orchestration::eligibility::EligibleCandidate,
     delegation_receipt_id: Option<String>,
-    tracking_key: Option<String>,
 ) -> Result<StartedWorker, ServiceError> {
     let start = StartWorkerArgs {
         parent_conversation_id: args.parent_conversation_id,
@@ -170,13 +169,11 @@ pub(super) fn start_delegated_worker_inner(
         delegation_receipt_id,
         tree_placement: args.tree_placement,
     };
-    let mut started = if selected.interface_mode == "terminal" {
+    if selected.interface_mode == "terminal" {
         start_terminal_worker(services, context, start)
     } else {
         start_worker(services, context, start)
-    }?;
-    started.tracking_key = tracking_key;
-    Ok(started)
+    }
 }
 
 fn role_names(services: &Services, organization_id: Option<&str>) -> HashMap<String, String> {

@@ -172,21 +172,11 @@ If `canStartMutating` is false and `writeLeaseHolder` is set, another worker is
 editing files; start read-only work instead, or wait. Capacity is advice, not a
 reservation: a start can still be refused, and a refusal is never fatal.
 
-## Tell the person when work becomes durable
-
-The first `delegate start` response for a conversation may contain a
-`trackingKey`. It appears only on the response that created the Goal. Keep it
-through the initial starts, then send exactly one ordinary chat line: `Tracking
-this as <trackingKey>. <count> workers started.` Use the actual count. If the
-response is queued, say `Tracking this as <trackingKey>. Work is queued.`
-Never announce a key when the response has no `trackingKey`, including retries
-and duplicate responses.
-
 ## Read with the delta list, not the full snapshot
 
 `execctl delegate list --since <cursor>` returns only what
 changed, and gives you a `cursor` to pass next time. Keep the cursor. Reading
-from the beginning every turn gets slower every day on a long-running Goal.
+from the beginning every turn gets slower every day on a long-running Run.
 
 Each row carries `execTaskId`, `liveness`, `holdsWriteLease`, `queuedForMs`,
 and `pendingMail`. Use `pendingMail` to decide where to look: only read the
@@ -226,8 +216,7 @@ woken quickly.
 
 This is a hard rule, not advice.
 
-Once you have started your workers (and, if there is a `trackingKey`, said your
-one tracking line), STOP. End the turn. Do not call `delegate list` or
+Once you have started your workers, STOP. End the turn. Do not call `delegate list` or
 `delegate status` again in the same turn to "check" on work that has had no
 time to run. Polling in a loop does nothing but burn turns: a worker that just
 started has no result yet, and nudging it with `delegate message` cannot make

@@ -5,14 +5,13 @@ use rusqlite::{params, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::definition_materialization::materialize_goal_definition;
 use super::goal_rows::require_live_repository;
-use super::key_allocation::allocate_goal_key;
 use super::{CreateGoal, GoalRecord};
 
 const MAX_TITLE_BYTES: usize = 200;
 const MAX_OBJECTIVE_BYTES: usize = 16 * 1024;
 
 impl Store {
-    /// Create a Goal and allocate its repository-visible key atomically.
+    /// Create a Goal.
     pub fn create_goal(&self, request: &CreateGoal<'_>) -> Result<GoalRecord, String> {
         self.create_goal_internal(request, false)
     }
@@ -38,23 +37,20 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
         require_live_repository(&transaction, request.user_id, request.repository_id)?;
-        let key = allocate_goal_key(&transaction, request.repository_id)?;
         transaction
             .execute(
                 "INSERT INTO goals(
-                   id,user_id,organization_id,repository_id,slug,key,title,objective,origin,
+                   id,user_id,organization_id,repository_id,slug,title,objective,
                    created_at_ms,updated_at_ms
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)",
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
                 params![
                     request.id,
                     request.user_id,
                     request.organization_id,
                     request.repository_id,
                     request.slug.as_str(),
-                    key.as_str(),
                     request.title,
                     request.objective,
-                    request.origin.as_str(),
                     request.now_ms,
                 ],
             )
@@ -65,7 +61,6 @@ impl Store {
                 request.user_id,
                 request.repository_id,
                 request.slug,
-                key.as_str(),
                 request.title,
                 request.objective,
             )?;

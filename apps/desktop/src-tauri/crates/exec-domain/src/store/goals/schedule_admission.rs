@@ -1,15 +1,13 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
+use super::super::runs::row_to_run;
 use super::super::{db_error, Store};
-use super::runs::row_to_run;
 use super::schedule::{next_due_after_ms, schedule_from_row, SCHEDULE_COLUMNS};
 use super::schedule_decisions::{
     live_run_skip_reason, record_schedule_decision, MAX_RECORDED_MISSES,
 };
-use super::{
-    GoalSchedule, GoalScheduleAdmission, GoalScheduleSkipReason, MissedGoalOccurrence, RunRecord,
-    RunTrigger,
-};
+use super::{GoalSchedule, GoalScheduleAdmission, GoalScheduleSkipReason, MissedGoalOccurrence};
+use crate::store::runs::{RunRecord, RunTrigger};
 
 fn read_run_for_activation(
     transaction: &rusqlite::Transaction<'_>,
@@ -132,7 +130,7 @@ fn admit_run(
                 activation_key,
                 scheduled_for_ms,
                 thread_id,
-                "planning",
+                "queued",
                 &schedule.objective,
                 schedule.max_run_seconds,
                 now_ms,

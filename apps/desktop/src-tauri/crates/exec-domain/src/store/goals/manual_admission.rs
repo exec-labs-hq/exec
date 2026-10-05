@@ -1,9 +1,8 @@
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
+use super::super::runs::{row_to_run, GoalRunAdmission, GoalRunSkipReason, RunRecord, RUN_COLUMNS};
 use super::super::{db_error, Store};
-use super::goal_rows::{read_goal, RUN_COLUMNS};
-use super::runs::row_to_run;
-use super::{GoalRunAdmission, GoalRunSkipReason, RunRecord};
+use super::goal_rows::read_goal;
 
 const MAX_REQUEST_ID_BYTES: usize = 128;
 
@@ -126,7 +125,7 @@ impl Store {
                    id,goal_id,goal_version,user_id,organization_id,repository_id,attempt_no,trigger,
                    activation_key,thread_id,parent_conversation_id,phase,brief_snapshot,
                    max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,'manual',?8,?9,NULL,'planning',?10,?11,?12,?12,?12)",
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,'manual',?8,?9,NULL,'queued',?10,?11,?12,?12,?12)",
                 params![
                     &run_id,
                     &goal.id,

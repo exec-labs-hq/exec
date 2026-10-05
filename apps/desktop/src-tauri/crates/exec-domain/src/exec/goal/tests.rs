@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use super::brief::{read_brief, write_brief, GoalBrief};
 use super::layout::goal_dir;
 use super::reconstruct::reconstruct;
-use super::run_dir::{append_journal, scaffold_run, write_state, RunState};
+use crate::exec::runs::run_dir::{append_journal, scaffold_run, write_state, RunState};
+use crate::exec::runs::RecordBase;
 
 fn temporary_root(label: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("exec-goal-{label}-{}", uuid::Uuid::new_v4()));
@@ -56,15 +57,22 @@ fn brief_rewrite_is_byte_identical() {
 fn run_scaffold_keeps_tasks_immutable_and_checkbox_free() {
     let root = temporary_root("scaffold");
     let tasks = vec!["Inspect the failure".into(), "Add a regression test".into()];
-    let directory =
-        scaffold_run(&root, "stabilize-tests", "r_01", &brief(), &tasks, &state()).unwrap();
+    let directory = scaffold_run(
+        &root,
+        RecordBase::Loop("stabilize-tests"),
+        "r_01",
+        &brief(),
+        &tasks,
+        &state(),
+    )
+    .unwrap();
     let task_file = fs::read_to_string(directory.join("tasks.md")).unwrap();
     assert!(!task_file.contains("[ ]"));
     assert!(!task_file.contains("[x]"));
     let changed = vec!["Different work".into()];
     assert!(scaffold_run(
         &root,
-        "stabilize-tests",
+        RecordBase::Loop("stabilize-tests"),
         "r_01",
         &brief(),
         &changed,
@@ -83,7 +91,7 @@ fn journal_is_append_only() {
     let root = temporary_root("journal");
     scaffold_run(
         &root,
-        "stabilize-tests",
+        RecordBase::Loop("stabilize-tests"),
         "r_01",
         &brief(),
         &["Inspect".into()],
@@ -92,7 +100,7 @@ fn journal_is_append_only() {
     .unwrap();
     let entry = append_journal(
         &root,
-        "stabilize-tests",
+        RecordBase::Loop("stabilize-tests"),
         "r_01",
         1,
         "plan",
@@ -101,7 +109,7 @@ fn journal_is_append_only() {
     .unwrap();
     assert!(append_journal(
         &root,
-        "stabilize-tests",
+        RecordBase::Loop("stabilize-tests"),
         "r_01",
         1,
         "plan",
@@ -118,7 +126,7 @@ fn reconstruct_from_disk_round_trip() {
     write_brief(&root, "stabilize-tests", &brief()).unwrap();
     scaffold_run(
         &root,
-        "stabilize-tests",
+        RecordBase::Loop("stabilize-tests"),
         "r_01",
         &brief(),
         &["Inspect".into()],
@@ -129,7 +137,7 @@ fn reconstruct_from_disk_round_trip() {
         phase: "running".into(),
         ..state()
     };
-    write_state(&root, "stabilize-tests", "r_01", &next).unwrap();
+    write_state(&root, RecordBase::Loop("stabilize-tests"), "r_01", &next).unwrap();
     let reconstructed = reconstruct(&root).unwrap();
     assert_eq!(reconstructed.len(), 1);
     assert_eq!(reconstructed[0].slug, "stabilize-tests");

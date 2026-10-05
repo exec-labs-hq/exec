@@ -232,9 +232,6 @@ pub struct DelegationReceiptRequest<'a> {
 pub struct DelegationReceiptCreate {
     pub receipt: DelegationReceiptView,
     pub created: bool,
-    /// Present only for the request that made a conversation durable as a Goal.
-    /// It is response metadata, never receipt state.
-    pub tracking_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,14 +324,11 @@ pub struct Admission {
     pub worker_id: String,
     pub generation: i64,
     pub lease_fence: Option<i64>,
-    /// Present only on the first delegation that made the parent conversation
-    /// durable as a Goal. It is returned to the parent, never stored.
-    pub tracking_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionRefusal {
-    GoalRequiresRepository,
+    RunRequiresRepository,
     DelegationDisabled,
     WorkerLimit,
     MutationLimit,
@@ -344,7 +338,7 @@ pub enum AdmissionRefusal {
 impl AdmissionRefusal {
     pub fn code(self) -> &'static str {
         match self {
-            Self::GoalRequiresRepository => "goal_requires_repository",
+            Self::RunRequiresRepository => "run_requires_repository",
             Self::DelegationDisabled => "delegation_disabled",
             Self::WorkerLimit => "worker_limit_reached",
             Self::MutationLimit => "mutation_worker_limit_reached",

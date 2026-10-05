@@ -33,7 +33,6 @@ fn create_goal(store: &Store, id: &str, now_ms: i64) -> GoalRecord {
             slug: &slug,
             title: "Improve reliability",
             objective: "Make the service resilient.",
-            origin: GoalOrigin::Schedule,
             now_ms,
         })
         .unwrap()

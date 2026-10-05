@@ -3,7 +3,7 @@ use serde::Serialize;
 use crate::goal::schedule::{Schedule, ScheduleState};
 use crate::goal::GoalSlug;
 
-use super::RunRecord;
+use crate::store::runs::RunRecord;
 
 /// One new recurring Goal and its first persisted schedule.
 ///

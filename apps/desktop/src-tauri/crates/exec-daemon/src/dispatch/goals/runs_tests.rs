@@ -3,7 +3,8 @@ use std::ops::Deref;
 use std::path::PathBuf;
 
 use exec_domain::goal::GoalSlug;
-use exec_domain::store::goals::{CreateGoal, GoalOrigin, GoalRunAdmission, GoalRunSkipReason};
+use exec_domain::store::goals::CreateGoal;
+use exec_domain::store::runs::{GoalRunAdmission, GoalRunSkipReason};
 use exec_domain::VerifiedPrincipal;
 use tempfile::{Builder, TempDir};
 
@@ -71,7 +72,6 @@ fn seeded_daemon() -> (SeededDaemon, PathBuf) {
             slug: &slug,
             title: "Reduce failures",
             objective: "Make the suite reliable.",
-            origin: GoalOrigin::Chat,
             now_ms: 1,
         })
         .unwrap();
@@ -140,7 +140,7 @@ fn start_admits_the_owned_goal_in_its_existing_repository_thread() {
         .unwrap()
         .unwrap();
     assert_eq!(run.repository_id, "repository-1");
-    assert_eq!(run.thread_id, "thread-1");
+    assert_eq!(run.thread_id.as_deref(), Some("thread-1"));
     assert_eq!(run.parent_conversation_id, None);
     assert_eq!(run.max_run_seconds, DEFAULT_MAX_RUN_SECONDS);
     let artifacts = worktree

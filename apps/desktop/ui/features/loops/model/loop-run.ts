@@ -1,4 +1,4 @@
-export type RunPhase = 'planning' | 'preparing' | 'running' | 'needs_human' | 'review' | 'settled';
+export type RunPhase = 'queued' | 'preparing' | 'running' | 'needs_human' | 'settled';
 export type RunOutcome = 'succeeded' | 'failed' | 'stopped' | 'time_limit_exceeded';
 
 export interface LoopRun {
@@ -9,8 +9,8 @@ export interface LoopRun {
   repositoryId: string;
   attemptNo: number;
   reseatCount: number;
-  trigger: 'chat' | 'plan' | 'schedule' | 'manual';
-  threadId: string;
+  trigger: 'chat' | 'schedule' | 'manual';
+  threadId: string | null;
   parentConversationId: string | null;
   phase: RunPhase;
   outcome: RunOutcome | null;
@@ -43,9 +43,9 @@ function decodeRun(value: unknown): LoopRun {
     id: stringValue(run.id, 'run.id'), goalId: stringValue(run.goalId, 'run.goalId'), userId: stringValue(run.userId, 'run.userId'),
     organizationId: stringValue(run.organizationId, 'run.organizationId'), repositoryId: stringValue(run.repositoryId, 'run.repositoryId'),
     attemptNo: numberValue(run.attemptNo, 'run.attemptNo'), reseatCount: nonNegativeNumberValue(run.reseatCount, 'run.reseatCount'),
-    trigger: enumValue(run.trigger, ['chat', 'plan', 'schedule', 'manual'], 'run.trigger'),
-    threadId: stringValue(run.threadId, 'run.threadId'), parentConversationId: nullableString(run.parentConversationId, 'run.parentConversationId'),
-    phase: enumValue(run.phase, ['planning', 'preparing', 'running', 'needs_human', 'review', 'settled'], 'run.phase'),
+    trigger: enumValue(run.trigger, ['chat', 'schedule', 'manual'], 'run.trigger'),
+    threadId: nullableString(run.threadId, 'run.threadId'), parentConversationId: nullableString(run.parentConversationId, 'run.parentConversationId'),
+    phase: enumValue(run.phase, ['queued', 'preparing', 'running', 'needs_human', 'settled'], 'run.phase'),
     outcome: nullableEnum(run.outcome, ['succeeded', 'failed', 'stopped', 'time_limit_exceeded'], 'run.outcome'),
     briefSnapshot: stringValue(run.briefSnapshot, 'run.briefSnapshot'), maxRunSeconds: numberValue(run.maxRunSeconds, 'run.maxRunSeconds'),
     reportTimestampMs: numberValue(run.reportTimestampMs, 'run.reportTimestampMs'), scheduledForMs: nullableNumber(run.scheduledForMs, 'run.scheduledForMs'),

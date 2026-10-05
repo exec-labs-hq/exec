@@ -1,23 +1,16 @@
-//! Durable Goal and Run records.
+//! Durable Goal (Loop) records and their schedules.
 //!
 //! SQLite owns indexed state and admission invariants.
 //! The append-only Run journal remains beneath the repository exec tree.
 
-mod admission;
-mod artifact_materialization;
 mod definition_materialization;
 mod goal_creation;
 mod goal_rows;
-mod key_allocation;
+mod goal_runs;
 mod manual_admission;
 mod mutations;
-mod run_access;
-mod run_admission_types;
-mod run_job_activation;
-mod run_jobs;
-mod run_mutations;
-mod run_notifications;
-mod runs;
+#[cfg(test)]
+mod run_fixtures;
 mod schedule;
 mod schedule_admission;
 mod schedule_availability;
@@ -26,23 +19,14 @@ mod schedule_definition;
 mod schedule_definition_types;
 mod schedule_listing;
 mod schedule_mutations;
-mod schedule_runtime_types;
-mod terminal_admission;
-mod terminal_reports;
 mod types;
 
 pub(crate) use crate::goal::schedule::{Schedule, ScheduleState};
-pub(crate) use admission::{ensure_chat_run, ChatRunAdmission};
 pub(crate) use mutations::archive_repository_goals_in_transaction;
-pub use run_admission_types::{GoalRunAdmission, GoalRunSkipReason};
 pub use schedule_definition_types::GoalScheduleDefinition;
-pub use schedule_runtime_types::{ClaimedRunJob, OpenRunCondition, RunNotice};
-pub use terminal_admission::TerminalRunAdmission;
-pub use terminal_reports::TerminalRunReport;
 pub use types::{
-    CreateGoal, CreateScheduledGoal, GoalDetail, GoalOrigin, GoalPriority, GoalRecord,
-    GoalRunCursor, GoalSchedule, GoalScheduleAdmission, GoalScheduleSkipReason, GoalScheduleUpdate,
-    MissedGoalOccurrence, NewRun, RunListPage, RunRecord, RunTrigger,
+    CreateGoal, CreateScheduledGoal, GoalDetail, GoalRecord, GoalSchedule, GoalScheduleAdmission,
+    GoalScheduleSkipReason, GoalScheduleUpdate, MissedGoalOccurrence,
 };
 
 #[cfg(test)]
@@ -51,9 +35,6 @@ mod goal_creation_tests;
 #[cfg(test)]
 #[path = "goals/mutation_tests.rs"]
 mod mutation_tests;
-#[cfg(test)]
-#[path = "goals/run_job_activation_tests.rs"]
-mod run_job_activation_tests;
 #[cfg(test)]
 #[path = "goals/schedule_admission_tests.rs"]
 mod schedule_admission_tests;

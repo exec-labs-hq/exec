@@ -1,6 +1,7 @@
 use super::*;
 use crate::goal::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
 use crate::goal::{GoalSlug, RunPhase};
+use crate::store::runs::{RunRecord, RunTrigger};
 use crate::store::Store;
 
 fn fixture() -> Store {
@@ -42,7 +43,6 @@ fn configured_goal(store: &Store) -> GoalSchedule {
             slug: &slug,
             title: "Improve reliability",
             objective: "Make the service resilient.",
-            origin: GoalOrigin::Schedule,
             now_ms: 1_700_000_000_000,
         })
         .unwrap();
@@ -86,8 +86,8 @@ fn scheduled_admission_creates_one_planning_run_and_queued_job() {
     );
 
     assert_eq!(run.trigger, RunTrigger::Schedule);
-    assert_eq!(run.phase, RunPhase::Planning);
-    assert_eq!(run.thread_id, "thread-1");
+    assert_eq!(run.phase, RunPhase::Queued);
+    assert_eq!(run.thread_id.as_deref(), Some("thread-1"));
     assert_eq!(run.max_run_seconds, 3_600);
     let persisted: (String, i64, i64, i64) = store
         .lock_connection()

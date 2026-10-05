@@ -15,6 +15,7 @@ pub mod ledger;
 pub mod lifecycle;
 pub mod memory_outbox;
 mod migration_sql;
+pub mod runs;
 pub use memory_outbox::{MemoryOutboxRecord, MemoryRepositoryScope, MEMORY_OUTBOX_COMPLETION_HINT};
 pub mod migrations;
 pub mod notifications;

@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::super::db_error;
-use super::super::goals::{ensure_chat_run, ChatRunAdmission};
+use super::super::runs::{ensure_chat_run, ChatRunAdmission};
 use super::types::{AdmitWorker, InterfaceMode};
 
 /// Active workers for one person across every run on this machine.

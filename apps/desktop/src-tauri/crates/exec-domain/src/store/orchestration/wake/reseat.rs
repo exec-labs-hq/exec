@@ -7,19 +7,22 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::super::super::{db_error, Store};
-use crate::store::goals::RunRecord;
+use crate::exec::runs::RecordBase;
+use crate::goal::title_from_objective;
+use crate::store::runs::RunRecord;
 
 /// The durable context required to create a replacement parent conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReseatProfile {
     pub run_id: String,
-    pub goal_id: String,
+    pub goal_id: Option<String>,
     pub user_id: String,
     pub thread_id: String,
     pub repository_id: String,
     pub worktree_path: String,
-    pub goal_slug: String,
-    pub goal_title: String,
+    /// The owning Loop's slug, or `None` for a standalone Run.
+    pub loop_slug: Option<String>,
+    pub title: String,
     pub parent_conversation_id: String,
     pub parent_harness_id: Option<String>,
     pub parent_model_id: Option<String>,
@@ -29,10 +32,9 @@ pub struct ReseatProfile {
 const RESEAT_PROFILE_QUERY: &str = "
 SELECT run.id,run.goal_id,run.user_id,run.thread_id,run.repository_id,
        thread.worktree_path,goal.slug,goal.title,run.parent_conversation_id,
-       parent.harness_id,parent.selected_model_id,parent.state
+       parent.harness_id,parent.selected_model_id,parent.state,run.brief_snapshot
 FROM runs AS run
-JOIN goals AS goal ON goal.id=run.goal_id
-  AND goal.user_id=run.user_id AND goal.archived_at_ms IS NULL
+LEFT JOIN goals AS goal ON goal.id=run.goal_id AND goal.user_id=run.user_id
 JOIN repositories AS repository ON repository.id=run.repository_id
   AND repository.user_id=run.user_id AND repository.deleted_at IS NULL
 JOIN threads AS thread ON thread.id=run.thread_id
@@ -41,7 +43,18 @@ JOIN threads AS thread ON thread.id=run.thread_id
 LEFT JOIN conversations AS parent ON parent.id=run.parent_conversation_id
 WHERE run.id=?1 AND run.user_id=?2 AND run.parent_conversation_id=?3
   AND run.phase<>'settled'
+  AND (run.goal_id IS NULL OR (goal.id IS NOT NULL AND goal.archived_at_ms IS NULL))
   AND (parent.id IS NULL OR parent.deleted_at IS NOT NULL OR parent.state='closed')";
+
+impl ReseatProfile {
+    /// Where this Run's durable record lives on disk.
+    pub fn record_base(&self) -> RecordBase<'_> {
+        match &self.loop_slug {
+            Some(slug) => RecordBase::Loop(slug),
+            None => RecordBase::Standalone,
+        }
+    }
+}
 
 impl Store {
     /// Read the owned durable scope for a parent that cannot receive another turn.
@@ -66,8 +79,15 @@ impl Store {
                         thread_id: row.get(3)?,
                         repository_id: row.get(4)?,
                         worktree_path: row.get(5)?,
-                        goal_slug: row.get(6)?,
-                        goal_title: row.get(7)?,
+                        loop_slug: row.get(6)?,
+                        title: match row.get::<_, Option<String>>(7)? {
+                            Some(title) => title,
+                            None => {
+                                let objective: String = row.get(12)?;
+                                title_from_objective(&objective)
+                                    .unwrap_or_else(|| "Run".to_string())
+                            }
+                        },
                         parent_conversation_id: row.get(8)?,
                         parent_harness_id: row.get(9)?,
                         parent_model_id: row.get(10)?,
@@ -112,16 +132,19 @@ impl Store {
                  WHERE run.id=?1 AND run.user_id=?2 AND run.parent_conversation_id=?3
                    AND run.phase<>'settled'
                    AND EXISTS(
-                     SELECT 1 FROM goals AS goal
-                     JOIN repositories AS repository ON repository.id=goal.repository_id
-                       AND repository.user_id=goal.user_id AND repository.deleted_at IS NULL
+                     SELECT 1 FROM repositories AS repository
                      JOIN threads AS thread ON thread.id=run.thread_id
                        AND thread.user_id=run.user_id AND thread.repository_id=run.repository_id
                        AND thread.kind='repository' AND thread.state='active'
                        AND thread.deleted_at IS NULL
+                     WHERE repository.id=run.repository_id
+                       AND repository.user_id=run.user_id AND repository.deleted_at IS NULL
+                   )
+                   AND (run.goal_id IS NULL OR EXISTS(
+                     SELECT 1 FROM goals AS goal
                      WHERE goal.id=run.goal_id AND goal.user_id=run.user_id
                        AND goal.archived_at_ms IS NULL
-                   )
+                   ))
                    AND EXISTS(
                      SELECT 1 FROM conversations AS replacement
                      WHERE replacement.id=?4 AND replacement.user_id=run.user_id

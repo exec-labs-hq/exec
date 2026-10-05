@@ -22,8 +22,6 @@ pub struct ControlRun {
     pub run_id: String,
     pub worker_id: String,
     pub generation: i64,
-    /// Present only when this allocation also made the Goal durable.
-    pub tracking_key: Option<String>,
 }
 
 impl Store {
@@ -135,7 +133,6 @@ impl Store {
             run_id: run.id,
             worker_id,
             generation,
-            tracking_key: run.tracking_key,
         })
     }
 
@@ -160,7 +157,6 @@ impl Store {
                         run_id: row.get(0)?,
                         worker_id: row.get(1)?,
                         generation: row.get(2)?,
-                        tracking_key: None,
                     })
                 },
             )

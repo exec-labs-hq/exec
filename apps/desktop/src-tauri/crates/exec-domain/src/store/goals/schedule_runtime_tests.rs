@@ -1,6 +1,7 @@
 use super::*;
 use crate::goal::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
 use crate::goal::GoalSlug;
+use crate::store::runs::RunRecord;
 use crate::store::Store;
 
 fn fixture() -> Store {
@@ -34,7 +35,6 @@ fn admitted_run(store: &Store) -> RunRecord {
             slug: &slug,
             title: "Run checks",
             objective: "Check the repository.",
-            origin: GoalOrigin::Schedule,
             now_ms: 1_700_000_000_000,
         })
         .unwrap();
@@ -85,7 +85,6 @@ fn admission_records_missed_occurrences_with_its_current_decision() {
             slug: &slug,
             title: "Record missed occurrences",
             objective: "Record scheduler availability.",
-            origin: GoalOrigin::Schedule,
             now_ms: 1_700_000_000_000,
         })
         .unwrap();

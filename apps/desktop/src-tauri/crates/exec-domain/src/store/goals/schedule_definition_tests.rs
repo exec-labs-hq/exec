@@ -47,8 +47,7 @@ fn scheduled_goal_creation_commits_the_definition_and_schedule_together() {
     assert_eq!(stored.goal_id, "goal-schedule-1");
     assert_eq!(stored.version, 1);
     let goal = store.goal("user-1", "goal-schedule-1").unwrap().unwrap();
-    assert_eq!(goal.origin, GoalOrigin::Schedule);
-    assert_eq!(goal.key.as_str(), "EXE-1");
+    assert_eq!(goal.id, "goal-schedule-1");
 }
 
 #[test]

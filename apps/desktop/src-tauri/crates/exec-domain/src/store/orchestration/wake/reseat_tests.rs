@@ -18,8 +18,8 @@ fn fixture(parent_state: &str, deleted_at: Option<i64>) -> Store {
              VALUES('repo-1','user-1','Exec','local','/repo','main',1,1);
              INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path)
              VALUES('thread-1','repo-1','user-1','Thread',1,1,1,'main','/repo/.worktrees/thread-1');
-             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms)
-             VALUES('goal-1','user-1','org-1','repo-1','durable-goal','EXE-1','Durable Goal','chat',1,1);",
+             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,title,created_at_ms,updated_at_ms)
+             VALUES('goal-1','user-1','org-1','repo-1','durable-goal','Durable Goal',1,1);",
         )
         .unwrap();
     connection
@@ -33,9 +33,10 @@ fn fixture(parent_state: &str, deleted_at: Option<i64>) -> Store {
     connection
         .execute(
             "INSERT INTO runs(
-               id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,
-               phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms
-             ) VALUES('run-1','goal-1','user-1','org-1','repo-1',1,'chat','thread-1','parent-1',
+               id,goal_id,goal_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+               parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,
+               created_at_ms,updated_at_ms
+             ) VALUES('run-1','goal-1',1,'user-1','org-1','repo-1',1,'chat','thread-1','parent-1',
                'running','Do the durable work.',600,1,1,1)",
             [],
         )
@@ -150,13 +151,13 @@ fn null_parent_runs_are_not_reseat_candidates() {
     connection
         .execute_batch(
             "UPDATE runs SET phase='settled',outcome='succeeded' WHERE id='run-1';
-             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms)
-             VALUES('goal-2','user-1','org-1','repo-1','scheduled-goal','EXE-2','Scheduled','schedule',1,1),
-                   ('goal-3','user-1','org-1','repo-1','manual-goal','EXE-3','Manual','chat',1,1);
-             INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,title,created_at_ms,updated_at_ms)
+             VALUES('goal-2','user-1','org-1','repo-1','scheduled-goal','Scheduled',1,1),
+                   ('goal-3','user-1','org-1','repo-1','manual-goal','Manual',1,1);
+             INSERT INTO runs(id,goal_id,goal_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
                parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms)
-             VALUES('scheduled-run','goal-2','user-1','org-1','repo-1',1,'schedule','thread-1',NULL,'running','Scheduled',600,1,1,1),
-                   ('manual-run','goal-3','user-1','org-1','repo-1',1,'manual','thread-1',NULL,'running','Manual',600,1,1,1);",
+             VALUES('scheduled-run','goal-2',1,'user-1','org-1','repo-1',1,'schedule','thread-1',NULL,'running','Scheduled',600,1,1,1),
+                   ('manual-run','goal-3',1,'user-1','org-1','repo-1',1,'manual','thread-1',NULL,'running','Manual',600,1,1,1);",
         )
         .unwrap();
     drop(connection);
@@ -176,8 +177,8 @@ fn reseat_profile_is_owned_and_scoped_to_an_active_goal_run() {
         .unwrap()
         .unwrap();
     assert_eq!(profile.worktree_path, "/repo/.worktrees/thread-1");
-    assert_eq!(profile.goal_slug, "durable-goal");
-    assert_eq!(profile.goal_title, "Durable Goal");
+    assert_eq!(profile.loop_slug.as_deref(), Some("durable-goal"));
+    assert_eq!(profile.title, "Durable Goal");
     assert_eq!(profile.parent_harness_id.as_deref(), Some("codex"));
     assert_eq!(profile.parent_model_id.as_deref(), Some("gpt-5"));
     assert_eq!(profile.parent_state.as_deref(), Some("idle"));

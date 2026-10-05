@@ -41,7 +41,6 @@ fn create_goal(store: &Store, id: &str) -> GoalRecord {
             slug: &slug,
             title: "Reliability sweep",
             objective: "Inspect the service for reliability gaps.",
-            origin: GoalOrigin::Schedule,
             now_ms: NOW_MS,
         })
         .unwrap()

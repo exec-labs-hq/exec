@@ -107,7 +107,7 @@ impl Store {
             request.parent_conversation_id,
         )? {
             return Ok(AdmissionOutcome::Refused(
-                AdmissionRefusal::GoalRequiresRepository,
+                AdmissionRefusal::RunRequiresRepository,
             ));
         }
 
@@ -260,7 +260,6 @@ impl Store {
             worker_id,
             generation: 1,
             lease_fence,
-            tracking_key: run.tracking_key,
         }))
     }
 }

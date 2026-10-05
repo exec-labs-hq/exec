@@ -132,8 +132,8 @@ fn task_thread_admission_refuses_without_creating_a_goal_run_or_worker() {
     };
     let error = crate::orchestration::support::refusal_error(reason);
 
-    assert_eq!(reason, AdmissionRefusal::GoalRequiresRepository);
-    assert_eq!(error.code, "goal_requires_repository");
+    assert_eq!(reason, AdmissionRefusal::RunRequiresRepository);
+    assert_eq!(error.code, "run_requires_repository");
     assert_eq!(error.message, "Open a repository to delegate this work.");
     assert!(!error.retryable);
 

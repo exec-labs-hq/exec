@@ -126,9 +126,6 @@ pub async fn start_worker(
             return Err(refusal_error(reason));
         }
     };
-    // Keep the one-time Goal key across a candidate fallback. A fallback is
-    // still the original delegation, not a second opportunity to announce it.
-    let tracking_key = admission.tracking_key.clone();
 
     let materialized =
         materialize_before_work(events, &store, &user_id, &thread_id, &admission).await?;
@@ -259,7 +256,6 @@ pub async fn start_worker(
                     model_effort: candidate.model_effort.clone(),
                     title,
                     role_name: role.name.clone(),
-                    tracking_key,
                 });
             }
             Err(error) => {

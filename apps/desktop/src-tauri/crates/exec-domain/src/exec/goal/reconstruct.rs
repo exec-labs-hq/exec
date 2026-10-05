@@ -6,18 +6,18 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::artifacts::{read_journal_page, JournalEntry, RunArtifactRef};
 use super::brief::{read_brief_in_dir, GoalBrief};
-use super::identity::{read_goal_identity_in_dir, read_run_identity_in_dir};
-use super::layout::{exec_root, goal_dir, safe_component};
-use super::run_dir::{read_state_in_dir, RunState, MAX_RUN_FILE_BYTES};
+use super::layout::{exec_root, goal_dir};
 use crate::exec::read_bounded;
+use crate::exec::runs::artifacts::{read_journal_page, JournalEntry, RunArtifactRef};
+use crate::exec::runs::identity::read_run_identity_in_dir;
+use crate::exec::runs::run_dir::{read_state_in_dir, RunState, MAX_RUN_FILE_BYTES};
+use crate::exec::runs::safe_component;
 use crate::goal::GoalSlug;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ReconstructedGoal {
     pub slug: String,
-    pub key: Option<String>,
     pub brief: GoalBrief,
     pub runs: Vec<ReconstructedRun>,
 }
@@ -73,7 +73,6 @@ pub(crate) fn reconstruct(root: &Path) -> io::Result<Vec<ReconstructedGoal>> {
         let directory = goal_dir(root, &slug, false)?;
         goals_on_disk.push(ReconstructedGoal {
             slug,
-            key: read_goal_identity_in_dir(&directory)?.map(|identity| identity.key),
             brief: read_brief_in_dir(&directory)?,
             runs: reconstruct_runs(root, &directory)?,
         });
@@ -83,11 +82,29 @@ pub(crate) fn reconstruct(root: &Path) -> io::Result<Vec<ReconstructedGoal>> {
 }
 
 fn reconstruct_runs(root: &Path, goal: &Path) -> io::Result<Vec<ReconstructedRun>> {
-    let directory = goal.join("runs");
+    let slug = goal_slug(goal)?;
+    reconstruct_run_directories(root, &goal.join("runs"), Some(&slug))
+}
+
+/// Rebuild every standalone Run beneath `.exec/runs/<id>/record`.
+pub(crate) fn reconstruct_standalone_runs(root: &Path) -> io::Result<Vec<ReconstructedRun>> {
+    let runs = match exec_root(root, false) {
+        Ok(path) => path.join("runs"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    reconstruct_run_directories(root, &runs, None)
+}
+
+fn reconstruct_run_directories(
+    root: &Path,
+    directory: &Path,
+    slug: Option<&GoalSlug>,
+) -> io::Result<Vec<ReconstructedRun>> {
     if !directory.exists() {
         return Ok(Vec::new());
     }
-    let metadata = fs::symlink_metadata(&directory)?;
+    let metadata = fs::symlink_metadata(directory)?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -107,14 +124,22 @@ fn reconstruct_runs(root: &Path, goal: &Path) -> io::Result<Vec<ReconstructedRun
                 "Run directory is unsafe",
             ));
         }
-        let directory = entry.path();
+        let record = match slug {
+            Some(_) => entry.path(),
+            None => entry.path().join("record"),
+        };
+        let artifact = match slug {
+            Some(slug) => RunArtifactRef::new(slug.clone(), id.clone()),
+            None => RunArtifactRef::standalone(id.clone()),
+        }
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Run directory is unsafe"))?;
         runs.push(ReconstructedRun {
-            attempt_no: read_run_identity_in_dir(&directory)?.map(|identity| identity.attempt_no),
-            brief: read_brief_in_dir(&directory)?,
-            journal: reconstruct_journal(root, &goal_slug(goal)?, &id)?,
+            attempt_no: read_run_identity_in_dir(&record)?.map(|identity| identity.attempt_no),
+            brief: read_brief_in_dir(&record)?,
+            journal: reconstruct_journal(root, &artifact)?,
             id,
-            state: read_state_in_dir(&directory)?,
-            report: read_optional_report(&directory)?,
+            state: read_state_in_dir(&record)?,
+            report: read_optional_report(&record)?,
             worker_liveness: ReconstructedWorkerLiveness::Unavailable,
         });
     }
@@ -131,17 +156,11 @@ fn goal_slug(goal: &Path) -> io::Result<GoalSlug> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Goal directory is unsafe"))
 }
 
-fn reconstruct_journal(
-    root: &Path,
-    slug: &GoalSlug,
-    run_id: &str,
-) -> io::Result<Vec<JournalEntry>> {
-    let run = RunArtifactRef::new(slug.clone(), run_id.to_owned())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Run directory is unsafe"))?;
+fn reconstruct_journal(root: &Path, run: &RunArtifactRef) -> io::Result<Vec<JournalEntry>> {
     let mut entries = Vec::new();
     let mut cursor = None;
     loop {
-        let page = read_journal_page(root, &run, cursor.as_ref())?;
+        let page = read_journal_page(root, run, cursor.as_ref())?;
         entries.extend(page.entries);
         let Some(next) = page.next else {
             return Ok(entries);

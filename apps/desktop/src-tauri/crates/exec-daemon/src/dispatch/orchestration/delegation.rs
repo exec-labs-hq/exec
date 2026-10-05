@@ -128,7 +128,7 @@ pub(super) fn start_delegated_worker(
                 row.user_id == context.principal.user_id
                     && row.idempotency_key.as_deref() == Some(key.as_str())
             }) {
-                return queued_response(&waiting.queue_id, None);
+                return queued_response(&waiting.queue_id);
             }
         }
     }
@@ -144,7 +144,7 @@ pub(super) fn start_delegated_worker(
         .map_err(store_error)?
     {
         return Err(exec_domain::orchestration::support::refusal_error(
-            AdmissionRefusal::GoalRequiresRepository,
+            AdmissionRefusal::RunRequiresRepository,
         ));
     }
 
@@ -165,7 +165,6 @@ pub(super) fn start_delegated_worker(
         return recorded_response(services, context, &created.receipt);
     }
     let receipt = created.receipt;
-    let tracking_key = created.tracking_key;
     let role = match resolve_delegation_role(services, organization_id, &args.role_id) {
         Ok(Some(role)) => role,
         Ok(None) => {
@@ -236,7 +235,6 @@ pub(super) fn start_delegated_worker(
         launch,
         selected,
         Some(receipt.id.clone()),
-        tracking_key.clone(),
     ) {
         Ok(started) => {
             let value = super::super::support::to_json(&started)?;
@@ -292,7 +290,7 @@ pub(super) fn start_delegated_worker(
                 services.events.as_ref(),
                 &args.thread_id,
             );
-            queued_response(&queue_id, tracking_key.as_deref())
+            queued_response(&queue_id)
         }
         Err(error) => Err(refuse_recorded_request(
             services,

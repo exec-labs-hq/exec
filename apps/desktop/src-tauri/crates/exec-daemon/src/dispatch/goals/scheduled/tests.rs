@@ -3,12 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use exec_domain::exec::goal::report;
+use exec_domain::exec::runs::report;
 use exec_domain::goal::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
 use exec_domain::goal::GoalSlug;
-use exec_domain::store::goals::{
-    CreateGoal, GoalOrigin, GoalScheduleAdmission, GoalScheduleUpdate,
-};
+use exec_domain::store::goals::{CreateGoal, GoalScheduleAdmission, GoalScheduleUpdate};
 use exec_domain::store::Store;
 
 use super::super::reports::write_terminal_run_reports;
@@ -92,11 +90,7 @@ fn scratch_root() -> PathBuf {
     root
 }
 
-fn claimed_run() -> (
-    Arc<Store>,
-    exec_domain::store::goals::ClaimedRunJob,
-    PathBuf,
-) {
+fn claimed_run() -> (Arc<Store>, exec_domain::store::runs::ClaimedRunJob, PathBuf) {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let worktree = scratch_root();
     store.lock_connection().unwrap().execute_batch(&format!(
@@ -117,7 +111,6 @@ fn claimed_run() -> (
             slug: &slug,
             title: "Run checks",
             objective: "Check the repository.",
-            origin: GoalOrigin::Schedule,
             now_ms: NOW,
         })
         .unwrap();

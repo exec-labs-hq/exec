@@ -228,6 +228,5 @@ pub async fn retry_worker(
         model_effort: candidate.model_effort,
         title: role.name.clone(),
         role_name: role.name,
-        tracking_key: None,
     })
 }
