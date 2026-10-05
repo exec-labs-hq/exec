@@ -3,6 +3,7 @@
 //! SQLite owns indexed state and admission invariants.
 //! The append-only Run journal remains beneath the repository exec tree.
 
+mod agent_view;
 mod continuation;
 mod definition_materialization;
 mod events;
@@ -35,6 +36,7 @@ mod schedule_mutations;
 mod types;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
+pub use agent_view::{HistoryPursuit, LoopStatus, DEFAULT_HISTORY, MAX_HISTORY};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
 pub(in crate::store) use pause::pause_run;
 pub use pause::PauseOutcome;
@@ -47,6 +49,9 @@ pub use types::{
     LoopScheduleSkipReason, LoopScheduleUpdate, MissedLoopOccurrence,
 };
 
+#[cfg(test)]
+#[path = "loops/agent_view_tests.rs"]
+mod agent_view_tests;
 #[cfg(test)]
 #[path = "loops/loop_creation_tests.rs"]
 mod loop_creation_tests;

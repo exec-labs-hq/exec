@@ -235,6 +235,17 @@ fn boot_configured(
         Some(judge_executor.clone()),
     );
     mcp.registry().register(memory_provider).map_err(boxed)?;
+    mcp.set_authority(crate::mcp::StoreAuthority::new(
+        store.clone(),
+        clock.clone(),
+    ));
+    mcp.registry()
+        .register(crate::mcp::LoopsProvider::new(
+            store.clone(),
+            clock.clone(),
+            events.clone() as Arc<dyn EventSink>,
+        ))
+        .map_err(boxed)?;
 
     let services = Services {
         store: store.clone(),
