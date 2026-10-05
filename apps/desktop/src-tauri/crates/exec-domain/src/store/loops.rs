@@ -41,6 +41,12 @@ mod loop_creation_tests;
 #[path = "loops/mutation_tests.rs"]
 mod mutation_tests;
 #[cfg(test)]
+#[path = "loops/pause_fixtures.rs"]
+mod pause_fixtures;
+#[cfg(test)]
+#[path = "loops/pause_reconcile_tests.rs"]
+mod pause_reconcile_tests;
+#[cfg(test)]
 #[path = "loops/pause_tests.rs"]
 mod pause_tests;
 #[cfg(test)]
