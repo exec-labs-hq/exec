@@ -71,7 +71,6 @@ export const RecentsGlyph: IconType = History;
 export const TasksGlyph: IconType = ListTodo;
 export const PlanGlyph: IconType = ListTodo;
 export const LoopGlyph: IconType = Orbit;
-export const GoalTriggerGlyph: IconType = Target;
 export const ScheduleTriggerGlyph: IconType = CalendarClock;
 export const EventTriggerGlyph: IconType = Webhook;
 export const DescribeGlyph: IconType = WandSparkles;
