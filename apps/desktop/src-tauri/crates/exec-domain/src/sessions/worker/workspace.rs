@@ -33,6 +33,7 @@ impl Pass<'_> {
                     &self.request.repository_id,
                     self.cancel,
                 )?;
+                self.authorize()?;
                 let reservation = self.effects.plan_worktree(
                     self.user(),
                     &self.request.repository_id,
@@ -67,9 +68,11 @@ impl Pass<'_> {
         let repo = self
             .effects
             .repository_path(self.user(), &self.request.repository_id)?;
+        self.authorize()?;
         match self.effects.verify_worktree(&repo, &reservation, &base_sha) {
             WorktreeCheck::Adopt => {}
             WorktreeCheck::Create => {
+                self.authorize()?;
                 self.effects
                     .create_worktree(&repo, &reservation, &base_sha, self.cancel)?
             }
@@ -81,7 +84,9 @@ impl Pass<'_> {
                 .into());
             }
         }
+        self.authorize()?;
         self.effects.scaffold(&reservation.path)?;
+        self.authorize()?;
         let Workspace::New { title } = &self.spec.workspace else {
             return Err(StartFailure::new(
                 PauseCode::InternalError,

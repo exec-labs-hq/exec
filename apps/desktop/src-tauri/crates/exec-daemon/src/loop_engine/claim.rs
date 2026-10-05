@@ -33,6 +33,9 @@ impl Engine {
             .claimed_run_jobs(ENGINE_ID, 50)
             .map_or(MAX_PREPARING, |jobs| jobs.len());
         for user_id in users {
+            if self.effects.require(&user_id).is_err() {
+                continue;
+            }
             if self.store.reconcile_run_jobs(&user_id, now).is_err() {
                 continue;
             }
@@ -57,6 +60,9 @@ impl Engine {
             return;
         };
         for job in claimed {
+            if self.effects.require(&job.run.user_id).is_err() {
+                continue;
+            }
             self.advance(&job);
         }
     }
@@ -103,6 +109,9 @@ impl Engine {
             return;
         };
         let user_id = &claimed.run.user_id;
+        if self.effects.require(user_id).is_err() {
+            return;
+        }
         match self.sessions.agent_start(user_id, &key, &spec, deadline) {
             Ok(_) => self.changed(&claimed.run.id),
             Err(StartError::Busy) => {

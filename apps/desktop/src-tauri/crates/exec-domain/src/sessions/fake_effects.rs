@@ -14,6 +14,7 @@ use crate::store::Store;
 type Hook = Box<dyn Fn(&str) + Send + Sync>;
 
 pub struct FakeEffects {
+    pub account: Mutex<Option<crate::auth_session::AccountLease>>,
     pub store: Arc<Store>,
     pub tokens: Mutex<HashMap<String, String>>,
     pub log: Mutex<Vec<String>>,
@@ -29,6 +30,10 @@ pub struct FakeEffects {
 impl FakeEffects {
     pub fn new(store: Arc<Store>, now_ms: i64) -> Self {
         Self {
+            account: Mutex::new(Some(crate::auth_session::AccountLease {
+                user_id: "user-1".into(),
+                epoch: 1,
+            })),
             store,
             tokens: Mutex::default(),
             log: Mutex::default(),
@@ -234,5 +239,13 @@ impl SessionEffects for FakeEffects {
         self.enter("close_conversation")?;
         self.conversations.lock().unwrap().remove(conversation_id);
         Ok(())
+    }
+}
+
+impl crate::auth_session::AuthSessionPort for FakeEffects {
+    fn current_account(
+        &self,
+    ) -> Result<Option<crate::auth_session::AccountLease>, crate::auth_session::AccountError> {
+        Ok(self.account.lock().unwrap().clone())
     }
 }

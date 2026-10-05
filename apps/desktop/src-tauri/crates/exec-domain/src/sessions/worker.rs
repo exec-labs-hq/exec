@@ -65,6 +65,7 @@ struct Pass<'a> {
     spec: AgentStartSpec,
     epoch: i64,
     cancel: &'a CancelToken,
+    account: Option<crate::auth_session::AccountLease>,
 }
 
 /// Walk one claimed request as far as it will go.
@@ -92,6 +93,7 @@ pub fn run_start(
         spec,
         epoch,
         cancel,
+        account: None,
     };
     loop {
         match pass.step() {
@@ -117,6 +119,21 @@ pub fn run_start(
 }
 
 impl Pass<'_> {
+    fn authorize(&mut self) -> Result<(), Stop> {
+        let account = self.effects.require(self.user()).map_err(|_| {
+            StartFailure::new(PauseCode::ProviderAuth, "Sign in to continue this Loop.")
+        })?;
+        if self.account.as_ref().is_some_and(|old| old != &account) {
+            return Err(StartFailure::new(
+                PauseCode::ProviderAuth,
+                "The signed-in account changed while this Loop was starting.",
+            )
+            .into());
+        }
+        self.account = Some(account);
+        Ok(())
+    }
+
     fn step(&mut self) -> Result<StartState, Stop> {
         if self.cancel.is_cancelled() {
             return Err(Stop::Fenced);
@@ -128,6 +145,7 @@ impl Pass<'_> {
             )
             .into());
         }
+        self.authorize()?;
         match self.request.state {
             StartState::Accepted => self.reserve_workspace(),
             StartState::WorkspaceReserved => self.make_workspace(),
@@ -181,6 +199,7 @@ impl Pass<'_> {
             .conversation_exists(&user, &self.request.conversation_id)
         {
             let worktree = self.request.worktree_path.clone().unwrap_or_default();
+            self.authorize()?;
             self.effects.spawn_session(&SpawnRequest {
                 user_id: user,
                 thread_id: self.request.thread_id.clone(),
@@ -218,6 +237,7 @@ impl Pass<'_> {
                 .into());
             }
             PromptState::NotSent => {
+                self.authorize()?;
                 self.effects.send_prompt(
                     &user,
                     &self.request.conversation_id,

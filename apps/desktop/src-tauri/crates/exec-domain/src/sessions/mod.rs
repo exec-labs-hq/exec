@@ -20,3 +20,6 @@ mod worker_failure_tests;
 mod worker_fixtures;
 #[cfg(test)]
 mod worker_tests;
+
+#[cfg(test)]
+mod worker_auth_tests;

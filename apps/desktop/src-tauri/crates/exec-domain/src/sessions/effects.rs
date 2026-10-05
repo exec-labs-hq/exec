@@ -75,7 +75,7 @@ pub struct SpawnRequest {
     pub capability: CapabilityGrant,
 }
 
-pub trait SessionEffects: Send + Sync {
+pub trait SessionEffects: crate::auth_session::AuthSessionPort + Send + Sync {
     fn now_ms(&self) -> i64;
     /// The agent is installed and on, the Exec tools can attach, and the guide is published.
     fn requirements(&self, user_id: &str, spec: &AgentStartSpec) -> Result<(), StartFailure>;

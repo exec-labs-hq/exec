@@ -81,6 +81,7 @@ fn lane(name: String, stop: Arc<AtomicBool>, mut step: impl FnMut() + Send + 'st
 pub(crate) fn start(services: &Services) -> LoopEngine {
     let stop = Arc::new(AtomicBool::new(false));
     let effects = Arc::new(DaemonSessionEffects {
+        accounts: services.accounts.clone(),
         store: services.store.clone(),
         harness: services.harness.clone(),
         tasks: services.tasks.clone(),
