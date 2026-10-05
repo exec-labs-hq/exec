@@ -1,7 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import type { GoalTabRun } from '../model/goal-tab.js';
-import { runRestartLabel } from '../model/run-restart-label.js';
+import { runRestartLabel } from '../../loops/model/run-restart-label.js';
 import { relativeRunAge, runStateMeta } from './goal-tab-presentation.js';
 
 export function GoalTabRunList({

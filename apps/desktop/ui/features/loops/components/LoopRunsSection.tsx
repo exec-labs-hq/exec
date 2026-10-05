@@ -4,7 +4,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../components/icons/index.js';
 import { goalTabGet } from '../../goals/api/goal-tab.js';
 import type { GoalTabRun } from '../../goals/model/goal-tab.js';
-import { runRestartLabel } from '../../goals/model/run-restart-label.js';
+import { runRestartLabel } from '../model/run-restart-label.js';
 import { SidebarStatusIcon, type WorktreeStatus } from '../../navigation/sidebar/SidebarStatusIcon.js';
 import { formatMoment } from '../model/loop-time-formatters.js';
 
