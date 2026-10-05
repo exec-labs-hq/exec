@@ -70,7 +70,7 @@ fn configured(supervisor: &DaemonSupervisor) -> Result<LaunchSpec, ServiceError>
         .parent()
         .and_then(Path::parent)
         .and_then(Path::parent);
-    if !bundle.is_some_and(|path| path.extension().is_some_and(|extension| extension == "app")) {
+    if bundle.is_none_or(|path| path.extension().is_none_or(|extension| extension != "app")) {
         return Err(engine_unavailable());
     }
     run(
