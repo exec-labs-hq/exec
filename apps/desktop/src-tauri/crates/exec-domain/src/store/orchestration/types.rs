@@ -333,6 +333,8 @@ pub enum AdmissionRefusal {
     WorkerLimit,
     MutationLimit,
     WriteLeaseHeld,
+    /// The Loop Run these children belong to has finished.
+    ParentClosed,
 }
 
 impl AdmissionRefusal {
@@ -343,6 +345,7 @@ impl AdmissionRefusal {
             Self::WorkerLimit => "worker_limit_reached",
             Self::MutationLimit => "mutation_worker_limit_reached",
             Self::WriteLeaseHeld => "write_lease_held",
+            Self::ParentClosed => "parent_closed",
         }
     }
 }

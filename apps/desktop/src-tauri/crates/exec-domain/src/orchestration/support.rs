@@ -21,6 +21,10 @@ pub fn refusal_error(reason: crate::store::orchestration::AdmissionRefusal) -> S
             "Another worker is already changing files in this worktree.",
             true,
         ),
+        ParentClosed => (
+            "This Loop Run has finished, so it cannot start more work.",
+            false,
+        ),
     };
     ServiceError::new(reason.code(), message, retryable)
 }

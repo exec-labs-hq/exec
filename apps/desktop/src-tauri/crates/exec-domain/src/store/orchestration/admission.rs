@@ -1,5 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
+use super::super::child_gate::loop_parent;
 use super::super::{db_error, Store};
 use super::admission_support::{
     acquire_lease, count_active_mutation_workers, count_active_workers,
@@ -115,6 +116,14 @@ impl Store {
             return Ok(AdmissionOutcome::Refused(
                 AdmissionRefusal::DelegationDisabled,
             ));
+        }
+
+        // A finished Loop Run admits no child, and a finished Run never gets a
+        // new chat Run made for it under the same conversation.
+        if loop_parent(&transaction, request.parent_conversation_id)?
+            .is_some_and(|parent| !parent.open)
+        {
+            return Ok(AdmissionOutcome::Refused(AdmissionRefusal::ParentClosed));
         }
 
         // Two independent bounds, checked in order of what they protect.

@@ -7,6 +7,7 @@ pub mod artifacts;
 pub use artifacts::ItemArtifactSummary;
 pub mod backup;
 pub mod checkouts;
+pub mod child_gate;
 pub mod conversations;
 pub mod data_collection;
 pub mod integrity;

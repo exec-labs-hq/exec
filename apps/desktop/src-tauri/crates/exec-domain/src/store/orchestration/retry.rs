@@ -54,6 +54,18 @@ impl Store {
         let Some((thread_id, capability, generation)) = row else {
             return Err("That worker is unavailable.".into());
         };
+        let closed: bool = transaction
+            .query_row(
+                "SELECT run.loop_id IS NOT NULL AND (run.phase='settled' OR run.children_closed_at_ms IS NOT NULL)
+                 FROM orchestration_workers AS worker JOIN runs AS run ON run.id=worker.run_id
+                 WHERE worker.id=?1",
+                params![worker_id],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        if closed {
+            return Ok(AdmissionOutcome::Refused(AdmissionRefusal::ParentClosed));
+        }
         let mutating = MutationCapability::parse(&capability) == MutationCapability::Mutating;
 
         // A live attempt is not replaced. Stopping one is a separate, explicit
