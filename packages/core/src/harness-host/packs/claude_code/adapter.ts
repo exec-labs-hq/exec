@@ -48,6 +48,7 @@ import type {
   HarnessModel,
 } from '../../protocol.js';
 import { allowlistedEnvironment, type SpawnFn } from '../../transport/childProcessChannel.js';
+import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import {
   execMcpChildEnvironment,
   execMcpFromEnv,
@@ -293,6 +294,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       harnessId: CLAUDE_CODE_HARNESS_ID,
     });
     const instructions = restricted ? null : browserToolDeveloperInstructions(execMcp);
+    const sessionEnvironment = sessionEnvironmentForChild(
+      { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
+      globalThis.process.env.PATH,
+    );
     return {
       cwd: request.worktreePath,
       ...(request.modelId ? { model: request.modelId } : {}),
@@ -326,6 +331,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       env: {
         ...this.sdkEnvironment(restricted),
         ...(restricted ? {} : execMcpChildEnvironment(execMcp)),
+        ...sessionEnvironment,
       },
       spawnClaudeCodeProcess: (spawnOptions) => {
         const spawnFn = this.options.spawnFn ?? spawn;
@@ -334,6 +340,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           env: {
             ...this.sdkEnvironment(restricted),
             ...(restricted ? {} : execMcpChildEnvironment(execMcp)),
+            ...sessionEnvironment,
             ...(spawnOptions.env ?? {}),
           },
           stdio: ['pipe', 'pipe', 'pipe'],

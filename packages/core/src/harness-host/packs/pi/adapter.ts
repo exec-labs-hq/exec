@@ -8,7 +8,7 @@
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
-import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
+import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -258,7 +258,10 @@ export class PiAdapter implements HarnessAdapter {
           ]
         : ['--mode', 'rpc'],
       cwd: request.worktreePath,
-      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+      env: sessionEnvironmentForChild(
+        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
+        globalThis.process.env.PATH,
+      ),
       logTag: PI_HARNESS_ID,
       spawnFn: this.options.spawnFn,
     });

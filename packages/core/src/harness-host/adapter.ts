@@ -57,6 +57,13 @@ export interface CreateSessionRequest {
   readonly sessionMode?: 'tool_free_output';
   /** Fixed daemon-issued process controls. Never an arbitrary environment map. */
   readonly delegationEnvironment?: WorkerDelegationEnvironment;
+  /** The plan folder of a Plan-mode chat. Independent of any delegation. */
+  readonly planningEnvironment?: PlanningEnvironment;
+}
+
+/** Where a Plan-mode agent writes its plan. Only `EXEC_PLANNING_DIR` derives from it. */
+export interface PlanningEnvironment {
+  readonly directory: string;
 }
 
 export interface WorkerDelegationEnvironment {
@@ -67,8 +74,6 @@ export interface WorkerDelegationEnvironment {
   readonly runDir?: string;
   /** File-control run identity. Present with all other file-control fields. */
   readonly runId?: string;
-  /** Absolute native-authorized plan directory for a Plan-mode root only. */
-  readonly planningDirectory?: string;
   /** File-control worker identity. Present with all other file-control fields. */
   readonly workerId?: string;
   /** File-control attempt generation. Present with all other file-control fields. */

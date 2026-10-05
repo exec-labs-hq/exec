@@ -458,7 +458,8 @@ export class HarnessHost {
       case 'session.create': {
         this.requireNoLiveBindingForCreate(request);
         this.requireSessionCapacity();
-        if (request.sessionMode === 'tool_free_output' && request.delegationEnvironment !== undefined) {
+        if (request.sessionMode === 'tool_free_output'
+          && (request.delegationEnvironment !== undefined || request.planningEnvironment !== undefined)) {
           throw new AdapterError('invalid_request', 'Private lesson writers cannot receive worker capabilities.');
         }
         const adapter = this.requireAdapter(request.harnessId);
@@ -477,6 +478,7 @@ export class HarnessHost {
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
           delegationEnvironment: request.delegationEnvironment,
+          planningEnvironment: request.planningEnvironment,
           sessionMode: request.sessionMode,
         });
         return await this.bind(
@@ -513,6 +515,7 @@ export class HarnessHost {
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
           delegationEnvironment: request.delegationEnvironment,
+          planningEnvironment: request.planningEnvironment,
         };
         const ready = await adapter.resume(resume);
         return await this.bind(
