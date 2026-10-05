@@ -9,7 +9,6 @@ export interface WorkspaceComposerDockProps {
   voiceMode: boolean;
   taskOrNoThread: boolean;
   hasDocument: boolean;
-  suppressConversation: boolean;
   renderTaskSurface: () => ReactNode;
   renderDocumentSurface: () => ReactNode;
   renderVoiceSurface: () => ReactNode;
@@ -29,7 +28,6 @@ export function WorkspaceComposerDock({
   voiceMode,
   taskOrNoThread,
   hasDocument,
-  suppressConversation,
   renderTaskSurface,
   renderDocumentSurface,
   renderVoiceSurface,
@@ -43,9 +41,7 @@ export function WorkspaceComposerDock({
       ? renderDocumentSurface()
       : voiceMode
         ? renderVoiceSurface()
-        : suppressConversation
-          ? null
-          : renderConversationSurface();
+        : renderConversationSurface();
 
   return (
     /* Workspace-owned voice anchor: follows the center column as either side

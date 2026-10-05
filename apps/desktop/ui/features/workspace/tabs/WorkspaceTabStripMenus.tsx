@@ -25,7 +25,6 @@ interface WorkspaceTabStripMenusProps {
   onRequestRename: (id: string) => void;
   onTogglePin: (id: string) => void;
   onSplit: (id: string, side: 'left' | 'right') => void;
-  onTrackConversation: (conversationId: string) => Promise<void>;
   onNewTerminal: () => void;
   onNewMarkdown: () => void;
   onNewBrowser: () => void;
@@ -52,7 +51,6 @@ export function WorkspaceTabStripMenus({
   onRequestRename,
   onTogglePin,
   onSplit,
-  onTrackConversation,
   onNewTerminal,
   onNewMarkdown,
   onNewBrowser,
@@ -97,7 +95,6 @@ export function WorkspaceTabStripMenus({
         onRequestRename={onRequestRename}
         onTogglePin={onTogglePin}
         onSplit={onSplit}
-        onTrackConversation={onTrackConversation}
       />
       <WorkspaceTabCreateMenu
         target={createMenu}

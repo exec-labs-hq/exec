@@ -12,14 +12,12 @@ import { CodeEditor } from '../documents/code/public.js';
 import { OutputView } from '../documents/output/public.js';
 import { DocumentView } from '../documents/reader/public.js';
 import { DiffView } from '../diffs/public.js';
-import { GoalTabPage } from '../../goals/public.js';
 import { TerminalView, type TerminalPromptAgent } from '../../terminal/public.js';
 import { BrowserView } from '../browser/public.js';
 import { ComputerView } from '../computer/public.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
-  GoalTabView,
   MarkdownWorkspaceTab,
 } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
@@ -60,7 +58,6 @@ export interface WorkspaceTabContentAdapterProps {
   /** Close a terminal tab. The right-rail strip it used to minimise into is gone. */
   onCloseTerminal: (tabId: string) => void;
   onNavigate: (target: string) => void;
-  onGoalViewChange: (tabId: string, view: GoalTabView) => void;
   onBrowserPageChange?: (tabId: string, page: { url: string; title: string }) => void;
   onOpenBrowserUrl?: (url: string) => void;
   onForkToManaged?: (harnessId: string, displayName: string) => void;
@@ -92,22 +89,11 @@ export function WorkspaceTabContentAdapter({
   onCloseTerminal,
   onSnapshotLoaded,
   onNavigate,
-  onGoalViewChange,
   onBrowserPageChange,
   onOpenBrowserUrl,
   onForkToManaged,
   onForkToTerminal,
 }: WorkspaceTabContentAdapterProps): React.JSX.Element {
-  if (tab.kind === 'goal') {
-    return (
-      <GoalTabPage
-        key={tab.goalId}
-        goalId={tab.goalId}
-        initialView={tab.view}
-        onViewChange={(view) => onGoalViewChange(tab.id, view)}
-      />
-    );
-  }
   if (tab.kind === 'chat') {
     if (!tab.sessionId) {
       return <div className="flex h-full items-center justify-center text-center"><p className="type-caption text-muted-foreground">Choose a coding agent and send a task to start this conversation.</p></div>;

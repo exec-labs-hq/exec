@@ -45,23 +45,6 @@ test('workspace split selection preserves empty, side, and bounded geometry rule
   assert.equal(workspaceSplitRatioForLeftWidth(300, 150, bounds), 150 / 299);
 });
 
-test('a Goal tab retains a legacy Plan identity without changing workspace layout', () => {
-  const goalTab: WorkspaceTabsState = {
-    tabs: [{
-      id: 'goal',
-      kind: 'goal' as const,
-      title: 'Authentication',
-      goalId: 'goal-auth',
-      planId: 'plan-auth',
-      view: 'runs' as const,
-    }],
-    activeId: 'goal',
-  };
-  const active = selectWorkspaceLayout(goalTab, null).activeWorkspaceTab;
-  assert.equal(active?.kind, 'goal');
-  assert.equal(active?.planId, 'plan-auth');
-});
-
 test('workspace split runtime owns derivation, observer cleanup, and split reconciliation', () => {
   assert.match(workspaceRuntime, /useWorkspaceLayout/);
   assert.match(workspaceRuntime, /const layout = useWorkspaceLayout\(\{[\s\S]*?hasActiveThread: activeThread !== null,[\s\S]*?isLive: root\.routeState\.isLive,[\s\S]*?workspaceTabs: tabs\.workspaceTabs,/);

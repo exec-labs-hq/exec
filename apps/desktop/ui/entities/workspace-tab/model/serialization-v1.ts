@@ -66,15 +66,6 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             delegation: tab.delegation,
           };
         }
-        case 'goal':
-          return {
-            ...base,
-            goalId: tab.goalId,
-            planId: tab.planId,
-            // Never persist the removed Plan subview again. A pre-retirement tab
-            // stays a Goal tab and returns to its ordinary Activity view.
-            view: tab.view === 'plan' ? 'runs' : tab.view,
-          };
         case 'edit':
           return {
             ...base,

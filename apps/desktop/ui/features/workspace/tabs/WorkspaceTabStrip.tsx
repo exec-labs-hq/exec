@@ -25,7 +25,6 @@ export interface WorkspaceTabStripProps {
   onRename: (id: string, title: string) => void;
   onTogglePin: (id: string) => void;
   onSplit: (id: string, side: 'left' | 'right') => void;
-  onTrackConversation: (conversationId: string) => Promise<void>;
   /** The document an agent is currently writing, if any. */
   agentOwnedTabId?: string | null;
   /** Tabs whose agent is working, rendered as a living underline. */
@@ -64,7 +63,6 @@ export function WorkspaceTabStrip({
   onRename,
   onTogglePin,
   onSplit,
-  onTrackConversation,
   agentOwnedTabId = null,
   workingTabIds = EMPTY_WORKING_TAB_IDS,
   allowNewChat = true,
@@ -194,7 +192,6 @@ export function WorkspaceTabStrip({
         onRequestRename={beginRename}
         onTogglePin={onTogglePin}
         onSplit={onSplit}
-        onTrackConversation={onTrackConversation}
         onNewTerminal={onNewTerminal}
         onNewMarkdown={onNewMarkdown}
         onNewBrowser={onNewBrowser}

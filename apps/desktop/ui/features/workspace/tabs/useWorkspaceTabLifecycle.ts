@@ -4,7 +4,6 @@ import { closeTab, renameTab, type WorkspaceTabsState } from '../../../entities/
 import { renameHarnessConversation } from '../../../platform/tauri/harness/conversations.js';
 
 interface UseWorkspaceTabLifecycleOptions {
-  confirmLeave: () => Promise<boolean>;
   dismissWorkspaceTabs: (ids: readonly string[]) => Promise<boolean>;
   documentAgentTabId: string | null;
   invalidateConversationList: () => void;
@@ -17,7 +16,6 @@ interface UseWorkspaceTabLifecycleOptions {
 
 /** Closes workspace views and durably renames saved conversation tabs. */
 export function useWorkspaceTabLifecycle({
-  confirmLeave,
   dismissWorkspaceTabs,
   documentAgentTabId,
   invalidateConversationList,
@@ -50,12 +48,8 @@ export function useWorkspaceTabLifecycle({
         setRepositoryFlowError("The browser tab couldn't be closed. Try again.");
       });
     };
-    if (tab?.kind === 'goal' && workspaceTabsRef.current.activeId === id) {
-      void confirmLeave().then((mayLeave) => { if (mayLeave) close(); });
-      return;
-    }
     close();
-  }, [confirmLeave, dismissWorkspaceTabs, documentAgentTabId, setWorkspaceTabs, stopDocumentAgent, workspaceTabsRef]);
+  }, [dismissWorkspaceTabs, documentAgentTabId, setWorkspaceTabs, stopDocumentAgent, workspaceTabsRef]);
 
   const renameWorkspaceTab = useCallback((id: string, title: string): void => {
     const tab = workspaceTabs.tabs.find((item) => item.id === id);
