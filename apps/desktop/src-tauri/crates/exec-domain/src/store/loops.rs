@@ -6,6 +6,7 @@
 mod agent_view;
 mod continuation;
 mod definition_materialization;
+mod engine_queries;
 mod events;
 mod loop_creation;
 mod loop_rows;
@@ -37,6 +38,7 @@ mod types;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
 pub use agent_view::{HistoryPursuit, LoopStatus, DEFAULT_HISTORY, MAX_HISTORY};
+pub use engine_queries::{OverdueRun, UnclosedRun};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
 pub(in crate::store) use pause::pause_run;
 pub use pause::PauseOutcome;
@@ -52,6 +54,9 @@ pub use types::{
 #[cfg(test)]
 #[path = "loops/agent_view_tests.rs"]
 mod agent_view_tests;
+#[cfg(test)]
+#[path = "loops/engine_queries_tests.rs"]
+mod engine_queries_tests;
 #[cfg(test)]
 #[path = "loops/loop_creation_tests.rs"]
 mod loop_creation_tests;
