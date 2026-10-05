@@ -6,6 +6,30 @@ use exec_domain::store::orchestration::{
     AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
 };
 
+pub mod native_account;
+
+pub fn assert_wire_cannot_attest_account(socket: &Path, token: &str) {
+    let result = exec_daemon::client::connect(
+        socket,
+        token,
+        exec_daemon::wire::WirePrincipal {
+            user_id: "unattested-user".into(),
+            user: None,
+            organization_id: None,
+            organization_role: None,
+        },
+    );
+    match result {
+        Err(exec_daemon::client::DaemonClientError::Operation(error)) => {
+            assert_eq!(
+                serde_json::to_value(error.code).unwrap(),
+                serde_json::json!("unauthorized")
+            );
+        }
+        _ => panic!("wire authentication must not attest an arbitrary account"),
+    }
+}
+
 pub fn scratch_root() -> PathBuf {
     // Unix socket addresses have a small kernel-defined pathname limit. Keep
     // this isolated root deliberately short rather than relying on a long
