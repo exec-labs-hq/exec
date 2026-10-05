@@ -40,18 +40,10 @@ const (
 	CapabilityDomainsManage       Capability = "domains.manage"
 	CapabilityUsageReadSelf       Capability = "usage.read_self"
 	CapabilityUsageReadAll        Capability = "usage.read_all"
-	// Loops. Reading is an ordinary member capability, so a team can see what
-	// their organization automates. Writing is narrower than it looks: the
-	// capability admits the request, and the loops service then requires the
-	// authenticated user to be the Loop's owner, because a Loop's records are
-	// claims about what happened on one specific person's Mac and only that Mac
-	// can make them. There is no device registry yet to widen this safely.
-	CapabilityLoopsRead  Capability = "loops.read"
-	CapabilityLoopsWrite Capability = "loops.write"
 	// Orchestration configuration - delegation settings, roles, and authored
 	// skills - is shared team state, so reading and writing it are both ordinary
-	// member capabilities, like loops. A role a teammate
-	// defines is the team's, not one admin's.
+	// member capabilities. A role a teammate defines is the team's, not one
+	// admin's.
 	CapabilityOrchestrationRead  Capability = "orchestration.read"
 	CapabilityOrchestrationWrite Capability = "orchestration.write"
 )
@@ -61,8 +53,6 @@ var memberCapabilities = []Capability{
 	CapabilityOrganizationRead,
 	CapabilityMembersRead,
 	CapabilityUsageReadSelf,
-	CapabilityLoopsRead,
-	CapabilityLoopsWrite,
 	CapabilityOrchestrationRead,
 	CapabilityOrchestrationWrite,
 }

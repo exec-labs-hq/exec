@@ -18,7 +18,6 @@ type Dependencies struct {
 	Realtime          *handlers.Realtime
 	Organizations     *handlers.Organizations
 	OrganizationUsage *handlers.OrganizationUsage
-	Loops             *handlers.Loops
 	Orchestration     *handlers.Orchestration
 	Inference         *handlers.Inference
 	// OrganizationMemberships authorizes routes that act on a user's own data
@@ -61,9 +60,6 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		}
 		if d.Organizations != nil {
 			mountOrganizations(p, d.Organizations, d.OrganizationUsage, d.OrganizationMemberships)
-		}
-		if d.Loops != nil {
-			mountLoops(p, d.Loops)
 		}
 		if d.Orchestration != nil {
 			mountOrchestration(p, d.Orchestration)
@@ -149,24 +145,6 @@ func mountOrganizations(r chi.Router, h *handlers.Organizations, usage *handlers
 			// the caller unless they also hold usage.read_all.
 			scoped.With(capability(organizations.CapabilityUsageReadSelf)).Get("/usage", usage.Get)
 		}
-	})
-}
-
-// mountLoops registers the org-scoped Loop routes.
-//
-// Both write routes are PUTs of complete state addressed by a client-reserved
-// id, because the sender is a device republishing what it already decided. That
-// makes every write idempotent, which is the only property that survives the
-// retries a laptop on an unreliable network will perform. Ownership is enforced
-// inside the service, not by the capability alone.
-func mountLoops(r chi.Router, h *handlers.Loops) {
-	r.Route("/v1/organizations/{organization_id}/loops", func(scoped chi.Router) {
-		scoped.Use(authmw.RequireActiveOrganization)
-		scoped.With(capability(organizations.CapabilityLoopsRead)).Get("/", h.List)
-		scoped.With(capability(organizations.CapabilityLoopsRead)).Get("/{loop_id}", h.Get)
-		scoped.With(capability(organizations.CapabilityLoopsWrite)).Put("/{loop_id}", h.Put)
-		scoped.With(capability(organizations.CapabilityLoopsRead)).Get("/{loop_id}/runs", h.ListRuns)
-		scoped.With(capability(organizations.CapabilityLoopsWrite)).Put("/{loop_id}/runs/{run_id}", h.PutRun)
 	})
 }
 
