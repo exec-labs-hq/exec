@@ -3,7 +3,7 @@
 
 use exec_domain::exec::plan::{parse_file_name, parse_folder_name};
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::goals::PlanQueryError;
+use exec_domain::store::checkouts::ArtifactQueryError;
 use serde::Deserialize;
 
 use super::support::{invalid_request, repository_unavailable, storage_error};
@@ -57,21 +57,21 @@ fn file(
 }
 
 /// Plan Board and review query failures as stable codes.
-pub(super) fn plan_error(error: PlanQueryError) -> ServiceError {
+pub(super) fn plan_error(error: ArtifactQueryError) -> ServiceError {
     match error {
-        PlanQueryError::RepositoryUnavailable => repository_unavailable(),
-        PlanQueryError::InvalidArgument => invalid_request("That plan request is invalid."),
-        PlanQueryError::FileUnavailable => ServiceError::new(
+        ArtifactQueryError::RepositoryUnavailable => repository_unavailable(),
+        ArtifactQueryError::InvalidArgument => invalid_request("That plan request is invalid."),
+        ArtifactQueryError::FileUnavailable => ServiceError::new(
             "plan_file_unavailable",
             "That plan file is unavailable.",
             false,
         ),
-        PlanQueryError::WorkspaceUnavailable => ServiceError::new(
+        ArtifactQueryError::WorkspaceUnavailable => ServiceError::new(
             "workspace_unavailable",
             "That workspace is unavailable.",
             false,
         ),
-        PlanQueryError::Storage(detail) => storage_error(detail),
+        ArtifactQueryError::Storage(detail) => storage_error(detail),
     }
 }
 

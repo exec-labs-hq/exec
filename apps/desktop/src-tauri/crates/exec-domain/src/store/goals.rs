@@ -39,7 +39,6 @@ pub(crate) use crate::goal::schedule::{Schedule, ScheduleState};
 pub(crate) use admission::{ensure_chat_goal, ensure_chat_run, ChatRunAdmission};
 pub use conversation_tracking::TrackedConversationGoal;
 pub(crate) use mutations::archive_repository_goals_in_transaction;
-pub use plan_board::PlanQueryError;
 pub use review_reports::{PlanReviews, WorkspaceReviews};
 pub use run_access::{RunOpenLocation, RunQueueDepths, RunReportSources};
 pub use run_admission_types::{GoalRunAdmission, GoalRunSkipReason};

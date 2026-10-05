@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 pub mod artifacts;
 pub use artifacts::ItemArtifactSummary;
 pub mod backup;
+pub mod checkouts;
 pub mod conversations;
 pub mod data_collection;
 pub mod goals;

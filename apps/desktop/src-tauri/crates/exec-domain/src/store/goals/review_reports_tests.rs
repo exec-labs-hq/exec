@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use super::plan_board_tests::{fixture, plan, put};
-use crate::store::goals::PlanQueryError;
+use crate::store::checkouts::ArtifactQueryError;
 use crate::store::orchestration::ControlRunRequest;
 
 /// A valid report with one open and one resolved finding.
@@ -120,11 +120,11 @@ fn a_workspace_must_be_the_users_active_chat_in_that_repository() {
 
     assert_eq!(
         unavailable("user-1", "repo-1", "thread-missing"),
-        PlanQueryError::WorkspaceUnavailable
+        ArtifactQueryError::WorkspaceUnavailable
     );
     assert_eq!(
         unavailable("user-2", "repo-1", "thread-1"),
-        PlanQueryError::RepositoryUnavailable
+        ArtifactQueryError::RepositoryUnavailable
     );
     f.store
         .lock_connection()
@@ -136,7 +136,7 @@ fn a_workspace_must_be_the_users_active_chat_in_that_repository() {
         .unwrap();
     assert_eq!(
         unavailable("user-1", "repo-1", "thread-1"),
-        PlanQueryError::WorkspaceUnavailable
+        ArtifactQueryError::WorkspaceUnavailable
     );
 }
 
@@ -168,6 +168,6 @@ fn a_plan_lists_its_reviews_from_every_checkout_and_its_card_shows_the_newest() 
     assert_eq!((digest.open_count, digest.total_count), (1, 2));
     assert_eq!(
         f.store.plan_reviews("user-1", "repo-1", "../x"),
-        Err(PlanQueryError::InvalidArgument)
+        Err(ArtifactQueryError::InvalidArgument)
     );
 }

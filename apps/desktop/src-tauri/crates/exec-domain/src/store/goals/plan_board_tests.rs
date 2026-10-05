@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::store::goals::PlanQueryError;
+use crate::store::checkouts::ArtifactQueryError;
 use crate::store::orchestration::ControlRunRequest;
 use crate::store::Store;
 
@@ -162,7 +162,7 @@ fn another_users_repository_is_unavailable() {
             .plan_file("user-2", "repo-1", "EXE-1-a", "plan.md")
             .map(drop),
     ] {
-        assert_eq!(result, Err(PlanQueryError::RepositoryUnavailable));
+        assert_eq!(result, Err(ArtifactQueryError::RepositoryUnavailable));
     }
 }
 
@@ -220,8 +220,8 @@ fn files_are_read_by_validated_names_only() {
             .unwrap(),
         "the request\n"
     );
-    let invalid = PlanQueryError::InvalidArgument;
-    let missing = PlanQueryError::FileUnavailable;
+    let invalid = ArtifactQueryError::InvalidArgument;
+    let missing = ArtifactQueryError::FileUnavailable;
     for (folder, file, expected) in [
         ("EXE-42-port", "../../secret.md", &invalid),
         ("EXE-42-port", "/etc/passwd", &invalid),

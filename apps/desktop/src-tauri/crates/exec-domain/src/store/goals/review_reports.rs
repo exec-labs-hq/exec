@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
+use super::super::checkouts::{artifact_storage, ArtifactQueryError};
 use super::super::Store;
-use super::plan_board::{storage, PlanQueryError};
 use crate::exec::plan::parse_folder_name;
 use crate::exec::review::scan::{report_names, scan_reviews};
 use crate::exec::review::view::{report_view, ReviewReportView};
@@ -58,7 +58,7 @@ impl Store {
         user_id: &str,
         repository_id: &str,
         thread_id: &str,
-    ) -> Result<WorkspaceReviews, PlanQueryError> {
+    ) -> Result<WorkspaceReviews, ArtifactQueryError> {
         let project = self.plan_project(user_id, repository_id)?;
         let (checkout, plan_folder) = self.review_workspace(user_id, repository_id, thread_id)?;
         let root = &project.checkouts.paths[0];
@@ -86,8 +86,8 @@ impl Store {
         user_id: &str,
         repository_id: &str,
         folder: &str,
-    ) -> Result<PlanReviews, PlanQueryError> {
-        parse_folder_name(folder).map_err(|_| PlanQueryError::InvalidArgument)?;
+    ) -> Result<PlanReviews, ArtifactQueryError> {
+        parse_folder_name(folder).map_err(|_| ArtifactQueryError::InvalidArgument)?;
         let project = self.plan_project(user_id, repository_id)?;
         let reports = scan_reviews(&project.checkouts.paths)
             .reports
@@ -109,8 +109,8 @@ impl Store {
         user_id: &str,
         repository_id: &str,
         thread_id: &str,
-    ) -> Result<(PathBuf, Option<String>), PlanQueryError> {
-        let connection = self.lock_connection().map_err(storage)?;
+    ) -> Result<(PathBuf, Option<String>), ArtifactQueryError> {
+        let connection = self.lock_connection().map_err(artifact_storage)?;
         connection
             .query_row(
                 WORKSPACE_QUERY,
@@ -118,8 +118,8 @@ impl Store {
                 |row| Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?)),
             )
             .optional()
-            .map_err(storage)?
-            .ok_or(PlanQueryError::WorkspaceUnavailable)
+            .map_err(artifact_storage)?
+            .ok_or(ArtifactQueryError::WorkspaceUnavailable)
     }
 }
 

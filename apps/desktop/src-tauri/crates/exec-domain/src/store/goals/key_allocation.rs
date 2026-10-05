@@ -7,7 +7,7 @@
 
 use rusqlite::Connection;
 
-use super::plan_board::repository_checkouts;
+use super::super::checkouts::repository_checkouts;
 use crate::exec::plan::scan::highest_plan_number;
 use crate::goal::{next_goal_key, GoalKey, KeyPrefix};
 
