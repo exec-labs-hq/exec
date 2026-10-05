@@ -10,6 +10,7 @@ mod reconciliation;
 mod records;
 mod types;
 
+pub(in crate::store) use reconciliation::upsert_within;
 pub use types::{
     InboxCursor, InboxFilter, NotificationRecord, NotificationSummary, NotificationWrite,
 };

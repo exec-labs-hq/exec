@@ -18,7 +18,7 @@ mod types;
 pub(crate) use chat_admission::{ensure_chat_run, ChatRunAdmission};
 pub(crate) use records::{row_to_run, RUN_COLUMNS};
 pub use run_admission_types::{LoopRunAdmission, LoopRunSkipReason};
-pub use schedule_runtime_types::{ClaimedRunJob, OpenRunCondition, RunNotice};
+pub use schedule_runtime_types::{ClaimedRunJob, OpenRunCondition, PausedCondition, RunNotice};
 pub use terminal_admission::TerminalRunAdmission;
 pub use terminal_reports::TerminalRunReport;
 pub use types::{NewRun, RunCursor, RunListPage, RunRecord, RunTrigger};

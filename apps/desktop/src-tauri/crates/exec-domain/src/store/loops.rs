@@ -4,11 +4,14 @@
 //! The append-only Run journal remains beneath the repository exec tree.
 
 mod definition_materialization;
+mod events;
 mod loop_creation;
 mod loop_rows;
 mod loop_runs;
 mod manual_admission;
 mod mutations;
+mod pause;
+mod pause_notice;
 #[cfg(test)]
 mod run_fixtures;
 mod schedule;
@@ -23,6 +26,8 @@ mod types;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
+pub use pause::PauseOutcome;
+pub use pause_notice::{notice_body, paused_condition_notification};
 pub use schedule_definition_types::LoopDefinition;
 pub use types::{
     CreateLoop, CreateUnscheduledLoop, LoopDetail, LoopRecord, LoopSchedule, LoopScheduleAdmission,
@@ -35,6 +40,9 @@ mod loop_creation_tests;
 #[cfg(test)]
 #[path = "loops/mutation_tests.rs"]
 mod mutation_tests;
+#[cfg(test)]
+#[path = "loops/pause_tests.rs"]
+mod pause_tests;
 #[cfg(test)]
 #[path = "loops/schedule_admission_tests.rs"]
 mod schedule_admission_tests;

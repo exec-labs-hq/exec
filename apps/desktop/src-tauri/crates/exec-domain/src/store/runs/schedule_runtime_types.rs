@@ -37,4 +37,15 @@ pub struct OpenRunCondition {
     pub phase: RunPhase,
     pub outcome: Option<RunOutcome>,
     pub occurred_at_ms: i64,
+    /// Set for a pursuit that paused: the inbox row is then built from what the
+    /// pause saved, so it is the very row the pause transaction wrote.
+    pub pause: Option<PausedCondition>,
+}
+
+/// What a pause saved on its Run.
+#[derive(Debug, Clone)]
+pub struct PausedCondition {
+    pub pursuit_id: String,
+    pub code: crate::loops::failure::PauseCode,
+    pub issue: String,
 }

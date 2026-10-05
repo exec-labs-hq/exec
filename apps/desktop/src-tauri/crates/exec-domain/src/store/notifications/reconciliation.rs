@@ -82,7 +82,7 @@ impl Store {
 
 /// The one write, so the single-fact path and the reconciling path cannot
 /// diverge in what an upsert means.
-fn upsert_within(
+pub(in crate::store) fn upsert_within(
     connection: &rusqlite::Connection,
     user_id: &str,
     organization_id: &str,

@@ -139,6 +139,9 @@ fn event_write(notice: &RunNotice, occurred_at_ms: i64) -> NotificationWrite {
 }
 
 fn condition_write(condition: &OpenRunCondition) -> NotificationWrite {
+    if let Some(write) = crate::store::loops::paused_condition_notification(condition) {
+        return write;
+    }
     let kind = notification_kind(condition.phase, condition.outcome);
     NotificationWrite {
         kind: kind.into(),
