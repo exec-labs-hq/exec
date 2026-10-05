@@ -46,6 +46,8 @@ pub struct Services {
     /// The one live native-session authority used by foreground dispatch and
     /// background loops. It holds no persisted bearer credential.
     pub session: Arc<SessionAuthority>,
+    /// Secure native account authority retained when the Console disconnects.
+    pub accounts: Arc<crate::accounts::AccountAuthority>,
     pub cloud: Arc<DaemonCloudGateway>,
     /// In-memory grants for supervised coding agents. These are distinct from
     /// the desktop channel token and disappear when execd exits.

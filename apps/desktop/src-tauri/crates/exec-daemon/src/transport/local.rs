@@ -164,6 +164,20 @@ fn authenticate<I: ConnectionIo>(
             principal,
             session_epoch,
         }) if token.verify(&presented) && principal.as_ref().is_none_or(valid_principal) => {
+            #[cfg(test)]
+            services
+                .accounts
+                .attest_fixture(principal.as_ref().map(|p| p.user_id.as_str()));
+            if principal
+                .as_ref()
+                .is_some_and(|p| !services.accounts.permits(&p.user_id))
+            {
+                reject(
+                    io,
+                    ServiceError::new("unauthorized", "Sign in to continue.", false),
+                )?;
+                return Ok(None);
+            }
             if !persist_public_user(services, principal.as_ref()) {
                 reject(
                     io,

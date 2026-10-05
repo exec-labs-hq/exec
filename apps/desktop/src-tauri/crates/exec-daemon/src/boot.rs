@@ -5,13 +5,15 @@
 //! must use exactly the same artifact and workspace locations as the desktop
 //! shell it replaces, while tests can still use isolated temporary roots.
 
+mod background;
+use background::start_background_loops;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use exec_domain::agent_sessions::{AgentSessionService, CodingHarnessUsageService};
 use exec_domain::event_sink::EventSink;
 use exec_domain::harness_host::runtime::{HarnessHostRuntime, HarnessRuntimeCapabilities};
-use exec_domain::loops::schedule::runner::{self, LoopScheduleHost};
 use exec_domain::loops::schedule::runtime::LoopScheduleRuntime;
 use exec_domain::orchestration::skills::publish_first_use;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
@@ -22,8 +24,7 @@ use exec_domain::terminal_agents::TerminalAgentService;
 use exec_domain::{Clock, SystemClock};
 
 use crate::capabilities::{
-    DaemonCloudGateway, DaemonHarnessSecrets, DaemonNotificationDelivery, DaemonRequestDiagnostics,
-    SessionAuthority,
+    DaemonCloudGateway, DaemonHarnessSecrets, DaemonRequestDiagnostics, SessionAuthority,
 };
 use crate::delegation::DelegationAuthority;
 use crate::lock::DataRootLock;
@@ -141,37 +142,12 @@ fn boot_configured(
     let ptys = PtyManager::new();
     let private = PrivateRoots::from_app_data(data_root);
     let session = SessionAuthority::new();
+    #[cfg(not(test))]
+    let accounts = crate::accounts::AccountAuthority::open(data_root, store.clone());
+    #[cfg(test)]
+    let accounts = crate::accounts::AccountAuthority::fixture(store.clone());
     let cloud = DaemonCloudGateway::new(session.clone());
     let delegations = DelegationAuthority::new(&socket_path, packaged_execctl_directory());
-
-    let initial_user_and_thread: Option<(String, String, String)> = (|| {
-        let user_id: String = store
-            .lock_connection()
-            .ok()?
-            .query_row("SELECT id FROM users LIMIT 1", [], |r| r.get(0))
-            .ok()?;
-        let workspace = store.load_workspace(&user_id).ok()?;
-        let thread = workspace.threads.into_iter().next()?;
-        let conversation_id: String = store
-            .lock_connection()
-            .ok()?
-            .query_row(
-                "SELECT id FROM conversations WHERE thread_id=?1 ORDER BY updated_at DESC LIMIT 1",
-                [&thread.id],
-                |r| r.get(0),
-            )
-            .unwrap_or_else(|_| thread.id.clone());
-        Some((user_id, thread.id, conversation_id))
-    })();
-
-    if let Some((user_id, thread_id, conversation_id)) = initial_user_and_thread {
-        let principal = exec_domain::VerifiedPrincipal {
-            user_id,
-            organization_id: None,
-            organization_role: None,
-        };
-        let _ = delegations.issue_root(principal, thread_id, conversation_id);
-    }
 
     // A one-shot boot task: settle task conversations the previous process left
     // orphaned before any surface reads them.
@@ -238,9 +214,10 @@ fn boot_configured(
         Some(judge_executor.clone()),
     );
     mcp.registry().register(memory_provider).map_err(boxed)?;
-    mcp.set_authority(crate::mcp::StoreAuthority::new(
+    mcp.set_authority(crate::mcp::StoreAuthority::with_accounts(
         store.clone(),
         clock.clone(),
+        accounts.clone(),
     ));
     mcp.registry()
         .register(crate::mcp::LoopsProvider::new(
@@ -261,6 +238,7 @@ fn boot_configured(
         operations,
         loop_runtime: loop_schedule_runtime.clone(),
         session: session.clone(),
+        accounts,
         cloud: cloud.clone(),
         delegations,
         app_tools: crate::mcp::AppTools::new(mcp.clone()),
@@ -336,148 +314,6 @@ fn build_background_runtime() -> tokio::runtime::Runtime {
         .build()
         .expect("build background runtime")
 }
-
-fn start_background_loops(
-    runtime: &tokio::runtime::Runtime,
-    services: &Services,
-    judge_executor: Arc<crate::memory::judge_exec::JudgeExecutor>,
-) {
-    let host = Arc::new(LoopScheduleHost {
-        runtime: services.loop_runtime.clone(),
-        store: services.store.clone(),
-        events: services.events.clone() as Arc<dyn EventSink>,
-        notifications: Arc::new(DaemonNotificationDelivery),
-        current_user: services.session.clone(),
-    });
-
-    let guard = runtime.enter();
-    runner::start(host);
-    runtime.spawn(exec_domain::store::backup::run_scheduled_backup(
-        services.store.clone(),
-        services.private_roots.backups.clone(),
-        services.harness.clone(),
-    ));
-    runtime.spawn(exec_domain::store::lifecycle::run_retention(
-        services.store.clone(),
-        services.private_roots.conversations.clone(),
-    ));
-    runtime.spawn(exec_domain::storage::reconciler::run(
-        services.store.clone(),
-        services.visible_roots.clone(),
-        services.private_roots.clone(),
-    ));
-    let outbox_store = services.store.clone();
-    let outbox_mgr = services.memory.manager().clone();
-    runtime.spawn(crate::memory::run_outbox_forwarder(
-        outbox_store,
-        outbox_mgr,
-        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-    ));
-    let lesson_writer = Arc::new(
-        crate::memory::writer_exec::WriterExecutor::new(
-            services.harness.clone(),
-            services.session.clone(),
-            &services.private_roots.root,
-        )
-        .with_terminal_agents(crate::memory::writer_exec::TerminalWriter::new(
-            services.terminal_agents.clone(),
-            services.store.clone(),
-        )),
-    );
-    let curation_memory = services.memory.manager().clone();
-    // The sweep finishes before the driver can start a run, so it can never
-    // remove the directory of a run that is in progress.
-    runtime.spawn(async move {
-        lesson_writer.remove_abandoned_runs().await;
-        crate::memory::curation_driver::run_curation_driver(
-            curation_memory,
-            judge_executor,
-            lesson_writer,
-        )
-        .await
-    });
-    let queue_services = services.clone();
-    std::thread::Builder::new()
-        .name("exec-queue-drain".to_string())
-        .spawn(move || loop {
-            let had_work = if let Ok(due) = queue_services.store.queue_due(1) {
-                if !due.is_empty() {
-                    let principal = queue_services.session.principal().or_else(|| {
-                        let first = due.first()?;
-                        Some(exec_domain::VerifiedPrincipal {
-                            user_id: first.user_id.clone(),
-                            organization_id: None,
-                            organization_role: None,
-                        })
-                    });
-                    if let Some(principal) = principal {
-                        let context = crate::dispatch::RequestContext {
-                            principal,
-                            subscriber_id: "daemon-queue-worker".to_string(),
-                            delegated_actor: None,
-                        };
-                        crate::dispatch::orchestration::delegation::pump_queue(
-                            &queue_services,
-                            &context,
-                        );
-                    }
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-
-            let delay_ms = if had_work { 25 } else { 100 };
-            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-        })
-        .expect("queue drain thread");
-
-    // Terminal report creation has a distinct owner from Run admission. A
-    // settlement can happen through a deadline, an explicit stop, or failed
-    // setup, and the report writer reconciles all of those paths uniformly.
-    let report_services = services.clone();
-    std::thread::Builder::new()
-        .name("exec-run-report-writer".to_string())
-        .spawn(move || loop {
-            crate::dispatch::write_terminal_run_reports(
-                &report_services.store,
-                report_services.now_ms(),
-            );
-            std::thread::sleep(RUN_REPORT_WRITER_TICK);
-        })
-        .expect("goal report writer thread");
-
-    // The orchestrator wake scheduler.
-    //
-    // Separate from the queue drain on purpose. The drain is a hot loop that
-    // must react within milliseconds of a slot freeing; this ticks on a human
-    // timescale and its own work is rate-limited by a debounce and a budget.
-    // Sharing one thread would either make the drain sluggish or make this
-    // needlessly hot.
-    crate::dispatch::orchestration::file_channel::sweep_orphaned_run_directories(services);
-    let wake_services = services.clone();
-    std::thread::Builder::new()
-        .name("exec-wake-scheduler".to_string())
-        .spawn(move || loop {
-            std::thread::sleep(WAKE_SCHEDULER_TICK);
-            // File requests become durable mailbox state before wake policy
-            // observes it, so a child report and its parent wake stay ordered.
-            crate::dispatch::orchestration::file_channel::sweep(&wake_services);
-            crate::dispatch::orchestration::wake::pump_wakes(&wake_services);
-        })
-        .expect("wake scheduler thread");
-    drop(guard);
-}
-
-/// How often the wake scheduler evaluates active runs.
-///
-/// Well below the debounce window, so a burst of worker activity is noticed
-/// promptly, and far above anything that would make an idle machine busy: a
-/// pass over zero active runs is a single indexed query.
-const WAKE_SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(5);
-const RUN_REPORT_WRITER_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Development and packaged evidence stay apart, matching the desktop recorder.
 fn diagnostic_channel() -> &'static str {

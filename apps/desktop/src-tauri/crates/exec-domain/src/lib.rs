@@ -5,6 +5,7 @@
 //! handle or a transport handle.
 
 pub mod agent_sessions;
+pub mod auth_session;
 pub mod cloud_api;
 pub mod common;
 pub mod event_sink;

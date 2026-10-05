@@ -1,0 +1,127 @@
+//! Persisted native account authority and revocation, separate from channels.
+mod fence;
+mod keychain;
+mod persisted;
+mod revoke;
+#[cfg(test)]
+mod tests;
+
+use exec_domain::auth_session::{AccountError, AccountLease, AuthSessionPort};
+use exec_domain::loops::schedule::runner::CurrentUser;
+use exec_domain::store::Store;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use persisted::PersistedAccount;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Record {
+    version: u8,
+    epoch: u64,
+    user_id: Option<String>,
+}
+
+pub struct AccountAuthority {
+    source: Arc<PersistedAccount>,
+    store: Arc<Store>,
+    observed: Mutex<Option<Option<AccountLease>>>,
+    #[cfg(test)]
+    fixture: bool,
+    #[cfg(test)]
+    _fixture_root: Option<tempfile::TempDir>,
+}
+
+impl AccountAuthority {
+    pub fn open(data_root: &Path, store: Arc<Store>) -> Arc<Self> {
+        Self::with_source(PersistedAccount::open(data_root), store)
+    }
+
+    fn with_source(source: Arc<PersistedAccount>, store: Arc<Store>) -> Arc<Self> {
+        Arc::new(Self {
+            source,
+            store,
+            observed: Mutex::new(None),
+            #[cfg(test)]
+            fixture: false,
+            #[cfg(test)]
+            _fixture_root: None,
+        })
+    }
+
+    pub fn permits(&self, user_id: &str) -> bool {
+        self.require(user_id).is_ok()
+    }
+
+    /// Session-update has already checked the exact active channel and epoch.
+    /// A channel may revoke authority but cannot create a new native account.
+    pub fn observe_session(&self, user_id: Option<&str>) -> Result<(), AccountError> {
+        #[cfg(test)]
+        if self.fixture {
+            self.source.publish(user_id)?;
+        }
+        match user_id {
+            Some(user) => self.require(user).map(|_| ()),
+            None => self.current_account().map(|_| ()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(store: Arc<Store>) -> Arc<Self> {
+        let root = tempfile::Builder::new()
+            .prefix("account-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let source = PersistedAccount::with_store(
+            root.path(),
+            Arc::new(persisted::MemoryRecords::default()),
+        );
+        Arc::new(Self {
+            source,
+            store,
+            observed: Mutex::new(None),
+            fixture: true,
+            _fixture_root: Some(root),
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attest_fixture(&self, user_id: Option<&str>) {
+        if self.fixture && user_id.is_some() {
+            // Test host publication models the native shell, never production IPC.
+            let _ = self.source.attest_fixture(user_id);
+        }
+    }
+}
+
+impl AuthSessionPort for AccountAuthority {
+    fn current_account(&self) -> Result<Option<AccountLease>, AccountError> {
+        let result = self.source.read();
+        let active = result.as_ref().ok().and_then(|value| value.clone());
+        let mut observed = self
+            .observed
+            .lock()
+            .map_err(|_| AccountError::Unavailable)?;
+        if observed.as_ref() != Some(&active) {
+            revoke::except(&self.store, active.as_ref())?;
+            *observed = Some(active);
+        }
+        result
+    }
+}
+
+impl CurrentUser for AccountAuthority {
+    fn current_user_id(&self) -> Option<String> {
+        self.current_account()
+            .ok()
+            .flatten()
+            .map(|account| account.user_id)
+    }
+}
+
+/// Called only by the trusted native shell after its verified session changes.
+/// Publication works when execd or its authenticated channel is absent.
+pub fn publish_native_account(data_root: &Path, user_id: Option<&str>) -> Result<(), AccountError> {
+    PersistedAccount::open(data_root).publish(user_id)
+}

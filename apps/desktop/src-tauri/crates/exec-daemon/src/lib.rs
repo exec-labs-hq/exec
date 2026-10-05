@@ -6,6 +6,7 @@
 //! a client of it. The crate is a library plus a thin binary so a future client
 //! (exec-cli, app-native) can reuse the wire types and framing without a fork.
 
+pub mod accounts;
 pub mod assets;
 pub mod boot;
 pub mod boot_status;
