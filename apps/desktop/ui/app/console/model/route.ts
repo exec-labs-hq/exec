@@ -13,7 +13,6 @@ type SettingsRouteKey =
   | 'notifications'
   | `settings:${string}`;
 
-type GoalsRouteKey = 'goals' | 'plans' | 'kanban' | 'artifacts';
 type LoopsRouteKey = 'loops' | 'loop-new' | 'loop-templates' | `loops:project:${string}` | `loop:${string}`;
 export type MemoryRouteKey =
   | 'memory'
@@ -31,19 +30,19 @@ export type ConsoleRoute =
   | { kind: 'thread'; threadId: string }
   | { kind: 'session'; sessionId: string }
   | { kind: 'settings'; key: SettingsRouteKey }
-  | { kind: 'goals'; key: GoalsRouteKey }
+  | { kind: 'plans'; key: 'plans' }
   | { kind: 'loops'; key: LoopsRouteKey }
   | { kind: 'memory'; key: MemoryRouteKey };
 
-/** The Plans board surface (route kind `goals`, kept for saved routes) consumed by the route composition boundary. */
-export type ConsoleGoalsRoute = { kind: 'goals' } | null;
+/** The Plans board surface consumed by the route composition boundary. */
+export type ConsolePlansRoute = { kind: 'plans' } | null;
 
 /** The memory route surface consumed by the route composition boundary. */
 export type ConsoleMemoryRoute = { kind: 'memory'; key: MemoryRouteKey } | null;
 
 /** Render-safe route projections owned by Console navigation. */
 export interface ConsoleRouteSelection<PageSpec> {
-  goalsRoute: ConsoleGoalsRoute;
+  plansRoute: ConsolePlansRoute;
   memoryRoute: ConsoleMemoryRoute;
   isHome: boolean;
   isLive: boolean;
@@ -67,11 +66,7 @@ const STATIC_ROUTES = new Map<string, ConsoleRoute>([
   ['voice', { kind: 'settings', key: 'voice' }],
   ['perms', { kind: 'settings', key: 'perms' }],
   ['notifications', { kind: 'settings', key: 'notifications' }],
-  ['goals', { kind: 'goals', key: 'goals' }],
-  // Keep previous Goal entry points usable while dropping their Plan views.
-  ['plans', { kind: 'goals', key: 'plans' }],
-  ['kanban', { kind: 'goals', key: 'kanban' }],
-  ['artifacts', { kind: 'goals', key: 'artifacts' }],
+  ['plans', { kind: 'plans', key: 'plans' }],
   ['loops', { kind: 'loops', key: 'loops' }],
   ['loop-new', { kind: 'loops', key: 'loop-new' }],
   ['loop-templates', { kind: 'loops', key: 'loop-templates' }],
@@ -135,7 +130,7 @@ export function selectConsoleRoute<PageSpec>(
   pages: Readonly<Record<string, PageSpec>>,
 ): ConsoleRouteSelection<PageSpec> {
   const parsed = parseConsoleRoute(route);
-  const goalsRoute: ConsoleGoalsRoute = parsed.kind === 'goals' ? { kind: 'goals' } : null;
+  const plansRoute: ConsolePlansRoute = parsed.kind === 'plans' ? { kind: 'plans' } : null;
   const memoryRoute: ConsoleMemoryRoute = parsed.kind === 'memory' ? parsed : null;
   const isSettingsRoute = route === 'settings'
     || route === 'skills'
@@ -145,7 +140,7 @@ export function selectConsoleRoute<PageSpec>(
     || route.startsWith('settings:');
 
   return {
-    goalsRoute,
+    plansRoute,
     memoryRoute,
     isHome: route === 'home',
     isLive: route === 'live',

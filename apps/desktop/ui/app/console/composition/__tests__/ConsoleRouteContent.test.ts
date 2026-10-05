@@ -34,6 +34,6 @@ test('feature route composition keeps outer sections, mount conditions, and root
   expect(routeRegion).toContain('<ConsoleRouteContent');
   expect(routeRegion).toContain('route: conversation.route,');
   expect(routeRegion).toContain("active: route === 'notifications',");
-  expect(routeRegion).toContain('active: routeState.goalsRoute !== null,');
+  expect(routeRegion).toContain('active: routeState.plansRoute !== null,');
   expect(routeRegion).toContain('onOpenChat={(threadId) => shell.navigate(`thread:${threadId}`)}');
 });

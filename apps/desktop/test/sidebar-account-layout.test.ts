@@ -71,7 +71,7 @@ test('Sidebar external actions use final feature ports', () => {
   assert.match(activityCard, /A worker needs your decision/);
   assert.match(activityCard, /onOpenWorker\(worker\)/);
   assert.match(commandPalette, /label="Search commands"/);
-  assert.match(commandPalette, /target: 'goals'/);
+  assert.match(commandPalette, /target: 'plans'/);
   assert.doesNotMatch([repositoryMenu, activityCard, commandPalette].join('\n'), /console\//);
 });
 

@@ -27,7 +27,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         }} />,
       }}
       plans={{
-        active: routeState.goalsRoute !== null,
+        active: routeState.plansRoute !== null,
         renderPlans: () => (
           <PlansPage
             repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
@@ -52,7 +52,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
       }}
       placeholder={{
         visible: !(routeState.isHome || routeState.isLive || routeState.isSettingsRoute || route === 'notifications'
-          || routeState.goalsRoute !== null || !!conversation.route || routeState.isMemoryRoute),
+          || routeState.plansRoute !== null || !!conversation.route || routeState.isMemoryRoute),
         render: () => routeState.pageSpec ? <PlaceholderPage spec={routeState.pageSpec} /> : null,
       }}
     />
