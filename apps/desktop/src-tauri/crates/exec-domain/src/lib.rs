@@ -24,6 +24,7 @@ pub mod pty;
 pub mod reliability;
 pub mod repository_operations;
 pub mod runs;
+pub mod sessions;
 pub mod storage;
 pub mod store;
 pub mod subscriber;

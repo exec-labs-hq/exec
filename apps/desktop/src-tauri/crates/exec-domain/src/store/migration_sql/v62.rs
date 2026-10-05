@@ -6,6 +6,8 @@
 //! and stays, with its Runs. `review` was never set and folds into `running`;
 //! `needs_human` stays because terminal agents set it; `planning` is renamed
 //! `queued`. The Goal key, priority, and origin leave.
+//! A Loop Run may have no thread in any phase: a pursuit that pauses before its
+//! work tree exists settles with none. A chat or terminal Run always has one.
 //! `goals` and `runs` are rebuilt, so the runner suspends foreign keys.
 
 pub(in crate::store) const SQL: &str = r#"
@@ -75,7 +77,7 @@ CREATE TABLE runs_v62(
   goal_version INTEGER CHECK(goal_version IS NULL OR goal_version > 0),
   CHECK((phase = 'settled') = (outcome IS NOT NULL)),
   CHECK((goal_id IS NULL) = (goal_version IS NULL)),
-  CHECK(thread_id IS NOT NULL OR (goal_id IS NOT NULL AND phase = 'queued')),
+  CHECK(thread_id IS NOT NULL OR goal_id IS NOT NULL),
   UNIQUE(goal_id, attempt_no)
 ) STRICT;
 INSERT INTO runs_v62(

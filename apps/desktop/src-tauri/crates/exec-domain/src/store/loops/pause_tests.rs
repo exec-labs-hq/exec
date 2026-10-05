@@ -251,3 +251,17 @@ fn a_failed_write_inside_the_pause_leaves_no_trace() {
     );
     assert_eq!(text(&connection, "SELECT state FROM run_jobs"), "queued");
 }
+
+#[test]
+fn a_pause_before_any_work_tree_exists_settles_a_run_that_has_no_thread() {
+    let store = fixture(Some("enabled"), None);
+    store
+        .lock_connection()
+        .unwrap()
+        .execute("UPDATE runs SET phase='queued',thread_id=NULL,parent_conversation_id=NULL", [])
+        .unwrap();
+    let outcome = pause(&store, PauseCode::NetworkUnavailable, "could not resolve host", NOW);
+    assert!(outcome.newly_paused && outcome.thread_id.is_none());
+    let connection = store.lock_connection().unwrap();
+    assert_eq!(text(&connection, "SELECT phase||'|'||COALESCE(thread_id,'none') FROM runs"), "settled|none");
+}
