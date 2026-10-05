@@ -14,11 +14,14 @@ mod claim;
 mod effects;
 mod engine;
 mod process;
+mod remind;
 mod settle;
 mod workspace;
 
 #[cfg(test)]
 mod engine_tests;
+#[cfg(test)]
+mod remind_tests;
 #[cfg(test)]
 mod settle_tests;
 #[cfg(test)]
@@ -39,6 +42,8 @@ use crate::services::Services;
 /// Agents that may be started or stopped at the same time, per lane.
 const START_LANES: usize = 3;
 const PASS_INTERVAL: Duration = Duration::from_secs(1);
+/// Reminders can wait on a slow agent, so they run apart from the passes and less often.
+const REMINDER_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Keeps the engine's threads running. Dropping it asks them to stop.
 pub struct LoopEngine {
@@ -80,10 +85,11 @@ pub(crate) fn start(services: &Services) -> LoopEngine {
         roots: services.visible_roots.clone(),
         clock: services.clock.clone(),
     });
-    let sessions = Arc::new(SessionService::new(services.store.clone(), effects));
+    let sessions = Arc::new(SessionService::new(services.store.clone(), effects.clone()));
     let engine = Arc::new(Engine {
         store: services.store.clone(),
         sessions: sessions.clone(),
+        effects,
         events: services.events.clone() as Arc<dyn EventSink>,
         clock: services.clock.clone(),
         home: std::env::var("HOME").ok(),
@@ -114,6 +120,11 @@ pub(crate) fn start(services: &Services) -> LoopEngine {
         }
         passes.pass();
         std::thread::sleep(PASS_INTERVAL);
+    });
+    let reminders = engine.clone();
+    lane("exec-loop-reminders".to_string(), stop.clone(), move || {
+        reminders.remind();
+        std::thread::sleep(REMINDER_INTERVAL);
     });
     LoopEngine { stop }
 }

@@ -2,6 +2,7 @@
 
 pub mod brief;
 pub mod failure;
+pub mod failure_classify;
 pub mod plan_progress;
 pub mod sanitize;
 pub mod schedule;

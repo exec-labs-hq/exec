@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use exec_domain::event_sink::{emit, EventScope, EventSink};
 use exec_domain::orchestration::events::notify_loop_run_changed;
+use exec_domain::sessions::effects::SessionEffects;
 use exec_domain::sessions::service::SessionService;
 use exec_domain::store::Store;
 use exec_domain::Clock;
@@ -19,6 +20,8 @@ const USERS_PER_PASS: i64 = 8;
 pub(super) struct Engine {
     pub(super) store: Arc<Store>,
     pub(super) sessions: Arc<SessionService>,
+    /// Sends the reminder into a session that already exists.
+    pub(super) effects: Arc<dyn SessionEffects>,
     pub(super) events: Arc<dyn EventSink>,
     pub(super) clock: Arc<dyn Clock>,
     /// For hiding the home folder in text shown to a person.

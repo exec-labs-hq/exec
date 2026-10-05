@@ -8,6 +8,7 @@ mod continuation;
 mod definition_materialization;
 mod engine_queries;
 mod events;
+mod live_queries;
 mod loop_creation;
 mod loop_rows;
 mod loop_runs;
@@ -37,11 +38,13 @@ mod schedule_definition_types;
 mod schedule_listing;
 mod schedule_mutations;
 mod types;
+mod unreported;
 mod workspace;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
 pub use agent_view::{HistoryPursuit, LoopStatus, DEFAULT_HISTORY, MAX_HISTORY};
 pub use engine_queries::{OverdueRun, RunLaunch, UnclosedRun};
+pub use live_queries::{AwaitingReport, RunHealth};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
 pub(in crate::store) use pause::pause_run;
 pub use pause::PauseOutcome;
@@ -54,6 +57,7 @@ pub use types::{
     CreateLoop, CreateUnscheduledLoop, LoopDetail, LoopRecord, LoopSchedule, LoopScheduleAdmission,
     LoopScheduleSkipReason, LoopScheduleUpdate, MissedLoopOccurrence,
 };
+pub use unreported::UnreportedOutcome;
 
 #[cfg(test)]
 #[path = "loops/agent_view_tests.rs"]
@@ -119,3 +123,10 @@ mod settings_tests;
 mod store_reconstruction_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "loops/unreported_tests.rs"]
+mod unreported_tests;
+
+#[cfg(test)]
+#[path = "loops/live_queries_tests.rs"]
+mod live_queries_tests;

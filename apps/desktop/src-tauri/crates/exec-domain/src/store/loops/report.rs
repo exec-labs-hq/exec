@@ -122,7 +122,7 @@ fn report_within(
     let mut run = reported;
     let next = match request.status {
         Verdict::Achieved => {
-            settle(transaction, request, &facts, false)?;
+            settle(transaction, request.run_id, request.now_ms, false)?;
             if facts.unscheduled {
                 transaction
                     .execute(
@@ -189,7 +189,7 @@ fn continue_pursuit(
     // so the next Run is admitted only once this one has settled.
     match check_can_continue(transaction, &settled)? {
         Ok(()) => {
-            settle(transaction, request, facts, true)?;
+            settle(transaction, request.run_id, request.now_ms, true)?;
             run.continues_as = Some(admit_next_run(transaction, &settled)?.id);
             Ok(NextStep::Stop)
         }

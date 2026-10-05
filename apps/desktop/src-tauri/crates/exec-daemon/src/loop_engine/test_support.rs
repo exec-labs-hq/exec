@@ -104,6 +104,7 @@ pub(super) fn world() -> World {
     let engine = Engine {
         store: store.clone(),
         sessions: sessions.clone(),
+        effects: effects.clone(),
         events: events.clone(),
         clock: clock.clone(),
         home: None,

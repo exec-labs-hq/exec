@@ -102,15 +102,15 @@ pub(super) fn open_plan_items(
 /// acknowledged at once.
 pub(super) fn settle(
     transaction: &Transaction<'_>,
-    request: &ReportRequest<'_>,
-    _facts: &Facts,
+    run_id: &str,
+    now_ms: i64,
     acknowledged: bool,
 ) -> Result<(), String> {
     transaction
         .execute(
             "UPDATE run_jobs SET state='cancelled',claimed_by=NULL,lease_until_ms=NULL,updated_at_ms=?2
              WHERE run_id=?1 AND state IN ('queued','claimed')",
-            params![request.run_id, request.now_ms],
+            params![run_id, now_ms],
         )
         .map_err(db_error)?;
     transaction
@@ -119,7 +119,7 @@ pub(super) fn settle(
                  acknowledged_at_ms=CASE WHEN ?3 THEN ?2 ELSE acknowledged_at_ms END,
                  version=version+1,updated_at_ms=?2
              WHERE id=?1 AND phase<>'settled'",
-            params![request.run_id, request.now_ms, acknowledged],
+            params![run_id, now_ms, acknowledged],
         )
         .map_err(db_error)?;
     Ok(())

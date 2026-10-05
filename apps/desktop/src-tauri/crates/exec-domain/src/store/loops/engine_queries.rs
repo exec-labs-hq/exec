@@ -200,9 +200,4 @@ impl Store {
             .map_err(db_error)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)
     }
-
-    /// Drop every queued child of a Run that ended without it. Idempotent.
-    pub fn cancel_run_children(&self, run_id: &str) -> Result<usize, String> {
-        super::super::child_gate::cancel_queued(&*self.lock_connection()?, run_id)
-    }
 }
