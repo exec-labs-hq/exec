@@ -5,7 +5,7 @@ use crate::store::Store;
 use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
 use super::files::{publish_one, Outcome};
 use super::{
-    publish_computer_use_skill, publish_first_use, publish_planning_skill, publish_review_skill,
+    publish_computer_use_skill, publish_first_use, publish_planning_skill, publish_reviewer_guide,
     publish_worker_skill, repair,
 };
 
@@ -377,11 +377,11 @@ fn a_retired_name_that_is_not_a_regular_file_is_left_alone() {
 #[test]
 fn review_skill_is_published_into_the_reviewed_worktree_only() {
     let worktree = tempdir();
-    publish_review_skill(worktree.path()).unwrap();
+    publish_reviewer_guide(worktree.path()).unwrap();
 
     for path in [
-        ".agents/skills/exec-review/SKILL.md",
-        ".claude/skills/exec-review/SKILL.md",
+        ".agents/skills/exec-reviewer-guide/SKILL.md",
+        ".claude/skills/exec-reviewer-guide/SKILL.md",
     ] {
         let body = std::fs::read_to_string(worktree.path().join(path)).unwrap();
         assert!(body.contains("# Review"));
@@ -470,16 +470,19 @@ fn worker_skill_conflict_preserves_the_inline_protocol_fallback() {
 #[test]
 fn review_skill_never_replaces_a_user_owned_directory() {
     let worktree = tempdir();
-    let directory = worktree.path().join(".agents/skills/exec-review");
+    let directory = worktree.path().join(".agents/skills/exec-reviewer-guide");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("SKILL.md"), "my review skill").unwrap();
 
-    assert!(publish_review_skill(worktree.path()).is_err());
+    assert!(publish_reviewer_guide(worktree.path()).is_err());
     assert_eq!(
         std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
         "my review skill"
     );
-    assert!(!worktree.path().join(".claude/skills/exec-review").exists());
+    assert!(!worktree
+        .path()
+        .join(".claude/skills/exec-reviewer-guide")
+        .exists());
 }
 
 #[cfg(unix)]
@@ -491,8 +494,11 @@ fn review_skill_refuses_a_symlinked_parent_inside_the_worktree() {
     let target = tempdir();
     symlink(target.path(), worktree.path().join(".agents")).unwrap();
 
-    assert!(publish_review_skill(worktree.path()).is_err());
-    assert!(!target.path().join("skills/exec-review/SKILL.md").exists());
+    assert!(publish_reviewer_guide(worktree.path()).is_err());
+    assert!(!target
+        .path()
+        .join("skills/exec-reviewer-guide/SKILL.md")
+        .exists());
 }
 
 struct TempDir {

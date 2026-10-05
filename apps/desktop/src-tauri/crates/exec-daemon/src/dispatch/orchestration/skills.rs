@@ -161,12 +161,12 @@ fn install_skills(
         for repo in workspace.repositories {
             let path = std::path::Path::new(&repo.path);
             if path.is_dir() {
-                let _ = skills::publish_review_skill(path);
+                let _ = skills::publish_reviewer_guide(path);
             }
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
-        let _ = skills::publish_review_skill(&cwd);
+        let _ = skills::publish_reviewer_guide(&cwd);
     }
 
     to_json(&services.store.skill_installations().map_err(store_error)?)

@@ -148,7 +148,7 @@ Until the plan is approved, do not implement product changes, start a review, de
 The native host owns Goal and Run identity, lifecycle files, the plan folder, and `request.md`.
 You own `plan.md` and the other plan documents in `EXEC_PLANNING_DIR`.
 Write only through the driver or by editing those files. Never write elsewhere under `.exec`,
-except to tick a finding you fixed in `.exec/reviews/`, exactly as the `exec-review` skill describes.
+except to tick a finding you fixed in `.exec/reviews/`, exactly as the `exec-reviewer-guide` skill describes.
 Never create comments, AI reviews, revisions, manifests, or database records for a plan.
 "#;
 

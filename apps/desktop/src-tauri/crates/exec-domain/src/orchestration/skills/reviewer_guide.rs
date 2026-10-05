@@ -1,13 +1,13 @@
-//! The built-in review skill: one report file per review run, and every
+//! The built-in reviewer guide: one report file per review run, and every
 //! earlier finding re-checked before new ones are added.
 
 use super::catalog::SkillFile;
 use crate::exec::review::example::EXAMPLE_REPORT;
 
-pub(super) const REVIEW_FILES: &[SkillFile] = &[
+pub(super) const REVIEWER_GUIDE_FILES: &[SkillFile] = &[
     SkillFile {
         path: "SKILL.md",
-        contents: REVIEW_SKILL,
+        contents: REVIEWER_GUIDE_SKILL,
     },
     SkillFile {
         path: "example-report.md",
@@ -15,12 +15,12 @@ pub(super) const REVIEW_FILES: &[SkillFile] = &[
     },
 ];
 
-const REVIEW_SKILL: &str = r#"---
-name: exec-review
+const REVIEWER_GUIDE_SKILL: &str = r#"---
+name: exec-reviewer-guide
 description: Review the current worktree's changes, re-check earlier findings, and record one review report.
 ---
 
-# Review
+# Reviewer guide
 
 Use this skill when asked to review a worktree or its changes.
 You review. You do not fix: do not edit product code unless the person explicitly asks.

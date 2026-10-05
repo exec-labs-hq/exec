@@ -53,10 +53,10 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
                 "Worker",
                 "How a delegated worker chat behaves.",
             ),
-            "exec-review" | "review" => (
-                "review",
-                "Review",
-                "How an agent reviews a worktree or plan.",
+            "exec-reviewer-guide" => (
+                "exec-reviewer-guide",
+                "Reviewer guide",
+                "How an agent reviews a worktree and records its findings.",
             ),
             "exec-planning" => (
                 "exec-planning",
@@ -165,12 +165,6 @@ fn scan_skills_directory(
         }
 
         let mut final_name = doc_name.take().unwrap_or_else(|| skill_name.clone());
-        if final_name == "exec-review" {
-            final_name = "review".to_string();
-        }
-        if final_name == "review" && doc_desc.is_none() {
-            doc_desc = Some("How an agent reviews a worktree or plan.".to_string());
-        }
         let label = format_label(&final_name, doc_title.as_deref());
         let description = doc_desc.unwrap_or_else(|| "Repository skill.".to_string());
         let relative_path = path.to_string_lossy().to_string();
@@ -264,7 +258,7 @@ fn format_label(name: &str, title: Option<&str>) -> String {
     match name {
         "exec-orchestrator" => "Orchestrator".to_string(),
         "exec-worker" => "Worker".to_string(),
-        "exec-review" | "review" => "Review".to_string(),
+        "exec-reviewer-guide" => "Reviewer guide".to_string(),
         other => other
             .split(['-', '_'])
             .filter(|w| !w.is_empty())
@@ -279,28 +273,19 @@ fn format_label(name: &str, title: Option<&str>) -> String {
 
 /// Reads the body of a skill, whether built-in or located in a discovered root.
 pub fn find_skill_body(roots: &[PathBuf], name: &str) -> Option<String> {
-    let lookup_names: &[&str] = match name {
-        "review" => &["review", "exec-review"],
-        "exec-review" => &["exec-review", "review"],
-        other => &[other],
-    };
-    for &candidate in lookup_names {
-        if let Some(body) = super::catalog::skill_body(candidate) {
-            return Some(body.to_string());
-        }
+    if let Some(body) = super::catalog::skill_body(name) {
+        return Some(body.to_string());
     }
     for root in roots {
         for parent_folder in [".agents", ".claude"] {
-            for &candidate in lookup_names {
-                let path = root
-                    .join(parent_folder)
-                    .join("skills")
-                    .join(candidate)
-                    .join("SKILL.md");
-                if path.is_file() {
-                    if let Ok(content) = fs::read_to_string(&path) {
-                        return Some(content);
-                    }
+            let path = root
+                .join(parent_folder)
+                .join("skills")
+                .join(name)
+                .join("SKILL.md");
+            if path.is_file() {
+                if let Ok(content) = fs::read_to_string(&path) {
+                    return Some(content);
                 }
             }
         }

@@ -150,7 +150,7 @@ fn is_managed_skill_content(dir_name: &str, content: &str) -> bool {
     if dir_name == "exec-worker" && content.contains("Exec Worker") {
         return true;
     }
-    if (dir_name == "exec-review" || dir_name == "review") && content.contains("# Review") {
+    if dir_name == "exec-reviewer-guide" && content.contains("# Reviewer guide") {
         return true;
     }
     if dir_name == "test-skill" && content.contains("Test skill") {

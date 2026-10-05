@@ -1,4 +1,4 @@
-use super::review::REVIEW_FILES;
+use super::reviewer_guide::REVIEWER_GUIDE_FILES;
 
 /// The hidden file that proves a skill directory is Exec's to manage.
 pub const MANAGED_MARKER: &str = ".exec-managed";
@@ -41,8 +41,8 @@ pub fn skills() -> [Skill; 5] {
             files: WORKER_FILES,
         },
         Skill {
-            name: "exec-review",
-            files: REVIEW_FILES,
+            name: "exec-reviewer-guide",
+            files: REVIEWER_GUIDE_FILES,
         },
         Skill {
             name: "exec-planning",
@@ -102,11 +102,11 @@ pub fn skill_files(name: &str) -> Option<&'static [SkillFile]> {
         .map(|skill| skill.files)
 }
 
-/// The review skill installed alongside orchestrator and worker.
-pub fn review_skill() -> Skill {
+/// The reviewer guide installed alongside orchestrator and worker.
+pub fn reviewer_guide() -> Skill {
     Skill {
-        name: "exec-review",
-        files: REVIEW_FILES,
+        name: "exec-reviewer-guide",
+        files: REVIEWER_GUIDE_FILES,
     }
 }
 

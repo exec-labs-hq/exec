@@ -4,14 +4,18 @@ use std::path::{Path, PathBuf};
 use crate::store::Store;
 
 use super::catalog::{
-    computer_use_skill, planning_skill, review_skill, skills, worker_skill, MANAGED_MARKER,
+    computer_use_skill, planning_skill, reviewer_guide, skills, worker_skill, MANAGED_MARKER,
 };
 use super::files::{
     destinations, is_managed_directory, publish_one, sanitize_slug, skill_fingerprint,
     write_atomic, write_skill, write_user_skill, Outcome,
 };
 
-const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools"];
+const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools", "exec-review"];
+
+/// Worktree skill directories an older Exec published, removed only when Exec
+/// still manages them.
+const RETIRED_WORKTREE_SKILLS: &[&str] = &["exec-review"];
 
 /// Destinations an older Exec published into, as `(label, home-relative parent)`.
 const WITHDRAWN_DESTINATIONS: &[(&str, &str)] = &[("codex", ".codex")];
@@ -186,13 +190,14 @@ pub fn publish_user_skill(
     }
 }
 
-/// Install Exec's Review skill into one verified user worktree.
+/// Install Exec's reviewer guide into one verified user worktree.
 ///
 /// The review is a worktree action, so the discovery files belong beside the
 /// reviewed repository, not beside Exec's own source or in the person's home
 /// directory. Existing user-owned directories are never replaced.
-pub fn publish_review_skill(worktree: &Path) -> io::Result<()> {
-    let skill = review_skill();
+pub fn publish_reviewer_guide(worktree: &Path) -> io::Result<()> {
+    withdraw_retired_worktree_skills(worktree);
+    let skill = reviewer_guide();
     let destinations = worktree_skill_destinations(worktree);
     for directory in &destinations {
         ensure_worktree_skill_parent(directory)?;
@@ -298,19 +303,43 @@ fn ensure_worktree_skill_parent(directory: &Path) -> io::Result<()> {
 }
 
 fn worktree_skill_destinations(worktree: &Path) -> Vec<PathBuf> {
-    let mut dests = vec![
-        worktree.join(".agents").join("skills").join("exec-review"),
-        worktree.join(".claude").join("skills").join("exec-review"),
-    ];
-    let review_agents = worktree.join(".agents").join("skills").join("review");
-    if review_agents.is_dir() {
-        dests.push(review_agents);
+    vec![
+        worktree
+            .join(".agents")
+            .join("skills")
+            .join("exec-reviewer-guide"),
+        worktree
+            .join(".claude")
+            .join("skills")
+            .join("exec-reviewer-guide"),
+    ]
+}
+
+fn is_real_directory(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+}
+
+/// Remove skill directories an older Exec published into this worktree.
+///
+/// Only a directory that still carries Exec's managed marker is removed, and
+/// only below a parent that is a real directory, so a user's own directory of
+/// the same name and a symlinked parent are never touched. Best effort: a
+/// failure leaves the stale directory and never blocks publishing.
+pub(super) fn withdraw_retired_worktree_skills(worktree: &Path) {
+    for parent in [".agents", ".claude"] {
+        let root = worktree.join(parent);
+        let skills = root.join("skills");
+        if !is_real_directory(&root) || !is_real_directory(&skills) {
+            continue;
+        }
+        for name in RETIRED_WORKTREE_SKILLS {
+            let directory = skills.join(name);
+            if is_managed_directory(&directory) {
+                let _ = std::fs::remove_dir_all(&directory);
+            }
+        }
     }
-    let review_claude = worktree.join(".claude").join("skills").join("review");
-    if review_claude.is_dir() {
-        dests.push(review_claude);
-    }
-    dests
 }
 
 /// Repair a specific missing or damaged Exec-managed file, on explicit request.
