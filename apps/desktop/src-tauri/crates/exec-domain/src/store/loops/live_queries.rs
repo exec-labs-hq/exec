@@ -16,6 +16,8 @@ pub struct RunHealth {
     /// Seconds. The newest of the conversation's own update and its newest item.
     pub last_activity_s: i64,
     pub last_turn_state: Option<String>,
+    pub turn_in_flight: bool,
+    pub harness_id: String,
     /// The text of the newest error the conversation recorded.
     pub last_error: Option<String>,
 }
@@ -45,6 +47,8 @@ impl Store {
                    AND run.parent_conversation_id IS NOT NULL
                    AND (SELECT COUNT(*) FROM conversation_turns AS turn
                         WHERE turn.conversation_id=run.parent_conversation_id) > run.reminder_count
+                   AND (SELECT terminal_state FROM conversation_turns
+                        WHERE conversation_id=run.parent_conversation_id ORDER BY ordinal DESC LIMIT 1)='completed'
                    AND NOT EXISTS(SELECT 1 FROM conversation_turns AS turn
                                   WHERE turn.conversation_id=run.parent_conversation_id
                                     AND turn.terminal_state IS NULL)
@@ -69,16 +73,19 @@ impl Store {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
-                "SELECT run.user_id,run.id,conversation.id,conversation.state,thread.state,thread.worktree_path,
-                        MAX(conversation.updated_at,COALESCE((SELECT MAX(item.created_at) FROM conversation_items AS item
+                "SELECT run.user_id,run.id,COALESCE(conversation.id,run.parent_conversation_id,''),
+                        COALESCE(conversation.state,'closed'),thread.state,thread.worktree_path,
+                        MAX(COALESCE(conversation.updated_at,run.updated_at_ms / 1000),COALESCE((SELECT MAX(item.created_at) FROM conversation_items AS item
                                                               WHERE item.conversation_id=conversation.id),0)),
                         (SELECT turn.terminal_state FROM conversation_turns AS turn
                          WHERE turn.conversation_id=conversation.id ORDER BY turn.ordinal DESC LIMIT 1),
                         (SELECT COALESCE(item.text_content,item.payload_json) FROM conversation_items AS item
                          WHERE item.conversation_id=conversation.id AND item.kind='error'
-                         ORDER BY item.sequence DESC LIMIT 1)
+                         ORDER BY item.sequence DESC LIMIT 1),
+                        EXISTS(SELECT 1 FROM conversation_turns WHERE conversation_id=conversation.id AND terminal_state IS NULL),
+                        COALESCE(conversation.harness_id,'agent')
                  FROM runs AS run
-                 JOIN conversations AS conversation ON conversation.id=run.parent_conversation_id
+                 LEFT JOIN conversations AS conversation ON conversation.id=run.parent_conversation_id AND conversation.user_id=run.user_id
                  LEFT JOIN threads AS thread ON thread.id=run.thread_id AND thread.deleted_at IS NULL
                  WHERE run.loop_id IS NOT NULL AND run.phase='running'
                  ORDER BY run.updated_at_ms LIMIT ?1",
@@ -96,6 +103,8 @@ impl Store {
                     last_activity_s: row.get(6)?,
                     last_turn_state: row.get(7)?,
                     last_error: row.get(8)?,
+                    turn_in_flight: row.get(9)?,
+                    harness_id: row.get(10)?,
                 })
             })
             .map_err(db_error)?;

@@ -13,6 +13,7 @@
 mod claim;
 mod effects;
 mod engine;
+mod health;
 mod process;
 mod remind;
 mod settle;
@@ -20,6 +21,8 @@ mod workspace;
 
 #[cfg(test)]
 mod engine_tests;
+#[cfg(test)]
+mod health_tests;
 #[cfg(test)]
 mod remind_tests;
 #[cfg(test)]
@@ -120,6 +123,13 @@ pub(crate) fn start(services: &Services) -> LoopEngine {
         }
         passes.pass();
         std::thread::sleep(PASS_INTERVAL);
+    });
+    let health = engine.clone();
+    lane("exec-loop-health".to_string(), stop.clone(), move || {
+        if let Err(error) = health.health() {
+            health.log("health_failed", "", &error);
+        }
+        std::thread::sleep(Duration::from_secs(10));
     });
     let reminders = engine.clone();
     lane("exec-loop-reminders".to_string(), stop.clone(), move || {

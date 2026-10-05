@@ -123,3 +123,10 @@ fn the_health_of_a_working_run_shows_its_session_work_tree_and_last_turn() {
         "a deleted thread is a missing one"
     );
 }
+
+#[test]
+fn a_failed_turn_is_not_reminded_as_if_it_succeeded() {
+    let store = fixture(Some("enabled"), None);
+    turn(&store, 1, Some("failed"));
+    assert!(store.runs_awaiting_report(10).unwrap().is_empty());
+}
