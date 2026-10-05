@@ -8,6 +8,9 @@ use super::events::append_event;
 #[path = "achieved_archive_state.rs"]
 mod state;
 use state::{decode, ELIGIBLE, MAX_ATTEMPTS};
+#[path = "achieved_archive_lifecycle.rs"]
+mod lifecycle;
+pub(in crate::store) use lifecycle::complete_workspace_archive;
 pub use state::{ArchiveLedger, ArchiveStage};
 
 #[derive(Debug, Clone)]
@@ -209,3 +212,7 @@ mod tests;
 #[cfg(test)]
 #[path = "achieved_archive_owner_tests.rs"]
 mod owner_tests;
+
+#[cfg(test)]
+#[path = "achieved_archive_lifecycle_tests.rs"]
+mod lifecycle_tests;

@@ -177,13 +177,15 @@ fn completed_archive_after_crash_records_receipt_without_another_start() {
     let effects = FakeArchive::new();
     reconcile_achieved_archives(&world.store, &effects, NOW + 1).unwrap();
     let thread = world.run_text("run-1", "thread_id");
+    // Model a legacy daemon finishing archive before the atomic receipt hook.
     world
         .store
-        .mark_thread_archiving("user-1", &thread)
-        .unwrap();
-    world
-        .store
-        .finish_thread_archive("user-1", &thread, &"a".repeat(40), 2)
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE threads SET state='archived',archive_commit=?1,archived_at=2 WHERE id=?2",
+            ("a".repeat(40), &thread),
+        )
         .unwrap();
     *effects.state.lock().unwrap() = ArchiveOperation::Missing;
     reconcile_achieved_archives(&world.store, &effects, NOW + 20_000).unwrap();

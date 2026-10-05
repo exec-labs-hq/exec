@@ -1,7 +1,7 @@
 //! Disposable real Git proof: cleanup snapshots changes and restores them.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use exec_domain::event_sink::NullEventSink;
@@ -47,6 +47,7 @@ struct RealArchive {
     store: Arc<Store>,
     operations: Arc<OperationManager>,
     private: PrivateRoots,
+    accepted: Mutex<Option<String>>,
 }
 impl ArchiveEffects for RealArchive {
     fn start(&self, task: &AchievedArchive, _: &AccountLease) -> Result<String, &'static str> {
@@ -63,6 +64,7 @@ impl ArchiveEffects for RealArchive {
                 PtyManager::new(),
             ))
             .expect("archive start should accept an owned achieved workspace");
+        *self.accepted.lock().unwrap() = Some(snapshot.id.clone());
         Ok(snapshot.id)
     }
     fn status(&self, _: &str, id: &str) -> Result<ArchiveOperation, &'static str> {
@@ -174,17 +176,12 @@ fn achievement_cleanup_uses_real_snapshot_receipt_removal_and_restore() {
         store: world.store.clone(),
         operations: operations.clone(),
         private: private.clone(),
+        accepted: Mutex::new(None),
     };
     reconcile_achieved_archives(&world.store, &effects, NOW + 1).unwrap();
-    let pending = world
-        .store
-        .achieved_archive_candidates("user-1", NOW + 20_000, 20)
-        .unwrap()
-        .remove(0);
-    let id = pending
-        .ledger
-        .operation_id
-        .expect("accepted archive needs an operation id");
+    // Lifecycle completion can precede the next candidate read; retain the
+    // adapter's accepted id rather than assuming the ledger is still pending.
+    let id = effects.accepted.lock().unwrap().clone().unwrap();
     let completed = terminal(&operations, &id);
     assert_eq!(completed.state, OperationState::Succeeded, "{completed:?}");
     reconcile_achieved_archives(&world.store, &effects, NOW + 20_000).unwrap();

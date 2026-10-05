@@ -172,10 +172,10 @@ fn archived_thread_repairs_missing_operation_receipt_and_does_not_rearchive_on_r
         .claim_achieved_archive(&row, NOW + 1)
         .unwrap()
         .unwrap();
-    store.mark_thread_archiving("user-1", "thread-1").unwrap();
-    store
-        .finish_thread_archive("user-1", "thread-1", &"a".repeat(40), 2)
-        .unwrap();
+    // Legacy archive completion predates the atomic lifecycle receipt hook.
+    store.lock_connection().unwrap().execute_batch(
+        "UPDATE threads SET state='archived',archive_commit='snapshot',archived_at=2 WHERE id='thread-1';",
+    ).unwrap();
     let rows = store
         .achieved_archive_candidates("user-1", NOW + 2, 20)
         .unwrap();
