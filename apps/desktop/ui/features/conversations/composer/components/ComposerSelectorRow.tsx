@@ -20,7 +20,6 @@ interface ComposerContextItem {
 
 interface ComposerSelectorRowProps {
   aimedTerminalAgent: TerminalPromptAgent | null;
-  connectTooltipOpen?: boolean;
   destination: PromptDestinationOptions | null;
   harnessId: string | null;
   homeWorkMode: HomeWorkMode;
@@ -56,7 +55,6 @@ interface ComposerSelectorRowProps {
 /** View-only prompt selector row; state and every side effect remain in its caller. */
 export function ComposerSelectorRow({
   aimedTerminalAgent,
-  connectTooltipOpen,
   destination,
   harnessId,
   homeWorkMode,
@@ -93,7 +91,7 @@ export function ComposerSelectorRow({
       ref={selectorRef}
       className={'flex w-full h-9 shrink-0 items-center gap-1.5 min-w-0 ' + (layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3')}
     >
-      {layout === 'home' && <LocalHostSelector connectTooltipOpen={connectTooltipOpen} />}
+      {layout === 'home' && <LocalHostSelector />}
       {showRepositorySelector && (
         <ComposerRepositoryPicker
           onOpenChange={(open) => onPickerChange(open ? 'repository' : null)}

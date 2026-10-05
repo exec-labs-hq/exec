@@ -17,12 +17,7 @@ test('LocalHostSelector renders popover with host name and disabled connect acti
   expect(markup).toContain('Local');
   expect(markup).toContain('This Mac');
   expect(markup).toContain('Abduls-MacBook-Pro.local');
-  expect(markup).toContain('Connect new host');
+  expect(markup).toContain('Connect new host (coming soon)');
   expect(markup).toContain('disabled=""');
-});
-
-test('LocalHostSelector renders coming soon tooltip for connect new host', () => {
-  const markup = renderToStaticMarkup(<LocalHostSelector defaultOpen connectTooltipOpen />);
-  expect(markup).toContain('title="Coming soon"');
 });
 
