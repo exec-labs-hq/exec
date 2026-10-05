@@ -2,7 +2,7 @@
 
 use rusqlite::params;
 
-use super::pause_fixtures::{facts, fixture, pause, text, NOW};
+use super::pause_fixtures::{fixture, pause, text, NOW};
 use crate::loops::failure::PauseCode;
 #[test]
 fn events_keep_only_the_most_recent_two_hundred() {
