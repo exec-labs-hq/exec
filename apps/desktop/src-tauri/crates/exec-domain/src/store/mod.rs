@@ -49,6 +49,8 @@ pub mod test_support;
 pub(crate) mod tests;
 
 #[cfg(test)]
+mod architecture_boundaries_tests;
+#[cfg(test)]
 mod no_legacy_surface_tests;
 #[cfg(test)]
 mod vocabulary_guard_tests;

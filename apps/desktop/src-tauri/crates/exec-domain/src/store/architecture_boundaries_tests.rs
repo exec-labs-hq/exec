@@ -1,0 +1,140 @@
+//! Plans and Reviews depend on files and the neutral checkouts module only.
+//! They must never import Loops, Runs, Goals, or orchestration code.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::no_legacy_surface_tests::support::repository_root;
+
+/// Source trees that must stay independent, relative to the repository root.
+const PROTECTED_TREES: &[&str] = &[
+    "apps/desktop/src-tauri/crates/exec-domain/src/exec/plan",
+    "apps/desktop/src-tauri/crates/exec-domain/src/exec/review",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/plans",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/reviews",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/plans",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/reviews",
+];
+
+const PROTECTED_FILES: &[&str] = &[
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/plans.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/reviews.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/plans.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/reviews.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/artifact_errors.rs",
+];
+
+/// Module path segments a protected file may not import.
+const FORBIDDEN_SEGMENTS: &[&str] = &["loops", "runs", "goals", "goal", "orchestration"];
+
+fn is_test_source(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    name == "tests.rs" || name.ends_with("_tests.rs")
+}
+
+fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, files);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") && !is_test_source(&path)
+        {
+            files.push(path);
+        }
+    }
+}
+
+/// The module path segments of one `use` statement, which may span lines.
+fn forbidden_import(statement: &str) -> Option<&'static str> {
+    let body = statement
+        .trim_start_matches("pub(crate) ")
+        .trim_start_matches("pub ");
+    let body = body.strip_prefix("use ")?;
+    let segments: Vec<&str> = body
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    FORBIDDEN_SEGMENTS
+        .iter()
+        .find(|forbidden| segments.contains(forbidden))
+        .copied()
+}
+
+fn violations(files: &[PathBuf]) -> Vec<String> {
+    let mut found = Vec::new();
+    for path in files {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        let mut statement = String::new();
+        for line in text.lines() {
+            let trimmed = line.trim_start();
+            if statement.is_empty()
+                && !(trimmed.starts_with("use ")
+                    || trimmed.starts_with("pub use ")
+                    || trimmed.starts_with("pub(crate) use "))
+            {
+                continue;
+            }
+            statement.push_str(trimmed);
+            statement.push(' ');
+            if trimmed.ends_with(';') {
+                if let Some(segment) = forbidden_import(&statement) {
+                    found.push(format!(
+                        "{} imports `{segment}`: {}",
+                        path.display(),
+                        statement.trim()
+                    ));
+                }
+                statement.clear();
+            }
+        }
+    }
+    found
+}
+
+fn protected_files() -> Vec<PathBuf> {
+    let root = repository_root();
+    let mut files = Vec::new();
+    for tree in PROTECTED_TREES {
+        rust_files(&root.join(tree), &mut files);
+    }
+    files.extend(PROTECTED_FILES.iter().map(|file| root.join(file)));
+    files
+}
+
+#[test]
+fn plans_and_reviews_import_no_loop_run_or_orchestration_code() {
+    let files = protected_files();
+    assert!(files.len() > 5, "the protected trees were not found");
+    let found = violations(&files);
+    assert!(
+        found.is_empty(),
+        "boundary violations:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_scan_detects_a_forbidden_import() {
+    assert_eq!(
+        forbidden_import("use crate::store::goals::GoalRecord;"),
+        Some("goals")
+    );
+    assert_eq!(
+        forbidden_import("use crate::orchestration::{a, b};"),
+        Some("orchestration")
+    );
+    assert_eq!(
+        forbidden_import("use super::super::checkouts::ArtifactQueryError;"),
+        None
+    );
+    assert_eq!(
+        forbidden_import("use crate::exec::plan::parse_folder_name;"),
+        None
+    );
+}
