@@ -164,7 +164,7 @@ fn scan_skills_directory(
             }
         }
 
-        let mut final_name = doc_name.take().unwrap_or_else(|| skill_name.clone());
+        let final_name = doc_name.take().unwrap_or_else(|| skill_name.clone());
         let label = format_label(&final_name, doc_title.as_deref());
         let description = doc_desc.unwrap_or_else(|| "Repository skill.".to_string());
         let relative_path = path.to_string_lossy().to_string();
