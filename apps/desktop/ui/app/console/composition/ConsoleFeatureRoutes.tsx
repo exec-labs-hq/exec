@@ -1,12 +1,12 @@
 import { ConsoleRouteContent } from './ConsoleRouteContent.js';
 import { NotificationsPage } from '../../../features/notifications/public.js';
-import { GoalsPage } from '../../../features/goals/public.js';
+import { PlansPage } from '../../../features/plans/public.js';
 import { MemoryPage } from '../../../features/memory/public.js';
 import { PlaceholderPage } from '../model/pages.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
-  const { conversation, goals, root, shell, workspace: workspaceRuntime } = ports;
+  const { conversation, plans, root, shell, workspace: workspaceRuntime } = ports;
   const { route, routeState, homeDraft, workspace } = root;
   return (
     <ConsoleRouteContent
@@ -26,14 +26,14 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
           if (view.action) shell.navigate(view.action.route);
         }} />,
       }}
-      goals={{
+      plans={{
         active: routeState.goalsRoute !== null,
-        renderGoals: () => (
-          <GoalsPage
+        renderPlans: () => (
+          <PlansPage
             repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
             activeRepositoryId={workspaceRuntime.activeRepository?.id ?? null}
             onOpenChat={(threadId) => shell.navigate(`thread:${threadId}`)}
-            onOpenPlanFile={goals.openPlanInWorkspace}
+            onOpenPlanFile={plans.openPlanInWorkspace}
           />
         ),
       }}

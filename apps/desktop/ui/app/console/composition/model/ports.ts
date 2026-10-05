@@ -3,7 +3,7 @@ import type { useConsoleConversationCore } from '../runtime/useConsoleConversati
 import type { useConsoleConversationLifecycle } from '../runtime/useConsoleConversationLifecycle.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleHomeFlows } from '../runtime/useConsoleHomeFlows.js';
-import type { useConsoleGoalAssembly } from '../runtime/useConsoleGoalAssembly.js';
+import type { usePlansAssembly } from '../runtime/usePlansAssembly.js';
 import type { useConsoleRootState } from '../runtime/useConsoleRootState.js';
 import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
@@ -21,7 +21,7 @@ export interface ConsoleCompositionPorts {
   document: ReturnType<typeof useConsoleDocumentRuntime>;
   home: ReturnType<typeof useConsoleHomeFlows>;
   lifecycle: ReturnType<typeof useConsoleConversationLifecycle>;
-  goals: ReturnType<typeof useConsoleGoalAssembly>;
+  plans: ReturnType<typeof usePlansAssembly>;
   root: ReturnType<typeof useConsoleRootState>;
   render: {
     renderLiveTaskChat: ReturnType<typeof useLiveTaskChatRenderer>;

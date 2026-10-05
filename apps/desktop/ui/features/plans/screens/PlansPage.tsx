@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { PlanBoard } from '../plan-board/PlanBoard.js';
 import type { PlanFileTarget } from '../workspace/useOpenPlanInWorkspace.js';
 
-export function GoalsPage({
+export function PlansPage({
   repositories,
   activeRepositoryId,
   onOpenChat,
