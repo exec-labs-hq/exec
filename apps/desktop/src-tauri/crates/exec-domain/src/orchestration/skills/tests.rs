@@ -524,3 +524,23 @@ fn tempdir() -> TempDir {
     std::fs::create_dir_all(&path).unwrap();
     TempDir { path }
 }
+
+#[test]
+fn the_loops_guide_is_published_with_its_three_documents() {
+    let home = tempdir();
+    std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+    publish_first_use(&store(), home.path(), 1);
+    let directory = home.path().join(".claude/skills/exec-loops-guide");
+    for file in [
+        "SKILL.md",
+        "plan-standard.md",
+        "report-protocol.md",
+        "loop-plan-template.md",
+    ] {
+        assert!(directory.join(file).is_file(), "{file} is published");
+    }
+    let guide = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
+    assert!(guide.contains("loop_status") && guide.contains("loop_report"));
+    let protocol = std::fs::read_to_string(directory.join("report-protocol.md")).unwrap();
+    assert!(protocol.contains("wait_for_person") && protocol.contains("keep_working"));
+}

@@ -7,6 +7,7 @@ mod catalog;
 mod computer_use;
 mod discovery;
 mod files;
+mod loops_guide;
 mod planner_guide;
 mod planning_driver;
 mod planning_py_commands;
