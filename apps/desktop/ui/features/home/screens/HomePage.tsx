@@ -9,6 +9,11 @@ import { ExecBrandHeader } from '../components/ExecBrandHeader.js';
 export interface HomePageProps {
   workspace: Workspace;
   composer: ReactNode;
+  /**
+   * Optional custom host selector display for the local computer;
+   * integrated into the main composer input by default.
+   */
+  hostSelector?: ReactNode;
   onOpenRepository: () => void;
   onOpenGitHub: () => void;
   onStartFromScratch: () => void;
@@ -21,6 +26,7 @@ export interface HomePageProps {
 export function HomePage({
   workspace,
   composer,
+  hostSelector,
   onOpenRepository,
   onOpenGitHub,
   onStartFromScratch,
@@ -36,8 +42,13 @@ export function HomePage({
     <div className="mx-auto flex min-h-full w-full max-w-[720px] min-w-0 min-w-[min(100%,480px)] flex-col justify-center px-6 py-10 sm:px-10">
       <ExecBrandHeader className="mb-6" onOpenProfile={onOpenProfile} />
 
-      <div className="mb-7">
+      <div className="mb-7 relative">
         {composer}
+        {hostSelector && (
+          <div className="absolute bottom-3 left-4 z-20">
+            {hostSelector}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">

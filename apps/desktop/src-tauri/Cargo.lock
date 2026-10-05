@@ -94,6 +94,7 @@ dependencies = [
  "exec-mcp-protocol",
  "exec-protocol",
  "foreign-types",
+ "gethostname",
  "keyring",
  "libc",
  "objc2",

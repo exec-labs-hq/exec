@@ -1,5 +1,6 @@
 export { HomePage, type HomePageProps } from './screens/HomePage.js';
 export { HomeComposer, type HomeComposerProps } from './components/HomeComposer.js';
+export { LocalHostSelector, type LocalHostSelectorProps } from './components/LocalHostSelector.js';
 export { useHomeDraft } from './hooks/useHomeDraft.js';
 export type {
   HomeAgentSelection,

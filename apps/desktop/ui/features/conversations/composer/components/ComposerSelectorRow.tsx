@@ -7,6 +7,7 @@ import { PromptDestinationPicker } from './PromptDestinationPicker.js';
 import type { PromptDestinationOptions } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { HomeWorkMode, RepositoryOption } from '../model/contracts.js';
+import { LocalHostSelector } from '../../../home/public.js';
 import { ComposerRepositoryPicker } from './ComposerRepositoryPicker.js';
 
 type ComposerPicker = 'destination' | 'harness' | 'model' | 'repository' | null;
@@ -90,6 +91,7 @@ export function ComposerSelectorRow({
       ref={selectorRef}
       className={'flex w-full h-9 shrink-0 items-center gap-1.5 min-w-0 ' + (layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3')}
     >
+      {layout === 'home' && <LocalHostSelector />}
       {showRepositorySelector && (
         <ComposerRepositoryPicker
           onOpenChange={(open) => onPickerChange(open ? 'repository' : null)}

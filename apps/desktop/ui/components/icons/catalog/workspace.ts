@@ -27,6 +27,7 @@ import {
   Image,
   Keyboard,
   KeyRound,
+  LaptopMinimal,
   LayoutGrid,
   Lightbulb,
   ListTodo,
@@ -114,3 +115,4 @@ export const ImageFileGlyph: IconType = Image;
 export const FastForwardGlyph: IconType = FastForward;
 export const ImportGlyph: IconType = Download;
 export const FeedbackGlyph: IconType = MessageSquarePlus;
+export const LaptopGlyph: IconType = LaptopMinimal;

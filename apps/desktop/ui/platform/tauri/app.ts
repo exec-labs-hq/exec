@@ -28,3 +28,10 @@ export const cancelConsoleClose = (): Promise<void> =>
 /** Internal-only recovery used by capability-specific screens. */
 export const restartCoreService = (): Promise<void> =>
   isBrowserPreview ? mockCommand('restart_core_service') : invokeFinite('restart_core_service');
+
+/** Query the local host computer name (e.g. "My-Mac.local"). */
+export const getLocalHostname = (): Promise<string> =>
+  isBrowserPreview
+    ? Promise.resolve('Abduls-MacBook-Pro.local')
+    : invokeFinite<string>('get_local_hostname').catch(() => 'Abduls-MacBook-Pro.local');
+

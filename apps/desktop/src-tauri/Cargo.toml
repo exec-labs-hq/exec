@@ -101,6 +101,7 @@ exec-mcp-protocol = { path = "crates/exec-mcp-protocol" }
 exec-domain = { path = "crates/exec-domain" }
 exec-protocol = { path = "crates/exec-protocol" }
 chrono-tz = "0.10.4"
+gethostname = "1.1"
 
 [dev-dependencies]
 exec-domain = { path = "crates/exec-domain", features = ["test-support"] }

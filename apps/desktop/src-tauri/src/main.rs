@@ -69,6 +69,7 @@ mod qa;
 pub mod reliability;
 #[cfg(target_os = "windows")]
 mod windows_shell;
+mod system;
 mod workspace_paths;
 // Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
 mod state;
@@ -485,6 +486,7 @@ fn main() {
             computer::computer_return_to_sandbox,
             computer::computer_close,
             computer::computer_agent_capacity,
+            system::get_local_hostname,
         ]);
 
     builder
