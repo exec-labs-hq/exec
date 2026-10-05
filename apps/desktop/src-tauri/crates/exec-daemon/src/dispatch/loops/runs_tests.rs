@@ -109,6 +109,88 @@ fn start_request_is_strict_and_never_accepts_a_lane() {
 }
 
 #[test]
+fn a_resume_carries_the_paused_pursuit_and_the_answer() {
+    let args: RunStartArgs = serde_json::from_value(serde_json::json!({
+        "loop_id": "loop-1", "request_id": "request-1",
+        "resume_pursuit_id": "pursuit-1", "message": "Use the first registry."
+    }))
+    .unwrap();
+    assert_eq!(args.resume_pursuit_id.as_deref(), Some("pursuit-1"));
+    assert_eq!(args.message.as_deref(), Some("Use the first registry."));
+}
+
+#[test]
+fn an_answer_with_nothing_to_resume_is_refused_before_anything_is_admitted() {
+    let (daemon, _worktree) = seeded_daemon();
+    let error = start(
+        &daemon.services,
+        &context(),
+        RunStartArgs {
+            loop_id: "loop-1".to_string(),
+            request_id: "request-1".to_string(),
+            resume_pursuit_id: None,
+            message: Some("hello".to_string()),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "invalid_request");
+    let runs: i64 = daemon
+        .services
+        .store
+        .lock_connection()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(runs, 0);
+}
+
+#[test]
+fn resuming_a_pursuit_that_is_not_paused_is_a_finite_refusal_not_an_error() {
+    let (daemon, _worktree) = seeded_daemon();
+    daemon
+        .services
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute("UPDATE loops SET harness_id='codex'", [])
+        .unwrap();
+    let result = start(
+        &daemon.services,
+        &context(),
+        RunStartArgs {
+            loop_id: "loop-1".to_string(),
+            request_id: "request-2".to_string(),
+            resume_pursuit_id: Some("no-such-pursuit".to_string()),
+            message: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        (result["admitted"].as_bool(), result["reasonCode"].as_str()),
+        (Some(false), Some("not_paused"))
+    );
+}
+
+#[test]
+fn another_persons_loop_cannot_be_resumed() {
+    let (daemon, _worktree) = seeded_daemon();
+    let mut other = context();
+    other.principal.user_id = "user-2".into();
+    let error = start(
+        &daemon.services,
+        &other,
+        RunStartArgs {
+            loop_id: "loop-1".to_string(),
+            request_id: "request-3".to_string(),
+            resume_pursuit_id: Some("p".to_string()),
+            message: None,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "loop_unavailable");
+}
+
+#[test]
 fn every_refusal_is_a_finite_start_outcome() {
     for (reason, code) in [
         (LoopRunSkipReason::AgentNotChosen, "agent_not_chosen"),
@@ -143,6 +225,8 @@ fn start_admits_the_owned_loop_as_a_queued_pursuit_with_no_work_tree_yet() {
         RunStartArgs {
             loop_id: "loop-1".to_string(),
             request_id: "request-1".to_string(),
+            resume_pursuit_id: None,
+            message: None,
         },
     )
     .unwrap();
@@ -195,6 +279,8 @@ fn start_admits_the_owned_loop_as_a_queued_pursuit_with_no_work_tree_yet() {
         RunStartArgs {
             loop_id: "loop-1".to_string(),
             request_id: "request-1".to_string(),
+            resume_pursuit_id: None,
+            message: None,
         },
     )
     .unwrap();

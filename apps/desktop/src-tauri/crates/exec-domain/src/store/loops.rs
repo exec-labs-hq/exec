@@ -82,6 +82,9 @@ mod report_refusal_tests;
 #[path = "loops/report_tests.rs"]
 mod report_tests;
 #[cfg(test)]
+#[path = "loops/resume_tests.rs"]
+mod resume_tests;
+#[cfg(test)]
 #[path = "loops/run_job_activation_tests.rs"]
 mod run_job_activation_tests;
 #[cfg(test)]
