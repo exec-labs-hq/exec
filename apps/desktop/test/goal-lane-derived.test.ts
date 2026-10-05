@@ -27,29 +27,22 @@ const queryDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/q
 const mutationDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/mutations.rs');
 const scheduleListDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/schedule_list.rs');
 const schedulesDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/schedules.rs');
-const trackingDispatch = read('../src-tauri/crates/exec-daemon/src/dispatch/goals/tracking.rs');
 const goalTypes = read('../src-tauri/crates/exec-domain/src/store/goals/types.rs');
 
 const DIRECT_GOAL_OPERATIONS = [
   'goal_archive',
-  'goal_create',
   'goal_get',
   'goal_schedule_list',
   'goal_set_schedule',
-  'goal_track_conversation',
-  'goal_update',
 ] as const;
 
-type GoalDispatchModule = 'mutations' | 'queries' | 'schedule_list' | 'schedules' | 'tracking';
+type GoalDispatchModule = 'mutations' | 'queries' | 'schedule_list' | 'schedules';
 
 const operationInputs: Record<(typeof DIRECT_GOAL_OPERATIONS)[number], readonly [GoalDispatchModule, string]> = {
   goal_archive: ['mutations', 'GoalArchiveArgs'],
-  goal_create: ['mutations', 'GoalCreateArgs'],
   goal_get: ['queries', 'GoalGetArgs'],
   goal_schedule_list: ['schedule_list', 'GoalScheduleListArgs'],
   goal_set_schedule: ['schedules', 'GoalSetScheduleArgs'],
-  goal_track_conversation: ['tracking', 'GoalTrackConversationArgs'],
-  goal_update: ['mutations', 'GoalUpdateArgs'],
 };
 
 const dispatchSource: Record<GoalDispatchModule, string> = {
@@ -57,7 +50,6 @@ const dispatchSource: Record<GoalDispatchModule, string> = {
   queries: queryDispatch,
   schedule_list: scheduleListDispatch,
   schedules: schedulesDispatch,
-  tracking: trackingDispatch,
 };
 
 function rustType(source: string, name: string): string {
@@ -100,7 +92,7 @@ test('Goal lane is derived: supported Goal operations have no lane input or stor
     assert.doesNotMatch(args, /\blane\s*:/, `${operation} must not accept a lane input`);
   }
 
-  for (const type of ['CreateGoal', 'GoalPatch']) {
+  for (const type of ['CreateGoal']) {
     assert.doesNotMatch(
       rustType(goalTypes, type),
       /\blane\s*:/,

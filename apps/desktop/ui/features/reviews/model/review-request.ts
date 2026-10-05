@@ -66,7 +66,7 @@ export function newReviewReportId(
 /** The instruction every new review session receives. */
 export function reviewPrompt(input: ReviewPromptInput): string {
   return [
-    'Review the changes in this worktree. Use the exec-review skill.',
+    'Review the changes in this worktree. Use the exec-reviewer-guide skill.',
     [
       `Report id: ${input.reportId}`,
       `Plan: ${input.planFolder ?? 'none'}`,
