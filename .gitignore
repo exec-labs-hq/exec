@@ -54,3 +54,4 @@ Thumbs.db
 # Riptide artifacts (cloud-synced)
 .humanlayer/tasks/
 .vite/
+.exec/
