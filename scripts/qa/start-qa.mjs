@@ -21,8 +21,8 @@ function run(command, args, cwd, env = process.env) {
   return child;
 }
 
-async function runOnce(command, args, cwd) {
-  const child = run(command, args, cwd);
+async function runOnce(command, args, cwd, env = process.env) {
+  const child = run(command, args, cwd, env);
   const status = await new Promise((resolve, reject) => {
     child.once('exit', resolve);
     child.once('error', reject);
@@ -72,10 +72,11 @@ if (await ready('http://127.0.0.1:5174/auth/')) {
 const vite = run('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', '5174'], desktop);
 await waitFor('http://127.0.0.1:5174/auth/', vite, 30);
 
-await runOnce('npm', ['run', 'prepare-execd-bundle'], desktop);
 const env = {
   ...process.env,
   EXEC_ISOLATED_QA: '1',
+  EXEC_LOCAL_SIGNING_IDENTITY: process.env.EXEC_LOCAL_SIGNING_IDENTITY ||
+    'Exec Local QA Code Signing',
   CARGO_TARGET_DIR: join(desktop, 'src-tauri', 'target', 'qa'),
   EXEC_API_BASE_URL: 'http://127.0.0.1:1',
 };
@@ -85,6 +86,7 @@ for (const name of Object.keys(env)) {
     delete env[name];
   }
 }
+await runOnce('npm', ['run', 'prepare-execd-bundle'], desktop, env);
 const tauri = run(join(desktop, 'node_modules', '.bin', 'tauri'),
   ['dev', '--config', 'src-tauri/tauri.qa.conf.json', '--no-watch'], desktop, env);
 const status = await new Promise((resolve) => tauri.once('exit', resolve));

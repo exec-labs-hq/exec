@@ -88,3 +88,126 @@ test('release sidecars require real signing and development is explicit', () => 
   assert.throws(() => releaseSigning({EXEC_REQUIRE_SIGNING: '1', APPLE_SIGNING_IDENTITY: '-'}), /signing identity/);
   assert.equal(releaseSigning({EXEC_REQUIRE_SIGNING: '1', APPLE_SIGNING_IDENTITY: 'Developer ID Application: Example'}), 'Developer ID Application: Example');
 });
+
+test('local development signs execd with the selected stable identity', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'exec-local-signing-'));
+  try {
+    const plan = stagePlan([MACOS_TARGETS[0]], root);
+    for (const entry of plan) {
+      await mkdir(path.dirname(entry.source), { recursive: true });
+      await writeFile(entry.source, `binary ${entry.name}`);
+      await chmod(entry.source, 0o755);
+    }
+    const calls = [];
+    await buildAndStage([MACOS_TARGETS[0]], {
+      root,
+      environment: { EXEC_LOCAL_SIGNING_IDENTITY: 'Exec Local Dev Code Signing' },
+      run: async (command, args) => {
+        calls.push({ command, args });
+        return { stdout: '', stderr: '' };
+      },
+    });
+    const signing = calls.filter(({ command, args }) =>
+      command === '/usr/bin/codesign' && args.includes('--sign'));
+    assert.equal(signing.length, 1);
+    assert.ok(signing[0].args.includes('Exec Local Dev Code Signing'));
+    assert.ok(signing[0].args.includes('com.exec.app.execd'));
+    assert.ok(!signing[0].args.includes('--timestamp'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+for (const [localIdentity, authority] of [
+  ['Exec Local Dev Code Signing', 'Authority=Exec Local Dev Code Signing'],
+  ['-', 'Signature=adhoc'],
+]) {
+  test(`unchanged daemon does not request another signing operation with ${localIdentity}`, async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'exec-signing-cache-'));
+    try {
+      for (const entry of stagePlan([MACOS_TARGETS[0]], root)) {
+        await mkdir(path.dirname(entry.source), { recursive: true });
+        await writeFile(entry.source, `binary ${entry.name}`);
+        await chmod(entry.source, 0o755);
+      }
+      let signed = false;
+      let signingCalls = 0;
+      const options = {
+        root,
+        environment: { EXEC_LOCAL_SIGNING_IDENTITY: localIdentity },
+        run: async (command, args) => {
+          if (command === '/usr/bin/codesign' && args.includes('--display')) {
+            if (!signed) throw new Error('unsigned');
+            return { stdout: '', stderr:
+              `Identifier=com.exec.app.execd\n${authority}\n` };
+          }
+          if (command === '/usr/bin/codesign' && args.includes('--sign')) {
+            signed = true;
+            signingCalls += 1;
+          }
+          return { stdout: '', stderr: '' };
+        },
+      };
+      await buildAndStage([MACOS_TARGETS[0]], options);
+      await buildAndStage([MACOS_TARGETS[0]], options);
+      assert.equal(signingCalls, 1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('local signing does not accidentally invoke release timestamp signing', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'exec-local-overrides-release-'));
+  try {
+    for (const entry of stagePlan([MACOS_TARGETS[0]], root)) {
+      await mkdir(path.dirname(entry.source), { recursive: true });
+      await writeFile(entry.source, `binary ${entry.name}`);
+      await chmod(entry.source, 0o755);
+    }
+    const signing = [];
+    await buildAndStage([MACOS_TARGETS[0]], {
+      root,
+      environment: { APPLE_SIGNING_IDENTITY: 'Release Identity',
+        EXEC_LOCAL_SIGNING_IDENTITY: 'Exec Local QA Code Signing' },
+      run: async (command, args) => {
+        if (command === '/usr/bin/codesign' && args.includes('--sign')) signing.push(args);
+        return { stdout: '', stderr: '' };
+      },
+    });
+    assert.equal(signing.length, 1);
+    assert.ok(signing[0].includes('Exec Local QA Code Signing'));
+    assert.ok(!signing[0].includes('--timestamp'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('isolated QA builds and stages sidecars outside the development paths', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'exec-qa-stage-'));
+  try {
+    const qaPlan = stagePlan([MACOS_TARGETS[0]], root, true);
+    for (const entry of qaPlan) {
+      await mkdir(path.dirname(entry.source), { recursive: true });
+      await writeFile(entry.source, `qa ${entry.name}`);
+      await chmod(entry.source, 0o755);
+    }
+    const builds = [];
+    const staged = await buildAndStage([MACOS_TARGETS[0]], {
+      root,
+      environment: { EXEC_ISOLATED_QA: '1' },
+      run: async (command, args) => {
+        if (command === 'cargo') builds.push(args);
+        return { stdout: '', stderr: '' };
+      },
+    });
+    assert.ok(builds[0].includes(path.join(root, 'apps/desktop/src-tauri/target/qa')));
+    assert.ok(staged.every(({ destination }) => destination.includes('/binaries/qa/')));
+    const config = JSON.parse(await readFile(path.join(repositoryRoot,
+      'apps/desktop/src-tauri/tauri.qa.conf.json'), 'utf8'));
+    assert.deepEqual(config.bundle.externalBin,
+      SIDECAR_NAMES.map((name) => `binaries/qa/${name}`));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

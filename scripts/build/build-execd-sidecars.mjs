@@ -77,12 +77,14 @@ export async function hostTarget(run = runCommand) {
   return requireMacosTarget(target);
 }
 
-export function stagePlan(targets, root = repositoryRoot) {
+export function stagePlan(targets, root = repositoryRoot, isolatedQa = false) {
   return uniqueTargets(targets).flatMap((target) => SIDECAR_NAMES.map((name) => ({
     name,
     target,
-    source: path.join(root, 'apps', 'desktop', 'src-tauri', 'target', target, 'release', name),
-    destination: path.join(root, 'apps', 'desktop', 'src-tauri', 'binaries', `${name}-${target}`),
+    source: path.join(root, 'apps', 'desktop', 'src-tauri', 'target',
+      ...(isolatedQa ? ['qa'] : []), target, 'release', name),
+    destination: path.join(root, 'apps', 'desktop', 'src-tauri', 'binaries',
+      ...(isolatedQa ? ['qa'] : []), `${name}-${target}`),
   })));
 }
 
@@ -135,13 +137,18 @@ export async function buildAndStage(targets, {
   run = runCommand,
   environment = process.env,
 } = {}) {
-  const identity = releaseSigning(environment);
+  const localIdentity = environment.EXEC_REQUIRE_SIGNING === '1' ? null :
+    environment.EXEC_LOCAL_SIGNING_IDENTITY;
+  const identity = localIdentity ? null : releaseSigning(environment);
+  const isolatedQa = environment.EXEC_ISOLATED_QA === '1';
+  const targetDir = path.join(root, 'apps', 'desktop', 'src-tauri', 'target',
+    ...(isolatedQa ? ['qa'] : []));
   const selectedTargets = uniqueTargets(targets);
   for (const target of selectedTargets) {
     await run('cargo', [
       'build',
       '--manifest-path', path.join(root, 'apps', 'desktop', 'src-tauri', 'Cargo.toml'),
-      '--target-dir', path.join(root, 'apps', 'desktop', 'src-tauri', 'target'),
+      '--target-dir', targetDir,
       '--locked',
       '--release',
       '--target', target,
@@ -156,8 +163,19 @@ export async function buildAndStage(targets, {
       '--bin', 'exec-memory-ingest',
     ], { cwd: root });
   }
-  const plan = stagePlan(selectedTargets, root);
+  const plan = stagePlan(selectedTargets, root, isolatedQa);
   for (const entry of plan) {
+    if (localIdentity && entry.name === 'execd') {
+      const signed = await run('/usr/bin/codesign', ['--display', '--verbose=4', entry.source],
+        { cwd: root }).catch(() => null);
+      const details = `${signed?.stdout ?? ''}\n${signed?.stderr ?? ''}`;
+      const authority = localIdentity === '-' ? 'Signature=adhoc' : `Authority=${localIdentity}`;
+      if (!details.includes(`${authority}\n`) ||
+          !details.includes('Identifier=com.exec.app.execd\n')) {
+        await run('/usr/bin/codesign', ['--force', '--identifier', 'com.exec.app.execd',
+          '--sign', localIdentity, entry.source], { cwd: root });
+      }
+    }
     await stageOne(entry);
     if (identity) await run('/usr/bin/codesign', ['--force', '--options', 'runtime',
       '--timestamp', '--identifier', `com.exec.app.${entry.name}`, '--sign', identity,

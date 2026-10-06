@@ -1,6 +1,15 @@
 {
   "identifier": "com.exec.app.qa",
   "productName": "Exec QA",
+  "bundle": {
+    "externalBin": [
+      "binaries/qa/execd",
+      "binaries/qa/execctl",
+      "binaries/qa/exec-mcp",
+      "binaries/qa/exec-memoryd",
+      "binaries/qa/exec-memory-ingest"
+    ]
+  },
   "plugins": {
     "deep-link": {
       "desktop": {

@@ -17,8 +17,10 @@ async function fixture(work) {
     await mkdir(bin);
     // Exercise the executable wrapper with the real arguments used by Tauri.
     for (const [name, body] of [
+      ['uname', 'printf "Darwin\\n"'],
+      ['security', 'if [[ "${QA_SIGNING_IDENTITIES:-available}" == "missing" ]]; then\n  printf "0 valid identities found\\n"\nelse\n  printf \'1) 0123456789 "Exec Local Dev Code Signing"\\n2) 0123456789 "Exec Local QA Code Signing"\\n\'\nfi'],
       ['node', 'printf "fresh" > "$QA_STAGE"\nexit "${QA_STAGE_EXIT:-0}"'],
-      ['cargo', 'printf "%s\\n" "$@" > "$QA_ARGS"\nprintf "%s" "$$" > "$QA_PID"'],
+      ['cargo', 'printf "%s\\n" "$@" > "$QA_ARGS"\nprintf "%s" "$$" > "$QA_PID"\nprintf "%s" "${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER:-}" > "$QA_RUNNER"\nprintf "%s" "${EXEC_LOCAL_SIGNING_IDENTITY:-}" > "$QA_IDENTITY"'],
     ]) {
       const file = path.join(bin, name);
       await writeFile(file, `#!/bin/bash\n${body}\n`);
@@ -26,8 +28,10 @@ async function fixture(work) {
     }
     await work({
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`,
+        EXEC_LOCAL_SIGNING_IDENTITY: '', EXEC_ISOLATED_QA: '',
         QA_STAGE: path.join(root, 'stage'), QA_ARGS: path.join(root, 'args'),
-        QA_PID: path.join(root, 'pid') },
+        QA_PID: path.join(root, 'pid'), QA_RUNNER: path.join(root, 'runner'),
+        QA_IDENTITY: path.join(root, 'identity') },
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -61,5 +65,38 @@ test('release packaging keeps its existing preparation and Cargo arguments uncha
     await execute(runner, args, { env });
     await assert.rejects(readFile(env.QA_STAGE), { code: 'ENOENT' });
     assert.equal(await readFile(env.QA_ARGS, 'utf8'), `${args.join('\n')}\n`);
+  });
+});
+
+test('development Cargo runs use a stable signing runner for the native app', async () => {
+  await fixture(async ({ env }) => {
+    await execute(runner, ['run'], { env });
+    assert.match(await readFile(env.QA_RUNNER, 'utf8'), /desktop-signed-runner\.sh$/);
+    assert.equal(await readFile(env.QA_IDENTITY, 'utf8'), 'Exec Local Dev Code Signing');
+  });
+});
+
+test('isolated QA selects its own signing identity', async () => {
+  await fixture(async ({ env }) => {
+    await execute(runner, ['run'], { env: { ...env, EXEC_ISOLATED_QA: '1' } });
+    assert.equal(await readFile(env.QA_IDENTITY, 'utf8'), 'Exec Local QA Code Signing');
+  });
+});
+
+test('development starts without a locally installed signing certificate', async () => {
+  await fixture(async ({ env }) => {
+    await execute(runner, ['run'], { env: { ...env, QA_SIGNING_IDENTITIES: 'missing' } });
+    assert.equal(await readFile(env.QA_STAGE, 'utf8'), 'fresh');
+    assert.equal(await readFile(env.QA_IDENTITY, 'utf8'), '-');
+    assert.match(await readFile(env.QA_RUNNER, 'utf8'), /desktop-signed-runner\.sh$/);
+  });
+});
+
+test('an explicitly configured signing identity remains authoritative', async () => {
+  await fixture(async ({ env }) => {
+    await execute(runner, ['run'], { env: { ...env,
+      EXEC_LOCAL_SIGNING_IDENTITY: 'Configured development certificate',
+      QA_SIGNING_IDENTITIES: 'missing' } });
+    assert.equal(await readFile(env.QA_IDENTITY, 'utf8'), 'Configured development certificate');
   });
 });
