@@ -109,15 +109,29 @@ fn an_unreachable_remote_falls_back_to_the_local_branch() {
 }
 
 #[test]
-fn a_missing_branch_is_named_and_a_bad_name_is_refused_before_git_sees_it() {
+fn a_missing_branch_is_named_when_no_remote_default_is_recorded() {
     let repo = repo();
-    // With no remote default recorded, the repository's own setting is all there is.
     run(&repo.clone, &["remote", "set-head", "origin", "-d"]);
     let missing = resolve_base(&repo.clone, "nope", &CancelToken::default()).unwrap_err();
     assert_eq!(missing.code, PauseCode::BaseBranchMissing);
+}
+
+#[test]
+fn a_bad_saved_branch_is_refused_before_git_fetches() {
+    // A fresh repository isolates validation from a prior fetch, which can
+    // recreate origin/HEAD on newer Git versions and legitimately override
+    // the saved branch with the remote default.
+    let repo = repo();
+    run(&repo.clone, &["remote", "set-head", "origin", "-d"]);
     let hostile =
         resolve_base(&repo.clone, "--upload-pack=evil", &CancelToken::default()).unwrap_err();
     assert_eq!(hostile.code, PauseCode::BaseBranchMissing);
+    let remote_head = Command::new("git")
+        .args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
+        .current_dir(&repo.clone)
+        .output()
+        .unwrap();
+    assert!(!remote_head.status.success(), "validation must precede fetch");
 }
 
 #[test]
