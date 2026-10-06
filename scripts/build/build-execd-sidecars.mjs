@@ -122,10 +122,20 @@ async function digest(pathname) {
   return hash.digest('hex');
 }
 
+export function releaseSigning(environment) {
+  const identity = environment.APPLE_SIGNING_IDENTITY;
+  if (environment.EXEC_REQUIRE_SIGNING === '1' && (!identity || identity === '-')) {
+    throw new Error('Release packaging requires an Apple signing identity.');
+  }
+  return identity && identity !== '-' ? identity : null;
+}
+
 export async function buildAndStage(targets, {
   root = repositoryRoot,
   run = runCommand,
+  environment = process.env,
 } = {}) {
+  const identity = releaseSigning(environment);
   const selectedTargets = uniqueTargets(targets);
   for (const target of selectedTargets) {
     await run('cargo', [
@@ -147,7 +157,12 @@ export async function buildAndStage(targets, {
     ], { cwd: root });
   }
   const plan = stagePlan(selectedTargets, root);
-  for (const entry of plan) await stageOne(entry);
+  for (const entry of plan) {
+    await stageOne(entry);
+    if (identity) await run('/usr/bin/codesign', ['--force', '--options', 'runtime',
+      '--timestamp', '--identifier', `com.exec.app.${entry.name}`, '--sign', identity,
+      entry.destination], {cwd: root});
+  }
   return plan;
 }
 

@@ -14,9 +14,8 @@ import (
 // the JSON contract. React never calls this directly; the desktop's Rust cloud
 // client does.
 //
-// This is organization configuration, authoritative here, unlike Loops and
-// Plans which project a device's decisions. So these are ordinary CRUD routes,
-// not repeatable projections.
+// This is organization configuration, authoritative here: the cloud owns
+// it, not a device. So these are ordinary CRUD routes.
 type Orchestration struct{ Service *orchestration.Service }
 
 const maxOrchestrationRequestBytes = 64 << 10

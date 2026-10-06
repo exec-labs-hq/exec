@@ -61,6 +61,7 @@ pub(super) fn tool(
         description: format!("The {name} test tool."),
         input_schema: json!({ "type": "object" }),
         effect: Effect::Read,
+        scope: None,
         timeout_ms,
         max_in_flight,
     }

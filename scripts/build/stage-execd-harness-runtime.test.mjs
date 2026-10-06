@@ -61,8 +61,11 @@ test('runtime staging rebuilds and embeds the target-matched audio engine', () =
   );
 });
 
-test('Tauri maps the generated runtime to a stable bundle resource path', async () => {
+test('Tauri maps the generated runtime and notification helper to stable bundle resource paths', async () => {
   const pathname = path.join(repositoryRoot, 'apps', 'desktop', 'src-tauri', 'tauri.conf.json');
   const config = JSON.parse(await readFile(pathname, 'utf8'));
-  assert.deepEqual(config.bundle.resources, { 'resources/exec-harness': 'exec-harness' });
+  assert.deepEqual(config.bundle.resources, {
+    'resources/exec-harness': 'exec-harness',
+    'resources/exec-notify.app': 'exec-notify.app',
+  });
 });

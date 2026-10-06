@@ -57,7 +57,7 @@ export function TemplateCard({
       <span className="mt-auto flex min-w-0 items-center pt-2.5 text-[10.5px] text-muted-foreground">
         <span className="truncate">{cadence}</span>
         <Dot />
-        <span className="shrink-0">{formatDuration(template.maxRunSeconds)} limit</span>
+        <span className="shrink-0">{formatDuration(template.timeLimitSeconds)} limit</span>
       </span>
     </button>
   );

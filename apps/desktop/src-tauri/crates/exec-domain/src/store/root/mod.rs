@@ -13,6 +13,7 @@ pub(super) mod rows;
 mod thread_lifecycle;
 pub(super) mod usage_types;
 mod users;
+mod workspace_loop_info;
 mod workspace_mutation;
 mod workspace_queries;
 mod workspace_state;

@@ -72,7 +72,7 @@ test('Tasks reuse the canonical harness composer and transcript', () => {
   assert.match(consoleComposerSurface, /renderTaskSurface=\{\(\) => \([\s\S]*?<TaskComposer[\s\S]*?scopeId=\{task\.scopeId\}[\s\S]*?layout="docked"[\s\S]*?reuseActiveConversation=\{hasTaskConversation\}/);
   assert.match(homeRegion, /<HomeComposer[\s\S]*?scopeId=\{root\.taskRuntimeState\.taskState\.scopeId\}[\s\S]*?taskRuntime=\{composer\.taskComposerRuntime\}/);
   assert.match(homeComposer, /<TaskComposer[\s\S]*?layout="home"[\s\S]*?reuseActiveConversation=\{false\}[\s\S]*?homeEntry=\{homeEntry\}/);
-  assert.match(homeEntryFlow, /if \(workMode === 'plan'\) \{[\s\S]*planningModePrompt\(composed\.objective\)[\s\S]*onStartFreeFlow\(/);
+  assert.match(homeEntryFlow, /if \(workMode === 'plan'\) \{[\s\S]*planningModePrompt\(composed\.text\)[\s\S]*onStartFreeFlow\(/);
   assert.match(rootState, /useHomeDraft/);
   assert.match(homeDraft, /const \[homeWorkMode, setHomeWorkMode\] = useState<HomeWorkMode>\('plan'\);/);
   assert.match(composerRegion, /onEnsureSession: composer\.ensureHarnessSession,/);

@@ -4,7 +4,7 @@
   "definitions": {
     "CoreEventName": {
       "enum": [
-        "exec://goal-schedules-changed",
+        "exec://loops-changed",
         "exec://notifications-changed",
         "operation:progress",
         "operation:terminal",
@@ -13,7 +13,7 @@
         "harness:resynchronise",
         "harness:persistence-failure",
         "harness:storage-health",
-        "exec://goal-run-changed",
+        "exec://loop-run-changed",
         "exec://orchestration-changed",
         "pty-exit",
         "pty-data"
@@ -812,6 +812,7 @@
         "exec_mark_notifications_read",
         "exec_notification_summary",
         "exec_reconcile_notifications",
+        "exec_resolve_notification_target",
         "get_file_metadata",
         "get_operation",
         "get_repository_defaults",
@@ -819,13 +820,6 @@
         "git_file_head",
         "git_review_status",
         "git_status",
-        "goal_archive",
-        "goal_create",
-        "goal_get",
-        "goal_schedule_list",
-        "goal_set_schedule",
-        "goal_track_conversation",
-        "goal_update",
         "harness_artifact_open_local",
         "harness_artifact_read_range",
         "harness_artifact_save_copy",
@@ -847,6 +841,13 @@
         "harness_transcript_integrity",
         "load_tasks",
         "load_workspace",
+        "loop_archive",
+        "loop_get",
+        "loop_list",
+        "loop_run_get",
+        "loop_run_list",
+        "loop_run_start",
+        "loop_save",
         "memory_archive",
         "memory_candidate_approve",
         "memory_candidate_dismiss",
@@ -943,13 +944,8 @@
         "review_workspace_list",
         "run_acknowledge",
         "run_delegation_status",
-        "run_get",
-        "run_list",
         "run_list_workers",
-        "run_read_journal",
-        "run_read_report",
         "run_resume_wakes",
-        "run_start",
         "search_large_file",
         "start_archive_worktree",
         "start_clone",
@@ -1086,6 +1082,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "924873229767ca27bc4b9a8d624baae537ca2193eb0ec8eb10a8c963e32d883a",
-  "x-protocol-version": 2454221602
+  "x-protocol-hash": "4182f9053df2fd7fe74a71ef147ff28fd153f3af1ee2728402d39d72f94b509a",
+  "x-protocol-version": 1099102469
 }

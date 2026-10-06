@@ -15,3 +15,14 @@ export type {
   LoopsRouteContext,
   UseLoopsRouteContextOptions,
 } from './hooks/useLoopsRouteContext.js';
+
+export { LoopRunPage } from './screens/LoopRunPage.js';
+export type { LoopRunPageProps } from './model/run-page.js';
+
+export { publishLoopsNotice } from './runtime/route-notice.js';
+
+export { LoopWorkspaceSidebarMark, LoopWorkspacePausedAction } from './components/LoopWorkspaceSidebar.js';
+export { loopRunRoute } from './model/route.js';
+export type { LoopWorkspaceMetadata } from './model/sidebar-workspace.js';
+
+export { useLoopWorkspaceRefresh } from './runtime/useLoopWorkspaceRefresh.js';

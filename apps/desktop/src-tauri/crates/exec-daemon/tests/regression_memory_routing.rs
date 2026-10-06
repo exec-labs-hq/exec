@@ -1,5 +1,8 @@
 //! Integration test verifying memory_overview unary routing through the daemon transport.
 
+#[path = "support/native_account.rs"]
+mod native_account;
+
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::thread;
@@ -13,6 +16,12 @@ fn connect(path: &std::path::Path) -> UnixStream {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Ok(stream) = UnixStream::connect(path) {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             return stream;
         }
         assert!(Instant::now() < deadline, "socket never became connectable");
@@ -53,6 +62,7 @@ fn test_memory_overview_unary_routing_end_to_end() {
     // 2. Boot real daemon on temporary isolated root
     let tmp = TempDir::new().expect("tempdir");
     let data_root = tmp.path().to_path_buf();
+    native_account::initialize(&data_root, "test-user-1");
     let daemon = exec_daemon::boot::boot(&data_root).expect("daemon boot");
 
     let socket_path = daemon.socket_path.clone();
@@ -63,6 +73,22 @@ fn test_memory_overview_unary_routing_end_to_end() {
     let server_handle = thread::spawn(move || {
         let _ = exec_daemon::transport::local::serve(daemon, serve_shutdown);
     });
+
+    // A valid channel token cannot create authority for an unattested user.
+    {
+        let mut forged = connect(&socket_path);
+        let mut reader = BufReader::new(forged.try_clone().unwrap());
+        write_frame(
+            &mut forged,
+            &serde_json::json!({
+                "t": "auth", "token": token,
+                "principal": { "user_id": "unattested-user" },
+            }),
+        );
+        let denied = read_frame(&mut reader);
+        assert_eq!(denied["t"], "auth_rejected");
+        assert_eq!(denied["error"]["code"], "unauthorized");
+    }
 
     // 3. Connect client and authenticate
     let stream = connect(&socket_path);

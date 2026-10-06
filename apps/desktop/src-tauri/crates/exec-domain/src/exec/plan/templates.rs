@@ -19,8 +19,8 @@ updated: {{updated}}
 
 ## Outcome
 
-- Goal: <what changes and for whom>
-- Non-goal: <what remains outside this plan>
+- Outcome: <what changes and for whom>
+- Out of scope: <what remains outside this plan>
 
 ## Evidence
 

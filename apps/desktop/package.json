@@ -13,9 +13,10 @@
     "test:watch": "vitest",
     "build": "tsc --noEmit && vite build",
     "prepare-execd-sidecars": "node ../../scripts/build/build-execd-sidecars.mjs --host",
-    "prepare-execd-bundle": "npm run prepare-execd-sidecars && node ../../scripts/build/stage-execd-harness-runtime.mjs --host",
+    "prepare-execd-bundle": "npm run prepare-execd-sidecars && node ../../scripts/build/stage-execd-harness-runtime.mjs --host && npm run prepare-exec-notify",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "prepare-exec-notify": "node ../../scripts/build/stage-exec-notify.mjs"
   },
   "dependencies": {
     "@astryxdesign/cli": "^0.6.2",
@@ -60,7 +61,8 @@
     "tsx": "4.22.4",
     "typescript": "^5",
     "vite": "^6",
-    "vitest": "^5.0.1"
+    "vitest": "^5.0.1",
+    "yaml": "2.9.0"
   },
   "overrides": {
     "dompurify": "^3.4.12"

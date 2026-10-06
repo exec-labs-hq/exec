@@ -52,7 +52,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node --test ../../scripts/build/verify-desktop-fatal-evidence.test.mjs
-      - run: node --test ../../scripts/build/build-execd-sidecars.test.mjs ../../scripts/build/stage-execd-harness-runtime.test.mjs ../../scripts/build/verify-execd-package.test.mjs
+      - run: node --test ../../scripts/build/build-execd-sidecars.test.mjs ../../scripts/build/stage-execd-harness-runtime.test.mjs ../../scripts/build/verify-execd-package.test.mjs ../../scripts/build/desktop-release-workflow.test.mjs
       - run: node scripts/ci/check-auth-release-safety.mjs
         working-directory: ${{ github.workspace }}
 
@@ -78,6 +78,12 @@ jobs:
           key: cargo-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
       - name: Install Harness Host build dependencies
         run: npm --prefix ../../../packages/core ci
+      - name: Install desktop package-test dependencies
+        run: npm --prefix ../ ci
+      - name: Verify notification helper staging and release-package contracts
+        run: node --test ../../../scripts/build/stage-exec-notify.test.mjs ../../../scripts/build/verify-exec-notify-package.test.mjs ../../../scripts/build/desktop-ci-workflow.test.mjs
+      - name: Verify native Swift notification helper
+        run: node ../../../scripts/build/verify-exec-notify-swift.mjs
       - name: Stage the host bundle inputs Tauri requires
         run: npm --prefix ../ run prepare-execd-bundle
       - run: cargo fmt --check
@@ -96,6 +102,8 @@ jobs:
       # exec-protocol, exec-daemon, and exec-cli - the entire migrated brain.
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Verify standalone Rust notification helper protocol
+        run: node ../../../scripts/build/verify-exec-notify-rust.mjs
       - name: Lint the non-shipping M9 remote harness
         run: cargo clippy -p exec-daemon --all-targets --features remote-test-harness -- -D warnings
       - name: Prove transport parity over the M9 test-only TLS listener

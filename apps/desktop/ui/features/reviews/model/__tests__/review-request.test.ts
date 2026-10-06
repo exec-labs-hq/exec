@@ -10,7 +10,7 @@ describe('reviewPrompt', () => {
       previousReportId: '20261002-091500-p7q2',
       reviewer: 'Codex / GPT-5 / High',
     })).toBe([
-      'Review the changes in this worktree. Use the exec-review skill.',
+      'Review the changes in this worktree. Use the exec-reviewer-guide skill.',
       '',
       'Report id: 20261003-143015-k3x9',
       'Plan: EXE-12-login-token',

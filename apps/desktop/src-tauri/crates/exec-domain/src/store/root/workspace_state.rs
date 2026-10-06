@@ -1,5 +1,5 @@
 use super::super::*;
-use crate::store::goals::archive_repository_goals_in_transaction;
+use crate::store::loops::archive_repository_loops_in_transaction;
 
 impl Store {
     pub fn load_workspace(&self, user_id: &str) -> Result<WorkspaceStore, String> {
@@ -42,12 +42,15 @@ impl Store {
                    AND (state='active' OR (?2 AND state='archived')) ORDER BY last_active DESC",
             )
             .map_err(db_error)?;
-        let threads = threads_statement
+        let mut threads = threads_statement
             .query_map(params![user_id, include_archived], thread_from_row)
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
 
+        for thread in &mut threads {
+            super::workspace_loop_info::enrich(&connection, user_id, thread)?;
+        }
         Ok(WorkspaceStore {
             version: 2,
             repositories,
@@ -62,7 +65,7 @@ impl Store {
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
-        archive_repository_goals_in_transaction(&transaction, user_id, repository_id, now_ms)?;
+        archive_repository_loops_in_transaction(&transaction, user_id, repository_id, now_ms)?;
         let changed = transaction
             .execute(
                 "UPDATE repositories SET deleted_at=?1,updated_at=?1 WHERE id=?2 AND user_id=?3 AND deleted_at IS NULL",

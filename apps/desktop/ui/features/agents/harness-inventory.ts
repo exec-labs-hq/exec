@@ -23,7 +23,7 @@
  * A failed read never clears a good answer. Unknown is not empty.
  */
 import { useSyncExternalStore } from 'react';
-import type { HarnessInventoryItem } from '../../../../../packages/core/src/harness-host/protocol.js';
+import type { AvailableHarness as HarnessInventoryItem } from '../../entities/harness/model/inventory.js';
 import { getHarnessInventory } from '../../platform/tauri/harness/catalog.js';
 
 /**

@@ -11,7 +11,7 @@ import { useConsoleConversationCore } from './runtime/useConsoleConversationCore
 import { useConsoleConversationLifecycle } from './runtime/useConsoleConversationLifecycle.js';
 import { useConsoleDocumentRuntime } from './runtime/useConsoleDocumentRuntime.js';
 import { useConsoleHomeFlows } from './runtime/useConsoleHomeFlows.js';
-import { useConsoleGoalAssembly } from './runtime/useConsoleGoalAssembly.js';
+import { usePlansAssembly } from './runtime/usePlansAssembly.js';
 import { useConsoleReviewLauncher } from './runtime/useConsoleReviewLauncher.js';
 import type { useConsoleRootState } from './runtime/useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './runtime/useConsoleShellRuntime.js';
@@ -42,7 +42,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     terminal: { openTerminalAgentTab: terminal.openTerminalAgentTab },
     workspace: { setValue: root.setWorkspace },
   });
-  const goals = useConsoleGoalAssembly({ root, workspace });
+  const plans = usePlansAssembly({ root, workspace });
   const conversation = useConsoleConversationCore({ root, shell, workspace });
   const lifecycle = useConsoleConversationLifecycle({ conversation, root, shell, workspace });
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });
@@ -89,7 +89,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     document,
     home,
     lifecycle,
-    goals,
+    plans,
     render: { renderLiveTaskChat, renderWorkspaceTabContent, renderWorkspaceTabStrip },
     review,
     root,

@@ -8,7 +8,7 @@ use std::time::Instant;
 use tempfile::tempdir;
 
 use exec_daemon::memory::{MemoryManager, MemoryProvider};
-use exec_mcp_hub::{Provider, ToolCall};
+use exec_mcp_hub::{Principal, Provider, ToolCall};
 use exec_memory_protocol::types::*;
 use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_memory::insert_memory_text;
@@ -35,6 +35,7 @@ pub fn make_call(session: &str, tool: &str, arguments: serde_json::Value) -> Too
         call_id: "test_call".into(),
         session: session.into(),
         tool: tool.into(),
+        principal: Principal::LocalUser,
         arguments,
         deadline: Instant::now() + std::time::Duration::from_secs(10),
     }

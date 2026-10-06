@@ -2,8 +2,7 @@
 
 use std::path::Path;
 
-use exec_domain::exec::goal::reseat::read_reseat_prompt;
-use exec_domain::goal::GoalSlug;
+use exec_domain::exec::runs::reseat::read_reseat_prompt;
 use exec_domain::harness_host::runtime::{
     close_conversation_for_archive, create_thread_conversation_with_id, send_conversation_text,
 };
@@ -21,7 +20,7 @@ pub(super) fn reseat_parent(services: &Services, candidate: &WakeCandidate, now_
     let Some(profile) = load_profile(services, candidate, now_ms) else {
         return;
     };
-    let Some((_, prompt)) = load_prompt(services, candidate, &profile, now_ms) else {
+    let Some(prompt) = load_prompt(services, candidate, &profile, now_ms) else {
         return;
     };
     let Some(harness_id) = profile
@@ -65,7 +64,7 @@ pub(super) fn reseat_parent(services: &Services, candidate: &WakeCandidate, now_
             profile.thread_id.clone(),
             harness_id.to_string(),
             profile.parent_model_id.clone(),
-            profile.goal_title.clone(),
+            profile.title.clone(),
             conversation_id.clone(),
             Some(delegation),
             None,
@@ -162,16 +161,28 @@ fn load_prompt(
     candidate: &WakeCandidate,
     profile: &ReseatProfile,
     now_ms: i64,
-) -> Option<(GoalSlug, String)> {
-    let slug = match GoalSlug::parse(&profile.goal_slug) {
-        Ok(slug) => slug,
-        Err(_) => {
-            record_skip(services, candidate, "reseat_invalid_slug", now_ms);
-            return None;
-        }
+) -> Option<String> {
+    let read = || {
+        read_reseat_prompt(
+            Path::new(&profile.worktree_path),
+            profile.record_base(),
+            &profile.run_id,
+        )
     };
-    match read_reseat_prompt(Path::new(&profile.worktree_path), &slug, &profile.run_id) {
-        Ok(prompt) => Some((slug, prompt)),
+    let prompt = match read() {
+        Ok(prompt) => Ok(prompt),
+        // A Run admitted before its record moved, or whose record was removed
+        // with its worktree, still has its brief in the database. Rebuild the
+        // record from it once, then read it back like any other.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => services
+            .store
+            .materialize_run_artifacts(&profile.user_id, &profile.run_id)
+            .map_err(|_| error)
+            .and_then(|()| read()),
+        Err(error) => Err(error),
+    };
+    match prompt {
+        Ok(prompt) => Some(prompt),
         Err(_) => {
             record_skip(services, candidate, "reseat_record_unavailable", now_ms);
             None

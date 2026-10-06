@@ -194,9 +194,24 @@ fn serve_frames<I: ConnectionIo>(
 }
 
 /// Drains the daemon after a listener stops accepting new connections.
-pub(crate) fn drain(services: &Services, background: Option<tokio::runtime::Runtime>) {
+pub(crate) fn drain(
+    services: &Services,
+    background: Option<tokio::runtime::Runtime>,
+    mut engine: Option<crate::loop_engine::LoopEngine>,
+    mut owner: crate::boot::shutdown_owner::ShutdownOwner,
+) {
+    // Keep Tokio alive until owned passes and their blocking writers finish.
+    let joined = owner.join(
+        engine.as_mut().map(|engine| &mut engine.workers),
+        Duration::from_secs(5),
+    );
+    crate::supervise::drain(services);
+    match owner.finish(joined, &services.store, services.now_ms()) {
+        Ok(true) => eprintln!("[execd] Loop writers stopped and storage checkpointed"),
+        Ok(false) => eprintln!("[execd] clean Loop shutdown could not be established"),
+        Err(error) => eprintln!("[execd] clean Loop shutdown evidence could not be saved: {error}"),
+    }
     if let Some(background) = background {
         background.shutdown_timeout(Duration::from_secs(2));
     }
-    crate::supervise::drain(services);
 }

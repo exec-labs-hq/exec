@@ -6,17 +6,25 @@ use rusqlite::{params, Connection, OptionalExtension};
 pub mod artifacts;
 pub use artifacts::ItemArtifactSummary;
 pub mod backup;
+pub mod checkouts;
+pub mod child_gate;
 pub mod conversations;
 pub mod data_collection;
-pub mod goals;
 pub mod integrity;
 pub mod ledger;
 pub mod lifecycle;
+pub mod loops;
+pub mod mcp_capabilities;
 pub mod memory_outbox;
+mod migration_sql;
+pub mod runs;
+pub mod sessions;
 pub use memory_outbox::{MemoryOutboxRecord, MemoryRepositoryScope, MEMORY_OUTBOX_COMPLETION_HINT};
 pub mod migrations;
 pub mod notifications;
 pub mod orchestration;
+pub mod plans;
+pub mod reviews;
 pub mod root;
 pub mod tasks;
 
@@ -37,6 +45,7 @@ use root::rows::{repository_from_row, thread_from_row};
 /// small, explicit serialization point while WAL keeps read transactions cheap.
 pub struct Store {
     connection: Mutex<Connection>,
+    closed: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -46,4 +55,11 @@ pub mod test_support;
 pub(crate) mod tests;
 
 #[cfg(test)]
+mod architecture_boundaries_tests;
+#[cfg(test)]
 mod no_legacy_surface_tests;
+#[cfg(test)]
+mod vocabulary_guard_tests;
+
+#[cfg(test)]
+mod shutdown_tests;

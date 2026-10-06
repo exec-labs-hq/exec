@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { composeGoalObjective } from '../model/goal-objective.js';
+import { composeRequestText } from '../model/request-text.js';
 import { planningModePrompt } from '../model/planning-mode-prompt.js';
 import type { TaskComposerHomeEntry } from '../../tasks/components/TaskComposer.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
@@ -12,7 +12,7 @@ export interface HomeAgentSelection {
 }
 
 export interface HomeLoopDraft {
-  objective: string;
+  goal: string;
   projectId: string;
   notice?: string;
 }
@@ -97,32 +97,32 @@ export function useHomeEntryFlow({
       return;
     }
     if (workMode === 'loop') {
-      // Loop mode starts nothing: it carries the objective into the Loop
+      // Loop mode starts nothing: it carries the request into the Loop
       // form, where a person names it and decides when it should run.
       //
       // A Loop has no conversation and no attachment store, so pasted text
-      // has nowhere else to go: it belongs in the objective, which is the
+      // has nowhere else to go: it belongs in the goal, which is the
       // whole of what every Run is asked to do. Dropping it - which is what
       // happened before - lost part of what the person wrote.
-      const composed = composeGoalObjective(text, pastedText);
+      const composed = composeRequestText(text, pastedText);
       onStartLoop({
-        objective: composed.objective,
+        goal: composed.text,
         projectId: selectedRepositoryId,
         notice: composed.droppedPastedText
-          ? 'The pasted text was too long to include in a Loop objective, so only what you typed was carried over.'
+          ? 'The pasted text was too long to include in a Loop goal, so only what you typed was carried over.'
           : undefined,
       });
       return;
     }
     if (workMode === 'plan') {
-      const composed = composeGoalObjective(text, pastedText);
+      const composed = composeRequestText(text, pastedText);
       void onStartFreeFlow(
         selectedRepositoryId,
-        planningModePrompt(composed.objective),
+        planningModePrompt(composed.text),
         homeAgent.harnessId ? { harnessId: homeAgent.harnessId, modelId: homeAgent.modelId } : null,
         pastedText,
         displayText,
-        composed.objective,
+        composed.text,
       );
       return;
     }

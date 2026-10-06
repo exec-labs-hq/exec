@@ -1,5 +1,10 @@
 //! M9 process-boundary proof over a real pinned TLS connection.
 
+#[path = "support/named_event.rs"]
+mod named_event;
+#[path = "support/native_account.rs"]
+mod native_account;
+
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -136,6 +141,7 @@ fn seed_delegated_worker(store: &exec_domain::store::Store) -> (String, String) 
 #[test]
 fn transport_safe_unary_operations_have_identical_local_and_tls_results() {
     let local_root = scratch_root("local");
+    native_account::initialize(&local_root, "user-1");
     let local_daemon = exec_daemon::boot::boot(&local_root).expect("boot local daemon");
     let local_socket = local_daemon.socket_path.clone();
     let local_token = local_daemon.token.value().to_owned();
@@ -146,6 +152,13 @@ fn transport_safe_unary_operations_have_identical_local_and_tls_results() {
             .expect("serve local daemon");
     });
     wait_for_local_socket(&local_socket);
+    let mut unattested = principal();
+    unattested.user_id = "user-2".to_owned();
+    let error = match connect(&local_socket, &local_token, unattested) {
+        Ok(_) => panic!("an unattested local account must be refused"),
+        Err(error) => error,
+    };
+    assert_eq!(error_code(&error), "unauthorized");
     let local = connect(&local_socket, &local_token, principal()).expect("connect local client");
     let local_results = parity_script(&local);
 
@@ -244,17 +257,21 @@ fn remote_reconnect_reattaches_the_same_owner_and_never_leaks_pty_bytes() {
         "pty-data-terminal-1",
         serde_json::json!("YWJj"),
     ));
-    let first = owner_events
-        .recv_timeout(Duration::from_secs(3))
+    let first = named_event::receive(&owner_events, "pty-data-terminal-1", Duration::from_secs(3))
         .expect("owner receives its PTY bytes");
     assert_eq!(first.name, "pty-data-terminal-1");
     assert_eq!(first.payload, serde_json::json!("YWJj"));
     assert_eq!(first.delivery, "owner_stream");
     assert_eq!(first.subscription_id, "owner-pty");
     assert_eq!(first.sequence, "1");
-    assert!(other_events
-        .recv_timeout(Duration::from_millis(150))
-        .is_err());
+    assert!(matches!(
+        named_event::receive(
+            &other_events,
+            "pty-data-terminal-1",
+            Duration::from_millis(150)
+        ),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+    ));
 
     owner.disconnect();
     owner.reconnect().expect("reconnect owner");
@@ -263,9 +280,11 @@ fn remote_reconnect_reattaches_the_same_owner_and_never_leaks_pty_bytes() {
         "pty-data-terminal-1",
         serde_json::json!("ZGVm"),
     ));
-    let after_reconnect = owner_events
-        .recv_timeout(Duration::from_secs(3))
-        .expect("reconnected owner receives later PTY bytes");
+    let after_reconnect =
+        named_event::receive(&owner_events, "pty-data-terminal-1", Duration::from_secs(3))
+            .expect("reconnected owner receives later PTY bytes");
+    assert_eq!(after_reconnect.name, "pty-data-terminal-1");
+    assert_eq!(after_reconnect.delivery, "owner_stream");
     assert_eq!(after_reconnect.payload, serde_json::json!("ZGVm"));
     assert_eq!(after_reconnect.subscription_id, "owner-pty");
 
@@ -295,6 +314,7 @@ fn remote_bearer_and_worker_capability_must_name_the_same_principal() {
             worker_id: worker_id.clone(),
             generation: 1,
             run_id,
+            run_dir: "/tmp/exec-run-1".to_owned(),
             thread_id: "thread-1".to_owned(),
             parent_conversation_id: "parent-1".to_owned(),
             conversation_id: Some("worker-1".to_owned()),

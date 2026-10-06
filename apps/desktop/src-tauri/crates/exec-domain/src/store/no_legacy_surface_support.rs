@@ -23,7 +23,7 @@ pub(super) fn assert_phrases_are_absent(files: &[PathBuf], phrases: &[&str]) {
     );
 }
 
-pub(super) fn collect_live_text_files(repository: &Path, roots: &[&str]) -> Vec<PathBuf> {
+pub(in crate::store) fn collect_live_text_files(repository: &Path, roots: &[&str]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for root in roots {
         collect_from_directory(repository, &repository.join(root), &mut files);
@@ -31,7 +31,7 @@ pub(super) fn collect_live_text_files(repository: &Path, roots: &[&str]) -> Vec<
     files
 }
 
-pub(super) fn repository_root() -> PathBuf {
+pub(in crate::store) fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(5)

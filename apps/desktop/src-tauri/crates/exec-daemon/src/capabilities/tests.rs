@@ -1,0 +1,127 @@
+use crate::wire::{WireCredential, WireShellEffect};
+use exec_domain::VerifiedPrincipal;
+use std::time::Duration;
+
+use std::sync::mpsc;
+
+use super::session::{now_ms, MIN_CREDENTIAL_VALIDITY_MS};
+use super::*;
+
+#[test]
+fn isolated_qa_secrets_never_consult_a_credential_store() {
+    let secrets = QaHarnessSecrets;
+    assert_eq!(secrets.harness_api_key("user", "harness"), Ok(None));
+    let error = secrets
+        .set_harness_api_key("user", "harness", Some("test-key"))
+        .expect_err("QA must refuse credential persistence");
+    assert_eq!(error.code, "qa_credentials_unavailable");
+}
+
+struct Controls {
+    sent: mpsc::SyncSender<(String, u64, i64)>,
+}
+
+impl SessionControl for Controls {
+    fn request_credential(
+        &self,
+        request_id: String,
+        session_epoch: u64,
+        min_validity_ms: i64,
+    ) -> bool {
+        self.sent
+            .try_send((request_id, session_epoch, min_validity_ms))
+            .is_ok()
+    }
+
+    fn request_shell_effect(
+        &self,
+        _request_id: String,
+        _session_epoch: u64,
+        _effect: WireShellEffect,
+    ) -> bool {
+        false
+    }
+}
+
+fn principal() -> VerifiedPrincipal {
+    VerifiedPrincipal {
+        user_id: "user-1".to_owned(),
+        organization_id: None,
+        organization_role: None,
+    }
+}
+
+#[test]
+fn credential_reply_is_correlated_to_the_active_connection_and_epoch() {
+    let authority = SessionAuthority::new();
+    let (sent_tx, sent_rx) = mpsc::sync_channel(1);
+    authority.bind(
+        "connection-1".to_owned(),
+        Some(principal()),
+        7,
+        Arc::new(Controls { sent: sent_tx }),
+    );
+
+    let waiting = {
+        let authority = authority.clone();
+        std::thread::spawn(move || {
+            tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(authority.credential())
+        })
+    };
+    let (request_id, epoch, minimum) = sent_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("credential request");
+    assert_eq!(epoch, 7);
+    assert_eq!(minimum, MIN_CREDENTIAL_VALIDITY_MS);
+
+    // A reply from a prior connection cannot satisfy the waiter.
+    authority.accept_credential(
+        "connection-old",
+        request_id.clone(),
+        epoch,
+        Some(WireCredential {
+            bearer: "wrong".to_owned(),
+            expires_at_ms: now_ms() + 60_000,
+        }),
+    );
+    authority.accept_credential(
+        "connection-1",
+        request_id,
+        epoch,
+        Some(WireCredential {
+            bearer: "ephemeral".to_owned(),
+            expires_at_ms: now_ms() + 60_000,
+        }),
+    );
+    assert!(waiting.join().expect("join").is_ok());
+}
+
+#[test]
+fn session_change_cancels_a_pending_credential_wait() {
+    let authority = SessionAuthority::new();
+    let (sent_tx, sent_rx) = mpsc::sync_channel(1);
+    authority.bind(
+        "connection-1".to_owned(),
+        Some(principal()),
+        1,
+        Arc::new(Controls { sent: sent_tx }),
+    );
+    let waiting = {
+        let authority = authority.clone();
+        std::thread::spawn(move || {
+            tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(authority.credential())
+        })
+    };
+    let _ = sent_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("request");
+    authority.update("connection-1", 2, None);
+    match waiting.join().expect("join") {
+        Ok(_) => panic!("session change must cancel the waiter"),
+        Err(error) => assert_eq!(error.code, "cloud_unavailable"),
+    }
+}

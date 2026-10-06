@@ -110,6 +110,27 @@ impl Drop for Link {
     }
 }
 
+/// The hello this process sends, from its environment.
+///
+/// The token is the conversation capability Exec started this agent with. It
+/// is read here and sent once, in the hello, and nowhere else.
+fn hello_from(
+    env: &dyn Fn(&str) -> Option<String>,
+    cwd: impl Fn() -> Option<String>,
+) -> HelloFrame {
+    let set = |name: &str| env(name).filter(|value| !value.trim().is_empty());
+    HelloFrame::Hello {
+        v: HELLO_VERSION,
+        token: set("EXEC_MCP_TOKEN"),
+        client: Some(concat!("exec-mcp/", env!("CARGO_PKG_VERSION")).to_owned()),
+        project_id: set("EXEC_PROJECT_ID").or_else(|| set("EXEC_MCP_PROJECT_ID")),
+        workspace_path: set("EXEC_WORKSPACE_PATH")
+            .or_else(|| set("EXEC_MCP_WORKSPACE_PATH"))
+            .or_else(cwd),
+        harness_id: set("EXEC_HARNESS_ID"),
+    }
+}
+
 fn handshake(
     stream: &UnixStream,
     input: &mut BufReader<UnixStream>,
@@ -122,30 +143,11 @@ fn handshake(
     stream
         .set_read_timeout(Some(HELLO_TIMEOUT))
         .map_err(unreachable)?;
-    let project_id = std::env::var("EXEC_PROJECT_ID")
-        .ok()
-        .or_else(|| std::env::var("EXEC_MCP_PROJECT_ID").ok())
-        .filter(|s| !s.trim().is_empty());
-    let workspace_path = std::env::var("EXEC_WORKSPACE_PATH")
-        .ok()
-        .or_else(|| std::env::var("EXEC_MCP_WORKSPACE_PATH").ok())
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| {
-            std::env::current_dir()
-                .ok()
-                .and_then(|p| p.to_str().map(String::from))
-        });
-    let harness_id = std::env::var("EXEC_HARNESS_ID")
-        .ok()
-        .filter(|id| !id.trim().is_empty());
-    let hello = HelloFrame::Hello {
-        v: HELLO_VERSION,
-        token: None,
-        client: Some(concat!("exec-mcp/", env!("CARGO_PKG_VERSION")).to_owned()),
-        project_id,
-        workspace_path,
-        harness_id,
-    };
+    let hello = hello_from(&|name| std::env::var(name).ok(), || {
+        std::env::current_dir()
+            .ok()
+            .and_then(|path| path.to_str().map(String::from))
+    });
     write_line(&mut &*stream, &hello).map_err(unreachable)?;
     let Line::Message(reply) = lines.read(input).map_err(unreachable)? else {
         return Err(Refusal::Unreachable);
@@ -199,4 +201,31 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod hello_tests {
+    use super::{hello_from, HelloFrame};
+
+    fn token_of(hello: HelloFrame) -> Option<String> {
+        match hello {
+            HelloFrame::Hello { token, .. } => token,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn the_capability_in_the_environment_is_sent_in_the_hello() {
+        let env = |name: &str| (name == "EXEC_MCP_TOKEN").then(|| "secret".to_string());
+        assert_eq!(
+            token_of(hello_from(&env, || None)).as_deref(),
+            Some("secret")
+        );
+    }
+
+    #[test]
+    fn no_capability_or_a_blank_one_sends_no_token() {
+        assert_eq!(token_of(hello_from(&|_| None, || None)), None);
+        assert_eq!(token_of(hello_from(&|_| Some("  ".into()), || None)), None);
+    }
 }

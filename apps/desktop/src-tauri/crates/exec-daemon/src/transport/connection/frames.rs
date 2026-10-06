@@ -204,7 +204,18 @@ fn handle_session_update(frame: serde_json::Value, services: &Services, connecti
         principal,
     }) = serde_json::from_value(frame)
     {
+        if !services
+            .session
+            .accepts_update(connection_id, session_epoch)
+        {
+            return;
+        }
         let principal = principal.filter(valid_principal);
+        let user = principal.as_ref().map(|p| p.user_id.as_str());
+        if services.accounts.observe_session(user).is_err() {
+            services.session.update(connection_id, session_epoch, None);
+            return;
+        }
         if !persist_public_user(services, principal.as_ref()) {
             return;
         }

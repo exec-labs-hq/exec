@@ -1,7 +1,10 @@
+import { LoopConfigurationAgent } from './LoopConfigurationAgent.js';
+import { LoopConfigurationPlan } from './LoopConfigurationPlan.js';
+import { useLoopConfigurationOptions } from '../runtime/useLoopConfigurationOptions.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
-import { draftProblem, type LoopConfigurationProps, type LoopDraft } from '../model/loop-configuration.js';
+import { budgetMaximum, draftProblem, type LoopConfigurationProps, type LoopDraft } from '../model/loop-configuration.js';
 import { NARROW_COLUMN, LoopsHeader } from './LoopSurfaceLayout.js';
 import { LoopConfigurationDefinition } from './LoopConfigurationDefinition.js';
 import { LoopConfigurationPolicy } from './LoopConfigurationPolicy.js';
@@ -25,24 +28,36 @@ export function LoopConfigurationForm({
   const [showProblem, setShowProblem] = useState(false);
   useEffect(() => { if (!problem) setShowProblem(false); }, [problem]);
   const projectOptions = useMemo(() => projects.map((project) => ({ value: project.id, label: project.name })), [projects]);
-  const update = (patch: Partial<LoopDraft>): void => onChange({ ...draft, ...patch });
+  const update = (patch: Partial<LoopDraft>): void => {
+    const next = {...draft, ...patch};
+    if (patch.projectId && patch.projectId !== draft.projectId) next.planRef = null;
+    const maximum = budgetMaximum(next);
+    if (maximum >= 60 && next.timeLimitSeconds > maximum) next.timeLimitSeconds = maximum;
+    onChange(next);
+  };
+  const options = useLoopConfigurationOptions(draft, editing, update);
 
   return (
     <div className={`${NARROW_COLUMN} ${presentation === 'drawer' ? 'py-6' : ''}`}>
       <LoopsHeader
         eyebrow={<><button type="button" className="rounded-sm outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={onCancel}>Loops</button><span aria-hidden="true" className="text-muted-foreground/50">/</span><span>{heading}</span></>}
         title={heading}
-        subtitle="Define what repeats, when it repeats, and where it belongs."
+        subtitle="Choose the goal, agent, plan, and limits."
       />
       <div className="space-y-3">
         <LoopConfigurationDefinition draft={draft} editing={editing} projectOptions={projectOptions} onUpdate={update} />
-        <Panel title="Schedule" hint="When Exec should start this Goal.">
+        <LoopConfigurationAgent draft={draft} options={options} onUpdate={update} />
+        <Panel title="Schedule" hint="Off means this Loop ends the first time its goal is achieved.">
+          <label className="flex items-center justify-between px-3.5 py-3 text-[12px] text-foreground">Run on a schedule<input type="checkbox" role="switch" checked={draft.scheduled !== false} onChange={(event) => update({scheduled: event.target.checked})} className="accent-primary" /></label>
+          {draft.scheduled !== false &&
           <LoopSchedulePicker
             schedule={draft.schedule}
             onChange={(schedule) => update({ schedule })}
-          />
+          />}
         </Panel>
-        <LoopConfigurationPolicy draft={draft} onUpdate={update} />
+        <LoopConfigurationPolicy section="budget" draft={draft} onUpdate={update} />
+        <LoopConfigurationPlan draft={draft} options={options} onUpdate={update} />
+        <LoopConfigurationPolicy section="worktree" draft={draft} onUpdate={update} />
         {(showProblem && problem) || error ? <p className="text-[11.5px] text-destructive" role="alert">{error ?? problem}</p> : null}
         <div className="flex items-center justify-end gap-2 pt-1">
           <Button label="Cancel" variant="secondary" size="sm" onClick={onCancel} />

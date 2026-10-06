@@ -13,9 +13,14 @@ impl Store {
     /// drop it; anything slow - Git, the filesystem, the network - happens after
     /// the guard is gone, which is the actual protection against a stalled UI.
     pub fn lock_connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
-        self.connection
+        let guard = self
+            .connection
             .lock()
-            .map_err(|_| "workspace store lock poisoned".to_string())
+            .map_err(|_| "workspace store lock poisoned".to_string())?;
+        if self.closed.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("Exec is shutting down.".to_string());
+        }
+        Ok(guard)
     }
 
     /// Collapse the write-ahead log back into the main database on shutdown.
@@ -33,7 +38,13 @@ impl Store {
     /// bounded and never stalls teardown. It waits briefly for any in-flight
     /// write to release the connection lock, then gives up. A poisoned lock -
     /// a prior holder that panicked mid-transaction - is left untouched.
-    pub fn checkpoint_wal_for_shutdown(&self) {
+    pub fn checkpoint_wal_for_shutdown(&self) -> bool {
+        self.shutdown_close_and_checkpoint()
+    }
+
+    /// Fence every later Store access under the exclusive guard before checkpoint.
+    /// A busy/poisoned writer or incomplete checkpoint is never clean evidence.
+    pub fn shutdown_close_and_checkpoint(&self) -> bool {
         const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
         let deadline = std::time::Instant::now() + LOCK_WAIT;
         let connection = loop {
@@ -41,25 +52,39 @@ impl Store {
                 Ok(guard) => break guard,
                 Err(std::sync::TryLockError::Poisoned(_)) => {
                     eprintln!("[store] shutdown WAL checkpoint skipped: store lock poisoned");
-                    return;
+                    return false;
                 }
                 Err(std::sync::TryLockError::WouldBlock) => {
                     if std::time::Instant::now() >= deadline {
                         eprintln!("[store] shutdown WAL checkpoint skipped: writer still active");
-                        return;
+                        return false;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
             }
         };
+        self.closed
+            .store(true, std::sync::atomic::Ordering::Release);
+        if connection
+            .busy_timeout(std::time::Duration::from_millis(250))
+            .is_err()
+        {
+            return false;
+        }
         // `PRAGMA wal_checkpoint(TRUNCATE)` returns `(busy, log, checkpointed)`;
         // a `busy` of `0` means the log was fully reclaimed and truncated.
         match connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
             row.get::<_, i64>(0)
         }) {
-            Ok(0) => {}
-            Ok(_) => eprintln!("[store] shutdown WAL checkpoint incomplete: log still in use"),
-            Err(error) => eprintln!("[store] shutdown WAL checkpoint failed: {error}"),
+            Ok(0) => true,
+            Ok(_) => {
+                eprintln!("[store] shutdown WAL checkpoint incomplete: log still in use");
+                false
+            }
+            Err(error) => {
+                eprintln!("[store] shutdown WAL checkpoint failed: {error}");
+                false
+            }
         }
     }
 
@@ -126,6 +151,7 @@ impl Store {
 
         let store = Self {
             connection: Mutex::new(connection),
+            closed: std::sync::atomic::AtomicBool::new(false),
         };
         // Data-driven model selection (T6.D): built-in defaults exist from the
         // first boot so resolution never falls back to a compile-time enum.

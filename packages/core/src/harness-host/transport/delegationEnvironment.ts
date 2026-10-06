@@ -1,12 +1,10 @@
-import { delimiter, isAbsolute, normalize, sep } from 'node:path';
+import { delimiter, isAbsolute } from 'node:path';
 
 import type { WorkerDelegationEnvironment } from '../adapter.js';
 
 const MAX_CAPABILITY_BYTES = 8 * 1024;
 const MAX_PATH_BYTES = 4 * 1024;
 const MAX_IDENTITY_BYTES = 512;
-/** `<KEY>-<slug>`, the plan folder grammar shared with the Rust parser. */
-const PLAN_FOLDER = /^EXE-[1-9][0-9]{0,8}-[a-z0-9-]{1,40}$/;
 
 /** Converts the daemon's closed contract into child environment variables. */
 export function delegationEnvironmentForChild(
@@ -20,7 +18,6 @@ export function delegationEnvironmentForChild(
     requireAbsolutePath(delegation.execctlDirectory, 'execctl directory');
   }
   const fileIdentity = validateFileIdentity(delegation);
-  const planningDirectory = validatePlanningDirectory(delegation, fileIdentity);
   return {
     EXEC_DELEGATION_CAP: delegation.capability,
     EXEC_DAEMON_ENDPOINT: delegation.daemonEndpoint,
@@ -32,36 +29,10 @@ export function delegationEnvironmentForChild(
           EXEC_WORKER_ID: fileIdentity.workerId,
           EXEC_WORKER_GENERATION: String(fileIdentity.generation),
         }),
-    ...(planningDirectory === undefined ? {} : { EXEC_PLANNING_DIR: planningDirectory }),
     ...(delegation.execctlDirectory === undefined
       ? {}
       : { PATH: [delegation.execctlDirectory, inheritedPath ?? ''].filter(Boolean).join(delimiter) }),
   };
-}
-
-function validatePlanningDirectory(
-  delegation: WorkerDelegationEnvironment,
-  fileIdentity: { runId: string; workerId: string } | undefined,
-): string | undefined {
-  const { planningDirectory } = delegation;
-  if (planningDirectory === undefined) return undefined;
-  if (fileIdentity === undefined || delegation.worker !== undefined) {
-    throw new Error('Planning directory is valid only for a root Run.');
-  }
-  requireAbsolutePath(planningDirectory, 'planning directory');
-  if (planningDirectory.split(/[\\/]+/).some((part) => part === '.' || part === '..')) {
-    throw new Error('Invalid worker planning directory.');
-  }
-  const parts = normalize(planningDirectory).split(sep).filter(Boolean);
-  const suffix = parts.slice(-3);
-  // The plan folder is committed with the repository, so it outlives any Run.
-  if (suffix.length !== 3
-    || suffix[0] !== '.exec'
-    || suffix[1] !== 'plans'
-    || !PLAN_FOLDER.test(suffix[2])) {
-    throw new Error('Invalid worker planning directory.');
-  }
-  return normalize(planningDirectory);
 }
 
 function validateFileIdentity(delegation: WorkerDelegationEnvironment): {

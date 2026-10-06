@@ -28,11 +28,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 270);
-  assert.equal(inventory.core_command_count, 197);
-  assert.equal(inventory.shell_command_count, 73);
+  assert.equal(inventory.command_count, 269);
+  assert.equal(inventory.core_command_count, 195);
+  assert.equal(inventory.shell_command_count, 74);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 197);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 195);
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 18);
   assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 29);
   assert.deepEqual(
@@ -57,8 +57,8 @@ test('the derived event inventory matches the authored events contract and prese
   assert.deepEqual(
     new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
     new Set([
-      'exec://goal-run-changed',
-      'exec://goal-schedules-changed',
+      'exec://loop-run-changed',
+      'exec://loops-changed',
       'exec://notifications-changed',
       'exec://orchestration-changed',
       'harness:event',

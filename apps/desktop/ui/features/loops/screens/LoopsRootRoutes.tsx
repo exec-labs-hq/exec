@@ -1,3 +1,5 @@
+import { LoopRunPage } from './LoopRunPage.js';
+import { loopRoute, loopRunRoute } from '../model/route.js';
 import type { LoopsRootController } from '../hooks/useLoopsRootController.js';
 import type { LoopsRootProps } from '../model/loops-root-props.js';
 import { LoopsDetailRoute } from './LoopsDetailRoute.js';
@@ -9,12 +11,15 @@ import { LoopsTemplatesRoute } from './LoopsTemplatesRoute.js';
 export function LoopsRootRoutes({
   route,
   projects,
-  organizationId,
   controller,
   onNavigate,
-}: Pick<LoopsRootProps, 'route' | 'projects' | 'organizationId' | 'onNavigate'> & {
+  onOpenWorkspace, workspaceThreads, onOpenPlan,
+}: Pick<LoopsRootProps, 'route' | 'projects' | 'onNavigate' | 'onOpenWorkspace' | 'workspaceThreads' | 'onOpenPlan'> & {
   controller: LoopsRootController;
 }): React.JSX.Element {
+  if (route.kind === 'run') {
+    return <LoopRunPage loopId={route.loopId} runId={route.runId} onBack={() => onNavigate(loopRoute(route.loopId))} onOpenRun={(loopId, runId) => onNavigate(loopRunRoute(loopId, runId))} onOpenWorkspace={onOpenWorkspace ?? ((threadId) => onNavigate(`thread:${threadId}`))} />;
+  }
   if (route.kind === 'templates') {
     return <LoopsTemplatesRoute controller={controller} onNavigate={onNavigate} />;
   }
@@ -23,7 +28,6 @@ export function LoopsRootRoutes({
     return (
       <LoopsIndexRoute
         projectId={route.projectId}
-        organizationId={organizationId}
         controller={controller}
         onNavigate={onNavigate}
       />
@@ -34,7 +38,6 @@ export function LoopsRootRoutes({
     return (
       <LoopsNewRoute
         projects={projects}
-        organizationId={organizationId}
         controller={controller}
         onNavigate={onNavigate}
       />
@@ -47,6 +50,8 @@ export function LoopsRootRoutes({
       projects={projects}
       controller={controller}
       onNavigate={onNavigate}
+      onOpenWorkspace={onOpenWorkspace}
+      workspaceThreads={workspaceThreads} onOpenPlan={onOpenPlan}
     />
   );
 }

@@ -1,39 +1,44 @@
+import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { ConsoleRouteContent } from './ConsoleRouteContent.js';
 import { NotificationsPage } from '../../../features/notifications/public.js';
-import { GoalsPage } from '../../../features/goals/public.js';
+import { PlansPage } from '../../../features/plans/public.js';
 import { MemoryPage } from '../../../features/memory/public.js';
 import { PlaceholderPage } from '../model/pages.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
-  const { conversation, goals, root, shell, workspace: workspaceRuntime } = ports;
+  const { conversation, plans, root, shell, workspace: workspaceRuntime } = ports;
   const { route, routeState, homeDraft, workspace } = root;
+  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigate, true);
   return (
     <ConsoleRouteContent
       loops={{
         route: conversation.route,
         projects: workspace.repositories,
-        organizationId: conversation.activeOrganizationId,
-        draftObjective: homeDraft.loopDraft?.objective,
+        userId: root.currentUser?.id ?? null,
+        workspaceThreads: workspace.threads,
+        onOpenPlan: plans.openPlanInWorkspace,
+        draftRequest: homeDraft.loopDraft?.goal,
         draftProjectId: homeDraft.loopDraft?.projectId,
         draftNotice: homeDraft.loopDraft?.notice,
         onNavigate: shell.navigate,
         onOpenThread: (threadId) => shell.navigate(`thread:${threadId}`),
+        onOpenWorkspace: ports.workspaceCommands.openThreadConversation,
       }}
       notifications={{
         active: route === 'notifications',
         renderPage: () => <NotificationsPage onOpen={(view) => {
-          if (view.action) shell.navigate(view.action.route);
+          if (view.action) void openNotice(view.id);
         }} />,
       }}
-      goals={{
-        active: routeState.goalsRoute !== null,
-        renderGoals: () => (
-          <GoalsPage
+      plans={{
+        active: routeState.plansRoute !== null,
+        renderPlans: () => (
+          <PlansPage
             repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
             activeRepositoryId={workspaceRuntime.activeRepository?.id ?? null}
             onOpenChat={(threadId) => shell.navigate(`thread:${threadId}`)}
-            onOpenPlanFile={goals.openPlanInWorkspace}
+            onOpenPlanFile={plans.openPlanInWorkspace}
           />
         ),
       }}
@@ -52,7 +57,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
       }}
       placeholder={{
         visible: !(routeState.isHome || routeState.isLive || routeState.isSettingsRoute || route === 'notifications'
-          || routeState.goalsRoute !== null || !!conversation.route || routeState.isMemoryRoute),
+          || routeState.plansRoute !== null || !!conversation.route || routeState.isMemoryRoute),
         render: () => routeState.pageSpec ? <PlaceholderPage spec={routeState.pageSpec} /> : null,
       }}
     />

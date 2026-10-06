@@ -826,24 +826,3 @@ body {
 .exec-scrollable::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--foreground) 48%, transparent);
 }
-
-/* --- Goal Board Inspector slide-in animation -------------------------------------
-   Fluid Apple/Pixar quintic deceleration curve for inspector drawer entering from right. */
-@keyframes inspector-slide-in {
-  from {
-    transform: translateX(100%);
-    opacity: 0.6;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-.inspector-slide-in {
-  animation: inspector-slide-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .inspector-slide-in {
-    animation: none;
-  }
-}

@@ -19,6 +19,7 @@ fn store_with_user() -> Store {
 
 fn task_thread(updated_at: i64) -> Thread {
     Thread {
+        loop_info: None,
         id: Uuid::new_v4().to_string(),
         repository_id: None,
         kind: ThreadKind::Task,

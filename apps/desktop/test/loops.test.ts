@@ -40,21 +40,21 @@ import {
 
 test('daily is the full weekday mask and nothing else claims to be', () => {
   assert.equal(
-    scheduleSummary({ localTime: '01:00', weekdays: 0b111_1111, timezone: 'UTC' }),
+    scheduleSummary({ times: ['01:00'], weekdays: 0b111_1111, timezone: 'UTC' }),
     'Daily at 01:00',
   );
   assert.equal(
-    scheduleSummary({ localTime: '09:30', weekdays: 0b000_1001, timezone: 'UTC' }),
+    scheduleSummary({ times: ['09:30'], weekdays: 0b000_1001, timezone: 'UTC' }),
     'M T at 09:30',
   );
   // Two patterns a person names rather than spells out. "W at 17:00" is a
   // puzzle, and "M T W T F" is five initials for a word everybody has.
   assert.equal(
-    scheduleSummary({ localTime: '09:30', weekdays: 0b000_1111 + 0b001_0000, timezone: 'UTC' }),
+    scheduleSummary({ times: ['09:30'], weekdays: 0b000_1111 + 0b001_0000, timezone: 'UTC' }),
     'Weekdays at 09:30',
   );
   assert.equal(
-    scheduleSummary({ localTime: '17:00', weekdays: 0b000_0100, timezone: 'UTC' }),
+    scheduleSummary({ times: ['17:00'], weekdays: 0b000_0100, timezone: 'UTC' }),
     'Wednesdays at 17:00',
   );
 });
@@ -75,7 +75,7 @@ test('the next occurrence is computed the way the store counts weekdays', () => 
   const monday = new Date(2026, 8, 7, 8, 0, 0, 0);
   assert.equal(weekdayIndex(monday), 0);
 
-  const mondaysOnly = { localTime: '09:00', weekdays: 0b000_0001, timezone: 'UTC' };
+  const mondaysOnly = { times: ['09:00'], weekdays: 0b000_0001, timezone: 'UTC' };
   assert.equal(occursOn(mondaysOnly, monday), true);
   assert.equal(occursOn(mondaysOnly, new Date(2026, 8, 8, 8, 0)), false);
 
@@ -89,7 +89,7 @@ test('the next occurrence is computed the way the store counts weekdays', () => 
 
   // Nothing to preview is an empty answer, never a loop that never ends.
   assert.deepEqual(nextOccurrences({ ...mondaysOnly, weekdays: 0 }, 1, monday), []);
-  assert.deepEqual(nextOccurrences({ ...mondaysOnly, localTime: '9am' }, 1, monday), []);
+  assert.deepEqual(nextOccurrences({ ...mondaysOnly, times: ['9am'] }, 1, monday), []);
 });
 
 test('a schedule time can only ever be HH:MM', () => {
@@ -112,25 +112,25 @@ test('the renderer refuses a time limit that outlasts its own schedule', () => {
   // as the gap between occurrences means the next one can never start. The
   // native layer and the API both refuse this; the form has to say so first.
   const DAY = 24 * 60 * 60;
-  assert.equal(shortestIntervalSeconds(0b111_1111), DAY);
-  assert.equal(shortestIntervalSeconds(0b000_0001), 7 * DAY);
-  assert.equal(shortestIntervalSeconds(0b100_0001), DAY, 'Monday and Sunday are adjacent');
+  assert.equal(shortestIntervalSeconds(0b111_1111, ['09:00']), DAY);
+  assert.equal(shortestIntervalSeconds(0b000_0001, ['09:00']), 7 * DAY);
+  assert.equal(shortestIntervalSeconds(0b100_0001, ['09:00']), DAY, 'Monday and Sunday are adjacent');
 
   const draft = {
     ...emptyDraft('repository-1', 'Watch drift.'),
     name: 'Nightly',
-    schedule: { localTime: '01:00', weekdays: 0b111_1111, timezone: 'UTC' },
-    maxRunSeconds: DAY,
+    schedule: { times: ['01:00'], weekdays: 0b111_1111, timezone: 'UTC' },
+    timeLimitSeconds: DAY,
   };
   assert.match(draftProblem(draft) ?? '', /Shorten the time limit/);
-  assert.equal(draftProblem({ ...draft, maxRunSeconds: 7200 }), null);
+  assert.equal(draftProblem({ ...draft, timeLimitSeconds: 7200 }), null);
 });
 
 test('the form refuses to submit an incomplete Loop', () => {
   const base = emptyDraft('repository-1');
   assert.match(draftProblem(base) ?? '', /name/);
   assert.match(draftProblem({ ...base, name: 'X' }) ?? '', /Describe/);
-  assert.equal(draftProblem({ ...base, name: 'X', objective: 'Do the thing.' }), null);
+  assert.equal(draftProblem({ ...base, name: 'X', goal: 'Do the thing.' }), null);
 });
 
 test('durations read the way a person would say them', () => {
@@ -213,15 +213,20 @@ test('a template is a recurring schedule definition, and never a promise of a co
 
   for (const template of LOOP_TEMPLATES) {
     assert.ok(template.name.trim().length > 0);
-    assert.ok(template.objective.trim().length > 40, `${template.id} needs a real objective`);
-    assert.ok(template.maxRunSeconds > 0);
+    assert.ok(template.goal.trim().length > 40, `${template.id} needs a real goal`);
+    assert.doesNotMatch(
+      template.goal,
+      /^(Compare|Collect|Find|Run|Report|Search|Measure|Build|Check)\b/,
+      `${template.id} states an outcome, not a first step`,
+    );
+    assert.ok(template.timeLimitSeconds > 0);
     assert.ok(TEMPLATE_CATEGORIES.includes(template.category));
-    assert.match(template.schedule.localTime, /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+    assert.match(template.schedule.times[0] ?? '', /^([01][0-9]|2[0-3]):[0-5][0-9]$/);
     assert.ok(template.schedule.weekdays > 0);
     // Exec has no connectors. A template naming one would be an empty promise.
     for (const vendor of ['Slack', 'Sentry', 'Datadog', 'Jira', 'PagerDuty', 'Pylon']) {
       assert.equal(
-        `${template.name} ${template.blurb} ${template.objective}`.includes(vendor),
+        `${template.name} ${template.blurb} ${template.goal}`.includes(vendor),
         false,
         `${template.id} must not promise ${vendor}`,
       );
@@ -251,9 +256,9 @@ test('a described Loop keeps the words a person wrote', () => {
   const sentence =
     'Every Monday at 9am, collect every TODO in the codebase and say how old each one is';
   const read = describeLoop(sentence);
-  assert.equal(read.objective, sentence, 'the objective is never rewritten');
+  assert.equal(read.goal, sentence, 'the goal is never rewritten');
   assert.equal(read.schedule?.weekdays, 0b000_0001);
-  assert.equal(read.schedule?.localTime, '09:00');
+  assert.deepEqual(read.schedule?.times, ['09:00']);
   assert.ok(read.found.length >= 2, 'what was understood is reported back');
 
   // No cadence stays absent from the parsed sentence. The definition form
@@ -264,12 +269,12 @@ test('a described Loop keeps the words a person wrote', () => {
 });
 
 test('a sentence is read for cadence the way a person says it', () => {
-  assert.equal(describeLoop('every morning check dependencies').schedule?.localTime, '09:00');
-  assert.equal(describeLoop('nightly, rebuild the docs').schedule?.localTime, '01:00');
-  assert.equal(describeLoop('weekdays at 17:30, sweep the logs').schedule?.localTime, '17:30');
+  assert.deepEqual(describeLoop('every morning check dependencies').schedule?.times, ['09:00']);
+  assert.deepEqual(describeLoop('nightly, rebuild the docs').schedule?.times, ['01:00']);
+  assert.deepEqual(describeLoop('weekdays at 17:30, sweep the logs').schedule?.times, ['17:30']);
   assert.equal(describeLoop('weekdays at 17:30, sweep the logs').schedule?.weekdays, 0b001_1111);
-  assert.equal(describeLoop('daily at 5pm, do the thing').schedule?.localTime, '17:00');
-  assert.equal(describeLoop('every day at 12am, do the thing').schedule?.localTime, '00:00');
+  assert.deepEqual(describeLoop('daily at 5pm, do the thing').schedule?.times, ['17:00']);
+  assert.deepEqual(describeLoop('every day at 12am, do the thing').schedule?.times, ['00:00']);
   // Weekly with no day named lands on Monday, which the form then shows.
   assert.equal(describeLoop('weekly, prune the branches').schedule?.weekdays, 0b000_0001);
 

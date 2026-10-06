@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Selector } from '@astryxdesign/core/Selector';
 
 import type { LoopSchedule } from '../model/contracts.js';
@@ -13,7 +13,7 @@ import {
 import { PanelRow } from './LoopSurfaceCards.js';
 import { Pill, PillGroup } from './LoopSurfaceControls.js';
 import { LoopScheduleCalendar } from './LoopScheduleCalendar.js';
-import { LoopTimeControl } from './LoopTimeControl.js';
+import { LoopTimesControl } from './LoopTimesControl.js';
 
 export function LoopSchedulePicker({
   schedule,
@@ -22,11 +22,13 @@ export function LoopSchedulePicker({
   schedule: LoopSchedule;
   onChange: (schedule: LoopSchedule) => void;
 }): React.JSX.Element {
-  const frequency = frequencyOf(schedule.weekdays);
+  const [frequency, chooseFrequency] = useState(() => frequencyOf(schedule.weekdays));
+  useEffect(() => chooseFrequency(frequencyOf(schedule.weekdays)), [schedule.weekdays]);
   const upcoming = useMemo(() => nextOccurrences(schedule, 1), [schedule]);
-  const zones = useMemo(timezoneOptions, []);
-  const setFrequency = (value: Frequency): void =>
-    onChange({ ...schedule, weekdays: applyFrequency(value, schedule.weekdays) });
+  const zones = useMemo(() => timezoneOptions(schedule.timezone), [schedule.timezone]);
+  const setFrequency = (value: Frequency): void => {
+    chooseFrequency(value); onChange({ ...schedule, weekdays: applyFrequency(value, schedule.weekdays) });
+  };
   const toggle = (index: number): void =>
     onChange({ ...schedule, weekdays: toggleWeekday(schedule.weekdays, index) });
 
@@ -82,13 +84,8 @@ export function LoopSchedulePicker({
         }
       />
       <PanelRow
-        label="Time"
-        control={
-          <LoopTimeControl
-            value={schedule.localTime}
-            onChange={(localTime) => onChange({ ...schedule, localTime })}
-          />
-        }
+        label={schedule.times.length > 1 ? 'Times' : 'Time'}
+        control={<LoopTimesControl times={schedule.times} onChange={(times) => onChange({ ...schedule, times })} />}
       />
       <PanelRow
         label="Time zone"

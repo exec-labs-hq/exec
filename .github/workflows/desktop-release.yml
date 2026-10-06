@@ -56,6 +56,7 @@ jobs:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      EXEC_REQUIRE_SIGNING: '1'
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -110,6 +111,9 @@ jobs:
             --app "$app" \
             --architecture "$ARCHITECTURE" \
             --require-signature
+          node scripts/build/verify-exec-notify-package.mjs \
+            --app "$app" \
+            --architecture "$ARCHITECTURE"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app"
           xcrun stapler validate "$app"

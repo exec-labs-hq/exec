@@ -10,14 +10,14 @@ import type { LoopsRootProps } from '../model/loops-root-props.js';
 
 type DraftInputs = Pick<
   LoopsRootProps,
-  'route' | 'projects' | 'draftObjective' | 'draftProjectId' | 'onNavigate'
+  'route' | 'projects' | 'draftRequest' | 'draftProjectId' | 'onNavigate'
 >;
 
 /** Draft state and entry points shared by the index, template shelf, and Home handoff. */
 export function useLoopsRootDrafts({
   route,
   projects,
-  draftObjective,
+  draftRequest,
   draftProjectId,
   onNavigate,
 }: DraftInputs) {
@@ -31,12 +31,12 @@ export function useLoopsRootDrafts({
       setDraft((current) => {
         if (current) return current;
         const base = emptyDraft(draftProjectId ?? projects[0]?.id ?? '');
-        if (!draftObjective?.trim()) return base;
-        const read = describeLoop(draftObjective);
+        if (!draftRequest?.trim()) return base;
+        const read = describeLoop(draftRequest);
         return {
           ...base,
           name: read.name,
-          objective: read.objective,
+          goal: read.goal,
           schedule: read.schedule
             ? { ...read.schedule, timezone: base.schedule.timezone }
             : base.schedule,
@@ -45,7 +45,7 @@ export function useLoopsRootDrafts({
     } else if (route.kind !== 'loop') {
       setDraft(null);
     }
-  }, [route.kind, draftObjective, draftProjectId, projects]);
+  }, [route.kind, draftRequest, draftProjectId, projects]);
 
   // Moving to a different Loop abandons an edit in progress. Keeping the draft
   // would show one Loop's unsaved wording under another Loop's name.
@@ -76,8 +76,9 @@ export function useLoopsRootDrafts({
     startDraft({
       ...base,
       name: template.name,
-      objective: template.objective,
-      maxRunSeconds: template.maxRunSeconds,
+      goal: template.goal,
+      timeLimitSeconds: template.timeLimitSeconds,
+      settings: {...emptyDraft().settings!, planPolicy: 'none'},
       schedule: { ...template.schedule, timezone: base.schedule.timezone },
     });
   }, [defaultProjectId, startDraft]);
@@ -89,7 +90,7 @@ export function useLoopsRootDrafts({
     startDraft({
       ...base,
       name: read.name,
-      objective: read.objective,
+      goal: read.goal,
       schedule: read.schedule
         ? { ...read.schedule, timezone: base.schedule.timezone }
         : base.schedule,

@@ -1843,6 +1843,20 @@
       ],
       "type": "object"
     },
+    "PlanningEnvironment": {
+      "additionalProperties": false,
+      "description": "Where a Plan-mode agent writes its plan.",
+      "properties": {
+        "directory": {
+          "description": "Absolute `.exec/plans/EXE-<n>-<slug>` directory inside the chat's worktree.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory"
+      ],
+      "type": "object"
+    },
     "QuestionEvent": {
       "additionalProperties": false,
       "description": "The harness is asking a free-form question. Answer with `session.respond`.",
@@ -1901,12 +1915,20 @@
         "harnessId": {
           "$ref": "#/definitions/HarnessId"
         },
+        "mcpToken": {
+          "description": "This conversation's Exec tools capability, for the child's environment only. Never stored, logged, or sent back, and not part of a resume.",
+          "type": "string"
+        },
         "modelId": {
           "type": "string"
         },
         "op": {
           "const": "session.create",
           "type": "string"
+        },
+        "planningEnvironment": {
+          "$ref": "#/definitions/PlanningEnvironment",
+          "description": "The plan folder of a Plan-mode chat, validated again before use."
         },
         "sessionId": {
           "type": "string"
@@ -2184,6 +2206,10 @@
           "const": "session.resume",
           "type": "string"
         },
+        "planningEnvironment": {
+          "$ref": "#/definitions/PlanningEnvironment",
+          "description": "Present again on resume so a recovered Plan-mode chat keeps its plan folder."
+        },
         "sessionId": {
           "type": "string"
         },
@@ -2378,10 +2404,6 @@
           "description": "File-control attempt generation. Present with all other file-control fields.",
           "type": "integer"
         },
-        "planningDirectory": {
-          "description": "Absolute native-authorized plan directory for a Plan-mode root only.",
-          "type": "string"
-        },
         "runDir": {
           "description": "Absolute worker folder containing the file-control outbox and inbox.",
           "type": "string"
@@ -2438,6 +2460,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "eededa33e34ebb90b7c70a0bd351ee08fe966b5195c24bf2cff8e5f2f29618f5",
-  "x-protocol-version": 4007582259
+  "x-protocol-hash": "fe9eb9c43c57b911f2dbcccd7d74b84f90f61765fca22b01a4cdf3f0ec4c179f",
+  "x-protocol-version": 4271815108
 }

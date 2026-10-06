@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
 
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import type { Repository } from '../../../entities/workspace/model/workspace.js';
+import { useLoops } from '../../loops/public.js';
+import { ProjectDeletionDialog } from './ProjectDeletionDialog.js';
 import { Banner } from '@astryxdesign/core/Banner';
 
 import type { RepositoryAction } from '../hooks/useRepositoryFlow.js';
@@ -24,6 +26,7 @@ export interface ProjectFlowOverlaysProps {
   openGitHub: OpenGitHubModalProps;
   quickStart: QuickStartModalProps;
   repositoryDeleteTargetId: string | null;
+  repositories: readonly Repository[];
   onDeleteTargetChange: (repositoryId: string | null) => void;
   onDeleteRepository: (repositoryId: string) => void;
 }
@@ -44,9 +47,11 @@ export function ProjectFlowOverlays({
   openGitHub,
   quickStart,
   repositoryDeleteTargetId,
+  repositories,
   onDeleteTargetChange,
   onDeleteRepository,
 }: ProjectFlowOverlaysProps): React.JSX.Element {
+  const { loops, status, refresh } = useLoops();
   return (
     <>
       {repositoryFlowError && (
@@ -84,21 +89,13 @@ export function ProjectFlowOverlays({
       )}
       <OpenGitHubModal open={repositoryAction === 'github'} {...openGitHub} />
       <QuickStartModal open={repositoryAction === 'quick-start'} {...quickStart} />
-      <AlertDialog
-        isOpen={repositoryDeleteTargetId !== null}
-        onOpenChange={(open) => {
-          if (!open) onDeleteTargetChange(null);
-        }}
-        title="Delete this Project?"
-        description="Its Exec workspaces and conversations will be removed. Repository files will stay on disk."
-        actionLabel="Delete Project"
-        cancelLabel="Keep Project"
-        actionVariant="destructive"
-        onAction={() => {
-          const repositoryId = repositoryDeleteTargetId;
-          onDeleteTargetChange(null);
-          if (repositoryId) onDeleteRepository(repositoryId);
-        }}
+      <ProjectDeletionDialog
+        repository={repositories.find((repository) => repository.id === repositoryDeleteTargetId) ?? null}
+        loops={loops}
+        loopsStatus={status}
+        onRetry={() => void refresh()}
+        onClose={() => onDeleteTargetChange(null)}
+        onDeleteRepository={onDeleteRepository}
       />
     </>
   );

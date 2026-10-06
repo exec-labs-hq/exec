@@ -11,6 +11,7 @@ import {
   repositoryRoot,
   stagePlan,
   buildAndStage,
+  releaseSigning,
 } from './build-execd-sidecars.mjs';
 
 test('the sidecar staging CLI accepts only explicit macOS build selections', () => {
@@ -79,4 +80,11 @@ test('unchanged executables are not restaged and cannot trigger repeated native 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('release sidecars require real signing and development is explicit', () => {
+  assert.equal(releaseSigning({}), null);
+  assert.throws(() => releaseSigning({EXEC_REQUIRE_SIGNING: '1'}), /signing identity/);
+  assert.throws(() => releaseSigning({EXEC_REQUIRE_SIGNING: '1', APPLE_SIGNING_IDENTITY: '-'}), /signing identity/);
+  assert.equal(releaseSigning({EXEC_REQUIRE_SIGNING: '1', APPLE_SIGNING_IDENTITY: 'Developer ID Application: Example'}), 'Developer ID Application: Example');
 });

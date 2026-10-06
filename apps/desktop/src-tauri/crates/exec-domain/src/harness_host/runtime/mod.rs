@@ -15,17 +15,18 @@ mod content_close;
 mod content_open;
 mod conversation_create;
 mod diagnostics;
+mod durable_stop;
 mod events;
 mod idle_reaper;
 mod inventory;
 mod lifecycle;
 mod observer;
 pub mod operations;
-mod plan_control;
-mod plan_open;
 mod reconciliation;
 mod requests;
 mod resume;
+mod scoped_session_control;
+mod scoped_session_open;
 mod scopes;
 mod session_support;
 mod settlement;
@@ -45,34 +46,37 @@ use settlement::*;
 
 pub use archive::{close_conversation_for_archive, close_thread_sessions_for_archive};
 pub use conversation_create::{
-    create_thread_conversation_with_id, send_conversation_text,
-    send_conversation_text_with_recovery_delegation,
+    create_thread_conversation_with_capability, create_thread_conversation_with_id,
+    send_conversation_text, send_conversation_text_with_recovery_delegation,
 };
 pub use diagnostics::HarnessTranscriptDiagnostics;
+pub use durable_stop::{
+    acknowledge_conversation_for_durable_stop, close_conversation_for_durable_stop,
+};
 pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
     is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,
 };
-pub use plan_control::{
-    close_scoped_session, interrupt_scoped_session, read_scoped_session_output,
-    send_scoped_session_text, send_scoped_session_text_with_effort,
-};
-pub use plan_open::open_scoped_session;
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
 pub use resume::{
     ensure_harness_session_connected, ensure_harness_session_connected_with_delegation,
     resume_harness_session, resume_harness_session_serialized,
     resume_harness_session_serialized_with_delegation,
 };
+pub use scoped_session_control::{
+    close_scoped_session, interrupt_scoped_session, read_scoped_session_output,
+    send_scoped_session_text, send_scoped_session_text_with_effort,
+};
+pub use scoped_session_open::open_scoped_session;
 pub use support::HARNESS_TIMEOUT_CODE;
 pub use types::{
     ConversationAttachmentKey, HarnessArtifactRange, HarnessContentBlockPage,
     HarnessConversationSnapshot, HarnessHostRuntime, HarnessPersistenceFailure,
     HarnessStorageHealth, HarnessThreadRestore, PastedTextArtifact, PastedTextAttachmentInput,
-    ReviewSessionSignal, RuntimeState, ScopedSessionKind, ScopedSessionOwnership,
+    RuntimeState, ScopedSessionKind, ScopedSessionOwnership, ScopedSessionSignal,
     ThreadAdmissionKey, ARTIFACT_GRANT_TTL_SECONDS, HARNESS_EVENT, HARNESS_PERSISTENCE_FAILURE,
     HARNESS_RESYNCHRONISE, HARNESS_STORAGE_HEALTH, MAX_ACTIVE_SCOPED_SESSIONS,
-    MAX_PASTED_TEXT_ATTACHMENTS, RETIRED_REVIEW_SESSIONS,
+    MAX_PASTED_TEXT_ATTACHMENTS, RETIRED_SCOPED_SESSIONS,
 };
 
 use observer::RuntimeEventObserver;
@@ -163,6 +167,6 @@ impl WorkerCapabilityRevoker for NoWorkerCapabilityRevoker {
 }
 
 #[cfg(test)]
-mod plan_provisioning_tests;
+mod plan_mode_session_tests;
 #[cfg(test)]
 mod tests;

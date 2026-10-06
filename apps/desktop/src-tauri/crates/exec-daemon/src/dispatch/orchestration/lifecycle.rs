@@ -261,7 +261,7 @@ fn resume_wakes(
     if resumed {
         notify_changed_with_sink(services.events.as_ref(), &args.thread_id);
         // Continue is an explicit approval for another bounded batch. Run a
-        // pass now so a Goal whose parent disappeared starts recovery without
+        // pass now so a Loop whose parent disappeared starts recovery without
         // waiting for the next heartbeat.
         super::wake::pump_wakes(services);
     }

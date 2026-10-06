@@ -47,7 +47,6 @@ export interface WorkspaceComposerDestinationStatePort {
 }
 
 export interface WorkspaceComposerDestinationActionsPort {
-  confirmLeave: () => Promise<boolean>;
   createConversation: () => void;
   openSavedConversation: (item: ConversationListItem) => Promise<boolean>;
   setActiveThreadId: Dispatch<SetStateAction<string | null>>;
@@ -130,10 +129,7 @@ export function useWorkspaceComposerDestination(
     hasUnsentDraft: composerOwnerTab?.kind === 'chat' && !composerOwnerTab.sessionId,
   });
   const tabNavigation = useWorkspaceTabNavigation({
-    activeWorkspaceTab: state.activeWorkspaceTab,
-    confirmLeave: actions.confirmLeave,
     setActiveThreadId: actions.setActiveThreadId,
-    setWorkspaceRailVisibility: actions.setWorkspaceRailVisibility,
     setWorkspaceTabs: actions.setWorkspaceTabs,
     workspaceTabs: state.workspaceTabs,
   });

@@ -7,13 +7,14 @@ mod catalog;
 mod computer_use;
 mod discovery;
 mod files;
-mod planning;
+mod loops_guide;
+mod planner_guide;
 mod planning_driver;
 mod planning_py_commands;
 mod planning_py_grammar;
 mod planning_py_store;
 mod publish;
-mod review;
+mod reviewer_guide;
 
 #[cfg(test)]
 mod destination_tests;
@@ -26,11 +27,13 @@ mod planning_driver_flow_tests;
 #[cfg(test)]
 mod planning_driver_tests;
 #[cfg(test)]
+mod retired_skills_tests;
+#[cfg(test)]
 mod tests;
 
 pub use catalog::{builtin_protocol_body, skill_body, skill_files, SkillFile};
 pub use discovery::{discover_all_skills, find_skill_body, DiscoveredSkill};
 pub use publish::{
-    publish_computer_use_skill, publish_first_use, publish_planning_skill, publish_review_skill,
+    publish_computer_use_skill, publish_first_use, publish_planner_guide, publish_reviewer_guide,
     publish_user_skill, publish_worker_skill, repair,
 };

@@ -119,6 +119,7 @@ impl Provider for MemoryProvider {
                     "additionalProperties": false
                 }),
                 effect: Effect::Read,
+                scope: None,
                 timeout_ms: Some(10000),
                 max_in_flight: Some(8),
             },
@@ -134,6 +135,7 @@ impl Provider for MemoryProvider {
                     "required": ["memory_id"]
                 }),
                 effect: Effect::Read,
+                scope: None,
                 timeout_ms: Some(5000),
                 max_in_flight: Some(8),
             },
@@ -163,6 +165,7 @@ impl Provider for MemoryProvider {
                     "additionalProperties": false
                 }),
                 effect: Effect::Write,
+                scope: None,
                 // Alias lookup and bounded classifier steps must finish before the caller times out.
                 timeout_ms: Some(60_000),
                 max_in_flight: Some(4),
@@ -181,6 +184,7 @@ impl Provider for MemoryProvider {
                     "required": ["memory_id", "rating"]
                 }),
                 effect: Effect::Write,
+                scope: None,
                 timeout_ms: Some(5000),
                 max_in_flight: Some(4),
             },
@@ -198,6 +202,7 @@ impl Provider for MemoryProvider {
                     "required": ["outcome"]
                 }),
                 effect: Effect::Write,
+                scope: None,
                 timeout_ms: Some(5000),
                 max_in_flight: Some(4),
             },

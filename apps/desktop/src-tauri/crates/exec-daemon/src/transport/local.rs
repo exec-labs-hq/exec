@@ -74,6 +74,8 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
         socket_path,
         token,
         background,
+        loop_engine,
+        shutdown_owner,
         _lock,
     } = daemon;
     let _ = std::fs::remove_file(&socket_path);
@@ -126,7 +128,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
     if let Some(mcp_listener) = mcp_listener {
         let _ = mcp_listener.join();
     }
-    crate::transport::connection::drain(&daemon_services, background);
+    crate::transport::connection::drain(&daemon_services, background, loop_engine, shutdown_owner);
     let _ = std::fs::remove_file(socket_path);
     let _ = std::fs::remove_file("/tmp/execd.sock");
     let _ = _lock;
@@ -162,6 +164,20 @@ fn authenticate<I: ConnectionIo>(
             principal,
             session_epoch,
         }) if token.verify(&presented) && principal.as_ref().is_none_or(valid_principal) => {
+            #[cfg(test)]
+            services
+                .accounts
+                .attest_fixture(principal.as_ref().map(|p| p.user_id.as_str()));
+            if principal
+                .as_ref()
+                .is_some_and(|p| !services.accounts.permits(&p.user_id))
+            {
+                reject(
+                    io,
+                    ServiceError::new("unauthorized", "Sign in to continue.", false),
+                )?;
+                return Ok(None);
+            }
             if !persist_public_user(services, principal.as_ref()) {
                 reject(
                     io,

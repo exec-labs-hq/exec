@@ -176,9 +176,9 @@ test('individual deletion requires confirmation, cancel keeps data and busy stat
     expect(mocks.remove).toHaveBeenCalledExactlyOnceWith('one');
     expect(
       Array.from(host.querySelectorAll('input,button')).every(
-        (node) => node.matches(':disabled'),
+        (node) => node.matches(':disabled') || node.closest('fieldset[disabled]'),
       ),
-    ).toBe(true);
+    ).toBe(true); // a disabled fieldset disables its controls; happy-dom's :disabled ignores that
     await click('Delete two work tree');
     expect(mocks.remove).toHaveBeenCalledTimes(1);
     await act(async () => finish());

@@ -64,8 +64,6 @@ export function WorkspaceTabStripList({
           : tab.kind === 'edit' || tab.kind === 'diff' ? tab.dirty : false;
         const typeLabel = tab.kind === 'chat'
           ? 'chat'
-          : tab.kind === 'goal'
-            ? 'goal'
           : tab.kind === 'diff'
             ? 'diff'
           : tab.kind === 'terminal'

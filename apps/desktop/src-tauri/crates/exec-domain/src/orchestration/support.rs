@@ -7,7 +7,7 @@ pub fn now_ms() -> i64 {
 pub fn refusal_error(reason: crate::store::orchestration::AdmissionRefusal) -> ServiceError {
     use crate::store::orchestration::AdmissionRefusal::*;
     let (message, retryable) = match reason {
-        GoalRequiresRepository => ("Open a repository to delegate this work.", false),
+        RunRequiresRepository => ("Open a repository to delegate this work.", false),
         DelegationDisabled => (
             "Delegation is turned off. Turn it on in Agent settings.",
             false,
@@ -20,6 +20,10 @@ pub fn refusal_error(reason: crate::store::orchestration::AdmissionRefusal) -> S
         WriteLeaseHeld => (
             "Another worker is already changing files in this worktree.",
             true,
+        ),
+        ParentClosed => (
+            "This Loop Run has finished, so it cannot start more work.",
+            false,
         ),
     };
     ServiceError::new(reason.code(), message, retryable)

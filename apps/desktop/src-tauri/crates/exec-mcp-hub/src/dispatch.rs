@@ -19,9 +19,12 @@ use std::time::Instant;
 
 use exec_mcp_protocol::jsonrpc::{self, code};
 use exec_mcp_protocol::limits::MAX_IN_FLIGHT_PER_SESSION;
-use exec_mcp_protocol::tool::{call_result, ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
+use exec_mcp_protocol::tool::{
+    call_result, ErrorCode, Scope, ToolDescriptor, ToolError, ToolOutcome,
+};
 use serde_json::{json, Value};
 
+use crate::authority::CapabilityAuthority;
 use crate::limits::{lock, Gate};
 use crate::outbox::Outbox;
 use crate::provider::{Principal, Provider, ToolCall};
@@ -36,6 +39,7 @@ pub(crate) struct Calls {
     pub(crate) registry: Arc<Registry>,
     pub(crate) gate: Arc<Gate>,
     pub(crate) principal: Principal,
+    authority: Option<Arc<dyn CapabilityAuthority>>,
     pub(crate) outbox: Arc<Outbox>,
     in_flight: Mutex<HashMap<String, InFlight>>,
 }
@@ -52,6 +56,7 @@ impl Calls {
         registry: Arc<Registry>,
         gate: Arc<Gate>,
         principal: Principal,
+        authority: Option<Arc<dyn CapabilityAuthority>>,
         outbox: Arc<Outbox>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -59,6 +64,7 @@ impl Calls {
             registry,
             gate,
             principal,
+            authority,
             outbox,
             in_flight: Mutex::new(HashMap::new()),
         })
@@ -82,10 +88,22 @@ impl Calls {
         let Some((provider, tool)) = self.registry.resolve(name) else {
             return self.fail(&id, code::INVALID_PARAMS, &format!("Unknown tool: {name}"));
         };
-        if !permits(&self.principal, &tool) {
+        if !permits(&self.principal, &tool) || !self.still_authorized() {
             return self.reply(&id, &Err(refused(ErrorCode::NotAllowed)));
         }
         self.start(id, provider, tool, arguments);
+    }
+
+    /// A conversation's capability can be revoked while its session is open.
+    /// Every call asks again, so a closed session stops being able to act.
+    fn still_authorized(&self) -> bool {
+        match &self.principal {
+            Principal::LocalUser => true,
+            Principal::Conversation(scope) => self
+                .authority
+                .as_ref()
+                .is_some_and(|authority| authority.still_valid(scope)),
+        }
     }
 
     /// `notifications/cancelled`: stop the call and never answer it.
@@ -180,6 +198,7 @@ impl Calls {
             call_id,
             session: self.session.clone(),
             tool: tool.name,
+            principal: self.principal.clone(),
             arguments,
             deadline,
         };
@@ -220,9 +239,12 @@ impl Calls {
 
 /// Whether `principal` may call `tool`. Exhaustive on purpose: a new kind of
 /// caller does not compile until this decides what it may reach.
-fn permits(principal: &Principal, _tool: &ToolDescriptor) -> bool {
-    match principal {
-        Principal::LocalUser => true,
+pub(crate) fn permits(principal: &Principal, tool: &ToolDescriptor) -> bool {
+    match (principal, tool.scope) {
+        (Principal::LocalUser, None) => true,
+        (Principal::LocalUser, Some(_)) => false,
+        (Principal::Conversation(_), None) => true,
+        (Principal::Conversation(scope), Some(Scope::LoopRun)) => scope.run_id.is_some(),
     }
 }
 

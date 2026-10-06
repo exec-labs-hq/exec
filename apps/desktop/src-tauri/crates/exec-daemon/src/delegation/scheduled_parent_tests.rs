@@ -5,7 +5,7 @@ use exec_domain::VerifiedPrincipal;
 use super::DelegationAuthority;
 
 #[test]
-fn an_organizationless_goal_parent_can_delegate_a_real_worker() {
+fn an_organizationless_loop_parent_can_delegate_a_real_worker() {
     let authority = DelegationAuthority::new(Path::new("/tmp/execd.sock"), None);
     let store = exec_domain::store::test_support::store_with_conversation();
     let principal = VerifiedPrincipal {

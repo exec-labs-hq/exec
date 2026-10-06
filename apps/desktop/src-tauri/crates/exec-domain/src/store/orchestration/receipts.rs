@@ -82,7 +82,6 @@ impl Store {
                 return Ok(DelegationReceiptCreate {
                     receipt,
                     created: false,
-                    tracking_key: None,
                 });
             }
         }
@@ -125,7 +124,6 @@ impl Store {
         Ok(DelegationReceiptCreate {
             receipt,
             created: true,
-            tracking_key: run.tracking_key,
         })
     }
 

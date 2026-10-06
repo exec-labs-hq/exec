@@ -55,6 +55,7 @@ mod doc;
 mod event_sink;
 mod execution_context;
 mod fs;
+mod notification_activation;
 // Modifier-only summon source: macOS right Option key.
 mod harness_host;
 mod hotkey;
@@ -436,7 +437,8 @@ fn main() {
             quit_exec,
             cancel_console_close,
             auth::sync_clerk_session,
-            auth::clear_clerk_session,
+            auth::session_clear::clear_clerk_session,
+            notification_activation::take_notification_activation,
             auth::get_clerk_client_token,
             auth::save_clerk_client_token,
             auth::clear_clerk_client_token,
@@ -759,6 +761,7 @@ fn finish_application_setup(
     if qa::dev_attach_enabled() {
         qa::start(app).map_err(std::io::Error::other)?;
     }
+    notification_activation::install(app)?;
     let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {

@@ -17,6 +17,7 @@ pub fn repository_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Reposito
 
 pub fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
     Ok(Thread {
+        loop_info: None,
         id: row.get(0)?,
         repository_id: row.get(1)?,
         kind: thread_kind_from_sql(row.get::<_, String>(12)?)?,

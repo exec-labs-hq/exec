@@ -25,6 +25,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'exec_mark_notifications_read', area: 'notifications', lane: 'unary' },
   { name: 'exec_notification_summary', area: 'notifications', lane: 'unary' },
   { name: 'exec_reconcile_notifications', area: 'notifications', lane: 'unary' },
+  { name: 'exec_resolve_notification_target', area: 'notifications', lane: 'unary' },
   { name: 'get_file_metadata', area: 'filesystem', lane: 'unary' },
   { name: 'get_operation', area: 'operation', lane: 'unary' },
   { name: 'get_repository_defaults', area: 'workspace_paths', lane: 'unary' },
@@ -32,13 +33,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'git_file_head', area: 'git', lane: 'unary' },
   { name: 'git_review_status', area: 'git', lane: 'unary' },
   { name: 'git_status', area: 'git', lane: 'unary' },
-  { name: 'goal_archive', area: 'goals', lane: 'unary' },
-  { name: 'goal_create', area: 'goals', lane: 'unary' },
-  { name: 'goal_get', area: 'goals', lane: 'unary' },
-  { name: 'goal_schedule_list', area: 'goals', lane: 'unary' },
-  { name: 'goal_set_schedule', area: 'goals', lane: 'unary' },
-  { name: 'goal_track_conversation', area: 'goals', lane: 'unary' },
-  { name: 'goal_update', area: 'goals', lane: 'unary' },
   { name: 'harness_artifact_open_local', area: 'harness', lane: 'unary' },
   { name: 'harness_artifact_read_range', area: 'harness', lane: 'unary' },
   { name: 'harness_artifact_save_copy', area: 'harness', lane: 'unary' },
@@ -67,6 +61,13 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_transcript_integrity', area: 'harness', lane: 'unary' },
   { name: 'load_tasks', area: 'tasks', lane: 'unary' },
   { name: 'load_workspace', area: 'store', lane: 'unary' },
+  { name: 'loop_archive', area: 'loops', lane: 'unary' },
+  { name: 'loop_get', area: 'loops', lane: 'unary' },
+  { name: 'loop_list', area: 'loops', lane: 'unary' },
+  { name: 'loop_run_get', area: 'loops', lane: 'unary' },
+  { name: 'loop_run_list', area: 'loops', lane: 'unary' },
+  { name: 'loop_run_start', area: 'loops', lane: 'unary' },
+  { name: 'loop_save', area: 'loops', lane: 'unary' },
   { name: 'memory_archive', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_approve', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_dismiss', area: 'memory', lane: 'unary' },
@@ -147,8 +148,8 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'organization_mutation_get', area: 'cloud', lane: 'unary' },
   { name: 'organization_update', area: 'cloud', lane: 'unary' },
   { name: 'organization_usage_get', area: 'cloud', lane: 'unary' },
-  { name: 'plan_board_list', area: 'goals', lane: 'unary' },
-  { name: 'plan_file_read', area: 'goals', lane: 'unary' },
+  { name: 'plan_board_list', area: 'plans', lane: 'unary' },
+  { name: 'plan_file_read', area: 'plans', lane: 'unary' },
   { name: 'pty_close', area: 'pty', lane: 'stream' },
   { name: 'pty_close_thread', area: 'pty', lane: 'stream' },
   { name: 'pty_create', area: 'pty', lane: 'stream' },
@@ -167,17 +168,12 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'restore_markdown_file', area: 'filesystem', lane: 'unary' },
   { name: 'reveal_path', area: 'filesystem', lane: 'unary' },
   { name: 'reveal_workspace_entry', area: 'filesystem', lane: 'unary' },
-  { name: 'review_plan_list', area: 'goals', lane: 'unary' },
-  { name: 'review_workspace_list', area: 'goals', lane: 'unary' },
-  { name: 'run_acknowledge', area: 'goals', lane: 'unary' },
-  { name: 'run_delegation_status', area: 'goals', lane: 'unary' },
-  { name: 'run_get', area: 'goals', lane: 'unary' },
-  { name: 'run_list', area: 'goals', lane: 'unary' },
-  { name: 'run_list_workers', area: 'goals', lane: 'unary' },
-  { name: 'run_read_journal', area: 'goals', lane: 'unary' },
-  { name: 'run_read_report', area: 'goals', lane: 'unary' },
-  { name: 'run_resume_wakes', area: 'goals', lane: 'unary' },
-  { name: 'run_start', area: 'goals', lane: 'unary' },
+  { name: 'review_plan_list', area: 'reviews', lane: 'unary' },
+  { name: 'review_workspace_list', area: 'reviews', lane: 'unary' },
+  { name: 'run_acknowledge', area: 'orchestration', lane: 'unary' },
+  { name: 'run_delegation_status', area: 'orchestration', lane: 'unary' },
+  { name: 'run_list_workers', area: 'orchestration', lane: 'unary' },
+  { name: 'run_resume_wakes', area: 'orchestration', lane: 'unary' },
   { name: 'search_large_file', area: 'filesystem', lane: 'unary' },
   { name: 'start_archive_worktree', area: 'repository_operations', lane: 'unary' },
   { name: 'start_clone', area: 'repository_operations', lane: 'unary' },
@@ -227,6 +223,7 @@ export type CoreOperationName =
   | 'exec_mark_notifications_read'
   | 'exec_notification_summary'
   | 'exec_reconcile_notifications'
+  | 'exec_resolve_notification_target'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -234,13 +231,6 @@ export type CoreOperationName =
   | 'git_file_head'
   | 'git_review_status'
   | 'git_status'
-  | 'goal_archive'
-  | 'goal_create'
-  | 'goal_get'
-  | 'goal_schedule_list'
-  | 'goal_set_schedule'
-  | 'goal_track_conversation'
-  | 'goal_update'
   | 'harness_artifact_open_local'
   | 'harness_artifact_read_range'
   | 'harness_artifact_save_copy'
@@ -269,6 +259,13 @@ export type CoreOperationName =
   | 'harness_transcript_integrity'
   | 'load_tasks'
   | 'load_workspace'
+  | 'loop_archive'
+  | 'loop_get'
+  | 'loop_list'
+  | 'loop_run_get'
+  | 'loop_run_list'
+  | 'loop_run_start'
+  | 'loop_save'
   | 'memory_archive'
   | 'memory_candidate_approve'
   | 'memory_candidate_dismiss'
@@ -373,13 +370,8 @@ export type CoreOperationName =
   | 'review_workspace_list'
   | 'run_acknowledge'
   | 'run_delegation_status'
-  | 'run_get'
-  | 'run_list'
   | 'run_list_workers'
-  | 'run_read_journal'
-  | 'run_read_report'
   | 'run_resume_wakes'
-  | 'run_start'
   | 'search_large_file'
   | 'start_archive_worktree'
   | 'start_clone'
@@ -426,6 +418,7 @@ export type UnaryOperationName =
   | 'exec_mark_notifications_read'
   | 'exec_notification_summary'
   | 'exec_reconcile_notifications'
+  | 'exec_resolve_notification_target'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -433,13 +426,6 @@ export type UnaryOperationName =
   | 'git_file_head'
   | 'git_review_status'
   | 'git_status'
-  | 'goal_archive'
-  | 'goal_create'
-  | 'goal_get'
-  | 'goal_schedule_list'
-  | 'goal_set_schedule'
-  | 'goal_track_conversation'
-  | 'goal_update'
   | 'harness_artifact_open_local'
   | 'harness_artifact_read_range'
   | 'harness_artifact_save_copy'
@@ -461,6 +447,13 @@ export type UnaryOperationName =
   | 'harness_transcript_integrity'
   | 'load_tasks'
   | 'load_workspace'
+  | 'loop_archive'
+  | 'loop_get'
+  | 'loop_list'
+  | 'loop_run_get'
+  | 'loop_run_list'
+  | 'loop_run_start'
+  | 'loop_save'
   | 'memory_archive'
   | 'memory_candidate_approve'
   | 'memory_candidate_dismiss'
@@ -557,13 +550,8 @@ export type UnaryOperationName =
   | 'review_workspace_list'
   | 'run_acknowledge'
   | 'run_delegation_status'
-  | 'run_get'
-  | 'run_list'
   | 'run_list_workers'
-  | 'run_read_journal'
-  | 'run_read_report'
   | 'run_resume_wakes'
-  | 'run_start'
   | 'search_large_file'
   | 'start_archive_worktree'
   | 'start_clone'

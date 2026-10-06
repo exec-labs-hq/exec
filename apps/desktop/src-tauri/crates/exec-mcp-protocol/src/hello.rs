@@ -6,8 +6,9 @@
 //!            or {"t":"rejected","code":"busy","message":"..."} then close
 //! ```
 //!
-//! `token` is reserved for session identity. This build sends none, and the
-//! hub refuses one it cannot verify rather than ignore it.
+//! `token` is a conversation capability from the agent's own environment
+//! (`EXEC_MCP_TOKEN`). The hub verifies it, and refuses one it cannot verify
+//! rather than ignore it, so an agent never quietly gets fewer tools.
 
 use serde::{Deserialize, Serialize};
 

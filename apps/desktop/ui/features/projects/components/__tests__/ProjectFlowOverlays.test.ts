@@ -15,14 +15,14 @@ test('generic project progress stays hidden while an action dialog owns the flow
 });
 
 test('project deletion clears its target before invoking the asynchronous root action', () => {
-  const action = source.slice(source.indexOf('onAction={() =>'));
-  expect(action.indexOf('const repositoryId = repositoryDeleteTargetId;')).toBeGreaterThanOrEqual(0);
-  expect(action.indexOf('onDeleteTargetChange(null);')).toBeGreaterThan(
-    action.indexOf('const repositoryId = repositoryDeleteTargetId;'),
-  );
-  expect(action.indexOf('if (repositoryId) onDeleteRepository(repositoryId);')).toBeGreaterThan(
-    action.indexOf('onDeleteTargetChange(null);'),
-  );
+  const deletion = readFileSync(resolve(here, '../ProjectDeletionDialog.tsx'), 'utf8');
+  const action = deletion.slice(deletion.indexOf('const confirm ='));
+  expect(action.indexOf('const repositoryId = repository.id;')).toBeGreaterThanOrEqual(0);
+  expect(action.indexOf('onClose();')).toBeGreaterThan(action.indexOf('const repositoryId = repository.id;'));
+  expect(action.indexOf('onDeleteRepository(repositoryId);')).toBeGreaterThan(action.indexOf('onClose();'));
+  expect(source).toContain('repository.id === repositoryDeleteTargetId');
+  expect(source).toContain('onClose={() => onDeleteTargetChange(null)}');
+  expect(source).toContain('onDeleteRepository={onDeleteRepository}');
 });
 
 test('project and task failures keep their distinct recovery copy', () => {

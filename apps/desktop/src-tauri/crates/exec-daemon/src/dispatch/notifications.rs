@@ -1,16 +1,16 @@
 //! Inbox operations.
 //!
 //! These mirror `src/notifications/commands.rs`. Every one is workspace scoped:
-//! the workspace is the principal's organization. With no workspace chosen a
-//! read returns empty and a write is a no-op, exactly as the desktop adapter
-//! treated a missing active organization. A mutation broadcasts the same
+//! the workspace is the principal's organization. A person's own Loop notices
+//! live in the local partition and show in every workspace, including none,
+//! so reads and the person's own marks and dismissals always cover it. A
+//! producer's reconcile still needs a workspace, because it resolves what it
+//! does not mention. A mutation broadcasts the same
 //! `exec://notifications-changed` refresh to every window.
 
 use exec_domain::event_sink::EventScope;
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::notifications::{
-    InboxCursor, InboxFilter, NotificationSummary, NotificationWrite,
-};
+use exec_domain::store::notifications::{InboxCursor, InboxFilter, NotificationWrite};
 use serde::Deserialize;
 
 use super::support::{decode, to_json, unsupported};
@@ -23,6 +23,7 @@ pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
         "exec_list_notifications"
+            | "exec_resolve_notification_target"
             | "exec_notification_summary"
             | "exec_mark_notifications_read"
             | "exec_dismiss_notification"
@@ -43,11 +44,19 @@ pub(super) fn dispatch(
         .clone()
         .map(|organization_id| (principal.user_id.clone(), organization_id));
 
+    let user = principal.user_id.clone();
+    let org = principal.organization_id.clone().unwrap_or_default();
+
     match name {
+        "exec_resolve_notification_target" => {
+            let args: ResolveArgs = decode(payload)?;
+            let target = services
+                .store
+                .resolve_notification_target(&user, &args.notification_id)
+                .map_err(refused)?;
+            to_json(&target)
+        }
         "exec_list_notifications" => {
-            let Some((user, org)) = scope else {
-                return to_json(&Vec::<serde_json::Value>::new());
-            };
             let args: ListArgs = decode(payload)?;
             let (filter, source) = match (args.filter.as_str(), args.source) {
                 ("needs_action", _) => (InboxFilter::NeedsAction, None),
@@ -65,9 +74,6 @@ pub(super) fn dispatch(
             to_json(&rows)
         }
         "exec_notification_summary" => {
-            let Some((user, org)) = scope else {
-                return to_json(&NotificationSummary::default());
-            };
             let summary = services
                 .store
                 .notification_summary(&user, &org)
@@ -75,9 +81,6 @@ pub(super) fn dispatch(
             to_json(&summary)
         }
         "exec_mark_notifications_read" => {
-            let Some((user, org)) = scope else {
-                return to_json(&());
-            };
             let args: MarkReadArgs = decode(payload)?;
             services
                 .store
@@ -87,9 +90,6 @@ pub(super) fn dispatch(
             to_json(&())
         }
         "exec_dismiss_notification" => {
-            let Some((user, org)) = scope else {
-                return to_json(&());
-            };
             let args: DismissArgs = decode(payload)?;
             services
                 .store
@@ -141,6 +141,12 @@ struct ListArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct ResolveArgs {
+    notification_id: String,
+}
+
+#[derive(Deserialize)]
 struct MarkReadArgs {
     ids: Vec<String>,
 }
@@ -189,3 +195,7 @@ impl OpenCondition {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "notifications_tests.rs"]
+mod tests;

@@ -157,7 +157,7 @@ pub struct HarnessHostRuntime {
     pub admission_gates: Mutex<HashMap<ThreadAdmissionKey, Weak<RwLock<()>>>>,
     pub attachment_gates: Mutex<HashMap<ConversationAttachmentKey, Weak<AsyncMutex<()>>>>,
     pub scoped_sessions: Arc<Mutex<HashMap<String, ScopedSessionOwnership>>>,
-    pub review_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ReviewSessionSignal>>>>,
+    pub scoped_session_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ScopedSessionSignal>>>>,
     /// Review sessions that have been closed, newest last.
     ///
     /// A close is not a promise that the adapter has stopped emitting. An event
@@ -166,12 +166,12 @@ pub struct HarnessHostRuntime {
     /// finished and show the person a failure that did not happen. Bounded
     /// because at most three reviewers run at once and this only has to outlive
     /// a close.
-    pub retired_review_sessions: Arc<Mutex<VecDeque<String>>>,
+    pub retired_scoped_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(crate) background_liveness: Arc<BackgroundLiveness>,
 }
 
 /// How many closed review sessions stay recognizable.
-pub const RETIRED_REVIEW_SESSIONS: usize = 64;
+pub const RETIRED_SCOPED_SESSIONS: usize = 64;
 
 /// What a review session's own turn did, reduced to the only three answers a
 /// coordinator can act on.
@@ -182,7 +182,7 @@ pub const RETIRED_REVIEW_SESSIONS: usize = 64;
 /// stream here rather than in the coordinator keeps harness protocol details
 /// from leaking into review lifecycle code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReviewSessionSignal {
+pub enum ScopedSessionSignal {
     /// The turn finished. Callers must validate its output separately.
     TurnCompleted,
     /// The turn ended without completing, or the adapter reported an error.

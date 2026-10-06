@@ -76,11 +76,5 @@ fn a_live_root_keeps_its_generation_when_ensured_again() {
 
     let again = ensure_root(&store, NOW + 3);
 
-    assert_eq!(
-        again,
-        ControlRun {
-            tracking_key: None,
-            ..resumed
-        }
-    );
+    assert_eq!(again, resumed);
 }

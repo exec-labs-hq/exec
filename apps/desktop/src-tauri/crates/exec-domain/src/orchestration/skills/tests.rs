@@ -5,7 +5,7 @@ use crate::store::Store;
 use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
 use super::files::{publish_one, Outcome};
 use super::{
-    publish_computer_use_skill, publish_first_use, publish_planning_skill, publish_review_skill,
+    publish_computer_use_skill, publish_first_use, publish_planner_guide, publish_reviewer_guide,
     publish_worker_skill, repair,
 };
 
@@ -61,12 +61,14 @@ fn a_first_publish_writes_plain_files_without_marker() {
         "the vendor file carries no visible version or hash"
     );
     assert!(!directory.join(MANAGED_MARKER).exists());
-    assert!(body.contains("exec-planning"));
-    let planning = home.path().join(".claude/skills/exec-planning/SKILL.md");
+    assert!(body.contains("exec-planner-guide"));
+    let planning = home
+        .path()
+        .join(".claude/skills/exec-planner-guide/SKILL.md");
     assert!(std::fs::read_to_string(planning)
         .unwrap()
-        .contains("# Exec Planning"));
-    let planning_dir = home.path().join(".claude/skills/exec-planning");
+        .contains("# Planner guide"));
+    let planning_dir = home.path().join(".claude/skills/exec-planner-guide");
     for path in [
         "artifact-contract.md",
         "plan-template.md",
@@ -377,11 +379,11 @@ fn a_retired_name_that_is_not_a_regular_file_is_left_alone() {
 #[test]
 fn review_skill_is_published_into_the_reviewed_worktree_only() {
     let worktree = tempdir();
-    publish_review_skill(worktree.path()).unwrap();
+    publish_reviewer_guide(worktree.path()).unwrap();
 
     for path in [
-        ".agents/skills/exec-review/SKILL.md",
-        ".claude/skills/exec-review/SKILL.md",
+        ".agents/skills/exec-reviewer-guide/SKILL.md",
+        ".claude/skills/exec-reviewer-guide/SKILL.md",
     ] {
         let body = std::fs::read_to_string(worktree.path().join(path)).unwrap();
         assert!(body.contains("# Review"));
@@ -401,10 +403,10 @@ fn review_skill_is_published_into_the_reviewed_worktree_only() {
 fn planning_skill_is_published_into_the_plan_worktree_only() {
     let worktree = tempdir();
 
-    publish_planning_skill(worktree.path()).unwrap();
-    publish_planning_skill(worktree.path()).unwrap();
+    publish_planner_guide(worktree.path()).unwrap();
+    publish_planner_guide(worktree.path()).unwrap();
 
-    let directory = worktree.path().join(".agents/skills/exec-planning");
+    let directory = worktree.path().join(".agents/skills/exec-planner-guide");
     let skill = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
     let driver = std::fs::read_to_string(directory.join("plan_store.py")).unwrap();
     assert!(skill.contains("EXEC_PLANNING_DIR"));
@@ -413,18 +415,18 @@ fn planning_skill_is_published_into_the_plan_worktree_only() {
     assert!(driver.contains("unsafe file"));
     assert!(!worktree
         .path()
-        .join(".claude/skills/exec-planning")
+        .join(".claude/skills/exec-planner-guide")
         .exists());
 }
 
 #[test]
 fn planning_skill_never_replaces_a_user_owned_directory() {
     let worktree = tempdir();
-    let directory = worktree.path().join(".agents/skills/exec-planning");
+    let directory = worktree.path().join(".agents/skills/exec-planner-guide");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("SKILL.md"), "my planning skill").unwrap();
 
-    assert!(publish_planning_skill(worktree.path()).is_err());
+    assert!(publish_planner_guide(worktree.path()).is_err());
     assert_eq!(
         std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
         "my planning skill"
@@ -470,16 +472,19 @@ fn worker_skill_conflict_preserves_the_inline_protocol_fallback() {
 #[test]
 fn review_skill_never_replaces_a_user_owned_directory() {
     let worktree = tempdir();
-    let directory = worktree.path().join(".agents/skills/exec-review");
+    let directory = worktree.path().join(".agents/skills/exec-reviewer-guide");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("SKILL.md"), "my review skill").unwrap();
 
-    assert!(publish_review_skill(worktree.path()).is_err());
+    assert!(publish_reviewer_guide(worktree.path()).is_err());
     assert_eq!(
         std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
         "my review skill"
     );
-    assert!(!worktree.path().join(".claude/skills/exec-review").exists());
+    assert!(!worktree
+        .path()
+        .join(".claude/skills/exec-reviewer-guide")
+        .exists());
 }
 
 #[cfg(unix)]
@@ -491,8 +496,11 @@ fn review_skill_refuses_a_symlinked_parent_inside_the_worktree() {
     let target = tempdir();
     symlink(target.path(), worktree.path().join(".agents")).unwrap();
 
-    assert!(publish_review_skill(worktree.path()).is_err());
-    assert!(!target.path().join("skills/exec-review/SKILL.md").exists());
+    assert!(publish_reviewer_guide(worktree.path()).is_err());
+    assert!(!target
+        .path()
+        .join("skills/exec-reviewer-guide/SKILL.md")
+        .exists());
 }
 
 struct TempDir {
@@ -515,4 +523,24 @@ fn tempdir() -> TempDir {
     let path = std::env::temp_dir().join(format!("exec-skill-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&path).unwrap();
     TempDir { path }
+}
+
+#[test]
+fn the_loops_guide_is_published_with_its_three_documents() {
+    let home = tempdir();
+    std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+    publish_first_use(&store(), home.path(), 1);
+    let directory = home.path().join(".claude/skills/exec-loops-guide");
+    for file in [
+        "SKILL.md",
+        "plan-standard.md",
+        "report-protocol.md",
+        "loop-plan-template.md",
+    ] {
+        assert!(directory.join(file).is_file(), "{file} is published");
+    }
+    let guide = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
+    assert!(guide.contains("loop_status") && guide.contains("loop_report"));
+    let protocol = std::fs::read_to_string(directory.join("report-protocol.md")).unwrap();
+    assert!(protocol.contains("wait_for_person") && protocol.contains("keep_working"));
 }

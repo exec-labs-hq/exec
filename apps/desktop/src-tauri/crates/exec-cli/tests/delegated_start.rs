@@ -139,6 +139,7 @@ fn set_thread_worktree(store: &exec_domain::store::Store, worktree: &Path) {
 fn execctl_starts_a_managed_worker_from_its_planner_capability() {
     let (api_endpoint, api_server) = start_settings_server();
     let root = scratch_root();
+    support::native_account::initialize(&root, "user-1");
     let mut daemon = exec_daemon::boot::boot(&root).expect("boot");
     daemon.services.cloud = DaemonCloudGateway::with_client(
         daemon.services.session.clone(),
@@ -217,6 +218,7 @@ fn execctl_starts_a_managed_worker_from_its_planner_capability() {
     });
 
     wait_for_socket(&socket_path);
+    support::assert_wire_cannot_attest_account(&socket_path, &token);
     let shell = connect_with(
         &socket_path,
         &token,

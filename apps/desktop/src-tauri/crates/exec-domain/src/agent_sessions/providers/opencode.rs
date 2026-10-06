@@ -2,8 +2,8 @@
 
 mod database;
 mod sessions;
-mod types;
 mod transcript;
+mod types;
 
 pub use sessions::{list_sessions, session_directory};
 pub use transcript::export_transcript;

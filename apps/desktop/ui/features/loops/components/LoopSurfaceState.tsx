@@ -6,10 +6,12 @@ export function StatePill({
   variant,
   label,
   quiet,
+  title,
 }: {
   variant: StatusDotVariant;
   label: string;
   quiet?: boolean;
+  title?: string;
 }): React.JSX.Element {
   const color =
     variant === 'success'
@@ -22,6 +24,7 @@ export function StatePill({
 
   return (
     <span
+      title={title}
       className={`inline-flex min-w-0 shrink-0 items-center rounded-sm text-[11px] font-medium ${
         quiet ? color : `bg-muted/70 px-2 py-0.5 ${color}`
       }`}

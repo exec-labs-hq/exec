@@ -29,6 +29,7 @@ impl Provider for Echo {
                 description: "Echoes its arguments.".into(),
                 input_schema: json!({ "type": "object" }),
                 effect: Effect::Read,
+                scope: None,
                 timeout_ms: Some(5_000),
                 max_in_flight: None,
             })

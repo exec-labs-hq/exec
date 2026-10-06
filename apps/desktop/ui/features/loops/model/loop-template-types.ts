@@ -8,10 +8,10 @@ export interface LoopTemplate {
   category: TemplateCategory;
   /** One line, shown on the card. */
   blurb: string;
-  objective: string;
+  goal: string;
   /** Time is local to the reader. */
   schedule: Omit<LoopSchedule, 'timezone'>;
-  maxRunSeconds: number;
+  timeLimitSeconds: number;
 }
 
 export type TemplateCategory =

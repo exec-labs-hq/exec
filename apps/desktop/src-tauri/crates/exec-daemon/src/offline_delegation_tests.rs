@@ -38,6 +38,8 @@ fn wait_for_socket(path: &Path) {
 fn organizationless_parent_lists_builtin_roles() {
     let root = scratch_root();
     let daemon = crate::boot::boot(&root).expect("boot daemon");
+    // Offline means no cloud organization, while the native account remains signed in.
+    daemon.services.accounts.attest_fixture(Some("user-1"));
     let socket_path = daemon.socket_path.clone();
     let delegation = daemon
         .services

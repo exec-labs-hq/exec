@@ -20,10 +20,8 @@ fn fixture() -> Store {
                VALUES('parent-1','thread-1','user-1','Parent','codex','generated','working',1,1);
              INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at)
                VALUES('chat-1','thread-1','user-1','Plain chat','codex','generated','working',1,1);
-             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms)
-               VALUES('goal-1','user-1','','repo-1','goal-1','EXE-1','Goal','chat',1,1);
-             INSERT INTO runs(id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms)
-               VALUES('run-1','goal-1','user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
+             INSERT INTO runs(id,loop_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms)
+               VALUES('run-1',NULL,'user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
              INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms)
                VALUES('worker-1','run-1','builtin_reviewer','Reviewer',0,'read_only','Review','Do work.','active',1,1,1);
              INSERT INTO orchestration_worker_attempts(worker_id,generation,candidate_position,interface_mode,harness_id,state,may_have_mutated,started_at_ms)

@@ -27,6 +27,12 @@ export interface Thread {
   pinned: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Native-owned Loop provenance and latest Run belonging to this worktree. */
+  loopId?: string | null;
+  loopName?: string | null;
+  loopRunId?: string | null;
+  loopRunPhase?: 'queued' | 'preparing' | 'running' | 'needs_human' | 'settled' | null;
+  loopNeedsHuman?: boolean;
   /** Set by the core queue event when all ten turn slots are occupied. */
   queued?: boolean;
   /** A background chat finished since this thread was last viewed. */

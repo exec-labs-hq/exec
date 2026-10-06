@@ -10,9 +10,12 @@ pub mod board;
 mod checklist;
 mod document;
 mod header;
+pub(crate) mod provision;
 pub mod scan;
 pub(crate) mod templates;
 
+#[cfg(test)]
+mod provision_tests;
 #[cfg(test)]
 mod scan_merge_tests;
 #[cfg(test)]

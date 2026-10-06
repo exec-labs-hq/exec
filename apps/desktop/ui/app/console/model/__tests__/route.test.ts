@@ -15,10 +15,7 @@ describe('parseConsoleRoute', () => {
     ['voice', { kind: 'settings', key: 'voice' }],
     ['perms', { kind: 'settings', key: 'perms' }],
     ['notifications', { kind: 'settings', key: 'notifications' }],
-    ['goals', { kind: 'goals', key: 'goals' }],
-    ['plans', { kind: 'goals', key: 'plans' }],
-    ['kanban', { kind: 'goals', key: 'kanban' }],
-    ['artifacts', { kind: 'goals', key: 'artifacts' }],
+    ['plans', { kind: 'plans', key: 'plans' }],
     ['loops', { kind: 'loops', key: 'loops' }],
     ['loop-new', { kind: 'loops', key: 'loop-new' }],
     ['loop-templates', { kind: 'loops', key: 'loop-templates' }],
@@ -34,26 +31,26 @@ describe('parseConsoleRoute', () => {
     expect(parseConsoleRoute(legacyRoute)).toEqual(expected);
   });
 
-  it.each([undefined, '', 'thread:', 'session:', 'archived-plan:', 'loops:project:', 'loop:', 'unknown-route'])(
+  it.each([undefined, '', 'thread:', 'session:', 'archived-plan:', 'loops:project:', 'loop:', 'unknown-route', 'goals', 'kanban', 'artifacts'])(
     'falls back to Home for malformed or unknown input %j',
     (legacyRoute) => {
       expect(parseConsoleRoute(legacyRoute)).toEqual({ kind: 'home', key: 'home' });
     },
   );
 
-  it('keeps route flags, Goal aliases, and unknown placeholders render-safe', () => {
+  it('keeps route flags, Plans, and unknown placeholders render-safe', () => {
     const pages = { profile: { title: 'Profile' } };
 
     expect(selectConsoleRoute('plans', pages)).toMatchObject({
-      goalsRoute: { kind: 'goals' },
+      plansRoute: { kind: 'plans' },
       isHome: false,
       isLive: false,
       isSettingsRoute: false,
       isSettingsUsageRoute: false,
       pageSpec: undefined,
     });
-    expect(selectConsoleRoute('artifacts', pages).goalsRoute).toEqual({ kind: 'goals' });
-    expect(selectConsoleRoute('archived-plan:plan_1', pages).goalsRoute).toBeNull();
+    expect(selectConsoleRoute('artifacts', pages).plansRoute).toBeNull();
+    expect(selectConsoleRoute('archived-plan:plan_1', pages).plansRoute).toBeNull();
     expect(selectConsoleRoute('settings:usage', pages)).toMatchObject({
       isSettingsRoute: true,
       isSettingsUsageRoute: true,

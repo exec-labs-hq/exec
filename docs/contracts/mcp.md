@@ -1,6 +1,6 @@
 # Interface Contract: Agent Tools over MCP
 
-How every coding agent reaches Exec's tools: the built-in browser (`browser_*`) and Computer use (`computer_*`).
+How managed coding agents reach Exec's built-in browser (`browser_*`), Computer use (`computer_*`), and internal Loop tools.
 Source of truth for shapes and limits: `apps/desktop/src-tauri/crates/exec-mcp-protocol`.
 
 ## Topology
@@ -35,7 +35,7 @@ The stub falls back to Exec's standard data directory when `EXEC_MCP_SOCKET` is 
 - Framing: one JSON message per line, at most 1 MiB, both on stdio and on `mcp.sock`.
 - Handshake (stub to hub, before MCP): `{"t":"hello","v":1,"client":"exec-mcp/<version>"}`.
   The hub answers `{"t":"welcome","v":1}` or `{"t":"rejected","code","message"}` and closes.
-  `token` is reserved; the hub refuses one it cannot verify.
+  A managed conversation supplies `token` from `EXEC_MCP_TOKEN`; the hub verifies it before admitting the session. Unknown, expired, or revoked tokens fail closed. Tokenless sessions never receive Loop tools.
 - MCP versions: `2025-06-18`, `2025-03-26`, `2024-11-05`, negotiated; the newest is answered for an unknown one.
 - Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/cancelled`; the hub sends `notifications/tools/list_changed`.
 - A success is text content (the value as JSON, also `structuredContent` when an object), then at most one `image` content item (`image/jpeg` or `image/png`, base64).
@@ -89,3 +89,47 @@ Posting input needs Exec's Accessibility permission; a missing grant is reported
 2. Declare descriptors, implement `Provider { catalog, call, cancel }`, register it.
 3. Add conformance cases and one real-agent end-to-end check.
 No change to the stub, the hub, the descriptor, or any harness adapter.
+
+## Internal managed-agent Loop scope
+
+A managed conversation receives a random per-conversation capability through its
+process environment, never a command argument, log, or user-wide agent config.
+SQLite stores only its SHA-256 digest. Verification binds the account, workspace,
+conversation, and optional Run. The native account lease is revalidated for each
+call. Closing or stopping the conversation, signing out, or switching accounts
+revokes access, including already-open MCP sessions. Expiry is the pursuit
+deadline plus bounded grace, capped at twelve hours.
+
+Loop tools are provided inside execd and work while the Console is absent. The
+caller cannot choose a user, Loop, or Run ID. Each descriptor has `scope: loop_run`,
+a ten-second deadline, and one call in flight per tool:
+
+| Tool | Input | Result |
+| :--- | :--- | :--- |
+| `loop_status` | `{}` | Frozen goal and agent settings, current attempt, deadline, plan progress, prior summary |
+| `loop_history` | `{limit?: 1..10}` | Newest bounded pursuits of the caller's Loop |
+| `loop_report` | `{status, summary, report?}` | `accepted`, `next`, and recovery instructions |
+
+`status` is `achieved`, `continue`, or `blocked`. Summary is required and bounded
+at 4096 bytes; report is optional and bounded at 65536 bytes. The same accepted
+verdict replays without repeating settlement; a different verdict fails.
+Achievement requires every child request to finish. Required plans must be
+readable, valid, and done with no unchecked checklist items. Missing or open
+plans return `accepted: false, next: keep_working`; they never silently achieve
+or trigger worktree cleanup. A blocked report preserves the owned Run page and
+asks the person for an answer. Resume uses the person's authenticated request
+and a stable request ID to create a new pursuit using current Loop settings
+and a new deadline. Automatic Continue preserves the admitted pursuit settings
+and deadline. Accepted terminal reports stop the exact managed parent,
+cancel outstanding children when required, and revoke its capability.
+
+Internal worker delegation stays behind the owned Run operations
+`run_delegation_status`, `run_list_workers`, `run_acknowledge`, and
+`run_resume_wakes`. The SessionService start, status, prompt, and stop interfaces
+are internal lifecycle operations; they do not publish external client tools.
+Parent reports and shutdown wait on the durable child state, with bounded
+admission, cancellation, and retry policies.
+
+The later external MCP slice is excluded: public clients and tools, client
+grants, V66, MCP Settings, external standalone Runs, and terminal-agent Loop
+execution are not part of this contract.

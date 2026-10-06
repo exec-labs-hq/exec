@@ -11,7 +11,7 @@ test('Composer runtime owns cross-surface dock state through narrow Workspace po
   assert.match(publicPort, /useComposerRuntime.*hooks\/useComposerRuntime/);
   assert.match(composition, /const composer = useComposerRuntime\(\{/);
   assert.match(composition, /home: \{[\s\S]*?pendingComposerPastedText,[\s\S]*?pendingComposerText,[\s\S]*?takePendingComposerPastedText,[\s\S]*?takePendingComposerText,/);
-  assert.match(composition, /workspace: \{[\s\S]*?activeWorkspaceTab,[\s\S]*?workspaceTabs,[\s\S]*?\},[\s\S]*?\}, \{[\s\S]*?workspace: \{[\s\S]*?confirmLeave,[\s\S]*?setActiveThreadId,[\s\S]*?setWorkspaceRailVisibility,[\s\S]*?setWorkspaceTabs,/);
+  assert.match(composition, /workspace: \{[\s\S]*?activeWorkspaceTab,[\s\S]*?workspaceTabs,[\s\S]*?\},[\s\S]*?\}, \{[\s\S]*?workspace: \{[\s\S]*?setActiveThreadId,[\s\S]*?setWorkspaceRailVisibility,[\s\S]*?setWorkspaceTabs,/);
   assert.doesNotMatch(composition, /const \[composerContext, setComposerContext\]/);
   assert.doesNotMatch(composition, /const \[workspaceComposerFocusRequest, setWorkspaceComposerFocusRequest\]/);
   assert.doesNotMatch(composition, /const \[pinnedPromptDocumentId, setPinnedPromptDocumentId\]/);

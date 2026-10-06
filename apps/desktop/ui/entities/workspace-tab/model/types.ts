@@ -42,19 +42,6 @@ export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
   };
 }
 
-export type GoalTabView = 'runs' | 'plan' | 'changes';
-
-/**
- * A local Goal opened inside the repository workspace.
- *
- * Goal identity is the durable tab identity.
- */
-export interface GoalWorkspaceTab extends WorkspaceTabBase<'goal'> {
-  goalId: string;
-  planId: string | null;
-  view: GoalTabView;
-}
-
 export interface EditWorkspaceTab extends WorkspaceTabBase<'edit'> {
   path: string;
   content: string | null;

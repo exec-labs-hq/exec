@@ -361,7 +361,7 @@ fn resolve_principal(
     connection_id: &str,
     access: &ConnectionAccess,
 ) -> Option<exec_domain::VerifiedPrincipal> {
-    match source {
+    let principal = match source {
         PrincipalSource::LocalSession if matches!(access, ConnectionAccess::Delegated(_)) => {
             services.session.principal().or_else(|| {
                 if let ConnectionAccess::Delegated(actor) = access {
@@ -373,6 +373,7 @@ fn resolve_principal(
         }
         PrincipalSource::LocalSession => services.session.principal_for(connection_id),
         #[cfg(feature = "remote-test-harness")]
-        PrincipalSource::Authenticated(principal) => Some(principal.clone()),
-    }
+        PrincipalSource::Authenticated(principal) => return Some(principal.clone()),
+    };
+    principal.filter(|principal| services.accounts.permits(&principal.user_id))
 }

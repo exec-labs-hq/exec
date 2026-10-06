@@ -1,6 +1,10 @@
 import type { Repository } from '../../../entities/workspace/model/workspace.js';
-import { ALL_WEEKDAYS, type LoopSchedule, type LoopView } from './contracts.js';
+import { defaultLoopSettings, ALL_WEEKDAYS, MAX_TIMES_PER_DAY, type LoopSettings, type LoopSchedule, type LoopView } from './contracts.js';
 import { hasWeekday } from './loop-presentation.js';
+import { parseLocalTime } from './schedule-preview.js';
+
+/** Seconds kept free between the end of one pursuit and the next time. */
+const PURSUIT_MARGIN_SECONDS = 600;
 
 /** Bounded choices, plus the honest note that this is a limit and not a budget. */
 export const TIME_LIMITS = [900, 1800, 3600, 7200, 14_400, 28_800];
@@ -8,9 +12,12 @@ export const TIME_LIMITS = [900, 1800, 3600, 7200, 14_400, 28_800];
 export interface LoopDraft {
   name: string;
   projectId: string;
-  objective: string;
+  goal: string;
   schedule: LoopSchedule;
-  maxRunSeconds: number;
+  scheduled?: boolean;
+  timeLimitSeconds: number;
+  settings?: LoopSettings;
+  planRef?: string | null;
 }
 
 export interface LoopConfigurationProps {
@@ -28,17 +35,20 @@ export interface LoopConfigurationProps {
 }
 
 /** A new Loop starts daily at 09:00 in the reader's own timezone. */
-export function emptyDraft(projectId = '', objective = ''): LoopDraft {
+export function emptyDraft(projectId = '', goal = ''): LoopDraft {
   return {
     name: '',
+    scheduled: true,
     projectId,
-    objective,
+    goal,
     schedule: {
-      localTime: '09:00',
+      times: ['09:00'],
       weekdays: ALL_WEEKDAYS,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     },
-    maxRunSeconds: 7200,
+    timeLimitSeconds: 7200,
+    settings: defaultLoopSettings(),
+    planRef: null,
   };
 }
 
@@ -46,57 +56,88 @@ export function draftFromLoop(loop: LoopView): LoopDraft {
   return {
     name: loop.name,
     projectId: loop.projectId,
-    objective: loop.objective,
+    goal: loop.goal,
     schedule: loop.schedule ?? emptyDraft().schedule,
-    maxRunSeconds: loop.maxRunSeconds,
+    scheduled: loop.schedule !== null,
+    timeLimitSeconds: loop.timeLimitSeconds,
+    settings: loop.settings ?? defaultLoopSettings(),
+    planRef: loop.planRef ?? null,
   };
 }
 
 /** A Loop now owns recurring definitions only. The board owns execution. */
 export function toScheduleDefinition(draft: LoopDraft): {
   repositoryId: string;
-  title: string;
-  objective: string;
-  schedule: LoopSchedule;
-  maxRunSeconds: number;
+  name: string;
+  goal: string;
+  schedule: LoopSchedule | null;
+  timeLimitSeconds: number;
+  settings?: LoopSettings;
+  planRef?: string | null;
 } {
   return {
     repositoryId: draft.projectId,
-    title: draft.name.trim(),
-    objective: draft.objective.trim(),
-    schedule: draft.schedule,
-    maxRunSeconds: draft.maxRunSeconds,
+    name: draft.name.trim(),
+    goal: draft.goal.trim(),
+    schedule: draft.scheduled === false ? null : draft.schedule,
+    timeLimitSeconds: draft.timeLimitSeconds,
+    settings: draft.settings ?? defaultLoopSettings(),
+    planRef: draft.planRef ?? null,
   };
 }
 
 /** The shortest gap between selected weekdays in the Monday-first mask. */
-export function shortestIntervalSeconds(weekdays: number): number {
-  const day = 24 * 60 * 60;
-  if (weekdays < 1 || weekdays > ALL_WEEKDAYS) return 0;
-  let shortest = 7;
-  for (let from = 0; from < 7; from += 1) {
-    if (!hasWeekday(weekdays, from)) continue;
-    for (let gap = 1; gap <= 7; gap += 1) {
-      if (hasWeekday(weekdays, (from + gap) % 7)) {
-        shortest = Math.min(shortest, gap);
-        break;
-      }
-    }
+export function shortestIntervalSeconds(weekdays: number, times: string[]): number {
+  const week = 7 * 24 * 60;
+  if (weekdays < 1 || weekdays > ALL_WEEKDAYS || times.length === 0) return 0;
+  const minutes = times.map((time) => {
+    const parts = parseLocalTime(time);
+    return parts ? parts.hours * 60 + parts.minutes : 0;
+  });
+  const occurrences = [0, 1, 2, 3, 4, 5, 6]
+    .filter((day) => hasWeekday(weekdays, day))
+    .flatMap((day) => minutes.map((minute) => day * 24 * 60 + minute))
+    .sort((left, right) => left - right);
+  let shortest = occurrences[0]! + week - occurrences[occurrences.length - 1]!;
+  for (let index = 1; index < occurrences.length; index += 1) {
+    const gap = occurrences[index]! - occurrences[index - 1]!;
+    if (gap > 0) shortest = Math.min(shortest, gap);
   }
-  return shortest * day;
+  return shortest * 60;
 }
 
 /** Every reason a draft cannot be saved before the store evaluates it. */
 export function draftProblem(draft: LoopDraft): string | null {
   if (!draft.name.trim()) return 'Give this Loop a name.';
   if (!draft.projectId) return 'Choose a Project.';
-  if (!draft.objective.trim()) return 'Describe what this Loop should do.';
+  if (!draft.goal.trim()) return 'Describe what this Loop should do.';
+  if (new TextEncoder().encode(draft.goal.trim()).length > 16 * 1024) return 'Keep the goal under 16 KB.';
+  const budgetProblem = !Number.isInteger(draft.timeLimitSeconds) || draft.timeLimitSeconds < 60 || draft.timeLimitSeconds > 28_800 ? 'Choose a time limit between one minute and eight hours.' : null;
+  if (draft.scheduled === false) return budgetProblem;
   if (draft.schedule.weekdays === 0) return 'Choose at least one day.';
-  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(draft.schedule.localTime)) {
-    return 'Enter a time as HH:MM.';
+  const { times } = draft.schedule;
+  if (times.length === 0 || times.length > MAX_TIMES_PER_DAY) return 'Choose one to six times.';
+  if (times.some((time) => !parseLocalTime(time))) return 'Enter a time as HH:MM.';
+  if (times.some((time, index) => index > 0 && times[index - 1]! >= time)) {
+    return 'List the times from earliest to latest, each once.';
   }
-  if (draft.maxRunSeconds >= shortestIntervalSeconds(draft.schedule.weekdays)) {
+  if (
+    draft.timeLimitSeconds + PURSUIT_MARGIN_SECONDS >
+    shortestIntervalSeconds(draft.schedule.weekdays, times)
+  ) {
     return 'Shorten the time limit so a scheduled execution finishes before the next one is due.';
   }
-  return null;
+  return budgetProblem;
+}
+
+export function budgetMaximum(draft: LoopDraft): number {
+  if (draft.scheduled === false) return 28_800;
+  return Math.max(0, Math.min(28_800, Math.floor((shortestIntervalSeconds(draft.schedule.weekdays, draft.schedule.times) - PURSUIT_MARGIN_SECONDS) / 300) * 300));
+}
+export function budgetChoices(draft: LoopDraft): number[] {
+  const maximum = budgetMaximum(draft);
+  const choices = TIME_LIMITS.filter((seconds) => seconds <= maximum);
+  if (maximum >= 60 && !choices.includes(maximum)) choices.push(maximum);
+  if (Number.isInteger(draft.timeLimitSeconds) && draft.timeLimitSeconds >= 60 && draft.timeLimitSeconds <= maximum && !choices.includes(draft.timeLimitSeconds)) choices.push(draft.timeLimitSeconds);
+  return choices.sort((left, right) => left - right);
 }

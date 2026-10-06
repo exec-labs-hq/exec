@@ -26,6 +26,7 @@ export function SidebarRepositoryGroup({
   onDeleteRepository,
   orchestrationRuns,
   orchestrationAgents,
+  onOpenLoopRun,
   onOpenOrchestrationConversation,
 }: {
   repository: Repository;
@@ -37,6 +38,7 @@ export function SidebarRepositoryGroup({
   onDeleteRepository: () => void;
   orchestrationRuns: Map<string, RunView>;
   orchestrationAgents: Map<string, string[]>;
+  onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
 }): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(true);
@@ -122,6 +124,7 @@ export function SidebarRepositoryGroup({
           onRemoveThread={onRemoveThread}
           orchestrationRuns={orchestrationRuns}
           orchestrationAgents={orchestrationAgents}
+          onOpenLoopRun={onOpenLoopRun}
           onOpenOrchestrationConversation={onOpenOrchestrationConversation}
         />
       )}

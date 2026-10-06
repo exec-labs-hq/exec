@@ -70,3 +70,5 @@ When altering an IPC signature:
 1. Update Rust command handler and protocol DTO in `src-tauri/crates/exec-protocol/`.
 2. Update frontend TypeScript interface in `apps/desktop/ui/platform/tauri/<domain>/`.
 3. Run `npm --prefix apps/desktop run typecheck` and `cd apps/desktop/src-tauri && cargo test`.
+
+Plans, local Loop definitions, Run navigation, harness discovery and native notification activation follow [the local Loop contract](loops.md).

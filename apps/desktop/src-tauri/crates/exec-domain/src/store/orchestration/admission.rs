@@ -1,5 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
+use super::super::child_gate::loop_parent;
 use super::super::{db_error, Store};
 use super::admission_support::{
     acquire_lease, count_active_mutation_workers, count_active_workers,
@@ -40,7 +41,7 @@ fn task_thread_requires_repository(
 
 impl Store {
     /// Returns whether this owned parent belongs to a task thread, which
-    /// cannot host a Goal because it has no repository worktree.
+    /// cannot host a Loop because it has no repository worktree.
     pub fn task_thread_requires_repository(
         &self,
         user_id: &str,
@@ -97,7 +98,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
 
-        // A Goal owns durable files in a repository worktree. A task thread
+        // A Loop owns durable files in a repository worktree. A task thread
         // has no repository by design, so reject it before creating any state.
         // Joining the parent preserves the existing parent-scope validation.
         if task_thread_requires_repository(
@@ -107,7 +108,7 @@ impl Store {
             request.parent_conversation_id,
         )? {
             return Ok(AdmissionOutcome::Refused(
-                AdmissionRefusal::GoalRequiresRepository,
+                AdmissionRefusal::RunRequiresRepository,
             ));
         }
 
@@ -115,6 +116,14 @@ impl Store {
             return Ok(AdmissionOutcome::Refused(
                 AdmissionRefusal::DelegationDisabled,
             ));
+        }
+
+        // A finished Loop Run admits no child, and a finished Run never gets a
+        // new chat Run made for it under the same conversation.
+        if loop_parent(&transaction, request.parent_conversation_id)?
+            .is_some_and(|parent| !parent.open)
+        {
+            return Ok(AdmissionOutcome::Refused(AdmissionRefusal::ParentClosed));
         }
 
         // Two independent bounds, checked in order of what they protect.
@@ -260,7 +269,6 @@ impl Store {
             worker_id,
             generation: 1,
             lease_fence,
-            tracking_key: run.tracking_key,
         }))
     }
 }

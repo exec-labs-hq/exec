@@ -11,15 +11,27 @@ pub(super) fn inventory(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     let args: InventoryArgs = decode(payload)?;
-    to_json(
-        &services
-            .runtime
-            .block_on(operations::discovery::harness_inventory(
-                services.harness.clone(),
-                user_id,
-                args.harness_id,
-            ))?,
-    )
+    let result = services
+        .runtime
+        .block_on(operations::discovery::harness_inventory(
+            services.harness.clone(),
+            user_id,
+            args.harness_id,
+        ))?;
+    let mut value = to_json(&result)?;
+    if let Some(items) = value
+        .get_mut("items")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for item in items {
+            let eligible = item
+                .get("harnessId")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(exec_domain::sessions::requirements::supports_exec_mcp);
+            item["supportsLoops"] = serde_json::json!(eligible);
+        }
+    }
+    Ok(value)
 }
 
 pub(super) fn models(
@@ -28,17 +40,33 @@ pub(super) fn models(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     let args: ModelsArgs = decode(payload)?;
-    to_json(
-        &services
+    let result = match (args.thread_id, args.repository_id) {
+        (Some(thread), None) => services
             .runtime
             .block_on(operations::discovery::harness_models(
                 services.harness.clone(),
                 services.tasks.clone(),
                 user_id,
-                args.thread_id,
+                thread,
                 args.harness_id,
-            ))?,
-    )
+            )),
+        (None, Some(repository)) => {
+            services
+                .runtime
+                .block_on(operations::discovery::harness_models_for_repository(
+                    services.harness.clone(),
+                    user_id,
+                    repository,
+                    args.harness_id,
+                ))
+        }
+        _ => Err(ServiceError::new(
+            "invalid_request",
+            "Choose one Project or workspace.",
+            false,
+        )),
+    }?;
+    to_json(&result)
 }
 
 pub(super) fn transcript_integrity(
@@ -64,6 +92,7 @@ struct InventoryArgs {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ModelsArgs {
-    thread_id: String,
+    thread_id: Option<String>,
+    repository_id: Option<String>,
     harness_id: String,
 }

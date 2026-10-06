@@ -6,7 +6,7 @@
  * worse than a row that shows nothing: the sidebar is where people decide
  * whether anything needs them.
  */
-import { formatHarnessName } from '../../../goals/model/harness-name.js';
+import { formatHarnessName } from '../../../agents/public.js';
 import { runAggregate, type RunView } from '../../../orchestration/model/contracts.js';
 import type { PopoverWorkerItem } from '../SidebarAgentPopover.js';
 import type { WorktreeStatus } from '../SidebarStatusIcon.js';

@@ -84,7 +84,6 @@ export function useConsoleConversationCore({ root, shell, workspace }: ConsoleCo
     },
   }, {
     workspace: {
-      confirmLeave: shell.confirmLeave,
       createConversation: createChat,
       openSavedConversation,
       setActiveThreadId: workspace.setActiveThreadId,

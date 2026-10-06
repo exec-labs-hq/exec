@@ -15,10 +15,18 @@ const MAX_ENTRIES: usize = 50_000;
 fn safe_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn search(dir: &Path, id: &str, adapter: &dyn SessionSourceAdapter, depth: usize, seen: &mut usize) -> Option<PathBuf> {
+fn search(
+    dir: &Path,
+    id: &str,
+    adapter: &dyn SessionSourceAdapter,
+    depth: usize,
+    seen: &mut usize,
+) -> Option<PathBuf> {
     for entry in fs::read_dir(dir).ok()?.flatten() {
         *seen += 1;
         if *seen > MAX_ENTRIES {
@@ -30,7 +38,11 @@ fn search(dir: &Path, id: &str, adapter: &dyn SessionSourceAdapter, depth: usize
             if let Some(found) = search(&entry.path(), id, adapter, depth + 1, seen) {
                 return Some(found);
             }
-        } else if kind.is_file() && name.contains(id) && name.ends_with(".jsonl") && adapter.is_candidate(&name) {
+        } else if kind.is_file()
+            && name.contains(id)
+            && name.ends_with(".jsonl")
+            && adapter.is_candidate(&name)
+        {
             return Some(entry.path());
         }
     }
@@ -41,7 +53,11 @@ fn search(dir: &Path, id: &str, adapter: &dyn SessionSourceAdapter, depth: usize
 ///
 /// OpenCode keeps sessions in one database, so it has no file and returns `None`.
 /// Symlinks are never followed, and the walk is bounded in depth and entries.
-pub fn session_file(adapter: &dyn SessionSourceAdapter, home: &Path, session_id: &str) -> Option<PathBuf> {
+pub fn session_file(
+    adapter: &dyn SessionSourceAdapter,
+    home: &Path,
+    session_id: &str,
+) -> Option<PathBuf> {
     if !safe_id(session_id) {
         return None;
     }
@@ -67,7 +83,10 @@ mod tests {
         fs::create_dir_all(&day).unwrap();
         let file = day.join("rollout-2026-10-03T20-01-56-01a1022d-c6ff.jsonl");
         fs::write(&file, "{}").unwrap();
-        assert_eq!(session_file(&CodexSource, &home, "01a1022d-c6ff"), Some(file));
+        assert_eq!(
+            session_file(&CodexSource, &home, "01a1022d-c6ff"),
+            Some(file)
+        );
         assert_eq!(session_file(&CodexSource, &home, "missing-id"), None);
         assert_eq!(session_file(&CodexSource, &home, "../x"), None);
         fs::remove_dir_all(&home).ok();

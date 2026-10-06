@@ -1,15 +1,16 @@
 //! The `.exec/` disk projector: disk is the authoritative content store.
 //!
-//! Generic `.exec` filesystem helpers for Goal and Run data.
+//! Generic `.exec` filesystem helpers for Loop and Run data.
 //!
 //! Every renderer-supplied path is validated against a registered repository
-//! root, so a Goal or Run can never write outside its real worktree.
+//! root, so a Loop or Run can never write outside its real worktree.
 
 pub mod file_cache;
 pub mod file_channel;
-pub mod goal;
+pub mod loops;
 pub mod plan;
 pub mod review;
+pub mod runs;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};

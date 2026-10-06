@@ -41,7 +41,7 @@ interface KindPresentation {
 interface NotificationParams {
   /** The subject's own name. */
   label?: string;
-  goalId?: string;
+  loopId?: string;
   [key: string]: unknown;
 }
 
@@ -56,40 +56,42 @@ function parseParams(notification: Notification): NotificationParams {
 }
 
 const CATALOG: Record<string, KindPresentation> = {
-  'goals.run.blocked': {
-    sourceLabel: 'Loop',
+  'loops.run.missed': {sourceLabel: 'Loops', tone: 'warning', headline: () => 'Missed scheduled times', action: () => ({label: 'Open Loop', route: 'loops'})},
+  'loops.engine.unhealthy': {sourceLabel: 'Loops', tone: 'error', headline: () => 'Exec could not check Loops. Restart Exec to try again.', action: () => ({label: 'Open Loops', route: 'loops'})},
+  'loops.run.blocked': {
+    sourceLabel: 'Loops',
     tone: 'warning',
     headline: (notification) => reasonText(notification.reasonCode) ?? 'Needs a look',
     action: () => ({
-      label: 'Open Loops',
+      label: 'Open run',
       route: 'loops',
     }),
   },
-  'goals.run.failed': {
-    sourceLabel: 'Loop',
+  'loops.run.failed': {
+    sourceLabel: 'Loops',
     tone: 'error',
     headline: (notification) =>
       reasonText(notification.reasonCode) ?? 'Run stopped with an error',
     action: () => ({
-      label: 'Open Loops',
+      label: 'Open run',
       route: 'loops',
     }),
   },
-  'goals.run.time_limit': {
-    sourceLabel: 'Loop',
+  'loops.run.time_limit': {
+    sourceLabel: 'Loops',
     tone: 'warning',
     headline: () => 'Reached its time limit',
     action: () => ({
-      label: 'Open Loops',
+      label: 'Open run',
       route: 'loops',
     }),
   },
-  'goals.run.ready': {
-    sourceLabel: 'Loop',
+  'loops.run.ready': {
+    sourceLabel: 'Loops',
     tone: 'success',
     headline: () => 'Finished - report ready',
     action: () => ({
-      label: 'Open Loops',
+      label: 'Open run',
       route: 'loops',
     }),
   },
@@ -120,19 +122,20 @@ export interface NotificationView {
  */
 export function notificationView(notification: Notification): NotificationView {
   const params = parseParams(notification);
-  const presentation = CATALOG[notification.kind];
+  const presentation = Object.prototype.hasOwnProperty.call(CATALOG, notification.kind)
+    ? CATALOG[notification.kind]
+    : undefined;
   const resolved = notification.resolvedAtMs !== null;
+  const display = params.display && typeof params.display === 'object' ? params.display as Record<string, unknown> : null;
+  const title = typeof display?.title === 'string' ? display.title : typeof params.title === 'string' ? params.title : typeof params.loopName === 'string' ? params.loopName : typeof params.label === 'string' ? params.label : 'Exec';
+  const body = typeof display?.inboxBody === 'string' ? display.inboxBody : typeof params.issue === 'string' ? [params.issue, typeof params.next === 'string' ? params.next : ''].filter(Boolean).join(' ') : presentation?.headline(notification, params) ?? 'Something needs a look';
   return {
     id: notification.id,
-    title: params.label?.trim() || 'Exec',
-    headline: resolved
-      ? 'Resolved by itself'
-      : (presentation?.headline(notification, params) ?? 'Something needs a look'),
+    title: title.trim() || 'Exec',
+    headline: body,
     sourceLabel: presentation?.sourceLabel ?? notification.source,
     tone: resolved ? 'neutral' : (presentation?.tone ?? 'accent'),
-    // A resolved alert keeps its row and loses its action: there is nothing
-    // left to do about it.
-    action: resolved ? null : (presentation?.action?.(notification, params) ?? null),
+    action: presentation?.action?.(notification, params) ?? null,
     unread: notification.readAtMs === null && !resolved,
     resolved,
     needsAction: notification.shape === 'alert' && notification.severity === 'action' && !resolved,
@@ -149,11 +152,10 @@ export function sourcesOf(notifications: Notification[]): string[] {
 }
 
 /**
- * `memory` → `Memory`. The producer id is never shown raw. Existing notifications
- * retain their historic `goals` producer id.
+ * `memory` → `Memory`. The producer id is never shown raw.
  */
 export function sourceTitle(source: string): string {
-  if (source === 'goals') return 'Loops';
+  if (source === 'loops.engine') return 'Loop engine';
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
 

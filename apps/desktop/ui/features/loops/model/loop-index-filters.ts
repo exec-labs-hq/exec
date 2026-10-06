@@ -23,7 +23,7 @@ export function visibleLoops({
     return (
       loop.name.toLowerCase().includes(term) ||
       loop.projectName.toLowerCase().includes(term) ||
-      loop.objective.toLowerCase().includes(term)
+      loop.goal.toLowerCase().includes(term)
     );
   });
 }

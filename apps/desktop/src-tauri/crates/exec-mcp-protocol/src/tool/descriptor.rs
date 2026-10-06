@@ -20,6 +20,16 @@ pub enum Effect {
     External,
 }
 
+/// Which verified identity a tool needs, beyond being a local process.
+///
+/// Internal authorization metadata: never listed to an agent, and never read
+/// from a provider's wire catalog, so a catalog cannot grant itself reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Only a conversation whose capability names a Run.
+    LoopRun,
+}
+
 /// One tool, as a provider declares it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +48,9 @@ pub struct ToolDescriptor {
     /// Calls of this tool the hub runs at once across all sessions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_in_flight: Option<u32>,
+    /// `None` is a tool any local agent session may call.
+    #[serde(skip)]
+    pub scope: Option<Scope>,
 }
 
 impl ToolDescriptor {

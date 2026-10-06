@@ -1,3 +1,4 @@
+import { loopState } from '../model/loop-state.js';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { ChevronRightGlyph } from '../../../components/icons/index.js';
@@ -17,7 +18,7 @@ export function LoopsIndexTable({
   return (
     <div className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
       <div className="flex items-center gap-3 bg-muted/20 px-4 py-2.5 text-[11.5px] font-medium text-muted-foreground">
-        <span className="min-w-0 flex-1">Schedule</span>
+        <span className="min-w-0 flex-1">Loop</span>
         <span className="hidden w-[180px] shrink-0 md:block">Repeats</span>
         <span className="w-[180px] shrink-0 text-right">Next due</span>
         <span className="w-4 shrink-0" aria-hidden="true" />
@@ -29,7 +30,7 @@ export function LoopsIndexTable({
       </ul>
       {loops.length === 0 && (
         <p className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
-          No schedule matches these filters.
+          No Loop matches these filters.
         </p>
       )}
     </div>
@@ -44,11 +45,7 @@ function LoopRow({
   onOpen: (loopId: string) => void;
 }): React.JSX.Element | null {
   const schedule = loop.schedule;
-  if (!schedule) return null;
-  const state =
-    loop.state === 'paused'
-      ? { variant: 'neutral' as const, label: 'Paused' }
-      : { variant: 'success' as const, label: 'Active' };
+  const state = loopState(loop);
 
   return (
     <li>
@@ -66,7 +63,7 @@ function LoopRow({
             <span className="truncate text-[13px] font-medium text-foreground">
               {loop.name}
             </span>
-            <StatePill variant={state.variant} label={state.label} quiet />
+            <StatePill variant={state.variant} label={state.label} title={state.title} quiet />
           </span>
           <span className="mt-0.5 flex min-w-0 items-center text-[11.5px] text-muted-foreground">
             <span className="truncate">{loop.projectName}</span>

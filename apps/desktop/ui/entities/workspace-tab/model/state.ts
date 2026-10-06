@@ -4,7 +4,6 @@ import type {
   ComputerWorkspaceTab,
   DiffWorkspaceTab,
   EditWorkspaceTab,
-  GoalWorkspaceTab,
   MarkdownWorkspaceTab,
   OutputWorkspaceTab,
   TerminalWorkspaceTab,
@@ -12,7 +11,6 @@ import type {
 
 export type WorkspaceTab =
   | ChatWorkspaceTab
-  | GoalWorkspaceTab
   | EditWorkspaceTab
   | DiffWorkspaceTab
   | TerminalWorkspaceTab
@@ -84,7 +82,7 @@ export function renameTab(state: WorkspaceTabsState, id: string, title: string):
   if (!nextTitle) return state;
   let changed = false;
   const tabs = state.tabs.map((tab) => {
-    if (tab.id !== id || tab.kind === 'goal' || tab.title === nextTitle) return tab;
+    if (tab.id !== id || tab.title === nextTitle) return tab;
     changed = true;
     return { ...tab, title: nextTitle };
   });

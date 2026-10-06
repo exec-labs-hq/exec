@@ -31,7 +31,7 @@ import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type { HarnessRuntimeEventDraft } from '../../runtimeEvent.js';
-import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
+import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import {
   execMcpChildEnvironment,
   execMcpFromEnv,
@@ -342,6 +342,7 @@ export class CodexAdapter implements HarnessAdapter {
     const execMcp = request.sessionMode === 'tool_free_output' ? null : execMcpFromEnv(process.env, {
       workspacePath: request.worktreePath,
       harnessId: CODEX_HARNESS_ID,
+      token: request.mcpToken,
     });
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'codex',
@@ -349,7 +350,10 @@ export class CodexAdapter implements HarnessAdapter {
       // The validated worktree, and nowhere else.
       cwd: request.worktreePath,
       env: {
-        ...delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+        ...sessionEnvironmentForChild(
+        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
+        globalThis.process.env.PATH,
+      ),
         ...execMcpChildEnvironment(execMcp),
       },
       logTag: CODEX_HARNESS_ID,

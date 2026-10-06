@@ -82,7 +82,7 @@ impl Store {
 
 /// The one write, so the single-fact path and the reconciling path cannot
 /// diverge in what an upsert means.
-fn upsert_within(
+pub(in crate::store) fn upsert_within(
     connection: &rusqlite::Connection,
     user_id: &str,
     organization_id: &str,
@@ -97,6 +97,7 @@ fn upsert_within(
     if write.params.len() > 4096 {
         return Err("That notification carries too much detail.".to_string());
     }
+    let saved_params = super::display::saved_params(write)?;
     let existing: Option<(String, i64, Option<i64>, String)> = connection
         .query_row(
             "SELECT id, item_count, resolved_at_ms, reason_code IS NULL \
@@ -134,7 +135,7 @@ fn upsert_within(
                     now_ms,
                     write.occurred_at_ms,
                     write.item_count,
-                    write.params,
+                    saved_params,
                     write.reason_code,
                     write.project_id,
                     write.group_key,
@@ -166,7 +167,7 @@ fn upsert_within(
                 write.group_key,
                 write.project_id,
                 write.reason_code,
-                write.params,
+                saved_params,
                 write.item_count,
                 write.occurred_at_ms,
                 now_ms,

@@ -17,7 +17,7 @@ export function LoopConfigurationDefinition({
   onUpdate: (patch: Partial<LoopDraft>) => void;
 }): React.JSX.Element {
   return (
-    <Panel title="Definition" hint="What this recurring Goal is for, and where it belongs.">
+    <Panel title="Definition" hint="What this Loop is for, and where it belongs.">
       <PanelRow label="Name" htmlFor="loop-name" stacked>
         <TextInput
           id="loop-name"
@@ -53,19 +53,19 @@ export function LoopConfigurationDefinition({
         }
       />
       <PanelRow
-        label="Objective"
-        hint="Describe the outcome, not the steps. Each scheduled Goal starts from this."
-        htmlFor="loop-objective"
+        label="Goal"
+        hint="Describe the outcome, not the steps. This Loop runs until it is true."
+        htmlFor="loop-goal"
         stacked
       >
         <TextArea
-          id="loop-objective"
-          label="Objective"
+          id="loop-goal"
+          label="Goal"
           isLabelHidden
-          placeholder="Compare every direct dependency against its latest release and flag anything with a breaking change."
+          placeholder="Every direct dependency is on its latest release, or has a recorded reason it is not."
           rows={4}
-          value={draft.objective}
-          onChange={(objective) => onUpdate({ objective })}
+          value={draft.goal}
+          onChange={(goal) => onUpdate({ goal })}
         />
       </PanelRow>
     </Panel>

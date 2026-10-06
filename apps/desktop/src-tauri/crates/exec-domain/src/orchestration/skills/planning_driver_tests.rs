@@ -8,7 +8,7 @@ use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
-use super::publish_planning_skill;
+use super::publish_planner_guide;
 
 pub(super) const FOLDER: &str = "EXE-42-port-config";
 
@@ -24,7 +24,7 @@ impl Sandbox {
         let root = fs::canonicalize(guard.path()).unwrap();
         fs::create_dir(root.join(".git")).unwrap();
         fs::create_dir_all(root.join(".exec/plans").join(FOLDER)).unwrap();
-        publish_planning_skill(&root).unwrap();
+        publish_planner_guide(&root).unwrap();
         Self {
             _guard: guard,
             root,
@@ -47,7 +47,7 @@ impl Sandbox {
         Command::new("python3")
             .arg(
                 self.root
-                    .join(".agents/skills/exec-planning/planning-driver.py"),
+                    .join(".agents/skills/exec-planner-guide/planning-driver.py"),
             )
             .args(args)
             .current_dir(&self.root)
@@ -158,7 +158,7 @@ fn driver_refuses_a_directory_that_is_not_a_plan_folder_of_this_worktree() {
     fs::create_dir_all(&outside).unwrap();
     for bad in [
         outside.clone(),
-        sandbox.root.join(".exec/goals/x/runs/r/planning"),
+        sandbox.root.join(".exec/loops/x/runs/r/planning"),
         sandbox.root.join(".exec/plans/not-a-key"),
         sandbox.root.join(".exec/plans").join(FOLDER).join(".."),
         PathBuf::from("relative/.exec/plans/EXE-1-x"),
@@ -193,7 +193,7 @@ fn driver_refuses_a_linked_plan_file_and_never_follows_it() {
 #[test]
 fn running_the_driver_leaves_the_published_skill_directory_unchanged() {
     let sandbox = Sandbox::new();
-    let skill = sandbox.root.join(".agents/skills/exec-planning");
+    let skill = sandbox.root.join(".agents/skills/exec-planner-guide");
     let before = fs::read_dir(&skill).unwrap().count();
     sandbox.write("request.md", "request\n");
     sandbox.ok(&["status"]);

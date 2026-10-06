@@ -14,6 +14,7 @@
 
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
+use super::super::child_gate::{live_parent_run, loop_parent};
 use super::super::{db_error, Store};
 use super::admission_support::{
     count_active_mutation_workers, count_active_workers, count_active_workers_in_run,
@@ -208,10 +209,14 @@ impl Store {
                 return Ok(queue_id);
             }
         }
+        if loop_parent(&tx, request.parent_conversation_id)?.is_some_and(|parent| !parent.open) {
+            return Err("This Loop Run has finished, so it cannot start more work.".into());
+        }
+        let parent_run_id = live_parent_run(&tx, request.parent_conversation_id)?;
         let queue_id = format!("queue_{}", uuid::Uuid::new_v4());
         tx.execute(
-            "INSERT INTO orchestration_queued_requests(queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,parent_worker_id,tree_role,created_at_ms)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            "INSERT INTO orchestration_queued_requests(queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,parent_worker_id,tree_role,created_at_ms,parent_run_id)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             params![
                 queue_id,
                 request.user_id,
@@ -225,6 +230,7 @@ impl Store {
                 request.parent_worker_id,
                 request.tree_role.map(WorkerRole::as_str),
                 request.now_ms,
+                parent_run_id,
             ],
         )
         .map_err(db_error)?;

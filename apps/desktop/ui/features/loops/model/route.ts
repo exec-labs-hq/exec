@@ -7,7 +7,8 @@ export type LoopsRoute =
   /** The template shelf. A destination rather than a dialog, so a person can
    *  come back to it, and so leaving it is Back rather than Cancel. */
   | { kind: "templates" }
-  | { kind: "loop"; loopId: string };
+  | { kind: "loop"; loopId: string }
+  | { kind: "run"; loopId: string; runId: string };
 
 const LOOP_PREFIX = "loop:";
 
@@ -27,6 +28,10 @@ const STATIC_ROUTES = new Map<string, LoopsRoute>([
 const PROJECT_PREFIX = "loops:project:";
 
 export function parseLoopsRoute(route: string): LoopsRoute | null {
+  if (route.startsWith('loop-run:')) {
+    const ids = route.slice('loop-run:'.length).split(':');
+    return ids.length === 2 && ids.every(Boolean) ? {kind: 'run', loopId: ids[0]!, runId: ids[1]!} : {kind: 'index', projectId: null};
+  }
   const known = STATIC_ROUTES.get(route);
   if (known) return known;
   if (route.startsWith(PROJECT_PREFIX)) {
@@ -55,4 +60,8 @@ export const LOOP_TEMPLATES_ROUTE = "loop-templates";
 
 export function loopRoute(loopId: string): string {
   return `${LOOP_PREFIX}${loopId}`;
+}
+
+export function loopRunRoute(loopId: string, runId: string): string {
+  return `loop-run:${loopId}:${runId}`;
 }

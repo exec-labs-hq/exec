@@ -20,7 +20,7 @@ export function LoopActionConfirmations({
           if (!open) onClearDelete();
         }}
         title="Delete this schedule?"
-        description="Existing Goal execution records and reports will be kept."
+        description="Existing Run records and reports will be kept."
         actionLabel="Delete schedule"
         cancelLabel="Keep"
         actionVariant="destructive"

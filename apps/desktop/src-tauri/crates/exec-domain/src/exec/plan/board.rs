@@ -49,7 +49,7 @@ pub struct PlanBoardItem {
     pub title: String,
     pub summary: String,
     pub updated_at: String,
-    /// The chat of the local Goal that owns this folder, filled by the store.
+    /// The chat of the local Loop that owns this folder, filled by the store.
     pub thread_id: Option<String>,
     /// The chat whose worktree holds the copy the board shows, filled by the
     /// store. "Open in editor" opens the plan there, so a person edits exactly

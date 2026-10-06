@@ -36,7 +36,7 @@ import type {
   HarnessModel,
 } from '../../protocol.js';
 import { AcpChildProcess, AcpClient, AcpTransportError } from '../../transport/acp.js';
-import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
+import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import {
   AcpTranscriptMapper,
   createAcpTranscriptState,
@@ -229,6 +229,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     const execMcp = execMcpFromEnv(process.env, {
       workspacePath: request.worktreePath,
       harnessId: KIMI_CODE_HARNESS_ID,
+      token: request.mcpToken,
     });
     const result = await session.connection?.client.newSession({
       cwd: request.worktreePath,
@@ -356,7 +357,10 @@ export class KimiCodeAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'kimi',
       args: KIMI_ACP_COMMAND.start,
       cwd: request.worktreePath,
-      env: delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+      env: sessionEnvironmentForChild(
+        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
+        globalThis.process.env.PATH,
+      ),
       logTag: KIMI_CODE_HARNESS_ID,
     });
     try {

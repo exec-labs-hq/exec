@@ -25,15 +25,15 @@ fn write(kind: &str, subject: &str) -> NotificationWrite {
 #[test]
 fn an_alert_ends_by_itself_and_an_event_never_does() {
     let store = store_with_conversation();
-    let open = vec![write("goals.run.blocked", "run-1")];
+    let open = vec![write("loops.run.blocked", "run-1")];
 
     for _ in 0..3 {
         store
-            .reconcile_notifications("user-1", "org-1", "goals", &open, NOW)
+            .reconcile_notifications("user-1", "org-1", "loops", &open, NOW)
             .unwrap();
     }
     store
-        .upsert_notification("user-1", "org-1", &write("goals.run.ready", "run-2"), NOW)
+        .upsert_notification("user-1", "org-1", &write("loops.run.ready", "run-2"), NOW)
         .unwrap();
     let rows = store
         .list_notifications("user-1", "org-1", InboxFilter::All, None, None)
@@ -53,24 +53,24 @@ fn an_alert_ends_by_itself_and_an_event_never_does() {
 
     // The condition ends. Nobody dismissed anything.
     store
-        .reconcile_notifications("user-1", "org-1", "goals", &[], NOW + 1_000)
+        .reconcile_notifications("user-1", "org-1", "loops", &[], NOW + 1_000)
         .unwrap();
     let rows = store
         .list_notifications("user-1", "org-1", InboxFilter::All, None, None)
         .unwrap();
     let alert = rows
         .iter()
-        .find(|row| row.kind == "goals.run.blocked")
+        .find(|row| row.kind == "loops.run.blocked")
         .unwrap();
     assert!(alert.resolved_at_ms.is_some(), "the alert closed itself");
     let event = rows
         .iter()
-        .find(|row| row.kind == "goals.run.ready")
+        .find(|row| row.kind == "loops.run.ready")
         .unwrap();
     assert!(event.resolved_at_ms.is_none(), "the event still happened");
     let summary = store.notification_summary("user-1", "org-1").unwrap();
     assert_eq!(summary.unread, 1, "a problem that ended stops asking");
-    assert_eq!(summary.open_by_source.get("goals"), None);
+    assert_eq!(summary.open_by_source.get("loops"), None);
 }
 
 /// Reconciling one source must not touch another's rows, and a workspace is
@@ -82,13 +82,13 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
         .reconcile_notifications(
             "user-1",
             "org-1",
-            "goals",
-            &[write("goals.run.blocked", "run-1")],
+            "loops",
+            &[write("loops.run.blocked", "run-1")],
             NOW,
         )
         .unwrap();
     let summary = store.notification_summary("user-1", "org-1").unwrap();
-    assert_eq!(summary.open_by_source.get("goals"), Some(&1));
+    assert_eq!(summary.open_by_source.get("loops"), Some(&1));
 
     // A kind that belongs to another source cannot be written through this
     // source, or the next reconcile of that source would delete it.
@@ -97,7 +97,7 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
             "user-1",
             "org-1",
             "another-source",
-            &[write("goals.run.blocked", "run-9")],
+            &[write("loops.run.blocked", "run-9")],
             NOW,
         )
         .is_err());
@@ -105,4 +105,65 @@ fn reconciling_one_source_leaves_every_other_row_alone() {
     assert!(store
         .upsert_notification("user-1", "org-1", &write("made.up.kind", "x"), NOW)
         .is_err());
+}
+
+/// A person's own Loop notices are in the local partition, and every
+/// workspace they switch to still shows them. Another workspace's rows never leak.
+#[test]
+fn local_loop_notices_are_visible_in_every_workspace_and_other_workspaces_are_not() {
+    let store = store_with_conversation();
+    store
+        .upsert_notification("user-1", "", &write("loops.run.blocked", "run-local"), NOW)
+        .unwrap();
+    store
+        .upsert_notification("user-1", "org-1", &write("loops.run.ready", "run-org"), NOW)
+        .unwrap();
+    store
+        .upsert_notification(
+            "user-1",
+            "org-2",
+            &write("loops.run.ready", "run-other"),
+            NOW,
+        )
+        .unwrap();
+    let subjects = |org: &str| {
+        let mut rows: Vec<String> = store
+            .list_notifications("user-1", org, InboxFilter::All, None, None)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.subject_id)
+            .collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(subjects("org-1"), ["run-local", "run-org"]);
+    assert_eq!(
+        subjects(""),
+        ["run-local"],
+        "with no workspace chosen only the local partition"
+    );
+    assert_eq!(
+        store
+            .notification_summary("user-1", "org-1")
+            .unwrap()
+            .unread,
+        2
+    );
+    let local_id = store
+        .list_notifications("user-1", "", InboxFilter::All, None, None)
+        .unwrap()[0]
+        .id
+        .clone();
+    store
+        .mark_notifications_read("user-1", "org-1", std::slice::from_ref(&local_id), NOW)
+        .unwrap();
+    store
+        .dismiss_notification("user-1", "org-1", &local_id, NOW)
+        .unwrap();
+    assert_eq!(
+        subjects("org-1"),
+        ["run-org"],
+        "a local notice can be dismissed from any workspace"
+    );
+    assert_eq!(subjects("org-2"), ["run-other"]);
 }

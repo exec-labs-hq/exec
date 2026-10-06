@@ -131,6 +131,20 @@ Not `X-Vox-User`.
 | `~/.exec/config.json` | User preferences |
 | `~/Library/Application Support/com.exec.app/exec.db` | Desktop SQLite database |
 
+## Plans, Loops, Goals, Runs
+
+| Word | Meaning | Where it lives |
+|---|---|---|
+| Plan | Memory for an agent session run. Markdown with a `status` line. Never knows a Loop. | `.exec/plans/EXE-<n>-<slug>/` |
+| Loop | An automation in the Loops tab. Runs until its goal is achieved. | `loops` table, `.exec/loops/<slug>/` |
+| Goal | The field of a Loop that says what must be true. It is used nowhere else. | `loops.goal` |
+| Run | One agent session of work. `loop_id` is empty for a chat. | `runs` table, `.exec/runs/<run-id>/` |
+
+Dependencies point one way: `loops -> runs -> orchestration` and `loops -> plans`.
+`runs -> plans` and `plans -> anything` are forbidden.
+Reviews live in `.exec/reviews/` and depend on nothing but plans files.
+See `docs/architecture/loops-and-plans.md`.
+
 ## Copy Standards
 
 These rules apply to all user-visible strings:

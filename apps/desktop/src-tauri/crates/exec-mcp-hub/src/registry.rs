@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::limits::lock;
 use crate::outbox::Outbox;
-use crate::provider::Provider;
+use crate::provider::{Principal, Provider};
 
 /// The single catalog of tools. Tool names are unique across providers.
 #[derive(Default)]
@@ -114,7 +114,8 @@ impl Registry {
         Some((entry.provider.clone(), entry.tools.get(tool)?.clone()))
     }
 
-    pub(crate) fn listing(&self) -> Vec<Value> {
+    /// The tools `principal` may see: the one place visibility is decided.
+    pub(crate) fn listing_for(&self, principal: &Principal) -> Vec<Value> {
         let state = self
             .state
             .read()
@@ -123,6 +124,7 @@ impl Registry {
             .owners
             .iter()
             .filter_map(|(name, owner)| state.providers.get(owner)?.tools.get(name))
+            .filter(|tool| crate::dispatch::permits(principal, tool))
             .map(ToolDescriptor::to_listing)
             .collect()
     }

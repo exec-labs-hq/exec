@@ -20,3 +20,4 @@ zeroize = "1"
 
 [dev-dependencies]
 exec-domain = { path = "../exec-domain", features = ["test-support"] }
+keyring = "3.6"

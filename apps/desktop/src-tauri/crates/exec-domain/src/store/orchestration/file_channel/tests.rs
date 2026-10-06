@@ -95,7 +95,6 @@ fn control_root_is_idempotent_and_projected_as_the_only_root() {
     assert_eq!(repeated.run_id, root.run_id);
     assert_eq!(repeated.worker_id, root.worker_id);
     assert_eq!(repeated.generation, root.generation);
-    assert_eq!(repeated.tracking_key, None);
     assert_eq!(
         store.worker_depth(&root.run_id, &root.worker_id).unwrap(),
         Some(0)

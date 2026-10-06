@@ -35,7 +35,7 @@ import {
   type OpenCodeModelCatalog,
 } from '../../transport/opencode.js';
 import type { SpawnFn } from '../../transport/childProcessChannel.js';
-import { delegationEnvironmentForChild } from '../../transport/delegationEnvironment.js';
+import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import {
   execMcpChildEnvironment,
   execMcpFromEnv,
@@ -317,7 +317,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'opencode',
       cwd: request.worktreePath,
       env: {
-        ...delegationEnvironmentForChild(request.delegationEnvironment, globalThis.process.env.PATH),
+        ...sessionEnvironmentForChild(
+        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
+        globalThis.process.env.PATH,
+      ),
         ...execMcpChildEnvironment(execMcp),
         ...(config ? { OPENCODE_CONFIG_CONTENT: config } : {}),
       },

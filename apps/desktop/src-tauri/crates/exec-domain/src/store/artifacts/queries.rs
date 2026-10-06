@@ -7,7 +7,7 @@ use super::{ArtifactIngestRecord, ArtifactReadIdentity, ItemArtifactSummary};
 
 impl Store {
     pub fn open_artifact_ingests(&self) -> Result<Vec<ArtifactIngestRecord>, String> {
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT id,user_id,conversation_id,turn_id,owner_canonical_key,artifact_stream_key, \
@@ -28,7 +28,7 @@ impl Store {
         user_id: &str,
         artifact_id: &str,
     ) -> Result<Option<ArtifactReadIdentity>, String> {
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         connection
             .query_row(
                 "SELECT object.conversation_id,object.sha256,object.byte_count,object.storage_path,object.media_type \
@@ -65,7 +65,7 @@ impl Store {
         user_id: &str,
         item_id: &str,
     ) -> Result<Vec<ItemArtifactSummary>, String> {
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT object.id, object.byte_count, object.media_type, object.storage_path \

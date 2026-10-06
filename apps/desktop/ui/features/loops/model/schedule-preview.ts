@@ -67,16 +67,19 @@ export function nextOccurrences(
   count = 1,
   from: Date = new Date(),
 ): Date[] {
-  const time = parseLocalTime(schedule.localTime);
-  if (!time || schedule.weekdays === 0) return [];
+  const times = schedule.times.map(parseLocalTime);
+  if (times.length === 0 || times.some((time) => !time) || schedule.weekdays === 0) return [];
   const found: Date[] = [];
   for (let offset = 0; offset <= 14 && found.length < count; offset += 1) {
-    const candidate = new Date(from);
-    candidate.setDate(from.getDate() + offset);
-    candidate.setHours(time.hours, time.minutes, 0, 0);
-    if (candidate.getTime() <= from.getTime()) continue;
-    if (!occursOn(schedule, candidate)) continue;
-    found.push(candidate);
+    for (const time of times) {
+      if (!time || found.length >= count) continue;
+      const candidate = new Date(from);
+      candidate.setDate(from.getDate() + offset);
+      candidate.setHours(time.hours, time.minutes, 0, 0);
+      if (candidate.getTime() <= from.getTime()) continue;
+      if (!occursOn(schedule, candidate)) continue;
+      found.push(candidate);
+    }
   }
   return found;
 }
@@ -102,13 +105,13 @@ export function isSameDay(left: Date, right: Date): boolean {
 }
 
 /** The zones offered by the timezone control. */
-export function timezoneOptions(): Array<{ value: string; label: string }> {
+export function timezoneOptions(saved?: string): Array<{ value: string; label: string }> {
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const all =
     typeof Intl.supportedValuesOf === 'function'
       ? Intl.supportedValuesOf('timeZone')
       : [device];
-  const rest = all.filter((zone) => zone !== device);
+  const rest = [...new Set(['UTC', ...(saved ? [saved] : []), ...all])].filter((zone) => zone !== device);
   return [
     { value: device, label: `${device} (this computer)` },
     ...rest.map((zone) => ({ value: zone, label: zone })),

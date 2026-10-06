@@ -10,7 +10,7 @@ impl Store {
         conversation_id: &str,
         artifact_stream_key: &str,
     ) -> Result<Option<FinalizedArtifactIngest>, String> {
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         connection
             .query_row(
                 "SELECT ingest.turn_id,ingest.owner_canonical_key,ingest.block_key, \
@@ -53,7 +53,7 @@ impl Store {
     }
 
     pub fn begin_artifact_ingest(&self, ingest: NewArtifactIngest<'_>) -> Result<(), String> {
-        let mut connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction()
             .map_err(|error| error.to_string())?;
@@ -128,7 +128,7 @@ impl Store {
         conversation_id: &str,
         artifact_stream_key: &str,
     ) -> Result<Option<ArtifactIngestRecord>, String> {
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         connection
             .query_row(
                 "SELECT id,user_id,conversation_id,turn_id,owner_canonical_key,artifact_stream_key, \
@@ -152,7 +152,7 @@ impl Store {
         let Some(ingest) = ingest else {
             return Ok(None);
         };
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         let changed = connection
             .execute(
                 "UPDATE artifact_ingests SET status='finalizing',updated_at=?1 \
@@ -168,7 +168,7 @@ impl Store {
         ingest_id: &str,
         now: i64,
     ) -> Result<bool, String> {
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         let changed = connection
             .execute(
                 "UPDATE artifact_ingests SET status='finalizing',updated_at=?1 \
@@ -190,7 +190,7 @@ impl Store {
     }
 
     pub fn release_artifact_ingest(&self, ingest_id: &str, now: i64) -> Result<(), String> {
-        let connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let connection = self.lock_connection()?;
         let changed = connection
             .execute(
                 "UPDATE artifact_ingests SET status='open',updated_at=?1 \

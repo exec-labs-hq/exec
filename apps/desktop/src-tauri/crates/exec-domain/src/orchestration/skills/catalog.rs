@@ -1,4 +1,4 @@
-use super::review::REVIEW_FILES;
+use super::reviewer_guide::REVIEWER_GUIDE_FILES;
 
 /// The hidden file that proves a skill directory is Exec's to manage.
 pub const MANAGED_MARKER: &str = ".exec-managed";
@@ -30,7 +30,7 @@ const WORKER_FILES: &[SkillFile] = &[SkillFile {
     contents: WORKER_SKILL,
 }];
 
-pub fn skills() -> [Skill; 5] {
+pub fn skills() -> [Skill; 6] {
     [
         Skill {
             name: "exec-orchestrator",
@@ -41,12 +41,16 @@ pub fn skills() -> [Skill; 5] {
             files: WORKER_FILES,
         },
         Skill {
-            name: "exec-review",
-            files: REVIEW_FILES,
+            name: "exec-reviewer-guide",
+            files: REVIEWER_GUIDE_FILES,
         },
         Skill {
-            name: "exec-planning",
-            files: super::planning::PLANNING_FILES,
+            name: "exec-planner-guide",
+            files: super::planner_guide::PLANNER_GUIDE_FILES,
+        },
+        Skill {
+            name: "exec-loops-guide",
+            files: super::loops_guide::LOOPS_GUIDE_FILES,
         },
         Skill {
             name: "exec-computer-use",
@@ -67,8 +71,8 @@ pub(super) fn retired_files(skill: &str) -> &'static [&'static str] {
     }
 }
 
-pub fn planning_skill() -> Skill {
-    super::planning::planning_skill()
+pub fn planner_guide() -> Skill {
+    super::planner_guide::planner_guide()
 }
 
 /// The built-in protocol every delegated worker must receive when no
@@ -102,11 +106,11 @@ pub fn skill_files(name: &str) -> Option<&'static [SkillFile]> {
         .map(|skill| skill.files)
 }
 
-/// The review skill installed alongside orchestrator and worker.
-pub fn review_skill() -> Skill {
+/// The reviewer guide installed alongside orchestrator and worker.
+pub fn reviewer_guide() -> Skill {
     Skill {
-        name: "exec-review",
-        files: REVIEW_FILES,
+        name: "exec-reviewer-guide",
+        files: REVIEWER_GUIDE_FILES,
     }
 }
 
@@ -131,15 +135,15 @@ an independent durable lifecycle, a plan or review handoff, or a worker tab the
 user can inspect. Exec workers share the worktree and return through ordinary
 conversation.
 
-## Goal and Run vocabulary
+## Run vocabulary
 
-A Goal is the durable objective and its repository record. A Run is one
-execution of that Goal. A worker belongs to a Run, not directly to the Goal.
-Keep durable progress and decisions attached to the Goal; use a Run's state to
-decide what is active now.
+A Run is one session of work. A worker belongs to a Run. The Run that tracks
+your delegated work started from this chat and belongs to no Loop. Keep durable
+progress and decisions in the Run's record; use a Run's state to decide what is
+active now.
 
 When a task needs a concise implementation plan, use the standalone
-`exec-planning` skill. Do not create a persisted product Plan or wait for a
+`exec-planner-guide` skill. Do not create a persisted product Plan or wait for a
 plan-decision record.
 
 ## Commands
@@ -172,21 +176,11 @@ If `canStartMutating` is false and `writeLeaseHolder` is set, another worker is
 editing files; start read-only work instead, or wait. Capacity is advice, not a
 reservation: a start can still be refused, and a refusal is never fatal.
 
-## Tell the person when work becomes durable
-
-The first `delegate start` response for a conversation may contain a
-`trackingKey`. It appears only on the response that created the Goal. Keep it
-through the initial starts, then send exactly one ordinary chat line: `Tracking
-this as <trackingKey>. <count> workers started.` Use the actual count. If the
-response is queued, say `Tracking this as <trackingKey>. Work is queued.`
-Never announce a key when the response has no `trackingKey`, including retries
-and duplicate responses.
-
 ## Read with the delta list, not the full snapshot
 
 `execctl delegate list --since <cursor>` returns only what
 changed, and gives you a `cursor` to pass next time. Keep the cursor. Reading
-from the beginning every turn gets slower every day on a long-running Goal.
+from the beginning every turn gets slower every day on a long-running Run.
 
 Each row carries `execTaskId`, `liveness`, `holdsWriteLease`, `queuedForMs`,
 and `pendingMail`. Use `pendingMail` to decide where to look: only read the
@@ -226,8 +220,7 @@ woken quickly.
 
 This is a hard rule, not advice.
 
-Once you have started your workers (and, if there is a `trackingKey`, said your
-one tracking line), STOP. End the turn. Do not call `delegate list` or
+Once you have started your workers, STOP. End the turn. Do not call `delegate list` or
 `delegate status` again in the same turn to "check" on work that has had no
 time to run. Polling in a loop does nothing but burn turns: a worker that just
 started has no result yet, and nudging it with `delegate message` cannot make
@@ -360,13 +353,13 @@ conversation, not as Exec worker tabs.
 
 const WORKER_SKILL: &str = r#"---
 name: exec-worker
-description: How an Exec worker contributes to one Run of a Goal.
+description: How an Exec worker contributes to one Run.
 ---
 
 # Exec Worker
 
 You are a separate Exec coding-agent conversation started by an Exec
-Orchestrator. You contribute to one Run of a Goal. Stay within the assigned
+Orchestrator. You contribute to one Run. Stay within the assigned
 task and return your result to the parent in ordinary conversation.
 
 ## Commands

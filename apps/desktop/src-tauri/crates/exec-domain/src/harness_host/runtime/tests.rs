@@ -196,6 +196,7 @@ async fn execution_scope_accepts_code_and_exact_managed_work_directories() {
         .insert_thread(
             "user-1",
             &Thread {
+                loop_info: None,
                 id: "thread-1".into(),
                 repository_id: Some("repository-1".into()),
                 kind: ThreadKind::Repository,
@@ -222,6 +223,7 @@ async fn execution_scope_accepts_code_and_exact_managed_work_directories() {
         .ensure_task_scope(
             "user-1",
             &Thread {
+                loop_info: None,
                 id: task_id.clone(),
                 repository_id: None,
                 kind: ThreadKind::Task,
@@ -267,6 +269,7 @@ async fn execution_scope_rejects_foreign_and_forged_task_scopes() {
         .ensure_task_scope(
             "user-1",
             &Thread {
+                loop_info: None,
                 id: task_id.clone(),
                 repository_id: None,
                 kind: ThreadKind::Task,

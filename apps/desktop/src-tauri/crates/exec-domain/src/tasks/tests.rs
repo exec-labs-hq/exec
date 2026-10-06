@@ -58,6 +58,7 @@ fn resolve_execution_directory_rejects_symbolic_link_escape() {
     std::fs::remove_dir_all(&path).unwrap();
     symlink(&temporary.0, &path).unwrap();
     let thread = Thread {
+        loop_info: None,
         id: scope_id,
         repository_id: None,
         kind: ThreadKind::Task,
@@ -86,6 +87,7 @@ fn orphan_reconciliation_removes_only_unreferenced_scope_directories() {
     let live = service.new_scope(&live_id).unwrap();
     let live_path = live.path.clone();
     let thread = Thread {
+        loop_info: None,
         id: live_id,
         repository_id: None,
         kind: ThreadKind::Task,
@@ -129,6 +131,7 @@ fn archive_task_conversation_is_durable_and_owner_scoped() {
     let scope_id = Uuid::new_v4().to_string();
     let scope = service.new_scope(&scope_id).unwrap();
     let thread = Thread {
+        loop_info: None,
         id: scope_id.clone(),
         repository_id: None,
         kind: ThreadKind::Task,
@@ -235,6 +238,7 @@ async fn domain_archival_closes_the_scoped_session_before_hiding_the_task() {
     let store = Arc::new(Store::open_in_memory().expect("store"));
     store.upsert_user(&test_user()).expect("user");
     let thread = Thread {
+        loop_info: None,
         id: "task-thread".into(),
         repository_id: None,
         kind: ThreadKind::Task,

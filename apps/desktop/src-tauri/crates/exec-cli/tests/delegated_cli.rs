@@ -15,6 +15,7 @@ use support::{scratch_root, seed_worker, wait_for_socket};
 #[test]
 fn execctl_self_aliases_reach_its_live_worker_over_the_real_daemon_socket() {
     let root = scratch_root();
+    support::native_account::initialize(&root, "user-1");
     let daemon = exec_daemon::boot::boot(&root).expect("boot");
     let socket_path = daemon.socket_path.clone();
     let token = daemon.token.value().to_owned();
@@ -55,6 +56,7 @@ fn execctl_self_aliases_reach_its_live_worker_over_the_real_daemon_socket() {
     });
 
     wait_for_socket(&socket_path);
+    support::assert_wire_cannot_attest_account(&socket_path, &token);
     let shell = connect(
         &socket_path,
         &token,

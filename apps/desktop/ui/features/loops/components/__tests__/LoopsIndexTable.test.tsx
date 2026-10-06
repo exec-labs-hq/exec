@@ -13,8 +13,8 @@ const read = (path: string): string => readFileSync(resolve(here, path), 'utf8')
 
 const sample: LoopView = {
   id: 'loop_1', projectId: 'project_1', projectName: 'Exec desktop',
-  name: 'Dependency drift', objective: 'Inspect dependency updates.', state: 'enabled',
-  schedule: { localTime: '09:00', weekdays: 0b001_1111, timezone: 'UTC' }, maxRunSeconds: 7200,
+  name: 'Dependency drift', goal: 'Inspect dependency updates.', state: 'enabled',
+  schedule: { times: ['09:00'], weekdays: 0b001_1111, timezone: 'UTC' }, timeLimitSeconds: 7200,
   version: 1, nextDueAtMs: null,
 };
 
@@ -36,7 +36,7 @@ afterEach(async () => {
 test('row remains a labelled keyboard button with one open callback', async () => {
   const onOpenLoop = vi.fn();
   await act(async () => root.render(<LoopsIndexTable loops={[sample]} onOpenLoop={onOpenLoop} />));
-  const row = host.querySelector<HTMLButtonElement>('[aria-label="Dependency drift, Active"]');
+  const row = host.querySelector<HTMLButtonElement>('[aria-label="Dependency drift, Waiting"]');
   expect(row).not.toBeNull();
   await act(async () => row?.click());
   expect(onOpenLoop).toHaveBeenCalledWith('loop_1');
@@ -57,5 +57,6 @@ test('definition index leaves have no execution or Team projection dependency', 
     expect(source).not.toContain('console/');
   }
   expect(read('../../screens/LoopsPage.tsx')).not.toContain('TeamLoops');
-  expect(read('../LoopsIndexTable.tsx')).not.toContain('latestRun');
+  expect(read('../LoopsIndexTable.tsx')).not.toContain('invokeFinite');
+  expect(read('../LoopsIndexTable.tsx')).toContain('loopState(loop)');
 });

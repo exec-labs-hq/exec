@@ -55,10 +55,10 @@ fn daemon_boot_publishes_the_complete_planning_skill_to_a_fresh_compatible_home(
 
     let daemon = crate::boot::boot_with_config(&config).expect("boot");
 
-    let skill = home.join(".agents/skills/exec-planning");
+    let skill = home.join(".agents/skills/exec-planner-guide");
     assert!(std::fs::read_to_string(skill.join("SKILL.md"))
         .expect("planning skill entrypoint")
-        .contains("# Exec Planning"));
+        .contains("# Planner guide"));
     assert!(std::fs::read_to_string(skill.join("artifact-contract.md"))
         .expect("planning artifact contract")
         .contains(".exec/plans/<KEY>-<slug>/"));

@@ -10,7 +10,7 @@ export {
   AddRepositoryGlyph, AgentGlyph, ArchiveGlyph, AttachGlyph, BrowserGlyph, CheckGlyph,
   CodeGlyph, CollapseComposerGlyph, ComputerGlyph, ContextGlyph, ConversationsGlyph, CreatePullRequestGlyph,
   DescribeGlyph, DocumentGlyph, EndGlyph, EventTriggerGlyph, ExpandComposerGlyph, FastForwardGlyph,
-  FastGlyph, FeedbackGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph, GoalTriggerGlyph,
+  FastGlyph, FeedbackGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph,
   HarnessGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LaptopGlyph, LockGlyph, LoopGlyph, MicGlyph, ModelGlyph,
   MoreGlyph, MuteGlyph, NewGlyph, PlanGlyph, ReasoningGlyph, RecentsGlyph, RecoveryGlyph, RefreshGlyph,
   RepositoriesGlyph, RepoGlyph, RunGlyph, ScaffoldGlyph, ScheduleTriggerGlyph, TakeOverGlyph, TargetGlyph,

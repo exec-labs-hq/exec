@@ -62,8 +62,8 @@ test('Home reports its agent selection so Free flow can start work directly', ()
 test('Home defaults to Plan mode, which starts one run-bound planning conversation', () => {
   assert.match(homeDraftSource, /export function useHomeDraft/);
   assert.match(homeDraftSource, /useState<HomeWorkMode>\('plan'\)/);
-  assert.match(homeEntryFlowSource, /if \(workMode === 'plan'\) \{[\s\S]*composeGoalObjective\(text, pastedText\)[\s\S]*planningModePrompt\(composed\.objective\)[\s\S]*onStartFreeFlow\(/);
-  assert.match(homeEntryFlowSource, /planningModePrompt\(composed\.objective\)[\s\S]*displayText,[\s\S]*composed\.objective,/);
+  assert.match(homeEntryFlowSource, /if \(workMode === 'plan'\) \{[\s\S]*composeRequestText\(text, pastedText\)[\s\S]*planningModePrompt\(composed\.text\)[\s\S]*onStartFreeFlow\(/);
+  assert.match(homeEntryFlowSource, /planningModePrompt\(composed\.text\)[\s\S]*displayText,[\s\S]*composed\.text,/);
   assert.match(navigationSource, /if \(parsed\.kind === 'new-work'\) \{\s*goHomeForNewWork\(\);/);
   assert.doesNotMatch(homeFlowsSource, /goNewWork|cadenceIntent/);
   assert.match(composerContractsSource, /export type HomeWorkMode = 'plan' \| 'free-flow'(?: \| 'loop')?;/);

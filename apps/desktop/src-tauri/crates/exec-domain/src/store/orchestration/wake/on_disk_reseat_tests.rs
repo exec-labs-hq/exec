@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::params;
 
-use crate::exec::goal::reseat::read_reseat_prompt;
-use crate::goal::{GoalSlug, RunPhase};
+use crate::exec::runs::reseat::read_reseat_prompt;
+use crate::runs::RunPhase;
 use crate::store::Store;
 
 const NOW: i64 = 1_700_000_000_000;
@@ -33,8 +33,8 @@ fn seed_store(store: &Store, worktree: &Path) {
             "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@e.com',1,1);
              INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
              VALUES('repo-1','user-1','Exec','local','/repo','main',1,1);
-             INSERT INTO goals(id,user_id,organization_id,repository_id,slug,key,title,origin,created_at_ms,updated_at_ms)
-             VALUES('goal-1','user-1','org-1','repo-1','durable-goal','EXE-1','Durable Goal','chat',1,1);",
+             INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,created_at_ms,updated_at_ms)
+             VALUES('loop-1','user-1','org-1','repo-1','durable-goal','Durable Loop',1,1);",
         )
         .unwrap();
     let worktree_path = worktree.to_string_lossy();
@@ -52,9 +52,10 @@ fn seed_store(store: &Store, worktree: &Path) {
                id,thread_id,user_id,title,harness_id,selected_model_id,title_source,state,created_at,updated_at
              ) VALUES('parent-1','thread-1','user-1','Parent','codex','gpt-5','generated','closed',1,1);
              INSERT INTO runs(
-               id,goal_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,
-               phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms
-             ) VALUES('run-1','goal-1','user-1','org-1','repo-1',1,'chat','thread-1','parent-1',
+               id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+               parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,
+               created_at_ms,updated_at_ms
+             ) VALUES('run-1','loop-1',1,'user-1','org-1','repo-1',1,'chat','thread-1','parent-1',
                'running','Continue from the immutable disk record.',600,1,1,1);
              INSERT INTO orchestration_workers(
                id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms
@@ -119,7 +120,7 @@ fn reseating_after_store_reopen_preserves_live_state_and_primes_from_disk() {
         .unwrap();
     let prompt = read_reseat_prompt(
         Path::new(&profile.worktree_path),
-        &GoalSlug::parse(&profile.goal_slug).unwrap(),
+        profile.record_base(),
         &profile.run_id,
     )
     .unwrap();

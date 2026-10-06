@@ -13,10 +13,9 @@ use super::support::{blocking, now_ms, worker_unavailable};
 /// Stop one running worker: end its native turn and settle its attempt once.
 ///
 /// Cancellation is a bounded durable state transition, not a best-effort UI
-/// request. The attempt settles to `stopped` first - and that settlement
-/// writes the terminal mailbox receipt in the same transaction - so a
-/// disconnected caller or a hung provider can never leave the parent turn
-/// working; runtime teardown then runs under an independent bounded deadline.
+/// request. Native teardown runs under a bounded deadline before the attempt
+/// settles to `stopped`. A failed close keeps the durable stop pending and
+/// never reports that a still-running agent has stopped.
 /// The tab, transcript, and worktree changes are kept.
 pub async fn stop_worker(
     events: &dyn EventSink,
@@ -33,15 +32,52 @@ pub async fn stop_worker(
         .await?
         .ok_or_else(worker_unavailable)?;
 
-    // Persist cancellation intent before touching the runtime.
+    // A durable stop is already recorded by the caller. Native cleanup must
+    // succeed before the attempt is terminal, including tombstoned workspaces.
+    if scope.interface_mode == "terminal" {
+        if let Some(slot) = scope.terminal_slot_id.clone() {
+            manager.close_supervised(&slot);
+        }
+    } else if let Some(conversation_id) = scope.conversation_id.clone() {
+        let durable = store
+            .pending_owned_conversation_stop(&user_id, &conversation_id)
+            .map_err(|_| {
+                ServiceError::new(
+                    "storage_error",
+                    "Saved work is unavailable. Try again.",
+                    true,
+                )
+            })?;
+        let close = async {
+            if durable {
+                crate::harness_host::runtime::close_conversation_for_durable_stop(
+                    runtime.clone(),
+                    user_id.clone(),
+                    conversation_id,
+                )
+                .await
+            } else {
+                close_conversation_for_archive(runtime.clone(), user_id.clone(), conversation_id)
+                    .await
+            }
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_millis(STOP_TIMEOUT_MS as u64),
+            close,
+        )
+        .await
+        .map_err(|_| {
+            ServiceError::new(
+                "worker_stop_timeout",
+                "Exec could not confirm that the coding agent stopped. Try again.",
+                true,
+            )
+        })??;
+    }
     let settle_store = store.clone();
     let settle_worker = worker_id.clone();
     let generation = scope.generation;
     blocking(move || {
-        // A person can end a worker that is stuck after an uncertain parent
-        // answer.  Resolve its active question first so it cannot remain in
-        // `answering` until the twenty-four-hour timeout after the attempt is
-        // already terminal.
         settle_store.cancel_worker_question(&settle_worker, generation, now_ms())?;
         settle_store.settle_worker_attempt(
             &settle_worker,
@@ -53,22 +89,6 @@ pub async fn stop_worker(
     })
     .await?;
 
-    if scope.interface_mode == "terminal" {
-        // A terminal worker is an app-owned process. Killing its PTY is what
-        // stops the agent and frees the shared worktree.
-        if let Some(slot) = scope.terminal_slot_id.clone() {
-            manager.close_supervised(&slot);
-        }
-    } else if let Some(conversation_id) = scope.conversation_id.clone() {
-        // Bounded teardown: a hung provider interrupt must not leave the
-        // parent turn working. The bound lives in delegation policy next to
-        // every other delegation deadline.
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_millis(STOP_TIMEOUT_MS as u64),
-            close_conversation_for_archive(runtime.clone(), user_id.clone(), conversation_id),
-        )
-        .await;
-    }
     notify_changed_with_sink(events, &scope.thread_id);
     Ok(())
 }

@@ -26,13 +26,12 @@ services/api/
 │   │   ├── inferencetest/    # In-memory fake provider and usage recorder for tests
 │   │   └── providers/        # One adapter package per vendor; only place an SDK is imported
 │   │       └── openrouter/   # OpenRouter Go SDK adapter (chat, Jev decisions, catalog)
-│   ├── loops/                # Loop domain (execution lifecycle, streaming)
 │   ├── orchestration/        # Cross-agent workflow scheduling & states
 │   ├── usage/                # Metering ledger (per-user limits, settlement) and usage summaries
 │   ├── realtime/             # Realtime WebSocket channels & relays
 │   └── users/                # User profile and account state
 ├── migrations/               # Numbered forward/backward SQL migrations
-│   ├── 000001_users.sql ... 000025_inference_idempotency_unknown.sql
+│   ├── 000001_users.sql ... 000027_retire_loops.sql
 │   └── roundtrip_test.go     # Migration up/down integrity verification
 └── go.mod                    # Go module definition
 ```
@@ -40,7 +39,7 @@ services/api/
 ## Where to Create New Files
 
 1. **New API Endpoint / Cloud Capability:**
-   - Place in `internal/<domain>/` (e.g. `internal/loops/`).
+   - Place in `internal/<domain>/` (e.g. `internal/usage/`).
    - Keep files single-responsibility: `handler.go` (HTTP), `service.go` (business logic), `repository.go` (SQL).
    - Each file must stay **< 250 lines**.
 2. **Database Schema Changes:**

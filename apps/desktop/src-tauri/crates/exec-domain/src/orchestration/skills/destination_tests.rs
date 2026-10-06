@@ -53,10 +53,10 @@ fn an_earlier_codex_copy_is_withdrawn_and_a_person_s_directory_is_kept() {
     let earlier = home.0.join(".codex/skills/exec-worker");
     std::fs::create_dir_all(&earlier).unwrap();
     std::fs::write(earlier.join("SKILL.md"), "---\nname: exec-worker\n---\n").unwrap();
-    let theirs = home.0.join(".codex/skills/exec-review");
+    let theirs = home.0.join(".codex/skills/exec-reviewer-guide");
     std::fs::create_dir_all(&theirs).unwrap();
     std::fs::write(theirs.join("SKILL.md"), "my own notes\n").unwrap();
-    for skill in ["exec-worker", "exec-review"] {
+    for skill in ["exec-worker", "exec-reviewer-guide"] {
         store
             .record_skill_installation("codex", skill, "installed", None, 1)
             .unwrap();

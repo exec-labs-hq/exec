@@ -30,8 +30,8 @@ afterEach(async () => {
   host.remove();
 });
 
-test('tracks only the selected chat conversation from its overflow menu', async () => {
-  const onTrackConversation = vi.fn().mockResolvedValue(undefined);
+test('keeps tab actions without offering conversation tracking', async () => {
+  const onRequestRename = vi.fn();
   const onDismiss = vi.fn();
   await act(async () => {
     root.render(
@@ -40,23 +40,18 @@ test('tracks only the selected chat conversation from its overflow menu', async 
         tab={chatTab}
         trigger={() => host}
         onClose={vi.fn()}
-        onRequestRename={vi.fn()}
+        onRequestRename={onRequestRename}
         onTogglePin={vi.fn()}
         onSplit={vi.fn()}
-        onTrackConversation={onTrackConversation}
         onDismiss={onDismiss}
       />,
     );
   });
 
-  const track = [...document.body.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => button.textContent === 'Track this');
-  expect(track).toBeDefined();
-  await act(async () => {
-    track?.click();
-    await Promise.resolve();
-  });
-
-  expect(onTrackConversation).toHaveBeenCalledWith('conversation_1');
+  const buttons = [...document.body.querySelectorAll<HTMLButtonElement>('button')];
+  expect(buttons.some((button) => button.textContent === 'Track this')).toBe(false);
+  expect(buttons.map((button) => button.textContent)).toContain('Move Tab to Split Right');
+  await act(async () => buttons.find((button) => button.textContent === 'Change Title')?.click());
+  expect(onRequestRename).toHaveBeenCalledWith(chatTab.id);
   expect(onDismiss).toHaveBeenCalledOnce();
 });

@@ -3,8 +3,9 @@ import type { SkillInstallation } from '../../../orchestration/public.js';
 export const BUILTIN_SKILLS = [
   { name: 'exec-orchestrator', label: 'Orchestrator', description: 'How a chat delegates and coordinates worker chats.' },
   { name: 'exec-worker', label: 'Worker', description: 'How a delegated worker chat behaves.' },
-  { name: 'exec-planning', label: 'Planning', description: 'Produce a brief evidence-based implementation plan.' },
-  { name: 'exec-review', label: 'Review', description: 'How an agent reviews a worktree and records its findings.' },
+  { name: 'exec-planner-guide', label: 'Planner guide', description: 'Write a detailed plan folder an agent can follow without drifting.' },
+  { name: 'exec-reviewer-guide', label: 'Reviewer guide', description: 'How an agent reviews a worktree and records its findings.' },
+  { name: 'exec-loops-guide', label: 'Loops guide', description: 'How an agent works one Run of a Loop and reports the result.' },
   { name: 'exec-computer-use', label: 'Computer Use', description: 'Operate macOS desktop GUI applications with edge-to-edge mirror view.' },
 ] as const;
 

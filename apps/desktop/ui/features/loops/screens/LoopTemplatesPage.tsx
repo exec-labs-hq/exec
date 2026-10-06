@@ -16,7 +16,7 @@ export function LoopTemplatesPage({ onUseTemplate, onBack }: { onUseTemplate: (t
   const [query, setQuery] = useState('');
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return templatesIn(category).filter((template) => !term || template.name.toLowerCase().includes(term) || template.blurb.toLowerCase().includes(term) || template.objective.toLowerCase().includes(term));
+    return templatesIn(category).filter((template) => !term || template.name.toLowerCase().includes(term) || template.blurb.toLowerCase().includes(term) || template.goal.toLowerCase().includes(term));
   }, [category, query]);
   return <LoopsScreen><div className={COLUMN}>
     <LoopsHeader eyebrow={<button type="button" className="flex items-center gap-1 rounded-sm outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={onBack}><Icon icon={ChevronLeftGlyph} size="xsm" color="inherit" />Loops</button>} title="Templates" subtitle="Presets for work Exec can do inside one Run of a Project you already have." />

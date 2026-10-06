@@ -253,7 +253,7 @@ pub fn briefing(counts: &WakeCounts, reason: WakeReason) -> String {
     };
     let action = match reason {
         WakeReason::ParentGone => {
-            "Read the durable Goal files and current worker state, then continue from the last recorded step."
+            "Read the durable Loop files and current worker state, then continue from the last recorded step."
         }
         WakeReason::Milestone => {
             "Review the worker updates below and continue the plan where you can."
