@@ -29,7 +29,7 @@ pub(super) fn live_run(
             params![loop_id, user_id],
             |row| {
                 let run = row_to_run(row, 0)?.expect("selected Run exists");
-                let state: Option<String> = row.get(23)?;
+                let state: Option<String> = row.get(row.as_ref().column_count() - 1)?;
                 let reason = match state.as_deref() {
                     Some("queued") => LoopRunSkipReason::RunAlreadyQueued,
                     Some(_) | None => LoopRunSkipReason::RunStillActive,

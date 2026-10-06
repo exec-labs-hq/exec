@@ -69,6 +69,7 @@ pub struct SpawnRequest {
     pub effort: Option<String>,
     pub title: String,
     pub planning_request: Option<String>,
+    pub plan_folder: Option<String>,
     /// What the session's capability is for. The conversation row must exist
     /// before a capability can, so issuing it is part of the spawn, between the
     /// conversation being recorded and the agent process starting.

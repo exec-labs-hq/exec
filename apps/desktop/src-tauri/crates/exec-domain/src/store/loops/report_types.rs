@@ -54,6 +54,8 @@ pub enum ReportOutcome {
     },
     /// Child work is still queued, admitting, or running. Nothing changed.
     Outstanding(Outstanding),
+    /// The required plan cannot be found or parsed; achievement is unproven.
+    PlanUnavailable,
     AlreadyReported(Verdict),
     /// Not a live Loop Run of this person.
     NotLive,

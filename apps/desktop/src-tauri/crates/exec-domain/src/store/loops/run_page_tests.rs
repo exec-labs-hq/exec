@@ -110,7 +110,14 @@ fn every_refusal_is_the_one_the_button_would_meet() {
 fn a_run_that_was_resumed_links_to_its_successor_and_cannot_be_resumed_again() {
     let store = paused(PauseCode::Blocked, "q");
     let admitted = store
-        .resume_loop_pursuit("user-1", "loop-1", "pursuit-1", None, "r1", NOW + 1_000)
+        .resume_loop_pursuit(
+            "user-1",
+            "loop-1",
+            "pursuit-1",
+            Some("Use the first registry."),
+            "r1",
+            NOW + 1_000,
+        )
         .unwrap();
     let crate::store::runs::LoopRunAdmission::Admitted(next) = admitted else {
         panic!("{admitted:?}")

@@ -49,6 +49,9 @@ impl RunTrigger {
 pub struct RunRecord {
     pub id: String,
     pub loop_id: Option<String>,
+    pub pursuit_id: Option<String>,
+    pub verdict: Option<String>,
+    pub verdict_summary: Option<String>,
     #[serde(skip)]
     pub loop_version: Option<i64>,
     pub user_id: String,

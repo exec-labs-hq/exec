@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 const MAX_ID_BYTES: usize = 128;
-const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max", "ultra"];
 
 /// Whether the agent writes a plan folder before working.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

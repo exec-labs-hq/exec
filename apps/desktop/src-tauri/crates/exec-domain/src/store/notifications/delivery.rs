@@ -22,6 +22,25 @@ impl Store {
         window_ms: i64,
         now_ms: i64,
     ) -> Result<Vec<NotificationRecord>, String> {
+        self.claim_banners(user_id, window_ms, now_ms, 20)
+    }
+
+    pub fn claim_one_notification_banner(
+        &self,
+        user_id: &str,
+        window_ms: i64,
+        now_ms: i64,
+    ) -> Result<Vec<NotificationRecord>, String> {
+        self.claim_banners(user_id, window_ms, now_ms, 1)
+    }
+
+    fn claim_banners(
+        &self,
+        user_id: &str,
+        window_ms: i64,
+        now_ms: i64,
+        limit: i64,
+    ) -> Result<Vec<NotificationRecord>, String> {
         let banner_kinds: Vec<&str> = crate::notifications::KINDS
             .iter()
             .filter(|spec| spec.interrupt == crate::notifications::Interrupt::Banner)
@@ -30,7 +49,10 @@ impl Store {
         if banner_kinds.is_empty() {
             return Ok(Vec::new());
         }
-        let placeholders = vec!["?"; banner_kinds.len()].join(",");
+        let placeholders = (4..4 + banner_kinds.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
         let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -45,11 +67,11 @@ impl Store {
                      WHERE user_id = ?1 AND delivered_at_ms IS NULL AND read_at_ms IS NULL \
                        AND dismissed_at_ms IS NULL AND resolved_at_ms IS NULL \
                        AND observed_at_ms >= ?2 AND kind IN ({placeholders}) \
-                     ORDER BY observed_at_ms ASC LIMIT 20"
+                     ORDER BY observed_at_ms ASC LIMIT ?3"
                 ))
                 .map_err(db_error)?;
             let floor = now_ms - window_ms;
-            let mut values: Vec<&dyn rusqlite::ToSql> = vec![&user_id, &floor];
+            let mut values: Vec<&dyn rusqlite::ToSql> = vec![&user_id, &floor, &limit];
             for kind in &banner_kinds {
                 values.push(kind);
             }

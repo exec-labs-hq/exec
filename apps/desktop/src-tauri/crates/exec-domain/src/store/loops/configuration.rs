@@ -48,6 +48,20 @@ impl Store {
             }
             None => (None, None, None),
         };
+        if let Some(Some(folder)) = request.plan_ref {
+            let repository = match request.expected_version {
+                Some(_) => {
+                    self.loop_by_id(request.user_id, request.loop_id)?
+                        .ok_or("Loop is unavailable.")?
+                        .repository_id
+                }
+                None => request
+                    .repository_id
+                    .ok_or("Repository is unavailable.")?
+                    .to_string(),
+            };
+            self.validate_loop_plan(request.user_id, &repository, folder)?;
+        }
         let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -96,14 +110,6 @@ impl Store {
                 || !(6..=54).contains(&folder.len())
             {
                 return Err("Loop settings are not valid.".into());
-            }
-            let path: String = transaction.query_row("SELECT path FROM repositories WHERE id=?1 AND user_id=?2 AND deleted_at IS NULL",params![repository_id,request.user_id],|row|row.get(0)).map_err(db_error)?;
-            if crate::exec::plan::provision::existing(std::path::Path::new(&path), folder)
-                .ok()
-                .flatten()
-                .is_none()
-            {
-                return Err("The selected plan is unavailable.".into());
             }
         }
         if request.expected_version.is_none() {

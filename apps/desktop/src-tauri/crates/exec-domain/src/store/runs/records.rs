@@ -10,7 +10,7 @@ pub(crate) const RUN_COLUMNS: &str = "
   run.brief_snapshot,run.max_run_seconds,run.report_timestamp_ms,
   run.created_at_ms,run.updated_at_ms,run.version,
   run.scheduled_for_ms,run.deadline_at_ms,run.started_at_ms,run.ended_at_ms,run.loop_version,
-  run.reseat_count";
+  run.reseat_count,run.pursuit_id,run.verdict,run.verdict_summary";
 const CURSOR_PREFIX: &str = "v1";
 const CURSOR_ID_LIMIT: usize = 128;
 
@@ -41,6 +41,9 @@ pub(crate) fn row_to_run(row: &Row<'_>, offset: usize) -> rusqlite::Result<Optio
     Ok(Some(RunRecord {
         id,
         loop_id: row.get(offset + 1)?,
+        pursuit_id: row.get(offset + 23)?,
+        verdict: row.get(offset + 24)?,
+        verdict_summary: row.get(offset + 25)?,
         loop_version: row.get(offset + 21)?,
         user_id: row.get(offset + 2)?,
         organization_id: row.get(offset + 3)?,

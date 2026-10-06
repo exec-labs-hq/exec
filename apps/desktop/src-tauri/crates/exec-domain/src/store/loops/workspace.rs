@@ -78,6 +78,7 @@ mod tests {
 
     fn thread(id: &str, path: &str) -> Thread {
         Thread {
+            loop_info: None,
             id: id.into(),
             repository_id: Some("repo-1".into()),
             kind: ThreadKind::Repository,

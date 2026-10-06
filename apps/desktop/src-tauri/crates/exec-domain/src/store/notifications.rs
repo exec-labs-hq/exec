@@ -5,12 +5,14 @@
 //! cross, so a background pass cannot mark something read on their behalf.
 
 mod delivery;
+mod display;
 mod query;
 mod reconciliation;
 mod records;
 mod target;
 mod types;
 
+pub use display::DisplaySnapshot;
 pub(in crate::store) use reconciliation::upsert_within;
 pub use target::NotificationTarget;
 pub use types::{
@@ -19,3 +21,6 @@ pub use types::{
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod display_tests;

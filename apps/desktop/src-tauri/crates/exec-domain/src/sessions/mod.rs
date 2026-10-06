@@ -23,3 +23,9 @@ mod worker_tests;
 
 #[cfg(test)]
 mod worker_auth_tests;
+
+#[cfg(test)]
+mod stop_retry_tests;
+
+#[cfg(test)]
+mod stop_fairness_tests;

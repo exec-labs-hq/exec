@@ -95,6 +95,20 @@ pub struct KindSpec {
 /// to put something in somebody's inbox that nobody described - including from
 /// the renderer, which is the one producer Exec does not compile.
 pub const KINDS: &[KindSpec] = &[
+    KindSpec {
+        kind: "loops.engine.unhealthy",
+        source: "loops.engine",
+        shape: Shape::Alert,
+        severity: Severity::Action,
+        interrupt: Interrupt::Banner,
+    },
+    KindSpec {
+        kind: "loops.run.missed",
+        source: "loops",
+        shape: Shape::Event,
+        severity: Severity::Info,
+        interrupt: Interrupt::Silent,
+    },
     // --- Loops ---------------------------------------------------------------
     KindSpec {
         kind: "loops.run.blocked",

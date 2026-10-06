@@ -22,6 +22,12 @@ impl Store {
         if changed != 1 {
             return Err("archive not found".into());
         }
+        crate::store::loops::achieved_archive::complete_workspace_archive(
+            &transaction,
+            user,
+            id,
+            chrono::Utc::now().timestamp_millis(),
+        )?;
         pause_restored_runs(&transaction, user, Some(id), None)?;
         transaction.commit().map_err(db_error)
     }

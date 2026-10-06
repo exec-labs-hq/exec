@@ -38,12 +38,32 @@ impl Store {
     /// agent has been handled once it has no more turns than it was reminded.
     /// A turn still in flight is never interrupted by a reminder.
     pub fn runs_awaiting_report(&self, limit: i64) -> Result<Vec<AwaitingReport>, String> {
+        self.awaiting_reports(None, limit)
+    }
+
+    pub fn runs_awaiting_report_for_user(
+        &self,
+        user: &str,
+        limit: i64,
+    ) -> Result<Vec<AwaitingReport>, String> {
+        self.awaiting_reports(Some(user), limit)
+    }
+
+    fn awaiting_reports(
+        &self,
+        user: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<AwaitingReport>, String> {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
                 "SELECT run.user_id,run.id,run.parent_conversation_id,run.reminder_count
                  FROM runs AS run
-                 WHERE run.loop_id IS NOT NULL AND run.phase='running' AND run.verdict IS NULL
+                 JOIN conversations c ON c.id=run.parent_conversation_id AND c.user_id=run.user_id AND c.deleted_at IS NULL
+                 JOIN threads t ON t.id=run.thread_id AND t.user_id=run.user_id AND t.deleted_at IS NULL AND t.state='active'
+                 JOIN loops lp ON lp.id=run.loop_id AND lp.user_id=run.user_id AND lp.archived_at_ms IS NULL
+                 JOIN repositories repo ON repo.id=lp.repository_id AND repo.user_id=run.user_id AND repo.deleted_at IS NULL
+                 WHERE (?2 IS NULL OR run.user_id=?2) AND run.phase='running' AND run.verdict IS NULL
                    AND run.parent_conversation_id IS NOT NULL
                    AND (SELECT COUNT(*) FROM conversation_turns AS turn
                         WHERE turn.conversation_id=run.parent_conversation_id) > run.reminder_count
@@ -56,7 +76,7 @@ impl Store {
             )
             .map_err(db_error)?;
         let rows = statement
-            .query_map([limit.clamp(1, 50)], |row| {
+            .query_map(rusqlite::params![limit.clamp(1, 50), user], |row| {
                 Ok(AwaitingReport {
                     user_id: row.get(0)?,
                     run_id: row.get(1)?,

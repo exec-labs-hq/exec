@@ -22,4 +22,8 @@ pub struct LoopDefinition {
     pub plan_ref: Option<String>,
     pub completed_at_ms: Option<i64>,
     pub pause: Option<SchedulePause>,
+    pub latest_run_id: Option<String>,
+    pub latest_run_phase: Option<String>,
+    pub latest_run_needs_human: bool,
+    pub latest_run_verdict: Option<String>,
 }

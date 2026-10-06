@@ -147,6 +147,12 @@ impl Store {
         if changed == 0 {
             return Err("unknown archiving thread".into());
         }
+        crate::store::loops::achieved_archive::complete_workspace_archive(
+            &transaction,
+            user_id,
+            thread_id,
+            archived_at.saturating_mul(1000),
+        )?;
         transaction.commit().map_err(db_error)
     }
 }

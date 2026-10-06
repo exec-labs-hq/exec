@@ -94,7 +94,12 @@ fn a_resumed_pursuit_is_new_in_the_same_work_tree_and_carries_the_answer() {
 #[test]
 fn resuming_clears_the_pause_the_pursuit_set_and_acknowledges_the_old_run() {
     let store = paused(PauseCode::Blocked, Some("enabled"), None);
-    admitted(resume(&store, "r1", None, NOW + 1_000));
+    admitted(resume(
+        &store,
+        "r1",
+        Some("Use the first registry."),
+        NOW + 1_000,
+    ));
     let connection = store.lock_connection().unwrap();
     assert_eq!(
         text(
@@ -115,7 +120,12 @@ fn resuming_clears_the_pause_the_pursuit_set_and_acknowledges_the_old_run() {
 #[test]
 fn a_pause_the_person_chose_survives_a_resume() {
     let store = paused(PauseCode::Blocked, Some("paused"), Some("user"));
-    admitted(resume(&store, "r1", None, NOW + 1_000));
+    admitted(resume(
+        &store,
+        "r1",
+        Some("Use the first registry."),
+        NOW + 1_000,
+    ));
     let connection = store.lock_connection().unwrap();
     assert_eq!(
         text(
@@ -148,7 +158,12 @@ fn a_pursuit_that_is_not_paused_or_already_resumed_is_refused() {
         "an achieved pursuit has nothing to resume"
     );
     let paused_store = paused(PauseCode::Blocked, Some("enabled"), None);
-    admitted(resume(&paused_store, "r1", None, NOW + 1_000));
+    admitted(resume(
+        &paused_store,
+        "r1",
+        Some("Use the first registry."),
+        NOW + 1_000,
+    ));
     paused_store.lock_connection().unwrap().execute_batch("UPDATE runs SET phase='settled',outcome='failed',pause_code='blocked' WHERE id<>'run-1';").unwrap();
     assert!(
         matches!(
@@ -162,7 +177,12 @@ fn a_pursuit_that_is_not_paused_or_already_resumed_is_refused() {
 #[test]
 fn a_live_pursuit_is_returned_instead_of_a_second_one() {
     let store = paused(PauseCode::Blocked, Some("enabled"), None);
-    let first = admitted(resume(&store, "r1", None, NOW + 1_000));
+    let first = admitted(resume(
+        &store,
+        "r1",
+        Some("Use the first registry."),
+        NOW + 1_000,
+    ));
     match resume(&store, "r2", None, NOW + 2_000) {
         LoopRunAdmission::Existing(run) => assert_eq!(run.id, first.id),
         other => panic!("{other:?}"),

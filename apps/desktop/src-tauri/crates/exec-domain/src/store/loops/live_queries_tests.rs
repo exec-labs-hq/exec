@@ -130,3 +130,25 @@ fn a_failed_turn_is_not_reminded_as_if_it_succeeded() {
     turn(&store, 1, Some("failed"));
     assert!(store.runs_awaiting_report(10).unwrap().is_empty());
 }
+
+#[test]
+fn archived_loops_do_not_keep_reopening_paused_alerts() {
+    let store = super::pause_fixtures::fixture(Some("enabled"), None);
+    store
+        .pause_pursuit(
+            "user-1",
+            "run-1",
+            crate::loops::failure::PauseCode::AgentError,
+            &crate::loops::failure::PauseFacts::default(),
+            None,
+            super::pause_fixtures::NOW,
+        )
+        .unwrap();
+    assert_eq!(store.open_run_conditions("user-1").unwrap().len(), 1);
+    store
+        .lock_connection()
+        .unwrap()
+        .execute_batch("UPDATE loops SET archived_at_ms=1")
+        .unwrap();
+    assert!(store.open_run_conditions("user-1").unwrap().is_empty());
+}

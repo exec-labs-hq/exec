@@ -10,13 +10,11 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::super::db_error;
 use super::super::runs::{row_to_run, RunRecord, RunTrigger, RUN_COLUMNS};
-use super::run_insert::{insert_run, NewRun};
+pub(super) use super::pursuit_launch::{insert_first_run, launch_spec};
 use super::schedule::settings_from_row;
 use super::LoopSchedule;
-use crate::loops::brief::{build_brief, BriefContext, GUIDE_SKILL};
 use crate::loops::schedule::Schedule;
-use crate::loops::settings::{LoopSettings, PlanPolicy};
-use crate::sessions::spec::{AgentStartSpec, FrozenSpec, Workspace};
+use crate::loops::settings::LoopSettings;
 
 /// Time kept free between the end of a pursuit and the next time.
 pub(super) const PURSUIT_MARGIN_MS: i64 = 10 * 60 * 1000;
@@ -35,6 +33,7 @@ pub(super) struct StartableLoop {
     pub schedule: Option<Schedule>,
     pub time_limit_seconds: i64,
     pub settings: LoopSettings,
+    pub plan_ref: Option<String>,
     pub version: i64,
 }
 
@@ -53,6 +52,7 @@ impl From<&LoopSchedule> for StartableLoop {
             schedule: Some(schedule.schedule.clone()),
             time_limit_seconds: schedule.time_limit_seconds,
             settings: schedule.settings.clone(),
+            plan_ref: schedule.plan_ref.clone(),
             version: schedule.version,
         }
     }
@@ -67,7 +67,7 @@ pub(super) fn read_startable(
         .query_row(
             "SELECT lp.id,lp.user_id,lp.organization_id,lp.repository_id,lp.name,lp.goal,
                     lp.schedule_json,lp.time_limit_seconds,lp.version,
-                    lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved
+                    lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved,lp.plan_ref
              FROM loops AS lp
              JOIN repositories AS repository
                ON repository.id=lp.repository_id AND repository.user_id=lp.user_id
@@ -100,6 +100,7 @@ pub(super) fn read_startable(
                         .unwrap_or(DEFAULT_TIME_LIMIT_SECONDS),
                     version: row.get(8)?,
                     settings: settings_from_row(row, 9)?,
+                    plan_ref: row.get(14)?,
                 })
             },
         )
@@ -189,95 +190,4 @@ pub(super) fn workspace_title(schedule: &StartableLoop, at_ms: i64) -> String {
         .unwrap_or_default();
     let title = format!("{} - {local}", schedule.name);
     title.chars().take(200).collect()
-}
-
-/// What every Run of a Loop is launched with, frozen so it can be replayed exactly.
-pub(super) fn launch_spec(
-    schedule: &StartableLoop,
-    run_id: &str,
-    workspace: Workspace,
-    planning_request: Option<String>,
-    prompt: &str,
-) -> Result<FrozenSpec, String> {
-    let harness_id = schedule
-        .settings
-        .harness_id
-        .clone()
-        .ok_or_else(|| "Loop has no agent.".to_string())?;
-    AgentStartSpec {
-        repository_id: schedule.repository_id.clone(),
-        workspace,
-        harness_id,
-        model_id: schedule.settings.model_id.clone(),
-        effort: schedule.settings.effort.clone(),
-        prompt: prompt.to_string(),
-        planning_request,
-        requires: vec!["exec_mcp".to_string(), format!("skill:{GUIDE_SKILL}")],
-        tags: vec![
-            format!("loop:{}", schedule.loop_id),
-            format!("run:{run_id}"),
-        ],
-    }
-    .freeze()
-    .map_err(|_| "Loop settings are not valid.".to_string())
-}
-
-/// Insert Run 1 of a pursuit and its job, frozen and queued.
-pub(super) fn insert_first_run(
-    transaction: &Transaction<'_>,
-    request: &FirstRun<'_>,
-) -> Result<RunRecord, String> {
-    let schedule = request.schedule;
-    let (workspace, planning, continuing) = match request.resume.as_ref().and_then(|r| r.thread_id)
-    {
-        Some(thread_id) => (
-            Workspace::Existing {
-                thread_id: thread_id.to_string(),
-            },
-            None,
-            true,
-        ),
-        None => (
-            Workspace::New {
-                title: workspace_title(
-                    schedule,
-                    request.scheduled_for_ms.unwrap_or(request.now_ms),
-                ),
-            },
-            (schedule.settings.plan_policy == PlanPolicy::Agent).then(|| schedule.goal.clone()),
-            false,
-        ),
-    };
-    let brief = build_brief(
-        &schedule.goal,
-        &BriefContext {
-            previous_summary: request.resume.as_ref().map(|r| r.previous_summary),
-            person_message: request.resume.as_ref().and_then(|r| r.message),
-            continuing,
-        },
-    );
-    let run_id = format!("run_{}", uuid::Uuid::new_v4());
-    let spec = launch_spec(schedule, &run_id, workspace, planning, &brief)?;
-    insert_run(
-        transaction,
-        &NewRun {
-            run_id: &run_id,
-            loop_id: &schedule.loop_id,
-            loop_version: schedule.version,
-            user_id: &schedule.user_id,
-            organization_id: &schedule.organization_id,
-            repository_id: &schedule.repository_id,
-            trigger: request.trigger,
-            activation_key: request.activation_key,
-            scheduled_for_ms: request.scheduled_for_ms,
-            thread_id: request.resume.as_ref().and_then(|r| r.thread_id),
-            brief: &brief,
-            deadline_at_ms: request.deadline_at_ms,
-            now_ms: request.now_ms,
-            pursuit_id: &run_id,
-            resumes_pursuit_id: request.resume.as_ref().map(|r| r.pursuit_id),
-            previous_run_id: request.resume.as_ref().map(|r| r.previous_run_id),
-            spec: &spec,
-        },
-    )
 }

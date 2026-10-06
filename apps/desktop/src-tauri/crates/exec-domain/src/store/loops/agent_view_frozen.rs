@@ -25,7 +25,7 @@ struct Facts {
     spec: Option<String>,
     brief: String,
     seconds: i64,
-    current_goal: String,
+    current_brief: String,
     current_limit: Option<i64>,
     current_settings: LoopSettings,
     current_plan: Option<String>,
@@ -54,7 +54,7 @@ pub(super) fn view(db: &Connection, user: &str, run: &str) -> Result<View, Strin
                     spec: row.get(3)?,
                     brief: row.get(4)?,
                     seconds: row.get(5)?,
-                    current_goal: row.get(6)?,
+                    current_brief: row.get(6)?,
                     current_limit: row.get(7)?,
                     current_settings: super::super::schedule::settings_from_row(row, 8)?,
                     current_plan: row.get(13)?,
@@ -103,7 +103,7 @@ pub(super) fn view(db: &Connection, user: &str, run: &str) -> Result<View, Strin
             )
         }
         None => (
-            facts.current_goal.clone(),
+            facts.current_brief.clone(),
             facts.current_limit,
             facts.current_settings.clone(),
             facts.current_plan.clone(),

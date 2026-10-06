@@ -42,12 +42,15 @@ impl Store {
                    AND (state='active' OR (?2 AND state='archived')) ORDER BY last_active DESC",
             )
             .map_err(db_error)?;
-        let threads = threads_statement
+        let mut threads = threads_statement
             .query_map(params![user_id, include_archived], thread_from_row)
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
 
+        for thread in &mut threads {
+            super::workspace_loop_info::enrich(&connection, user_id, thread)?;
+        }
         Ok(WorkspaceStore {
             version: 2,
             repositories,

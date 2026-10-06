@@ -6,6 +6,12 @@
 //! from durable state on every tick, so sleep, restart, and wall-clock jumps
 //! affect latency, not correctness. Nothing here blocks startup.
 
+mod controlled;
+pub use controlled::{
+    start_controlled, start_controlled_observed, ScheduleControl, SchedulePassObserver,
+    ScheduleShutdown,
+};
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

@@ -22,7 +22,6 @@ const RULES: &[(&[&str], PauseCode)] = &[
         &[
             "model not found",
             "model_not_found",
-            "does not exist",
             "unknown model",
             "model is not available",
             "no access to model",
@@ -88,7 +87,20 @@ pub fn classify_agent_error(text: &str) -> PauseCode {
     let lower = text.to_lowercase();
     RULES
         .iter()
-        .find(|(needles, _)| needles.iter().any(|needle| lower.contains(needle)))
+        .find(|(needles, code)| {
+            (*code == PauseCode::ModelUnavailable
+                && lower.contains("model")
+                && lower.contains("does not exist"))
+                || needles.iter().any(|needle| {
+                    if needle.bytes().all(|byte| byte.is_ascii_digit()) {
+                        lower
+                            .split(|ch: char| !ch.is_ascii_alphanumeric())
+                            .any(|part| part == *needle)
+                    } else {
+                        lower.contains(needle)
+                    }
+                })
+        })
         .map_or(PauseCode::AgentError, |(_, code)| *code)
 }
 
@@ -127,6 +139,18 @@ mod tests {
             ("", PauseCode::AgentError),
         ] {
             assert_eq!(classify_agent_error(text), code, "{text}");
+        }
+    }
+
+    #[test]
+    fn file_errors_and_unrelated_numbers_are_not_provider_failures() {
+        for text in [
+            "File config.ts does not exist",
+            "Task 14291 failed",
+            "Output exceeded 5000 bytes",
+            "Line 4032 is invalid",
+        ] {
+            assert_eq!(classify_agent_error(text), PauseCode::AgentError, "{text}");
         }
     }
 

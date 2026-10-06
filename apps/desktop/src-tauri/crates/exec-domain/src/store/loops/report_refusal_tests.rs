@@ -64,7 +64,9 @@ fn an_unfinished_plan_turns_achieved_into_keep_working_without_settling() {
         folder.join("plan.md"),
         std::fs::read_to_string(folder.join("plan.md"))
             .unwrap()
-            .replace("status: building", "status: done"),
+            .replace("status: building", "status: done")
+            .replace("- [ ] C2", "- [x] C2")
+            .replace("- [ ] C3", "- [x] C3"),
     )
     .unwrap();
     accepted(report(
@@ -138,5 +140,39 @@ fn a_continue_with_under_a_minute_left_ends_as_timed_out() {
             "SELECT pause_code FROM runs WHERE id='run-1'"
         ),
         "time_limit"
+    );
+}
+
+#[test]
+fn a_required_plan_that_is_missing_cannot_be_reported_achieved() {
+    let store = ready_fixture(None);
+    store
+        .lock_connection()
+        .unwrap()
+        .execute_batch("UPDATE loops SET plan_policy='agent'")
+        .unwrap();
+    let result = report(&store, Verdict::Achieved, "Done", None, NOW);
+    assert!(
+        !matches!(result, ReportOutcome::Accepted(_)),
+        "missing plan was accepted: {result:?}"
+    );
+    assert_eq!(
+        text(&store.lock_connection().unwrap(), "SELECT phase FROM runs"),
+        "running"
+    );
+}
+
+#[test]
+fn an_existing_plan_is_required_even_when_the_agent_did_not_write_it() {
+    let store = ready_fixture(None);
+    store
+        .lock_connection()
+        .unwrap()
+        .execute_batch("UPDATE loops SET plan_ref='EXE-7-port-config'")
+        .unwrap();
+    let result = report(&store, Verdict::Achieved, "Done", None, NOW);
+    assert!(
+        !matches!(result, ReportOutcome::Accepted(_)),
+        "missing attached plan was accepted: {result:?}"
     );
 }

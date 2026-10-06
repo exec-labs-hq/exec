@@ -63,8 +63,14 @@ fn an_external_reader_prevents_a_clean_checkpoint_and_the_store_stays_closed() {
     let path = directory.path().join("exec.db");
     let store = Store::open(&path).unwrap();
     let reader = rusqlite::Connection::open(&path).unwrap();
-    reader.execute_batch("BEGIN; SELECT count(*) FROM users;").unwrap();
-    store.lock_connection().unwrap().execute("CREATE TABLE late_write(value TEXT)", []).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT count(*) FROM users;")
+        .unwrap();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute("CREATE TABLE late_write(value TEXT)", [])
+        .unwrap();
     let began = std::time::Instant::now();
     assert!(!store.shutdown_close_and_checkpoint());
     assert!(began.elapsed() < std::time::Duration::from_secs(1));

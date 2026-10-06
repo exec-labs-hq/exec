@@ -58,8 +58,9 @@ impl Store {
                         run.phase,run.outcome,COALESCE(run.ended_at_ms,run.updated_at_ms),
                         run.pursuit_id,run.pause_code,run.pause_summary
                  FROM runs AS run
-                 JOIN loops AS lp ON lp.id=run.loop_id
-                 WHERE run.user_id=?1 AND run.acknowledged_at_ms IS NULL
+                 JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
+                 JOIN repositories AS repo ON repo.id=lp.repository_id AND repo.user_id=lp.user_id AND repo.deleted_at IS NULL
+                 WHERE run.user_id=?1 AND run.acknowledged_at_ms IS NULL AND lp.archived_at_ms IS NULL
                    AND (run.phase='needs_human'
                      OR (run.phase='settled' AND run.outcome IN ('failed','time_limit_exceeded')))
                    AND run.id > ?2

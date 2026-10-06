@@ -53,6 +53,8 @@ pub struct Thread {
     pub state: String,
     pub archive_commit: Option<String>,
     pub archived_at: Option<i64>,
+    #[serde(default, flatten)]
+    pub loop_info: Option<LoopThreadInfo>,
 }
 
 #[derive(Debug, Clone)]
@@ -98,4 +100,15 @@ pub struct WorkspaceStore {
     pub version: i64,
     pub repositories: Vec<Repository>,
     pub threads: Vec<Thread>,
+}
+
+/// Loop provenance is derived from owned durable Runs, never renderer tags.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopThreadInfo {
+    pub loop_id: String,
+    pub loop_name: String,
+    pub loop_run_id: String,
+    pub loop_run_phase: String,
+    pub loop_needs_human: bool,
 }

@@ -25,6 +25,8 @@ pub(super) struct Facts {
     pub(super) trigger: String,
     pub(super) scheduled_for_ms: Option<i64>,
     pub(super) plan_policy: String,
+    pub(super) plan_ref: Option<String>,
+    pub(super) plan_conversation_id: Option<String>,
     pub(super) delete_workspace: bool,
     pub(super) unscheduled: bool,
 }
@@ -38,12 +40,14 @@ pub(super) fn load(
             "SELECT lp.id,lp.name,run.organization_id,run.repository_id,run.pursuit_id,run.thread_id,
                     run.parent_conversation_id,run.phase,run.verdict,run.pursuit_deadline_at_ms,
                     run.trigger,run.scheduled_for_ms,lp.plan_policy,lp.delete_workspace_on_achieved,
-                    lp.schedule_json IS NULL
+                    lp.schedule_json IS NULL,lp.plan_ref,
+                    COALESCE((SELECT first.start_spec_json FROM runs first WHERE first.id=run.pursuit_id AND first.user_id=run.user_id),run.start_spec_json),
+                    COALESCE((SELECT first.parent_conversation_id FROM runs first WHERE first.id=run.pursuit_id AND first.user_id=run.user_id),run.parent_conversation_id)
              FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id
-             WHERE run.id=?1 AND run.user_id=?2 AND run.pursuit_id IS NOT NULL",
+             WHERE run.id=?1 AND run.user_id=?2 AND lp.user_id=run.user_id AND run.pursuit_id IS NOT NULL",
             params![request.run_id, request.user_id],
             |row| {
-                Ok(Facts {
+                let mut facts = Facts {
                     loop_id: row.get(0)?,
                     loop_name: row.get(1)?,
                     organization_id: row.get(2)?,
@@ -59,7 +63,17 @@ pub(super) fn load(
                     plan_policy: row.get(12)?,
                     delete_workspace: row.get::<_, i64>(13)? == 1,
                     unscheduled: row.get::<_, i64>(14)? == 1,
-                })
+                    plan_ref: row.get(15)?,
+                    plan_conversation_id: row.get(17)?,
+                };
+                if let Some(spec) = row.get::<_, Option<String>>(16)? {
+                    let spec = crate::sessions::spec::AgentStartSpec::from_json(&spec).map_err(|_| rusqlite::Error::InvalidQuery)?;
+                    let tag = |prefix: &str| spec.tags.iter().find_map(|tag| tag.strip_prefix(prefix));
+                    if let Some(policy) = tag("plan-policy:") {facts.plan_policy = policy.into(); facts.plan_ref = tag("plan:").map(str::to_string);}
+                    if let Some(value) = tag("archive-achieved:") {facts.delete_workspace = value == "true";}
+                    if let Some(value) = tag("scheduled:") {facts.unscheduled = value == "false";}
+                }
+                Ok(facts)
             },
         )
         .optional()
@@ -70,32 +84,37 @@ pub(super) fn open_plan_items(
     transaction: &Transaction<'_>,
     request: &ReportRequest<'_>,
     facts: &Facts,
-) -> Result<Option<(usize, usize)>, String> {
+) -> Result<Result<Option<(usize, usize)>, ()>, String> {
     let Some(thread_id) = facts.thread_id.as_deref() else {
-        return Ok(None);
+        return Ok(Err(()));
     };
-    let folder: Option<(String, String)> = transaction
+    let worktree: Option<String> = transaction
         .query_row(
-            "SELECT thread.worktree_path,session.plan_folder
-             FROM plan_sessions AS session JOIN threads AS thread ON thread.id=session.thread_id
-             WHERE session.thread_id=?1 AND session.user_id=?2
-             ORDER BY session.created_at_ms DESC LIMIT 1",
-            params![thread_id, request.user_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            "SELECT worktree_path FROM threads WHERE id=?1 AND user_id=?2 AND repository_id=?3",
+            params![thread_id, request.user_id, facts.repository_id],
+            |row| row.get(0),
         )
         .optional()
         .map_err(db_error)?;
-    let Some((worktree, folder)) = folder else {
-        return Ok(None);
+    let folder = if let Some(folder) = &facts.plan_ref {
+        Some(folder.clone())
+    } else {
+        transaction.query_row("SELECT plan_folder FROM plan_sessions WHERE conversation_id=?1 AND thread_id=?2 AND user_id=?3 AND repository_id=?4",
+            params![facts.plan_conversation_id, thread_id, request.user_id, facts.repository_id], |row| row.get(0)).optional().map_err(db_error)?
+    };
+    let (Some(worktree), Some(folder)) = (worktree, folder) else {
+        return Ok(Err(()));
     };
     let directory =
         crate::exec::plan::provision::existing(std::path::Path::new(&worktree), &folder)
             .ok()
             .flatten();
-    Ok(directory
-        .and_then(|directory| read_progress(&directory))
-        .filter(|progress| !progress.is_done())
-        .map(|progress| (progress.done, progress.total)))
+    let Some(progress) = directory.and_then(|directory| read_progress(&directory)) else {
+        return Ok(Err(()));
+    };
+    Ok(Ok(
+        (!progress.is_done()).then_some((progress.done, progress.total))
+    ))
 }
 
 /// Settle the Run by its own report. An intermediate Run tells nobody, so it is

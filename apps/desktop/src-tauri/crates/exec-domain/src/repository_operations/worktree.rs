@@ -169,6 +169,7 @@ pub async fn start_create_worktree(
         }
         let now = chrono::Utc::now().timestamp();
         let thread = Thread {
+            loop_info: None,
             id: thread_id,
             repository_id: Some(repository.id),
             kind: ThreadKind::Repository,

@@ -179,3 +179,59 @@ fn a_run_that_already_settled_without_a_report_cannot_report() {
         ReportOutcome::NotLive
     ));
 }
+
+#[test]
+fn continuing_a_pursuit_keeps_the_admitted_agent_and_goal_after_editing() {
+    let store = ready_fixture(None);
+    let spec = crate::sessions::spec::AgentStartSpec {
+        repository_id: "repo-1".into(),
+        workspace: crate::sessions::spec::Workspace::New {
+            title: "Original".into(),
+        },
+        harness_id: "codex".into(),
+        model_id: Some("original-model".into()),
+        effort: Some("high".into()),
+        prompt: "Your goal: original goal".into(),
+        planning_request: None,
+        requires: vec!["exec_mcp".into()],
+        tags: vec![
+            "loop:loop-1".into(),
+            "run:run-1".into(),
+            "plan-policy:none".into(),
+            "archive-achieved:false".into(),
+            "scheduled:false".into(),
+        ],
+    }
+    .freeze()
+    .unwrap();
+    store.lock_connection().unwrap().execute(
+        "UPDATE runs SET start_spec_json=?1,start_spec_sha256=?2,brief_snapshot='Original admitted goal'",
+        rusqlite::params![spec.json, spec.sha256],
+    ).unwrap();
+    store.lock_connection().unwrap().execute_batch("UPDATE loops SET harness_id='claude_code',model_id='replacement',goal='Edited goal',plan_policy='agent'").unwrap();
+    let next = accepted(report(
+        &store,
+        Verdict::Continue,
+        "Continue original work",
+        None,
+        NOW,
+    ))
+    .run
+    .continues_as
+    .unwrap();
+    let json: String = store
+        .lock_connection()
+        .unwrap()
+        .query_row(
+            "SELECT start_spec_json FROM runs WHERE id=?1",
+            [&next],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let spec = crate::sessions::spec::AgentStartSpec::from_json(&json).unwrap();
+    assert_eq!(spec.harness_id, "codex");
+    assert_eq!(spec.model_id.as_deref(), Some("original-model"));
+    assert!(spec.prompt.contains("Original admitted goal"));
+    assert!(!spec.prompt.contains("Edited goal"));
+    assert!(spec.tags.contains(&"archive-achieved:false".into()));
+}

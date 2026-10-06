@@ -17,7 +17,11 @@ impl Store {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(&format!(
-                "SELECT {SCHEDULE_COLUMNS},repository.name
+                "SELECT {SCHEDULE_COLUMNS},repository.name,
+                 (SELECT id FROM runs WHERE loop_id=lp.id AND user_id=lp.user_id ORDER BY attempt_no DESC LIMIT 1),
+                 (SELECT phase FROM runs WHERE loop_id=lp.id AND user_id=lp.user_id ORDER BY attempt_no DESC LIMIT 1),
+                 COALESCE((SELECT pause_code IS NOT NULL FROM runs WHERE loop_id=lp.id AND user_id=lp.user_id ORDER BY attempt_no DESC LIMIT 1),0),
+                 (SELECT verdict FROM runs WHERE loop_id=lp.id AND user_id=lp.user_id ORDER BY attempt_no DESC LIMIT 1)
                  FROM loops AS lp
                  JOIN repositories AS repository
                    ON repository.id=lp.repository_id
@@ -72,6 +76,10 @@ impl Store {
                     plan_ref: row.get(18)?,
                     completed_at_ms: row.get(19)?,
                     pause,
+                    latest_run_id: row.get(24)?,
+                    latest_run_phase: row.get(25)?,
+                    latest_run_needs_human: row.get(26)?,
+                    latest_run_verdict: row.get(27)?,
                 })
             })
             .map_err(db_error)?;

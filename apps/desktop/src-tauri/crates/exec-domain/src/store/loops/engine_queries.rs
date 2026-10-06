@@ -143,9 +143,12 @@ impl Store {
     pub fn run_launch(&self, user_id: &str, run_id: &str) -> Result<Option<RunLaunch>, String> {
         self.lock_connection()?
             .query_row(
-                "SELECT start_spec_json,pursuit_deadline_at_ms,start_attempt FROM runs
-                 WHERE id=?1 AND user_id=?2 AND loop_id IS NOT NULL
-                   AND start_spec_json IS NOT NULL AND pursuit_deadline_at_ms IS NOT NULL",
+                "SELECT run.start_spec_json,run.pursuit_deadline_at_ms,run.start_attempt FROM runs run
+                 JOIN loops lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
+                 JOIN repositories repository ON repository.id=lp.repository_id AND repository.user_id=run.user_id
+                 WHERE run.id=?1 AND run.user_id=?2
+                   AND lp.archived_at_ms IS NULL AND repository.deleted_at IS NULL
+                   AND run.start_spec_json IS NOT NULL AND run.pursuit_deadline_at_ms IS NOT NULL",
                 params![run_id, user_id],
                 |row| {
                     Ok(RunLaunch {

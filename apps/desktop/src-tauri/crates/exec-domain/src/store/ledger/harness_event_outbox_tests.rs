@@ -12,6 +12,7 @@ fn prepared_store(thread_id: &str) -> Store {
             .ensure_task_scope(
                 "user-1",
                 &Thread {
+                    loop_info: None,
                     id: thread_id.into(),
                     repository_id: None,
                     kind: ThreadKind::Task,

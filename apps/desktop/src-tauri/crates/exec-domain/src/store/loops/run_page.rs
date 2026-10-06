@@ -128,7 +128,8 @@ impl Store {
                         (SELECT later.id FROM runs AS later
                          WHERE later.loop_id=run.loop_id AND later.resumes_pursuit_id=run.pursuit_id
                          ORDER BY later.attempt_no LIMIT 1)
-                 FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id
+                 FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
+                 JOIN repositories AS repo ON repo.id=lp.repository_id AND repo.user_id=run.user_id AND repo.deleted_at IS NULL
                  WHERE run.id=?1 AND run.loop_id=?2 AND run.user_id=?3 AND run.pursuit_id IS NOT NULL",
                 params![run_id, loop_id, user_id],
                 |row| {

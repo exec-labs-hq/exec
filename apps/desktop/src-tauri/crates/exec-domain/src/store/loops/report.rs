@@ -83,9 +83,13 @@ fn report_within(
     if facts.phase == RunPhase::Settled.as_str() {
         return Ok(ReportOutcome::NotLive);
     }
-    if request.status == Verdict::Achieved && facts.plan_policy == "agent" {
-        if let Some((done, total)) = open_plan_items(transaction, request, &facts)? {
-            return Ok(ReportOutcome::PlanOpen { done, total });
+    if request.status == Verdict::Achieved
+        && (facts.plan_policy == "agent" || facts.plan_ref.is_some())
+    {
+        match open_plan_items(transaction, request, &facts)? {
+            Ok(Some((done, total))) => return Ok(ReportOutcome::PlanOpen { done, total }),
+            Err(()) => return Ok(ReportOutcome::PlanUnavailable),
+            Ok(None) => {}
         }
     }
     if let Err(outstanding) = close_if_idle(transaction, request.run_id, request.now_ms)? {

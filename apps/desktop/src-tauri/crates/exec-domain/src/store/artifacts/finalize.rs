@@ -15,7 +15,7 @@ impl Store {
         complete: bool,
         now: i64,
     ) -> Result<String, String> {
-        let mut connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction()
             .map_err(|error| error.to_string())?;
@@ -134,7 +134,7 @@ impl Store {
         observed_bytes: u64,
         now: i64,
     ) -> Result<(), String> {
-        let mut connection = self.connection.lock().map_err(|_| "store unavailable")?;
+        let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction()
             .map_err(|error| error.to_string())?;

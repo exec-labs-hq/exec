@@ -20,6 +20,7 @@ pub(super) struct Paused {
     pub run_id: String,
     pub thread_id: Option<String>,
     pub summary: String,
+    pub awaiting_input: bool,
 }
 
 fn paused_pursuit(
@@ -30,7 +31,7 @@ fn paused_pursuit(
 ) -> Result<Option<Paused>, String> {
     transaction
         .query_row(
-            "SELECT run.id,run.thread_id,COALESCE(run.pause_summary,run.verdict_summary,'')
+            "SELECT run.id,run.thread_id,COALESCE(run.pause_summary,run.verdict_summary,''),run.pause_code
              FROM runs AS run
              WHERE run.loop_id=?1 AND run.user_id=?2 AND run.pursuit_id=?3
                AND run.phase='settled' AND run.pause_code IS NOT NULL
@@ -44,6 +45,9 @@ fn paused_pursuit(
                     run_id: row.get(0)?,
                     thread_id: row.get(1)?,
                     summary: row.get(2)?,
+                    awaiting_input: crate::loops::failure::PauseCode::parse(&row.get::<_, String>(3)?)
+                        .map(|code| code.copy(&Default::default(), None).awaiting_input)
+                        .ok_or(rusqlite::Error::InvalidQuery)?,
                 })
             },
         )
@@ -151,6 +155,9 @@ impl Store {
                     deadline_at_ms,
                 } => (paused, deadline_at_ms),
             };
+        if paused.awaiting_input && message.is_none_or(|text| text.trim().is_empty()) {
+            return Err("Run input is not valid.".to_string());
+        }
         let run = insert_first_run(
             &transaction,
             &FirstRun {

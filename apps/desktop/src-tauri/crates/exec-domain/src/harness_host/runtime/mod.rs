@@ -15,6 +15,7 @@ mod content_close;
 mod content_open;
 mod conversation_create;
 mod diagnostics;
+mod durable_stop;
 mod events;
 mod idle_reaper;
 mod inventory;
@@ -49,6 +50,7 @@ pub use conversation_create::{
     send_conversation_text, send_conversation_text_with_recovery_delegation,
 };
 pub use diagnostics::HarnessTranscriptDiagnostics;
+pub use durable_stop::close_conversation_for_durable_stop;
 pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
     is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,

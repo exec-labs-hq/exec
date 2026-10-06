@@ -10,10 +10,7 @@ impl Store {
         &self,
         mutation: ContentBlockMutation<'_>,
     ) -> Result<BlockUpsertResult, LedgerError> {
-        let mut connection = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let mut connection = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let result = upsert_content_block_in_transaction(&transaction, &mutation)?;
         let turn_id: Option<String> = transaction
@@ -37,10 +34,7 @@ impl Store {
         after_ordinal: i64,
         limit: i64,
     ) -> Result<(Vec<LedgerContentBlock>, bool), LedgerError> {
-        let guard = self
-            .connection
-            .lock()
-            .map_err(|_| LedgerError::Database("workspace store lock poisoned".into()))?;
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let limit = limit.clamp(1, 64);
         let mut statement = guard.prepare(
             "SELECT block.id,block.block_key,block.ordinal,block.content_model_version, \

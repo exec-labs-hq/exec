@@ -68,10 +68,11 @@ pub(crate) fn archive_repository_loops_in_transaction(
     repository_id: &str,
     now_ms: i64,
 ) -> Result<(), String> {
+    super::project_delete::cancel_project_work(transaction, user_id, repository_id, now_ms)?;
     transaction
         .execute(
             "UPDATE loops
-             SET archived_at_ms=?1,updated_at_ms=?1,version=version+1
+             SET archived_at_ms=?1,next_due_at_ms=NULL,updated_at_ms=?1,version=version+1
              WHERE user_id=?2 AND repository_id=?3 AND archived_at_ms IS NULL",
             params![now_ms, user_id, repository_id],
         )

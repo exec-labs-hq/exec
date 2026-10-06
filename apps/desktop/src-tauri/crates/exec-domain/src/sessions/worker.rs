@@ -213,6 +213,7 @@ impl Pass<'_> {
                     Workspace::Existing { .. } => "Loop".to_string(),
                 },
                 planning_request: self.spec.planning_request.clone(),
+                plan_folder: tag_value(&self.request.tags, "plan"),
                 capability: CapabilityGrant {
                     run_id: tag_value(&self.request.tags, "run"),
                     deadline_at_ms: self.request.deadline_at_ms,

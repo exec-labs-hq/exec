@@ -75,7 +75,7 @@ pub(super) fn admit_next_run(
         },
     );
     let run_id = format!("run_{}", uuid::Uuid::new_v4());
-    let spec = launch_spec(
+    let fallback = launch_spec(
         &startable,
         &run_id,
         Workspace::Existing {
@@ -84,6 +84,47 @@ pub(super) fn admit_next_run(
         None,
         &brief,
     )?;
+    let previous: Option<String> = transaction
+        .query_row(
+            "SELECT start_spec_json FROM runs WHERE id=?1 AND user_id=?2",
+            params![settled.run_id, settled.user_id],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    let spec = if let Some(previous) = previous {
+        let mut prior = crate::sessions::spec::AgentStartSpec::from_json(&previous)
+            .map_err(|_| "The admitted launch is unreadable.")?;
+        let first_brief: Option<String> = transaction
+            .query_row(
+                "SELECT brief_snapshot FROM runs WHERE id=?1 AND user_id=?2",
+                params![settled.pursuit_id, settled.user_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let original = match first_brief {
+            Some(brief) => brief,
+            None => transaction
+                .query_row(
+                    "SELECT brief_snapshot FROM runs WHERE id=?1 AND user_id=?2",
+                    params![settled.run_id, settled.user_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?,
+        };
+        prior.prompt = format!("{original}\n\nWhat the previous Run said:\n{}\n\nContinue the same goal in this workspace. Call loop_status and report when you stop.", settled.summary);
+        prior.workspace = Workspace::Existing {
+            thread_id: settled.thread_id.into(),
+        };
+        prior.planning_request = None;
+        prior.tags.retain(|tag| !tag.starts_with("run:"));
+        prior.tags.push(format!("run:{run_id}"));
+        prior
+            .freeze()
+            .map_err(|_| "The admitted launch is invalid.")?
+    } else {
+        fallback
+    };
     let activation_key = format!("continue:{}", settled.run_id);
     let existing: Option<String> = transaction
         .query_row(

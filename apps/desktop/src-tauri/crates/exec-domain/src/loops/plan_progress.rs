@@ -18,7 +18,7 @@ pub struct PlanProgress {
 
 impl PlanProgress {
     pub fn is_done(&self) -> bool {
-        self.status == PlanStatus::Done
+        self.status == PlanStatus::Done && self.done == self.total
     }
 
     pub fn open_items(&self) -> usize {
@@ -27,15 +27,16 @@ impl PlanProgress {
 }
 
 /// The progress of the plan folder at `directory`, or `None` when it cannot be
-/// read as a valid plan. An unreadable plan never blocks a report, because the
-/// agent cannot be made to fix a file Exec cannot parse.
+/// read as a valid plan. Callers must preserve this uncertainty and may not
+/// treat it as evidence that the goal has been achieved.
 pub fn read_progress(directory: &Path) -> Option<PlanProgress> {
     let folder = directory.file_name()?.to_str()?;
     let text = read_plan_file(directory, "plan.md").ok()?;
     let header = parse_plan_header(&text, parse_folder_name(folder).ok()?).ok()?;
     let (done, total) = match parse_checklist(&text) {
         Ok(Some(checklist)) => (checklist.done_count(), checklist.total()),
-        _ => (0, 0),
+        Ok(None) => (0, 0),
+        Err(_) => return None,
     };
     Some(PlanProgress {
         status: header.status,
@@ -98,3 +99,7 @@ mod tests {
         assert_eq!(read_progress(&directory), None);
     }
 }
+
+#[cfg(test)]
+#[path = "plan_progress_completion_tests.rs"]
+mod completion_tests;

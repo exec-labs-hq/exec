@@ -3,7 +3,11 @@
 //! SQLite owns indexed state and admission invariants.
 //! The append-only Run journal remains beneath the repository exec tree.
 
+mod account_health;
+mod account_jobs;
+pub mod achieved_archive;
 mod agent_view;
+mod attached_plan;
 mod configuration;
 mod continuation;
 mod definition_materialization;
@@ -18,6 +22,7 @@ mod mutations;
 mod pause;
 mod pause_notice;
 mod pursuit;
+mod pursuit_launch;
 mod report;
 mod report_settle;
 mod report_types;
@@ -43,6 +48,7 @@ mod unreported;
 mod workspace;
 
 pub(crate) use crate::loops::schedule::{Schedule, ScheduleState};
+pub use account_health::RunHealthCursor;
 pub use agent_view::{HistoryPursuit, LoopStatus, DEFAULT_HISTORY, MAX_HISTORY};
 pub use configuration::SaveDefinition;
 pub use engine_queries::{OverdueRun, RunLaunch, UnclosedRun};
@@ -136,3 +142,21 @@ mod live_queries_tests;
 #[cfg(test)]
 #[path = "loops/configuration_tests.rs"]
 mod configuration_tests;
+
+#[cfg(test)]
+#[path = "loops/attached_plan_tests.rs"]
+mod attached_plan_tests;
+
+#[cfg(test)]
+#[path = "loops/plan_completion_tests.rs"]
+mod plan_completion_tests;
+
+#[cfg(test)]
+#[path = "loops/agent_view_frozen_tests.rs"]
+mod agent_view_frozen_tests;
+
+mod project_delete;
+
+#[cfg(test)]
+#[path = "loops/resume_input_tests.rs"]
+mod resume_input_tests;

@@ -45,6 +45,7 @@ use root::rows::{repository_from_row, thread_from_row};
 /// small, explicit serialization point while WAL keeps read transactions cheap.
 pub struct Store {
     connection: Mutex<Connection>,
+    closed: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -59,3 +60,6 @@ mod architecture_boundaries_tests;
 mod no_legacy_surface_tests;
 #[cfg(test)]
 mod vocabulary_guard_tests;
+
+#[cfg(test)]
+mod shutdown_tests;

@@ -20,6 +20,7 @@ pub fn load_tasks_for_user(
             let directory = service.new_scope(&scope_id).map_err(internal_task_error)?;
             let now = chrono::Utc::now().timestamp();
             let candidate = Thread {
+                loop_info: None,
                 id: scope_id,
                 repository_id: None,
                 kind: ThreadKind::Task,

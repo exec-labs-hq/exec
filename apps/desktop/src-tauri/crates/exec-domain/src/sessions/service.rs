@@ -108,12 +108,16 @@ impl StarterRegistry {
     }
 }
 
+#[path = "stop_pass.rs"]
+mod stop_pass;
+
 pub struct SessionService {
     pub store: Arc<Store>,
     pub effects: Arc<dyn SessionEffects>,
     pub registry: Arc<StarterRegistry>,
     wake: (Mutex<bool>, Condvar),
     stop_wait: Duration,
+    stop_cursor: Mutex<Option<(i64, String)>>,
 }
 
 /// Starts waiting on a stop to find no starter, in total.
@@ -129,6 +133,7 @@ impl SessionService {
             registry: Arc::default(),
             wake: (Mutex::new(false), Condvar::new()),
             stop_wait: STOP_WAIT,
+            stop_cursor: Mutex::new(None),
         }
     }
 
@@ -244,35 +249,5 @@ impl SessionService {
             outcome,
             StartOutcome::Prompted | StartOutcome::Failed(_) | StartOutcome::Fenced
         )
-    }
-
-    /// Close the sessions of stopped starts, once their starter has left.
-    pub fn run_stops(&self) -> bool {
-        let Ok(pending) = self.store.starts_needing_close(CLOSES_PER_PASS) else {
-            return false;
-        };
-        let mut worked = false;
-        for request in pending {
-            // A spawn that finishes late must not escape: wait for the starter.
-            if !self
-                .registry
-                .wait_until_gone(&request.idempotency_key, self.stop_wait)
-                && request
-                    .lease_expires_at_ms
-                    .is_some_and(|until| until > self.effects.now_ms())
-            {
-                continue;
-            }
-            let _ = self
-                .effects
-                .close_conversation(&request.user_id, &request.conversation_id);
-            let now = self.effects.now_ms();
-            let _ = self
-                .store
-                .revoke_conversation_capability(&request.conversation_id, now);
-            let _ = self.store.mark_start_closed(&request.idempotency_key, now);
-            worked = true;
-        }
-        worked
     }
 }
