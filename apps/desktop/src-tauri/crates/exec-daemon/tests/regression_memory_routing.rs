@@ -61,7 +61,7 @@ fn test_memory_overview_unary_routing_end_to_end() {
 
     // 2. Boot real daemon on temporary isolated root
     let tmp = TempDir::new().expect("tempdir");
-    let data_root = tmp.path().to_path_buf();
+    let data_root = tmp.path().canonicalize().expect("resolve account root");
     native_account::initialize(&data_root, "test-user-1");
     let daemon = exec_daemon::boot::boot(&data_root).expect("daemon boot");
 

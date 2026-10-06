@@ -56,6 +56,56 @@ const recorder = () => {
   };
 };
 
+test('publication captures the logout fence before requesting a token', async () => {
+  const publisher = createNativeSessionPublisher();
+  const events: string[] = [];
+  let epoch = 7;
+  let publishedEpoch: number | undefined;
+  await publisher.publish({
+    getAuthEpoch: async () => { events.push('epoch'); return epoch; },
+    getToken: async () => { events.push('token'); epoch = 8; return tokenFor(null); },
+    user,
+    publish: async (payload: NativeSessionPayload) => {
+      publishedEpoch = (payload as NativeSessionPayload & { authEpoch?: number }).authEpoch;
+    },
+  });
+  assert.deepEqual(events, ['epoch', 'token']);
+  assert.equal(publishedEpoch, 7, 'native must receive the fence from before asynchronous token work');
+});
+
+test('a queued activation retains its fence across a logout', async () => {
+  const publisher = createNativeSessionPublisher();
+  let epoch = 4;
+  const fences: number[] = [];
+  let release: ((token: string) => void) | undefined;
+  const delayed = new Promise<string>((resolve) => { release = resolve; });
+  const source = {
+    getAuthEpoch: async () => epoch,
+    user,
+    publish: async (payload: NativeSessionPayload) => { fences.push(payload.authEpoch); },
+  };
+  const background = publisher.publish({ ...source, getToken: async () => delayed });
+  const activation = publisher.publish({ ...source, getToken: async () => tokenFor('org_side') }, { skipCache: true });
+  await Promise.resolve();
+  epoch = 5;
+  release?.(tokenFor('org_acme'));
+  await Promise.all([background, activation]);
+  assert.deepEqual(fences, [4, 4]);
+});
+
+test('activation retries retain the original logout fence', async () => {
+  const publisher = createNativeSessionPublisher();
+  let epoch = 1;
+  const fences: number[] = [];
+  await publisher.publishActivated({
+    getAuthEpoch: async () => epoch,
+    getToken: async () => tokenFor('org_acme'),
+    user,
+    publish: async (payload) => { fences.push(payload.authEpoch); },
+  }, 'org_side', async () => { epoch += 1; });
+  assert.deepEqual(fences, [1, 1, 1, 1, 1]);
+});
+
 test('the published organization is available from the token claim, not a separate client value', async () => {
   // The token still carries org_acme even though a switch to org_side is under
   // way. Publishing anything other than the token's own claim would tell native

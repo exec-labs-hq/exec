@@ -57,4 +57,15 @@ Run Rust checks with `cargo test` and `cargo clippy --all-targets -- -D warnings
 It waits for Postgres and API readiness before it starts Tauri and Vite.
 The Desktop output includes diagnostics from the supervised Harness Host and Voice Input Host, with API and Desktop lines clearly labeled.
 Ctrl-C stops the foreground API and Desktop process trees.
+On macOS, development uses `Exec Local Dev Code Signing` when that valid local
+certificate is installed, or ad-hoc signing when it is absent. A certificate is
+optional for `make dev`. To choose an installed identity explicitly, set
+`EXEC_LOCAL_SIGNING_IDENTITY`; use `-` to select ad-hoc signing. An explicit
+identity must exist and signing failures remain visible. List available identities
+with `security find-identity -v -p codesigning`.
+The isolated QA launcher explicitly selects `Exec Local QA Code Signing`; set
+`EXEC_LOCAL_SIGNING_IDENTITY=-` for QA without that certificate. Ad-hoc builds
+cannot prove release notification delivery. Release packaging still requires a
+valid `APPLE_SIGNING_IDENTITY` with `EXEC_REQUIRE_SIGNING=1`.
+
 `make stop` gracefully stops standard local Exec development processes from this checkout, then removes the Docker-managed Postgres container and local API image.

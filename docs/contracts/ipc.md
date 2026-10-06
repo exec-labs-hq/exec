@@ -72,3 +72,43 @@ When altering an IPC signature:
 3. Run `npm --prefix apps/desktop run typecheck` and `cd apps/desktop/src-tauri && cargo test`.
 
 Plans, local Loop definitions, Run navigation, harness discovery and native notification activation follow [the local Loop contract](loops.md).
+
+### Native Clerk persistence
+
+Clerk token-cache commands accept only `__clerk_client_jwt`. Read, save and explicit
+clear commands also take `publishable_key`; save additionally takes `auth_epoch`.
+These commands use snake_case argument names. The key's exact HTTPS host scopes
+the credential and binds the process.
+`get_clerk_auth_epoch` returns the current native lifecycle epoch. Callers capture it
+before requesting a Clerk token or starting a Frontend API request.
+
+`sync_clerk_session` includes `session.auth_epoch`. `clerk_fapi_request` includes
+`request.authEpoch` alongside its existing camelCase request fields. Native code
+rejects superseded results before publishing account authority or saving credentials.
+Native FAPI saves the response's restoration credential directly; renderer response
+hooks do not write it again. Network operations retain the configured host, limits,
+no-cookie behavior and bounded command watchdog.
+
+`sign_out_clerk({ publishable_key })` fences old requests and clears the native
+session, persisted account and saved credential before provider logout. It returns
+the logout operation's epoch. `finish_clerk_sign_out({ auth_epoch })` completes
+only that pending operation; an old or duplicate completion cannot clear a newer
+session. A pending logout prevents new session publication or credential saves.
+The renderer temporarily retains the previous client credential only for Clerk's
+pinned session-removal routes. Those FAPI requests set `request.logout: true`;
+native code validates the route and never persists their response credentials.
+The internal epoch and logout headers are never forwarded to Clerk.
+
+`clear_clerk_session({ auth_epoch, expected_user_id })` reconciles a loaded
+signed-out webview without deleting a valid anonymous Clerk client. Its epoch and
+previous user must still match; an initially signed-out window cannot erase a
+different window's new session.
+The UI's **Reset saved sign-in** action calls `sign_out_clerk` followed by
+`finish_clerk_sign_out`, clearing both saved credentials and background account
+authority. `clear_clerk_client_token` is the narrower explicit cache-clear command;
+it is never an automatic network retry and is not the UI's full reset action.
+Storage failures return structured `auth_storage_read`, `auth_storage_save`,
+`auth_storage_delete` or `auth_storage_invalid` errors without credential contents.
+Superseded work returns `auth_stale`.
+Incomplete logout returns non-retryable `auth_logout_pending` with a finish-signout
+action. Session synchronization stops its automatic retries until cleanup finishes.

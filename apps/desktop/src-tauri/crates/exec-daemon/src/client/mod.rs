@@ -9,6 +9,15 @@
 
 mod call;
 mod connect;
+mod io;
+mod local_reader;
+#[cfg(test)]
+mod local_reader_tests;
+#[cfg(test)]
+mod local_write_progress_tests;
+#[cfg(test)]
+mod local_write_tests;
+mod local_writer;
 mod pending;
 #[cfg(feature = "remote-test-harness")]
 mod remote;
@@ -16,9 +25,7 @@ mod stream;
 mod teardown;
 mod tools;
 
-use std::io::{BufReader, BufWriter, Write};
-use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
+use std::io::BufReader;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -89,13 +96,13 @@ pub trait ToolProvider: Send + Sync + 'static {
 /// interleave a half-written frame on the same connection.
 #[derive(Clone)]
 pub(crate) enum SharedWriter {
-    Local(Arc<Mutex<BufWriter<UnixStream>>>),
+    Local(Arc<local_writer::LocalWriter>),
     #[cfg(feature = "remote-test-harness")]
     Remote(Arc<Mutex<BufReader<RemoteTlsStream>>>),
 }
 
 pub(crate) enum SharedReader {
-    Local(BufReader<UnixStream>),
+    Local(BufReader<local_reader::LocalReader>),
     #[cfg(feature = "remote-test-harness")]
     Remote(Arc<Mutex<BufReader<RemoteTlsStream>>>),
 }
@@ -221,69 +228,6 @@ impl std::fmt::Display for DaemonClientError {
 }
 
 impl std::error::Error for DaemonClientError {}
-
-impl SharedWriter {
-    pub(crate) fn write<T: serde::Serialize>(&self, value: &T) -> Result<(), DaemonClientError> {
-        match self {
-            Self::Local(writer) => {
-                let mut writer = writer.lock().map_err(|_| {
-                    DaemonClientError::transport("the local channel writer is unavailable")
-                })?;
-                crate::transport::frame::write_frame(&mut *writer, value).map_err(connect::io_error)
-            }
-            #[cfg(feature = "remote-test-harness")]
-            Self::Remote(stream) => {
-                let mut stream = stream.lock().map_err(|_| {
-                    DaemonClientError::transport("the remote test channel writer is unavailable")
-                })?;
-                crate::transport::frame::write_frame(stream.get_mut(), value)
-                    .map_err(connect::io_error)
-            }
-        }
-    }
-
-    fn close(&self) {
-        match self {
-            Self::Local(writer) => {
-                if let Ok(mut writer) = writer.lock() {
-                    let _ = writer.flush();
-                    let _ = writer.get_ref().shutdown(Shutdown::Both);
-                }
-            }
-            #[cfg(feature = "remote-test-harness")]
-            Self::Remote(stream) => {
-                if let Ok(mut stream) = stream.lock() {
-                    let _ = stream.get_mut().flush();
-                    let _ = stream.get_ref().get_ref().shutdown(Shutdown::Both);
-                }
-            }
-        }
-    }
-}
-
-impl SharedReader {
-    pub(crate) fn read(&mut self) -> std::io::Result<Option<serde_json::Value>> {
-        match self {
-            Self::Local(reader) => crate::transport::frame::read_frame(reader),
-            #[cfg(feature = "remote-test-harness")]
-            Self::Remote(stream) => {
-                let mut stream = stream.lock().map_err(|_| {
-                    std::io::Error::other("the remote test channel reader is unavailable")
-                })?;
-                crate::transport::frame::read_frame(&mut *stream)
-            }
-        }
-    }
-
-    #[cfg(feature = "remote-test-harness")]
-    pub(crate) fn set_read_timeout(&mut self, timeout: Option<std::time::Duration>) {
-        if let Self::Remote(stream) = self {
-            if let Ok(stream) = stream.lock() {
-                let _ = stream.get_ref().get_ref().set_read_timeout(timeout);
-            }
-        }
-    }
-}
 
 #[cfg(test)]
 mod teardown_tests {

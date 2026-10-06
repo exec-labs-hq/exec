@@ -10,6 +10,7 @@ import {
 } from '../../../platform/tauri/projects/starts.js';
 import { getRepositoryDefaults } from '../../../platform/tauri/projects/workspace.js';
 import { errorMessage, type OperationSnapshot } from '../../../platform/tauri/operations.js';
+import { useCoreEvent } from '../../../components/hooks/index.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 
@@ -41,6 +42,7 @@ export interface RepositoryFlow {
   handleRepositoryAction: (action: RepositoryAction) => void;
   openLocalRepository: () => Promise<void>;
   openRepositoryWithThread: (repository: Repository) => Promise<void>;
+  retryRepositoryDefaults: () => Promise<void>;
   startClone: typeof startClone;
   startNewWorkForImportedRepository: (repository: Repository) => Promise<void>;
   startScaffold: typeof startScaffold;
@@ -52,6 +54,18 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
   const [repositoryDefaultsRoot, setRepositoryDefaultsRoot] = useState('');
   const [repositoryFlowError, setRepositoryFlowError] = useState<string | null>(null);
   const [repositoryFlowBusy, setRepositoryFlowBusy] = useState(false);
+
+  const retryRepositoryDefaults = useCallback(async (): Promise<void> => {
+    try {
+      const defaults = await getRepositoryDefaults();
+      setRepositoryDefaultsRoot(defaults.repositoriesRoot);
+      setRepositoryFlowError((current) =>
+        current === 'Project defaults could not be loaded. Try again.' ? null : current,
+      );
+    } catch {
+      setRepositoryFlowError('Project defaults could not be loaded. Try again.');
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -66,6 +80,12 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
       active = false;
     };
   }, []);
+
+  useCoreEvent('auth:session-changed', () => {
+    if (!repositoryDefaultsRoot || repositoryFlowError === 'Project defaults could not be loaded. Try again.') {
+      void retryRepositoryDefaults();
+    }
+  });
 
   const startNewWorkForImportedRepository = useCallback(async (
     repository: Repository,
@@ -134,6 +154,7 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
     handleRepositoryAction,
     openLocalRepository,
     openRepositoryWithThread,
+    retryRepositoryDefaults,
     startClone,
     startNewWorkForImportedRepository,
     startScaffold,

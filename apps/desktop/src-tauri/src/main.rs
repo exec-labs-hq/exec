@@ -442,6 +442,9 @@ fn main() {
             auth::get_clerk_client_token,
             auth::save_clerk_client_token,
             auth::clear_clerk_client_token,
+            auth::get_clerk_auth_epoch,
+            auth::session_clear::sign_out_clerk,
+            auth::session_clear::finish_clerk_sign_out,
             auth::clerk_oauth_callback_url,
             auth::take_clerk_oauth_callback,
             auth::clerk_fapi_request,
@@ -730,7 +733,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Clerk remains in the desktop because it owns the webview session. The
     // client presents its public principal to execd and answers short-lived
     // credential requests on the authenticated reverse channel.
-    let auth_service = auth::AuthService::new();
+    let auth_service = auth::AuthService::with_storage(&data_root);
     if !app.manage(auth_service.clone()) {
         return Err("authentication state was already initialized".into());
     }
@@ -765,14 +768,14 @@ fn finish_application_setup(
     let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
-            if let Err(error) = auth::browser::receive_callback(&callback_app, &url) {
+            if let Err(error) = auth::enqueue_browser_callback(&callback_app, url) {
                 eprintln!("[auth] ignored browser callback: {error}");
             }
         }
     });
     if let Some(urls) = app.deep_link().get_current()? {
         for url in urls {
-            if let Err(error) = auth::browser::receive_callback(app, &url) {
+            if let Err(error) = auth::enqueue_browser_callback(app, url) {
                 eprintln!("[auth] ignored startup browser callback: {error}");
             }
         }

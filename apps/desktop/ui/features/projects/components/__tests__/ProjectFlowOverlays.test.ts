@@ -30,3 +30,9 @@ test('project and task failures keep their distinct recovery copy', () => {
   expect(source).toContain('Tasks could not be updated');
   expect(source).toContain('Adding Project…');
 });
+
+test('project failures support retry affordance through Try again action', () => {
+  expect(source).toContain('onRetryRepositoryFlowError?: () => void;');
+  expect(source).toContain('label="Try again"');
+  expect(source).toContain('onClick={onRetryRepositoryFlowError}');
+});

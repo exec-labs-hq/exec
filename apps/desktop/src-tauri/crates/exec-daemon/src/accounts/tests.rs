@@ -1,11 +1,47 @@
 use super::{
-    persisted::{MemoryRecords, PersistedAccount},
-    AccountAuthority,
+    persisted::{MemoryRecords, PersistedAccount, RecordStore},
+    AccountAuthority, Record,
 };
 use exec_domain::auth_session::{AccountError, AuthSessionPort};
 use exec_domain::store::Store;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct CountingRecords {
+    record: Mutex<Option<Record>>,
+    reads: AtomicUsize,
+}
+
+impl RecordStore for CountingRecords {
+    fn read(&self) -> Result<Option<Record>, AccountError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.record
+            .lock()
+            .map(|value| value.clone())
+            .map_err(|_| AccountError::Unavailable)
+    }
+
+    fn write(&self, record: &Record) -> Result<(), AccountError> {
+        *self.record.lock().map_err(|_| AccountError::Unavailable)? = Some(record.clone());
+        Ok(())
+    }
+}
+
+#[test]
+fn an_account_switch_reads_the_secure_record_once_before_publication() {
+    let root = tempfile::Builder::new()
+        .prefix("account-reads-")
+        .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
+        .unwrap();
+    let records = Arc::new(CountingRecords::default());
+    let source = PersistedAccount::with_store(root.path(), records.clone());
+    source.publish(Some("user-1")).unwrap();
+    records.reads.store(0, Ordering::SeqCst);
+
+    source.publish(Some("user-2")).unwrap();
+    assert_eq!(records.reads.load(Ordering::SeqCst), 1);
+}
 
 fn fixture() -> (
     tempfile::TempDir,
@@ -15,7 +51,7 @@ fn fixture() -> (
 ) {
     let root = tempfile::Builder::new()
         .prefix("authority-")
-        .tempdir_in("/tmp")
+        .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
         .unwrap();
     let records = Arc::new(MemoryRecords::default());
     let source = PersistedAccount::with_store(root.path(), records.clone());

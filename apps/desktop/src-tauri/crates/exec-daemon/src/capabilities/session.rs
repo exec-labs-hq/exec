@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod credential;
+
 const CREDENTIAL_WAIT: Duration = Duration::from_secs(25);
 pub(super) const MIN_CREDENTIAL_VALIDITY_MS: i64 = 30_000;
 const SHELL_EFFECT_WAIT: Duration = Duration::from_secs(120);
@@ -105,7 +107,10 @@ impl SessionAuthority {
         {
             return;
         }
-        cancel_pending(&mut state);
+        let changed = state.session_epoch != session_epoch || state.principal != principal;
+        if changed {
+            cancel_pending(&mut state);
+        }
         state.session_epoch = session_epoch;
         state.principal = principal;
     }
@@ -137,56 +142,6 @@ impl SessionAuthority {
         (state.connection_id.as_deref() == Some(connection_id))
             .then(|| state.principal.clone())
             .flatten()
-    }
-
-    /// Requests a credential at the last responsible moment. The wait is
-    /// bounded, response-correlated, and tied to both connection and account
-    /// epoch. A token is returned only to the caller that immediately uses it.
-    pub(super) async fn credential(&self) -> Result<WireCredential, ServiceError> {
-        let request_id = format!(
-            "credential-{}",
-            self.next_request.fetch_add(1, Ordering::Relaxed)
-        );
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        let epoch = {
-            let mut state = lock(&self.state);
-            let Some(_) = state.principal else {
-                return Err(signed_out());
-            };
-            let Some(controls) = state.controls.clone() else {
-                return Err(cloud_unavailable());
-            };
-            let epoch = state.session_epoch;
-            state.pending.insert(request_id.clone(), sender);
-            if !controls.request_credential(request_id.clone(), epoch, MIN_CREDENTIAL_VALIDITY_MS) {
-                state.pending.remove(&request_id);
-                return Err(cloud_unavailable());
-            }
-            epoch
-        };
-
-        let reply = tokio::time::timeout(CREDENTIAL_WAIT, receiver)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .ok_or_else(cloud_unavailable)?;
-        match reply {
-            CredentialReply::Available(credential)
-                if credential.expires_at_ms.saturating_sub(now_ms())
-                    >= MIN_CREDENTIAL_VALIDITY_MS =>
-            {
-                // `epoch` is deliberately captured before the await. A session
-                // switch invalidates pending waiters, but verify again to close
-                // the tiny race between response delivery and API admission.
-                if lock(&self.state).session_epoch != epoch {
-                    return Err(signed_out());
-                }
-                Ok(credential)
-            }
-            CredentialReply::Available(_) | CredentialReply::Unavailable => {
-                Err(cloud_unavailable())
-            }
-        }
     }
 
     pub fn accept_credential(
@@ -282,3 +237,6 @@ fn cancel_pending(state: &mut SessionState) {
 pub(super) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
+
+#[cfg(test)]
+mod pending_tests;

@@ -125,3 +125,76 @@ fn session_change_cancels_a_pending_credential_wait() {
         Err(error) => assert_eq!(error.code, "cloud_unavailable"),
     }
 }
+
+#[test]
+fn refreshing_the_same_session_preserves_its_pending_credential_request() {
+    let authority = SessionAuthority::new();
+    let (sent_tx, sent_rx) = mpsc::sync_channel(1);
+    authority.bind(
+        "connection-1".to_owned(),
+        Some(principal()),
+        7,
+        Arc::new(Controls { sent: sent_tx }),
+    );
+    let waiting = {
+        let authority = authority.clone();
+        std::thread::spawn(move || {
+            tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(authority.credential())
+        })
+    };
+    let (request_id, epoch, _) = sent_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("credential request");
+
+    authority.update("connection-1", epoch, Some(principal()));
+    authority.accept_credential(
+        "connection-1",
+        request_id,
+        epoch,
+        Some(WireCredential {
+            bearer: "refreshed".to_owned(),
+            expires_at_ms: now_ms() + 60_000,
+        }),
+    );
+
+    assert!(
+        waiting.join().expect("join").is_ok(),
+        "publishing an unchanged identity must preserve the refresh waiter"
+    );
+}
+
+#[test]
+fn account_workspace_role_and_new_epoch_changes_cancel_refresh_waits() {
+    let mut account = principal();
+    account.user_id = "user-2".into();
+    let mut workspace = principal();
+    workspace.organization_id = Some("org-2".into());
+    let mut role = principal();
+    role.organization_role = Some("org:admin".into());
+    for replacement in [account, workspace, role, principal()] {
+        let authority = SessionAuthority::new();
+        let (sent_tx, sent_rx) = mpsc::sync_channel(1);
+        authority.bind(
+            "connection-1".to_owned(),
+            Some(principal()),
+            7,
+            Arc::new(Controls { sent: sent_tx }),
+        );
+        let waiting = {
+            let authority = authority.clone();
+            std::thread::spawn(move || {
+                tokio::runtime::Runtime::new()
+                    .expect("runtime")
+                    .block_on(authority.credential())
+            })
+        };
+        sent_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("credential request");
+        let epoch = if replacement == principal() { 8 } else { 7 };
+        authority.update("connection-1", epoch, Some(replacement));
+        assert!(waiting.join().expect("join").is_err());
+    }
+}

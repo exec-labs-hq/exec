@@ -5,6 +5,10 @@ import { ALLOWED_PROTOCOLS } from "@clerk/shared/internal/clerk-js/windowNavigat
 import { loadClerkUIScript } from "@clerk/shared/loadClerkJsScript";
 import type { ReactNode } from "react";
 import { CLERK_CLIENT_TOKEN_KEY } from "../../platform/clerk/clerk-desktop-bridge.js";
+import { getClerkAuthEpoch } from '../../platform/tauri/auth.js';
+import { clerkLogoutCredential } from '../../platform/clerk/clerk-sign-out.js';
+import { CLERK_AUTH_EPOCH_HEADER, CLERK_AUTH_LOGOUT_HEADER } from '../../platform/clerk/clerk-fapi-transport.js';
+import { ClerkStorageNotice } from '../../platform/clerk/ClerkStorageNotice.js';
 
 type TauriClerkProviderProps = Omit<
   ReactClerkProviderProps,
@@ -48,26 +52,18 @@ function createClerkInstance(
   clerk.__internal_onBeforeRequest(async (request) => {
     request.credentials = "omit";
     request.url?.searchParams.set("_is_native", "1");
-    const token = await window.__exec_clerk_desktop?.tokenCache.getToken(
+    const authEpoch = await getClerkAuthEpoch();
+    const logoutToken = request.url ? clerkLogoutCredential(request.method ?? 'GET', request.url) : null;
+    const token = logoutToken ?? await window.__exec_clerk_desktop?.tokenCache.getToken(
       CLERK_CLIENT_TOKEN_KEY,
     );
+    const headers = new Headers(request.headers);
+    headers.set(CLERK_AUTH_EPOCH_HEADER, String(authEpoch));
+    if (logoutToken) headers.set(CLERK_AUTH_LOGOUT_HEADER, '1');
     if (token) {
-      const headers = new Headers(request.headers);
       headers.set("Authorization", `Bearer ${token}`);
-      request.headers = headers;
     }
-  });
-  clerk.__internal_onAfterResponse(async (_request, response) => {
-    if (!response) return;
-    const authorization = response.headers.get("Authorization");
-    if (!authorization) return;
-    const token = authorization.startsWith("Bearer ")
-      ? authorization.slice(7)
-      : authorization;
-    await window.__exec_clerk_desktop?.tokenCache.saveToken(
-      CLERK_CLIENT_TOKEN_KEY,
-      token,
-    );
+    request.headers = headers;
   });
 
   cachedClerk = { publishableKey, instance: clerk };
@@ -139,6 +135,7 @@ export function TauriClerkProvider({
       standardBrowser={false}
       ui={{ ClerkUI: loadClerkUi(publishableKey, props) }}
     >
+      <ClerkStorageNotice />
       {children}
     </InternalClerkProvider>
   );

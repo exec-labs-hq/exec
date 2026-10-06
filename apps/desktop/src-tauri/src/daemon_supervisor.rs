@@ -12,10 +12,11 @@ mod process;
 pub(crate) mod pty;
 mod routing;
 mod service;
+mod session;
 
 use std::path::PathBuf;
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,6 +31,7 @@ use routing::{
     current_principal, daemon_binary, engine_unavailable, exec_mcp_path, incompatible_engine,
     request_key, root_error, terminal_error, INCOMPATIBLE_ENGINE_VERSION,
 };
+use session::PublishedSession;
 
 pub(crate) use routing::{handles_core_unary, route_core_invoke};
 
@@ -123,13 +125,14 @@ pub(crate) struct DaemonSupervisor {
     lifecycle: Mutex<()>,
     health: Mutex<ServiceHealth>,
     reconnecting: AtomicBool,
-    session_epoch: AtomicU64,
+    session: Mutex<PublishedSession>,
 }
 
 impl DaemonSupervisor {
     pub(crate) fn new(app: AppHandle, auth: Arc<AuthService>) -> Result<Arc<Self>, ServiceError> {
         let data_root = app.path().app_data_dir().map_err(|_| root_error())?;
         let home_root = crate::qa::home_root(&app).map_err(|_| root_error())?;
+        let session = Mutex::new(PublishedSession::new(current_principal(&auth)));
         Ok(Arc::new(Self {
             app,
             auth,
@@ -140,7 +143,7 @@ impl DaemonSupervisor {
             lifecycle: Mutex::new(()),
             health: Mutex::new(ServiceHealth::starting()),
             reconnecting: AtomicBool::new(false),
-            session_epoch: AtomicU64::new(0),
+            session,
         }))
     }
 
@@ -191,28 +194,6 @@ impl DaemonSupervisor {
                 Err(engine_unavailable())
             }
         }
-    }
-
-    /// Publishes an account or workspace transition before webviews hear the
-    /// auth event. An old connection cannot observe the new principal later.
-    pub(crate) fn publish_session(&self) -> Result<(), ServiceError> {
-        let epoch = self.session_epoch.fetch_add(1, Ordering::AcqRel) + 1;
-        let principal = current_principal(&self.auth);
-        if exec_daemon::accounts::publish_native_account(
-            &self.data_root,
-            principal.as_ref().map(|p| p.user_id.as_str()),
-        )
-        .is_err()
-        {
-            self.clear_client();
-            return Err(engine_unavailable());
-        }
-        let Some(client) = self.client() else {
-            return Err(engine_unavailable());
-        };
-        client
-            .update_session(epoch, principal)
-            .map_err(|_| engine_unavailable())
     }
 
     pub(crate) fn restart(self: &Arc<Self>) -> Result<(), ServiceError> {

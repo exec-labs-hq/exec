@@ -42,7 +42,7 @@ Whenever data moves through the application, consider all seven stages:
 - **Command Injection:** Execute processes strictly with array arguments. Never pass un-escaped user strings to a shell.
 - **Path Traversal:** Validate that resolved paths reside strictly inside the verified worktree or registered roots (`apps/desktop/src-tauri/src/fs.rs`).
 - **Prompt / Context Injection:** Sanitize untrusted external files (e.g., repository files, PR comments) before feeding them to LLMs. Never execute code instructions embedded within external untrusted text without explicit human confirmation.
-- **Secret Leakage:** Never put private keys, signing secrets, or provider API keys into `VITE_*` environment variables (which get baked into client bundles). Use the OS Keychain for local credentials.
+- **Secret Leakage:** Never put private keys, signing secrets, or provider API keys into `VITE_*` environment variables (which get baked into client bundles). Exec login uses native-owned private credential files under the accepted same-OS-user trust model. Browser passwords and coding-tool provider secrets retain their separate storage policies.
 - **SSRF:** Whitelist allowed remote hosts for network calls. The native Clerk proxy must bind exclusively to the configured HTTPS publishable key host.
 
 ---
@@ -61,9 +61,14 @@ The Go API verifies Clerk session JWTs with the official Clerk SDK and derives t
 The desktop Rust host accepts the current short-lived Clerk session JWT from a first-party Exec webview.
 It keeps that JWT only in process memory and passes it to native-owned services that call the API.
 Rust does not exchange OAuth codes or mint sessions.
-It persists only Clerk's opaque native client JWT in the operating-system keychain so the auth and Console webviews share one Clerk client across windows and restarts when Keychain access is available.
-The native auth service also holds that opaque value in memory for the current process so an unsigned development rebuild or temporary Keychain denial cannot block Clerk initialization.
+It persists only Clerk's opaque native client JWT in a versioned private file under the native app-data root, separated by development, production, QA and Clerk instance. The native cache is shared across first-party windows, including the known-missing state. Saved-at metadata is not a fabricated token expiry; Clerk remains authoritative for whether restoration is valid.
+This deliberately trusts programs running as the same OS account. Files use owner-only permissions and safe native filesystem operations; this is not Keychain-equivalent isolation. Exec login does not read, write or migrate old Keychain items. A first login is required if no file exists.
+Credential reads distinguish missing, invalid and unavailable storage. Automatic responses preserve unreadable records. Failed saves remain visible and preserve the previous cache; unchanged values do not write. Native code saves response credentials only after receiving a complete bounded FAPI response and validating the request's authentication epoch.
+Native writes use an exclusive private temporary file, file synchronization, same-directory atomic replacement and parent synchronization. File type, ownership, permissions, links and bounded size are checked. A bounded native work lane keeps filesystem work off callbacks.
+Logout invalidates outstanding work before cleanup. An empty-credential tombstone is durably committed before deleting the file, so interrupted deletion cannot restore login. Durable background-account invalidation stays separate from credentials. Session publication and logout share one transition lock. Account/Workspace changes fence old work, while ordinary token refresh retains the account epoch and its waiting requests.
 Provider tokens and short-lived Clerk API session JWTs are never persisted.
+Storage layout, lifecycle rules and manual validation are described in
+[desktop sign-in persistence](auth-persistence.md).
 The native Frontend API proxy derives the exact permitted host from the configured Clerk publishable key, binds that host for the process lifetime, and accepts HTTPS only.
 Frontend API URLs, query strings, request bodies, response bodies, and serialized Clerk errors must never be written to a file or diagnostic log.
 
@@ -122,7 +127,7 @@ Exec-owned environment variables use the `EXEC_*` prefix.
 ## 6. Bundle Identifier
 
 The macOS app bundle identifier is `com.exec.app`.
-It appears in `apps/desktop/src-tauri/tauri.conf.json` and the native keychain service configuration.
+It appears in `apps/desktop/src-tauri/tauri.conf.json` and scopes the native app-data root.
 Packaged authentication registers only the `exec` scheme and accepts only `exec://auth/callback`.
 
 ## 7. CSP

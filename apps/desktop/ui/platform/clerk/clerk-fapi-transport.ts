@@ -16,6 +16,8 @@ import { clerkFapiRequest } from "../tauri/auth.js";
  */
 
 const INSTALLED_MARKER = "__exec_clerk_fapi_transport__";
+export const CLERK_AUTH_EPOCH_HEADER = 'X-Exec-Auth-Epoch';
+export const CLERK_AUTH_LOGOUT_HEADER = 'X-Exec-Auth-Logout';
 
 type FetchFn = typeof fetch;
 
@@ -68,6 +70,14 @@ async function nativeFapiFetch(
   init: RequestInit | undefined,
 ): Promise<Response> {
   const request = new Request(input as RequestInfo, init);
+  const epochHeader = request.headers.get(CLERK_AUTH_EPOCH_HEADER);
+  if (epochHeader === null || !/^\d+$/.test(epochHeader) || !Number.isSafeInteger(Number(epochHeader))) {
+    throw new Error("Sign-in changed while this request was being prepared. Try again.");
+  }
+  const authEpoch = Number(epochHeader);
+  const logout = request.headers.get(CLERK_AUTH_LOGOUT_HEADER) === '1';
+  request.headers.delete(CLERK_AUTH_EPOCH_HEADER);
+  request.headers.delete(CLERK_AUTH_LOGOUT_HEADER);
   const headers: [string, string][] = [];
   request.headers.forEach((value, name) => headers.push([name, value]));
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
@@ -77,6 +87,8 @@ async function nativeFapiFetch(
     method: request.method,
     url: request.url,
     publishableKey,
+    authEpoch,
+    logout,
     headers,
     body,
   });

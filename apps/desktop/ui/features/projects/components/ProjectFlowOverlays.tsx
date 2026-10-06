@@ -4,6 +4,7 @@ import type { Repository } from '../../../entities/workspace/model/workspace.js'
 import { useLoops } from '../../loops/public.js';
 import { ProjectDeletionDialog } from './ProjectDeletionDialog.js';
 import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
 
 import type { RepositoryAction } from '../hooks/useRepositoryFlow.js';
 import { OpenGitHubModal } from './OpenGitHubModal.js';
@@ -17,6 +18,7 @@ type QuickStartModalProps = Omit<ComponentProps<typeof QuickStartModal>, 'open'>
 export interface ProjectFlowOverlaysProps {
   repositoryFlowError: string | null;
   onDismissRepositoryFlowError: () => void;
+  onRetryRepositoryFlowError?: () => void;
   taskWorkspaceError: string | null;
   onDismissTaskWorkspaceError: () => void;
   repositoryFlowBusy: boolean;
@@ -38,6 +40,7 @@ export interface ProjectFlowOverlaysProps {
 export function ProjectFlowOverlays({
   repositoryFlowError,
   onDismissRepositoryFlowError,
+  onRetryRepositoryFlowError,
   taskWorkspaceError,
   onDismissTaskWorkspaceError,
   repositoryFlowBusy,
@@ -63,6 +66,16 @@ export function ProjectFlowOverlays({
             container="card"
             isDismissable
             onDismiss={onDismissRepositoryFlowError}
+            endContent={
+              onRetryRepositoryFlowError ? (
+                <Button
+                  label="Try again"
+                  variant="secondary"
+                  size="sm"
+                  onClick={onRetryRepositoryFlowError}
+                />
+              ) : undefined
+            }
           />
         </div>
       )}

@@ -1,7 +1,12 @@
 //! Persisted native account authority and revocation, separate from channels.
 mod fence;
-mod keychain;
+mod file_records;
+#[cfg(test)]
+mod file_tests;
 mod persisted;
+pub mod private_file;
+#[cfg(test)]
+mod reset_tests;
 mod revoke;
 #[cfg(test)]
 mod tests;
@@ -71,7 +76,7 @@ impl AccountAuthority {
     pub(crate) fn fixture(store: Arc<Store>) -> Arc<Self> {
         let root = tempfile::Builder::new()
             .prefix("account-")
-            .tempdir_in("/tmp")
+            .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
             .unwrap();
         let source = PersistedAccount::with_store(
             root.path(),

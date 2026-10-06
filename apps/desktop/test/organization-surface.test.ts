@@ -252,8 +252,8 @@ test('one shared publisher serializes token delivery and native derives its work
   assert.match(provider, /publishActivatedSession\(/);
   assert.doesNotMatch(provider, /syncClerkSession\(/, 'activation must not map the payload itself');
   assert.match(nativeSession, /createNativeSessionPublisher/);
-  assert.match(nativeSession, /await source\.publish\(\{\s*token,\s*expiresAt,\s*user:/);
-  assert.match(tauriAuth, /session: \{ token, expires_at: expiresAt, user \}/);
+  assert.match(nativeSession, /await source\.publish\(\{\s*authEpoch,\s*token,\s*expiresAt,\s*user:/);
+  assert.match(tauriAuth, /session: \{ token, expires_at: expiresAt, user, auth_epoch: authEpoch \}/);
 });
 
 test('the combined account and workspace menu is fully keyboard operable and restores focus', () => {
@@ -305,4 +305,9 @@ test('a work email suggestion never renders as a verified company claim', () => 
   // Only ownership-grade domain verification may produce the verified marker.
   assert.match(workspaceSettings, /verification_status === 'domain_verified' \? 'Verified company domain' : 'Not verified'/);
   assert.doesNotMatch(gate, /Verified/, 'setup must not display any verification claim');
+});
+
+test('workspace gate recovers on session change when in error state', () => {
+  assert.match(provider, /useCoreEvent\('auth:session-changed', \(\) => \{/);
+  assert.match(provider, /if \(state\.kind === 'error'\) \{\s*void refresh\(\);/);
 });

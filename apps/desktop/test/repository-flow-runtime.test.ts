@@ -29,3 +29,10 @@ test('repository import stages Home choice without making a worktree and cleans 
   assert.match(shellRuntime, /const operation = useRepositoryOperation\(\);[\s\S]*?const repositoryFlow = useRepositoryFlow\(\{/);
   assert.doesNotMatch(shellRuntime, /waitForOperation|startRegisterRepository|pickFolder\('Open Project'\)/);
 });
+
+test('repository defaults expose retry path and recover on session change', () => {
+  assert.match(flow, /const retryRepositoryDefaults = useCallback/);
+  assert.match(flow, /retryRepositoryDefaults: \(\) => Promise<void>;/);
+  assert.match(flow, /useCoreEvent\('auth:session-changed', \(\) => \{/);
+  assert.match(flow, /void retryRepositoryDefaults\(\);/);
+});

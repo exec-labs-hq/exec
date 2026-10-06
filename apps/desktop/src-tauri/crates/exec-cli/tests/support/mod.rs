@@ -34,7 +34,10 @@ pub fn scratch_root() -> PathBuf {
     // Unix socket addresses have a small kernel-defined pathname limit. Keep
     // this isolated root deliberately short rather than relying on a long
     // per-user temporary directory.
-    let root = PathBuf::from("/tmp").join(format!("ec-{}", uuid::Uuid::new_v4().simple()));
+    let root = PathBuf::from("/tmp")
+        .canonicalize()
+        .expect("resolve the short temporary directory without symlink ancestors")
+        .join(format!("ec-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&root).unwrap();
     root
 }

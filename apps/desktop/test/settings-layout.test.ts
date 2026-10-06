@@ -274,7 +274,8 @@ test('General reads the account from Clerk and never stores it', () => {
   assert.match(generalAccount, /signOut/);
   // Account fields belong to Clerk. A local copy here would drift from the
   // identity the native services are synchronized against.
-  assert.doesNotMatch(generalAccount, /useState/);
+  const localStateNames = Array.from(generalAccount.matchAll(/const \[(\w+),\s*\w+\] = useState/g), (match) => match[1]);
+  assert.deepEqual(localStateNames, ['signingOut', 'signOutError'], 'local state may describe sign-out progress, never copy account fields');
   assert.doesNotMatch(generalAccount, /localStorage/);
 });
 

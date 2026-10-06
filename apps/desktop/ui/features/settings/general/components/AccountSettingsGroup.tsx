@@ -1,10 +1,12 @@
 import { useClerk, useUser } from '@clerk/react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { useState } from 'react';
 
 import { execClerkAppearance } from '../../../../platform/clerk/clerk-appearance.js';
 import { ProfileGlyph } from '../../../../components/icons/index.js';
 import { SettingsButton, SettingsEmpty, SettingsGroup, SettingsRow, SettingsStatus } from '../../primitives/public.js';
 import { SettingsRowSkeleton } from '../../../../components/skeletons/index.js';
+import { signOutDesktopClerk } from '../../../../platform/clerk/clerk-sign-out.js';
 
 function AccountAvatar({ url, name }: { url: string | undefined; name: string }): React.JSX.Element {
   if (!url) {
@@ -21,6 +23,20 @@ function AccountAvatar({ url, name }: { url: string | undefined; name: string })
 export function AccountSettingsGroup(): React.JSX.Element {
   const { isLoaded, isSignedIn, user } = useUser();
   const { openUserProfile, signOut } = useClerk();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const signOutDevice = async (): Promise<void> => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      await signOutDesktopClerk(() => signOut(() => Promise.resolve()));
+    } catch {
+      setSignOutError("Couldn't remove your saved sign-in. Try signing out again.");
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   if (!isLoaded) {
     return <SettingsGroup title="Account" labelledBy="general-account-heading"><SettingsRowSkeleton count={1} hasAvatar={true} /></SettingsGroup>;
@@ -52,8 +68,9 @@ export function AccountSettingsGroup(): React.JSX.Element {
       <SettingsRow
         title="This device"
         description="Signing out closes your account here. Your local Projects and conversations stay on this device."
-        control={<SettingsButton label="Sign out" variant="danger" onClick={() => void signOut()} />}
+        control={<SettingsButton label={signingOut ? 'Signing out...' : 'Sign out'} variant="danger" disabled={signingOut} onClick={() => void signOutDevice()} />}
       />
+      {signOutError && <p className="type-caption text-destructive" role="alert">{signOutError}</p>}
     </SettingsGroup>
   );
 }

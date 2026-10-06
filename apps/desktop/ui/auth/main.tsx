@@ -7,7 +7,6 @@ import { AppTheme } from "../components/AppTheme.js";
 import { ClerkSessionBridge } from "../app/providers/ClerkSessionBridge.js";
 import {
   installClerkDesktopBridge,
-  resetClerkDesktopClient,
 } from "../platform/clerk/clerk-desktop-bridge.js";
 import { installClerkFapiTransport } from "../platform/clerk/clerk-fapi-transport.js";
 import { TauriClerkProvider } from "../app/providers/TauriClerkProvider.js";
@@ -24,6 +23,7 @@ import {
 import { openExternalUrl } from '../platform/tauri/window.js';
 import { useCoreEvent } from "../components/hooks/index.js";
 import { ProviderButton } from "./ProviderButton.js";
+import { AuthProviderState } from './AuthProviderState.js';
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const authBaseUrl = (): string =>
@@ -81,53 +81,6 @@ function AuthApp(): React.JSX.Element {
   );
 }
 
-function AuthProviderState({
-  state,
-}: {
-  state: "loading" | "error";
-}): React.JSX.Element {
-  const failed = state === "error";
-  const [retrying, setRetrying] = useState(false);
-  const retry = async (): Promise<void> => {
-    if (retrying) return;
-    setRetrying(true);
-    try {
-      await resetClerkDesktopClient();
-    } finally {
-      window.location.reload();
-    }
-  };
-  return (
-    <main className="flex min-h-screen w-full items-center justify-center bg-background px-6">
-      <section className="flex w-full max-w-[360px] flex-col items-center justify-center text-center">
-        <ExecWordmark className="mx-auto" />
-        <div className="mt-3 flex items-center justify-center">
-          {failed ? (
-            <div className="flex flex-col items-center justify-center gap-3">
-              <p className="type-caption text-destructive" role="alert">
-                Sign-in isn't available right now. Please try again.
-              </p>
-              <button
-                type="button"
-                disabled={retrying}
-                onClick={() => void retry()}
-                className="type-button flex h-9 items-center justify-center rounded-sm border border-border bg-card px-3.5 text-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-muted focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-wait disabled:opacity-60"
-              >
-                Try again
-              </button>
-            </div>
-          ) : (
-            <LoadingIndicator
-              label="Preparing secure sign-in"
-              className="justify-center text-center type-caption text-muted-foreground"
-            />
-          )}
-        </div>
-      </section>
-    </main>
-  );
-}
-
 /** Reload the auth window when the native session changes so a sign-out
  * elsewhere returns this window to the sign-in screen instead of leaving its
  * stale signed-in state. Reloading after this window's own sign-in is a
@@ -154,10 +107,9 @@ function NativeOAuthCallbackBridge(): null {
       .then((callbackUrl) => {
         if (callbackUrl) accept(callbackUrl);
       })
-      .catch((error: unknown) => {
+      .catch(() => {
         console.error(
           "[auth] Could not restore the pending OAuth callback",
-          error,
         );
       });
   }, []);

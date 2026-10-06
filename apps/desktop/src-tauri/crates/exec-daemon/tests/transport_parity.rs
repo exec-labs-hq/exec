@@ -22,11 +22,15 @@ use exec_domain::store::orchestration::{
 };
 
 fn scratch_root(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "execd-m9-{label}-{}-{}",
-        std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    ));
+    // Keep real Unix socket paths short and free of macOS /tmp and /var aliases.
+    let dir = PathBuf::from("/tmp")
+        .canonicalize()
+        .expect("resolve temporary directory")
+        .join(format!(
+            "execd-m9-{label}-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
     std::fs::create_dir_all(&dir).expect("create isolated daemon root");
     dir
 }

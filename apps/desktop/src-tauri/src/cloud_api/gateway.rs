@@ -51,6 +51,11 @@ impl CloudGateway for DesktopCloudGateway {
             .await
             .map_err(|error| match error.as_str() {
                 "signed_out" => ServiceError::new("signed_out", "Sign in to continue.", false),
+                "auth_logout_pending" => ServiceError::new(
+                    "auth_logout_pending",
+                    "Finish signing out to continue.",
+                    false,
+                ),
                 _ => cloud_unavailable(),
             })?
             .ok_or_else(|| {

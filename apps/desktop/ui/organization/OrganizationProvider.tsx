@@ -32,7 +32,7 @@ import {
   organizationMutationGet,
 } from '../features/organizations/api.js';
 import type { OrganizationBootstrap, OrganizationSummary } from '../features/organizations/model/contracts.js';
-import { syncClerkSession } from '../platform/tauri/auth.js';
+import { getClerkAuthEpoch, syncClerkSession } from '../platform/tauri/auth.js';
 import { normalizeCommandError } from '../platform/tauri/client.js';
 import { publishActivatedSession, publishNativeSession } from '../platform/clerk/clerk-native-session.js';
 import type { ServiceError } from '../platform/tauri/operations.js';
@@ -137,7 +137,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
       // can render a Workspace.
       if (user) {
         const published = await publishNativeSession(
-          { getToken, user, publish: syncClerkSession },
+          { getToken, getAuthEpoch: getClerkAuthEpoch, user, publish: syncClerkSession },
           { skipCache: true },
         );
         if (!published) throw new Error("Couldn't reconnect your workspace. Try again.");
@@ -160,6 +160,14 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
     void refresh();
   });
 
+  useCoreEvent('auth:session-changed', () => {
+    // If native publication later succeeds automatically, re-run the gate so
+    // the error screen is not stranded.
+    if (state.kind === 'error') {
+      void refresh();
+    }
+  });
+
   /**
    * Activate a Workspace and wait until native services hold a token that
    * proves it.
@@ -175,11 +183,13 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
     const current = ++generation.current;
     setState({ kind: 'activating', organizationId });
     try {
+      const authEpoch = await getClerkAuthEpoch();
+      if (current !== generation.current || !mounted.current) return;
       await setActive({ organization: organizationId });
       if (current !== generation.current) return;
       if (!user) throw new Error('no signed-in user to activate a workspace for');
       const published = await publishActivatedSession(
-        { getToken, user, publish: syncClerkSession },
+        { getToken, getAuthEpoch: async () => authEpoch, user, publish: syncClerkSession },
         organizationId,
       );
       if (current !== generation.current) return;
@@ -256,6 +266,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn) {
+      generation.current += 1;
       setState({ kind: 'loading' });
       return;
     }

@@ -8,7 +8,7 @@
     "dev": "vite",
     "ui": "vite --open /console.html",
     "test": "npm run test:legacy && npm run test:ui",
-    "test:legacy": "tsx --test --test-timeout=30000 --experimental-test-module-mocks --disable-warning=ExperimentalWarning test/*.test.ts",
+    "test:legacy": "node --import ./test/support/ui-style-loader.mjs --import tsx --test --test-timeout=30000 --experimental-test-module-mocks --disable-warning=ExperimentalWarning test/*.test.ts",
     "test:ui": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "build": "tsc --noEmit && vite build",

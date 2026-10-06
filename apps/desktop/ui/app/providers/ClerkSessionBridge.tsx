@@ -1,9 +1,10 @@
 import { useAuth, useSession, useUser } from '@clerk/react';
 import { useEffect, useRef } from 'react';
 
-import { clearClerkSession, syncClerkSession } from '../../platform/tauri/auth.js';
+import { clearClerkSession, getClerkAuthEpoch, isAuthLogoutPending, syncClerkSession } from '../../platform/tauri/auth.js';
 import { createSingleFlightRefresh, clerkTokenRefreshDelay } from '../../platform/clerk/clerk-session.js';
 import { publishNativeSession } from '../../platform/clerk/clerk-native-session.js';
+import { authLogoutPending } from '../../platform/clerk/clerk-storage-state.js';
 import { useCoreEvent } from '../../components/hooks/index.js';
 
 /** Keeps native services on the same short-lived Clerk session as the webview. */
@@ -12,6 +13,7 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
   const { session } = useSession();
   const { user } = useUser();
   const synchronizeRef = useRef<() => void>(() => undefined);
+  const observedUser = useRef<string | null>(null);
 
   useCoreEvent('auth:refresh-required', () => {
     if (continuous) synchronizeRef.current();
@@ -20,20 +22,23 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
   useEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn || !session || !user) {
-      void clearClerkSession().catch(() => undefined);
-      return;
+      let current = true;
+      void clearClerkSession(observedUser.current, () => current).catch(() => undefined);
+      return () => { current = false; };
     }
+    observedUser.current = user.id;
 
     let active = true;
     let timer: number | undefined;
     let retryDelayMs = 1_000;
+    let awaitingLogout = false;
     const schedule = (delayMs: number): void => {
       if (!continuous || !active) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => safelySynchronize(true), delayMs);
     };
     const publish = createSingleFlightRefresh((forceRefresh) => publishNativeSession(
-      { getToken, user, publish: syncClerkSession },
+      { getToken, getAuthEpoch: getClerkAuthEpoch, user, publish: syncClerkSession },
       { skipCache: forceRefresh },
     ));
     const synchronize = async (forceRefresh: boolean): Promise<void> => {
@@ -46,8 +51,14 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
     };
 
     const safelySynchronize = (forceRefresh: boolean): void => {
-      void synchronize(forceRefresh).catch((error: unknown) => {
-        console.error('[auth] Clerk session synchronization failed', error);
+      if (!active || awaitingLogout || authLogoutPending()) return;
+      void synchronize(forceRefresh).catch((reason: unknown) => {
+        if (isAuthLogoutPending(reason) || authLogoutPending()) {
+          awaitingLogout = true;
+          window.clearTimeout(timer);
+          return;
+        }
+        console.error('[auth] Clerk session synchronization failed');
         schedule(retryDelayMs);
         retryDelayMs = Math.min(retryDelayMs * 2, 30_000);
       });

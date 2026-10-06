@@ -1,6 +1,6 @@
 //! Connect, authorize, and demultiplex the single execd connection.
 
-use std::io::{BufReader, BufWriter};
+use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -108,8 +108,12 @@ fn connect_local_authenticated(
         Err(err) => return Err(io_error(err)),
     };
     stream.set_nonblocking(false).map_err(io_error)?;
-    let reader = SharedReader::Local(BufReader::new(stream.try_clone().map_err(io_error)?));
-    let writer = SharedWriter::Local(Arc::new(Mutex::new(BufWriter::new(stream))));
+    let reader = SharedReader::Local(BufReader::new(super::local_reader::LocalReader::new(
+        stream.try_clone().map_err(io_error)?,
+    )));
+    let writer = SharedWriter::Local(Arc::new(
+        super::local_writer::LocalWriter::new(stream).map_err(io_error)?,
+    ));
     connect_authenticated(reader, writer, auth, options, true)
 }
 
@@ -123,6 +127,7 @@ pub(crate) fn connect_authenticated<T: serde::Serialize>(
     write_locked(&writer, &auth)?;
     let connection_id = read_auth_ack(&mut reader)?;
     negotiate_stream(&writer, &mut reader, &connection_id)?;
+    reader.begin_session().map_err(io_error)?;
     #[cfg(feature = "remote-test-harness")]
     reader.set_read_timeout(Some(std::time::Duration::from_millis(20)));
 

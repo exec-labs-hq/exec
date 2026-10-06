@@ -47,14 +47,18 @@ const READY_AGENT = {
   models: [] as unknown[],
 };
 
+const catalogApi = await import('../ui/platform/tauri/harness/catalog.js');
 mock.module('../ui/platform/tauri/harness/catalog.js', {
   exports: {
+    ...catalogApi,
     getHarnessInventory: async () => ({ op: 'inventory.refresh', items: [READY_AGENT] }),
   },
 } as Parameters<typeof mock.module>[1]);
 
+const conversationApi = await import('../ui/platform/tauri/harness/conversations.js');
 mock.module('../ui/platform/tauri/harness/conversations.js', {
   exports: {
+    ...conversationApi,
     listHarnessConversationPage: async () => ({ items: [], nextCursor: null }),
   },
 } as Parameters<typeof mock.module>[1]);

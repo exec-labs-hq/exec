@@ -52,24 +52,30 @@ test("both webviews use Clerk's native desktop contract and shared Tauri bridge"
   assert.match(provider, /searchParams\.set\(["']_is_native["'],\s*["']1["']\)/);
   assert.match(provider, /request\.credentials\s*=\s*["']omit["']/);
   assert.match(provider, /standardBrowser=\{false\}/);
-  assert.match(bridge, /getToken:\s*getClerkClientToken/);
-  assert.match(bridge, /saveToken:\s*saveClerkClientToken/);
-  assert.match(bridge, /clearToken:\s*clearClerkClientToken/);
+  assert.match(bridge, /getToken:\s*\(key\) => getClerkClientToken\(key, publishableKey\)/);
+  assert.match(bridge, /saveToken:\s*\(key, value, authEpoch\) => saveClerkClientToken\(key, value, authEpoch, publishableKey\)/);
+  assert.match(bridge, /clearToken:\s*\(key\) => clearClerkClientToken\(key, publishableKey\)/);
   assert.equal(JSON.parse(packageJson).dependencies["@clerk/clerk-js"], "6.25.13");
 });
 
 test("Clerk initialization can never leave the auth window blank", async () => {
-  const [authPage, bridge] = await Promise.all([
+  const [authPage, providerState, storageNotice, bridge] = await Promise.all([
     source("ui/auth/main.tsx"),
+    source("ui/auth/AuthProviderState.tsx"),
+    source("ui/platform/clerk/ClerkStorageNotice.tsx"),
     source("ui/platform/clerk/clerk-desktop-bridge.ts"),
   ]);
 
   assert.match(authPage, /ClerkLoading/);
   assert.match(authPage, /ClerkFailed/);
   assert.match(authPage, /Preparing secure sign-in\.\.\./);
-  assert.match(authPage, /resetClerkDesktopClient\(\)/);
-  assert.match(authPage, /window\.location\.reload\(\)/);
-  assert.match(bridge, /clearClerkClientToken\(CLERK_CLIENT_TOKEN_KEY\)/);
+  assert.match(authPage, /AuthProviderState/);
+  assert.match(providerState, /window\.location\.reload\(\)/);
+  assert.doesNotMatch(providerState, /resetClerkDesktopClient|clearClerkClientToken|signOutClerk/);
+  assert.match(storageNotice, /resetClerkDesktopClient\(\)/);
+  assert.match(storageNotice, /Reset saved sign-in/);
+  assert.match(bridge, /const authEpoch = await signOutClerk\(/);
+  assert.match(bridge, /await finishClerkSignOut\(authEpoch\)/);
 });
 
 test("release auth paths contain no credential diagnostic command or file logger", async () => {

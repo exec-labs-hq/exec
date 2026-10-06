@@ -74,6 +74,11 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
       <ProjectFlowOverlays
         repositoryFlowError={shell.repositoryFlowError}
         onDismissRepositoryFlowError={() => shell.setRepositoryFlowError(null)}
+        onRetryRepositoryFlowError={
+          shell.repositoryFlowError === 'Project defaults could not be loaded. Try again.'
+            ? () => void shell.retryRepositoryDefaults()
+            : undefined
+        }
         taskWorkspaceError={taskRuntimeState.taskWorkspaceError}
         onDismissTaskWorkspaceError={() => taskRuntimeState.setTaskWorkspaceError(null)}
         repositoryFlowBusy={shell.repositoryFlowBusy}

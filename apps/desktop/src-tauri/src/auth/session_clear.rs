@@ -6,55 +6,151 @@ use tauri::{AppHandle, Emitter, Manager};
 fn clear_with(
     clear: impl FnOnce() -> Result<bool, String>,
     publish: impl FnOnce() -> Result<(), String>,
-    cleanup: impl FnOnce(bool),
+    cleanup: impl FnOnce(bool, bool),
 ) -> Result<(), String> {
     let cleared = clear();
     // Publication still attempts revocation if clearing native memory failed.
     // The native supervisor fences the account before consulting its client.
     let published = publish();
-    cleanup(cleared.as_ref().copied().unwrap_or(false));
+    cleanup(
+        cleared.as_ref().copied().unwrap_or(false),
+        cleared.is_ok() && published.is_ok(),
+    );
     cleared?;
     published
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn clear_clerk_session(
+pub async fn clear_clerk_session(
     app: AppHandle,
     service: tauri::State<'_, Arc<AuthService>>,
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
-) -> Result<(), String> {
-    clear_with(
-        || service.clear(),
-        || {
-            app.try_state::<Arc<crate::daemon_supervisor::DaemonSupervisor>>()
-                .ok_or_else(|| "auth_unavailable".to_string())?
-                .publish_session()
-                .map_err(|_| "auth_unavailable".to_string())
+    auth_epoch: u64,
+    expected_user_id: Option<String>,
+) -> Result<(), crate::reliability::ServiceError> {
+    run_clear(
+        app,
+        service.inner().clone(),
+        bridge_slot.inner().clone(),
+        ClearRequest::Mirror {
+            epoch: auth_epoch,
+            expected_user_id,
         },
-        |was_signed_in| {
-            if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
-                bridge.clear_auth();
-            }
-            if was_signed_in {
-                let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
-                if let Some(console) = app.get_webview_window("console") {
-                    let _ = console.hide();
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Explicit local sign-out fences requests and revokes both persisted stores
+/// before the renderer attempts provider logout.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sign_out_clerk(
+    app: AppHandle,
+    service: tauri::State<'_, Arc<AuthService>>,
+    bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
+    publishable_key: String,
+) -> Result<u64, crate::reliability::ServiceError> {
+    super::client_commands::host(&service, &publishable_key)
+        .map_err(|code| super::client_commands::storage_error(&code))?;
+    run_clear(
+        app,
+        service.inner().clone(),
+        bridge_slot.inner().clone(),
+        ClearRequest::BeginLogout,
+    )
+    .await
+}
+
+use super::clear_policy::{admits, complete_clear, ClearRequest};
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn finish_clerk_sign_out(
+    app: AppHandle,
+    service: tauri::State<'_, Arc<AuthService>>,
+    bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
+    auth_epoch: u64,
+) -> Result<(), crate::reliability::ServiceError> {
+    run_clear(
+        app,
+        service.inner().clone(),
+        bridge_slot.inner().clone(),
+        ClearRequest::FinishLogout { epoch: auth_epoch },
+    )
+    .await
+    .map(|_| ())
+}
+
+async fn run_clear(
+    app: AppHandle,
+    service: Arc<AuthService>,
+    bridge_slot: Arc<crate::BridgeSlot>,
+    request: ClearRequest,
+) -> Result<u64, crate::reliability::ServiceError> {
+    super::client_commands::blocking_auth(move || {
+        let _guard = service
+            .transition_lock
+            .lock()
+            .map_err(|_| "auth_unavailable")?;
+        let explicit = matches!(request, ClearRequest::BeginLogout);
+        let finishing = matches!(request, ClearRequest::FinishLogout { .. });
+        if !admits(&service, &request) {
+            return Ok(service.transition_epoch());
+        }
+        clear_with(
+            || {
+                // A cold signed-out renderer must revoke background authority,
+                // but must not invalidate another window's new login attempt.
+                if explicit || finishing || service.current_user_id().is_some() {
+                    service.clear_locked()
+                } else {
+                    Ok(false)
                 }
-                if crate::qa::windows_ready() {
-                    if let Some(auth) = app.get_webview_window("auth") {
-                        let _ = auth.show();
-                        if !crate::qa::isolated() {
-                            let _ = auth.set_focus();
+            },
+            || {
+                let published = app
+                    .try_state::<Arc<crate::daemon_supervisor::DaemonSupervisor>>()
+                    .ok_or_else(|| "auth_unavailable".to_string())
+                    .and_then(|supervisor| {
+                        supervisor
+                            .publish_principal(None)
+                            .map_err(|_| "auth_storage_delete".to_string())
+                    });
+                // Try credential cleanup even when account publication failed.
+                let credential = if explicit {
+                    service.clear_client_credential_locked()
+                } else {
+                    Ok(())
+                };
+                published.and(credential)
+            },
+            |was_signed_in, successful| {
+                if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
+                    bridge.clear_auth();
+                }
+                let notify = complete_clear(&service, &request, was_signed_in, successful);
+                if notify {
+                    let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
+                    if let Some(console) = app.get_webview_window("console") {
+                        let _ = console.hide();
+                    }
+                    if crate::qa::windows_ready() {
+                        if let Some(auth) = app.get_webview_window("auth") {
+                            let _ = auth.show();
+                            if !crate::qa::isolated() {
+                                let _ = auth.set_focus();
+                            }
                         }
                     }
                 }
-            }
-        },
-    )
+            },
+        )?;
+        Ok(service.transition_epoch())
+    })
+    .await
 }
 #[cfg(test)]
 mod tests {
-    use super::clear_with;
+    use super::{clear_with, complete_clear, AuthService, ClearRequest};
     use std::cell::{Cell, RefCell};
     #[test]
     fn cold_explicit_signout_revokes_the_persisted_account_even_with_no_memory_session() {
@@ -65,7 +161,7 @@ mod tests {
                 persisted.set(false);
                 Ok(())
             },
-            |_| {},
+            |_, _| {},
         )
         .unwrap();
         assert!(
@@ -83,7 +179,7 @@ mod tests {
                 revoked.set(true);
                 Ok(())
             },
-            |_| cleaned.set(true),
+            |_, _| cleaned.set(true),
         );
         assert_eq!(result, Err("auth_unavailable".into()));
         assert!(revoked.get() && cleaned.get());
@@ -100,9 +196,72 @@ mod tests {
                 order.borrow_mut().push("publish");
                 Err("auth_unavailable".into())
             },
-            |_| order.borrow_mut().push("cleanup"),
+            |_, _| order.borrow_mut().push("cleanup"),
         );
         assert_eq!(result, Err("auth_unavailable".into()));
         assert_eq!(*order.borrow(), vec!["clear", "publish", "cleanup"]);
+    }
+
+    #[test]
+    fn failed_logout_finish_keeps_ordinary_auth_work_fenced() {
+        let service = AuthService::new();
+        service
+            .logout_pending
+            .store(true, super::super::Ordering::Release);
+        let request = ClearRequest::FinishLogout {
+            epoch: service.transition_epoch(),
+        };
+        let notified = Cell::new(false);
+        let result = clear_with(
+            || Ok(false),
+            || Err("auth_storage_delete".into()),
+            |was_signed_in, successful| {
+                notified.set(complete_clear(
+                    &service,
+                    &request,
+                    was_signed_in,
+                    successful,
+                ))
+            },
+        );
+        assert_eq!(result, Err("auth_storage_delete".into()));
+        assert!(
+            !notified.get(),
+            "failed finish must leave its recovery UI visible"
+        );
+        assert_eq!(
+            service.require_auth_work(service.transition_epoch(), false),
+            Err("auth_logout_pending".into())
+        );
+    }
+
+    #[test]
+    fn completed_logout_finish_releases_auth_work_and_notifies() {
+        let service = AuthService::new();
+        service
+            .logout_pending
+            .store(true, super::super::Ordering::Release);
+        let request = ClearRequest::FinishLogout {
+            epoch: service.transition_epoch(),
+        };
+        let notified = Cell::new(false);
+        clear_with(
+            || Ok(false),
+            || Ok(()),
+            |was_signed_in, successful| {
+                notified.set(complete_clear(
+                    &service,
+                    &request,
+                    was_signed_in,
+                    successful,
+                ))
+            },
+        )
+        .unwrap();
+        assert!(notified.get());
+        assert_eq!(
+            service.require_auth_work(service.transition_epoch(), false),
+            Ok(())
+        );
     }
 }

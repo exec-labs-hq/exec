@@ -8,8 +8,8 @@ use exec_protocol::TerminalErrorCode;
 use tauri::Emitter;
 
 use super::{
-    current_principal, effects, engine_unavailable, incompatible_engine, DaemonSupervisor,
-    NativeCredentials, CONNECT_RETRY, CONNECT_TIMEOUT,
+    effects, engine_unavailable, incompatible_engine, DaemonSupervisor, NativeCredentials,
+    CONNECT_RETRY, CONNECT_TIMEOUT,
 };
 
 const INCOMPATIBLE_PEER_GRACE: Duration = Duration::from_secs(3);
@@ -91,14 +91,19 @@ impl DaemonSupervisor {
         self.clear_client();
         let token =
             ChannelToken::read(&self.data_root).map_err(|_| ConnectionFailure::Unavailable)?;
+        let (principal, session_epoch) = {
+            let session = self
+                .session
+                .lock()
+                .map_err(|_| ConnectionFailure::Unavailable)?;
+            (session.principal.clone(), session.epoch)
+        };
         let client = connect_with(
             &self.data_root.join("execd.sock"),
             &token,
             ConnectionOptions {
-                principal: current_principal(&self.auth),
-                session_epoch: self
-                    .session_epoch
-                    .load(std::sync::atomic::Ordering::Acquire),
+                principal,
+                session_epoch,
                 credential_responder: Some(Arc::new(NativeCredentials {
                     app: self.app.clone(),
                     auth: self.auth.clone(),
@@ -117,6 +122,15 @@ impl DaemonSupervisor {
             .map_err(classify_connection_error)?;
         let client = Arc::new(client);
         self.start_event_pump(&client);
+        // Publication may have changed while connecting. Replay and installation
+        // share its lock so a late connection cannot restore a prior account.
+        let session = self
+            .session
+            .lock()
+            .map_err(|_| ConnectionFailure::Unavailable)?;
+        client
+            .update_session(session.epoch, session.principal.clone())
+            .map_err(classify_connection_error)?;
         *self
             .client
             .lock()

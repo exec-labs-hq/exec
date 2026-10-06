@@ -140,9 +140,9 @@ fn spawn_tool_worker(worker: ToolWorker) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufReader, BufWriter, Error, ErrorKind};
+    use std::io::{BufReader, Error, ErrorKind};
     use std::os::unix::net::UnixStream;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use exec_mcp_protocol::tool::{ErrorCode, ToolDescriptor, ToolOutcome};
@@ -183,7 +183,9 @@ mod tests {
             .expect("reader timeout");
         let runner = ToolRunner {
             provider: Arc::new(NeverCalledProvider),
-            writer: SharedWriter::Local(Arc::new(Mutex::new(BufWriter::new(writer_stream)))),
+            writer: SharedWriter::Local(Arc::new(
+                crate::client::local_writer::LocalWriter::new(writer_stream).unwrap(),
+            )),
             running: Arc::default(),
         };
 

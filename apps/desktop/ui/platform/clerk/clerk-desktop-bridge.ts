@@ -1,7 +1,9 @@
 import {
   clearClerkClientToken,
+  finishClerkSignOut,
   getClerkClientToken,
   saveClerkClientToken,
+  signOutClerk,
 } from '../tauri/auth.js';
 
 export const CLERK_CLIENT_TOKEN_KEY = "__clerk_client_jwt";
@@ -14,7 +16,7 @@ type OAuthTransport = {
 type ClerkDesktopBridge = {
   tokenCache: {
     getToken: (key: string) => Promise<string | null>;
-    saveToken: (key: string, value: string) => Promise<void>;
+    saveToken: (key: string, value: string, authEpoch: number) => Promise<void>;
     clearToken: (key: string) => Promise<void>;
   };
   oauthTransport?: {
@@ -37,11 +39,12 @@ declare global {
 export function installClerkDesktopBridge(
   oauthTransport?: OAuthTransport,
 ): void {
+  const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ?? '';
   window.__exec_clerk_desktop = {
     tokenCache: {
-      getToken: getClerkClientToken,
-      saveToken: saveClerkClientToken,
-      clearToken: clearClerkClientToken,
+      getToken: (key) => getClerkClientToken(key, publishableKey),
+      saveToken: (key, value, authEpoch) => saveClerkClientToken(key, value, authEpoch, publishableKey),
+      clearToken: (key) => clearClerkClientToken(key, publishableKey),
     },
     ...(oauthTransport
       ? {
@@ -55,5 +58,6 @@ export function installClerkDesktopBridge(
 }
 
 export async function resetClerkDesktopClient(): Promise<void> {
-  await clearClerkClientToken(CLERK_CLIENT_TOKEN_KEY);
+  const authEpoch = await signOutClerk(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ?? '');
+  await finishClerkSignOut(authEpoch);
 }
