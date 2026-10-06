@@ -1,5 +1,7 @@
 //! M9 process-boundary proof over a real pinned TLS connection.
 
+#[path = "support/named_event.rs"]
+mod named_event;
 #[path = "support/native_account.rs"]
 mod native_account;
 
@@ -255,17 +257,21 @@ fn remote_reconnect_reattaches_the_same_owner_and_never_leaks_pty_bytes() {
         "pty-data-terminal-1",
         serde_json::json!("YWJj"),
     ));
-    let first = owner_events
-        .recv_timeout(Duration::from_secs(3))
+    let first = named_event::receive(&owner_events, "pty-data-terminal-1", Duration::from_secs(3))
         .expect("owner receives its PTY bytes");
     assert_eq!(first.name, "pty-data-terminal-1");
     assert_eq!(first.payload, serde_json::json!("YWJj"));
     assert_eq!(first.delivery, "owner_stream");
     assert_eq!(first.subscription_id, "owner-pty");
     assert_eq!(first.sequence, "1");
-    assert!(other_events
-        .recv_timeout(Duration::from_millis(150))
-        .is_err());
+    assert!(matches!(
+        named_event::receive(
+            &other_events,
+            "pty-data-terminal-1",
+            Duration::from_millis(150)
+        ),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+    ));
 
     owner.disconnect();
     owner.reconnect().expect("reconnect owner");
@@ -274,9 +280,11 @@ fn remote_reconnect_reattaches_the_same_owner_and_never_leaks_pty_bytes() {
         "pty-data-terminal-1",
         serde_json::json!("ZGVm"),
     ));
-    let after_reconnect = owner_events
-        .recv_timeout(Duration::from_secs(3))
-        .expect("reconnected owner receives later PTY bytes");
+    let after_reconnect =
+        named_event::receive(&owner_events, "pty-data-terminal-1", Duration::from_secs(3))
+            .expect("reconnected owner receives later PTY bytes");
+    assert_eq!(after_reconnect.name, "pty-data-terminal-1");
+    assert_eq!(after_reconnect.delivery, "owner_stream");
     assert_eq!(after_reconnect.payload, serde_json::json!("ZGVm"));
     assert_eq!(after_reconnect.subscription_id, "owner-pty");
 
