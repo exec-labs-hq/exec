@@ -191,3 +191,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "process_pipe_tests.rs"]
+mod pipe_tests;

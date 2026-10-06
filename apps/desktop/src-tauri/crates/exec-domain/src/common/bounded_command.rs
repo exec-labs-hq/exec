@@ -208,3 +208,7 @@ fn terminate_group(process_id: u32, _force: bool) {
 
 #[cfg(not(any(unix, windows)))]
 fn terminate_group(_process_id: u32, _force: bool) {}
+
+#[cfg(test)]
+#[path = "bounded_command_tests.rs"]
+mod tests;
