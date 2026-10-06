@@ -52,7 +52,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node --test ../../scripts/build/verify-desktop-fatal-evidence.test.mjs
-      - run: node --test ../../scripts/build/build-execd-sidecars.test.mjs ../../scripts/build/stage-execd-harness-runtime.test.mjs ../../scripts/build/verify-execd-package.test.mjs
+      - run: node --test ../../scripts/build/build-execd-sidecars.test.mjs ../../scripts/build/stage-execd-harness-runtime.test.mjs ../../scripts/build/verify-execd-package.test.mjs ../../scripts/build/desktop-release-workflow.test.mjs
       - run: node scripts/ci/check-auth-release-safety.mjs
         working-directory: ${{ github.workspace }}
 
