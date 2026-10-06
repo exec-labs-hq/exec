@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Baseline capability for the desktop windows: core APIs, event bus, window geometry control, global shortcuts, notifications.",
+  "description": "Baseline capability for the desktop windows: core APIs, event bus, window geometry control, and global shortcuts.",
   "windows": ["console", "auth"],
   "permissions": [
     "core:default",
@@ -21,7 +21,6 @@
     "global-shortcut:allow-is-registered",
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
-    "notification:default",
     "dialog:default",
     "opener:allow-open-url",
     "opener:allow-default-urls"

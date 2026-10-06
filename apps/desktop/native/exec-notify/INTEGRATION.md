@@ -1,20 +1,10 @@
 # Notification helper integration
 
-This package implements native submission and activation, with no notification store, account authority, Run navigation, or retry ledger.
-The lead registers and adapts it after integrating the stored sanitized display snapshot.
+This package implements native submission and activation. The daemon owns the durable inbox claim and account checks; the Console resolves a clicked notice and navigates to its Run.
 
 ## Daemon registration and adapter
 
-Add `pub mod native_notifications;` to `crates/exec-daemon/src/lib.rs`.
-Replace the no-op `DaemonNotificationDelivery` with a struct that holds `Arc<NativeNotificationClient>`.
-Construct the client using the absolute bundled helper path and the login user's actual home root:
-
-```rust
-let client = Arc::new(NativeNotificationClient::new(
-    resources.join("exec-notify.app"),
-    &home_root,
-));
-```
+The registered `DaemonNotificationDelivery` holds an optional `Arc<NativeNotificationClient>`. It locates the bundled helper relative to the running daemon executable and passes the login user's actual home root to the client.
 
 Call `ensure_running()` on a blocking worker to establish the authenticated helper socket. Socket connectivity is not notification authorization. Before every durable claim, call `authorization_readiness()` through the daemon readiness gate.
 The additive version-1 query is `{"version":1,"request":"readiness"}`; its fixed response status is `ready`, `pending`, `denied`, or `unavailable`.
