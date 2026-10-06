@@ -23,7 +23,12 @@ pub(in crate::store) struct PausedRun<'a> {
 pub(in crate::store) fn pause_notification(paused: &PausedRun<'_>) -> NotificationWrite {
     let copy = paused.code.copy(&PauseFacts::default(), None);
     let kind = paused.code.notification_kind();
-    let title = format!("{} paused: {}", paused.loop_name, copy.cause);
+    let cleanup = paused.code == PauseCode::CloseFailed;
+    let title = if cleanup {
+        format!("{}: agent cleanup needs a look", paused.loop_name)
+    } else {
+        format!("{} paused: {}", paused.loop_name, copy.cause)
+    };
     let params = serde_json::json!({
         "loopId": paused.loop_id,
         "loopName": paused.loop_name,
@@ -31,9 +36,9 @@ pub(in crate::store) fn pause_notification(paused: &PausedRun<'_>) -> Notificati
         "runId": paused.run_id,
         "reason": paused.code.as_str(),
         "title": title,
-        "happened": copy.happened,
+        "happened": if cleanup { "Exec could not confirm that this Run's agent stopped." } else { copy.happened },
         "issue": paused.issue,
-        "next": copy.next,
+        "next": if cleanup { "Your saved result is kept. Open this Run to review the cleanup issue." } else { copy.next },
         "awaitingInput": copy.awaiting_input,
     });
     NotificationWrite {

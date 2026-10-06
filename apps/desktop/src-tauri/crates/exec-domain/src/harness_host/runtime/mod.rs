@@ -50,7 +50,9 @@ pub use conversation_create::{
     send_conversation_text, send_conversation_text_with_recovery_delegation,
 };
 pub use diagnostics::HarnessTranscriptDiagnostics;
-pub use durable_stop::close_conversation_for_durable_stop;
+pub use durable_stop::{
+    acknowledge_conversation_for_durable_stop, close_conversation_for_durable_stop,
+};
 pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
     is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,

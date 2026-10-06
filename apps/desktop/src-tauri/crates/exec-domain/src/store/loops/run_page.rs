@@ -94,7 +94,7 @@ pub struct PageResume {
 fn events(connection: &Connection, run_id: &str) -> Result<Vec<PageEvent>, String> {
     let mut statement = connection
         .prepare(
-            "SELECT at_ms,kind,code,text FROM loop_run_events WHERE run_id=?1 ORDER BY seq LIMIT 200",
+            "SELECT at_ms,kind,code,text FROM loop_run_events WHERE run_id=?1 AND kind<>'private_close_budget' ORDER BY seq LIMIT 200",
         )
         .map_err(db_error)?;
     let rows = statement

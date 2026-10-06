@@ -24,6 +24,14 @@ pub(crate) mod worker_owner;
 mod workspace;
 
 #[cfg(test)]
+mod close_archive_retention_tests;
+#[cfg(test)]
+mod close_failed_recovery_tests;
+#[cfg(test)]
+mod close_failed_tests;
+#[cfg(test)]
+mod close_finalization_tests;
+#[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
 mod health_fairness_tests;

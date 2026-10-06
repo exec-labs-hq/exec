@@ -108,6 +108,8 @@ impl StarterRegistry {
     }
 }
 
+#[path = "close_confirmation.rs"]
+mod close_confirmation;
 #[path = "stop_pass.rs"]
 mod stop_pass;
 
@@ -118,6 +120,8 @@ pub struct SessionService {
     wake: (Mutex<bool>, Condvar),
     stop_wait: Duration,
     stop_cursor: Mutex<Option<(i64, String)>>,
+    close_epoch: String,
+    close_confirmations: close_confirmation::Confirmations,
 }
 
 /// Starts waiting on a stop to find no starter, in total.
@@ -134,6 +138,8 @@ impl SessionService {
             wake: (Mutex::new(false), Condvar::new()),
             stop_wait: STOP_WAIT,
             stop_cursor: Mutex::new(None),
+            close_epoch: uuid::Uuid::new_v4().to_string(),
+            close_confirmations: close_confirmation::Confirmations::default(),
         }
     }
 

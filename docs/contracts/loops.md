@@ -85,6 +85,28 @@ DB access, or blocking work. Warm activation emits
 and epoch. Cold activation waits for sign-in. Foreign/stale clicks cannot
 navigate or resume another account's work.
 
+## Durable agent cleanup
+
+A stop pass visits at most five saved requests using a fair cursor. Each owned
+Loop Run has at most five native close attempts per daemon lifetime. The Store
+reserves each attempt before native IO, so uncertain responses consume the
+budget. Exhaustion produces one owned `close_failed` inbox fact and timeline
+entry without changing the Run's verdict, report, pause, or Resume eligibility.
+The exact stop request stays pending until cleanup is confirmed.
+
+A successful native acknowledgement is retained before finalizing saved state.
+Confirmed stops retry database updates without another native close. A bounded
+five-slot cache preserves live acknowledgements if their durable write fails;
+when it is full, additional closes wait. A daemon restart gives unconfirmed
+stops a new finite budget and reuses saved confirmations for database cleanup.
+Reopening the Console alone does not reset this daemon lifetime.
+
+The private counter and confirmation share one saved event. Every event-pruning
+path preserves that row and the first cleanup fact within the existing 200-row
+budget. Run-page reads exclude private metadata before applying their limit.
+Reconciliation keeps the cleanup fact active until the exact owned stop closes,
+including tombstoned projects, and then resolves it.
+
 ## Process lifecycle and schema
 
 Packaged execd has one owner per private data root and runs independently under

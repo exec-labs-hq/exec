@@ -37,15 +37,93 @@ impl SessionService {
             {
                 continue;
             }
-            if self
-                .effects
-                .close_conversation(&request.user_id, &request.conversation_id)
-                .is_err()
-            {
-                failure.get_or_insert_with(|| "Exec could not close saved agent work.".to_string());
+            let permit = match self.close_confirmations.begin(&request.idempotency_key) {
+                close_confirmation::Reservation::Waiting => {
+                    failure.get_or_insert_with(|| {
+                        "Exec is still saving agent stop confirmations.".into()
+                    });
+                    continue;
+                }
+                close_confirmation::Reservation::Confirmed => None,
+                close_confirmation::Reservation::Attempt(permit) => Some(permit),
+            };
+            if let Some(permit) = permit {
+                let reserved = match self.store.reserve_loop_close(
+                    &request.user_id,
+                    &request.idempotency_key,
+                    &self.close_epoch,
+                    self.effects.now_ms(),
+                ) {
+                    Ok(reserved) => reserved,
+                    Err(error) => {
+                        failure.get_or_insert(error);
+                        continue;
+                    }
+                };
+                if matches!(reserved, crate::store::loops::CloseAttempt::Exhausted) {
+                    if let Err(error) = self.store.record_loop_close_failure(
+                        &request.user_id,
+                        &request.idempotency_key,
+                        &self.close_epoch,
+                        self.effects.now_ms(),
+                    ) {
+                        failure.get_or_insert(error);
+                    }
+                    failure.get_or_insert_with(|| {
+                        "Exec could not close saved agent work.".to_string()
+                    });
+                    continue;
+                }
+                if !matches!(reserved, crate::store::loops::CloseAttempt::Confirmed) {
+                    if self
+                        .effects
+                        .close_conversation(&request.user_id, &request.conversation_id)
+                        .is_err()
+                    {
+                        if let Err(error) = self.store.record_loop_close_failure(
+                            &request.user_id,
+                            &request.idempotency_key,
+                            &self.close_epoch,
+                            self.effects.now_ms(),
+                        ) {
+                            failure.get_or_insert(error);
+                        }
+                        failure.get_or_insert_with(|| {
+                            "Exec could not close saved agent work.".to_string()
+                        });
+                        continue;
+                    }
+                    permit.confirm();
+                }
+            }
+            if let Err(error) = self.store.confirm_loop_close(
+                &request.user_id,
+                &request.idempotency_key,
+                &self.close_epoch,
+            ) {
+                failure.get_or_insert(error);
                 continue;
             }
             let now = self.effects.now_ms();
+            let binding = self
+                .store
+                .pending_owned_conversation_stop(&request.user_id, &request.conversation_id)
+                .and_then(|pending| {
+                    if pending {
+                        self.store.complete_owned_conversation_stop(
+                            &request.user_id,
+                            &request.conversation_id,
+                            now / 1000,
+                        )
+                    } else {
+                        // A cancelled pre-spawn start has no conversation binding.
+                        Ok(())
+                    }
+                });
+            if let Err(error) = binding {
+                failure.get_or_insert(error);
+                continue;
+            }
             if let Err(error) = self
                 .store
                 .revoke_conversation_capability(&request.conversation_id, now)
@@ -54,7 +132,10 @@ impl SessionService {
                 continue;
             }
             match self.store.mark_start_closed(&request.idempotency_key, now) {
-                Ok(()) => worked = true,
+                Ok(()) => {
+                    worked = true;
+                    self.close_confirmations.forget(&request.idempotency_key);
+                }
                 Err(error) => {
                     failure.get_or_insert(error);
                 }

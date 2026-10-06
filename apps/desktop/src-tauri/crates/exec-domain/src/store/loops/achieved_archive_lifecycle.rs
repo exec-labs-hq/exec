@@ -1,7 +1,7 @@
 //! Atomic terminal receipt for archive completion and deliberate restoration.
 
 use super::super::super::db_error;
-use super::super::events::MAX_RUN_EVENTS;
+use super::super::events::prune_workspace_events;
 use rusqlite::{params, Connection};
 
 /// Call inside the same transaction that archives or restores an owned thread.
@@ -43,13 +43,5 @@ pub(in crate::store) fn complete_workspace_archive(
     "#, params![user_id, thread_id, now_ms]).map_err(db_error)?;
     // The terminal receipt is the newest event, so pruning retains it while
     // preserving the existing finite Run timeline limit.
-    db.execute(
-        "DELETE FROM loop_run_events WHERE run_id IN (
-           SELECT id FROM runs WHERE user_id=?1 AND thread_id=?2)
-         AND seq <= (SELECT MAX(recent.seq) FROM loop_run_events AS recent
-                     WHERE recent.run_id=loop_run_events.run_id)-?3",
-        params![user_id, thread_id, MAX_RUN_EVENTS],
-    )
-    .map_err(db_error)?;
-    Ok(())
+    prune_workspace_events(db, user_id, thread_id)
 }

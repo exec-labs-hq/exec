@@ -235,7 +235,7 @@ impl SessionEffects for DaemonSessionEffects {
             return self
                 .runtime
                 .block_on(
-                    exec_domain::harness_host::runtime::close_conversation_for_durable_stop(
+                    exec_domain::harness_host::runtime::acknowledge_conversation_for_durable_stop(
                         self.harness.clone(),
                         user_id.to_string(),
                         conversation_id.to_string(),

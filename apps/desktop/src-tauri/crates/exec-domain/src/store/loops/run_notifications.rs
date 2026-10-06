@@ -67,7 +67,8 @@ impl Store {
                  ORDER BY run.id LIMIT ?3",
             )
             .map_err(db_error)?;
-        let mut all: Vec<OpenRunCondition> = Vec::new();
+        let mut all: Vec<OpenRunCondition> =
+            super::close_failure_conditions::pending(&connection, user_id)?;
         let mut after = String::new();
         loop {
             let page = statement
