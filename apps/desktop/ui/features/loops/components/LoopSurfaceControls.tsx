@@ -21,6 +21,7 @@ export function Pill({
     <button
       type="button"
       role={role}
+      tabIndex={role === 'radio' ? selected ? 0 : -1 : undefined}
       aria-selected={role === 'tab' ? selected : undefined}
       aria-checked={role === 'radio' ? selected : undefined}
       className={`inline-flex h-7 items-center gap-1.5 rounded-sm px-2.5 text-[11.5px] outline-none transition-colors duration-(--duration-fast) focus-visible:bg-accent ${selected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
@@ -42,7 +43,15 @@ export function PillGroup({
   children: React.ReactNode;
   role?: 'tablist' | 'radiogroup';
 }): React.JSX.Element {
-  return <div className="flex items-center gap-0.5" role={role} aria-label={label}>{children}</div>;
+  return <div className="flex items-center gap-0.5" role={role} aria-label={label} onKeyDown={(event) => {
+    if (role !== 'radiogroup' || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    const current = radios.indexOf(event.target as HTMLButtonElement);
+    if (current < 0 || !radios.length) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? radios.length - 1 : (current + (['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1) + radios.length) % radios.length;
+    radios[next]?.focus(); radios[next]?.click();
+  }}>{children}</div>;
 }
 
 export function Divider(): React.JSX.Element {

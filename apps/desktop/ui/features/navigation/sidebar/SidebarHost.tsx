@@ -25,6 +25,7 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
           <SidebarRepositoryPanel
             activeThreadId={props.activeThreadId}
             onDeleteRepository={props.onDeleteRepository}
+            onOpenLoopRun={props.onOpenLoopRun}
             onOpenOrchestrationConversation={props.onOpenOrchestrationConversation}
             onOpenSearch={() => controller.setPaletteOpen(true)}
             onRemoveThread={props.onRemoveThread}

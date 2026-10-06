@@ -184,6 +184,7 @@ export interface EventPayloadMap {
   // Notification events are invalidations. Consumers refetch their snapshots;
   // notification content never travels in a broadcast payload.
   'exec://notifications-changed': EmptyPayload;
+  'exec://notification-activation': {id: string};
   // Delegation events are hints to refetch, never carriers of content. They
   // hold only the affected thread; the renderer re-reads its narrow snapshot.
   'exec://orchestration-changed': OrchestrationChangedPayload;

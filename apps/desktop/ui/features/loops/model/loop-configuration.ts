@@ -112,7 +112,8 @@ export function draftProblem(draft: LoopDraft): string | null {
   if (!draft.projectId) return 'Choose a Project.';
   if (!draft.goal.trim()) return 'Describe what this Loop should do.';
   if (new TextEncoder().encode(draft.goal.trim()).length > 16 * 1024) return 'Keep the goal under 16 KB.';
-  if (draft.scheduled === false) return null;
+  const budgetProblem = !Number.isInteger(draft.timeLimitSeconds) || draft.timeLimitSeconds < 60 || draft.timeLimitSeconds > 28_800 ? 'Choose a time limit between one minute and eight hours.' : null;
+  if (draft.scheduled === false) return budgetProblem;
   if (draft.schedule.weekdays === 0) return 'Choose at least one day.';
   const { times } = draft.schedule;
   if (times.length === 0 || times.length > MAX_TIMES_PER_DAY) return 'Choose one to six times.';
@@ -126,5 +127,17 @@ export function draftProblem(draft: LoopDraft): string | null {
   ) {
     return 'Shorten the time limit so a scheduled execution finishes before the next one is due.';
   }
-  return null;
+  return budgetProblem;
+}
+
+export function budgetMaximum(draft: LoopDraft): number {
+  if (draft.scheduled === false) return 28_800;
+  return Math.max(0, Math.min(28_800, Math.floor((shortestIntervalSeconds(draft.schedule.weekdays, draft.schedule.times) - PURSUIT_MARGIN_SECONDS) / 300) * 300));
+}
+export function budgetChoices(draft: LoopDraft): number[] {
+  const maximum = budgetMaximum(draft);
+  const choices = TIME_LIMITS.filter((seconds) => seconds <= maximum);
+  if (maximum >= 60 && !choices.includes(maximum)) choices.push(maximum);
+  if (Number.isInteger(draft.timeLimitSeconds) && draft.timeLimitSeconds >= 60 && draft.timeLimitSeconds <= maximum && !choices.includes(draft.timeLimitSeconds)) choices.push(draft.timeLimitSeconds);
+  return choices.sort((left, right) => left - right);
 }

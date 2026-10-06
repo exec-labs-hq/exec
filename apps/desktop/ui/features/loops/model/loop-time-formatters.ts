@@ -11,7 +11,7 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatMoment(ms: number | null | undefined): string {
-  if (!ms) return '—';
+  if (!ms) return '-';
   const at = new Date(ms);
   const now = new Date();
   const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

@@ -1,3 +1,4 @@
+import { loopState } from '../model/loop-state.js';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { ChevronRightGlyph } from '../../../components/icons/index.js';
@@ -44,10 +45,7 @@ function LoopRow({
   onOpen: (loopId: string) => void;
 }): React.JSX.Element | null {
   const schedule = loop.schedule;
-  const state =
-    loop.state === 'paused'
-      ? { variant: 'neutral' as const, label: 'Paused' }
-      : { variant: 'success' as const, label: 'Active' };
+  const state = loopState(loop);
 
   return (
     <li>
@@ -65,7 +63,7 @@ function LoopRow({
             <span className="truncate text-[13px] font-medium text-foreground">
               {loop.name}
             </span>
-            <StatePill variant={state.variant} label={state.label} quiet />
+            <StatePill variant={state.variant} label={state.label} title={state.title} quiet />
           </span>
           <span className="mt-0.5 flex min-w-0 items-center text-[11.5px] text-muted-foreground">
             <span className="truncate">{loop.projectName}</span>

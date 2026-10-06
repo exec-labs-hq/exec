@@ -19,6 +19,7 @@ export interface SidebarProps {
   onOpenTask: (conversationId: string) => void;
   onArchiveTask?: (conversationId: string) => void | Promise<void>;
   onLoadMoreTasks?: () => void;
+  onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
 }
 

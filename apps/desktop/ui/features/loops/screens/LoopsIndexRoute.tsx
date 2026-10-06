@@ -7,12 +7,10 @@ import { LOOP_TEMPLATES_ROUTE, loopRoute, projectLoopsRoute } from '../model/rou
 /** The index route retains the three existing entries into one editable draft. */
 export function LoopsIndexRoute({
   projectId,
-  organizationId,
   controller,
   onNavigate,
 }: {
   projectId: string | null;
-  organizationId: string | null;
   controller: LoopsRootController;
   onNavigate: (route: string) => void;
 }): React.JSX.Element {
@@ -20,7 +18,6 @@ export function LoopsIndexRoute({
     <>
       <LoopsPage
         projectId={projectId}
-        organizationId={organizationId}
         onSelectProject={(selected) =>
           onNavigate(selected ? projectLoopsRoute(selected) : 'loops')
         }

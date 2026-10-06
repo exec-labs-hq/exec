@@ -19,3 +19,7 @@ export async function loopRunResume(
     loop_id: loopId, resume_pursuit_id: pursuitId, request_id: requestId, message,
   }));
 }
+
+export async function loopRunStart(loopId: string, requestId: string): Promise<LoopResumeReceipt> {
+  return decodeLoopResumeReceipt(await invokeFinite<unknown>('loop_run_start', {loop_id: loopId, request_id: requestId}));
+}

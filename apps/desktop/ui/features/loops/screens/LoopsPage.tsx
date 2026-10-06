@@ -7,7 +7,6 @@ import { COLUMN, LoopsHeader, LoopsScreen } from '../components/LoopSurfaceLayou
 import { useLoopsPageController } from '../hooks/useLoopsPageController.js';
 
 export interface LoopsPageProps {
-  organizationId: string | null;
   /** When set, the index shows one Project's Loops and says so. */
   projectId: string | null;
   onOpenLoop: (loopId: string) => void;
@@ -27,7 +26,7 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
       <LoopsScreen>
         <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
           <LoopsHeader
-            title="Loop"
+            title="Loops"
             subtitle="Loops run until their goal is achieved."
           />
           <LoopsGridSkeleton />
@@ -40,7 +39,7 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
     <LoopsScreen>
       <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
         <LoopsHeader
-          title="Loop"
+          title="Loops"
           subtitle="Loops run until their goal is achieved."
         />
         {controller.loops.length === 0 ? (

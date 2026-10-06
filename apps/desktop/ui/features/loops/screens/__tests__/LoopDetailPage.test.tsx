@@ -54,15 +54,15 @@ test('edits a recurring definition, with run history on this page', async () => 
   expect(host.textContent).toContain('Daily at 01:00');
   expect(host.textContent).not.toContain('Goal board');
   await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => button.textContent === 'Edit schedule')?.click());
+    .find((button) => button.textContent === 'Edit')?.click());
   expect(onEdit).toHaveBeenCalledOnce();
 });
 
-test('the active detail screen has no Loop run-history dependency', () => {
+test('the detail screen offers durable Run admission without Console internals', () => {
   const detail = read('../LoopDetailPage.tsx');
 
   expect(detail).not.toContain('useLoopRuns');
   expect(detail).not.toContain('LoopDetailRunsTab');
-  expect(detail).not.toContain('Run now');
+  expect(detail).toContain('Run now');
   expect(detail).not.toContain('console/');
 });

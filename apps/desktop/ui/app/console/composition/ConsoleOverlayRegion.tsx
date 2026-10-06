@@ -1,3 +1,4 @@
+import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
 import { SettingsOverlay, routeForSettingsTab, settingsTabForRoute } from '../../../features/settings/public.js';
 import { UsageModalHost } from '../../../features/usage/public.js';
@@ -10,6 +11,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
   const { root, shell } = ports;
   const { route, routeState, usage, health, voice } = root;
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
+  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigate);
   return (
     <>
       <SettingsOverlay
@@ -31,7 +33,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         }}
         onClose={shell.closeSettings}
         onNavigate={shell.navigate}
-        onOpenNotification={(view) => { if (view.action) shell.navigate(view.action.route); }}
+        onOpenNotification={(view) => { if (view.action) void openNotice(view.id); }}
       />
       <UsageModalHost
         scope={usage.scope}

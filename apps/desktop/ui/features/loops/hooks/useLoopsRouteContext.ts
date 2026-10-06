@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 
-import { useOrganization } from '../../../organization/OrganizationProvider.js';
 import { parseLoopsRoute, type LoopsRoute } from '../model/route.js';
 
 export interface UseLoopsRouteContextOptions {
@@ -9,7 +8,6 @@ export interface UseLoopsRouteContextOptions {
 }
 
 export interface LoopsRouteContext {
-  activeOrganizationId: string | null;
   route: LoopsRoute | null;
 }
 
@@ -18,14 +16,12 @@ export function useLoopsRouteContext({
   clearDraftOutsideNewRoute,
   route,
 }: UseLoopsRouteContextOptions): LoopsRouteContext {
-  const { active } = useOrganization();
 
   useEffect(() => {
     clearDraftOutsideNewRoute(route);
   }, [clearDraftOutsideNewRoute, route]);
 
   return {
-    activeOrganizationId: active?.id ?? null,
     route: parseLoopsRoute(route),
   };
 }

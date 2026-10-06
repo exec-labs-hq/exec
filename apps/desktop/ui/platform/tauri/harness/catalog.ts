@@ -17,3 +17,8 @@ export const getHarnessModels = (threadId: string, harnessId: string): Promise<M
       thread_id: threadId,
       harness_id: harnessId,
     });
+
+/** Discover models from an owned Project without creating a hidden worktree. */
+export const getRepositoryHarnessModels = (repositoryId: string, harnessId: string): Promise<ModelsListResult> =>
+  isBrowserPreview ? Promise.resolve({ op: 'models.list', harnessId, models: [] })
+    : invokeHarness<ModelsListResult>('harness_models', { repository_id: repositoryId, harness_id: harnessId });

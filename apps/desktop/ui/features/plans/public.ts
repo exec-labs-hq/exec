@@ -4,3 +4,7 @@ export type { PlansRouteScreenProps } from './screens/PlansRouteScreen.js';
 export { useOpenPlanInWorkspace } from './workspace/useOpenPlanInWorkspace.js';
 export type { PlanFileTarget } from './workspace/useOpenPlanInWorkspace.js';
 export { isPlansRoute } from './model/route.js';
+
+export { planBoardList } from './api/plans.js';
+export { planLaneTitle } from './model/plan-board.js';
+export type { PlanBoardItem } from './model/plan-board.js';

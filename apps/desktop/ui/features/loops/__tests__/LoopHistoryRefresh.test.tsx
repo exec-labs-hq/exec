@@ -49,3 +49,11 @@ test('a Loop change refresh retains loaded older history while updating the late
   expect(host.textContent).toContain('Latest report refreshed');
   expect(host.textContent).toContain('Run #1');
 });
+
+test('a history row expands its saved facts and opens the exact Run on request',async()=>{
+ const onOpenRun=vi.fn();await act(async()=>root.render(<LoopRunsSection loopId="loop-1" onOpenRun={onOpenRun}/>));
+ const row=host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;expect(row.getAttribute('aria-expanded')).toBe('false');
+ await act(async()=>row.click());expect(row.getAttribute('aria-expanded')).toBe('true');
+ expect(host.textContent).toContain('Goal for this Run');expect(host.textContent).toContain('Verify the fixture.');
+ await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Open Run')!.click());expect(onOpenRun).toHaveBeenCalledWith('run-2');
+});

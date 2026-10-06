@@ -78,6 +78,7 @@ export function useLoopsRootDrafts({
       name: template.name,
       goal: template.goal,
       timeLimitSeconds: template.timeLimitSeconds,
+      settings: {...emptyDraft().settings!, planPolicy: 'none'},
       schedule: { ...template.schedule, timezone: base.schedule.timezone },
     });
   }, [defaultProjectId, startDraft]);

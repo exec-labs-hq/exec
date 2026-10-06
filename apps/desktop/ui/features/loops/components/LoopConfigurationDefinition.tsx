@@ -62,7 +62,7 @@ export function LoopConfigurationDefinition({
           id="loop-goal"
           label="Goal"
           isLabelHidden
-          placeholder="Compare every direct dependency against its latest release and flag anything with a breaking change."
+          placeholder="Every direct dependency is on its latest release, or has a recorded reason it is not."
           rows={4}
           value={draft.goal}
           onChange={(goal) => onUpdate({ goal })}

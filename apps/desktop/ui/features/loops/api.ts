@@ -60,6 +60,12 @@ function decodeScheduleDefinition(value: unknown): LoopView {
     id: stringValue(definition.loopId, 'loopId'),
     projectId: stringValue(definition.repositoryId, 'repositoryId'),
     projectName: stringValue(definition.repositoryName, 'repositoryName'),
+    ...(definition.latestRunId !== undefined ? {
+      latestRunId: nullableString(definition.latestRunId, 'latestRunId'),
+      latestRunPhase: definition.latestRunPhase === null ? null : enumValue(definition.latestRunPhase, ['queued','preparing','running','needs_human','settled'] as const, 'latestRunPhase'),
+      latestRunNeedsHuman: booleanValue(definition.latestRunNeedsHuman),
+      latestRunVerdict: definition.latestRunVerdict == null ? null : enumValue(definition.latestRunVerdict, ['achieved','continue','blocked'] as const, 'latestRunVerdict'),
+    } : {}),
     name: stringValue(definition.name, 'name'),
     goal: stringValue(definition.goal, 'goal'),
     state: enumValue(definition.state, ['enabled', 'paused'], 'state'),

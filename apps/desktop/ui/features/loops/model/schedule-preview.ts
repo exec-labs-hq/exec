@@ -105,13 +105,13 @@ export function isSameDay(left: Date, right: Date): boolean {
 }
 
 /** The zones offered by the timezone control. */
-export function timezoneOptions(): Array<{ value: string; label: string }> {
+export function timezoneOptions(saved?: string): Array<{ value: string; label: string }> {
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const all =
     typeof Intl.supportedValuesOf === 'function'
       ? Intl.supportedValuesOf('timeZone')
       : [device];
-  const rest = all.filter((zone) => zone !== device);
+  const rest = [...new Set(['UTC', ...(saved ? [saved] : []), ...all])].filter((zone) => zone !== device);
   return [
     { value: device, label: `${device} (this computer)` },
     ...rest.map((zone) => ({ value: zone, label: zone })),

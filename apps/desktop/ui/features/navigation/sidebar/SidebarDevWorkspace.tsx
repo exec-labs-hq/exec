@@ -1,3 +1,5 @@
+import { LoopWorkspaceSidebarMark, LoopWorkspacePausedAction } from '../../loops/public.js';
+import { SidebarSecondaryWorktreeRow } from './SidebarSecondaryWorktreeRow.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch } from 'lucide-react';
 import { getGitStatus } from '../../../platform/tauri/git/workspace.js';
@@ -27,6 +29,7 @@ export interface SidebarDevWorkspaceProps {
   onRemoveThread?: (threadId: string) => void;
   orchestrationRuns: Map<string, RunView>;
   orchestrationAgents: Map<string, string[]>;
+  onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (
     threadId: string,
     conversationId: string,
@@ -46,6 +49,7 @@ export function SidebarDevWorkspace({
   onRemoveThread,
   orchestrationRuns,
   orchestrationAgents,
+  onOpenLoopRun,
   onOpenOrchestrationConversation,
   initialGitDiff,
 }: SidebarDevWorkspaceProps): React.JSX.Element {
@@ -152,11 +156,14 @@ export function SidebarDevWorkspace({
         {/* Top Line: Worktree Glyph, Name & Top-Right Status Indicator */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
+            <LoopWorkspaceSidebarMark thread={activeThread} />
             <GitBranch className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" />
             <span className="truncate text-[11px] font-normal text-muted-foreground group-hover:text-foreground">
               {activeWorktreeName}
             </span>
           </div>
+
+          <LoopWorkspacePausedAction thread={activeThread} onOpenLoopRun={onOpenLoopRun} />
 
           {/* Top Right Live Status Indicator (Ultra-smooth vector icon + Tooltip) */}
           <div className="flex size-5 shrink-0 items-center justify-center">
@@ -229,12 +236,13 @@ export function SidebarDevWorkspace({
 
       {/* Secondary Worktrees under this Project (Aligned indentation) */}
       {visibleSecondaryThreads.map((thread) => (
-        <SecondaryWorktreeRow
+        <SidebarSecondaryWorktreeRow
           key={thread.id}
           thread={thread}
           run={orchestrationRuns.get(thread.id)}
           threadAgents={orchestrationAgents.get(thread.id) ?? []}
           onNavigate={onNavigate}
+          onOpenLoopRun={onOpenLoopRun}
         />
       ))}
       {secondaryThreads.length > 4 && (
@@ -247,45 +255,6 @@ export function SidebarDevWorkspace({
           {showAll ? 'Show less' : `Show more (${secondaryThreads.length - 4})`}
         </button>
       )}
-    </div>
-  );
-}
-
-/**
- * A worktree that is not the active one still runs workers, and the person
- * deciding where to look needs that from the row itself.
- */
-function SecondaryWorktreeRow({
-  thread,
-  run,
-  threadAgents = [],
-  onNavigate,
-}: {
-  thread: Thread;
-  run: RunView | undefined;
-  threadAgents?: string[];
-  onNavigate: (target: string) => void;
-}): React.JSX.Element {
-  const workers = workerItems(run, threadAgents);
-  const status = deriveWorktreeStatus(run, thread, workers);
-  return (
-    <div className="group flex items-end gap-1 rounded-sm hover:bg-accent/20">
-      <button
-        type="button"
-        onClick={() => onNavigate(`thread:${thread.id}`)}
-        className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-sm py-1 pl-2.5 pr-2 text-left text-[11.5px] text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
-          <GitBranch className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" />
-          <span className="truncate">{worktreeDisplayName(thread)}</span>
-        </div>
-        <span className="flex size-5 shrink-0 items-center justify-center">
-          {(workers.length > 0 ||
-            Boolean(run || thread.activity || thread.queued)) && (
-            <SidebarStatusIcon status={status} focusable={false} />
-          )}
-        </span>
-      </button>
     </div>
   );
 }

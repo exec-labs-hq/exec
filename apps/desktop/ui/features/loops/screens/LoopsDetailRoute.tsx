@@ -1,9 +1,12 @@
+import { useLoopRunStart } from '../runtime/useLoopRunStart.js';
+import { loopRunRoute } from '../model/route.js';
 import { Button } from '@astryxdesign/core/Button';
 
 import { LoopConfigurationPage } from './LoopConfigurationPage.js';
 import { draftFromLoop, type LoopDraft } from '../model/loop-configuration.js';
 import { LoopDetailPage } from './LoopDetailPage.js';
-import type { Repository } from '../../../entities/workspace/model/workspace.js';
+import type { PlanFileTarget } from '../../plans/public.js';
+import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
 import { LoopActionConfirmations } from '../components/LoopActionConfirmations.js';
 import { LoopsNotice } from '../components/LoopsNotice.js';
 import type { LoopsRootController } from '../hooks/useLoopsRootController.js';
@@ -15,13 +18,18 @@ export function LoopsDetailRoute({
   projects,
   controller,
   onNavigate,
+  onOpenWorkspace, workspaceThreads, onOpenPlan,
 }: {
   route: Extract<LoopsRoute, { kind: 'loop' }>;
   projects: Repository[];
   controller: LoopsRootController;
   onNavigate: (route: string) => void;
+  workspaceThreads?: Thread[];
+  onOpenPlan?: (target: PlanFileTarget) => Promise<void>;
+  onOpenWorkspace?: (threadId: string, conversationId: string) => void;
 }): React.JSX.Element {
   const loop = controller.loop;
+  const start = useLoopRunStart(route.loopId, onOpenWorkspace, (loopId, runId) => onNavigate(loopRunRoute(loopId, runId)), loop?.latestRunId ?? null);
   if (!loop) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-6">
@@ -44,8 +52,14 @@ export function LoopsDetailRoute({
     <>
       <LoopDetailPage
         loop={loop}
-        busy={controller.busy}
+        workspaceThreads={workspaceThreads} onOpenPlan={onOpenPlan}
+        busy={controller.busy || start.busy}
         onBack={() => onNavigate('loops')}
+        onRun={() => void start.start()}
+        startStatus={start.status}
+        startError={start.error}
+        onOpenRun={(runId) => onNavigate(loopRunRoute(route.loopId, runId))}
+        onOpenWorkspace={start.canOpenWorkspace ? start.openWorkspace : undefined}
         onEdit={() => controller.setDraft(draftFromLoop(loop))}
         onTogglePause={() => controller.togglePause(loop)}
         onDelete={() => controller.setConfirmDelete(loop)}
@@ -75,8 +89,8 @@ function EditLoopRoute({
 }): React.JSX.Element {
   return (
     <LoopConfigurationPage
-      heading="Edit schedule"
-      submitLabel="Save schedule"
+      heading="Edit Loop"
+      submitLabel="Save Loop"
       draft={loopDraft}
       projects={projects}
       busy={controller.busy}

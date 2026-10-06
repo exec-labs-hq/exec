@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { subscribeLoopsNotice } from '../runtime/route-notice.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   loopArchive,
@@ -24,10 +25,13 @@ export function useLoopsRootController({
   draftNotice,
   onNavigate,
 }: LoopsRootProps) {
+  const mounted = useRef(true);
+  useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
   const { loops, refresh } = useLoops();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => subscribeLoopsNotice(setNotice), []);
   const [confirmDelete, setConfirmDelete] = useState<LoopView | null>(null);
   const drafts = useLoopsRootDrafts({
     route,
@@ -52,28 +56,31 @@ export function useLoopsRootController({
     setError(null);
     try {
       await work();
+      if (!mounted.current) return;
       await refresh();
       if (success) setNotice(success);
     } catch (failure) {
-      setError(errorText(failure));
+      if (mounted.current) setError(errorText(failure));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }, [refresh]);
 
   const createLoop = useCallback((draft: LoopDraft): void => {
     void run(async () => {
       await loopCreate(toScheduleDefinition(draft));
+      if (!mounted.current) return;
       drafts.setDraft(null);
       onNavigate('loops');
-    }, 'Schedule created');
+    }, 'Loop created');
   }, [drafts, onNavigate, run]);
 
   const updateLoop = useCallback((target: LoopView, draft: LoopDraft, state = target.state): void => {
     void run(async () => {
       await loopUpdate(target.id, target.version, toScheduleDefinition(draft), state);
+      if (!mounted.current) return;
       drafts.setDraft(null);
-    }, 'Schedule saved');
+    }, 'Loop saved');
   }, [drafts, run]);
 
   const togglePause = useCallback((target: LoopView): void => {
@@ -87,8 +94,9 @@ export function useLoopsRootController({
     if (!target) return;
     void run(async () => {
       await loopArchive(target.id, target.version);
+      if (!mounted.current) return;
       onNavigate('loops');
-    }, 'Schedule deleted');
+    }, 'Loop deleted');
   }, [confirmDelete, onNavigate, run]);
 
   const dismiss = useCallback(() => {

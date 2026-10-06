@@ -71,15 +71,19 @@ export function useLoopRunResume(
   useEffect(() => {
     const page = next.snapshot;
     if (!pending || !page || snapshot?.run.resumedBy !== pending.runId) return;
-    if (page.pause && page.run.phase === 'settled') { setStage('paused'); return; }
+    if (page.pause || page.run.phase === 'needs_human') {
+      setStage('paused');
+      if (opened.current !== page.run.id) {opened.current = page.run.id; onOpenRun(loopId, page.run.id);}
+      return;
+    }
     if (page.run.phase === 'settled') { setStage('complete'); return; }
     const workspace = page.workspace;
-    if (stage === 'starting' && Date.now() - pending.atMs < 60_000 && (page.run.phase === 'running' || page.run.phase === 'needs_human') && workspace && !workspace.archived && workspace.conversationId
+    if (stage === 'starting' && Date.now() - pending.atMs < 60_000 && page.run.phase === 'running' && workspace && !workspace.archived && workspace.conversationId
       && workspace.conversationId !== snapshot.workspace?.conversationId && opened.current !== page.run.id) {
       opened.current = page.run.id;
       onOpenWorkspace(workspace.threadId, workspace.conversationId);
     }
-  }, [next.snapshot, onOpenWorkspace, pending, snapshot, stage]);
+  }, [loopId, next.snapshot, onOpenRun, onOpenWorkspace, pending, snapshot, stage]);
 
   const busy = stage === 'submitting' || stage === 'starting' || stage === 'still_starting';
   const problem = answerProblem(answer, snapshot?.resume.messageRequired ?? false);
@@ -87,7 +91,7 @@ export function useLoopRunResume(
   const boundWorkspace = next.snapshot?.workspace;
   const canOpenWorkspace = Boolean(pending && snapshot?.run.resumedBy === pending.runId && boundWorkspace?.conversationId
     && !boundWorkspace.archived && boundWorkspace.conversationId !== snapshot?.workspace?.conversationId
-    && ['running', 'needs_human'].includes(next.snapshot?.run.phase ?? ''));
+    && !next.snapshot?.pause && next.snapshot?.run.phase === 'running');
   return {
     answer, setAnswer, stage, error, busy, problem, refusal, resume,
     answerLocked: busy || Boolean(request.current && error),

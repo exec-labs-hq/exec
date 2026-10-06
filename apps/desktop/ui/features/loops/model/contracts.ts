@@ -29,6 +29,10 @@ export interface LoopView {
   settings?: LoopSettings;
   planRef?: string | null;
   completedAtMs?: number | null;
+  latestRunId?: string | null;
+  latestRunPhase?: 'queued' | 'preparing' | 'running' | 'needs_human' | 'settled' | null;
+  latestRunNeedsHuman?: boolean;
+  latestRunVerdict?: 'achieved' | 'continue' | 'blocked' | null;
   pause?: {source: 'user' | 'system'; reason: string | null; pursuitId: string | null} | null;
 }
 

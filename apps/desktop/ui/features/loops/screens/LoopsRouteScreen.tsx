@@ -9,7 +9,7 @@ export interface LoopsRouteScreenProps extends Omit<LoopsRootProps, 'route'> {
 export function LoopsRouteScreen({ route, ...props }: LoopsRouteScreenProps): React.JSX.Element {
   return (
     <section className="relative min-h-0 flex-1 overflow-hidden" hidden={!route}>
-      {route ? <LoopsRoot route={route} {...props} /> : null}
+      {route ? <LoopsRoot key={props.userId ?? 'preview'} route={route} {...props} /> : null}
     </section>
   );
 }

@@ -11,6 +11,7 @@ import { SidebarRepositoryGroup } from './SidebarRepositoryGroup.js';
 export function SidebarRepositoryPanel({
   activeThreadId,
   onDeleteRepository,
+  onOpenLoopRun,
   onOpenOrchestrationConversation,
   onOpenSearch: _onOpenSearch,
   onRepositoryAction,
@@ -25,7 +26,7 @@ export function SidebarRepositoryPanel({
   setRepositoryMenuOpen,
   startRepositoryWork: _startRepositoryWork,
   workspace,
-}: Pick<SidebarProps, 'activeThreadId' | 'onDeleteRepository' | 'onOpenOrchestrationConversation' | 'onRepositoryAction' | 'onRemoveThread' | 'workspace'> & {
+}: Pick<SidebarProps, 'activeThreadId' | 'onDeleteRepository' | 'onOpenLoopRun' | 'onOpenOrchestrationConversation' | 'onRepositoryAction' | 'onRemoveThread' | 'workspace'> & {
   onOpenSearch?: () => void;
   openRepositoryTarget: (target: string) => void;
   orchestrationAgents: Map<string, string[]>;
@@ -96,6 +97,7 @@ export function SidebarRepositoryPanel({
                 onDeleteRepository={() => onDeleteRepository(repository.id)}
                 orchestrationRuns={orchestrationRuns}
                 orchestrationAgents={orchestrationAgents}
+                onOpenLoopRun={onOpenLoopRun}
                 onOpenOrchestrationConversation={onOpenOrchestrationConversation}
               />
             ))

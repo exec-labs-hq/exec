@@ -45,3 +45,14 @@ export const notificationsReconcile = (
   open: OpenCondition[],
 ): Promise<void> =>
   isBrowserPreview ? Promise.resolve() : invokeFinite('exec_reconcile_notifications', { source, open });
+
+export type NotificationTarget = {kind: 'loop_run'; loopId: string; runId: string} | {kind: 'loop'; loopId: string} | {kind: 'loops_index'; notice: string | null};
+export async function resolveNotificationTarget(notificationId: string): Promise<NotificationTarget> {
+  const value = await invokeFinite<unknown>('exec_resolve_notification_target', {notification_id: notificationId});
+  if (!value || typeof value !== 'object') throw new Error('Notification target is invalid.');
+  const target = value as Record<string, unknown>;
+  if (target.kind === 'loop_run' && typeof target.loopId === 'string' && typeof target.runId === 'string') return {kind: target.kind, loopId: target.loopId, runId: target.runId};
+  if (target.kind === 'loop' && typeof target.loopId === 'string') return {kind: target.kind, loopId: target.loopId};
+  if (target.kind === 'loops_index' && (target.notice === null || typeof target.notice === 'string')) return {kind: target.kind, notice: target.notice};
+  throw new Error('Notification target is invalid.');
+}

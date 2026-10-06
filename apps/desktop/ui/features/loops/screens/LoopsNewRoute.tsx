@@ -9,12 +9,10 @@ import { loopRoute, projectLoopsRoute } from '../model/route.js';
 /** New Loop remains a drawer over the index so its destination stays visible. */
 export function LoopsNewRoute({
   projects,
-  organizationId,
   controller,
   onNavigate,
 }: {
   projects: Repository[];
-  organizationId: string | null;
   controller: LoopsRootController;
   onNavigate: (route: string) => void;
 }): React.JSX.Element {
@@ -25,8 +23,7 @@ export function LoopsNewRoute({
       <div className="h-full" aria-hidden="true" inert>
         <LoopsPage
           projectId={null}
-          organizationId={organizationId}
-          onSelectProject={(selected) =>
+            onSelectProject={(selected) =>
             onNavigate(selected ? projectLoopsRoute(selected) : 'loops')
           }
           onOpenLoop={(loopId) => onNavigate(loopRoute(loopId))}
@@ -37,8 +34,8 @@ export function LoopsNewRoute({
         />
       </div>
       <LoopConfigurationDrawer
-        heading="New schedule"
-        submitLabel="Create schedule"
+        heading="New Loop"
+        submitLabel="Create Loop"
         draft={current}
         projects={projects}
         busy={controller.busy}

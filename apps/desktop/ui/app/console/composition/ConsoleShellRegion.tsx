@@ -1,3 +1,4 @@
+import { loopRunRoute } from '../../../features/loops/public.js';
 import { ConsoleSidebarRegion } from '../shell/ConsoleSidebarRegion.js';
 import { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
 import type { ComponentProps } from 'react';
@@ -67,6 +68,7 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onOpenTask: lifecycle.openTaskConversation,
         onArchiveTask: lifecycle.archiveTask,
         onLoadMoreTasks: () => void taskRuntimeState.loadMoreTasks(),
+        onOpenLoopRun: (loopId, runId) => shell.navigate(loopRunRoute(loopId, runId)),
         onOpenOrchestrationConversation: ports.workspaceCommands.openThreadConversation,
       }} />
       <ProjectFlowOverlays
@@ -97,6 +99,7 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
           completionOperation: shell.operation,
           onCancelCompletion: shell.cancelCurrentOperation,
         }}
+        repositories={root.workspace.repositories}
         repositoryDeleteTargetId={root.repositoryDeleteTargetId}
         onDeleteTargetChange={root.setRepositoryDeleteTargetId}
         onDeleteRepository={(repositoryId) => void document.deleteProject(repositoryId)}

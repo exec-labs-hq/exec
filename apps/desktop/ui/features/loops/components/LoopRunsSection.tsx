@@ -1,177 +1,57 @@
-import { useEffect, useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-
-import { ChevronDownGlyph, ChevronRightGlyph } from '../../../components/icons/index.js';
+import { LoopRunHistoryRow } from './LoopRunHistoryRow.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { on } from '../../../platform/tauri/events.js';
 import { loopGet } from '../api/runs.js';
 import type { LoopRun } from '../model/loop-run.js';
-import { runRestartLabel } from '../model/run-restart-label.js';
-import { SidebarStatusIcon, type WorktreeStatus } from '../../navigation/sidebar/SidebarStatusIcon.js';
 import { formatMoment } from '../model/loop-time-formatters.js';
 
-function deriveRunStatus(run: LoopRun): WorktreeStatus {
-  if (
-    run.phase === 'needs_human' ||
-    run.outcome === 'failed' ||
-    run.outcome === 'time_limit_exceeded'
-  ) {
-    return { state: 'attention', label: 'Needs attention' };
-  }
-  if (run.phase === 'running' || run.phase === 'preparing') {
-    return { state: 'working', label: 'Working' };
-  }
-  if (run.outcome === 'stopped') {
-    return { state: 'parked', label: 'Stopped' };
-  }
-  if (run.phase === 'settled' && run.outcome === 'succeeded') {
-    return { state: 'ready', label: 'Completed' };
-  }
-  return { state: 'queued', label: 'Scheduled' };
-}
-
-function runDurationLabel(startedAtMs: number | null, endedAtMs: number | null): string | null {
-  if (!startedAtMs) return null;
-  const end = endedAtMs ?? Date.now();
-  const seconds = Math.max(1, Math.round((end - startedAtMs) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  return `${minutes}m ${remainingSeconds}s`;
-}
-
-/** Expandable schedule runs matching the Settings worker role aesthetic. */
-export function LoopRunsSection({ loopId }: { loopId: string }): React.JSX.Element {
+export function LoopRunsSection({loopId, onOpenRun}: {loopId: string; onOpenRun?: (runId: string) => void}): React.JSX.Element {
   const [runs, setRuns] = useState<LoopRun[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    loopGet(loopId)
-      .then((detail) => {
-        if (active) {
-          setRuns(detail.runs.items);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+  const reading = useRef(false);
+  const loadedOlder = useRef(false);
+  const refreshQueued = useRef(false);
+  const latestRead = useRef<(after?: string) => Promise<void>>(async () => undefined);
+  const read = useCallback(async (after?: string) => {
+    if (reading.current) {if (!after) refreshQueued.current = true; return;}
+    reading.current = true;
+    const epoch = generation.current; setLoading(true);
+    try {
+      const result = await loopGet(loopId, after);
+      if (epoch !== generation.current) return;
+      setRuns((old) => after
+        ? [...old, ...result.runs.items.filter((run) => !old.some((item) => item.id === run.id))]
+        : [...result.runs.items, ...old.filter((run) => !result.runs.items.some((item) => item.id === run.id))]);
+      if (after) loadedOlder.current = true;
+      if (after || !loadedOlder.current) setCursor(result.runs.nextCursor); setError(null);
+    } catch {if (epoch === generation.current) setError("Couldn't load Runs.");}
+    finally {if (epoch === generation.current) {
+      reading.current = false; setLoading(false);
+      if (refreshQueued.current) {refreshQueued.current = false; void latestRead.current();}
+    }}
   }, [loopId]);
-
-  if (loading && runs.length === 0) {
-    return (
-      <div className="mt-6 rounded-card border border-border bg-card/60 p-4 text-center text-[12px] text-muted-foreground">
-        Loading run history...
-      </div>
-    );
-  }
-
-  return (
-    <section className="mt-6">
-      <div className="mb-2 flex items-baseline justify-between px-1">
-        <h2 className="text-[11.5px] font-medium text-muted-foreground">
-          Run history ({runs.length})
-        </h2>
-        <span className="text-[11px] text-muted-foreground">Authoritative execution log</span>
-      </div>
-
-      <div className="overflow-hidden rounded-card border border-border/70 bg-card/60 shadow-inset-hairline divide-y divide-border/60">
-        {runs.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[12.5px] text-muted-foreground">
-            No runs recorded yet for this schedule.
-          </div>
-        ) : (
-          runs.map((run) => {
-            const isExpanded = expandedRunId === run.id;
-            const status = deriveRunStatus(run);
-            const duration = runDurationLabel(run.startedAtMs, run.endedAtMs);
-            const restart = runRestartLabel(run.reseatCount);
-
-            return (
-              <div key={run.id}>
-                <button
-                  type="button"
-                  onClick={() => setExpandedRunId(isExpanded ? null : run.id)}
-                  aria-expanded={isExpanded}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
-                >
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-muted/60 text-muted-foreground transition-colors">
-                    <Icon icon={isExpanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
-                  </span>
-
-                  <div className="flex shrink-0 items-center">
-                    <SidebarStatusIcon status={status} />
-                  </div>
-
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-foreground">
-                        Run #{run.attemptNo}
-                      </span>
-                      <span className="rounded-sm bg-muted/70 px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground capitalize">
-                        {run.phase.replace('_', ' ')}
-                      </span>
-                      {run.outcome && (
-                        <span className="text-[11px] font-medium text-muted-foreground capitalize">
-                          ({run.outcome.replace('_', ' ')})
-                        </span>
-                      )}
-                    </span>
-                    {run.briefSnapshot && (
-                      <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
-                        {run.briefSnapshot}
-                      </span>
-                    )}
-                  </span>
-
-                  <div className="flex shrink-0 items-center gap-3 font-mono text-[11.5px] text-muted-foreground">
-                    {duration && <span>{duration}</span>}
-                    {run.startedAtMs && <span>{formatMoment(run.startedAtMs)}</span>}
-                  </div>
-                </button>
-
-                {isExpanded && (
-                  <div className="border-t border-border/60 bg-muted/15 px-4 py-3.5">
-                    <div className="flex flex-col gap-2.5 text-[12px]">
-                      <div>
-                        <span className="text-[11px] font-medium text-muted-foreground">
-                          Summary
-                        </span>
-                        <p className="mt-1 text-foreground leading-relaxed">
-                          {run.briefSnapshot || 'No brief summary available.'}
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3 pt-2 text-[11.5px] sm:grid-cols-4">
-                        <div>
-                          <span className="text-muted-foreground">Trigger</span>
-                          <p className="font-medium text-foreground capitalize">{run.trigger}</p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Restarts</span>
-                          <p className="font-medium text-foreground">{restart || 'None'}</p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Started</span>
-                          <p className="font-mono text-foreground">{formatMoment(run.startedAtMs)}</p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Ended</span>
-                          <p className="font-mono text-foreground">{formatMoment(run.endedAtMs)}</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
-    </section>
-  );
+  latestRead.current = read;
+  useEffect(() => {
+    loadedOlder.current = false; refreshQueued.current = false;
+    ++generation.current; reading.current = false; setRuns([]); setCursor(null); void read();
+    const off = on('exec://loops-changed', () => void read());
+    const timer = window.setInterval(() => void read(), 5000);
+    return () => {++generation.current; reading.current = false; window.clearInterval(timer); void off.then((unlisten) => unlisten()).catch(() => undefined);};
+  }, [read]);
+  const groups = new Map<string, LoopRun[]>();
+  for (const run of runs) {const key = run.pursuitId ?? run.id; groups.set(key, [...(groups.get(key) ?? []), run]);}
+  return <section className="mt-6 space-y-3" aria-label="Run history">
+    <h2 className="text-[11.5px] font-medium text-muted-foreground">Run history</h2>
+    {error && <div role="alert" className="flex items-center gap-3 text-[12px] text-destructive">{error}<Button label="Try again" size="sm" variant="secondary" onClick={() => void read()} /></div>}
+    {loading && runs.length === 0 ? <p role="status" className="text-[12px] text-muted-foreground">Loading run history...</p> : runs.length === 0 && !error ? <p className="text-[12px] text-muted-foreground">No Runs yet. Use Run now or wait for the schedule.</p> : null}
+    {[...groups].map(([id, items]) => <div key={id} className="overflow-hidden rounded-card border border-border bg-card/60">
+      <div className="bg-muted/20 px-4 py-2 text-[11.5px] text-muted-foreground">Pursuit - {formatMoment(items[items.length - 1]?.createdAtMs ?? null)}</div>
+      <ul className="divide-y divide-border">{items.map((run) => <LoopRunHistoryRow key={run.id} run={run} onOpenRun={onOpenRun} />)}</ul>
+    </div>)}
+    {cursor && <Button label="Load older Runs" size="sm" variant="secondary" isDisabled={loading} onClick={() => void read(cursor)} />}
+  </section>;
 }

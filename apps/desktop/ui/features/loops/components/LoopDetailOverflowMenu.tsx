@@ -11,7 +11,7 @@ export function LoopDetailOverflowMenu({ loop, onTogglePause, onDelete }: {
     <OverflowMenu
       label={`More actions for ${loop.name}`}
       items={[
-        { id: 'pause', label: loop.state === 'paused' ? 'Resume Loop' : 'Pause Loop', onSelect: onTogglePause },
+        ...(loop.schedule ? [{ id: 'pause', label: loop.state === 'paused' ? 'Resume Loop' : 'Pause Loop', onSelect: onTogglePause }] : []),
         { id: 'delete', label: 'Delete Loop', destructive: true, onSelect: onDelete },
       ]}
     />

@@ -36,7 +36,7 @@ afterEach(async () => {
 test('row remains a labelled keyboard button with one open callback', async () => {
   const onOpenLoop = vi.fn();
   await act(async () => root.render(<LoopsIndexTable loops={[sample]} onOpenLoop={onOpenLoop} />));
-  const row = host.querySelector<HTMLButtonElement>('[aria-label="Dependency drift, Active"]');
+  const row = host.querySelector<HTMLButtonElement>('[aria-label="Dependency drift, Waiting"]');
   expect(row).not.toBeNull();
   await act(async () => row?.click());
   expect(onOpenLoop).toHaveBeenCalledWith('loop_1');
@@ -57,5 +57,6 @@ test('definition index leaves have no execution or Team projection dependency', 
     expect(source).not.toContain('console/');
   }
   expect(read('../../screens/LoopsPage.tsx')).not.toContain('TeamLoops');
-  expect(read('../LoopsIndexTable.tsx')).not.toContain('latestRun');
+  expect(read('../LoopsIndexTable.tsx')).not.toContain('invokeFinite');
+  expect(read('../LoopsIndexTable.tsx')).toContain('loopState(loop)');
 });

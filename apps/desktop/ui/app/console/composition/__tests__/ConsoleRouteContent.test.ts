@@ -21,7 +21,7 @@ test('feature route composition keeps outer sections, mount conditions, and root
   expect(composition).toContain('<PlansRouteScreen {...plans} />');
 
   expect(loops).toContain('hidden={!route}');
-  expect(loops).toContain('{route ? <LoopsRoot route={route} {...props} /> : null}');
+  expect(loops).toContain("{route ? <LoopsRoot key={props.userId ?? 'preview'} route={route} {...props} /> : null}");
   expect(notifications).toContain('hidden={!active}');
   expect(notifications).toContain('{active ? renderPage() : null}');
   expect(plans).toContain('hidden={!active}');

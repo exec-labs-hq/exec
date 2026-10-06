@@ -65,7 +65,8 @@ const terminalCatalogState = {
   revision: 1,
 };
 
-vi.mock('../../../agents/public.js', () => ({
+vi.mock('../../../agents/public.js', async () => ({
+  AgentModelConfigRow: (await import('../../../agents/components/AgentModelConfigRow.js')).AgentModelConfigRow,
   HarnessIcon: ({ harnessId }: { harnessId: string }) => <span data-testid={`icon-${harnessId}`} />,
   useReadyHarnesses: () => readyHarnessesState,
 }));

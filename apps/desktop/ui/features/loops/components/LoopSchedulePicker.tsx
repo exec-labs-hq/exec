@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Selector } from '@astryxdesign/core/Selector';
 
 import type { LoopSchedule } from '../model/contracts.js';
@@ -22,11 +22,13 @@ export function LoopSchedulePicker({
   schedule: LoopSchedule;
   onChange: (schedule: LoopSchedule) => void;
 }): React.JSX.Element {
-  const frequency = frequencyOf(schedule.weekdays);
+  const [frequency, chooseFrequency] = useState(() => frequencyOf(schedule.weekdays));
+  useEffect(() => chooseFrequency(frequencyOf(schedule.weekdays)), [schedule.weekdays]);
   const upcoming = useMemo(() => nextOccurrences(schedule, 1), [schedule]);
-  const zones = useMemo(timezoneOptions, []);
-  const setFrequency = (value: Frequency): void =>
-    onChange({ ...schedule, weekdays: applyFrequency(value, schedule.weekdays) });
+  const zones = useMemo(() => timezoneOptions(schedule.timezone), [schedule.timezone]);
+  const setFrequency = (value: Frequency): void => {
+    chooseFrequency(value); onChange({ ...schedule, weekdays: applyFrequency(value, schedule.weekdays) });
+  };
   const toggle = (index: number): void =>
     onChange({ ...schedule, weekdays: toggleWeekday(schedule.weekdays, index) });
 

@@ -4,6 +4,9 @@ export type RunOutcome = 'succeeded' | 'failed' | 'stopped' | 'time_limit_exceed
 export interface LoopRun {
   id: string;
   loopId: string;
+  pursuitId?: string | null;
+  verdict?: string | null;
+  summary?: string | null;
   userId: string;
   organizationId: string;
   repositoryId: string;
@@ -40,6 +43,7 @@ export function decodeLoopRunPage(value: unknown): LoopRunPage {
 function decodeRun(value: unknown): LoopRun {
   const run = record(value, 'Run');
   return {
+    pursuitId: nullableString(run.pursuitId, 'run.pursuitId'), verdict: nullableString(run.verdict, 'run.verdict'), summary: nullableString(run.verdictSummary, 'run.verdictSummary'),
     id: stringValue(run.id, 'run.id'), loopId: stringValue(run.loopId, 'run.loopId'), userId: stringValue(run.userId, 'run.userId'),
     organizationId: stringValue(run.organizationId, 'run.organizationId'), repositoryId: stringValue(run.repositoryId, 'run.repositoryId'),
     attemptNo: numberValue(run.attemptNo, 'run.attemptNo'), reseatCount: nonNegativeNumberValue(run.reseatCount, 'run.reseatCount'),

@@ -8,7 +8,7 @@ import { loopGet, LOOP_RUN_PAGE_LIMIT } from '../api/runs.js';
 import { decodeLoopRunPage } from '../model/loop-run.js';
 
 const run = {
-  id: 'run_1', loopId: 'loop_1', userId: 'user_1', organizationId: '', repositoryId: 'repo_1',
+  pursuitId: null, verdict: null, summary: null, id: 'run_1', loopId: 'loop_1', userId: 'user_1', organizationId: '', repositoryId: 'repo_1',
   attemptNo: 1, reseatCount: 2, trigger: 'schedule', threadId: 'thread_1', parentConversationId: null,
   phase: 'queued', outcome: null, briefSnapshot: 'Check dependencies.', maxRunSeconds: 3600,
   reportTimestampMs: 0, scheduledForMs: null, deadlineAtMs: null, startedAtMs: null, endedAtMs: null,

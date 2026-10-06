@@ -13,7 +13,7 @@ type SettingsRouteKey =
   | 'notifications'
   | `settings:${string}`;
 
-type LoopsRouteKey = 'loops' | 'loop-new' | 'loop-templates' | `loops:project:${string}` | `loop:${string}`;
+type LoopsRouteKey = 'loops' | 'loop-new' | 'loop-templates' | `loops:project:${string}` | `loop:${string}` | `loop-run:${string}:${string}`;
 export type MemoryRouteKey =
   | 'memory'
   | 'memory:review'
@@ -102,6 +102,10 @@ export function parseConsoleRoute(value: unknown): ConsoleRoute {
   if (value.startsWith('loops:project:')) {
     const projectId = value.slice('loops:project:'.length);
     return projectId ? { kind: 'loops', key: value as `loops:project:${string}` } : HOME_ROUTE;
+  }
+  if (value.startsWith('loop-run:')) {
+    const ids = value.slice('loop-run:'.length).split(':');
+    return ids.length === 2 && ids.every(Boolean) ? {kind: 'loops', key: value as `loop-run:${string}:${string}`} : {kind: 'loops', key: 'loops'};
   }
   if (value.startsWith('loop:')) {
     const loopId = value.slice('loop:'.length);

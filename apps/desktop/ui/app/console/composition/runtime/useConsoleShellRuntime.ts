@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 
-import { loadWorkspace } from '../../../../platform/tauri/projects/workspace.js';
+import { useLoopWorkspaceRefresh } from '../../../../features/loops/public.js';
 import { onArchiveRestored } from '../../../../platform/tauri/projects/archive-events.js';
 import { useRepositoryFlow, useRepositoryOperation } from '../../../../features/projects/public.js';
 import { execClerkAppearance } from '../../../../platform/clerk/clerk-appearance.js';
@@ -46,27 +46,14 @@ export function useConsoleShellRuntime({ root, workspace }: ConsoleShellRuntimeI
     workspace: { value: root.workspace, setValue: root.setWorkspace },
   });
 
-  useEffect(() => {
-    let active = true;
-    let generation = 0;
-    const refresh = () => {
-      const request = ++generation;
-      void loadWorkspace().then((stored) => {
-        if (active && request === generation) root.setWorkspace(stored);
-      }).catch(() => {
-        if (active && request === generation)
-          repositoryFlow.setRepositoryFlowError('Projects could not be loaded. Try again.');
-      });
-    };
-    const stop = onArchiveRestored((kind) => {
-      if (kind === 'project') refresh();
-    });
-    refresh();
-    return () => {
-      active = false;
-      stop();
-    };
-  }, []);
+  const refreshWorkspace = useLoopWorkspaceRefresh({
+    userId: root.currentUser?.id ?? null,
+    onSnapshot: root.setWorkspace,
+    onError: () => repositoryFlow.setRepositoryFlowError('Projects could not be loaded. Try again.'),
+  });
+  useEffect(() => onArchiveRestored((kind) => {
+    if (kind === 'project') refreshWorkspace();
+  }), [refreshWorkspace]);
 
   return { confirmLeave, ...navigation, ...operation, ...quit, ...repositoryFlow };
 }
