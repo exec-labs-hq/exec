@@ -25,7 +25,6 @@ const operationsContractPath = join(
   'packages/core/src/exec-protocol/operations.contract.json',
 );
 const intentionalNestedCamelCaseInputs = new Set([
-  'loops/support.rs:LoopDefinitionInput',
   'notifications.rs:OpenCondition',
 ]);
 

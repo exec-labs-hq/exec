@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 268,
+  "command_count": 269,
   "core_command_count": 195,
-  "shell_command_count": 73,
+  "shell_command_count": 74,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -1542,6 +1542,12 @@
     },
     {
       "name": "take_clerk_oauth_callback",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "take_notification_activation",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

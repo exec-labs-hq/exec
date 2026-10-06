@@ -1545,6 +1545,12 @@
       "area": "shell"
     },
     {
+      "name": "take_notification_activation",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "terminal_agent_catalog",
       "scope": "core",
       "lane": "unary",
