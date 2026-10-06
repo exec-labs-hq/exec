@@ -22,6 +22,6 @@ export function LoopConfigurationPlan({draft, options, onUpdate}: {draft: LoopDr
       {options.plans.map((item) => <option key={item.folder} value={item.folder}>{item.id} {item.title} ({planLaneTitle(item.lane)})</option>)}
     </select>} />}
     {options.planError && <div role="alert" className="px-3.5 pb-3 text-[12px] text-destructive">{options.planError}<Button label="Try again" size="sm" variant="secondary" onClick={options.retryPlans} /></div>}
-    <p className="px-3.5 pb-3 text-[12px] text-muted-foreground">{options.planLoading ? 'Loading plans...' : options.planError ? '' : (policy === 'none' ? 'The agent works without a checklist. Best for short, single-step goals.' : options.plans.length === 0 ? 'No plans in this Project yet.' : '')}</p>
+    <p className="px-3.5 pb-3 text-[12px] text-muted-foreground">{options.planLoading ? 'Loading plans...' : options.planError ? '' : (policy === 'none' ? 'The agent works without a checklist. Best for short, single-step tasks.' : options.plans.length === 0 ? 'No plans in this Project yet.' : '')}</p>
   </Panel>;
 }

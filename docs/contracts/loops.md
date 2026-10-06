@@ -1,0 +1,104 @@
+# Local Plans and Loops contracts
+
+All renderer calls use `invokeFinite` with the 45-second watchdog. Account
+identity comes from the native session and daemon account authority, never the
+payload. Local Loop rows use the empty organization partition. Every project,
+Run, workspace, Plan, notification, and continuation is owner-scoped.
+
+## Definition save
+
+`loop_save` accepts strict snake_case input with `action: create | update`.
+Create requires `repository_id`, `name`, `goal`, `time_limit_seconds`, and an
+optional nullable `schedule`; settings and Plan reference are optional.
+Update requires `loop_id`, `expected_version`, `name`, `goal`, `state`,
+`time_limit_seconds`, and the nullable schedule. State is `enabled | paused`.
+The project cannot be changed by update. Stale versions return
+`loop_version_conflict` and make no partial change.
+
+`schedule: null` means manual. A schedule has sorted unique `times` (one to six
+HH:MM values), a Monday-first seven-bit `weekdays` mask, and an IANA `timezone`.
+Times persist in the chosen timezone, including aliases. Pursuit duration is
+60..28800 seconds and leaves a ten-minute margin before the next scheduled
+occurrence. Missed times are coalesced into durable inbox facts.
+
+`settings` uses camelCase: nullable `harnessId`, `modelId`, `effort`,
+`planPolicy: agent | none`, and `deleteWorkspaceOnAchieved`. Defaults are agent
+planning and safe cleanup enabled. Null model and effort mean agent defaults.
+An omitted settings object on update preserves every saved setting. Only
+managed agents with verified internal MCP support may execute Loops; an
+unavailable selection is preserved and reported, never replaced silently.
+
+`plan_ref` names an existing owned Project Plan folder with `planPolicy: none`.
+An omitted update reference preserves the previous one; explicit null clears
+it. Existing Plan files are validated through the owner-scoped Plans API and
+copied safely into the new worktree. Continuations preserve local checklist
+progress. `agent` creates a Plan first; `none` with null reference works without
+one. Frozen start specifications carry these choices across later edits.
+
+## Reads and execution
+
+`loop_list` returns owned definitions with project name, settings, Plan
+reference, version, optional schedule and latest Run metadata (`latestRunId`,
+`latestRunPhase`, `latestRunNeedsHuman`, `latestRunVerdict`).
+`loop_get` and `loop_run_list` return bounded cursor Run pages. Run records add
+nullable `pursuitId`, `verdict`, and `verdictSummary` to the saved brief, phase,
+outcome, attempt, conversation binding, and timestamps. History groups
+attempts by pursuit and retains older pages across invalidation.
+
+`loop_run_start {loop_id, request_id}` is idempotent and admits at most one live
+pursuit. `loop_run_get {loop_id, run_id}` returns the immutable report, pause
+facts, saved events, Resume state and owned workspace binding. Plan progress is
+returned by `loop_status`; child facts are returned by `run_delegation_status`. Resume and answer
+commands validate the exact paused pursuit and deduplicate the request ID.
+`loops/run/<loopId>/<runId>` opens a Run directly; malformed routes fall back to
+Loops. Workspace navigation requires a live bound conversation. A settled
+kept worktree stays available from Run history and the sidebar.
+
+`load_workspace` adds optional flat `loopId`, `loopName`, `loopRunId`,
+`loopRunPhase`, and `loopNeedsHuman` metadata on owned worktree rows. Renderer
+refreshes are account-epoch guarded and single-flight. Paused rows open their
+Run; active or retained workspaces carry a Loop mark.
+
+`get_harness_models` accepts exactly one of `thread_id` or `repository_id`, plus
+`harness_id`. Project discovery checks the owned live root and creates no
+hidden workspace. Harness inventory adds `supportsLoops` from the same native
+eligibility rule used during admission.
+
+## Inbox and native activation
+
+Loop facts save a bounded, redacted `display` object: `title`, `inboxBody`, and
+`nativeBody`. Inbox and helper read that snapshot. A delivery pass claims at
+most one unread, unresolved, recent banner for the active account before its
+OS attempt. Uncertain delivery consumes the claim; the inbox remains durable.
+No stale banner burst or blind OS retry occurs after restart.
+
+`exec_resolve_notification_target {notification_id}` resolves the owned fact
+at click time to `loop_run`, `loop`, or `loops_index` with a notice. Deleted
+projects or Loops go to the index without creating workspaces. Archived Run
+history can be viewed; Resume remains unavailable for archived definitions.
+
+The signed helper carries only `exec://notification/open?id=<opaqueId>`.
+Native URL callbacks enqueue at most eight IDs and perform no authentication,
+DB access, or blocking work. Warm activation emits
+`exec://notification-activation {id}`. The authenticated Console drains
+`take_notification_activation`, then resolves each ID using its current account
+and epoch. Cold activation waits for sign-in. Foreign/stale clicks cannot
+navigate or resume another account's work.
+
+## Process lifecycle and schema
+
+Packaged execd has one owner per private data root and runs independently under
+launchd. Console quit detaches its connection. Native account publication uses
+a private credential and durable epoch fence; wire principals only attest the
+already-active account. Sign-out revokes starts and conversation capabilities.
+
+Each engine and boot writer has an owned stop token. Shutdown signals all lanes,
+shares a five-second join deadline, closes the Store under its exclusive lock,
+and checkpoints SQLite before writing a clean marker. An unjoined writer or
+busy checkpoint cannot produce a clean marker. Recovery runs before scheduling
+or starting work and distinguishes a prior quit from an unexpected stop.
+
+Core local schema remains V65. Cloud migration 000027 removes the old team Loop
+storage; Down restores the exact empty schema and creates no old rows. This
+migration is verified only in disposable Postgres. V66 and public MCP clients
+remain outside core scope.
