@@ -61,10 +61,10 @@ impl FakeArchive {
 }
 
 impl ArchiveEffects for FakeArchive {
-    fn start(&self, _: &AchievedArchive, _: &AccountLease) -> Result<String, &'static str> {
+    fn start(&self, _: &AchievedArchive, _: &AccountLease) -> Result<String, ArchiveStartError> {
         self.calls.lock().unwrap().push("start");
         if self.fail_start {
-            Err("unavailable")
+            Err(ArchiveStartError::Failed)
         } else {
             Ok("operation-1".into())
         }

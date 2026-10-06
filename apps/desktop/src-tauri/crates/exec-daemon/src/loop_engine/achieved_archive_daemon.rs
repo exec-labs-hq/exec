@@ -14,7 +14,7 @@ use exec_domain::repository_operations::{ArchiveAdmissionFuture, ArchiveLease, A
 use exec_domain::store::loops::achieved_archive::AchievedArchive;
 use exec_domain::store::Store;
 
-use super::{ArchiveEffects, ArchiveOperation};
+use super::{ArchiveEffects, ArchiveOperation, ArchiveStartError};
 use crate::operations::DaemonOperationRegistry;
 use crate::services::Services;
 
@@ -55,10 +55,10 @@ impl ArchiveEffects for DaemonArchive {
         &self,
         task: &AchievedArchive,
         account: &AccountLease,
-    ) -> Result<String, &'static str> {
+    ) -> Result<String, ArchiveStartError> {
         self.accounts
             .validate(account)
-            .map_err(|_| "archive_account_changed")?;
+            .map_err(|_| ArchiveStartError::Authority)?;
         let operation = exec_domain::repository_operations::start_archive_worktree(
             self.operations.for_request(&task.user_id, "loop-archive"),
             Arc::new(Supervisor {
@@ -77,12 +77,12 @@ impl ArchiveEffects for DaemonArchive {
         self.runtime.block_on(async {
             self.accounts
                 .validate(account)
-                .map_err(|_| "archive_account_changed")?;
+                .map_err(|_| ArchiveStartError::Authority)?;
             tokio::time::timeout(Duration::from_secs(5), operation)
                 .await
-                .map_err(|_| "archive_start_timeout")?
+                .map_err(|_| ArchiveStartError::Failed)?
                 .map(|s| s.id)
-                .map_err(|_| "archive_start_failed")
+                .map_err(|_| ArchiveStartError::Failed)
         })
     }
 

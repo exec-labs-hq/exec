@@ -95,6 +95,34 @@ impl Store {
         Ok(Some(current))
     }
 
+    /// Undo a reservation only when no archive operation was admitted and the
+    /// exact claimed event is still current. A newer receipt always wins.
+    pub fn release_unstarted_achieved_archive(
+        &self,
+        before: &AchievedArchive,
+        claimed: &AchievedArchive,
+        now_ms: i64,
+    ) -> Result<bool, String> {
+        let mut db = self.lock_connection()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        let Some(mut current) = load(&tx, &claimed.user_id, &claimed.run_id)? else {
+            return Ok(false);
+        };
+        if current.seq != claimed.seq
+            || current.ledger.stage != ArchiveStage::Reserved
+            || current.ledger.operation_id.is_some()
+            || current.ledger.attempt != before.ledger.attempt + 1
+        {
+            return Ok(false);
+        }
+        current.ledger = before.ledger.clone();
+        write(&tx, &mut current, now_ms)?;
+        tx.commit().map_err(db_error)?;
+        Ok(true)
+    }
+
     /// Fence every response against the exact latest cleanup event. Free-form
     /// operation errors and filesystem paths never enter the Run timeline.
     pub fn record_achieved_archive(

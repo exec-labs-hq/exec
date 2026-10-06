@@ -20,11 +20,20 @@ pub(super) enum ArchiveOperation {
     Missing,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ArchiveStartError {
+    Authority,
+    Failed,
+}
+
 /// Starts accept quickly; slow snapshot/removal work belongs to the existing
 /// supervised operation. All calls run on the engine's blocking worker lane.
 pub(super) trait ArchiveEffects: AuthSessionPort {
-    fn start(&self, task: &AchievedArchive, account: &AccountLease)
-        -> Result<String, &'static str>;
+    fn start(
+        &self,
+        task: &AchievedArchive,
+        account: &AccountLease,
+    ) -> Result<String, ArchiveStartError>;
     fn status(&self, user_id: &str, operation_id: &str) -> Result<ArchiveOperation, &'static str>;
     fn cancel(&self, user_id: &str, operation_id: &str, account: &AccountLease);
 }
@@ -33,8 +42,8 @@ pub(super) trait ArchiveEffects: AuthSessionPort {
 pub(super) struct NoArchive;
 #[cfg(test)]
 impl ArchiveEffects for NoArchive {
-    fn start(&self, _: &AchievedArchive, _: &AccountLease) -> Result<String, &'static str> {
-        Err("archive_disabled")
+    fn start(&self, _: &AchievedArchive, _: &AccountLease) -> Result<String, ArchiveStartError> {
+        Err(ArchiveStartError::Failed)
     }
     fn status(&self, _: &str, _: &str) -> Result<ArchiveOperation, &'static str> {
         Ok(ArchiveOperation::Missing)
@@ -84,11 +93,23 @@ pub(super) fn reconcile_achieved_archives(
         let (stage, id) = if task.thread_state == "archived" {
             (ArchiveStage::Done, None)
         } else if fresh {
-            starts += 1;
-            effects.validate(&account).map_err(authority_error)?;
+            if let Err(error) = effects.validate(&account) {
+                store.release_unstarted_achieved_archive(&candidate, &task, now_ms)?;
+                return Err(authority_error(error));
+            }
             match effects.start(&task, &account) {
-                Ok(id) => (ArchiveStage::Running, Some(id)),
-                Err(_) => (ArchiveStage::Failed, None),
+                Ok(id) => {
+                    starts += 1;
+                    (ArchiveStage::Running, Some(id))
+                }
+                Err(ArchiveStartError::Authority) => {
+                    store.release_unstarted_achieved_archive(&candidate, &task, now_ms)?;
+                    return Err(authority_error(AccountError::Unavailable));
+                }
+                Err(ArchiveStartError::Failed) => {
+                    starts += 1;
+                    (ArchiveStage::Failed, None)
+                }
             }
         } else {
             reconcile_pending(effects, &task, &account, now_ms)?

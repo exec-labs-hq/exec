@@ -1,5 +1,5 @@
 //! Confirmed readiness is cached; startup failure gets a finite retry budget.
-use crate::native_notifications::NotificationReadiness;
+use crate::native_notifications::{NativeNotificationError, NotificationReadiness};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 const MAX_ATTEMPTS: u8 = 3;
@@ -18,7 +18,9 @@ enum State {
         retry_after: Option<Instant>,
     },
     Starting,
-    Ready,
+    Ready {
+        attempts: u8,
+    },
     Exhausted,
 }
 pub(crate) struct HelperReadiness {
@@ -37,13 +39,12 @@ impl Default for HelperReadiness {
     }
 }
 impl HelperReadiness {
-    /// Permission observations do not spend the helper startup failure budget.
-    /// Pending/denied are deferred without a claim or repeated prompt. Ready
-    /// is never cached, so subsequent passes observe changes in OS settings.
+    /// Pending/denied never spend the helper restart budget. A failed helper
+    /// connection does; Busy does not. Ready is rechecked on every claim pass.
     pub(crate) fn authorization_ready(
         &self,
         now: Instant,
-        query: impl FnOnce() -> Result<NotificationReadiness, ()>,
+        query: impl FnOnce() -> Result<NotificationReadiness, NativeNotificationError>,
     ) -> Result<bool, ()> {
         {
             let mut probe = self.permission.lock().map_err(|_| ())?;
@@ -53,7 +54,11 @@ impl HelperReadiness {
                 _ => *probe = PermissionProbe::Checking,
             }
         }
-        let result = query().map(|status| status == NotificationReadiness::Ready);
+        let observed = query();
+        let helper_unavailable = observed == Err(NativeNotificationError::Unavailable);
+        let result = observed
+            .map(|status| status == NotificationReadiness::Ready)
+            .map_err(|_| ());
         let mut probe = self.permission.lock().map_err(|_| ())?;
         *probe = if result == Ok(true) {
             PermissionProbe::Idle
@@ -63,7 +68,26 @@ impl HelperReadiness {
                 result,
             }
         };
+        drop(probe);
+        if helper_unavailable {
+            self.helper_lost(now)?;
+        }
         result
+    }
+
+    fn helper_lost(&self, now: Instant) -> Result<(), ()> {
+        let mut state = self.state.lock().map_err(|_| ())?;
+        if let State::Ready { attempts } = *state {
+            *state = if attempts >= MAX_ATTEMPTS {
+                State::Exhausted
+            } else {
+                State::Idle {
+                    attempts,
+                    retry_after: Some(now + Duration::from_secs(u64::from(attempts))),
+                }
+            };
+        }
+        Ok(())
     }
 
     /// Probe before taking any durable banner claim. This never retries delivery.
@@ -77,7 +101,7 @@ impl HelperReadiness {
         let attempt = {
             let mut state = self.state.lock().map_err(|_| ())?;
             match *state {
-                State::Ready => return Ok(()),
+                State::Ready { .. } => return Ok(()),
                 State::Starting | State::Exhausted => return Err(()),
                 State::Idle {
                     retry_after: Some(after),
@@ -93,7 +117,7 @@ impl HelperReadiness {
         let result = boot();
         let mut state = self.state.lock().map_err(|_| ())?;
         *state = if result.is_ok() {
-            State::Ready
+            State::Ready { attempts: attempt }
         } else if attempt >= MAX_ATTEMPTS {
             State::Exhausted
         } else {
@@ -223,7 +247,10 @@ mod permission_tests {
     fn permission_uncertainty_reports_failure_without_spending_startup_attempts() {
         let readiness = HelperReadiness::default();
         let now = Instant::now();
-        assert_eq!(readiness.authorization_ready(now, || Err(())), Err(()));
+        assert_eq!(
+            readiness.authorization_ready(now, || Err(NativeNotificationError::Unavailable)),
+            Err(())
+        );
         assert_eq!(
             readiness.authorization_ready(now, || panic!("errors are spaced")),
             Err(())
@@ -239,3 +266,7 @@ mod permission_tests {
         assert!(readiness.ensure_ready(now, || Ok(())).is_ok());
     }
 }
+
+#[cfg(test)]
+#[path = "notification_readiness_helper_exit_tests.rs"]
+mod helper_exit_tests;

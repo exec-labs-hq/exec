@@ -54,7 +54,7 @@ impl LoopNotificationDelivery for DaemonNotificationDelivery {
                     .map_err(|_| "notification_helper_unavailable")?;
                 if !available
                     .authorization_ready(std::time::Instant::now(), || {
-                        client.authorization_readiness().map_err(|_| ())
+                        client.authorization_readiness()
                     })
                     .map_err(|_| "notification_helper_unavailable")?
                 {

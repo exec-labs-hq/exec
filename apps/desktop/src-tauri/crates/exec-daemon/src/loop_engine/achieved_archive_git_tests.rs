@@ -50,7 +50,7 @@ struct RealArchive {
     accepted: Mutex<Option<String>>,
 }
 impl ArchiveEffects for RealArchive {
-    fn start(&self, task: &AchievedArchive, _: &AccountLease) -> Result<String, &'static str> {
+    fn start(&self, task: &AchievedArchive, _: &AccountLease) -> Result<String, ArchiveStartError> {
         let snapshot = self
             .runtime
             .block_on(exec_domain::repository_operations::start_archive_worktree(
