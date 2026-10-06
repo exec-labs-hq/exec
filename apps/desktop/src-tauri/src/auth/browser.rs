@@ -26,7 +26,7 @@ const CONTINUATION_STYLES: &str = r#":root {
   --border-strong: rgb(255 255 255 / 12%);
   --ring: #7b87f5;
   --radius-card: 12px;
-  --radius-control: 9px;
+  --radius-control: 6px;
   --duration-fast: 120ms;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable", sans-serif;
@@ -82,14 +82,13 @@ p {
   line-height: 1.45;
 }
 button {
-  min-width: 9rem;
-  height: 2.25rem;
+  height: 2rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
-  padding: 0 1rem;
+  padding: 0 0.875rem;
   background: var(--foreground);
   color: var(--background);
-  font: 600 0.875rem/1 var(--font-sans);
+  font: 500 0.8125rem/1 var(--font-sans);
   cursor: pointer;
   transition: opacity var(--duration-fast) ease;
 }
@@ -104,11 +103,20 @@ button:disabled { cursor: wait; opacity: 0.6; }
 const CONTINUATION_SCRIPT: &str = r#"const button = document.getElementById('open');
 const status = document.getElementById('status');
 const completed = document.body.dataset.result === 'success';
+
+window.name = 'exec_auth_continuation';
+if (window.history && window.history.replaceState) {
+  window.history.replaceState({}, document.title, '/auth/continue');
+}
+
 button.addEventListener('click', async () => {
   button.disabled = true;
   button.textContent = 'Opening Exec…';
   try {
-    await fetch('/auth/continue', { cache: 'no-store' });
+    await fetch('/auth/continue', {
+      cache: 'no-store',
+      headers: { 'X-Exec-Action': 'open' }
+    });
     window.close();
     setTimeout(() => {
       status.textContent = completed
@@ -184,16 +192,33 @@ pub fn callback_url() -> &'static str {
     }
 }
 
+static LAST_PROCESSED_CALLBACK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 pub fn receive_callback(app: &AppHandle, url: &Url) -> Result<(), String> {
     validate_callback(url)?;
     let service = app
         .try_state::<Arc<AuthService>>()
         .ok_or_else(|| "auth_unavailable".to_string())?;
-    service.record_oauth_callback(url.as_str().to_string())?;
 
-    foreground_auth_window(app);
-    app.emit_to("auth", crate::ipc::EV_AUTH_OAUTH_CALLBACK, url.as_str())
-        .map_err(|error| format!("auth_callback_delivery_failed: {error}"))
+    let is_duplicate = {
+        let mut last = LAST_PROCESSED_CALLBACK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if last.as_deref() == Some(url.as_str()) {
+            true
+        } else {
+            *last = Some(url.as_str().to_string());
+            false
+        }
+    };
+
+    if !is_duplicate {
+        service.record_oauth_callback(url.as_str().to_string())?;
+        foreground_auth_window(app);
+        app.emit_to("auth", crate::ipc::EV_AUTH_OAUTH_CALLBACK, url.as_str())
+            .map_err(|error| format!("auth_callback_delivery_failed: {error}"))?;
+    }
+    Ok(())
 }
 
 pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
@@ -218,9 +243,8 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
 
                 let mut request = [0_u8; 8192];
                 let read = stream.read(&mut request).await.unwrap_or(0);
-                let first_line = std::str::from_utf8(&request[..read])
-                    .ok()
-                    .and_then(|request| request.lines().next());
+                let raw_text = std::str::from_utf8(&request[..read]).unwrap_or("");
+                let first_line = raw_text.lines().next();
                 let target = first_line.and_then(request_target);
                 let request = target.and_then(loopback_request);
 
@@ -242,8 +266,19 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
                         }
                     },
                     Some(LoopbackRequest::Continue) => {
-                        foreground_active_window(&app);
-                        ("204 No Content", "text/plain; charset=utf-8", b"")
+                        let is_action = raw_text.contains("X-Exec-Action: open")
+                            || raw_text.contains("x-exec-action: open")
+                            || (!raw_text.contains("text/html") && raw_text.contains("sec-fetch-dest: empty"));
+                        if is_action {
+                            foreground_active_window(&app);
+                            ("204 No Content", "text/plain; charset=utf-8", b"")
+                        } else {
+                            (
+                                "200 OK",
+                                "text/html; charset=utf-8",
+                                CONTINUATION_HTML.as_bytes(),
+                            )
+                        }
                     }
                     Some(LoopbackRequest::Styles) => (
                         "200 OK",
@@ -432,8 +467,12 @@ mod tests {
         assert!(super::CONTINUATION_HTML.contains("/auth/continue.js"));
         assert!(super::CONTINUATION_SCRIPT.contains("fetch('/auth/continue'"));
         assert!(super::CONTINUATION_SCRIPT.contains("Start a new sign-in attempt there."));
+        assert!(super::CONTINUATION_SCRIPT.contains("replaceState"));
+        assert!(super::CONTINUATION_SCRIPT.contains("exec_auth_continuation"));
         assert!(!super::CONTINUATION_HTML.contains("/auth/callback"));
         assert!(super::CONTINUATION_STYLES.contains("--background: #0a0a0b"));
+        assert!(super::CONTINUATION_STYLES.contains("--radius-control: 6px;"));
+        assert!(super::CONTINUATION_STYLES.contains("height: 2rem;"));
         assert!(super::CONTINUATION_STYLES.contains("align-items: flex-start"));
         assert_eq!(&super::WORDMARK_PNG[..8], b"\x89PNG\r\n\x1a\n");
     }
