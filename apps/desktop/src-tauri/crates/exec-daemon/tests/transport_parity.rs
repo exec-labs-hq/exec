@@ -295,6 +295,7 @@ fn remote_bearer_and_worker_capability_must_name_the_same_principal() {
             worker_id: worker_id.clone(),
             generation: 1,
             run_id,
+            run_dir: "/tmp/exec-run-1".to_owned(),
             thread_id: "thread-1".to_owned(),
             parent_conversation_id: "parent-1".to_owned(),
             conversation_id: Some("worker-1".to_owned()),
