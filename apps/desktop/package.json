@@ -61,7 +61,8 @@
     "tsx": "4.22.4",
     "typescript": "^5",
     "vite": "^6",
-    "vitest": "^5.0.1"
+    "vitest": "^5.0.1",
+    "yaml": "2.9.0"
   },
   "overrides": {
     "dompurify": "^3.4.12"
