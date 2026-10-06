@@ -5,6 +5,7 @@
 //! environment, or bounded-writer behavior.
 
 pub mod bounded_command;
+pub mod command_pipe;
 pub mod login_env;
 pub mod ndjson;
 pub mod toolchain;

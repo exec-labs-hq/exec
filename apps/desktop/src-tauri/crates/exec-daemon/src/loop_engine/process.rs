@@ -2,12 +2,13 @@
 //! and a way to stop it the moment the start is cancelled.
 
 use std::ffi::OsStr;
-use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use exec_domain::common::bounded_command::{isolate_process_group, stop_process_group};
+use exec_domain::common::command_pipe::CappedPipe;
 use exec_domain::sessions::worker::CancelToken;
 
 const POLL: Duration = Duration::from_millis(25);
@@ -22,22 +23,6 @@ pub(super) enum RunError {
     Failed(String),
 }
 
-fn keep(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<String> {
-    thread::spawn(move || {
-        let mut kept = Vec::new();
-        let mut buffer = [0_u8; 4096];
-        while let Ok(read) = stream.read(&mut buffer) {
-            if read == 0 {
-                break;
-            }
-            // Keep reading after the cap so the child never blocks on a full pipe.
-            let room = KEPT_BYTES.saturating_sub(kept.len());
-            kept.extend_from_slice(&buffer[..read.min(room)]);
-        }
-        String::from_utf8_lossy(&kept).into_owned()
-    })
-}
-
 /// Run `program` and return its stdout. Never goes through a shell.
 pub(super) fn run_program<S: AsRef<OsStr>>(
     program: &str,
@@ -50,6 +35,7 @@ pub(super) fn run_program<S: AsRef<OsStr>>(
     if let Some(directory) = directory {
         command.current_dir(directory);
     }
+    isolate_process_group(&mut command);
     let mut child = command
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -60,36 +46,47 @@ pub(super) fn run_program<S: AsRef<OsStr>>(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| RunError::Failed(format!("{program} could not start: {error}")))?;
-    let stdout = keep(child.stdout.take().expect("piped stdout"));
-    let stderr = keep(child.stderr.take().expect("piped stderr"));
     let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {}
-            Err(error) => return Err(RunError::Failed(error.to_string())),
+    let result = (|| {
+        let mut stdout = CappedPipe::new(child.stdout.take().expect("piped stdout"), KEPT_BYTES)
+            .map_err(|error| RunError::Failed(error.to_string()))?;
+        let mut stderr = CappedPipe::new(child.stderr.take().expect("piped stderr"), KEPT_BYTES)
+            .map_err(|error| RunError::Failed(error.to_string()))?;
+        let mut status = None;
+        loop {
+            if cancel.is_cancelled() {
+                return Err(RunError::Cancelled);
+            }
+            if Instant::now() >= deadline {
+                return Err(RunError::TimedOut);
+            }
+            stdout
+                .drain()
+                .map_err(|error| RunError::Failed(error.to_string()))?;
+            stderr
+                .drain()
+                .map_err(|error| RunError::Failed(error.to_string()))?;
+            if status.is_none() {
+                status = child
+                    .try_wait()
+                    .map_err(|error| RunError::Failed(error.to_string()))?;
+            }
+            if let Some(status) = status.filter(|_| stdout.is_finished() && stderr.is_finished()) {
+                let output = String::from_utf8_lossy(&stdout.into_output().0).into_owned();
+                let error = String::from_utf8_lossy(&stderr.into_output().0).into_owned();
+                return if status.success() {
+                    Ok(output)
+                } else {
+                    Err(RunError::Failed(error.trim().to_string()))
+                };
+            }
+            thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
         }
-        let stop = if cancel.is_cancelled() {
-            Some(RunError::Cancelled)
-        } else if Instant::now() >= deadline {
-            Some(RunError::TimedOut)
-        } else {
-            None
-        };
-        if let Some(reason) = stop {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(reason);
-        }
-        thread::sleep(POLL);
-    };
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
-    if status.success() {
-        Ok(stdout)
-    } else {
-        Err(RunError::Failed(stderr.trim().to_string()))
+    })();
+    if result.is_err() {
+        stop_process_group(&mut child);
     }
+    result
 }
 
 /// `git -C <repository> <args>`.
@@ -192,6 +189,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "process_pipe_tests.rs"]
 mod pipe_tests;
