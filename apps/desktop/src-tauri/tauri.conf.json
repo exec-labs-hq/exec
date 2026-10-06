@@ -75,7 +75,8 @@
       "binaries/exec-memory-ingest"
     ],
     "resources": {
-      "resources/exec-harness": "exec-harness"
+      "resources/exec-harness": "exec-harness",
+      "resources/exec-notify.app": "exec-notify.app"
     },
     "icon": [
       "icons/32x32.png",

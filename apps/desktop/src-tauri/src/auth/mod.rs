@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod session_clear;
 
 use base64::{
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD},
@@ -781,49 +782,6 @@ pub fn sync_clerk_session(
         // The bearer changed its Workspace claim. Every Console must re-run its
         // gate before it can issue a workspace-scoped command.
         let _ = app.emit(crate::ipc::EV_AUTH_WORKSPACE_CHANGED, ());
-    }
-    Ok(())
-}
-
-#[tauri::command(rename_all = "snake_case")]
-pub fn clear_clerk_session(
-    app: AppHandle,
-    service: tauri::State<'_, Arc<AuthService>>,
-    bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
-) -> Result<(), String> {
-    // Read before clearing: once the service forgets the account, nothing can
-    // say whose reviewers these were.
-    let outgoing = service.current_user_id();
-    let was_signed_in = service.clear()?;
-    if was_signed_in {
-        // A review outlives the surface that started it, which is the point -
-        // but it must not outlive the account that asked for it. Stopping is a
-        // request to the coordinator, which still owns closing the sessions and
-        // settling every run exactly once.
-        if outgoing.is_some() {
-            if let Some(supervisor) =
-                app.try_state::<Arc<crate::daemon_supervisor::DaemonSupervisor>>()
-            {
-                let _ = supervisor.publish_session();
-            }
-        }
-        if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
-            bridge.clear_auth();
-        }
-        // Broadcast so the auth window's stale Clerk instance reloads and shows
-        // the sign-in screen instead of its prior signed-in state.
-        let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
-        if let Some(console) = app.get_webview_window("console") {
-            let _ = console.hide();
-        }
-        if crate::qa::windows_ready() {
-            if let Some(auth) = app.get_webview_window("auth") {
-                let _ = auth.show();
-                if !crate::qa::isolated() {
-                    let _ = auth.set_focus();
-                }
-            }
-        }
     }
     Ok(())
 }
