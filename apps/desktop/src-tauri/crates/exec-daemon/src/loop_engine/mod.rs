@@ -31,6 +31,8 @@ mod close_failed_recovery_tests;
 mod close_failed_tests;
 #[cfg(test)]
 mod close_finalization_tests;
+#[cfg(all(test, unix))]
+mod close_native_ack_tests;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
