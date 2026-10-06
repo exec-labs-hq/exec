@@ -1,6 +1,6 @@
 //! Finite reconciliation of achievement cleanup through the existing archive.
 
-use exec_domain::auth_session::{AccountLease, AuthSessionPort};
+use exec_domain::auth_session::{AccountError, AccountLease, AuthSessionPort};
 use exec_domain::store::loops::achieved_archive::{AchievedArchive, ArchiveStage};
 use exec_domain::store::Store;
 
@@ -60,7 +60,7 @@ pub(super) fn reconcile_achieved_archives(
 ) -> Result<Vec<String>, String> {
     let mut changed = Vec::new();
     let mut starts = 0;
-    let Some(account) = effects.current_account().ok().flatten() else {
+    let Some(account) = effects.current_account().map_err(authority_error)? else {
         return Ok(changed);
     };
     for candidate in store.achieved_archive_candidates(&account.user_id, now_ms, 20)? {
@@ -73,6 +73,7 @@ pub(super) fn reconcile_achieved_archives(
         {
             continue;
         }
+        effects.validate(&account).map_err(authority_error)?;
         let Some(task) = store.claim_achieved_archive(&candidate, now_ms)? else {
             continue;
         };
@@ -84,15 +85,13 @@ pub(super) fn reconcile_achieved_archives(
             (ArchiveStage::Done, None)
         } else if fresh {
             starts += 1;
-            if effects.validate(&account).is_err() {
-                continue;
-            }
+            effects.validate(&account).map_err(authority_error)?;
             match effects.start(&task, &account) {
                 Ok(id) => (ArchiveStage::Running, Some(id)),
                 Err(_) => (ArchiveStage::Failed, None),
             }
         } else {
-            reconcile_pending(effects, &task, &account, now_ms)
+            reconcile_pending(effects, &task, &account, now_ms)?
         };
         if store.record_achieved_archive(&task, stage, id.as_deref(), now_ms)? {
             changed.push(task.run_id);
@@ -101,12 +100,16 @@ pub(super) fn reconcile_achieved_archives(
     Ok(changed)
 }
 
+fn authority_error(_: AccountError) -> String {
+    "Exec could not verify the active account.".into()
+}
+
 fn reconcile_pending(
     effects: &dyn ArchiveEffects,
     task: &AchievedArchive,
     account: &AccountLease,
     now_ms: i64,
-) -> (ArchiveStage, Option<String>) {
+) -> Result<(ArchiveStage, Option<String>), String> {
     let elapsed = now_ms.saturating_sub(task.ledger.attempt_at_ms);
     let status = task
         .ledger
@@ -114,7 +117,7 @@ fn reconcile_pending(
         .as_deref()
         .map(|id| effects.status(&task.user_id, id))
         .unwrap_or(Ok(ArchiveOperation::Missing));
-    match status {
+    Ok(match status {
         Ok(ArchiveOperation::Succeeded) => (ArchiveStage::Done, None),
         Ok(ArchiveOperation::Failed | ArchiveOperation::Missing)
             if task.thread_state == "active" =>
@@ -124,9 +127,8 @@ fn reconcile_pending(
         _ => {
             if elapsed >= OPERATION_LIMIT_MS {
                 if let Some(id) = task.ledger.operation_id.as_deref() {
-                    if effects.validate(account).is_ok() {
-                        effects.cancel(&task.user_id, id, account);
-                    }
+                    effects.validate(account).map_err(authority_error)?;
+                    effects.cancel(&task.user_id, id, account);
                 }
             }
             let stage = if elapsed >= OPERATION_LIMIT_MS + CANCELLATION_GRACE_MS {
@@ -138,9 +140,12 @@ fn reconcile_pending(
             };
             (stage, None)
         }
-    }
+    })
 }
 
+#[cfg(test)]
+#[path = "archive_authority_checked_tests.rs"]
+mod authority_checked_tests;
 #[cfg(test)]
 #[path = "achieved_archive_git_tests.rs"]
 mod git_tests;

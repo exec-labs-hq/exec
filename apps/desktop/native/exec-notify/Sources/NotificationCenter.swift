@@ -19,6 +19,12 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    func readiness(completion: @escaping (NoticeReadiness) -> Void) {
+        NoticeReadiness.query({ [center] reply in
+            center.getNotificationSettings { reply($0.authorizationStatus) }
+        }, completion: completion)
+    }
+
     func submit(_ notice: NativeNotice, completion: @escaping (Bool) -> Void) {
         center.getNotificationSettings { [center] settings in
             guard settings.authorizationStatus == .authorized

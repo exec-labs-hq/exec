@@ -7,13 +7,16 @@ final class NoticeServer {
     private let source: DispatchSourceRead
     private let workers = DispatchQueue(label: "com.exec.app.notice.workers", attributes: .concurrent)
     private let slots = DispatchSemaphore(value: 4)
+    private let readiness: (@escaping (NoticeReadiness) -> Void) -> Void
     private let submit: (NativeNotice, @escaping (Bool) -> Void) -> Void
 
     init(runtime: PrivateRuntime, trust: PeerTrust,
+         readiness: @escaping (@escaping (NoticeReadiness) -> Void) -> Void,
          submit: @escaping (NativeNotice, @escaping (Bool) -> Void) -> Void) throws {
         self.runtime = runtime
         self.trust = trust
         self.submit = submit
+        self.readiness = readiness
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw NoticeError.unavailable }
         var address = sockaddr_un()
@@ -56,13 +59,20 @@ final class NoticeServer {
             workers.async { [self] in
                 defer { close(client); slots.signal() }
                 guard trust.accepts(client), let data = try? NoticeFrame.read(client),
-                      let notice = try? NativeNotice.decode(data) else {
+                      let request = try? NoticeRequest.decode(data) else {
                     NoticeFrame.reply(client, submitted: false)
                     return
                 }
-                let completion = SubmissionCompletion()
-                submit(notice) { accepted in completion.finish(accepted) }
-                NoticeFrame.reply(client, submitted: completion.wait())
+                switch request {
+                case .readiness:
+                    let completion = NoticeCompletion<NoticeReadiness>()
+                    readiness { completion.finish($0) }
+                    NoticeFrame.reply(client, readiness: completion.wait() ?? .unavailable)
+                case .notice(let notice):
+                    let completion = NoticeCompletion<Bool>()
+                    submit(notice) { completion.finish($0) }
+                    NoticeFrame.reply(client, submitted: completion.wait() == true)
+                }
             }
         }
     }
@@ -72,12 +82,12 @@ final class NoticeServer {
 }
 
 // Only worker threads wait. The OS completion and main event loop never block.
-private final class SubmissionCompletion {
+private final class NoticeCompletion<Value> {
     private let lock = NSLock()
     private let done = DispatchSemaphore(value: 0)
-    private var result: Bool?
+    private var result: Value?
 
-    func finish(_ value: Bool) {
+    func finish(_ value: Value) {
         lock.lock()
         let first = result == nil
         if first { result = value }
@@ -85,10 +95,10 @@ private final class SubmissionCompletion {
         if first { done.signal() }
     }
 
-    func wait() -> Bool {
-        guard done.wait(timeout: .now() + 3) == .success else { return false }
+    func wait() -> Value? {
+        guard done.wait(timeout: .now() + 3) == .success else { return nil }
         lock.lock()
         defer { lock.unlock() }
-        return result == true
+        return result
     }
 }

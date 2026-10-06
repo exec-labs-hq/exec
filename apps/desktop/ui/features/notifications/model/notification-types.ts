@@ -122,7 +122,9 @@ export interface NotificationView {
  */
 export function notificationView(notification: Notification): NotificationView {
   const params = parseParams(notification);
-  const presentation = CATALOG[notification.kind];
+  const presentation = Object.prototype.hasOwnProperty.call(CATALOG, notification.kind)
+    ? CATALOG[notification.kind]
+    : undefined;
   const resolved = notification.resolvedAtMs !== null;
   const display = params.display && typeof params.display === 'object' ? params.display as Record<string, unknown> : null;
   const title = typeof display?.title === 'string' ? display.title : typeof params.title === 'string' ? params.title : typeof params.loopName === 'string' ? params.loopName : typeof params.label === 'string' ? params.label : 'Exec';

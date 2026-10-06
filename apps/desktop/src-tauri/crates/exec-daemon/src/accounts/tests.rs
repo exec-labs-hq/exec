@@ -187,3 +187,73 @@ fn private_epoch_symlinks_and_widened_permissions_fail_closed() {
     symlink(&external, root.path().join("active-account.epoch")).unwrap();
     assert!(!authority.permits("user-1"));
 }
+
+#[test]
+fn transient_account_read_failure_denies_effects_without_stopping_live_sessions() {
+    let (_root, records, source, authority) = fixture();
+    source.publish(Some("user-1")).unwrap();
+    let lease = authority.require("user-1").unwrap();
+    let at = lease.epoch as i64;
+    let token = seed_live(&authority, at);
+    let before = authority.store.start_request("start").unwrap().unwrap();
+    records.locked.store(true, Ordering::SeqCst);
+
+    for _ in 0..3 {
+        assert_eq!(authority.current_account(), Err(AccountError::Unavailable));
+        assert_eq!(authority.require("user-1"), Err(AccountError::Unavailable));
+        assert_eq!(authority.validate(&lease), Err(AccountError::Unavailable));
+        assert!(!authority.permits("user-1"));
+        assert!(
+            authority
+                .store
+                .verify_conversation_capability(&token, at)
+                .unwrap()
+                .is_some(),
+            "read uncertainty must not revoke an existing capability"
+        );
+        let request = authority.store.start_request("start").unwrap().unwrap();
+        assert_eq!(request.stop_requested_at_ms, before.stop_requested_at_ms);
+        assert_eq!(request.lease_epoch, before.lease_epoch);
+        assert_eq!(request.state, before.state);
+        assert_eq!(request.closed_at_ms, before.closed_at_ms);
+    }
+
+    records.locked.store(false, Ordering::SeqCst);
+    assert_eq!(authority.require("user-1"), Ok(lease.clone()));
+    assert_eq!(authority.validate(&lease), Ok(()));
+    assert!(authority
+        .store
+        .verify_conversation_capability(&token, at)
+        .unwrap()
+        .is_some());
+    let recovered = authority.store.start_request("start").unwrap().unwrap();
+    assert_eq!(recovered.stop_requested_at_ms, before.stop_requested_at_ms);
+    assert_eq!(recovered.lease_epoch, before.lease_epoch);
+    assert_eq!(recovered.state, before.state);
+    assert_eq!(recovered.closed_at_ms, before.closed_at_ms);
+}
+
+#[test]
+fn a_verified_signed_out_read_still_revokes_and_stops_live_sessions() {
+    let (_root, _records, source, authority) = fixture();
+    source.publish(Some("user-1")).unwrap();
+    let lease = authority.require("user-1").unwrap();
+    let at = lease.epoch as i64;
+    let token = seed_live(&authority, at);
+
+    source.publish(None).unwrap();
+    assert_eq!(authority.current_account(), Ok(None));
+    assert_eq!(authority.validate(&lease), Err(AccountError::SignedOut));
+    assert!(authority
+        .store
+        .verify_conversation_capability(&token, at)
+        .unwrap()
+        .is_none());
+    let request = authority.store.start_request("start").unwrap().unwrap();
+    assert!(request.stop_requested_at_ms.is_some());
+    assert_eq!(request.lease_epoch, 1);
+    assert!(
+        request.closed_at_ms.is_none(),
+        "the stop lane owns native cleanup"
+    );
+}

@@ -152,6 +152,23 @@ ordered deployment step:
 4. Require a successful exit before rolling out `/exec-api` instances.
 5. Run health/smoke checks, then complete the rollout.
 
+### Cloud Loop retirement: migration 000027
+
+This release removes the cloud Loop endpoints and projection writers. Migration
+000027 intentionally retains `loops` and `loop_run_summaries`, including rows,
+indexes, and constraints. Migration-first rolling deployment remains compatible
+with older API instances, and rolling the application back does not require a
+schema rollback. `000027` Up and Down are compatibility checkpoints with no
+schema or data changes. This does not make other down migrations data-safe.
+
+Keep the tables throughout the rollback window. A later, separately reviewed
+numbered migration may remove them only after every older API instance, worker,
+and projection writer has been drained and cannot restart. Before that change,
+record the retention decision, take and verify a restorable backup of the
+projected data and schema, and define the restore procedure if an older binary
+must return. An empty-schema Down is not a data rollback. Until that decision,
+retain these tables; the local Loop runtime does not read or write them.
+
 ### Breaking releases: migrations 000019 to 000025
 
 The inference gateway and usage-ledger redesign is **not** expand/contract compatible with the previous API binary.

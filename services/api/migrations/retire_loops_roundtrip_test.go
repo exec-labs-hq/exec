@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// 000027 drops the team-visible Loop read model. Loops are local to one Mac and
-// nothing reads these tables, so the rollback restores the empty schema 000012
-// left, ready for writes, without the dropped rows.
+// The first retirement release removes cloud readers and writers while keeping
+// the schema usable by older API instances throughout rollout and rollback.
 func TestLoopReadModelRetirementRoundTrip(t *testing.T) {
 	db := migrationDB(t)
 	migrateUpTo(t, db, 26)
@@ -34,24 +33,39 @@ func TestLoopReadModelRetirementRoundTrip(t *testing.T) {
 		scheduled_for,status,version) VALUES('run_before','org_loopretire','loop_before',1,'schedule',now(),'queued',1)`)
 
 	migrateUpTo(t, db, 27)
-	if tables := loopTables(t, db); tables != [2]bool{} {
-		t.Fatalf("Loop read model survived 000027 (loops, loop_run_summaries) = %v", tables)
-	}
-
-	migrateDownTo(t, db, 26)
 	if tables := loopTables(t, db); tables != [2]bool{true, true} {
-		t.Fatalf("rollback did not restore both tables (loops, loop_run_summaries) = %v", tables)
+		t.Fatalf("mixed-version rollout lost Loop tables (loops, loop_run_summaries) = %v", tables)
 	}
-	var rows int
-	if err := db.QueryRow(`SELECT (SELECT count(*) FROM loops) + (SELECT count(*) FROM loop_run_summaries)`).Scan(&rows); err != nil {
-		t.Fatal(err)
-	}
-	if rows != 0 {
-		t.Fatalf("rollback restored %d dropped rows; the projection was never authoritative", rows)
-	}
+	// Older API instances can still read, update, and write their existing schema.
+	exec(t, db, `UPDATE loops SET state='paused',version=2 WHERE id='loop_before'`)
+	exec(t, db, `UPDATE loop_run_summaries SET status='stopped',version=2 WHERE id='run_before'`)
 	insertLoop("loop_after")
 	exec(t, db, `INSERT INTO loop_run_summaries(id,organization_id,loop_id,definition_version,trigger_kind,
 		scheduled_for,status,version) VALUES('run_after','org_loopretire','loop_after',1,'schedule',now(),'queued',1)`)
+
+	migrateDownTo(t, db, 26)
+	if tables := loopTables(t, db); tables != [2]bool{true, true} {
+		t.Fatalf("rollback lost Loop tables (loops, loop_run_summaries) = %v", tables)
+	}
+	var loops, runs int
+	if err := db.QueryRow(`SELECT
+		(SELECT count(*) FROM loops WHERE organization_id='org_loopretire'),
+		(SELECT count(*) FROM loop_run_summaries WHERE organization_id='org_loopretire')`).Scan(&loops, &runs); err != nil {
+		t.Fatal(err)
+	}
+	if loops != 2 || runs != 2 {
+		t.Fatalf("rollback lost projected rows: loops=%d runs=%d", loops, runs)
+	}
+	var state, status string
+	var loopVersion, runVersion int
+	if err := db.QueryRow(`SELECT l.state,l.version,r.status,r.version
+		FROM loops l JOIN loop_run_summaries r ON r.loop_id=l.id
+		WHERE l.id='loop_before' AND r.id='run_before'`).Scan(&state, &loopVersion, &status, &runVersion); err != nil {
+		t.Fatal(err)
+	}
+	if state != "paused" || status != "stopped" || loopVersion != 2 || runVersion != 2 {
+		t.Fatalf("rollback changed legacy updates: %s/%d %s/%d", state, loopVersion, status, runVersion)
+	}
 
 	// Rolling 000026 back as well needs the composite repository key it points at.
 	migrateDownTo(t, db, 25)

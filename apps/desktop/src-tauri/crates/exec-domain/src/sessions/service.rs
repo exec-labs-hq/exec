@@ -242,18 +242,25 @@ impl SessionService {
     }
 
     /// Claim and run one start, on the calling thread. False when there is none.
+    /// Compatibility callers do not observe lane health; monitored workers use
+    /// `run_one_start_checked` so failed storage reads cannot look idle.
     pub fn run_one_start(&self) -> bool {
+        self.run_one_start_checked().unwrap_or(false)
+    }
+
+    /// A successful empty queue is idle; failed claims remain errors.
+    pub fn run_one_start_checked(&self) -> Result<bool, String> {
         let now = self.effects.now_ms();
-        let Ok(Some((request, epoch))) = self.store.claim_next_start(now) else {
-            return false;
+        let Some((request, epoch)) = self.store.claim_next_start(now)? else {
+            return Ok(false);
         };
         let Some((_guard, cancel)) = self.registry.begin(&request.idempotency_key) else {
-            return true;
+            return Ok(true);
         };
         let outcome = run_start(&self.store, self.effects.as_ref(), request, epoch, &cancel);
-        matches!(
+        Ok(matches!(
             outcome,
             StartOutcome::Prompted | StartOutcome::Failed(_) | StartOutcome::Fenced
-        )
+        ))
     }
 }

@@ -1,7 +1,17 @@
 //! Confirmed readiness is cached; startup failure gets a finite retry budget.
+use crate::native_notifications::NotificationReadiness;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 const MAX_ATTEMPTS: u8 = 3;
+const PERMISSION_PROBE_SPACING: Duration = Duration::from_secs(1);
+enum PermissionProbe {
+    Idle,
+    Checking,
+    Deferred {
+        after: Instant,
+        result: Result<bool, ()>,
+    },
+}
 enum State {
     Idle {
         attempts: u8,
@@ -13,10 +23,12 @@ enum State {
 }
 pub(crate) struct HelperReadiness {
     state: Mutex<State>,
+    permission: Mutex<PermissionProbe>,
 }
 impl Default for HelperReadiness {
     fn default() -> Self {
         Self {
+            permission: Mutex::new(PermissionProbe::Idle),
             state: Mutex::new(State::Idle {
                 attempts: 0,
                 retry_after: None,
@@ -25,6 +37,35 @@ impl Default for HelperReadiness {
     }
 }
 impl HelperReadiness {
+    /// Permission observations do not spend the helper startup failure budget.
+    /// Pending/denied are deferred without a claim or repeated prompt. Ready
+    /// is never cached, so subsequent passes observe changes in OS settings.
+    pub(crate) fn authorization_ready(
+        &self,
+        now: Instant,
+        query: impl FnOnce() -> Result<NotificationReadiness, ()>,
+    ) -> Result<bool, ()> {
+        {
+            let mut probe = self.permission.lock().map_err(|_| ())?;
+            match *probe {
+                PermissionProbe::Checking => return Ok(false),
+                PermissionProbe::Deferred { after, result } if now < after => return result,
+                _ => *probe = PermissionProbe::Checking,
+            }
+        }
+        let result = query().map(|status| status == NotificationReadiness::Ready);
+        let mut probe = self.permission.lock().map_err(|_| ())?;
+        *probe = if result == Ok(true) {
+            PermissionProbe::Idle
+        } else {
+            PermissionProbe::Deferred {
+                after: now + PERMISSION_PROBE_SPACING,
+                result,
+            }
+        };
+        result
+    }
+
     /// Probe before taking any durable banner claim. This never retries delivery.
     /// One caller boots; others return unavailable immediately. A failed daemon
     /// lifetime gets at most three boot probes, with 1s then 2s minimum spacing.
@@ -135,5 +176,66 @@ mod bounds_tests {
                 Ok(())
             })
             .is_ok());
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+    #[test]
+    fn deferred_statuses_are_spaced_but_ready_is_always_rechecked() {
+        let readiness = HelperReadiness::default();
+        let now = Instant::now();
+        assert_eq!(
+            readiness.authorization_ready(now, || Ok(NotificationReadiness::Pending)),
+            Ok(false)
+        );
+        assert_eq!(
+            readiness.authorization_ready(now, || panic!("pending probes are spaced")),
+            Ok(false)
+        );
+        assert_eq!(
+            readiness.authorization_ready(now + Duration::from_secs(1), || Ok(
+                NotificationReadiness::Denied
+            )),
+            Ok(false)
+        );
+        assert_eq!(
+            readiness.authorization_ready(now + Duration::from_secs(1), || panic!(
+                "denied probes are spaced"
+            )),
+            Ok(false)
+        );
+        assert_eq!(
+            readiness.authorization_ready(now + Duration::from_secs(2), || Ok(
+                NotificationReadiness::Ready
+            )),
+            Ok(true)
+        );
+        assert_eq!(
+            readiness.authorization_ready(now + Duration::from_secs(2), || Ok(
+                NotificationReadiness::Denied
+            )),
+            Ok(false)
+        );
+    }
+    #[test]
+    fn permission_uncertainty_reports_failure_without_spending_startup_attempts() {
+        let readiness = HelperReadiness::default();
+        let now = Instant::now();
+        assert_eq!(readiness.authorization_ready(now, || Err(())), Err(()));
+        assert_eq!(
+            readiness.authorization_ready(now, || panic!("errors are spaced")),
+            Err(())
+        );
+        for second in [1, 2, 3, 4, 5] {
+            assert_eq!(
+                readiness.authorization_ready(now + Duration::from_secs(second), || Ok(
+                    NotificationReadiness::Pending
+                )),
+                Ok(false)
+            );
+        }
+        assert!(readiness.ensure_ready(now, || Ok(())).is_ok());
     }
 }

@@ -18,6 +18,13 @@ pub enum NativeNotificationError {
     Busy,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationReadiness {
+    Ready,
+    Pending,
+    Denied,
+}
+
 /// Safe copy saved by the domain boundary. Debug intentionally omits its text.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +53,8 @@ pub struct NativeNotificationClient {
     helper_app: PathBuf,
     runtime: PathBuf,
     admission: Mutex<()>,
+    #[cfg(test)]
+    test_connections: Option<Mutex<std::collections::VecDeque<std::os::unix::net::UnixStream>>>,
 }
 
 impl NativeNotificationClient {
@@ -56,6 +65,18 @@ impl NativeNotificationClient {
             helper_app,
             runtime: home_root.join("Library/Application Support/com.exec.app/notify"),
             admission: Mutex::new(()),
+            #[cfg(test)]
+            test_connections: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_connections(connections: Vec<std::os::unix::net::UnixStream>) -> Self {
+        Self {
+            helper_app: "/missing.app".into(),
+            runtime: "/missing".into(),
+            admission: Mutex::new(()),
+            test_connections: Some(Mutex::new(connections.into())),
         }
     }
 
@@ -75,8 +96,9 @@ impl NativeNotificationClient {
         io::submit(&mut stream, &bytes)
     }
 
-    /// May be called at daemon startup to request OS permission before the
-    /// first durable claim. The helper is independent of Console's lifetime.
+    /// Establish only the authenticated helper connection. Authorization
+    /// readiness must still be checked before every durable banner claim.
+    /// The helper is independent of Console's lifetime.
     pub fn ensure_running(&self) -> Result<(), NativeNotificationError> {
         let _admission = self
             .admission
@@ -85,7 +107,34 @@ impl NativeNotificationClient {
         self.connection().map(|_| ())
     }
 
+    /// A connected socket is not proof of permission. Recheck on every claim
+    /// pass; this query never prompts or submits a notification.
+    pub fn authorization_readiness(
+        &self,
+    ) -> Result<NotificationReadiness, NativeNotificationError> {
+        let _admission = self
+            .admission
+            .try_lock()
+            .map_err(|_| NativeNotificationError::Busy)?;
+        #[cfg(test)]
+        if self.test_connections.is_some() {
+            return io::readiness(&mut self.connection()?);
+        }
+        io::private_runtime(&self.runtime)?;
+        let mut stream = io::connect(&self.runtime.join("notice.sock"))?;
+        peer::verify_stream(&stream)?;
+        io::readiness(&mut stream)
+    }
+
     fn connection(&self) -> Result<std::os::unix::net::UnixStream, NativeNotificationError> {
+        #[cfg(test)]
+        if let Some(connections) = &self.test_connections {
+            return connections
+                .lock()
+                .map_err(|_| NativeNotificationError::Unavailable)?
+                .pop_front()
+                .ok_or(NativeNotificationError::Unavailable);
+        }
         io::private_runtime(&self.runtime)?;
         let path = self.runtime.join("notice.sock");
         if let Ok(stream) = io::connect(&path) {

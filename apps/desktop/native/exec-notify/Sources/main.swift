@@ -12,9 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let runtime = try PrivateRuntime(directory: PrivateRuntime.directory)
                 let trust = try PeerTrust()
-                let server = try NoticeServer(runtime: runtime, trust: trust) { [presenter] notice, complete in
-                    presenter.submit(notice, completion: complete)
-                }
+                let server = try NoticeServer(runtime: runtime, trust: trust,
+                    readiness: { [presenter] complete in presenter.readiness(completion: complete) },
+                    submit: { [presenter] notice, complete in presenter.submit(notice, completion: complete) })
                 DispatchQueue.main.async { self.server = server }
             } catch {
                 // Fixed diagnostic only. No path, notice, account, or credential.

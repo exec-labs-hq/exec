@@ -28,6 +28,14 @@ enum NoticeFrame {
 
     static func reply(_ fd: Int32, submitted: Bool) {
         let text = submitted ? "{\"status\":\"submitted\"}\n" : "{\"status\":\"unavailable\"}\n"
+        write(fd, text: text)
+    }
+
+    static func reply(_ fd: Int32, readiness: NoticeReadiness) {
+        write(fd, text: "{\"status\":\"\(readiness.rawValue)\"}\n")
+    }
+
+    private static func write(_ fd: Int32, text: String) {
         var timeout = timeval(tv_sec: 1, tv_usec: 0)
         _ = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         text.withCString { pointer in _ = send(fd, pointer, strlen(pointer), 0) }

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import UserNotifications
 
 enum TestFailure: Error { case assertion(String) }
 func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
@@ -19,6 +20,44 @@ func pair() throws -> (Int32, Int32) {
 }
 
 let tests: [(String, () throws -> Void)] = [
+    ("fresh permission is pending until an asynchronous settings observation is ready", {
+        var reply: ((UNAuthorizationStatus) -> Void)?
+        var observed: NoticeReadiness?
+        NoticeReadiness.query({ reply = $0 }) { observed = $0 }
+        try require(observed == nil, "an outstanding settings read cannot admit a claim")
+        reply?(.notDetermined)
+        try require(observed == .pending, "fresh-install permission must defer")
+        NoticeReadiness.query({ $0(.authorized) }) { observed = $0 }
+        try require(observed == .ready, "permission grant must become ready")
+        NoticeReadiness.query({ $0(.denied) }) { observed = $0 }
+        try require(observed == .denied, "a later permission change must be visible")
+    }),
+    ("readiness query is versioned and carries no notice or authority", {
+        if case .readiness = try NoticeRequest.decode(Data("{\"version\":1,\"request\":\"readiness\"}".utf8)) {} else {
+            throw TestFailure.assertion("readiness was not recognized")
+        }
+        for text in ["{\"version\":2,\"request\":\"readiness\"}",
+                     "{\"version\":true,\"request\":\"readiness\"}",
+                     "{\"version\":1,\"request\":\"unknown\"}",
+                     "{\"version\":1,\"request\":\"readiness\",\"userId\":\"other\"}"] {
+            try require(refused { _ = try NoticeRequest.decode(Data(text.utf8)) }, "invalid readiness admitted")
+        }
+        if case .notice = try NoticeRequest.decode(payload()) {} else {
+            throw TestFailure.assertion("existing notice shape changed")
+        }
+    }),
+    ("readiness replies contain only one fixed status", {
+        for status in [NoticeReadiness.ready, .pending, .denied, .unavailable] {
+            let (readFd, writeFd) = try pair()
+            defer { close(readFd); close(writeFd) }
+            NoticeFrame.reply(writeFd, readiness: status)
+            var buffer = [UInt8](repeating: 0, count: 256)
+            let count = recv(readFd, &buffer, buffer.count, 0)
+            try require(count > 0, "missing readiness response")
+            try require(String(bytes: buffer.prefix(count), encoding: .utf8)
+                        == "{\"status\":\"\(status.rawValue)\"}\n", "readiness frame changed")
+        }
+    }),
     ("only opaque IDs produce a lookup URL", {
         for id in ["", "../id", "id?run=other", "user:notice", "☂", String(repeating: "x", count: 129)] {
             try require(NativeNotice.activationURL(id) == nil, "unsafe activation id")

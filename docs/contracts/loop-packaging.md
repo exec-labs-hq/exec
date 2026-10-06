@@ -16,6 +16,19 @@ After building, run `node scripts/build/verify-exec-notify-package.mjs --app
 bundle metadata, architecture, strict signatures, daemon identifier, and shared
 team. It does not substitute for the native OS tests below.
 
+The authenticated helper socket supports the additive version-1 query
+`{"version":1,"request":"readiness"}`. Its fixed `status` response is `ready`,
+`pending`, `denied`, or `unavailable`. A connected socket is not authorization.
+The daemon leaves banners unclaimed while permission is pending or denied,
+observes status at most once per second in those states, and checks readiness
+again before each claim after a grant. Status reads do not prompt or submit.
+The helper asks for initial permission once at launch. Unknown, missing, or
+malformed readiness fails closed before the durable claim. Startup failures
+retain a separate finite retry budget; permission waiting does not spend it.
+Ship the helper and daemon from the same build, with no connectivity fallback
+for an older helper. Existing notice and submission acknowledgement frames
+remain unchanged, and an uncertain submission still consumes its prior claim.
+
 Use a disposable owned project and private test data root for native QA:
 
 1. Sign in and start a supported managed-agent Loop. Verify its saved Run page,
@@ -25,7 +38,11 @@ Use a disposable owned project and private test data root for native QA:
 3. Reopen the Console and verify reconnect retains the same daemon owner. Test
    same-build restart and a signed compatible upgrade; no competing process may
    own the root. A crash must recover pending durable state before new starts.
-4. With the Console absent, cause a recent actionable Loop inbox fact. Confirm
+4. On a fresh notification permission state, create a recent actionable Loop
+   fact before answering the prompt. Confirm it remains unclaimed while pending
+   and denied, then submits once after permission is granted in OS settings.
+   Confirm a later permission denial defers new facts. With the Console absent,
+   cause a recent actionable Loop inbox fact. Confirm
    the signed helper displays the saved bounded title/body once. Click it and
    confirm cold activation waits for sign-in and opens the exact owned Run.
 5. Repeat warm activation, sign-out, account switch, deleted Loop/project, and

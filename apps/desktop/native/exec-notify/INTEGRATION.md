@@ -16,7 +16,12 @@ let client = Arc::new(NativeNotificationClient::new(
 ));
 ```
 
-Call `ensure_running()` on a blocking worker at production daemon startup to request notification permission before the first durable banner claim.
+Call `ensure_running()` on a blocking worker to establish the authenticated helper socket. Socket connectivity is not notification authorization. Before every durable claim, call `authorization_readiness()` through the daemon readiness gate.
+The additive version-1 query is `{"version":1,"request":"readiness"}`; its fixed response status is `ready`, `pending`, `denied`, or `unavailable`.
+Pending and denied leave the durable banner unclaimed and perform no OS submission; observe status with at least one-second spacing so later OS settings changes can recover.
+Never cache Ready across claim passes. The helper requests initial permission once at launch; readiness queries only read settings and never repeat that prompt.
+Startup errors retain their separate three-attempt budget. Each readiness exchange has the existing five-second absolute client deadline, 256-byte reply cap, authenticated peer checks and one request per connection.
+An unknown, malformed or missing response fails closed before claim. Ship daemon and helper together; do not fall back to socket connectivity for older helpers.
 Skip it in isolated QA and unpackaged development.
 Do not tie helper lifetime to Console's child registry: LaunchServices owns the resident login-session app.
 The helper does not quit when Console quits and has no windows.
@@ -24,11 +29,11 @@ The helper does not quit when Console quits and has no windows.
 After the store claims a banner, create `NativeNotice::new(&row.id, &snapshot.title, &snapshot.native_body)` and call `deliver_notice` on a blocking worker.
 Both copy fields must be the saved sanitized snapshot, at most 120 Unicode scalars each.
 Do not reconstruct failure wording or forward raw process output.
-Do not send a second native attempt when a write, ack, claim, permission check, or OS submission fails.
+Do not send a second native attempt when a notice write, ack, claim, or OS submission fails. A permission status observation is performed before the first claim and cannot consume it.
 Only `Ok(())` means the OS submission completion returned success; it does not prove presentation.
 The inbox row remains durable on every error.
 Claim and offer at most one banner per pass; the client has one admission slot and no work queue.
-Process launch waits at most 3 seconds, readiness checks at most 4 seconds, and one submission waits at most 5 seconds.
+Process launch waits at most 3 seconds and authenticated socket startup checks at most 4 seconds. Each authorization query and each submission has its own absolute 5-second deadline.
 The client returns only `InvalidNotice`, `Unavailable`, or `Busy`, never payload or OS error text.
 
 ## Console activation adapter
@@ -85,7 +90,8 @@ node scripts/build/build-exec-notify.mjs --output /tmp/exec-notify-proof.app --a
 ```
 
 The isolated Rust harness compiles these exact modules without editing shared crate registration.
-The Swift tests cover opaque activation, copy/size bounds, frame deadlines, single-owner locks, symlink refusal, and absence of release authority for ad hoc code.
+The Swift tests cover asynchronous fresh-install permission readiness, denied and changed settings, strict readiness query/reply frames, opaque activation, copy/size bounds, frame deadlines, single-owner locks, symlink refusal, and absence of release authority for ad hoc code.
+Daemon regressions exercise actual delivery and SQLite claims with a test-only authenticated socket seam: pending permission was proven to consume a banner before the fix; pending/denied now defer and later Ready submits exactly once. Ready is rechecked after settings changes, and malformed readiness cannot claim a banner.
 The Rust symlink regression was observed failing before validation moved ahead of directory creation.
 The Swift ancestor regression also failed before component-level `lstat` validation replaced Foundation URL rewriting.
 

@@ -138,8 +138,7 @@ fn unsigned_same_user_is_not_an_authenticated_helper() {
 
 #[test]
 fn busy_client_refuses_work_without_queuing() {
-    let client =
-        NativeNotificationClient::new("/missing.app".into(), std::path::Path::new("/missing"));
+    let client = NativeNotificationClient::with_test_connections(Vec::new());
     let _guard = client.admission.lock().unwrap();
     let notice = NativeNotice::new("notice-1", "Exec", "Open the Run page.").unwrap();
     assert_eq!(
@@ -159,4 +158,71 @@ fn missing_ack_has_a_finite_wait() {
     assert!(start.elapsed() >= std::time::Duration::from_secs(4));
     assert!(start.elapsed() < std::time::Duration::from_secs(7));
     drop(server);
+}
+
+#[test]
+fn readiness_is_explicit_strict_and_carries_no_notice_or_account_payload() {
+    for (reply, expected) in [
+        (
+            b"{\"status\":\"ready\"}\n".as_slice(),
+            Ok(NotificationReadiness::Ready),
+        ),
+        (
+            b"{\"status\":\"pending\"}\n",
+            Ok(NotificationReadiness::Pending),
+        ),
+        (
+            b"{\"status\":\"denied\"}\n",
+            Ok(NotificationReadiness::Denied),
+        ),
+        (
+            b"{\"status\":\"unavailable\"}\n",
+            Err(NativeNotificationError::Unavailable),
+        ),
+        (
+            b"{\"status\":\"submitted\"}\n",
+            Err(NativeNotificationError::Unavailable),
+        ),
+        (
+            b"{\"status\":\"ready\",\"token\":\"extra\"}\n",
+            Err(NativeNotificationError::Unavailable),
+        ),
+        (
+            b"{\"status\":true}\n",
+            Err(NativeNotificationError::Unavailable),
+        ),
+        (
+            b"{\"status\":\"ready\"}\n{}\n",
+            Err(NativeNotificationError::Unavailable),
+        ),
+    ] {
+        let (connection, server) = UnixStream::pair().unwrap();
+        let response = reply.to_vec();
+        let worker = thread::spawn(move || {
+            let mut reader = BufReader::new(server);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line, "{\"version\":1,\"request\":\"readiness\"}\n");
+            reader.get_mut().write_all(&response).unwrap();
+        });
+        let client = NativeNotificationClient::with_test_connections(vec![connection]);
+        assert_eq!(client.authorization_readiness(), expected);
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn oversized_readiness_reply_cannot_admit_a_claim() {
+    let (mut client, server) = UnixStream::pair().unwrap();
+    let worker = thread::spawn(move || {
+        let mut reader = BufReader::new(server);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        reader.get_mut().write_all(&[b'x'; 257]).unwrap();
+    });
+    assert_eq!(
+        io::readiness(&mut client),
+        Err(NativeNotificationError::Unavailable)
+    );
+    worker.join().unwrap();
 }

@@ -67,10 +67,21 @@ eligibility rule used during admission.
 ## Inbox and native activation
 
 Loop facts save a bounded, redacted `display` object: `title`, `inboxBody`, and
-`nativeBody`. Inbox and helper read that snapshot. A delivery pass claims at
-most one unread, unresolved, recent banner for the active account before its
-OS attempt. Uncertain delivery consumes the claim; the inbox remains durable.
-No stale banner burst or blind OS retry occurs after restart.
+`nativeBody`. Inbox and helper read that snapshot. Before a durable claim,
+the daemon asks its authenticated helper for authorization readiness using
+`{"version":1,"request":"readiness"}`. The one fixed response status is
+`ready`, `pending`, `denied`, or `unavailable`. Pending and denied defer without
+claiming or submitting; status observations are spaced by at least one second
+and never repeat the helper's launch-time permission prompt. Ready is checked
+on every claim pass so permission changes in OS settings remain visible.
+Unavailable or malformed replies fail closed before a claim and report helper
+unavailability. Socket connectivity alone never authorizes a banner.
+
+Once ready, a delivery pass claims at most one unread, unresolved, recent
+banner for the active account before its OS attempt. Uncertain delivery
+consumes the claim; the inbox remains durable. No stale banner burst or blind
+OS retry occurs after restart. Daemon and helper ship together; an older helper
+that lacks readiness support cannot admit a new daemon's banner claim.
 
 `exec_resolve_notification_target {notification_id}` resolves the owned fact
 at click time to `loop_run`, `loop`, or `loops_index` with a notice. Deleted
@@ -120,7 +131,11 @@ and checkpoints SQLite before writing a clean marker. An unjoined writer or
 busy checkpoint cannot produce a clean marker. Recovery runs before scheduling
 or starting work and distinguishes a prior quit from an unexpected stop.
 
-Core local schema remains V65. Cloud migration 000027 removes the old team Loop
-storage; Down restores the exact empty schema and creates no old rows. This
-migration is verified only in disposable Postgres. V66 and public MCP clients
-remain outside core scope.
+Core local schema remains V65. Cloud migration 000027 is a compatibility
+checkpoint: this release removes cloud Loop readers and writers, but retains
+the tables and rows for older API instances and application rollback. Up and
+Down change no schema or data. Physical table removal requires a later
+numbered migration after older instances are drained, the rollback window is
+closed, and data retention/restore is approved. See `services/api/README.md`.
+This migration is verified only in disposable Postgres. V66 and public MCP
+clients remain outside core scope.

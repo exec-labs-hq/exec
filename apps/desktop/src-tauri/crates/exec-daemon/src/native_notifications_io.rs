@@ -6,7 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::NativeNotificationError;
+use super::{NativeNotificationError, NotificationReadiness};
 use NativeNotificationError::Unavailable;
 
 pub(super) fn private_runtime(path: &Path) -> Result<(), NativeNotificationError> {
@@ -136,10 +136,7 @@ pub(super) fn connect(path: &Path) -> Result<UnixStream, NativeNotificationError
     Ok(stream)
 }
 
-pub(super) fn submit(
-    stream: &mut UnixStream,
-    payload: &[u8],
-) -> Result<(), NativeNotificationError> {
+fn exchange(stream: &mut UnixStream, payload: &[u8]) -> Result<Vec<u8>, NativeNotificationError> {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut frame = payload.to_vec();
     frame.push(b'\n');
@@ -169,11 +166,7 @@ pub(super) fn submit(
             return Err(Unavailable);
         }
         if reply.contains(&b'\n') {
-            return if reply == b"{\"status\":\"submitted\"}\n" {
-                Ok(())
-            } else {
-                Err(Unavailable)
-            };
+            return Ok(reply);
         }
     }
 }
@@ -183,4 +176,27 @@ fn time_left(deadline: Instant) -> Result<Duration, NativeNotificationError> {
         .checked_duration_since(Instant::now())
         .filter(|time| !time.is_zero())
         .ok_or(Unavailable)
+}
+
+pub(super) fn submit(
+    stream: &mut UnixStream,
+    payload: &[u8],
+) -> Result<(), NativeNotificationError> {
+    if exchange(stream, payload)? == b"{\"status\":\"submitted\"}\n" {
+        Ok(())
+    } else {
+        Err(Unavailable)
+    }
+}
+
+pub(super) fn readiness(
+    stream: &mut UnixStream,
+) -> Result<NotificationReadiness, NativeNotificationError> {
+    let reply = exchange(stream, b"{\"version\":1,\"request\":\"readiness\"}")?;
+    match reply.as_slice() {
+        b"{\"status\":\"ready\"}\n" => Ok(NotificationReadiness::Ready),
+        b"{\"status\":\"pending\"}\n" => Ok(NotificationReadiness::Pending),
+        b"{\"status\":\"denied\"}\n" => Ok(NotificationReadiness::Denied),
+        _ => Err(Unavailable),
+    }
 }

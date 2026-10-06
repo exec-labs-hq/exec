@@ -20,6 +20,7 @@ mod process;
 mod remind;
 mod restart_recovery;
 mod settle;
+mod start_lane;
 pub(crate) mod worker_owner;
 mod workspace;
 
@@ -51,6 +52,8 @@ mod remind_tests;
 mod restart_recovery_tests;
 #[cfg(test)]
 mod settle_tests;
+#[cfg(test)]
+mod start_lane_checked_tests;
 #[cfg(test)]
 mod test_support;
 
@@ -144,13 +147,7 @@ pub(crate) fn start(
             health.clone(),
             lane_id,
             services.clock.clone(),
-            move |_| {
-                Ok(if sessions.run_one_start() {
-                    Duration::ZERO
-                } else {
-                    PASS_INTERVAL
-                })
-            },
+            move |_| start_lane::step(&sessions),
         )?;
     }
     let closer = sessions.clone();

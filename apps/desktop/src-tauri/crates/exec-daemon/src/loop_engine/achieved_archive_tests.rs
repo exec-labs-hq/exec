@@ -95,7 +95,7 @@ fn same_user_epoch_change_fences_start() {
         change_epoch: true,
         ..FakeArchive::new()
     };
-    reconcile_achieved_archives(&world.store, &effects, NOW + 1).unwrap();
+    assert!(reconcile_achieved_archives(&world.store, &effects, NOW + 1).is_err());
     assert_eq!(
         effects.starts(),
         0,
@@ -110,7 +110,7 @@ fn same_user_epoch_change_fences_cancel() {
     reconcile_achieved_archives(&world.store, &effects, NOW + 1).unwrap();
     effects.change_epoch = true;
     effects.account_reads.store(0, Ordering::SeqCst);
-    reconcile_achieved_archives(&world.store, &effects, NOW + 600_001).unwrap();
+    assert!(reconcile_achieved_archives(&world.store, &effects, NOW + 600_001).is_err());
     assert!(!effects.calls.lock().unwrap().contains(&"cancel"));
 }
 

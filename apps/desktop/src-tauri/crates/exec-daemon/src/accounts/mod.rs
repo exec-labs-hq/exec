@@ -98,6 +98,12 @@ impl AccountAuthority {
 impl AuthSessionPort for AccountAuthority {
     fn current_account(&self) -> Result<Option<AccountLease>, AccountError> {
         let result = self.source.read();
+        // Uncertainty denies new effects, but is not evidence of sign-out.
+        // Keep the last observation and live-session fences until a verified
+        // account change or explicit invalid authority can revoke them.
+        if matches!(result, Err(AccountError::Unavailable)) {
+            return result;
+        }
         let active = result.as_ref().ok().and_then(|value| value.clone());
         let mut observed = self
             .observed

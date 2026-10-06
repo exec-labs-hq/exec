@@ -52,6 +52,14 @@ impl LoopNotificationDelivery for DaemonNotificationDelivery {
                         client.ensure_running().map_err(|_| ())
                     })
                     .map_err(|_| "notification_helper_unavailable")?;
+                if !available
+                    .authorization_ready(std::time::Instant::now(), || {
+                        client.authorization_readiness().map_err(|_| ())
+                    })
+                    .map_err(|_| "notification_helper_unavailable")?
+                {
+                    return Ok(());
+                }
                 accounts
                     .validate(&lease)
                     .map_err(|_| "notification_account_changed")?;
@@ -82,3 +90,7 @@ impl LoopNotificationDelivery for DaemonNotificationDelivery {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "notification_delivery_tests.rs"]
+mod tests;

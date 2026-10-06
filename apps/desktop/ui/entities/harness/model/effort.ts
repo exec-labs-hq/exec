@@ -18,4 +18,3 @@ export function modelEffortLabel(effortId: string): string {
   const words = effortId.replace(/[_-]+/g, ' ').trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
-
