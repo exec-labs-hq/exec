@@ -69,7 +69,7 @@ test('Sidebar external actions use final feature ports', () => {
     /console\/(?:modals\/RepositoryMenu|orchestration\/ActivityCard|ExecCommandPalette|loops\/loop-ui|cadence\/cadence-model)/,
   );
 
-  assert.match(repositoryMenu, /Start from scratch[\s\S]*Clone from GitHub[\s\S]*Open Project/);
+  assert.match(repositoryMenu, /Start from scratch[\s\S]*Open Project[\s\S]*Clone from GitHub/);
   assert.match(repositoryMenu, /'Escape'[\s\S]*'ArrowDown'[\s\S]*'ArrowUp'/);
   assert.match(activityCard, /A worker needs your decision/);
   assert.match(activityCard, /onOpenWorker\(worker\)/);

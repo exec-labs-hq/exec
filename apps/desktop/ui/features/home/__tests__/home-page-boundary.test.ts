@@ -39,3 +39,15 @@ test('Home feature owns the rendered screen', () => {
   expect(plan).toBeLessThan(free);
   expect(entryFlowSource).toContain('composeRequestText(text, pastedText)');
 });
+
+test('HomePage action cards order Clone from GitHub last and apply signature hover effect', () => {
+  const scratchIndex = screenSource.indexOf("'Start from scratch'");
+  const openProjectIndex = screenSource.indexOf("'Open Project'");
+  const cloneGitHubIndex = screenSource.indexOf("'Clone from GitHub'");
+  expect(scratchIndex).toBeGreaterThan(-1);
+  expect(openProjectIndex).toBeGreaterThan(scratchIndex);
+  expect(cloneGitHubIndex).toBeGreaterThan(openProjectIndex);
+  expect(screenSource).toContain('hover:border-primary/40');
+  expect(screenSource).toContain('group-hover:text-primary');
+  expect(screenSource).toContain('group-hover:bg-primary/15');
+});

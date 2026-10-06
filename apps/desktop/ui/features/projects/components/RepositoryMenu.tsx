@@ -14,8 +14,8 @@ interface RepositoryMenuProps {
 
 const actions = [
   { id: 'quick-start', label: 'Start from scratch', icon: ScaffoldGlyph },
-  { id: 'github', label: 'Clone from GitHub', icon: GitHubGlyph },
   { id: 'open', label: 'Open Project', icon: FolderGlyph },
+  { id: 'github', label: 'Clone from GitHub', icon: GitHubGlyph },
 ] as const;
 
 /** Anchored Project menu with native-menu keyboard behavior. */
@@ -74,11 +74,11 @@ export function RepositoryMenu({ open, onClose, onSelect, anchorRef }: Repositor
           key={action.id}
           type="button"
           role="menuitem"
-          className="flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-[13.5px] font-medium text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+          className="group flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-[13.5px] font-medium text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted cursor-pointer"
           onClick={() => onSelect(action.id)}
         >
-          <span className="text-muted-foreground"><Icon icon={action.icon} size="sm" color="inherit" /></span>
-          {action.label}
+          <span className="text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-primary"><Icon icon={action.icon} size="sm" color="inherit" /></span>
+          <span className="transition-colors duration-(--duration-fast) group-hover:text-foreground">{action.label}</span>
         </button>
       ))}
     </div>,

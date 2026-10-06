@@ -3,6 +3,17 @@ import { Icon, type IconType } from '@astryxdesign/core/Icon';
 
 export type EmptyStateVariant = 'hero' | 'slot' | 'compact';
 
+/** Modular design system token classes for global empty-state hover capability. */
+export const EMPTY_STATE_HOVER_BORDER = 'hover:border-primary/40';
+export const EMPTY_STATE_HOVER_BG_SLOT = 'hover:bg-card/70';
+export const EMPTY_STATE_HOVER_BG_COMPACT = 'hover:bg-card/50';
+export const EMPTY_STATE_HOVER_BG_HERO = 'hover:bg-card/60';
+export const EMPTY_STATE_HOVER_BG_HERO_CLICKABLE = 'hover:bg-card/70';
+export const EMPTY_STATE_HOVER_ICON = 'group-hover:bg-primary/15 group-hover:text-primary';
+export const EMPTY_STATE_HOVER_TITLE = 'group-hover:text-foreground';
+export const EMPTY_STATE_HOVER_DESC = 'group-hover:text-muted-foreground';
+export const EMPTY_STATE_TRANSITION = 'transition-all duration-(--duration-fast) ease-standard';
+
 export interface EmptyStateCardProps {
   /**
    * Visual variant:

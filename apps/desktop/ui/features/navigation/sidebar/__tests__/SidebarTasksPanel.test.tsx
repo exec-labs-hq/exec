@@ -37,8 +37,7 @@ test('when no tasks exist, renders the empty create task action with small icon'
     expect(emptyAction).not.toBeNull();
     expect(emptyAction!.textContent).toContain('New task');
     expect(emptyAction!.textContent).toContain('Run a prompt or coding agent');
-    expect(emptyAction!.className).toContain('border-dashed');
-    expect(emptyAction!.querySelector('[data-icon="xsm"]')).not.toBeNull();
+    expect(emptyAction!.querySelector('kbd')).toBeNull();
 
     await act(async () => emptyAction!.click());
     expect(onNavigate).toHaveBeenCalledWith('new');

@@ -6,6 +6,7 @@ import { RepositoryMenu } from '../../projects/public.js';
 import type { RunView } from '../../orchestration/model/contracts.js';
 import type { Thread, Workspace } from '../../../entities/workspace/model/workspace.js';
 import { COLLAPSED_COUNT, PANEL_HEADER, PANEL_SECTION, type RepositoryAction, type SidebarPanels, type SidebarProps } from './model.js';
+import { SidebarEmptyActionSlot } from './SidebarEmptyActionSlot.js';
 import { SidebarRepositoryGroup } from './SidebarRepositoryGroup.js';
 
 export function SidebarRepositoryPanel({
@@ -83,7 +84,14 @@ export function SidebarRepositoryPanel({
       <div className={'min-h-0 overflow-hidden transition-opacity duration-(--duration-wake) ' + (panels.repositoriesCollapsed ? 'opacity-0' : 'opacity-100')}>
         <div id="sidebar-repositories" aria-hidden={panels.repositoriesCollapsed} inert={panels.repositoriesCollapsed} className="h-full min-h-0 overflow-x-hidden overflow-y-auto pb-1">
           {workspace.repositories.length === 0 ? (
-            <p className="px-2 py-1 text-[13px] text-muted-foreground">Add a Project to start.</p>
+            <div className="mt-1 px-1.5">
+              <SidebarEmptyActionSlot
+                title="New Project"
+                description="Add a project to start"
+                ariaLabel="Create Project"
+                onClick={() => setRepositoryMenuOpen((value) => !value)}
+              />
+            </div>
           ) : (
             workspace.repositories.map((repository) => (
               <SidebarRepositoryGroup

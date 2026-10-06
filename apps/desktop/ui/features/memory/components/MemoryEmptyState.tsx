@@ -7,10 +7,18 @@ export interface MemoryEmptyStateProps {
   title: string;
   description: string;
   action?: ReactNode;
+  trailingAccessory?: ReactNode;
   className?: string;
 }
 
-export function MemoryEmptyState({ icon, title, description, action, className }: MemoryEmptyStateProps): React.JSX.Element {
+export function MemoryEmptyState({
+  icon,
+  title,
+  description,
+  action,
+  trailingAccessory,
+  className,
+}: MemoryEmptyStateProps): React.JSX.Element {
   return (
     <EmptyStateCard
       variant="hero"
@@ -18,6 +26,7 @@ export function MemoryEmptyState({ icon, title, description, action, className }
       title={title}
       description={description}
       action={action}
+      trailingAccessory={trailingAccessory}
       className={`min-h-[340px] w-full flex-1 ${className ?? ''}`.trim()}
     />
   );

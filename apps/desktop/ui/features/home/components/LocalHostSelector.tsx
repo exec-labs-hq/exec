@@ -58,14 +58,14 @@ export function LocalHostSelector({
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className="flex h-7 items-center gap-2 rounded-lg bg-card/90 px-2.5 border border-border-strong text-foreground transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+        className="flex h-6 items-center gap-1.5 rounded-sm bg-card/90 px-1.5 border border-border-strong text-foreground transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Local computer: ${hostname}`}
         title={`This Mac • ${hostname}`}
       >
-        <span className="size-2.5 shrink-0 rounded-full bg-emerald-500" />
-        <Icon icon={LaptopGlyph} size="sm" color="inherit" />
+        <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+        <Icon icon={LaptopGlyph} size="xsm" color="inherit" />
       </button>
 
       {open && (

@@ -40,11 +40,7 @@ test('the empty project action and plus button share creation, and the action di
     expect(emptyAction.textContent).toContain('Create an isolated worktree');
     expect(emptyAction.className).toContain('border-dashed');
     expect(emptyAction.querySelector('[data-icon="xsm"]')).not.toBeNull();
-    const infoBadge = emptyAction.querySelector<HTMLElement>('kbd')!;
-    expect(infoBadge).not.toBeNull();
-    expect(infoBadge.textContent).toBe('i');
-    await act(async () => infoBadge.click());
-    expect(onCreate).not.toHaveBeenCalled();
+    expect(emptyAction.querySelector('kbd')).toBeNull();
     await act(async () => emptyAction.click());
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="New workspace in 42"]')!.click());
     expect(onCreate).toHaveBeenCalledTimes(2);

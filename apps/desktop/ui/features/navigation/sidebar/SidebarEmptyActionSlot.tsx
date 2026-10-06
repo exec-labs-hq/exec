@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import type { IconType } from '@astryxdesign/core/Icon';
 import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
 import { NewGlyph } from '../../../components/icons/index.js';
 
 export interface SidebarEmptyActionSlotProps {
+  icon?: IconType | ReactNode;
   title: string;
   description: string;
   ariaLabel: string;
@@ -16,6 +18,7 @@ export interface SidebarEmptyActionSlotProps {
  * Delegates to centralized EmptyStateCard (variant="slot").
  */
 export function SidebarEmptyActionSlot({
+  icon = NewGlyph,
   title,
   description,
   ariaLabel,
@@ -26,7 +29,7 @@ export function SidebarEmptyActionSlot({
   return (
     <EmptyStateCard
       variant="slot"
-      icon={NewGlyph}
+      icon={icon}
       title={title}
       description={description}
       ariaLabel={ariaLabel}

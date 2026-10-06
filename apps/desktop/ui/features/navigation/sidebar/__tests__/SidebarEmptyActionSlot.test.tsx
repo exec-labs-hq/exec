@@ -39,3 +39,27 @@ test('SidebarEmptyActionSlot renders title, description, icon and triggers onCli
     host.remove();
   }
 });
+
+test('SidebarEmptyActionSlot supports custom icon', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+
+  try {
+    await act(async () => root.render(
+      <SidebarEmptyActionSlot
+        icon={<span data-testid="custom-icon" />}
+        title="Custom Slot"
+        description="Custom description"
+        ariaLabel="Custom slot"
+        onClick={vi.fn()}
+      />,
+    ));
+
+    expect(host.querySelector('[data-testid="custom-icon"]')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

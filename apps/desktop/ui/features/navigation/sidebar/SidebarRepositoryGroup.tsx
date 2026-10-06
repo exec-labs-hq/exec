@@ -45,7 +45,7 @@ export function SidebarRepositoryGroup({
 
   return (
     <div className="mb-2">
-      <div className="group/repo flex items-center gap-1.5 rounded-sm pl-1.5 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground">
+      <div className="group/repo flex items-center gap-1.5 rounded-sm pl-1.5 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none"
@@ -91,26 +91,6 @@ export function SidebarRepositoryGroup({
             description="Create an isolated worktree"
             ariaLabel={`Create work tree in ${repository.name}`}
             onClick={onCreateThread}
-            trailingAccessory={
-              <Tooltip content="Isolated copy of your code" hasHoverIndication={false}>
-                <kbd
-                  aria-label="What is a worktree?"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.stopPropagation();
-                      e.preventDefault();
-                    }
-                  }}
-                  className="shrink-0 rounded border border-border/50 px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground/50 transition-colors duration-(--duration-fast) group-hover:border-primary/30 group-hover:text-primary hover:border-primary/50 hover:bg-muted hover:text-foreground cursor-help"
-                >
-                  i
-                </kbd>
-              </Tooltip>
-            }
           />
         </div>
       )}
