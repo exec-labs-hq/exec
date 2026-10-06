@@ -131,7 +131,10 @@ fn a_bad_saved_branch_is_refused_before_git_fetches() {
         .current_dir(&repo.clone)
         .output()
         .unwrap();
-    assert!(!remote_head.status.success(), "validation must precede fetch");
+    assert!(
+        !remote_head.status.success(),
+        "validation must precede fetch"
+    );
 }
 
 #[test]

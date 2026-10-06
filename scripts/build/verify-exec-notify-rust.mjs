@@ -6,8 +6,8 @@ import { promisify } from 'node:util';
 import { root } from './build-exec-notify.mjs';
 
 const run = promisify(callback);
-// The package intentionally does not register in lib.rs owned by the lead.
-// Compile its exact modules in a temporary harness without changing shared files.
+// Compile the helper modules in an isolated harness without changing
+// the daemon package registration or build inputs.
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'exec-notify-rust-test-'));
 try {
   const modulePath = path.join(root, 'apps/desktop/src-tauri/crates/exec-daemon/src/native_notifications.rs');
