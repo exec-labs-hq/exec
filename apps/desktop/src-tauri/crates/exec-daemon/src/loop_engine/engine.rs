@@ -15,10 +15,11 @@ pub(super) const ENGINE_ID: &str = "loop-engine";
 pub(super) const MAX_PREPARING: usize = 3;
 /// Runs one pass looks at per step, so no pass holds the thread for long.
 pub(super) const ITEMS_PER_PASS: i64 = 20;
-const USERS_PER_PASS: i64 = 8;
 
 pub(super) struct Engine {
     pub(super) store: Arc<Store>,
+    pub(super) health_cursor: std::sync::Mutex<super::health_cursor::HealthCursor>,
+    pub(super) archive: Arc<dyn super::achieved_archive::ArchiveEffects>,
     pub(super) sessions: Arc<SessionService>,
     /// Sends the reminder into a session that already exists.
     pub(super) effects: Arc<dyn SessionEffects>,
@@ -40,12 +41,34 @@ impl Engine {
 
     /// One pass. Each step reads durable state and does bounded work, so a
     /// failure in one never stops the others and any pass can be repeated.
+    #[cfg(test)]
     pub(super) fn pass(&self) {
-        self.expire();
-        self.claim(USERS_PER_PASS);
-        self.bind();
-        self.close_settled();
-        self.cancel_orphans();
+        if let Err(error) = self.pass_checked() {
+            self.log("pass_failed", "", &error);
+        }
+    }
+
+    /// Run every step even if another failed, then return one whole-pass result.
+    pub(super) fn pass_checked(&self) -> Result<(), String> {
+        let mut failure = None;
+        for result in [
+            self.expire_checked(),
+            self.claim_checked(),
+            self.bind_checked(),
+            self.close_settled_checked(),
+            self.cancel_orphans_checked(),
+        ] {
+            Self::record_error(&mut failure, result);
+        }
+        Self::step_result(failure)
+    }
+    pub(super) fn record_error<T>(failure: &mut Option<String>, result: Result<T, String>) {
+        if let Err(error) = result {
+            failure.get_or_insert(error);
+        }
+    }
+    pub(super) fn step_result(failure: Option<String>) -> Result<(), String> {
+        failure.map_or(Ok(()), Err)
     }
 
     /// Tell every open screen that a Run changed.

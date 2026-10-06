@@ -8,12 +8,15 @@ use std::sync::Arc;
 
 use exec_domain::event_sink::EventSink;
 use exec_domain::loops::verdict::Verdict;
-use exec_domain::store::loops::{NextStep, ReportOutcome, ReportRequest, DEFAULT_HISTORY};
+use exec_domain::store::loops::{NextStep, ReportOutcome, ReportRequest};
 use exec_domain::store::Store;
 use exec_domain::{Clock, SystemClock};
 use exec_mcp_hub::{Principal, Provider, ToolCall};
 use exec_mcp_protocol::tool::{Effect, ErrorCode, Scope, ToolDescriptor, ToolError, ToolOutcome};
 use serde_json::{json, Value};
+
+#[path = "loops_arguments.rs"]
+mod input;
 
 pub(crate) struct LoopsProvider {
     store: Arc<Store>,
@@ -123,23 +126,22 @@ impl Provider for LoopsProvider {
             )
         };
         match call.tool.as_str() {
-            "loop_status" => match self
-                .store
-                .loop_status(&scope.user_id, run_id)
-                .map_err(unavailable)?
-            {
-                Some(status) => Ok(json!(status).into()),
-                None => Err(ToolError::new(
-                    ErrorCode::NotFound,
-                    "This Run is not part of a Loop.",
-                )),
-            },
+            "loop_status" => {
+                input::status(&call.arguments)?;
+                match self
+                    .store
+                    .loop_status(&scope.user_id, run_id)
+                    .map_err(unavailable)?
+                {
+                    Some(status) => Ok(json!(status).into()),
+                    None => Err(ToolError::new(
+                        ErrorCode::NotFound,
+                        "This Run is not part of a Loop.",
+                    )),
+                }
+            }
             "loop_history" => {
-                let limit = call
-                    .arguments
-                    .get("limit")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(DEFAULT_HISTORY);
+                let limit = input::history(&call.arguments)?;
                 match self
                     .store
                     .loop_history(&scope.user_id, run_id, limit)
@@ -161,16 +163,11 @@ impl Provider for LoopsProvider {
 impl LoopsProvider {
     fn report(&self, user_id: &str, run_id: &str, arguments: &Value) -> ToolOutcome {
         let invalid = |message: &str| ToolError::new(ErrorCode::InvalidArguments, message);
-        let status = arguments
-            .get("status")
-            .and_then(Value::as_str)
-            .and_then(Verdict::parse)
+        let args = input::report(arguments)?;
+        let status = Verdict::parse(&args.status)
             .ok_or_else(|| invalid("status must be achieved, continue, or blocked."))?;
-        let summary = arguments
-            .get("summary")
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid("A summary is required."))?;
-        let report = arguments.get("report").and_then(Value::as_str);
+        let summary = args.summary.as_str();
+        let report = args.report.as_deref();
         let outcome = self
             .store
             .report_loop_run(&ReportRequest {
@@ -219,6 +216,7 @@ impl LoopsProvider {
                 }
                 Ok(result.into())
             }
+            ReportOutcome::PlanUnavailable => Ok(json!({"accepted": false, "next": "keep_working", "message": "The required plan cannot be read. Restore a valid plan.md and verify its status is done before reporting achieved."}).into()),
             ReportOutcome::PlanOpen { done, total } => Ok(json!({
                 "accepted": false,
                 "status": "continue",

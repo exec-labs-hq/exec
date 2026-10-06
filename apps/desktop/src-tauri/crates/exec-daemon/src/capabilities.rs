@@ -10,10 +10,8 @@ use std::sync::Arc;
 
 use exec_domain::cloud_api::{send_authorized, CloudApiClient, CloudGateway, Request};
 use exec_domain::harness_host::runtime::{HarnessRequestDiagnostics, HarnessSecrets};
-use exec_domain::loops::schedule::notifications::LoopNotificationDelivery;
 use exec_domain::loops::schedule::runner::CurrentUser;
 use exec_domain::reliability::ServiceError;
-use exec_domain::store::Store;
 
 mod session;
 pub use session::{SessionAuthority, SessionControl};
@@ -138,21 +136,7 @@ impl CloudGateway for DaemonCloudGateway {
     }
 }
 
-/// Deciding notifications is portable and runs in execd; DELIVERING them (window
-/// focus, the OS notification center) is a desktop shell concern (F16). The
-/// daemon therefore takes no delivery action and reports success. M7 signals the
-/// shell to deliver.
-pub struct DaemonNotificationDelivery;
-
-impl LoopNotificationDelivery for DaemonNotificationDelivery {
-    fn deliver<'a>(
-        &'a self,
-        _store: &'a Arc<Store>,
-        _user_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<(), &'static str>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-}
+pub use crate::notification_delivery::DaemonNotificationDelivery;
 
 impl CurrentUser for SessionAuthority {
     fn current_user_id(&self) -> Option<String> {

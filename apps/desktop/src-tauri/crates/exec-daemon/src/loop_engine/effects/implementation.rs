@@ -126,6 +126,7 @@ impl SessionEffects for DaemonSessionEffects {
         let loop_id = loop_id.ok_or_else(|| internal("the start names no Loop"))?;
         let now = self.clock.now_millis() / 1000;
         let thread = Thread {
+            loop_info: None,
             id: thread_id.to_string(),
             repository_id: Some(repository_id.to_string()),
             kind: ThreadKind::Repository,
@@ -153,6 +154,21 @@ impl SessionEffects for DaemonSessionEffects {
     }
 
     fn spawn_session(&self, request: &SpawnRequest) -> Result<(), StartFailure> {
+        if let Some(folder) = request.plan_folder.as_deref() {
+            self.store
+                .attach_loop_plan(
+                    &request.user_id,
+                    &request.thread_id,
+                    folder,
+                    self.accounts.as_ref(),
+                )
+                .map_err(|_| {
+                    StartFailure::new(
+                        PauseCode::WorkspaceUnavailable,
+                        "The selected plan is unavailable in this work tree.",
+                    )
+                })?;
+        }
         self.runtime
             .block_on(create_thread_conversation_with_capability(
                 self.harness.clone(),
@@ -211,6 +227,23 @@ impl SessionEffects for DaemonSessionEffects {
     }
 
     fn close_conversation(&self, user_id: &str, conversation_id: &str) -> Result<(), StartFailure> {
+        if self
+            .store
+            .pending_owned_conversation_stop(user_id, conversation_id)
+            .map_err(internal)?
+        {
+            return self
+                .runtime
+                .block_on(
+                    exec_domain::harness_host::runtime::close_conversation_for_durable_stop(
+                        self.harness.clone(),
+                        user_id.to_string(),
+                        conversation_id.to_string(),
+                    ),
+                )
+                .map(|_| ())
+                .map_err(|error| host_failure(error, PauseCode::CloseFailed));
+        }
         if !self.conversation_exists(user_id, conversation_id) {
             return Ok(());
         }

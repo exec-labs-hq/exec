@@ -76,7 +76,7 @@ fn health_counts_are_bounded_and_other_successful_lanes_do_not_hide_an_outage() 
     }
     let still_bad = health.record(HealthLane::Pass, Ok(()), 1001);
     assert!(!still_bad.healthy);
-    assert_eq!(still_bad.consecutive, [0, 3, 0, 0, 0, 0]);
+    assert_eq!(still_bad.consecutive, [0, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert!(health.record(HealthLane::Start0, Ok(()), 1002).healthy);
     for now in 1003..1005 {
         assert!(

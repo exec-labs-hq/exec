@@ -103,6 +103,8 @@ pub(super) fn world() -> World {
     let events = Arc::new(Events::default());
     let engine = Engine {
         store: store.clone(),
+        health_cursor: std::sync::Mutex::default(),
+        archive: Arc::new(super::achieved_archive::NoArchive),
         sessions: sessions.clone(),
         effects: effects.clone(),
         events: events.clone(),

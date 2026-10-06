@@ -5,6 +5,7 @@
 //! the lease while the start is open, so a crash makes the job claimable again
 //! and the same idempotency key finds the same start.
 
+use exec_domain::auth_session::AccountError;
 use exec_domain::loops::failure::{PauseCode, PauseFacts};
 use exec_domain::sessions::requirements::harness_display_name;
 use exec_domain::sessions::service::StartError;
@@ -20,54 +21,86 @@ const MAX_START_ATTEMPTS: i64 = 3;
 const RETRY_DELAYS_MS: [i64; 2] = [15_000, 60_000];
 /// Wait before submitting again when too many starts are open.
 const BUSY_DELAY_MS: i64 = 5_000;
+type Launch = (AgentStartSpec, String, i64, i64);
 
 impl Engine {
     /// Claim queued Runs, up to the number of starts the engine will prepare at once.
-    pub(super) fn claim(&self, users_per_pass: i64) {
+    pub(super) fn claim_checked(&self) -> Result<(), String> {
+        let Some(account) = self
+            .effects
+            .current_account()
+            .map_err(|_| "Active account unavailable.".to_string())?
+        else {
+            return Ok(());
+        };
+        let user_id = &account.user_id;
         let now = self.now_ms();
-        let Ok(users) = self.store.run_job_users_needing_service(users_per_pass) else {
-            return;
-        };
-        let mut preparing = self
+        let preparing = self
             .store
-            .claimed_run_jobs(ENGINE_ID, 50)
-            .map_or(MAX_PREPARING, |jobs| jobs.len());
-        for user_id in users {
-            if self.effects.require(&user_id).is_err() {
-                continue;
-            }
-            if self.store.reconcile_run_jobs(&user_id, now).is_err() {
-                continue;
-            }
-            if preparing >= MAX_PREPARING {
-                break;
-            }
-            match self.store.claim_run_job(&user_id, ENGINE_ID, now) {
-                Ok(Some(claimed)) => {
-                    preparing += 1;
-                    self.log("claim", &claimed.run.id, "");
-                    self.submit(&claimed);
+            .claimed_run_jobs_for_user(user_id, ENGINE_ID, 50)?
+            .len();
+        match self.effects.validate(&account) {
+            Ok(()) => {}
+            Err(AccountError::Unavailable) => return Err("Active account unavailable.".into()),
+            Err(_) => return Ok(()),
+        }
+        self.store.reconcile_run_jobs(user_id, now)?;
+        let mut failure = None;
+        for _ in preparing..MAX_PREPARING {
+            match self.effects.validate(&account) {
+                Ok(()) => {}
+                Err(AccountError::Unavailable) => {
+                    failure.get_or_insert("Active account unavailable.".into());
+                    break;
                 }
-                Ok(None) => {}
-                Err(error) => self.log("claim_failed", &user_id, &error),
+                Err(_) => break,
+            }
+            match self.store.claim_run_job(user_id, ENGINE_ID, now) {
+                Ok(Some(claimed)) => {
+                    self.log("claim", &claimed.run.id, "");
+                    Self::record_error(&mut failure, self.submit(&claimed));
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    failure.get_or_insert(error);
+                    break;
+                }
             }
         }
+        Self::step_result(failure)
     }
 
-    /// Move every claimed Run one step: submit it, wait for it, bind it, or fail it.
+    #[cfg(test)]
     pub(super) fn bind(&self) {
-        let Ok(claimed) = self.store.claimed_run_jobs(ENGINE_ID, 50) else {
-            return;
+        let _ = self.bind_checked();
+    }
+    pub(super) fn bind_checked(&self) -> Result<(), String> {
+        let Some(account) = self
+            .effects
+            .current_account()
+            .map_err(|_| "Active account unavailable.".to_string())?
+        else {
+            return Ok(());
         };
+        let claimed = self
+            .store
+            .claimed_run_jobs_for_user(&account.user_id, ENGINE_ID, 50)?;
+        let mut failure = None;
         for job in claimed {
-            if self.effects.require(&job.run.user_id).is_err() {
-                continue;
+            match self.effects.validate(&account) {
+                Ok(()) => {}
+                Err(AccountError::Unavailable) => {
+                    failure.get_or_insert("Active account unavailable.".into());
+                    break;
+                }
+                Err(_) => break,
             }
-            self.advance(&job);
+            Self::record_error(&mut failure, self.advance(&job));
         }
+        Self::step_result(failure)
     }
 
-    fn launch(&self, claimed: &ClaimedRunJob) -> Option<(AgentStartSpec, String, i64, i64)> {
+    fn launch(&self, claimed: &ClaimedRunJob) -> Result<Option<Launch>, String> {
         let user_id = &claimed.run.user_id;
         let launch = match self.store.run_launch(user_id, &claimed.run.id) {
             Ok(Some(launch)) => launch,
@@ -76,99 +109,102 @@ impl Engine {
                     claimed,
                     PauseCode::InternalError,
                     "the Run has no launch specification",
-                );
-                return None;
+                )?;
+                return Ok(None);
             }
             Err(error) => {
-                self.log("launch_unreadable", &claimed.run.id, &error);
-                return None;
+                return Err(error);
             }
         };
         match AgentStartSpec::from_json(&launch.spec_json) {
-            Ok(spec) => Some((
+            Ok(spec) => Ok(Some((
                 spec,
                 start_key(&claimed.run.id, launch.start_attempt),
                 launch.pursuit_deadline_at_ms,
                 launch.start_attempt,
-            )),
+            ))),
             Err(_) => {
                 self.pause(
                     claimed,
                     PauseCode::InternalError,
                     "the launch specification is not valid",
-                );
-                None
+                )?;
+                Ok(None)
             }
         }
     }
 
     /// Hand the Run's frozen launch to the session service. A receipt comes back
     /// at once, and the session workers do the slow work.
-    fn submit(&self, claimed: &ClaimedRunJob) {
-        let Some((spec, key, deadline, _)) = self.launch(claimed) else {
-            return;
+    fn submit(&self, claimed: &ClaimedRunJob) -> Result<(), String> {
+        let Some((spec, key, deadline, _)) = self.launch(claimed)? else {
+            return Ok(());
         };
         let user_id = &claimed.run.user_id;
-        if self.effects.require(user_id).is_err() {
-            return;
+        match self.effects.require(user_id) {
+            Ok(_) => {}
+            Err(AccountError::Unavailable) => return Err("Active account unavailable.".into()),
+            Err(_) => return Ok(()),
         }
         match self.sessions.agent_start(user_id, &key, &spec, deadline) {
             Ok(_) => self.changed(&claimed.run.id),
             Err(StartError::Busy) => {
-                let _ = self.store.defer_run_job(
+                self.store.defer_run_job(
                     claimed,
                     BUSY_DELAY_MS,
                     false,
                     "Exec is preparing other agents.",
                     self.now_ms(),
-                );
+                )?;
             }
             Err(StartError::RepositoryUnavailable) => {
                 self.pause(
                     claimed,
                     PauseCode::RepositoryUnavailable,
                     "the project was removed",
-                );
+                )?;
             }
             Err(StartError::Invalid | StartError::TooLarge | StartError::IdempotencyConflict) => {
                 self.pause(
                     claimed,
                     PauseCode::InternalError,
                     "the launch could not be submitted",
-                );
+                )?;
             }
             // The lease runs out and the next pass claims the job again.
-            Err(StartError::Storage(error)) => self.log("submit_failed", &claimed.run.id, &error),
+            Err(StartError::Storage(error)) => return Err(error),
         }
+        Ok(())
     }
 
-    fn advance(&self, claimed: &ClaimedRunJob) {
-        let Some((spec, key, _, attempt)) = self.launch(claimed) else {
-            return;
+    fn advance(&self, claimed: &ClaimedRunJob) -> Result<(), String> {
+        let Some((spec, key, _, attempt)) = self.launch(claimed)? else {
+            return Ok(());
         };
         match self.store.start_request(&key) {
             // The claim was made, but the process died before the submit.
-            Ok(None) => self.submit(claimed),
+            Ok(None) => self.submit(claimed)?,
             Ok(Some(request)) => match request.state {
-                StartState::Prompted => self.bind_session(claimed, &request),
-                StartState::Failed => self.start_failed(claimed, &request, &spec, attempt),
+                StartState::Prompted => self.bind_session(claimed, &request)?,
+                StartState::Failed => self.start_failed(claimed, &request, &spec, attempt)?,
                 _ => {
                     let renewed = self.store.renew_run_job(
                         &claimed.run.id,
                         &claimed.worker_id,
                         claimed.fence,
                         self.now_ms(),
-                    );
-                    if !matches!(renewed, Ok(true)) {
+                    )?;
+                    if !renewed {
                         self.log("claim_lost", &claimed.run.id, "");
                     }
                 }
             },
-            Err(error) => self.log("start_unreadable", &claimed.run.id, &error),
+            Err(error) => return Err(error),
         }
+        Ok(())
     }
 
-    fn bind_session(&self, claimed: &ClaimedRunJob, request: &StartRequest) {
+    fn bind_session(&self, claimed: &ClaimedRunJob, request: &StartRequest) -> Result<(), String> {
         let run_id = &claimed.run.id;
         let user_id = &claimed.run.user_id;
         let bound = self.store.bind_started_run_job(
@@ -197,12 +233,12 @@ impl Engine {
             // The Run settled or moved on while the session started: do not keep it.
             Ok(None) => {
                 self.log("bind_refused", run_id, "");
-                let _ = self
-                    .sessions
-                    .agent_stop(user_id, StopTarget::Request(&request.idempotency_key));
+                self.sessions
+                    .agent_stop(user_id, StopTarget::Request(&request.idempotency_key))?;
             }
-            Err(error) => self.log("bind_failed", run_id, &error),
+            Err(error) => return Err(error),
         }
+        Ok(())
     }
 
     /// A failed start is retried when the cause may pass, and pauses the pursuit
@@ -213,7 +249,7 @@ impl Engine {
         request: &StartRequest,
         spec: &AgentStartSpec,
         attempt: i64,
-    ) {
+    ) -> Result<(), String> {
         let code = request
             .reason_code
             .as_deref()
@@ -227,45 +263,52 @@ impl Engine {
             let delay = RETRY_DELAYS_MS[(attempt.max(1) - 1) as usize % RETRY_DELAYS_MS.len()];
             let deferred = self
                 .store
-                .defer_run_job(claimed, delay, true, detail, self.now_ms());
-            if matches!(deferred, Ok(true)) {
+                .defer_run_job(claimed, delay, true, detail, self.now_ms())?;
+            if deferred {
                 self.log(
                     "retry",
                     &claimed.run.id,
                     &format!("attempt={} code={}", attempt + 1, code.as_str()),
                 );
             }
-            return;
+            return Ok(());
         }
         let facts = PauseFacts {
             agent: Some(harness_display_name(&spec.harness_id).to_string()),
             error: Some(detail.to_string()),
             ..PauseFacts::default()
         };
-        self.fail(claimed, code, &facts);
-        let _ = self.sessions.agent_stop(
+        self.fail(claimed, code, &facts)?;
+        self.sessions.agent_stop(
             &claimed.run.user_id,
             StopTarget::Request(&request.idempotency_key),
-        );
+        )?;
+        Ok(())
     }
 
     /// Pause the pursuit of a claimed Run for a cause Exec found on its own.
-    fn pause(&self, claimed: &ClaimedRunJob, code: PauseCode, detail: &str) {
+    fn pause(&self, claimed: &ClaimedRunJob, code: PauseCode, detail: &str) -> Result<(), String> {
         let facts = PauseFacts {
             error: Some(detail.to_string()),
             ..PauseFacts::default()
         };
-        self.fail(claimed, code, &facts);
+        self.fail(claimed, code, &facts)
     }
 
-    fn fail(&self, claimed: &ClaimedRunJob, code: PauseCode, facts: &PauseFacts) {
+    fn fail(
+        &self,
+        claimed: &ClaimedRunJob,
+        code: PauseCode,
+        facts: &PauseFacts,
+    ) -> Result<(), String> {
         match self.store.fail_run_job(claimed, code, facts, self.now_ms()) {
             Ok(true) => {
                 self.log("pause", &claimed.run.id, &format!("code={}", code.as_str()));
                 self.changed(&claimed.run.id);
             }
             Ok(false) => self.log("claim_lost", &claimed.run.id, ""),
-            Err(error) => self.log("pause_failed", &claimed.run.id, &error),
+            Err(error) => return Err(error),
         }
+        Ok(())
     }
 }

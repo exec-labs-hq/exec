@@ -103,8 +103,6 @@ pub fn drain(services: &Services) {
     services.harness.shutdown();
     eprintln!("[execd] draining: closing terminals");
     services.ptys.close_all();
-    eprintln!("[execd] draining: checkpointing storage");
-    services.store.checkpoint_wal_for_shutdown();
     eprintln!("[execd] drain complete");
 }
 

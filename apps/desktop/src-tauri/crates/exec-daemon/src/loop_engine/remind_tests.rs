@@ -94,7 +94,7 @@ fn a_worker_still_running_is_not_nagged_through_its_parent() {
 }
 
 #[test]
-fn a_reminder_that_could_not_be_sent_is_not_counted_and_is_tried_again() {
+fn an_uncertain_reminder_pauses_once_instead_of_sending_duplicate_prompts() {
     let world = world();
     let run = running_with_turns(&world);
     complete_turn(&world, 1);
@@ -104,10 +104,31 @@ fn a_reminder_that_could_not_be_sent_is_not_counted_and_is_tried_again() {
         "agent not answering",
     );
     world.engine.remind();
-    assert_eq!(world.run_text(&run, "reminder_count"), "0");
+    assert_eq!(world.run_text(&run, "phase"), "settled");
+    assert_eq!(world.run_text(&run, "pause_code"), "prompt_uncertain");
+    assert_eq!(world.run_text(&run, "reminder_count"), "1");
+    let sent = world.effects.count("send_prompt");
     *world.effects.fail_at.lock().unwrap() = None;
     world.engine.remind();
-    assert_eq!(world.run_text(&run, "reminder_count"), "1");
+    assert_eq!(world.effects.count("send_prompt"), sent);
+}
+
+#[test]
+fn a_child_query_failure_never_sends_a_reminder() {
+    let world = world();
+    let run = running_with_turns(&world);
+    complete_turn(&world, 1);
+    world
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE orchestration_queued_requests RENAME TO unavailable_child_queue",
+        )
+        .unwrap();
+    world.engine.remind();
+    assert_eq!(world.effects.count("send_prompt"), 1);
+    assert_eq!(world.run_text(&run, "reminder_count"), "0");
 }
 
 #[test]
@@ -129,4 +150,52 @@ fn a_run_that_reported_is_never_reminded() {
         .unwrap();
     world.engine.remind();
     assert_eq!(world.effects.count("send_prompt"), 1);
+}
+
+#[test]
+fn unreported_settlement_failure_is_visible_to_engine_health() {
+    let world = world();
+    let run = running_with_turns(&world);
+    for ordinal in 1..=3 {
+        complete_turn(&world, ordinal);
+        if ordinal < 3 {
+            world.engine.remind_checked().unwrap();
+        }
+    }
+    world
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_settlement BEFORE UPDATE OF phase ON runs
+         WHEN NEW.phase='settled' BEGIN SELECT RAISE(ABORT,'test settlement unavailable'); END;",
+        )
+        .unwrap();
+    assert!(world.engine.remind_checked().is_err());
+    assert_eq!(world.run_text(&run, "phase"), "running");
+}
+
+#[test]
+fn another_accounts_rows_cannot_fill_the_reminder_page() {
+    let world = world();
+    let run = running_with_turns(&world);
+    complete_turn(&world, 1);
+    let connection = world.store.lock_connection().unwrap();
+    connection.execute("INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-2','other@example.test',1,1)",[]).unwrap();
+    connection
+        .execute("UPDATE runs SET updated_at_ms=100 WHERE id=?1", [&run])
+        .unwrap();
+    drop(connection);
+    let conversation = world.run_text(&run, "parent_conversation_id");
+    for number in 2..27 {
+        let (_, foreign) = add_queued_run(&world.store, number);
+        let foreign_conversation = format!("inactive-conversation-{number}");
+        let connection = world.store.lock_connection().unwrap();
+        connection.execute("INSERT INTO conversations(id,thread_id,user_id,title,harness_id,state,created_at,updated_at) SELECT ?1,thread_id,'user-2',title,harness_id,'idle',1,1 FROM conversations WHERE id=?2",[foreign_conversation.as_str(),conversation.as_str()]).unwrap();
+        connection.execute_batch(&format!("INSERT INTO conversation_items(id,conversation_id,user_id,sequence,source,kind,content_origin,created_at) VALUES('inactive-item-{number}','{foreign_conversation}','user-2',1,'user','user_message','human_provided',1); INSERT INTO conversation_turns(id,conversation_id,user_item_id,ordinal,harness_id,started_at,terminal_state,created_at) VALUES('inactive-turn-{number}','{foreign_conversation}','inactive-item-{number}',1,'codex',1,'completed',1);")).unwrap();
+        connection.execute("UPDATE runs SET user_id='user-2',phase='running',parent_conversation_id=?1,updated_at_ms=0 WHERE id=?2",[foreign_conversation.as_str(),foreign.as_str()]).unwrap();
+    }
+    world.engine.remind();
+    assert_eq!(world.run_text(&run, "reminder_count"), "1");
+    assert_eq!(world.effects.count("send_prompt"), 2);
 }

@@ -6,6 +6,8 @@
 //! shell it replaces, while tests can still use isolated temporary roots.
 
 mod background;
+mod scheduler_health;
+pub(crate) mod shutdown_owner;
 use background::start_background_loops;
 
 use std::path::{Path, PathBuf};
@@ -45,6 +47,7 @@ pub struct Daemon {
     /// Starts agents for admitted Loop Runs. Dropping it asks its threads to stop,
     /// before the background runtime they call into goes away.
     pub loop_engine: Option<crate::loop_engine::LoopEngine>,
+    pub(crate) shutdown_owner: shutdown_owner::ShutdownOwner,
     /// Held to keep the OS lock; released on drop during the drain.
     pub _lock: DataRootLock,
 }
@@ -100,6 +103,7 @@ fn boot_configured(
     let data_root = &config.data_root;
     let home = &config.home_root;
     let lock = DataRootLock::acquire(data_root)?;
+    let mut shutdown_owner = shutdown_owner::ShutdownOwner::begin(data_root)?;
     let token = ChannelToken::mint(data_root)?;
     let socket_path = data_root.join("execd.sock");
     let clock = Arc::new(SystemClock);
@@ -258,8 +262,20 @@ fn boot_configured(
     // execd must own; on the temporary root they tick and no-op while signed
     // out, exactly as the desktop does.
     let loop_engine = if start_background_services {
-        start_background_loops(&background, &services, judge_executor);
-        Some(crate::loop_engine::start(&services))
+        let health = crate::lifecycle::HealthReporter::new(
+            store.clone(),
+            events.clone(),
+            services.accounts.clone(),
+        );
+        let engine = crate::loop_engine::start(&services, health.clone(), shutdown_owner.previous)?;
+        start_background_loops(
+            &background,
+            &services,
+            judge_executor,
+            &mut shutdown_owner,
+            health,
+        )?;
+        Some(engine)
     } else {
         None
     };
@@ -270,6 +286,7 @@ fn boot_configured(
         token,
         background: Some(background),
         loop_engine,
+        shutdown_owner,
         _lock: lock,
     })
 }

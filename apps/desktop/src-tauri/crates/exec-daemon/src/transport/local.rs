@@ -75,6 +75,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
         token,
         background,
         loop_engine,
+        shutdown_owner,
         _lock,
     } = daemon;
     let _ = std::fs::remove_file(&socket_path);
@@ -127,8 +128,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
     if let Some(mcp_listener) = mcp_listener {
         let _ = mcp_listener.join();
     }
-    drop(loop_engine);
-    crate::transport::connection::drain(&daemon_services, background);
+    crate::transport::connection::drain(&daemon_services, background, loop_engine, shutdown_owner);
     let _ = std::fs::remove_file(socket_path);
     let _ = std::fs::remove_file("/tmp/execd.sock");
     let _ = _lock;

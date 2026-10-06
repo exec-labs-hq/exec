@@ -9,12 +9,17 @@ pub(super) fn start_background_loops(
     runtime: &tokio::runtime::Runtime,
     services: &Services,
     judge_executor: Arc<crate::memory::judge_exec::JudgeExecutor>,
-) {
+    owner: &mut super::shutdown_owner::ShutdownOwner,
+    health: Arc<crate::lifecycle::HealthReporter>,
+) -> std::io::Result<()> {
     let host = Arc::new(LoopScheduleHost {
         runtime: services.loop_runtime.clone(),
         store: services.store.clone(),
         events: services.events.clone() as Arc<dyn EventSink>,
-        notifications: Arc::new(DaemonNotificationDelivery),
+        notifications: Arc::new(DaemonNotificationDelivery::new(
+            &services.home_root,
+            services.accounts.clone(),
+        )),
         current_user: services.accounts.clone(),
     });
 
@@ -28,7 +33,10 @@ pub(super) fn start_background_loops(
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
     });
-    runner::start(host);
+    owner.scheduler = Some(runner::start_controlled_observed(
+        host,
+        Some(Arc::new(super::scheduler_health::SchedulerHealth(health))),
+    ));
     runtime.spawn(exec_domain::store::backup::run_scheduled_backup(
         services.store.clone(),
         services.private_roots.backups.clone(),
@@ -74,9 +82,8 @@ pub(super) fn start_background_loops(
         .await
     });
     let queue_services = services.clone();
-    std::thread::Builder::new()
-        .name("exec-queue-drain".to_string())
-        .spawn(move || loop {
+    owner.workers.spawn("exec-queue-drain", move |stop| {
+        while !stop.is_stopped() {
             let had_work = if let Ok(due) = queue_services.store.queue_due(1) {
                 if !due.is_empty() {
                     use exec_domain::auth_session::AuthSessionPort;
@@ -110,24 +117,27 @@ pub(super) fn start_background_loops(
             };
 
             let delay_ms = if had_work { 25 } else { 100 };
-            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-        })
-        .expect("queue drain thread");
+            if stop.wait(std::time::Duration::from_millis(delay_ms)) {
+                break;
+            }
+        }
+    })?;
 
     // Terminal report creation has a distinct owner from Run admission. A
     // settlement can happen through a deadline, an explicit stop, or failed
     // setup, and the report writer reconciles all of those paths uniformly.
     let report_services = services.clone();
-    std::thread::Builder::new()
-        .name("exec-run-report-writer".to_string())
-        .spawn(move || loop {
+    owner.workers.spawn("exec-run-report-writer", move |stop| {
+        while !stop.is_stopped() {
             crate::dispatch::write_terminal_run_reports(
                 &report_services.store,
                 report_services.now_ms(),
             );
-            std::thread::sleep(RUN_REPORT_WRITER_TICK);
-        })
-        .expect("goal report writer thread");
+            if stop.wait(RUN_REPORT_WRITER_TICK) {
+                break;
+            }
+        }
+    })?;
 
     // The orchestrator wake scheduler.
     //
@@ -138,17 +148,16 @@ pub(super) fn start_background_loops(
     // needlessly hot.
     crate::dispatch::orchestration::file_channel::sweep_orphaned_run_directories(services);
     let wake_services = services.clone();
-    std::thread::Builder::new()
-        .name("exec-wake-scheduler".to_string())
-        .spawn(move || loop {
-            std::thread::sleep(WAKE_SCHEDULER_TICK);
+    owner.workers.spawn("exec-wake-scheduler", move |stop| {
+        while !stop.wait(WAKE_SCHEDULER_TICK) {
             // File requests become durable mailbox state before wake policy
             // observes it, so a child report and its parent wake stay ordered.
             crate::dispatch::orchestration::file_channel::sweep(&wake_services);
             crate::dispatch::orchestration::wake::pump_wakes(&wake_services);
-        })
-        .expect("wake scheduler thread");
+        }
+    })?;
     drop(guard);
+    Ok(())
 }
 
 /// How often the wake scheduler evaluates active runs.

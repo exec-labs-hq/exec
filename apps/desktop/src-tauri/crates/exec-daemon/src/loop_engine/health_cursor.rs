@@ -14,7 +14,12 @@ impl HealthCursor {
         }
         self.after.clone()
     }
-    pub(super) fn advance(&mut self, account: &AccountLease, last: Option<RunHealthCursor>, last_page: bool) {
+    pub(super) fn advance(
+        &mut self,
+        account: &AccountLease,
+        last: Option<RunHealthCursor>,
+        last_page: bool,
+    ) {
         if self.account.as_ref() == Some(account) {
             self.after = if last_page { None } else { last };
         }
@@ -29,14 +34,43 @@ mod tests {
     use super::*;
     #[test]
     fn a_new_epoch_resets_paging_even_for_the_same_user() {
-        let mut cursor=HealthCursor::default();
-        let account=AccountLease {user_id:"user".into(),epoch:1};
-        assert_eq!(cursor.begin(&account),None);
-        cursor.advance(&account,Some(RunHealthCursor {repository_id:"repo".into(),updated_at_ms:20,rowid:20}),false);
-        assert_eq!(cursor.begin(&account),Some(RunHealthCursor {repository_id:"repo".into(),updated_at_ms:20,rowid:20}));
-        let next=AccountLease {epoch:2,..account};
-        assert_eq!(cursor.begin(&next),None);
-        cursor.advance(&next,Some(RunHealthCursor {repository_id:"repo".into(),updated_at_ms:40,rowid:40}),true);
-        assert_eq!(cursor.begin(&next),None);
+        let mut cursor = HealthCursor::default();
+        let account = AccountLease {
+            user_id: "user".into(),
+            epoch: 1,
+        };
+        assert_eq!(cursor.begin(&account), None);
+        cursor.advance(
+            &account,
+            Some(RunHealthCursor {
+                repository_id: "repo".into(),
+                updated_at_ms: 20,
+                rowid: 20,
+            }),
+            false,
+        );
+        assert_eq!(
+            cursor.begin(&account),
+            Some(RunHealthCursor {
+                repository_id: "repo".into(),
+                updated_at_ms: 20,
+                rowid: 20
+            })
+        );
+        let next = AccountLease {
+            epoch: 2,
+            ..account
+        };
+        assert_eq!(cursor.begin(&next), None);
+        cursor.advance(
+            &next,
+            Some(RunHealthCursor {
+                repository_id: "repo".into(),
+                updated_at_ms: 40,
+                rowid: 40,
+            }),
+            true,
+        );
+        assert_eq!(cursor.begin(&next), None);
     }
 }

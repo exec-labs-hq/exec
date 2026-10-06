@@ -11,6 +11,10 @@ pub enum HealthLane {
     Start2,
     Stop,
     Reminder,
+    Health,
+    Archive,
+    Scheduler,
+    Notifications,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -38,13 +42,13 @@ pub struct HealthSnapshot {
     pub healthy: bool,
     pub failure: Option<HealthFailure>,
     pub since_ms: Option<i64>,
-    pub consecutive: [u8; 6],
+    pub consecutive: [u8; 10],
 }
 
 #[derive(Default)]
 pub struct RuntimeHealth {
-    consecutive: [u8; 6],
-    failures: [Option<HealthFailure>; 6],
+    consecutive: [u8; 10],
+    failures: [Option<HealthFailure>; 10],
     since_ms: Option<i64>,
 }
 impl RuntimeHealth {

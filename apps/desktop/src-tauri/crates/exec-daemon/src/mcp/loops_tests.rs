@@ -259,3 +259,6 @@ fn closing_the_session_revokes_the_agent() {
         "a revoked token cannot start a session either"
     );
 }
+
+#[path = "loops_input_tests.rs"]
+mod input_tests;

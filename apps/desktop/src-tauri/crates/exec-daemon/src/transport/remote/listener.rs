@@ -91,7 +91,12 @@ pub(super) fn serve_listener(
             }
         }
     }
-    crate::transport::connection::drain(&daemon.services, daemon.background);
+    crate::transport::connection::drain(
+        &daemon.services,
+        daemon.background,
+        daemon.loop_engine,
+        daemon.shutdown_owner,
+    );
     Ok(())
 }
 

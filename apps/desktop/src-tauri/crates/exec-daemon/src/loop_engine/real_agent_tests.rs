@@ -50,6 +50,8 @@ fn a_real_codex_loop_launches_reports_and_settles() {
     let sessions = Arc::new(SessionService::new(services.store.clone(), effects.clone()));
     let engine = Engine {
         store: services.store.clone(),
+        health_cursor: std::sync::Mutex::default(),
+        archive: Arc::new(super::achieved_archive::NoArchive),
         sessions: sessions.clone(),
         effects,
         events: services.events.clone() as Arc<dyn EventSink>,
@@ -152,5 +154,42 @@ fn a_real_codex_loop_launches_reports_and_settles() {
         live, 0,
         "accepted report closes and revokes the real agent session"
     );
-    eprintln!("real-agent proof: codex native binding, status/history/report, achieved settlement, session close, capability revocation; disposable roots only");
+    let page = dispatch_unary(
+        services,
+        &context,
+        "loop_run_get",
+        json!({"loop_id":LOOP,"run_id":run}),
+    )
+    .unwrap();
+    assert_eq!(page["run"]["phase"], "settled");
+    assert!(page["report"]
+        .as_str()
+        .is_some_and(|report| report.contains("# Real Codex")));
+    let notices = services
+        .store
+        .list_notifications(
+            USER,
+            "",
+            exec_domain::store::notifications::InboxFilter::All,
+            None,
+            None,
+        )
+        .unwrap();
+    let ready: Vec<_> = notices
+        .iter()
+        .filter(|notice| notice.subject_id == run && notice.kind == "loops.run.ready")
+        .collect();
+    assert_eq!(
+        ready.len(),
+        1,
+        "real accepted report produces one durable inbox event"
+    );
+    assert!(
+        exec_domain::store::notifications::DisplaySnapshot::from_saved(&ready[0].params).is_some()
+    );
+    assert!(
+        matches!(services.store.resolve_notification_target(USER,&ready[0].id).unwrap(),
+        exec_domain::store::notifications::NotificationTarget::LoopRun{ref loop_id,ref run_id} if loop_id==LOOP && run_id==run)
+    );
+    eprintln!("real-agent proof: codex native binding, status/history/report, achieved settlement, session close, capability revocation, typed Run page, one saved inbox event and owned notification target; disposable roots only");
 }
