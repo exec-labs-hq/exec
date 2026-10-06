@@ -1,5 +1,8 @@
 //! M9 process-boundary proof over a real pinned TLS connection.
 
+#[path = "support/native_account.rs"]
+mod native_account;
+
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -136,6 +139,7 @@ fn seed_delegated_worker(store: &exec_domain::store::Store) -> (String, String) 
 #[test]
 fn transport_safe_unary_operations_have_identical_local_and_tls_results() {
     let local_root = scratch_root("local");
+    native_account::initialize(&local_root, "user-1");
     let local_daemon = exec_daemon::boot::boot(&local_root).expect("boot local daemon");
     let local_socket = local_daemon.socket_path.clone();
     let local_token = local_daemon.token.value().to_owned();
@@ -146,6 +150,13 @@ fn transport_safe_unary_operations_have_identical_local_and_tls_results() {
             .expect("serve local daemon");
     });
     wait_for_local_socket(&local_socket);
+    let mut unattested = principal();
+    unattested.user_id = "user-2".to_owned();
+    let error = match connect(&local_socket, &local_token, unattested) {
+        Ok(_) => panic!("an unattested local account must be refused"),
+        Err(error) => error,
+    };
+    assert_eq!(error_code(&error), "unauthorized");
     let local = connect(&local_socket, &local_token, principal()).expect("connect local client");
     let local_results = parity_script(&local);
 
