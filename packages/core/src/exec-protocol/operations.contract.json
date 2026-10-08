@@ -1047,6 +1047,18 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_list_skill_files",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_read_skill_file",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_read_skill",
       "scope": "core",
       "lane": "unary",

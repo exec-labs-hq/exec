@@ -3,6 +3,7 @@
 //! Publishing and repair are intentionally separate from the immutable skill
 //! catalog so filesystem ownership rules stay narrow and auditable.
 
+mod browse;
 mod catalog;
 mod computer_use;
 mod discovery;
@@ -31,6 +32,7 @@ mod retired_skills_tests;
 #[cfg(test)]
 mod tests;
 
+pub use browse::{list_skill_files, read_skill_file, BrowseError, SkillFileEntry};
 pub use catalog::{builtin_protocol_body, skill_body, skill_files, SkillFile};
 pub use discovery::{discover_all_skills, find_skill_body, DiscoveredSkill};
 pub use publish::{

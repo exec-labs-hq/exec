@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 269,
-  "core_command_count": 195,
+  "command_count": 271,
+  "core_command_count": 197,
   "shell_command_count": 74,
   "commands": [
     {
@@ -1037,6 +1037,12 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_list_skill_files",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_list_skills",
       "scope": "core",
       "lane": "unary",
@@ -1050,6 +1056,12 @@
     },
     {
       "name": "orchestration_read_skill",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_read_skill_file",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"

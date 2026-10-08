@@ -35,14 +35,17 @@ export {
   orchestrationDeleteSkill,
   orchestrationInstallSkills,
   orchestrationListAllSkills,
+  orchestrationListSkillFiles,
   orchestrationListSkills,
   orchestrationPublishSkill,
   orchestrationReadSkill,
+  orchestrationReadSkillFile,
   orchestrationSaveSkill,
   orchestrationSkillStatus,
 } from './api/skills.js';
 export type {
   DiscoveredSkill,
+  SkillFileEntry,
   OrchestrationSettings,
   OrchestrationWorkerRole,
   Role,

@@ -135,7 +135,7 @@ test('Worker Roles retains its final orchestration owners while Skills owns its 
   const skills = [
     readFileSync('ui/features/settings/skills/SkillsSettingsPage.tsx', 'utf8'),
     readFileSync('ui/features/settings/skills/components/UserSkills.tsx', 'utf8'),
-    readFileSync('ui/features/settings/skills/components/SkillViewer.tsx', 'utf8'),
+    readFileSync('ui/features/settings/skills/runtime/useSkillFiles.ts', 'utf8'),
   ].join('\n');
 
   expect(roles).toContain("from '../../../orchestration/public.js'");
@@ -150,7 +150,8 @@ test('Worker Roles retains its final orchestration owners while Skills owns its 
     'orchestrationSaveSkill',
     'orchestrationDeleteSkill',
     'orchestrationPublishSkill',
-    'orchestrationReadSkill',
+    'orchestrationListSkillFiles',
+    'orchestrationReadSkillFile',
   ]) expect(skills).toContain(action);
   expect(skills).not.toContain('console/');
 });

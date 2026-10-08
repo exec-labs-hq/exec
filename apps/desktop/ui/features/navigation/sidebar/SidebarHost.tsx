@@ -12,7 +12,15 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
   return (
     <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
       <div className="flex h-full min-h-0 flex-col gap-2 border-r border-border px-3 pb-2.5 pt-2" style={{ width: props.width }}>
-        <ExecCommandPalette isOpen={controller.paletteOpen} onOpenChange={controller.setPaletteOpen} onNavigate={props.onNavigate} />
+        <ExecCommandPalette
+          isOpen={controller.paletteOpen}
+          onOpenChange={controller.setPaletteOpen}
+          onNavigate={props.onNavigate}
+          onOpenTask={props.onOpenTask}
+          onStartRepositoryWork={controller.startRepositoryWork}
+          taskState={props.taskState}
+          workspace={props.workspace}
+        />
         <SidebarPrimaryActions
           activePage={props.activePage}
           attentionCount={controller.attentionCount}

@@ -44,6 +44,16 @@ export function useSidebarController({
   const [panels, setPanels] = useState(DEFAULT_PANELS);
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      setPaletteOpen((open) => !open);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
     try {
       const raw = window.localStorage.getItem(panelStorageKey);
       if (!raw) {

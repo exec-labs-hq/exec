@@ -189,6 +189,12 @@ export interface DiscoveredSkill {
   path?: string;
 }
 
+export interface SkillFileEntry {
+  /** Forward-slash path relative to the skill folder. */
+  path: string;
+  size: number;
+}
+
 export interface StartedWorker {
   workerId: string;
   runId: string;

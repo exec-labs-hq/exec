@@ -26,6 +26,8 @@ pub(super) fn dispatch(
         "orchestration_publish_skill" => publish_skill(services, context, decode(payload)?),
         "orchestration_skill_status" => skill_status(services),
         "orchestration_read_skill" => read_skill(services, context, decode(payload)?),
+        "orchestration_list_skill_files" => list_skill_files(services, context, decode(payload)?),
+        "orchestration_read_skill_file" => read_skill_file(services, context, decode(payload)?),
         "orchestration_install_skills" => install_skills(services, context),
         other => Err(super::super::support::unsupported(other)),
     }
@@ -150,6 +152,38 @@ fn read_skill(
     to_json(&body)
 }
 
+fn list_skill_files(
+    services: &Services,
+    context: &RequestContext,
+    args: ReadSkillArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let roots = resolve_skill_roots(services, context);
+    let files = skills::list_skill_files(&roots, &args.name).ok_or_else(skill_unavailable)?;
+    to_json(&files)
+}
+
+fn read_skill_file(
+    services: &Services,
+    context: &RequestContext,
+    args: ReadSkillFileArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let roots = resolve_skill_roots(services, context);
+    let body =
+        skills::read_skill_file(&roots, &args.name, &args.path).map_err(|error| match error {
+            skills::BrowseError::Unavailable => skill_unavailable(),
+            skills::BrowseError::NotDisplayable => ServiceError::new(
+                "skill_file_not_displayable",
+                "This file is too large or is not text.",
+                false,
+            ),
+        })?;
+    to_json(&body)
+}
+
+fn skill_unavailable() -> ServiceError {
+    ServiceError::new("skill_unavailable", "That skill is unavailable.", false)
+}
+
 fn install_skills(
     services: &Services,
     context: &RequestContext,
@@ -194,4 +228,10 @@ struct SkillArgs {
 #[derive(Deserialize)]
 struct ReadSkillArgs {
     name: String,
+}
+
+#[derive(Deserialize)]
+struct ReadSkillFileArgs {
+    name: String,
+    path: String,
 }

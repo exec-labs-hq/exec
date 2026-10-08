@@ -1,77 +1,121 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Markdown } from '@astryxdesign/core/Markdown';
 
-import { isExternalHttpUrl } from '../../../../entities/workspace/model/workspace-link.js';
-import { openExternalUrl } from '../../../../platform/tauri/window.js';
-import { orchestrationReadSkill } from '../../../orchestration/public.js';
 import { BackGlyph } from '../../../../components/icons/index.js';
-import { SettingsError } from '../../primitives/public.js';
+import { SettingsError, SettingsSegmented } from '../../primitives/public.js';
+import {
+  buildSkillTree,
+  formatFileSize,
+  skillFileKind,
+  skillFileLanguage,
+} from '../model/skill-files.js';
 import type { SkillViewerTarget } from '../model/skills.js';
+import { useSkillFiles } from '../runtime/useSkillFiles.js';
+import { ReadOnlyCodeView } from '../../../workspace/documents/code/public.js';
+import { SkillMarkdown } from './SkillFileContent.js';
+import { SkillFileTree } from './SkillFileTree.js';
 
 interface SkillViewerProps {
   target: SkillViewerTarget;
   onBack: () => void;
 }
 
-function SkillMarkdownLink({ href, children }: { href: string; children: ReactNode }): React.JSX.Element {
-  if (!isExternalHttpUrl(href)) return <span>{children}</span>;
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-primary underline"
-      onClick={(event) => {
-        event.preventDefault();
-        void openExternalUrl(href);
-      }}
-    >
-      {children}
-    </a>
-  );
-}
+type ViewMode = 'preview' | 'source';
 
-/** Read-only built-in or authored Skill document viewer. */
-export function SkillViewer({ target, onBack }: SkillViewerProps): React.JSX.Element {
-  const [body, setBody] = useState<string | null>(
-    target.kind === 'user' || ('body' in target && target.body) ? target.body ?? null : null,
-  );
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (target.kind === 'user' || ('body' in target && target.body)) {
-      setBody(target.body ?? null);
-      return;
-    }
-    let live = true;
-    orchestrationReadSkill(target.name).then((value) => {
-      if (live) setBody(value);
-    }).catch(() => {
-      if (live) setFailed(true);
-    });
-    return () => { live = false; };
-  }, [target]);
+const CARD = 'flex min-h-[320px] min-w-0 flex-1 overflow-hidden rounded-card border border-border bg-card';
+
+const KIND_LABEL: Record<SkillViewerTarget['kind'], string> = {
+  builtin: 'Built-in Exec skill',
+  user: 'Your skill',
+  discovered: 'Agent skill',
+};
+
+function Header({ target, onBack, detail }: SkillViewerProps & { detail?: string }): React.JSX.Element {
   return (
-    <div>
+    <>
       <button type="button" onClick={onBack} className="-ml-1 flex items-center gap-1 rounded-sm px-1 py-0.5 type-hint normal-case tracking-normal text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <Icon icon={BackGlyph} size="xsm" color="inherit" />
         Skills
       </button>
       <h1 className="mt-2 type-display text-foreground">{target.label}</h1>
-      <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">
-        {target.kind === 'builtin' ? 'Built-in Exec skill' : target.kind === 'user' ? 'Your skill' : 'Agent skill'}
+      <p className="mb-5 mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">
+        {[KIND_LABEL[target.kind], detail].filter(Boolean).join(' · ')}
       </p>
-      <div className="mt-5">
-        {failed ? <SettingsError message="This skill could not be read." /> : body === null ? (
-          <p className="type-caption text-muted-foreground">Loading…</p>
-        ) : (
-          <div className="max-w-[640px] text-[13px] leading-relaxed text-foreground">
-            <Markdown components={{ link: SkillMarkdownLink }}>
-              {body}
-            </Markdown>
-          </div>
+    </>
+  );
+}
+
+/** One file's header bar and body: rendered or raw Markdown, or source for scripts. */
+function FilePane({ skill, path, size, body, error }: { skill: string; path: string; size?: number; body: string | null; error: string | null }): React.JSX.Element {
+  const [mode, setMode] = useState<ViewMode>('preview');
+  const markdown = skillFileKind(path) === 'markdown';
+  const slash = path.lastIndexOf('/');
+  return (
+    <section className="flex min-w-0 flex-1 flex-col" aria-label={path}>
+      <div className="flex h-10 shrink-0 items-center gap-3 border-b border-border px-4">
+        <div className="min-w-0 flex-1 truncate text-[12.5px]">
+          {slash >= 0 && <span className="text-muted-foreground">{path.slice(0, slash + 1)}</span>}
+          <span className="font-medium text-foreground">{path.slice(slash + 1)}</span>
+        </div>
+        <span className="shrink-0 type-hint normal-case tracking-normal text-muted-foreground">
+          {[skillFileLanguage(path), size !== undefined ? formatFileSize(size) : null].filter(Boolean).join(' · ')}
+        </span>
+        {markdown && (
+          <SettingsSegmented<ViewMode>
+            value={mode}
+            options={[{ value: 'preview', label: 'Preview' }, { value: 'source', label: 'Source' }]}
+            onChange={setMode}
+            ariaLabel="File view mode"
+          />
         )}
       </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {error ? <div className="p-4"><SettingsError message={error} /></div>
+          : body === null ? <p className="p-5 type-caption text-muted-foreground">Loading…</p>
+          : markdown && mode === 'preview' ? <SkillMarkdown body={body} />
+          : <div className="h-full"><ReadOnlyCodeView path={`skill-viewer/${skill}/${path}`} value={body} /></div>}
+      </div>
+    </section>
+  );
+}
+
+/** A skill authored in Exec: one document, no folder. */
+function SingleDocument({ target, body, onBack }: SkillViewerProps & { body: string }): React.JSX.Element {
+  return (
+    <div data-settings-fill className="flex min-h-0 flex-1 flex-col">
+      <Header target={target} onBack={onBack} />
+      <div className={CARD}><FilePane skill={target.label} path="SKILL.md" body={body} error={null} /></div>
     </div>
   );
+}
+
+/** A skill with a folder: file explorer beside the selected file. */
+function SkillFolder({ target, onBack }: SkillViewerProps & { target: Extract<SkillViewerTarget, { name: string }> }): React.JSX.Element {
+  const state = useSkillFiles(target.name);
+  const tree = useMemo(() => buildSkillTree(state.files ?? []), [state.files]);
+  const size = state.files?.find((file) => file.path === state.selectedPath)?.size;
+  const count = state.files?.length;
+  return (
+    <div data-settings-fill className="flex min-h-0 flex-1 flex-col">
+      <Header target={target} onBack={onBack} detail={count === undefined ? undefined : `${count} ${count === 1 ? 'file' : 'files'}`} />
+      {state.listError ? <SettingsError message={state.listError} /> : (
+        <div className={CARD}>
+          <nav aria-label="Files" className="flex w-[232px] shrink-0 flex-col border-r border-border bg-muted/40">
+            <div className="flex h-10 shrink-0 items-center px-4 type-hint normal-case tracking-normal text-muted-foreground">Files</div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+              {state.files === null ? <p className="px-2 type-caption text-muted-foreground">Loading…</p>
+                : <SkillFileTree nodes={tree} selectedPath={state.selectedPath} onSelect={state.select} />}
+            </div>
+          </nav>
+          <FilePane key={state.selectedPath} skill={target.name} path={state.selectedPath} size={size} body={state.body} error={state.bodyError} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Read-only viewer for every file in a built-in, discovered, or authored skill. */
+export function SkillViewer({ target, onBack }: SkillViewerProps): React.JSX.Element {
+  if ('body' in target && target.body) return <SingleDocument target={target} body={target.body} onBack={onBack} />;
+  return <SkillFolder target={target as Extract<SkillViewerTarget, { name: string }>} onBack={onBack} />;
 }

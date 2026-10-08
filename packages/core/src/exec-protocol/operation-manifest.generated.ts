@@ -115,9 +115,11 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'orchestration_list_active', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_all_skills', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_roles', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_list_skill_files', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_skills', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_publish_skill', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_read_skill', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_read_skill_file', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_report_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_retry_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_save_role', area: 'orchestration', lane: 'unary' },
@@ -313,9 +315,11 @@ export type CoreOperationName =
   | 'orchestration_list_active'
   | 'orchestration_list_all_skills'
   | 'orchestration_list_roles'
+  | 'orchestration_list_skill_files'
   | 'orchestration_list_skills'
   | 'orchestration_publish_skill'
   | 'orchestration_read_skill'
+  | 'orchestration_read_skill_file'
   | 'orchestration_report_worker'
   | 'orchestration_retry_worker'
   | 'orchestration_save_role'
@@ -501,9 +505,11 @@ export type UnaryOperationName =
   | 'orchestration_list_active'
   | 'orchestration_list_all_skills'
   | 'orchestration_list_roles'
+  | 'orchestration_list_skill_files'
   | 'orchestration_list_skills'
   | 'orchestration_publish_skill'
   | 'orchestration_read_skill'
+  | 'orchestration_read_skill_file'
   | 'orchestration_report_worker'
   | 'orchestration_retry_worker'
   | 'orchestration_save_role'

@@ -1,45 +1,56 @@
-import { CommandPalette } from '@astryxdesign/core/CommandPalette';
-import { createStaticSource } from '@astryxdesign/core/Typeahead';
+import { CommandPalette, CommandPaletteInput } from '@astryxdesign/core/CommandPalette';
 import { useMemo } from 'react';
+import type { SidebarProps } from '../sidebar/model.js';
+import { PaletteRow } from './components/PaletteRow.js';
+import { buildPaletteItems } from './model/build-items.js';
+import { createPaletteSource } from './model/source.js';
+import type { PaletteAction, PaletteItem } from './model/types.js';
 
-interface Command {
-  id: string;
-  label: string;
-  target: string;
-  auxiliaryData: { group: string };
-}
-
-const COMMANDS: readonly Command[] = [
-  { id: 'home', label: 'Home', target: 'home', auxiliaryData: { group: 'Navigate' } },
-  { id: 'new', label: 'New work', target: 'new', auxiliaryData: { group: 'Actions' } },
-  { id: 'memory', label: 'Memory', target: 'memory', auxiliaryData: { group: 'Navigate' } },
-  { id: 'plans', label: 'Plans', target: 'plans', auxiliaryData: { group: 'Navigate' } },
-  { id: 'skills', label: 'Skills', target: 'skills', auxiliaryData: { group: 'Navigate' } },
-  { id: 'voice', label: 'Voice & Audio', target: 'voice', auxiliaryData: { group: 'Navigate' } },
-  { id: 'perms', label: 'Tools & Perms', target: 'perms', auxiliaryData: { group: 'Navigate' } },
-  { id: 'profile', label: 'Profile', target: 'profile', auxiliaryData: { group: 'Navigate' } },
-  { id: 'settings', label: 'Settings', target: 'settings', auxiliaryData: { group: 'Navigate' } },
-];
-
-export interface ExecCommandPaletteProps {
+export interface ExecCommandPaletteProps extends Pick<SidebarProps, 'workspace' | 'taskState' | 'onNavigate' | 'onOpenTask' | 'onStartRepositoryWork'> {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  onNavigate: (target: string) => void;
 }
 
-/** The navigation rail's curated command destinations. */
-export function ExecCommandPalette({ isOpen, onOpenChange, onNavigate }: ExecCommandPaletteProps): React.JSX.Element {
-  const source = useMemo(() => createStaticSource<Command>([...COMMANDS]), []);
+const renderItem = (item: PaletteItem): React.JSX.Element => <PaletteRow item={item} />;
+
+/** Console search: jump to recent work, tasks, worktrees, projects, and pages from one ranked list. */
+export function ExecCommandPalette({
+  isOpen,
+  onOpenChange,
+  onNavigate,
+  onOpenTask,
+  onStartRepositoryWork,
+  taskState,
+  workspace,
+}: ExecCommandPaletteProps): React.JSX.Element {
+  const items = useMemo(
+    () => buildPaletteItems({ workspace, tasks: taskState.tasks }),
+    [workspace, taskState.tasks],
+  );
+  const source = useMemo(() => createPaletteSource(items), [items]);
+  const actions = useMemo(() => new Map(items.map((item) => [item.id, item.auxiliaryData.action])), [items]);
+
+  const run = (action: PaletteAction): void => {
+    if (action.type === 'navigate') onNavigate(action.target);
+    else if (action.type === 'open-task') onOpenTask(action.conversationId);
+    else onStartRepositoryWork(action.repositoryId);
+  };
+
   return (
-    <CommandPalette
+    <CommandPalette<PaletteItem>
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       searchSource={source}
-      label="Search commands"
+      label="Search"
+      width={600}
+      maxHeight={520}
+      input={<CommandPaletteInput placeholder="Search tasks, worktrees, projects, and pages" />}
+      renderItem={renderItem}
+      emptySearchText="No matching tasks, worktrees, projects, or pages"
+      emptyBootstrapText="Nothing to show yet"
       onValueChange={(id) => {
-        const command = COMMANDS.find((entry) => entry.id === id);
-        if (command) onNavigate(command.target);
-        onOpenChange(false);
+        const action = actions.get(id);
+        if (action) run(action);
       }}
     />
   );

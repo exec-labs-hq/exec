@@ -1,4 +1,4 @@
-import type { DiscoveredSkill, Skill, SkillInput, SkillInstallation } from '../model/contracts.js';
+import type { DiscoveredSkill, Skill, SkillFileEntry, SkillInput, SkillInstallation } from '../model/contracts.js';
 import { invokeFinite } from '../../../platform/tauri/client.js';
 
 /** Discovers all skills found across .agents and .claude folders. */
@@ -29,3 +29,11 @@ export const orchestrationReadSkill = (name: string): Promise<string> =>
 
 export const orchestrationInstallSkills = (): Promise<SkillInstallation[]> =>
   invokeFinite('orchestration_install_skills');
+
+/** Every file inside one skill, `SKILL.md` first. */
+export const orchestrationListSkillFiles = (name: string): Promise<SkillFileEntry[]> =>
+  invokeFinite('orchestration_list_skill_files', { name });
+
+/** The text of one file inside a skill, addressed relative to the skill folder. */
+export const orchestrationReadSkillFile = (name: string, path: string): Promise<string> =>
+  invokeFinite('orchestration_read_skill_file', { name, path });

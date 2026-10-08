@@ -895,9 +895,11 @@
         "orchestration_list_active",
         "orchestration_list_all_skills",
         "orchestration_list_roles",
+        "orchestration_list_skill_files",
         "orchestration_list_skills",
         "orchestration_publish_skill",
         "orchestration_read_skill",
+        "orchestration_read_skill_file",
         "orchestration_report_worker",
         "orchestration_retry_worker",
         "orchestration_save_role",
@@ -1082,6 +1084,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "4182f9053df2fd7fe74a71ef147ff28fd153f3af1ee2728402d39d72f94b509a",
-  "x-protocol-version": 1099102469
+  "x-protocol-hash": "b48a6aa35f53a70605fdb5b9ca184a5abfbe28157115958d5f63153b2ba772ce",
+  "x-protocol-version": 3028970147
 }
