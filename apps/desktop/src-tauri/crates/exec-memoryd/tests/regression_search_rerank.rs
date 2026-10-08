@@ -7,7 +7,6 @@ use exec_memory_protocol::{
     Answer, JudgeAnswers, JudgeError, MemoryOp, MemoryResult, MemoryScopeKind, SearchStep,
 };
 use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::queries_judgment::local_day;
 use exec_memoryd::db::queries_memory::insert_memory_text;
 use exec_memoryd::db::{run_migrations, DbHandle};
 use exec_memoryd::health::HealthTracker;
@@ -264,27 +263,4 @@ async fn cached_answers_are_free_and_changed_revisions_miss_the_cache() {
         changed,
         MemoryResult::SearchStep(SearchStep::NeedsRerank { .. })
     ));
-}
-
-#[tokio::test]
-async fn search_subcap_keeps_the_stage_one_page() {
-    let (_temporary, db) = seeded_db(12);
-    db.with_writer(|conn| {
-        conn.execute(
-            "INSERT INTO judge_usage(day, calls, search_calls, cost_usd) VALUES (?1, 150, 150, '0')",
-            [local_day()],
-        )
-        .unwrap();
-    });
-    let result = dispatch_op_with_gates(
-        &db,
-        &Arc::new(HealthTracker::new()),
-        search(Some("provider:decide-v1"), "install"),
-        Arc::new(Gates::default()),
-    )
-    .await
-    .unwrap();
-    assert!(
-        matches!(result, MemoryResult::SearchStep(SearchStep::Done { page }) if !page.reranked)
-    );
 }

@@ -97,9 +97,7 @@ pub(crate) fn prepare(
     let Some(state) = into_state(&pending) else {
         return Ok(done(pending.page));
     };
-    if !budget::try_reserve_search(conn)? {
-        return Ok(done(pending.page));
-    }
+    budget::record_search_call(conn)?;
     Ok(SearchStep::NeedsRerank { state, request })
 }
 

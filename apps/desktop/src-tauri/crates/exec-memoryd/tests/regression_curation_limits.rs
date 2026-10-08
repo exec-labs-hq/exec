@@ -14,7 +14,6 @@ use exec_memoryd::db::queries_judgment::local_day;
 use exec_memoryd::db::queries_judgment::try_reserve_writer_run;
 use exec_memoryd::db::queries_settings::update_settings;
 use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
-use exec_memoryd::judge::thresholds::CLASSIFIER_DAILY_CAP;
 use exec_memoryd::queue::job::enqueue_curation;
 use serde_json::json;
 
@@ -97,23 +96,19 @@ fn writer_limit_reserves_one_run_and_blocks_the_next_l4_job() {
 }
 
 #[test]
-fn exhausted_classifier_cap_blocks_l1_with_its_quota_reason() {
+fn classifier_calls_are_not_capped_locally() {
     let mut conn = memory_v2::migrated_database();
-    let job_id = queued_job(&mut conn, "classifier-limit");
+    queued_job(&mut conn, "classifier-uncapped");
     conn.execute(
-        "INSERT INTO judge_usage(day, calls, search_calls, cost_usd) VALUES (?1, ?2, 0, '0')",
-        rusqlite::params![local_day(), i64::from(CLASSIFIER_DAILY_CAP)],
+        "INSERT INTO judge_usage(day, calls, search_calls, cost_usd) VALUES (?1, 100000, 0, '0')",
+        rusqlite::params![local_day()],
     )
     .unwrap();
 
     assert!(matches!(
         curation_next(&mut conn, &CurationGates::default(), Some("test-model")).unwrap(),
-        CurationStep::Idle { .. }
+        CurationStep::Judge { .. }
     ));
-
-    let (reason, not_before) = limit_job(&conn, &job_id);
-    assert_eq!(reason, "classifier_limit");
-    assert!(not_before > Utc::now().timestamp());
 }
 
 #[test]

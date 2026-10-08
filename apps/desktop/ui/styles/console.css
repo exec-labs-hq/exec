@@ -155,6 +155,23 @@ body {
   animation: mode-in var(--duration-medium) var(--motion-ease-standard);
 }
 
+/* Startup: the loading surface hands over to the Console shell. Each region
+   fades in on mount instead of cutting from the loading screen. Opacity only,
+   because the regions are grid cells and must not shift. */
+@keyframes console-enter {
+  from {
+    opacity: 0;
+  }
+}
+#root > * {
+  animation: console-enter var(--duration-medium) var(--motion-ease-standard) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  #root > * {
+    animation: none;
+  }
+}
+
 /* Thread work indicator: a compact token-coloured wave used by the reusable
    transcript primitive. Its timing comes entirely from design-system motion
    tokens, and the global reduced-motion rule freezes it automatically. */

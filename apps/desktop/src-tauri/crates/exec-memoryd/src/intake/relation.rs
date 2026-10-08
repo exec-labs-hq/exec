@@ -53,9 +53,7 @@ pub(super) fn request_step(
     let Some(state) = pending.clone().into_step_state() else {
         return Ok(needs_decision(&pending.suspects));
     };
-    if !crate::judge::budget::try_reserve(conn)? {
-        return Ok(needs_decision(&pending.suspects));
-    }
+    crate::judge::budget::record_call(conn)?;
     Ok(exec_memory_protocol::IntakeStep::NeedsJudge { state, request })
 }
 

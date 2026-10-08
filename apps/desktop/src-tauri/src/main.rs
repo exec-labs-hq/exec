@@ -435,6 +435,7 @@ fn main() {
             restart_exec,
             quit_exec,
             cancel_console_close,
+            reveal_auth_window,
             auth::sync_clerk_session,
             auth::session_clear::clear_clerk_session,
             notification_activation::take_notification_activation,
@@ -817,12 +818,9 @@ fn finish_application_setup(
         eprintln!("[boot] Voice Input is disabled");
     }
 
-    // Clerk restores any existing browser session after the auth window loads.
-    // Its session bridge then opens the console and hides this window.
-    if !qa::isolated() {
-        show_auth_window(app);
-    }
-
+    // Both windows stay hidden until Clerk resolves the saved session. A
+    // signed-in session shows the Console from `sync_clerk_session`; a
+    // signed-out one asks for the auth window via `reveal_auth_window`.
     Ok(())
 }
 
@@ -1004,6 +1002,15 @@ fn boot_failed(app: &AppHandle, cause: &str) {
     // With no bridge there is no watch channel, so the state pump never
     // starts; broadcast the Error snapshot.
     ipc::emit_all(app, ipc::EV_STATE_CHANGED, snap);
+}
+
+/// The auth page calls this once Clerk reports signed-out or failed, so the
+/// window never appears before it knows which screen it will show.
+#[tauri::command]
+fn reveal_auth_window(app: AppHandle) {
+    if !qa::isolated() {
+        show_auth_window(&app);
+    }
 }
 
 fn show_auth_window(app: &AppHandle) -> bool {
@@ -1434,7 +1441,7 @@ pub(crate) fn exec_is_frontmost() -> bool {
 /// Show the Exec Console control center, optionally navigating after the webview is
 /// visible. This is not a session handoff: Exec Console visibility and pill visibility
 /// are independent surfaces.
-fn show_exec_console_window(app: &AppHandle, page: Option<String>, focus: bool) -> bool {
+pub(crate) fn show_exec_console_window(app: &AppHandle, page: Option<String>, focus: bool) -> bool {
     let Some(console) = app.get_webview_window("console") else {
         eprintln!("[main] console window missing; cannot show");
         return false;

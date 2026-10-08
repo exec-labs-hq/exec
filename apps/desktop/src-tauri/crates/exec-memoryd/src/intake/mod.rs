@@ -127,9 +127,7 @@ fn prepare_tidy(
     let Some(state) = pending.clone().into_step_state() else {
         return Ok(needs_decision(&similar::cards(&suspects)));
     };
-    if !budget::try_reserve(conn)? {
-        return Ok(needs_decision(&similar::cards(&suspects)));
-    }
+    budget::record_call(conn)?;
     Ok(IntakeStep::NeedsJudge { state, request })
 }
 

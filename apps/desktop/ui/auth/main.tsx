@@ -20,7 +20,7 @@ import {
   clerkOAuthCallbackUrl,
   takeClerkOAuthCallback,
 } from '../platform/tauri/auth.js';
-import { openExternalUrl } from '../platform/tauri/window.js';
+import { openExternalUrl, revealAuthWindow } from '../platform/tauri/window.js';
 import { useCoreEvent } from "../components/hooks/index.js";
 import { ProviderButton } from "./ProviderButton.js";
 import { AuthProviderState } from './AuthProviderState.js';
@@ -67,9 +67,11 @@ function AuthApp(): React.JSX.Element {
         <AuthProviderState state="loading" />
       </ClerkLoading>
       <ClerkFailed>
+        <RevealAuthWindow />
         <AuthProviderState state="error" />
       </ClerkFailed>
       <Show when="signed-out">
+        <RevealAuthWindow />
         <OAuthSignIn />
       </Show>
       <Show when="signed-in">
@@ -79,6 +81,12 @@ function AuthApp(): React.JSX.Element {
       </Show>
     </TauriClerkProvider>
   );
+}
+
+/** The window starts hidden; mounting this means a sign-in or error screen is ready to show. */
+function RevealAuthWindow(): null {
+  useEffect(() => { void revealAuthWindow().catch(() => undefined); }, []);
+  return null;
 }
 
 /** Reload the auth window when the native session changes so a sign-out

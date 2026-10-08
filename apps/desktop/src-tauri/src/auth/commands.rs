@@ -41,12 +41,14 @@ pub struct ClerkSessionSync {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn sync_clerk_session(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     service: tauri::State<'_, Arc<AuthService>>,
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
     session: ClerkSessionSync,
 ) -> Result<(), crate::reliability::ServiceError> {
     let service = service.inner().clone();
     let bridge_slot = bridge_slot.inner().clone();
+    let initiator = window.label().to_string();
     client_commands::blocking_auth(move || {
         let app_handle = app.clone();
         session_sync::sync_session_with(
@@ -67,18 +69,13 @@ pub async fn sync_clerk_session(
             |outcome| {
                 if outcome.became_signed_in {
                     // Each window runs its own Clerk instance over one shared native client.
-                    // Broadcasting the transition lets every window reload and reflect this
-                    // session, so the Console renders Home instead of the signed-out
-                    // placeholder. Reloading the initiating window is idempotent.
-                    let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
-                    if crate::qa::windows_ready() {
-                        if let Some(console) = app.get_webview_window("console") {
-                            let _ = console.show();
-                            if !crate::qa::isolated() {
-                                let _ = console.set_focus();
-                            }
-                        }
+                    // The other windows reload to reflect this session, so the Console renders
+                    // Home instead of the signed-out placeholder. The initiating window already
+                    // shows it, and reloading it would restart a visible loading screen.
+                    for label in other_windows(&initiator) {
+                        let _ = app.emit_to(label, crate::ipc::EV_AUTH_SESSION_CHANGED, ());
                     }
+                    crate::show_exec_console_window(&app, None, true);
                     if let Some(auth) = app.get_webview_window("auth") {
                         let _ = auth.hide();
                     }
@@ -93,4 +90,22 @@ pub async fn sync_clerk_session(
         )
     })
     .await
+}
+
+/// Windows that must reload when `initiator` signs in.
+fn other_windows(initiator: &str) -> impl Iterator<Item = &'static str> + '_ {
+    ["console", "auth"]
+        .into_iter()
+        .filter(move |label| *label != initiator)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::other_windows;
+
+    #[test]
+    fn sign_in_never_reloads_the_window_that_initiated_it() {
+        assert_eq!(other_windows("console").collect::<Vec<_>>(), ["auth"]);
+        assert_eq!(other_windows("auth").collect::<Vec<_>>(), ["console"]);
+    }
 }

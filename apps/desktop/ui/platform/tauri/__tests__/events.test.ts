@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
+vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ label: 'console' }) }));
 vi.mock('../dev-bus.js', () => ({ devOn: mocks.devOn }));
 
 afterEach(() => {
@@ -47,7 +48,7 @@ test('native listener forwards the typed Tauri payload and teardown', async () =
   } satisfies ServiceHealthPayload;
 
   await expect(on(EVENTS.serviceHealth, handler)).resolves.toBe(unlisten);
-  expect(mocks.listen).toHaveBeenCalledWith(EVENTS.serviceHealth, expect.any(Function));
+  expect(mocks.listen).toHaveBeenCalledWith(EVENTS.serviceHealth, expect.any(Function), { target: 'console' });
   listener!({ payload });
   expect(handler).toHaveBeenCalledWith(payload);
 });

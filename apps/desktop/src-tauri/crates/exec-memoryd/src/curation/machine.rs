@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::queue::lease::{lease_next_job, QueueLane};
 use crate::queue::lifecycle::{fail_or_requeue, mark_running, set_blocked};
-use crate::{db::queries_judgment, judge::budget};
+use crate::judge::budget;
 
 use super::checkpoint;
 use super::gate;
@@ -17,6 +17,9 @@ use super::report_token;
 use super::{tagging, triage, write_stage, writer};
 
 const LEASE_SECS: i64 = 60;
+/// Longest idle wait while the classifier gate is closed. Bounded so a gate
+/// reset (sign-in) or a job at the writer stage is picked up promptly.
+const MAX_GATE_WAIT_MS: u64 = 30_000;
 const L2: &str = "l2";
 const L3: &str = "l3";
 
@@ -125,10 +128,10 @@ fn request_l1(
     trajectory_id: &str,
 ) -> Result<CurationStep, MemoryProtocolError> {
     let Some(model) = available_model(conn, gates, model, job_id)? else {
-        return Ok(CurationStep::Idle { retry_in_ms: 250 });
+        return Ok(gate_closed_idle(gates));
     };
     let request = triage::request(conn, trajectory_id, model)?;
-    request_classifier_or_block(conn, job_id, request, Stage::L1)
+    request_classifier(conn, job_id, request, Stage::L1)
 }
 
 fn request_l2(
@@ -140,10 +143,10 @@ fn request_l2(
     fingerprint: &str,
 ) -> Result<CurationStep, MemoryProtocolError> {
     let Some(model) = available_model(conn, gates, model, job_id)? else {
-        return Ok(CurationStep::Idle { retry_in_ms: 250 });
+        return Ok(gate_closed_idle(gates));
     };
     if let Some(request) = tagging::next_request(conn, trajectory_id, model)? {
-        return request_classifier_or_block(conn, job_id, request, Stage::L2);
+        return request_classifier(conn, job_id, request, Stage::L2);
     }
     let checkpoint = checkpoint::load(conn, job_id)?.expect("L2 checkpoint was just loaded");
     checkpoint::save(conn, job_id, fingerprint, L3, &checkpoint.data)?;
@@ -151,28 +154,29 @@ fn request_l2(
     Ok(CurationStep::Idle { retry_in_ms: 250 })
 }
 
-fn request_classifier_or_block(
+fn request_classifier(
     conn: &mut Connection,
     job_id: &str,
     request: exec_memory_protocol::JudgeRequest,
     stage: Stage,
 ) -> Result<CurationStep, MemoryProtocolError> {
-    if budget::try_reserve(conn)? {
-        let report_token = report_token::issue(conn, job_id)?;
-        return Ok(CurationStep::Judge {
-            job_id: job_id.into(),
-            stage,
-            report_token,
-            request,
-        });
+    budget::record_call(conn)?;
+    let report_token = report_token::issue(conn, job_id)?;
+    Ok(CurationStep::Judge {
+        job_id: job_id.into(),
+        stage,
+        report_token,
+        request,
+    })
+}
+
+/// Waits for the closed gate instead of leasing and blocking the next job
+/// every 250ms, which would refetch the model alias on each pass.
+fn gate_closed_idle(gates: &CurationGates) -> CurationStep {
+    let wait = gates.classifier_wait_ms(Utc::now().timestamp());
+    CurationStep::Idle {
+        retry_in_ms: wait.clamp(250, MAX_GATE_WAIT_MS),
     }
-    set_blocked(
-        conn,
-        job_id,
-        "classifier_limit",
-        queries_judgment::next_local_midnight(),
-    )?;
-    Ok(CurationStep::Idle { retry_in_ms: 250 })
 }
 
 fn available_model<'a>(

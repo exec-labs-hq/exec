@@ -35,10 +35,6 @@ pub const SEARCH_RERANK_MAX_CANDIDATES: usize = 16;
 pub const SEARCH_RERANK_CLOSE_SPREAD: f64 = 0.15;
 /// The rerank gives up after this and returns plain BM25 results.
 pub const SEARCH_RERANK_TIMEOUT_MS: u64 = 2500;
-/// Search reranks per local day, inside the classifier cap.
-pub const SEARCH_DAILY_SUBCAP: u32 = 150;
-/// Classifier calls per local day. Not a setting.
-pub const CLASSIFIER_DAILY_CAP: u32 = 300;
 
 /// Free filter points a chat needs to be queued.
 pub const MIN_POINTS: i64 = 2;

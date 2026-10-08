@@ -79,38 +79,30 @@ pub fn cache_put(
     Ok(())
 }
 
-pub fn try_reserve_call(conn: &Connection, cap: u32) -> Result<bool, MemoryProtocolError> {
-    let changed = conn
-        .execute(
-            "INSERT INTO judge_usage(day, calls, search_calls, cost_usd)
-             VALUES (?1, 1, 0, '0')
-             ON CONFLICT(day) DO UPDATE SET calls = calls + 1
-             WHERE calls < ?2",
-            params![local_day(), i64::from(cap)],
-        )
-        .map_err(internal)?;
-    Ok(changed == 1)
+/// Counts one classifier call for today. The row must exist before `record_cost`.
+pub fn record_call(conn: &Connection) -> Result<(), MemoryProtocolError> {
+    conn.execute(
+        "INSERT INTO judge_usage(day, calls, search_calls, cost_usd)
+         VALUES (?1, 1, 0, '0')
+         ON CONFLICT(day) DO UPDATE SET calls = calls + 1",
+        params![local_day()],
+    )
+    .map_err(internal)?;
+    Ok(())
 }
 
-/// Atomically reserve a search rerank inside both the overall and search-only
-/// daily budgets. A search can never consume the capacity reserved for curation.
-pub fn try_reserve_search_call(
-    conn: &Connection,
-    overall_cap: u32,
-    search_cap: u32,
-) -> Result<bool, MemoryProtocolError> {
-    let changed = conn
-        .execute(
-            "INSERT INTO judge_usage(day, calls, search_calls, cost_usd)
-             VALUES (?1, 1, 1, '0')
-             ON CONFLICT(day) DO UPDATE SET
-                 calls = calls + 1,
-                 search_calls = search_calls + 1
-             WHERE calls < ?2 AND search_calls < ?3",
-            params![local_day(), i64::from(overall_cap), i64::from(search_cap)],
-        )
-        .map_err(internal)?;
-    Ok(changed == 1)
+/// Counts one search rerank, which is also a classifier call.
+pub fn record_search_call(conn: &Connection) -> Result<(), MemoryProtocolError> {
+    conn.execute(
+        "INSERT INTO judge_usage(day, calls, search_calls, cost_usd)
+         VALUES (?1, 1, 1, '0')
+         ON CONFLICT(day) DO UPDATE SET
+             calls = calls + 1,
+             search_calls = search_calls + 1",
+        params![local_day()],
+    )
+    .map_err(internal)?;
+    Ok(())
 }
 
 /// Atomically reserves one writer run before dispatching it outside SQLite.

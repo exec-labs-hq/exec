@@ -27,6 +27,11 @@ impl CurationGates {
         self.classifier_until.load(Ordering::Relaxed)
     }
 
+    /// Milliseconds until the classifier gate reopens; zero when it is open.
+    pub fn classifier_wait_ms(&self, now: i64) -> u64 {
+        u64::try_from(self.classifier_until().saturating_sub(now)).unwrap_or(0) * 1_000
+    }
+
     pub fn classifier_failed(&self, now: i64, fixed_until: Option<i64>) -> i64 {
         next_gate(
             &self.classifier_until,

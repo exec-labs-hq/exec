@@ -1,6 +1,7 @@
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { invokeFinite } from './client.js';
 import { isBrowserPreview, mockCommand } from './runtime.js';
 
 /** Open a trusted http(s) URL in the system browser. */
@@ -8,6 +9,10 @@ export const openExternalUrl = (url: string): Promise<void> =>
   isBrowserPreview
     ? (window.open(url, '_blank', 'noopener,noreferrer'), mockCommand('openUrl', { url }))
     : openUrl(url);
+
+/** Show the auth window, which stays hidden until it knows it is needed. */
+export const revealAuthWindow = (): Promise<void> =>
+  isBrowserPreview ? Promise.resolve() : invokeFinite<void>('reveal_auth_window');
 
 /** Whether the current native window is in fullscreen. */
 export const isWindowFullscreen = (): Promise<boolean> =>
