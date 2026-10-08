@@ -876,6 +876,76 @@
   border-radius: var(--radius-sm);
 }
 
+/* A fenced diagram fills its container; the SVG scales with it. */
+.exec-doc-diagram {
+  margin: 18px 0 0;
+  padding: 14px;
+  width: 100%;
+  overflow-x: auto;
+  background-color: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.exec-doc-diagram > svg {
+  display: block;
+  width: 100%;
+  max-width: none !important;
+  height: auto;
+}
+
+.exec-doc-diagram-message {
+  color: var(--color-muted-foreground);
+  font-size: var(--doc-table-size);
+}
+
+/* Inline reading surface (memory lessons, evidence): tighter scale, no heading drama. */
+.exec-doc-compact {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.exec-doc-compact h1,
+.exec-doc-compact h2,
+.exec-doc-compact h3,
+.exec-doc-compact h4,
+.exec-doc-compact h5,
+.exec-doc-compact h6 {
+  font-size: 13.5px;
+  font-weight: 620;
+  letter-spacing: 0;
+  margin: 16px 0 4px;
+}
+
+.exec-doc-compact p {
+  margin-top: 8px;
+}
+
+.exec-doc-compact ul,
+.exec-doc-compact ol {
+  margin-top: 8px;
+}
+
+.exec-doc-compact pre,
+.exec-doc-compact table,
+.exec-doc-compact .exec-doc-diagram {
+  margin-top: 12px;
+}
+
+.exec-doc-compact pre {
+  padding: 10px 12px;
+  background-color: var(--color-muted);
+  border-color: transparent;
+}
+
+.exec-doc-compact blockquote {
+  margin-top: 10px;
+}
+
+.exec-doc-compact table {
+  font-size: 12px;
+}
+
 /* --- High-clarity icon rendering & optical calibration ----------------------
    Icons in dark and light modes require proper vector precision, crisp stroke
    weight, and optical luminance to prevent washed out, dull lines. */

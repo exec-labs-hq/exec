@@ -2,128 +2,169 @@
 
 use super::*;
 
+/// What one root directory looked like before it was walked.
+enum RootState {
+    Readable,
+    Absent,
+    NotDirectory,
+    Unreadable,
+}
+
+fn root_state(root: &Path) -> RootState {
+    match fs::metadata(root) {
+        Ok(metadata) if metadata.is_dir() => RootState::Readable,
+        Ok(_) => RootState::NotDirectory,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => RootState::Absent,
+        Err(_) => RootState::Unreadable,
+    }
+}
+
+/// Transcript files that may hold in-window usage, newest first.
+struct Candidates {
+    /// `(modified time in unix seconds, path)`.
+    files: Vec<(i64, PathBuf)>,
+    incomplete: bool,
+    limited: bool,
+}
+
+/// Walks one root without following symlinks. A file last modified before the
+/// window opened cannot contain in-window usage, because these logs are
+/// append-only, so it is skipped without being read.
+fn collect_candidates(
+    root: &Path,
+    provider: JsonlProvider,
+    cutoff_timestamp: i64,
+    deadline: Instant,
+    candidates: &mut Candidates,
+) {
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((directory, depth)) = stack.pop() {
+        if Instant::now() >= deadline {
+            candidates.limited = true;
+            return;
+        }
+        let Ok(entries) = fs::read_dir(&directory) else {
+            candidates.incomplete = true;
+            continue;
+        };
+        for (index, entry) in entries.flatten().enumerate() {
+            if index >= MAX_DIRECTORY_ENTRIES {
+                candidates.limited = true;
+                break;
+            }
+            // FileType is deliberately used instead of metadata so symlinks
+            // cannot lead this fixed-root reader outside the provider root.
+            let Ok(kind) = entry.file_type() else {
+                candidates.incomplete = true;
+                continue;
+            };
+            if kind.is_dir() {
+                if depth < MAX_SCAN_DEPTH {
+                    stack.push((entry.path(), depth + 1));
+                }
+                continue;
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                candidates.incomplete = true;
+                continue;
+            };
+            if !kind.is_file() || !is_candidate(provider, name) {
+                continue;
+            }
+            // An unreadable modified time cannot prove the file old, so it is kept.
+            let modified = entry
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .map(|modified| DateTime::<Utc>::from(modified).timestamp());
+            if modified.is_some_and(|modified| modified < cutoff_timestamp) {
+                continue;
+            }
+            candidates
+                .files
+                .push((modified.unwrap_or(i64::MAX), entry.path()));
+        }
+    }
+}
+
 pub fn scan_jsonl_provider(
-    root: PathBuf,
+    roots: &[PathBuf],
     provider: JsonlProvider,
     cutoff_timestamp: i64,
 ) -> ProviderScan {
-    let mut scan = ProviderScan::default();
-    let root_metadata = match fs::metadata(&root) {
-        Ok(metadata) if metadata.is_dir() => metadata,
-        Ok(_) => {
-            scan.status = UsageSourceStatus::Partial;
-            return scan;
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            scan.status = UsageSourceStatus::Absent;
-            return scan;
-        }
-        Err(_) => {
-            scan.status = UsageSourceStatus::Unavailable;
-            return scan;
-        }
-    };
-    let _ = root_metadata;
-    scan.status = UsageSourceStatus::Available;
-    let deadline = Instant::now() + PROVIDER_DEADLINE;
-    let mut stack = vec![(root, 0usize)];
-    let mut candidates = 0usize;
-    let mut incomplete = false;
-    let mut limited = false;
-
-    while let Some((directory, depth)) = stack.pop() {
-        if Instant::now() >= deadline {
-            scan.status = UsageSourceStatus::Limited;
-            break;
-        }
-        let entries = match fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(_) => {
-                incomplete = true;
-                continue;
-            }
-        };
-        let mut directories = Vec::new();
-        let mut files = Vec::new();
-        for entry in entries.flatten() {
-            if directories.len() + files.len() >= MAX_DIRECTORY_ENTRIES {
-                scan.status = UsageSourceStatus::Limited;
-                break;
-            }
-            let Ok(kind) = entry.file_type() else {
-                incomplete = true;
-                continue;
-            };
-            // FileType is deliberately used instead of metadata so symlinks
-            // cannot lead this fixed-root reader outside the provider root.
-            if kind.is_dir() {
-                directories.push(entry.path());
-            } else if kind.is_file() {
-                files.push(entry.path());
-            }
-        }
-        if scan.status == UsageSourceStatus::Limited {
-            break;
-        }
-        directories.sort();
-        files.sort_by(|left, right| right.cmp(left));
-        if depth < MAX_SCAN_DEPTH {
-            for directory in directories {
-                stack.push((directory, depth + 1));
-            }
-        }
-        for file in files {
-            if candidates >= MAX_FILES_PER_PROVIDER || Instant::now() >= deadline {
-                scan.status = UsageSourceStatus::Limited;
-                break;
-            }
-            let Some(name) = file.file_name().and_then(|name| name.to_str()) else {
-                incomplete = true;
-                continue;
-            };
-            if !is_candidate(provider, name) {
-                continue;
-            }
-            candidates += 1;
-            match parse_jsonl_usage(
-                &file,
-                candidates as u64,
-                provider,
-                cutoff_timestamp,
-                deadline,
-            ) {
-                Some(parsed) => {
-                    let file_usage = parsed.usage;
-                    scan.records_read = scan
-                        .records_read
-                        .saturating_add(file_usage.observed_events());
-                    scan.files.push(file_usage);
-                    match parsed.status {
-                        JsonlFileStatus::Complete => {}
-                        JsonlFileStatus::Partial => incomplete = true,
-                        JsonlFileStatus::Limited => limited = true,
-                    }
-                }
-                None => incomplete = true,
-            }
-            if Instant::now() >= deadline || candidates >= MAX_FILES_PER_PROVIDER {
-                scan.status = UsageSourceStatus::Limited;
-                break;
-            }
-        }
-        if scan.status == UsageSourceStatus::Limited {
-            break;
-        }
-    }
-    if scan.status == UsageSourceStatus::Available {
-        scan.status = if limited {
-            UsageSourceStatus::Limited
-        } else if incomplete {
+    let states = roots
+        .iter()
+        .map(|root| root_state(root))
+        .collect::<Vec<_>>();
+    let readable = roots
+        .iter()
+        .zip(&states)
+        .filter(|(_, state)| matches!(state, RootState::Readable))
+        .map(|(root, _)| root)
+        .collect::<Vec<_>>();
+    if readable.is_empty() {
+        let status = if states
+            .iter()
+            .any(|state| matches!(state, RootState::Unreadable))
+        {
+            UsageSourceStatus::Unavailable
+        } else if states
+            .iter()
+            .any(|state| matches!(state, RootState::NotDirectory))
+        {
             UsageSourceStatus::Partial
         } else {
-            UsageSourceStatus::Available
+            UsageSourceStatus::Absent
+        };
+        return ProviderScan {
+            status,
+            files: Vec::new(),
         };
     }
+
+    let deadline = Instant::now() + PROVIDER_DEADLINE;
+    let mut candidates = Candidates {
+        files: Vec::new(),
+        incomplete: false,
+        limited: false,
+    };
+    for root in readable {
+        collect_candidates(root, provider, cutoff_timestamp, deadline, &mut candidates);
+    }
+    // Newest first, so a scan that has to stop early loses the oldest history.
+    candidates.files.sort_by(|left, right| right.cmp(left));
+    if candidates.files.len() > MAX_FILES_PER_PROVIDER {
+        candidates.files.truncate(MAX_FILES_PER_PROVIDER);
+        candidates.limited = true;
+    }
+
+    let mut scan = ProviderScan::default();
+    let mut seen = HashSet::new();
+    for (_, path) in &candidates.files {
+        if Instant::now() >= deadline {
+            candidates.limited = true;
+            break;
+        }
+        match parse_jsonl_usage(path, provider, cutoff_timestamp, deadline, &mut seen) {
+            Some(parsed) => {
+                scan.files.push(parsed.usage);
+                match parsed.status {
+                    JsonlFileStatus::Complete => {}
+                    JsonlFileStatus::Partial => candidates.incomplete = true,
+                    JsonlFileStatus::Limited => candidates.limited = true,
+                }
+            }
+            None => candidates.incomplete = true,
+        }
+    }
+    scan.status = if candidates.limited {
+        UsageSourceStatus::Limited
+    } else if candidates.incomplete {
+        UsageSourceStatus::Partial
+    } else {
+        UsageSourceStatus::Available
+    };
     scan
 }
 

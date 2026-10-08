@@ -32,7 +32,7 @@ test('ordinary waits use the shared loading indicator while richer loading surfa
     'features/workspace/documents/output/OutputView.tsx',
     'features/workspace/documents/large-file/LargeFileView.tsx',
     'features/settings/primitives/components/SettingsButton.tsx',
-    'organization/OrganizationGate.tsx',
+    'components/StartupStatus.tsx',
     'auth/main.tsx',
   ]) {
     assert.match(read(path), /LoadingIndicator/, `${path} must use the shared loading contract`);
@@ -58,38 +58,12 @@ test('sidebar waits never fall back to text-only loading states', () => {
   assert.doesNotMatch(read('features/workspace/right-panel/agent-sessions/AgentSessionsList.tsx'), />Loading sessions…</);
 });
 
-test('usage surfaces use Astryx Skeleton to avoid showing "unavailable" during load', () => {
-  const usageOverviewSkeleton = read('features/usage/components/UsageOverviewHeroSkeleton.tsx');
-  const usageDailySkeleton = read('features/usage/components/UsageDailyChartSkeleton.tsx');
-  const usageHarnessSkeleton = read('features/usage/components/UsageHarnessList.tsx');
-  const usageProjectSkeleton = read('features/usage/components/UsageProjectList.tsx');
-  const usageMetricTiles = read('features/usage/components/UsageMetricTiles.tsx');
-  const usageModal = read('features/usage/components/UsageModal.tsx');
-  const usageModalOverview = read('features/usage/components/UsageModalOverview.tsx');
-  const usageModalHost = read('features/usage/components/UsageModalHost.tsx');
-  const usageSettingsPage = read('features/settings/components/UsageSettingsPage.tsx');
-  const usageSettingsOverview = read('features/settings/components/UsageSettingsOverview.tsx');
+test('the usage page uses an Astryx Skeleton so "unavailable" is never shown while loading', () => {
+  const skeleton = read('features/usage/components/UsageSkeleton.tsx');
+  const page = read('features/usage/components/UsagePage.tsx');
 
-  for (const source of [
-    usageOverviewSkeleton,
-    usageDailySkeleton,
-    usageHarnessSkeleton,
-    usageProjectSkeleton,
-    usageMetricTiles,
-  ]) {
-    assert.match(source, /from '@astryxdesign\/core\/Skeleton'/);
-  }
-  assert.match(usageDailySkeleton, /UsageDailyChartSkeleton/);
-  assert.match(usageHarnessSkeleton, /UsageHarnessListSkeleton/);
-  assert.match(usageProjectSkeleton, /UsageProjectListSkeleton/);
-  assert.match(usageMetricTiles, /UsageMetricTilesSkeleton/);
-
-  assert.match(usageModalOverview, /UsageOverviewHeroSkeleton/);
-  assert.match(usageModal, /loading\?: boolean/);
-  assert.match(usageSettingsOverview, /from '@astryxdesign\/core\/Skeleton'/);
-  assert.match(usageSettingsPage, /loading\?: boolean/);
-
-  assert.match(usageModalHost, /loading=\{awaitingCurrentPeriod \|\| loading\}/);
+  assert.match(skeleton, /from '@astryxdesign\/core\/Skeleton'/);
+  assert.match(page, /\{!summary && !error && <UsageSkeleton \/>\}/);
 });
 
 test('conversation transcript initial loading uses geometry-accurate ThreadTranscriptSkeleton instead of a spinner', () => {

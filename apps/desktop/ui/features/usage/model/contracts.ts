@@ -1,88 +1,45 @@
-/** Native coding-harness usage projection. It carries reported facts only. */
-export type CodingHarnessUsageAccuracy = 'harness_reported' | 'partial' | 'unavailable';
-
-export interface CodingHarnessUsageCost {
-  currency: string;
-  costUsd: number | null;
-  accuracy: CodingHarnessUsageAccuracy;
-}
-
-export interface CodingHarnessUsageSummary {
-  inputTokens: number;
+/**
+ * What native code reports about coding-agent usage on this machine.
+ *
+ * Counts are disjoint: processed tokens are uncached input + cache read +
+ * cache write + output. `reasoningTokens` is a subset of `outputTokens`.
+ */
+export interface UsageTokens {
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   outputTokens: number;
-  cachedReadTokens: number;
-  cachedWriteTokens: number;
   reasoningTokens: number;
-  totalTokens: number;
-  cost: CodingHarnessUsageCost;
 }
 
-export interface CodingHarnessDailyUsage {
+/** Everything one harness recorded for one model on one local day. */
+export interface UsageBucket {
+  /** Local calendar day, `YYYY-MM-DD`. */
   day: string;
-  summary: CodingHarnessUsageSummary;
+  harnessId: string;
+  model: string;
+  tokens: UsageTokens;
+  /** USD: harness-recorded where present, otherwise a list-price estimate. */
+  costUsd: number;
+  /** Tokens with no recorded or known price. They are not in `costUsd`. */
+  unpricedTokens: number;
 }
 
-export interface CodingHarnessUsageByHarness {
+/** How completely a harness's local history was read. */
+export type HarnessReadStatus = 'ok' | 'partial' | 'missing' | 'failed';
+
+export interface HarnessUsageStatus {
   harnessId: string;
   displayName: string;
-  sessionsWithUsage: number;
-  summary: CodingHarnessUsageSummary;
-  daily: CodingHarnessDailyUsage[];
+  status: HarnessReadStatus;
 }
 
-export interface CodingHarnessRepositoryUsage {
-  repositoryId: string;
-  repositoryName: string;
-  summary: CodingHarnessUsageSummary;
-  byHarness: CodingHarnessUsageByHarness[];
-  daily: CodingHarnessDailyUsage[];
-}
-
-export interface CodingHarnessUsageSource {
-  harnessId: string;
-  displayName: string;
-  status: 'available' | 'absent' | 'partial' | 'limited' | 'unavailable';
-  recordsRead: number;
-  sessionsWithUsage: number;
-}
-
-export interface CodingHarnessModelUsage {
-  modelId: string;
-  displayName: string;
-  harnesses: string[];
-  sessionsWithUsage: number;
-  summary: CodingHarnessUsageSummary;
-}
-
-/** Enabled integration evidence included with the usage snapshot. */
-export interface CodingHarnessUsageCoverage {
-  integrationId: string;
-  displayName: string;
-  state:
-    | 'ready'
-    | 'no_local_history'
-    | 'no_recent_activity'
-    | 'no_matching_project'
-    | 'unsupported_history'
-    | 'unsupported_version'
-    | 'permission_needed'
-    | 'partial'
-    | 'limited'
-    | 'timed_out'
-    | 'unavailable';
-  recordsExamined: number;
-  recordsAdmitted: number;
-  recordsOmitted: number;
-  stale: boolean;
-}
-
-/** Numeric-only local history projection. It never includes transcript text or paths. */
 export interface CodingHarnessUsageReport {
+  /** Unix seconds. */
   generatedAt: number;
   lookbackDays: number;
-  summary: CodingHarnessUsageSummary;
-  repositories: CodingHarnessRepositoryUsage[];
-  models: CodingHarnessModelUsage[];
-  sources: CodingHarnessUsageSource[];
-  coverage: CodingHarnessUsageCoverage[];
+  /** Date of the price snapshot behind every estimated cost, `YYYY-MM-DD`. */
+  pricingAsOf: string;
+  harnesses: HarnessUsageStatus[];
+  buckets: UsageBucket[];
 }

@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { SettingsSegmented, SettingsStatus } from '../../settings/public.js';
 import { assessCandidate } from '../model/candidate-review.js';
 import type { MemoryCandidateRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
 import { ProjectSwitcher } from './ProjectSwitcher.js';
+import { MemoryMarkdown } from './MemoryMarkdown.js';
 
 export interface CandidateDraftFormProps {
   candidate: MemoryCandidateRecord;
@@ -24,6 +25,7 @@ export function CandidateDraftForm({
 }: CandidateDraftFormProps): React.JSX.Element {
   const assessment = assessCandidate(candidate);
   const lessonRef = useRef<HTMLTextAreaElement>(null);
+  const [editing, setEditing] = useState(false);
   const saveAction = candidate.relation === 'adds_detail'
     ? 'Extend existing memory'
     : candidate.relation === 'replaces'
@@ -57,7 +59,7 @@ export function CandidateDraftForm({
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, [body]);
+  }, [body, editing]);
 
   return (
     <section aria-labelledby="suggested-lesson-heading" className="overflow-hidden rounded-card border border-border bg-card/70 shadow-panel">
@@ -88,15 +90,31 @@ export function CandidateDraftForm({
           />
         </div>
         <div className="flex flex-col gap-1">
-          <label htmlFor="candidate-body" className="type-hint normal-case tracking-normal text-muted-foreground">Lesson</label>
-          <textarea
-            ref={lessonRef}
-            id="candidate-body"
-            value={body}
-            onChange={(event) => onBodyChange(event.target.value)}
-            rows={2}
-            className="w-full resize-none overflow-hidden rounded-sm border border-border bg-background/60 px-3 py-2.5 type-caption leading-relaxed text-foreground outline-none transition-colors duration-(--duration-fast) focus:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
-          />
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="candidate-body" className="type-hint normal-case tracking-normal text-muted-foreground">Lesson</label>
+            <button
+              type="button"
+              onClick={() => setEditing((value) => !value)}
+              aria-pressed={editing}
+              className="rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {editing ? 'Preview' : 'Edit'}
+            </button>
+          </div>
+          {editing ? (
+            <textarea
+              ref={lessonRef}
+              id="candidate-body"
+              value={body}
+              onChange={(event) => onBodyChange(event.target.value)}
+              rows={2}
+              className="w-full resize-none overflow-hidden rounded-sm border border-border bg-background/60 px-3 py-2.5 font-mono text-[12px] leading-relaxed text-foreground outline-none transition-colors duration-(--duration-fast) focus:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          ) : (
+            <div id="candidate-body" className="rounded-sm border border-border bg-background/40 px-3.5 py-3">
+              {body.trim() ? <MemoryMarkdown>{body}</MemoryMarkdown> : <p className="type-caption text-muted-foreground">No lesson text yet.</p>}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
           <span className="type-hint normal-case tracking-normal text-muted-foreground">Scope</span>

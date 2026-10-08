@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import type { NotificationView } from '../../notifications/model/notification-types.js';
 import type { SettingsTab } from '../model/routes.js';
 import { SettingsNavigation } from './SettingsNavigation.js';
-import { SettingsSectionContent, type SettingsUsageView } from './SettingsSectionContent.js';
+import { SettingsSectionContent } from './SettingsSectionContent.js';
 
 export interface SettingsOverlayProps {
   /** Keeps the full-window surface unmounted outside Settings routes. */
@@ -11,7 +11,6 @@ export interface SettingsOverlayProps {
   activeTab: SettingsTab;
   route?: string;
   onTabChange: (tab: SettingsTab) => void;
-  usage: SettingsUsageView;
   onClose?: () => void;
   onNavigate?: (route: string) => void;
   onOpenNotification?: (view: NotificationView) => void;
@@ -23,7 +22,6 @@ export function SettingsOverlay({
   activeTab,
   route,
   onTabChange,
-  usage,
   onClose,
   onNavigate,
   onOpenNotification,
@@ -64,7 +62,7 @@ export function SettingsOverlay({
               aria-labelledby={`settings-tab-${activeTab}`}
               className="mx-auto w-full max-w-[880px] px-8 pb-10 pt-5"
             >
-              <SettingsSectionContent activeTab={activeTab} route={route} usage={usage} onOpenNotification={handleOpenNotification} />
+              <SettingsSectionContent activeTab={activeTab} route={route} onOpenNotification={handleOpenNotification} />
             </div>
           </div>
         </div>

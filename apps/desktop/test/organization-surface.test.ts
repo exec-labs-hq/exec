@@ -49,7 +49,7 @@ test('the first workspace gate spans the Console grid and centers a compact form
   assert.match(surface, /max-w-\[360px\]/);
   assert.match(surface, /text-center/);
   assert.match(surface, /className="mt-3"/, 'the wordmark and gate content use the compact 12px gap');
-  assert.match(status, /text-center/);
+  assert.match(status, /StartupStatus/);
   assert.match(create, /<Button/);
   assert.match(create, /className="w-full"/);
 });
@@ -94,7 +94,7 @@ test('an uncertain provider outcome is never offered a resubmit', () => {
   // exactly how a duplicate Workspace gets created.
   const reconciling = gate.slice(gate.indexOf("case 'reconciling':"), gate.indexOf("case 'loading':"));
   assert.doesNotMatch(reconciling, /Try again/);
-  assert.match(reconciling, /Finishing workspace setup/);
+  assert.match(reconciling, /GateStatus/);
   // The error state, which is a definite failure, does offer recovery.
   assert.match(gate.slice(gate.indexOf("case 'error':")), /GateRecovery/);
   assert.match(gate.slice(gate.indexOf('function GateRecovery')), /Try again/);

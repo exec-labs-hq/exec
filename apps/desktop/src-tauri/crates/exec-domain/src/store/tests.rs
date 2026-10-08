@@ -61,12 +61,6 @@ fn observation_lookup_keeps_a_tombstoned_project_hidden_from_workspace_state() {
         .expect("observation lookup")
         .expect("tombstoned repository remains a safe observation target");
     assert_eq!(observed.id, "repository-1");
-    // The All Projects listing excludes it, so its name never resurfaces in
-    // a report after the person deleted the project.
-    assert!(store
-        .observation_repositories("user-1")
-        .expect("all observation targets")
-        .is_empty());
 }
 
 #[test]

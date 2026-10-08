@@ -1,6 +1,5 @@
 //! Internal component of the usage projection for Antigravity CLI.
 
-use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -59,8 +58,7 @@ pub fn scan_antigravity(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
         }
     };
 
-    let mut sessions: HashMap<String, FileUsage> = HashMap::new();
-    let mut next_source_key = 0u64;
+    let mut file_usage = FileUsage::default();
     let mut candidates = 0usize;
 
     for conv_entry in brain_entries {
@@ -100,9 +98,7 @@ pub fn scan_antigravity(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             }
         };
 
-        let meta = metadata_scan.conversations.get(conv_id);
-        let conv_directory = meta.and_then(|m| m.directory.clone());
-        let conv_updated_at = meta.and_then(|m| m.updated_at);
+        let conv_updated_at = metadata_scan.updated_at.get(conv_id).copied();
 
         for task_entry in task_entries {
             if Instant::now() >= deadline || candidates >= MAX_FILES_PER_PROVIDER {
@@ -153,19 +149,9 @@ pub fn scan_antigravity(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
                 let ts = chrono::DateTime::<chrono::Utc>::from(modified).timestamp();
                 has_usable_usage_timestamp(ts).then_some(ts)
             });
-            if let Some(mtime) = file_mtime {
-                if mtime < cutoff_timestamp {
-                    let file_usage = sessions.entry(conv_id.to_string()).or_insert_with(|| {
-                        next_source_key = next_source_key.saturating_add(1);
-                        FileUsage {
-                            source_key: next_source_key,
-                            recorded_cwd: conv_directory.clone(),
-                            ..FileUsage::default()
-                        }
-                    });
-                    file_usage.has_out_of_window_history = true;
-                    continue;
-                }
+            // A log last written before the window opened holds no in-window usage.
+            if file_mtime.is_some_and(|mtime| mtime < cutoff_timestamp) {
+                continue;
             }
 
             let Ok(file) = File::open(&task_path) else {
@@ -234,21 +220,12 @@ pub fn scan_antigravity(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
                     continue;
                 };
 
-                let file_usage = sessions.entry(conv_id.to_string()).or_insert_with(|| {
-                    next_source_key = next_source_key.saturating_add(1);
-                    FileUsage {
-                        source_key: next_source_key,
-                        recorded_cwd: conv_directory.clone(),
-                        ..FileUsage::default()
-                    }
-                });
-
                 let model = record
                     .info
                     .as_ref()
                     .and_then(|i| i.model.value.as_deref())
                     .or(record.model.value.as_deref());
-                record_model(file_usage, model);
+                row_model(&mut file_usage, model);
                 file_usage.record(event_timestamp, cutoff_timestamp, parsed);
             }
         }
@@ -263,7 +240,6 @@ pub fn scan_antigravity(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             UsageSourceStatus::Available
         };
     }
-    scan.records_read = sessions.values().map(FileUsage::observed_events).sum();
-    scan.files = sessions.into_values().collect();
+    scan.files.push(file_usage);
     scan
 }

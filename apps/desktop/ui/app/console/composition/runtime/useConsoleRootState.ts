@@ -3,7 +3,6 @@ import { useRef, useState } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
 import type { createHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
-import { useUsageReport } from '../../../../features/usage/public.js';
 import { useVoiceRuntime } from '../../../../features/voice/public.js';
 import { useHarnessStorageHealth } from '../../../../features/conversations/public.js';
 import { useTaskState } from '../../../../features/tasks/public.js';
@@ -22,7 +21,6 @@ export function useConsoleRootState() {
   const { mode: themeMode, toggle: toggleTheme } = useThemeMode();
   const [route, setRouteDirect] = useState('home');
   const routeState = selectConsoleRoute(route, PAGES);
-  const usage = useUsageReport({ isSettingsUsageRoute: routeState.isSettingsUsageRoute });
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
   const [repositoryDeleteTargetId, setRepositoryDeleteTargetId] = useState<string | null>(null);
   const [changesVersion, setChangesVersion] = useState(0);
@@ -97,7 +95,6 @@ export function useConsoleRootState() {
     taskRuntimeState,
     themeMode,
     toggleTheme,
-    usage,
     voice,
     voiceInputEnabled,
     workspace,

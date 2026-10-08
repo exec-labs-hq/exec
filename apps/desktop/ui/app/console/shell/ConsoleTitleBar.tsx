@@ -33,7 +33,6 @@ export interface ConsoleTitleBarProps {
   themeMode: 'light' | 'dark';
   onToggleTheme: () => void;
   usageActive: boolean;
-  allProjectsUsageActive: boolean;
   onOpenUsage: () => void;
   settingsActive: boolean;
   onToggleSettings: () => void;
@@ -59,7 +58,6 @@ export function ConsoleTitleBar({
   themeMode,
   onToggleTheme,
   usageActive,
-  allProjectsUsageActive,
   onOpenUsage,
   settingsActive,
   onToggleSettings,
@@ -143,11 +141,11 @@ export function ConsoleTitleBar({
             <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
           </button>
         </Tooltip>
-        <Tooltip content="Usage across projects" hasHoverIndication={false}>
+        <Tooltip content="Usage" hasHoverIndication={false}>
           <button
             className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${usageActive ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-            aria-label="Usage across projects"
-            aria-pressed={allProjectsUsageActive}
+            aria-label="Usage"
+            aria-pressed={usageActive}
             onClick={onOpenUsage}
           >
             <Icon icon={UsageGlyph} size="sm" color="inherit" />

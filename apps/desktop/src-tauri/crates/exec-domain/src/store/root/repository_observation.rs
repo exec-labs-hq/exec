@@ -40,28 +40,6 @@ impl Store {
             .map_err(db_error)
     }
 
-    /// Return every named project a local observation may be attributed to.
-    ///
-    /// Tombstoned projects are excluded on purpose: a person who deleted a
-    /// project must not see its name resurface in an All Projects report. Their
-    /// activity is still shown, but through the opaque local-workspace
-    /// projection instead of a named row.
-    pub fn observation_repositories(&self, user_id: &str) -> Result<Vec<Repository>, String> {
-        let connection = self.lock_connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \
-                 FROM repositories WHERE user_id=?1 AND deleted_at IS NULL ORDER BY updated_at DESC",
-            )
-            .map_err(db_error)?;
-        let repositories = statement
-            .query_map([user_id], repository_from_row)
-            .map_err(db_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_error)?;
-        Ok(repositories)
-    }
-
     pub fn managed_worktree_paths(&self) -> Result<Vec<ManagedWorktreePath>, String> {
         let connection = self.lock_connection()?;
         let mut statement = connection

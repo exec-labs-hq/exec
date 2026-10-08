@@ -46,14 +46,12 @@ describe('parseConsoleRoute', () => {
       isHome: false,
       isLive: false,
       isSettingsRoute: false,
-      isSettingsUsageRoute: false,
       pageSpec: undefined,
     });
     expect(selectConsoleRoute('artifacts', pages).plansRoute).toBeNull();
     expect(selectConsoleRoute('archived-plan:plan_1', pages).plansRoute).toBeNull();
     expect(selectConsoleRoute('settings:usage', pages)).toMatchObject({
       isSettingsRoute: true,
-      isSettingsUsageRoute: true,
     });
     expect(selectConsoleRoute('workspace', pages).isSettingsRoute).toBe(false);
     expect(selectConsoleRoute('profile', pages).pageSpec).toEqual({ title: 'Profile' });

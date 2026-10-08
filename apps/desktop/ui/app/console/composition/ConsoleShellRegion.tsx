@@ -16,7 +16,7 @@ interface ConsoleShellRegionProps {
 /** Renders the Console shell controls and overlays from explicit runtime ports. */
 export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown, ports }: ConsoleShellRegionProps): React.JSX.Element {
   const { root, shell, workspace, lifecycle, document } = ports;
-  const { route, routeState, themeMode, toggleTheme, usage, taskRuntimeState } = root;
+  const { route, routeState, themeMode, toggleTheme, taskRuntimeState } = root;
   return (
     <>
       <ConsoleTitleBar
@@ -40,9 +40,8 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         )}
         themeMode={themeMode}
         onToggleTheme={toggleTheme}
-        usageActive={usage.scope !== null}
-        allProjectsUsageActive={usage.scope?.kind === 'all-projects'}
-        onOpenUsage={usage.openAllProjects}
+        usageActive={route === 'settings:usage'}
+        onOpenUsage={() => shell.navigate('settings:usage')}
         settingsActive={routeState.isSettingsRoute}
         onToggleSettings={() => (routeState.isSettingsRoute ? shell.closeSettings() : shell.navigate('settings'))}
         onMouseDown={onTitleBarMouseDown}

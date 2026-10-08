@@ -84,8 +84,7 @@ fn hermes_cumulative_route_crossing_cutoff_is_omitted_as_partial() {
 
     let scan = scan_hermes(&home, cutoff);
     assert_eq!(scan.status, UsageSourceStatus::Partial);
-    assert_eq!(scan.records_read, 0);
-    assert!(scan.files.is_empty());
+    assert_eq!(scan.total_tokens().processed(), 0);
     let _ = fs::remove_dir_all(home);
 }
 
@@ -115,13 +114,12 @@ fn hermes_legacy_summary_before_cutoff_is_not_silently_complete() {
 
     let scan = scan_hermes(&home, cutoff);
     assert_eq!(scan.status, UsageSourceStatus::Partial);
-    assert_eq!(scan.records_read, 0);
-    assert!(scan.files.is_empty());
+    assert_eq!(scan.total_tokens().processed(), 0);
     let _ = fs::remove_dir_all(home);
 }
 
 #[test]
-fn hermes_cache_and_reasoning_only_usage_is_retained() {
+fn hermes_cache_only_usage_is_retained() {
     let home = test_home("cache-only");
     let hermes_dir = home.join(".hermes");
     fs::create_dir_all(&hermes_dir).expect("create Hermes dir");
@@ -159,10 +157,12 @@ fn hermes_cache_and_reasoning_only_usage_is_retained() {
 
     let scan = scan_hermes(&home, now - 3_600);
     assert_eq!(scan.status, UsageSourceStatus::Partial);
-    assert_eq!(scan.records_read, 1);
-    assert_eq!(scan.files[0].total.cached_read_tokens, 240);
-    assert_eq!(scan.files[0].total.reasoning_tokens, 40);
-    assert_eq!(scan.files[0].total.cost_microusd, 400);
+    let total = scan.total_tokens();
+    assert_eq!(total.cache_read, 240);
+    // Reasoning is a subset of output, so it cannot exceed the (zero) output.
+    assert_eq!(total.reasoning, 0);
+    let bucket = scan.files[0].buckets.values().next().expect("one bucket");
+    assert_eq!(bucket.reported_cost_microusd, 400);
     let _ = fs::remove_dir_all(home);
 }
 
@@ -197,8 +197,7 @@ fn hermes_usage_without_route_timestamps_marks_scan_partial() {
 
     let scan = scan_hermes(&home, now - 3_600);
     assert_eq!(scan.status, UsageSourceStatus::Partial);
-    assert_eq!(scan.records_read, 0);
-    assert!(scan.files.is_empty());
+    assert_eq!(scan.total_tokens().processed(), 0);
     let _ = fs::remove_dir_all(home);
 }
 

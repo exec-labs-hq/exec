@@ -2,119 +2,97 @@
 
 use super::*;
 
-/// JSON returned to the Console.  It carries no local path, session id,
-/// transcript text, command, or provider error string.
+/// JSON returned to the Console. It carries numbers, day labels, and display
+/// names only: no path, session id, transcript text, or provider error string.
+///
+/// The renderer folds `buckets` into whatever totals and breakdowns it shows.
+/// Native code owns what the harnesses recorded; the renderer owns the view.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodingHarnessUsageReport {
     pub generated_at: i64,
     pub lookback_days: u16,
-    pub summary: UsageSummary,
-    pub repositories: Vec<RepositoryUsage>,
-    pub models: Vec<ModelUsage>,
-    pub sources: Vec<HarnessUsageSource>,
-    /// Exactly one coverage result for every Settings-enabled integration.
-    pub coverage: Vec<IntegrationCoverage>,
+    /// Date of the vendored price snapshot behind every estimated cost.
+    pub pricing_as_of: &'static str,
+    /// One entry per Settings-enabled harness that has a usage reader.
+    pub harnesses: Vec<HarnessUsageStatus>,
+    pub buckets: Vec<UsageBucket>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ModelUsage {
-    pub model_id: String,
-    pub display_name: String,
-    pub harnesses: Vec<String>,
-    pub sessions_with_usage: u64,
-    pub summary: UsageSummary,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RepositoryUsage {
-    pub repository_id: String,
-    pub repository_name: String,
-    pub summary: UsageSummary,
-    pub by_harness: Vec<HarnessUsage>,
-    pub daily: Vec<DailyUsage>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HarnessUsage {
+pub struct HarnessUsageStatus {
     pub harness_id: String,
     pub display_name: String,
-    pub sessions_with_usage: u64,
-    pub summary: UsageSummary,
-    pub daily: Vec<DailyUsage>,
+    pub status: HarnessReadStatus,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DailyUsage {
-    /// Local calendar day in `YYYY-MM-DD` form. The renderer can format this
-    /// date-only value without receiving a source timestamp or path.
-    pub day: String,
-    pub summary: UsageSummary,
+/// How completely a harness's local history was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessReadStatus {
+    /// Every source item was read.
+    Ok,
+    /// Something was unreadable or a scan limit was hit, so totals may be low.
+    Partial,
+    /// The harness has no local history on this machine.
+    Missing,
+    /// The history could not be opened or decoded.
+    Failed,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageSummary {
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub cached_read_tokens: u64,
-    pub cached_write_tokens: u64,
-    pub reasoning_tokens: u64,
-    pub total_tokens: u64,
-    pub cost: UsageCost,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageCost {
-    /// All provider files read today express monetary values in USD.  Native
-    /// accounting never converts this to INR or another display currency.
-    pub currency: &'static str,
-    /// Numeric USD reported by local provider records, when at least one
-    /// matching usage event supplied it.  See `accuracy` before presenting it
-    /// as a project total.
-    pub cost_usd: Option<f64>,
-    pub accuracy: UsageCostAccuracy,
-}
-
-impl Default for UsageCost {
-    fn default() -> Self {
-        Self {
-            currency: "USD",
-            cost_usd: None,
-            accuracy: UsageCostAccuracy::Unavailable,
+impl From<UsageSourceStatus> for HarnessReadStatus {
+    fn from(status: UsageSourceStatus) -> Self {
+        match status {
+            UsageSourceStatus::Available => Self::Ok,
+            UsageSourceStatus::Partial | UsageSourceStatus::Limited => Self::Partial,
+            UsageSourceStatus::Absent => Self::Missing,
+            UsageSourceStatus::Unavailable => Self::Failed,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UsageCostAccuracy {
-    /// Every observed event for this aggregate supplied a cost field.
-    HarnessReported,
-    /// Some observed events supplied a cost field.  The amount is a known
-    /// lower bound, not a complete project total.
-    Partial,
-    /// The source recorded tokens but no numeric cost.
-    Unavailable,
-}
-
+/// Everything one harness recorded for one model on one local day.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HarnessUsageSource {
+pub struct UsageBucket {
+    /// Local calendar day in `YYYY-MM-DD` form.
+    pub day: String,
     pub harness_id: String,
-    pub display_name: String,
-    pub status: UsageSourceStatus,
-    pub records_read: u64,
-    pub sessions_with_usage: u64,
+    pub model: String,
+    pub tokens: UsageTokens,
+    /// USD: harness-recorded cost where present, otherwise estimated at list
+    /// price. Tokens with neither are counted in `unpriced_tokens` instead.
+    pub cost_usd: f64,
+    pub unpriced_tokens: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
-#[serde(rename_all = "snake_case")]
+/// Disjoint token counts. Their sum is the tokens processed. `reasoning_tokens`
+/// is a subset of `output_tokens`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTokens {
+    pub uncached_input_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+}
+
+impl From<&TokenTotals> for UsageTokens {
+    fn from(tokens: &TokenTotals) -> Self {
+        Self {
+            uncached_input_tokens: tokens.uncached_input,
+            cache_read_tokens: tokens.cache_read,
+            cache_write_tokens: tokens.cache_write,
+            output_tokens: tokens.output,
+            reasoning_tokens: tokens.reasoning,
+        }
+    }
+}
+
+/// Internal result of one reader, before it is mapped to `HarnessReadStatus`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UsageSourceStatus {
     /// A reviewed source was scanned within its bounds.
     Available,

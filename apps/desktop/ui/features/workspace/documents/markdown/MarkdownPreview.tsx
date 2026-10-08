@@ -14,6 +14,8 @@ export interface MarkdownPreviewProps {
   apiRef?: { current: PreviewApi | null };
   onStructureChange?: (structure: CanvasStructure) => void;
   onActiveHeadingChange?: (address: string | null) => void;
+  /** Extra classes on the article, e.g. `exec-doc-compact` for inline use. */
+  className?: string;
 }
 
 /** Renders untrusted Markdown as React elements with editor-compatible section addresses. */
@@ -22,6 +24,7 @@ export function MarkdownPreview({
   apiRef,
   onStructureChange,
   onActiveHeadingChange,
+  className,
 }: MarkdownPreviewProps): React.JSX.Element {
   const hostRef = useRef<HTMLElement | null>(null);
   const structure = useMemo(() => markdownStructure(content), [content]);
@@ -83,7 +86,7 @@ export function MarkdownPreview({
     };
   }, [content, onActiveHeadingChange]);
 
-  return <article ref={hostRef} className="exec-doc" aria-label="Document preview">{body}</article>;
+  return <article ref={hostRef} className={className ? `exec-doc ${className}` : 'exec-doc'} aria-label="Document preview">{body}</article>;
 }
 
 function scrollParentOf(element: HTMLElement): HTMLElement {

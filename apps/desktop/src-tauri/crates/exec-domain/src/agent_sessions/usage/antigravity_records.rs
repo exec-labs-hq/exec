@@ -33,7 +33,6 @@ pub(super) struct TaskLogUsage {
     pub(super) cached_input_tokens: Option<u64>,
     pub(super) cache_write_input_tokens: Option<u64>,
     pub(super) reasoning_output_tokens: Option<u64>,
-    pub(super) total_tokens: Option<u64>,
     pub(super) cost: Option<f64>,
 }
 
@@ -81,13 +80,12 @@ pub(super) fn parse_token_count_record(record: &TaskLogRecord) -> Option<ParsedU
         .or(info.cost)
         .or(record.cost)
         .and_then(cost_from_f64);
-    Some(ParsedUsage::from_fields(
+    Some(ParsedUsage::input_includes_cache(
         input,
         output,
         usage.cached_input_tokens.unwrap_or(0),
         usage.cache_write_input_tokens.unwrap_or(0),
         usage.reasoning_output_tokens.unwrap_or(0),
-        Some(usage.total_tokens.unwrap_or(input.saturating_add(output))),
         cost,
     ))
 }

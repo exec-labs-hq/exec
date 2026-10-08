@@ -1,5 +1,5 @@
 import { ExecWordmark } from '../components/ExecWordmark.js';
-import { LoadingIndicator } from '../components/LoadingIndicator.js';
+import { StartupStatus } from '../components/StartupStatus.js';
 
 /** Retrying provider loading never deletes a valid saved login. */
 export function AuthProviderState({ state }: { state: 'loading' | 'error' }): React.JSX.Element {
@@ -17,7 +17,7 @@ export function AuthProviderState({ state }: { state: 'loading' | 'error' }): Re
                 className="type-button flex h-9 items-center justify-center rounded-sm border border-border bg-card px-3.5 text-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-muted focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
               >Try again</button>
             </div>
-          ) : <LoadingIndicator label="Preparing secure sign-in" className="justify-center text-center type-caption text-muted-foreground" />}
+          ) : <StartupStatus />}
         </div>
       </section>
     </main>

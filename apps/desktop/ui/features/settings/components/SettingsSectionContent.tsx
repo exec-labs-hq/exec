@@ -9,26 +9,12 @@ import { PermissionsSettingsPage } from './PermissionsSettingsPage.js';
 import { SettingsEmpty, SettingsGroup, SettingsHeader } from '../primitives/public.js';
 import { PrivacyDataSettingsPage } from './PrivacyDataSettingsPage.js';
 import { BrowserSettingsPage } from '../browser/public.js';
-import { UsageSettingsPage } from './UsageSettingsPage.js';
+import { UsagePage } from '../../usage/public.js';
 import type { IconType } from '@astryxdesign/core/Icon';
 
 import type { NotificationView } from '../../notifications/model/notification-types.js';
 import { VoiceModeGlyph } from '../../../components/icons/index.js';
-import type { UsageMetric, UsageOverview, UsagePeriod } from '../../usage/settings/public.js';
 import type { SettingsTab } from '../model/routes.js';
-
-export interface SettingsUsageView {
-  period: UsagePeriod;
-  onPeriodChange: (period: UsagePeriod) => void;
-  metric: UsageMetric;
-  onMetricChange: (metric: UsageMetric) => void;
-  overview: UsageOverview;
-  onProjectSelect: (projectId: string) => void;
-  loading?: boolean;
-  error?: string | null;
-  hasData?: boolean;
-  onRetry?: () => void;
-}
 
 function PlaceholderSettingsTab({
   title,
@@ -56,12 +42,10 @@ function PlaceholderSettingsTab({
 export function SettingsSectionContent({
   activeTab,
   route,
-  usage,
   onOpenNotification,
 }: {
   activeTab: SettingsTab;
   route?: string;
-  usage: SettingsUsageView;
   onOpenNotification: (view: NotificationView) => void;
 }): React.JSX.Element {
   switch (activeTab) {
@@ -70,7 +54,7 @@ export function SettingsSectionContent({
     case 'orchestration': return <OrchestrationSettingsPage />;
     case 'skills': return <SkillsSettingsPage />;
     case 'memory': return <MemorySettingsPage />;
-    case 'usage': return <UsageSettingsPage {...usage} />;
+    case 'usage': return <UsagePage />;
     case 'permissions': return <PermissionsSettingsPage />;
     case 'browser':
       return (

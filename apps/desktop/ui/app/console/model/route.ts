@@ -48,7 +48,6 @@ export interface ConsoleRouteSelection<PageSpec> {
   isLive: boolean;
   isMemoryRoute: boolean;
   isSettingsRoute: boolean;
-  isSettingsUsageRoute: boolean;
   pageSpec: PageSpec | undefined;
 }
 
@@ -150,7 +149,6 @@ export function selectConsoleRoute<PageSpec>(
     isLive: route === 'live',
     isMemoryRoute: parsed.kind === 'memory',
     isSettingsRoute,
-    isSettingsUsageRoute: route === 'settings:usage',
     pageSpec: pages[route],
   };
 }

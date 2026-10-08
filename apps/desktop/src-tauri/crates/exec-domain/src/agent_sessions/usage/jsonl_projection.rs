@@ -145,9 +145,10 @@ pub struct JsonlRecordProjection {
     #[serde(rename = "type")]
     pub record_type: ProjectedText,
     pub timestamp: ProjectedText,
-    pub cwd: ProjectedText,
+    pub id: ProjectedText,
+    #[serde(rename = "requestId")]
+    pub request_id: ProjectedText,
     pub model: ProjectedText,
-    pub version: Option<u64>,
     pub payload: Option<JsonlPayload>,
     pub message: Option<JsonlMessage>,
     pub usage: Option<JsonlUsage>,
@@ -156,7 +157,7 @@ pub struct JsonlRecordProjection {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct JsonlPayload {
-    pub cwd: ProjectedText,
+    pub response_id: ProjectedText,
     pub model: ProjectedText,
     pub usage: Option<JsonlUsage>,
     pub state: Option<JsonlState>,
@@ -185,6 +186,7 @@ pub struct JsonlCollaborationMode {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct JsonlMessage {
+    pub id: ProjectedText,
     pub role: ProjectedText,
     pub model: ProjectedText,
     pub usage: Option<JsonlUsage>,

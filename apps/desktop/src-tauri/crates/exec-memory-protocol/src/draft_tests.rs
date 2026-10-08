@@ -78,3 +78,19 @@ fn slugs_match_the_grammar() {
     assert_eq!(slugify_label("---"), "");
     assert_eq!(slugify_label(&"a".repeat(50)).len(), LABEL_MAX);
 }
+
+#[test]
+fn keeps_diagram_spacing_inside_a_fence() {
+    let d = MemoryDraft::tidy(raw(
+        "Run build before test",
+        &["- **Do:** Build first.", "```", "[build] --> [test]", "   |", "   v  ok", "```"],
+    ))
+    .unwrap();
+    assert_eq!(d.lines[3], "   |");
+    assert_eq!(d.lines[4], "   v  ok");
+}
+
+#[test]
+fn rejects_an_unclosed_fence() {
+    assert!(MemoryDraft::tidy(raw("Title", &["```", "a  b"])).is_err());
+}

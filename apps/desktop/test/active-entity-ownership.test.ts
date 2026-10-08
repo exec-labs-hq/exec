@@ -14,18 +14,15 @@ const loops = readFileSync(
   new URL('../ui/features/loops/hooks/useLoopsRouteContext.ts', import.meta.url),
   'utf8',
 );
-const usage = readFileSync(new URL('../ui/features/usage/runtime/useUsageReport.ts', import.meta.url), 'utf8');
 
-test('root consumes final route, Workspace, Loop, and Usage derivations', () => {
+test('root consumes final route, Workspace, and Loop derivations', () => {
   assert.match(rootState, /selectConsoleRoute\(route, PAGES\)/);
-  assert.match(rootState, /useUsageReport\(\{ isSettingsUsageRoute: routeState\.isSettingsUsageRoute \}\)/);
   assert.match(workspaceRuntime, /selectActiveWorkspace\(root\.workspace, tabs\.activeThreadId\)/);
   assert.match(conversationCore, /useLoopsRouteContext\(\{[\s\S]*?clearDraftOutsideNewRoute: root\.homeDraft\.clearLoopDraftOutsideNewRoute,[\s\S]*?route: root\.route,/);
   assert.doesNotMatch(rootState, /const isHome = route === 'home';/);
   assert.doesNotMatch(rootState, /parseLoopsRoute\(route\)/);
   assert.doesNotMatch(rootState, /parseCadenceRoute\(route\)/);
 
-  assert.match(route, /isSettingsUsageRoute: route === 'settings:usage'/);
   assert.match(route, /const plansRoute: ConsolePlansRoute = parsed\.kind === 'plans' \? \{ kind: 'plans' \} : null;/);
   assert.match(route, /\['plans', \{ kind: 'plans', key: 'plans' \}\]/);
   assert.match(workspace, /thread\.id === activeThreadId/);
@@ -35,5 +32,4 @@ test('root consumes final route, Workspace, Loop, and Usage derivations', () => 
   assert.match(loops, /export interface LoopsRouteContext \{\s*route: LoopsRoute \| null;\s*\}/);
   assert.doesNotMatch(loops, /activeOrganizationId|useOrganization|organization\/|teamId/);
   assert.doesNotMatch(conversationCore, /useLoopsRouteContext\(\{[^}]*activeOrganizationId/);
-  assert.match(usage, /const requested = scope !== null \|\| isSettingsUsageRoute;/);
 });

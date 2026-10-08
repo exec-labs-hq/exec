@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
 import { ExecWordmark } from '../components/ExecWordmark.js';
-import { LoadingIndicator } from '../components/LoadingIndicator.js';
+import { StartupStatus } from '../components/StartupStatus.js';
 import { useOrganization } from './OrganizationProvider.js';
 import { MAX_WORKSPACE_NAME_LENGTH } from './types.js';
 import type { OrganizationSummary } from './types.js';
@@ -31,10 +31,8 @@ function GateSurface({ children }: { children: React.ReactNode }): React.JSX.Ele
 }
 
 /** A restrained status line rather than skeleton cards, so geometry stays stable. */
-function GateStatus({ message }: { message: string }): React.JSX.Element {
-  return (
-    <LoadingIndicator label={message} className="justify-center text-center type-caption text-muted-foreground" />
-  );
+function GateStatus(): React.JSX.Element {
+  return <StartupStatus />;
 }
 
 /** One calm recovery state with the same geometry as the primary setup action. */
@@ -213,12 +211,12 @@ export function OrganizationGate({ children }: { children: React.ReactNode }): R
         </GateSurface>
       );
     case 'activating':
-      return <GateSurface><GateStatus message="Opening your workspace..." /></GateSurface>;
+      return <GateSurface><GateStatus /></GateSurface>;
     case 'reconciling':
       // No retry is offered on purpose: the create may already have succeeded.
-      return <GateSurface><GateStatus message="Finishing workspace setup..." /></GateSurface>;
+      return <GateSurface><GateStatus /></GateSurface>;
     case 'loading':
-      return <GateSurface><GateStatus message="Loading your workspace..." /></GateSurface>;
+      return <GateSurface><GateStatus /></GateSurface>;
     case 'error':
       return (
         <GateSurface>

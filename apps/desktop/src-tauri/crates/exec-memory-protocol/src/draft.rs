@@ -159,9 +159,34 @@ pub fn slugify_label(label: &str) -> String {
 
 fn tidy_lines(raw: &[String]) -> Result<Vec<String>, String> {
     let mut lines: Vec<String> = Vec::new();
+    // Inside a ``` fence (an ASCII diagram, a command block) spacing is the
+    // content, so it is kept and never re-flowed into sentences.
+    let mut in_fence = false;
     for entry in raw {
         for piece in entry.split('\n') {
             let cleaned = clean_line(piece);
+            if cleaned.starts_with("```") {
+                in_fence = !in_fence;
+                lines.push(cleaned);
+                continue;
+            }
+            if in_fence {
+                let kept: String = piece
+                    .chars()
+                    .filter(|c| !c.is_control() || *c == '\t')
+                    .collect::<String>()
+                    .replace('\t', "    ")
+                    .trim_end()
+                    .to_string();
+                if kept.trim().is_empty() {
+                    continue;
+                }
+                if kept.chars().count() > LINE_MAX {
+                    return Err(format!("diagram lines must be at most {LINE_MAX} characters"));
+                }
+                lines.push(kept);
+                continue;
+            }
             if cleaned.is_empty() {
                 continue;
             }
@@ -171,6 +196,9 @@ fn tidy_lines(raw: &[String]) -> Result<Vec<String>, String> {
                 lines.extend(split_sentences(&cleaned)?);
             }
         }
+    }
+    if in_fence {
+        return Err("close the ``` block".into());
     }
     if lines.is_empty() {
         return Err("at least one line is required".into());

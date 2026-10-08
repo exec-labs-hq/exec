@@ -1,120 +1,123 @@
-//! Internal component of the usage projection.
+//! Token and cost accumulation shared by every reader.
 
-use super::*;
+/// One normalized token breakdown, identical for every harness.
+///
+/// `uncached_input`, `cache_read`, `cache_write`, and `output` are disjoint, so
+/// their sum is everything the model processed. `reasoning` is a subset of
+/// `output` and must never be added on top of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TokenTotals {
+    pub uncached_input: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub output: u64,
+    pub reasoning: u64,
+}
 
+impl TokenTotals {
+    pub fn processed(&self) -> u64 {
+        self.uncached_input
+            .saturating_add(self.cache_read)
+            .saturating_add(self.cache_write)
+            .saturating_add(self.output)
+    }
+
+    pub fn add(&mut self, other: &Self) {
+        self.uncached_input = self.uncached_input.saturating_add(other.uncached_input);
+        self.cache_read = self.cache_read.saturating_add(other.cache_read);
+        self.cache_write = self.cache_write.saturating_add(other.cache_write);
+        self.output = self.output.saturating_add(other.output);
+        self.reasoning = self.reasoning.saturating_add(other.reasoning);
+    }
+
+    /// What is left after removing `other`, never below zero.
+    pub fn saturating_sub(&self, other: &Self) -> Self {
+        Self {
+            uncached_input: self.uncached_input.saturating_sub(other.uncached_input),
+            cache_read: self.cache_read.saturating_sub(other.cache_read),
+            cache_write: self.cache_write.saturating_sub(other.cache_write),
+            output: self.output.saturating_sub(other.output),
+            reasoning: self.reasoning.saturating_sub(other.reasoning),
+        }
+    }
+}
+
+/// One usage event after provider-specific accounting has been normalized.
+#[derive(Clone, Copy)]
+pub struct ParsedUsage {
+    pub tokens: TokenTotals,
+    /// Cost the harness itself recorded. A recorded zero is "not reported",
+    /// because harnesses write zero for models they cannot price.
+    pub cost_microusd: Option<u64>,
+}
+
+impl ParsedUsage {
+    /// For providers whose `input` excludes cached tokens (Claude Code, Pi,
+    /// OpenCode, Hermes, Copilot).
+    pub fn input_excludes_cache(
+        input: u64,
+        output: u64,
+        cache_read: u64,
+        cache_write: u64,
+        reasoning: u64,
+        cost_microusd: Option<u64>,
+    ) -> Self {
+        Self {
+            tokens: TokenTotals {
+                uncached_input: input,
+                cache_read,
+                cache_write,
+                output,
+                reasoning: reasoning.min(output),
+            },
+            cost_microusd: cost_microusd.filter(|cost| *cost > 0),
+        }
+    }
+
+    /// For providers whose `input` already contains the cached tokens (Codex
+    /// and the Codex-shaped Antigravity log).
+    pub fn input_includes_cache(
+        input: u64,
+        output: u64,
+        cache_read: u64,
+        cache_write: u64,
+        reasoning: u64,
+        cost_microusd: Option<u64>,
+    ) -> Self {
+        Self::input_excludes_cache(
+            input.saturating_sub(cache_read).saturating_sub(cache_write),
+            output,
+            cache_read,
+            cache_write,
+            reasoning,
+            cost_microusd,
+        )
+    }
+}
+
+/// Tokens for one `(day, model)` bucket, plus the part the harness priced.
 #[derive(Default, Clone)]
 pub struct UsageAccumulator {
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub cached_read_tokens: u64,
-    pub cached_write_tokens: u64,
-    pub reasoning_tokens: u64,
-    pub total_tokens: u64,
-    pub cost_microusd: u64,
-    pub events: u64,
-    pub cost_events: u64,
-    /// A bounded scan did not see the source's complete history. Any cost it
-    /// produced is a lower bound, even when every observed event had a cost.
-    pub cost_incomplete: bool,
+    pub tokens: TokenTotals,
+    /// Tokens from events that carried a harness-recorded cost.
+    pub reported_tokens: TokenTotals,
+    pub reported_cost_microusd: u64,
 }
 
 impl UsageAccumulator {
-    pub fn add(&mut self, usage: ParsedUsage) {
-        self.input_tokens = self.input_tokens.saturating_add(usage.input_tokens);
-        self.output_tokens = self.output_tokens.saturating_add(usage.output_tokens);
-        self.cached_read_tokens = self
-            .cached_read_tokens
-            .saturating_add(usage.cached_read_tokens);
-        self.cached_write_tokens = self
-            .cached_write_tokens
-            .saturating_add(usage.cached_write_tokens);
-        self.reasoning_tokens = self.reasoning_tokens.saturating_add(usage.reasoning_tokens);
-        self.total_tokens = self.total_tokens.saturating_add(usage.total_tokens);
-        self.events = self.events.saturating_add(1);
+    pub fn add(&mut self, usage: &ParsedUsage) {
+        self.tokens.add(&usage.tokens);
         if let Some(cost) = usage.cost_microusd {
-            self.cost_microusd = self.cost_microusd.saturating_add(cost);
-            self.cost_events = self.cost_events.saturating_add(1);
+            self.reported_tokens.add(&usage.tokens);
+            self.reported_cost_microusd = self.reported_cost_microusd.saturating_add(cost);
         }
     }
 
     pub fn merge(&mut self, other: &Self) {
-        self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
-        self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
-        self.cached_read_tokens = self
-            .cached_read_tokens
-            .saturating_add(other.cached_read_tokens);
-        self.cached_write_tokens = self
-            .cached_write_tokens
-            .saturating_add(other.cached_write_tokens);
-        self.reasoning_tokens = self.reasoning_tokens.saturating_add(other.reasoning_tokens);
-        self.total_tokens = self.total_tokens.saturating_add(other.total_tokens);
-        self.cost_microusd = self.cost_microusd.saturating_add(other.cost_microusd);
-        self.events = self.events.saturating_add(other.events);
-        self.cost_events = self.cost_events.saturating_add(other.cost_events);
-        self.cost_incomplete |= other.cost_incomplete;
+        self.tokens.add(&other.tokens);
+        self.reported_tokens.add(&other.reported_tokens);
+        self.reported_cost_microusd = self
+            .reported_cost_microusd
+            .saturating_add(other.reported_cost_microusd);
     }
-
-    pub fn mark_cost_incomplete(&mut self) {
-        self.cost_incomplete = true;
-    }
-
-    pub fn summary(&self) -> UsageSummary {
-        let accuracy = match (self.events, self.cost_events) {
-            (0, _) | (_, 0) => UsageCostAccuracy::Unavailable,
-            (events, costs) if events == costs && !self.cost_incomplete => {
-                UsageCostAccuracy::HarnessReported
-            }
-            _ => UsageCostAccuracy::Partial,
-        };
-        UsageSummary {
-            input_tokens: self.input_tokens,
-            output_tokens: self.output_tokens,
-            cached_read_tokens: self.cached_read_tokens,
-            cached_write_tokens: self.cached_write_tokens,
-            reasoning_tokens: self.reasoning_tokens,
-            total_tokens: self.total_tokens,
-            cost: UsageCost {
-                currency: "USD",
-                cost_usd: (self.cost_events > 0).then(|| self.cost_microusd as f64 / 1_000_000.0),
-                accuracy,
-            },
-        }
-    }
-}
-
-#[derive(Default)]
-pub struct RepositoryAccumulator {
-    pub total: UsageAccumulator,
-    pub daily: BTreeMap<String, UsageAccumulator>,
-    pub harnesses: BTreeMap<String, HarnessAccumulator>,
-}
-
-pub struct HarnessAccumulator {
-    pub spec: HarnessSpec,
-    /// Opaque report-local identities used only for a session count.  Source
-    /// paths and provider session ids never leave their readers.
-    pub sessions: HashSet<u64>,
-    pub total: UsageAccumulator,
-    pub daily: BTreeMap<String, UsageAccumulator>,
-}
-
-impl HarnessAccumulator {
-    pub fn new(spec: HarnessSpec) -> Self {
-        Self {
-            spec,
-            sessions: HashSet::new(),
-            total: UsageAccumulator::default(),
-            daily: BTreeMap::new(),
-        }
-    }
-}
-
-#[derive(Default)]
-pub struct ModelAccumulator {
-    pub display_name: String,
-    pub harnesses: HashSet<String>,
-    // A source key is scoped to its harness scan. Preserve that scope here so
-    // two agents' first sessions cannot collapse into one model session.
-    pub sessions: HashSet<(String, u64)>,
-    pub total: UsageAccumulator,
 }

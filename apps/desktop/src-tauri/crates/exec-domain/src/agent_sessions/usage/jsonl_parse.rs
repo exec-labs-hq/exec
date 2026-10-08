@@ -72,18 +72,15 @@ pub fn read_bounded_jsonl_record(
 
 pub fn parse_jsonl_usage(
     path: &Path,
-    source_key: u64,
     provider: JsonlProvider,
     cutoff_timestamp: i64,
     deadline: Instant,
+    seen: &mut HashSet<String>,
 ) -> Option<JsonlFileParse> {
     let file = File::open(path).ok()?;
     let mut reader = BufReader::new(file);
     let mut record = Vec::with_capacity(8 * 1024);
-    let mut file_usage = FileUsage {
-        source_key,
-        ..FileUsage::default()
-    };
+    let mut file_usage = FileUsage::default();
     let mut status = JsonlFileStatus::Complete;
 
     for _ in 0..MAX_RECORDS_PER_FILE {
@@ -127,13 +124,15 @@ pub fn parse_jsonl_usage(
             continue;
         }
         let record_complete = match provider {
-            JsonlProvider::Codex => parse_codex_record(&record, &mut file_usage, cutoff_timestamp),
-            JsonlProvider::ClaudeCode => {
-                parse_claude_record(&record, &mut file_usage, cutoff_timestamp)
+            JsonlProvider::Codex => {
+                parse_codex_record(&record, &mut file_usage, cutoff_timestamp, seen)
             }
-            JsonlProvider::Pi => parse_pi_record(&record, &mut file_usage, cutoff_timestamp),
+            JsonlProvider::ClaudeCode => {
+                parse_claude_record(&record, &mut file_usage, cutoff_timestamp, seen)
+            }
+            JsonlProvider::Pi => parse_pi_record(&record, &mut file_usage, cutoff_timestamp, seen),
             JsonlProvider::CommandCode => {
-                parse_command_code_record(&record, &mut file_usage, cutoff_timestamp)
+                parse_command_code_record(&record, &mut file_usage, cutoff_timestamp, seen)
             }
         };
         if !record_complete {

@@ -1,258 +1,315 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use chrono::DateTime;
 use rusqlite::{params, Connection};
 
 use super::*;
-use crate::store::Repository;
 
-fn temporary_directory(label: &str) -> PathBuf {
+fn temporary_home(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!("exec-usage-{label}-{}", uuid::Uuid::new_v4()))
 }
 
-fn repository(path: &Path) -> Repository {
-    Repository {
-        id: "repository-1".into(),
-        name: "Project".into(),
-        path: path.to_string_lossy().into_owned(),
-        base_branch: "main".into(),
-        origin: "local".into(),
-        remote_url: None,
-        color: None,
-        avatar_url: None,
-        created_at: 0,
-        updated_at: 0,
-    }
+fn enabled(id: &str) -> Vec<EnabledIntegration> {
+    let (session_source, usage_source) = super::super::integrations::capabilities(id);
+    vec![EnabledIntegration {
+        id: id.to_string(),
+        display_name: id.to_string(),
+        session_source,
+        usage_source,
+    }]
 }
 
-fn enabled(ids: &[&str]) -> Vec<EnabledIntegration> {
-    ids.iter()
-        .map(|id| {
-            let (session_source, usage_source) = super::super::integrations::capabilities(id);
-            EnabledIntegration {
-                id: (*id).to_string(),
-                display_name: (*id).to_string(),
-                session_source,
-                usage_source,
-            }
+fn report(home: &Path, id: &str) -> CodingHarnessUsageReport {
+    CodingHarnessUsageService::new().report(home, enabled(id), 365)
+}
+
+/// Sum of tokens processed across every bucket.
+fn processed(report: &CodingHarnessUsageReport) -> u64 {
+    report
+        .buckets
+        .iter()
+        .map(|bucket| {
+            let tokens = &bucket.tokens;
+            tokens.uncached_input_tokens
+                + tokens.cache_read_tokens
+                + tokens.cache_write_tokens
+                + tokens.output_tokens
         })
-        .collect()
+        .sum()
+}
+
+fn now_iso() -> String {
+    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn codex_line(response_id: &str, input: u64, cached: u64, output: u64) -> String {
+    format!(
+        r#"{{"type":"token_usage_record","timestamp":"{}","payload":{{"response_id":"{response_id}","usage":{{"input_tokens":{input},"cached_input_tokens":{cached},"output_tokens":{output}}}}}}}"#,
+        now_iso()
+    )
 }
 
 #[test]
-fn report_reads_antigravity_usage_from_tasks_and_summaries() {
-    let root = temporary_directory("antigravity-report");
-    let home = root.join("home");
-    let project = root.join("project");
-    let _ = fs::create_dir_all(&project);
-    let _ = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&project)
-        .status();
-
-    let antigravity_root = home.join(".gemini/antigravity-cli");
-    let conv_id = "test-conv-0000-0000-0000-000000000001";
-    let tasks_dir = antigravity_root
-        .join("brain")
-        .join(conv_id)
-        .join(".system_generated/tasks");
-    let _ = fs::create_dir_all(&tasks_dir);
-
-    let db_path = antigravity_root.join("conversation_summaries.db");
-    let conn = Connection::open(&db_path).expect("opens test db");
-    conn.execute(
-        "CREATE TABLE conversation_summaries (
-            conversation_id TEXT PRIMARY KEY,
-            title TEXT,
-            workspace_uris TEXT,
-            last_modified_time TEXT
-        )",
-        [],
+fn codex_usage_is_machine_wide_and_includes_archived_sessions_once() {
+    let home = temporary_home("codex");
+    let sessions = home.join(".codex/sessions/2026/10/05");
+    let archived = home.join(".codex/archived_sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    fs::create_dir_all(&archived).unwrap();
+    // The cwd is never read, so a session outside any repository still counts.
+    let shared = codex_line("shared", 100, 40, 10);
+    fs::write(
+        sessions.join("rollout-a.jsonl"),
+        format!(
+            "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"/nowhere\"}}}}\n{shared}\n{}\n",
+            codex_line("only-live", 10, 0, 1)
+        ),
     )
-    .expect("creates table");
-    let uri = format!("[\"file://{}\"]", project.to_string_lossy());
-    conn.execute(
-        "INSERT INTO conversation_summaries (conversation_id, title, workspace_uris, last_modified_time)
-         VALUES (?1, ?2, ?3, datetime('now'))",
-        params![conv_id, "Test Conversation", uri],
+    .unwrap();
+    fs::write(
+        archived.join("rollout-b.jsonl"),
+        format!("{shared}\n{}\n", codex_line("only-archived", 20, 0, 2)),
     )
-    .expect("inserts row");
-    drop(conn);
+    .unwrap();
 
-    let task_file = tasks_dir.join("task-1.log");
-    let task_content = concat!(
-        "{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":10,",
-        "\"cache_write_input_tokens\":5,\"output_tokens\":20,\"reasoning_output_tokens\":8,\"total_tokens\":120},",
-        "\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":10,\"cache_write_input_tokens\":5,",
-        "\"output_tokens\":20,\"reasoning_output_tokens\":8,\"total_tokens\":120},\"model\":\"gemini-2.5-pro\"}}\n",
-        "{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":250,\"cached_input_tokens\":60,",
-        "\"cache_write_input_tokens\":15,\"output_tokens\":50,\"reasoning_output_tokens\":18,\"total_tokens\":300},",
-        "\"last_token_usage\":{\"input_tokens\":150,\"cached_input_tokens\":50,\"cache_write_input_tokens\":10,",
-        "\"output_tokens\":30,\"reasoning_output_tokens\":10,\"total_tokens\":180},\"model\":\"gemini-2.5-pro\"}}\n"
-    );
-    fs::write(&task_file, task_content).expect("writes task log");
+    let report = report(&home, "codex");
 
-    let repo = repository(&project);
-    let service = CodingHarnessUsageService::new();
-    let mut antigravity = enabled(&["antigravity"]);
-    antigravity[0].display_name = "Antigravity".to_string();
-    let report = service.report(
-        &home,
-        "user-1",
-        vec![repo],
-        antigravity,
-        7,
-        UsageProjectionScope::AllProjects,
-    );
-
-    assert_eq!(report.summary.input_tokens, 250);
-    assert_eq!(report.summary.output_tokens, 50);
-    assert_eq!(report.summary.cached_read_tokens, 60);
-    assert_eq!(report.summary.cached_write_tokens, 15);
-    assert_eq!(report.summary.reasoning_tokens, 18);
-    assert_eq!(report.summary.total_tokens, 300);
-    assert_eq!(report.models.len(), 1);
-    assert_eq!(report.models[0].model_id, "gemini-2.5-pro");
-    assert_eq!(report.models[0].harnesses, vec!["Antigravity"]);
-    assert_eq!(report.models[0].summary.total_tokens, 300);
-
-    let coverage = report.coverage.first().expect("Antigravity coverage");
-    assert_eq!(coverage.integration_id, "antigravity");
-    assert_eq!(coverage.state, CoverageState::Ready);
-    assert_eq!(coverage.records_examined, 2);
-    assert_eq!(coverage.records_admitted, 2);
-
-    let _ = fs::remove_dir_all(root);
+    assert_eq!(report.harnesses[0].status, HarnessReadStatus::Ok);
+    assert_eq!(processed(&report), (100 + 10) + (10 + 1) + (20 + 2));
+    let _ = fs::remove_dir_all(home);
 }
 
 #[test]
-fn command_code_jsonl_scanner_parses_session_and_messages() {
-    let root = temporary_directory("command-code-test");
-    let home = root.join("home");
-    let proj_dir = home.join(".commandcode/projects/test-proj");
-    fs::create_dir_all(&proj_dir).expect("create proj dir");
-
-    let session_file = proj_dir.join("test-session.jsonl");
-    let content = "{\"type\":\"session\",\"version\":3,\"id\":\"c1\",\"timestamp\":\"2026-09-05T10:00:00Z\",\"cwd\":\"/path/to/project\"}\n\
-{\"type\":\"message\",\"id\":\"m1\",\"timestamp\":\"2026-09-05T10:01:00Z\",\"message\":{\"role\":\"assistant\",\"model\":\"command-r-plus\",\"usage\":{\"input_tokens\":500,\"output_tokens\":100,\"cache_read_input_tokens\":50,\"cache_write_input_tokens\":20,\"reasoning_output_tokens\":10}}}\n";
-    fs::write(&session_file, content).expect("write session file");
-
-    let cutoff = DateTime::parse_from_rfc3339("2026-09-01T00:00:00Z")
+fn a_file_untouched_since_before_the_window_is_not_read() {
+    let home = temporary_home("stale");
+    let sessions = home.join(".codex/sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let stale = sessions.join("old.jsonl");
+    fs::write(&stale, format!("{}\n", codex_line("old", 5, 0, 5))).unwrap();
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(40 * 86_400);
+    fs::File::options()
+        .write(true)
+        .open(&stale)
         .unwrap()
-        .timestamp();
-    let scan = scan_jsonl_provider(
-        home.join(".commandcode/projects"),
-        JsonlProvider::CommandCode,
-        cutoff,
-    );
-    assert_eq!(scan.status, UsageSourceStatus::Available);
-    assert_eq!(scan.records_read, 1);
-    assert_eq!(scan.files.len(), 1);
-    let file = &scan.files[0];
-    assert_eq!(file.total.input_tokens, 500);
-    assert_eq!(file.total.output_tokens, 100);
-    assert_eq!(file.total.cached_read_tokens, 50);
-    assert_eq!(file.total.cached_write_tokens, 20);
-    assert_eq!(file.total.reasoning_tokens, 10);
-    assert_eq!(file.total.total_tokens, 600);
-    assert_eq!(file.current_model.as_deref(), Some("command-r-plus"));
+        .set_modified(long_ago)
+        .unwrap();
 
-    let _ = fs::remove_dir_all(root);
+    let thirty_days = CodingHarnessUsageService::new().report(&home, enabled("codex"), 30);
+
+    assert_eq!(processed(&thirty_days), 0);
+    assert_eq!(thirty_days.harnesses[0].status, HarnessReadStatus::Ok);
+    let _ = fs::remove_dir_all(home);
 }
 
 #[test]
-fn command_code_malformed_timestamp_marks_partial() {
-    let root = temporary_directory("command-code-malformed-ts");
-    let home = root.join("home");
-    let proj_dir = home.join(".commandcode/projects/test-proj");
-    fs::create_dir_all(&proj_dir).expect("create proj dir");
-
-    let session_file = proj_dir.join("test-session.jsonl");
-    let content = "{\"type\":\"session\",\"version\":3,\"id\":\"c1\",\"timestamp\":\"2026-09-05T10:00:00Z\",\"cwd\":\"/path/to/project\"}\n\
-{\"type\":\"message\",\"id\":\"m1\",\"timestamp\":\"NOT-A-VALID-DATE\",\"message\":{\"role\":\"assistant\",\"model\":\"command-r-plus\",\"usage\":{\"input_tokens\":500,\"output_tokens\":100}}}\n";
-    fs::write(&session_file, content).expect("write session file");
-
-    let cutoff = DateTime::parse_from_rfc3339("2026-09-01T00:00:00Z")
-        .unwrap()
-        .timestamp();
-    let scan = scan_jsonl_provider(
-        home.join(".commandcode/projects"),
-        JsonlProvider::CommandCode,
-        cutoff,
-    );
-    assert_eq!(scan.status, UsageSourceStatus::Partial);
-
-    let _ = fs::remove_dir_all(root);
+fn a_harness_with_no_history_is_missing_not_empty() {
+    let home = temporary_home("missing");
+    fs::create_dir_all(&home).unwrap();
+    for id in [
+        "codex",
+        "claude_code",
+        "opencode",
+        "copilot",
+        "hermes",
+        "antigravity",
+    ] {
+        assert_eq!(
+            report(&home, id).harnesses[0].status,
+            HarnessReadStatus::Missing,
+            "{id}"
+        );
+    }
+    let _ = fs::remove_dir_all(home);
 }
 
 #[test]
-fn report_reads_copilot_usage_and_attributes_to_repository() {
-    let root = temporary_directory("copilot-report-test");
-    let home = root.join("home");
-    let project = root.join("project");
-    fs::create_dir_all(&project).expect("create project");
-    let _ = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&project)
-        .status();
-
-    let copilot_dir = home.join(".copilot");
-    fs::create_dir_all(&copilot_dir).expect("create copilot dir");
-    let db_path = copilot_dir.join("session-store.db");
-    let conn = Connection::open(&db_path).expect("open test db");
-    conn.execute(
-        "CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT, repository TEXT, created_at TEXT)",
-        [],
-    )
-    .expect("create sessions table");
-    conn.execute(
-        "CREATE TABLE assistant_usage_events (
-            id INTEGER PRIMARY KEY,
-            session_id TEXT,
-            model TEXT,
-            input_tokens INTEGER,
-            output_tokens INTEGER,
-            cache_read_tokens INTEGER,
-            cache_write_tokens INTEGER,
-            reasoning_tokens INTEGER,
-            created_at TEXT
-        )",
-        [],
-    )
-    .expect("create usage table");
-
-    let cwd_str = project.to_str().unwrap();
-    conn.execute(
-        "INSERT INTO sessions (id, cwd, repository, created_at) VALUES ('s1', ?1, 'test-repo', '2026-09-05T10:00:00Z')",
-        params![cwd_str],
-    ).expect("insert session");
-    conn.execute(
-        "INSERT INTO assistant_usage_events (id, session_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at)
-         VALUES (1, 's1', 'claude-haiku-4.5', 300, 100, 50, 20, 10, '2026-09-05T10:01:00Z')",
-        [],
-    ).expect("insert event");
-    drop(conn);
-
-    let service = CodingHarnessUsageService::new();
-    let report = service.report(
-        &home,
-        "user-1",
-        Vec::new(),
-        enabled(&["copilot"]),
-        365,
-        UsageProjectionScope::AllProjects,
+fn an_unreadable_history_is_failed_not_empty() {
+    let home = temporary_home("corrupt");
+    fs::create_dir_all(home.join(".copilot")).unwrap();
+    fs::write(home.join(".copilot/session-store.db"), b"not a database").unwrap();
+    assert_eq!(
+        report(&home, "copilot").harnesses[0].status,
+        HarnessReadStatus::Failed
     );
+    let _ = fs::remove_dir_all(home);
+}
 
-    let coverage = report.coverage.first().expect("copilot coverage");
-    assert_eq!(coverage.integration_id, "copilot");
-    assert_eq!(coverage.state, CoverageState::Ready);
-    assert_eq!(coverage.records_admitted, 1);
-    assert_eq!(report.summary.input_tokens, 300);
-    assert_eq!(report.summary.output_tokens, 100);
-    assert_eq!(report.summary.total_tokens, 400);
+#[test]
+fn an_unsupported_integration_is_not_listed() {
+    let home = temporary_home("unsupported");
+    fs::create_dir_all(&home).unwrap();
+    assert!(report(&home, "no-such-agent").harnesses.is_empty());
+    let _ = fs::remove_dir_all(home);
+}
 
-    let _ = fs::remove_dir_all(root);
+#[test]
+fn an_oversized_record_does_not_hide_later_valid_usage() {
+    let home = temporary_home("oversized");
+    let projects = home.join(".claude/projects/p");
+    fs::create_dir_all(&projects).unwrap();
+    let huge = "x".repeat(MAX_JSONL_RECORD_BYTES + 10);
+    let good = format!(
+        r#"{{"type":"assistant","requestId":"r","timestamp":"{}","message":{{"id":"m","model":"claude-opus-4-5","usage":{{"input_tokens":3,"output_tokens":4}}}}}}"#,
+        now_iso()
+    );
+    fs::write(
+        projects.join("s.jsonl"),
+        format!("{{\"type\":\"user\",\"text\":\"{huge}\"}}\n{good}\n"),
+    )
+    .unwrap();
+
+    let report = report(&home, "claude_code");
+
+    assert_eq!(processed(&report), 7);
+    // The skipped record could have carried Claude usage, so the read is partial.
+    assert_eq!(report.harnesses[0].status, HarnessReadStatus::Partial);
+    let _ = fs::remove_dir_all(home);
+}
+
+#[test]
+fn command_code_reads_assistant_messages() {
+    let home = temporary_home("command-code");
+    let project = home.join(".commandcode/projects/p");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(
+        project.join("s.jsonl"),
+        format!(
+            r#"{{"type":"message","id":"m1","timestamp":"{}","message":{{"role":"assistant","model":"command-r-plus","usage":{{"input_tokens":500,"output_tokens":100,"cache_read_input_tokens":50,"cache_write_input_tokens":20,"reasoning_output_tokens":10}}}}}}"#,
+            now_iso()
+        ),
+    )
+    .unwrap();
+
+    let report = report(&home, "command_code");
+
+    assert_eq!(processed(&report), 670);
+    assert_eq!(report.buckets[0].tokens.reasoning_tokens, 10);
+    assert_eq!(report.buckets[0].model, "command-r-plus");
+    let _ = fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_malformed_timestamp_makes_the_read_partial() {
+    let home = temporary_home("bad-timestamp");
+    let project = home.join(".commandcode/projects/p");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(
+        project.join("s.jsonl"),
+        r#"{"type":"message","id":"m1","timestamp":"NOT-A-DATE","message":{"role":"assistant","usage":{"input_tokens":5,"output_tokens":5}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        report(&home, "command_code").harnesses[0].status,
+        HarnessReadStatus::Partial
+    );
+    let _ = fs::remove_dir_all(home);
+}
+
+fn opencode_database(home: &Path) -> Connection {
+    let directory = home.join(".local/share/opencode");
+    fs::create_dir_all(&directory).unwrap();
+    Connection::open(directory.join("opencode.db")).unwrap()
+}
+
+fn assistant_message(model: &str, input: u64, output: u64, reasoning: u64) -> String {
+    format!(
+        r#"{{"role":"assistant","modelID":"{model}","tokens":{{"input":{input},"output":{output},"reasoning":{reasoning},"cache":{{"read":7,"write":3}}}},"cost":0}}"#
+    )
+}
+
+#[test]
+fn opencode_reads_messages_from_both_tables_once_with_their_model() {
+    let home = temporary_home("opencode");
+    let connection = opencode_database(&home);
+    connection
+        .execute_batch(
+            "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);",
+        )
+        .unwrap();
+    let now_ms = Utc::now().timestamp_millis();
+    let both = assistant_message("nemotron", 100, 9, 22);
+    connection
+        .execute(
+            "INSERT INTO message VALUES ('shared', 's', ?1, ?1, ?2)",
+            params![now_ms, both],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO session_message VALUES ('shared', 's', 'assistant', 1, ?1, ?1, ?2)",
+            params![now_ms, both],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO session_message VALUES ('newer', 's', 'assistant', 2, ?1, ?1, ?2)",
+            params![now_ms, assistant_message("other", 1, 1, 0)],
+        )
+        .unwrap();
+    // A user message, a corrupt row, and a step without tokens carry no usage.
+    for (id, data) in [
+        ("u", r#"{"role":"user"}"#),
+        ("bad", "{not json"),
+        ("t", r#"{"role":"assistant"}"#),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO message VALUES (?1, 's', ?2, ?2, ?3)",
+                params![id, now_ms, data],
+            )
+            .unwrap();
+    }
+    drop(connection);
+
+    let report = report(&home, "opencode");
+
+    // Reasoning is reported beside output, so output here is 9 + 22 = 31.
+    assert_eq!(processed(&report), (100 + 31 + 7 + 3) + (1 + 1 + 7 + 3));
+    let nemotron = report
+        .buckets
+        .iter()
+        .find(|b| b.model == "nemotron")
+        .unwrap();
+    assert_eq!(nemotron.tokens.output_tokens, 31);
+    assert_eq!(nemotron.tokens.reasoning_tokens, 22);
+    let _ = fs::remove_dir_all(home);
+}
+
+#[test]
+fn opencode_rows_without_usage_cannot_crowd_out_real_usage() {
+    let home = temporary_home("opencode-crowd");
+    let connection = opencode_database(&home);
+    connection
+        .execute_batch(
+            "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);",
+        )
+        .unwrap();
+    let now_ms = Utc::now().timestamp_millis();
+    let transaction = connection.unchecked_transaction().unwrap();
+    // One real usage row, older than more rows than a bounded scan will read.
+    transaction
+        .execute(
+            "INSERT INTO message VALUES ('real', 's', ?1, ?1, ?2)",
+            params![now_ms - 10_000, assistant_message("m", 5, 5, 0)],
+        )
+        .unwrap();
+    for index in 0..(MAX_FILES_PER_PROVIDER as i64 + 50) {
+        transaction
+            .execute(
+                "INSERT INTO message VALUES (?1, 's', ?2, ?2, '{\"role\":\"user\"}')",
+                params![format!("noise-{index}"), now_ms - index],
+            )
+            .unwrap();
+    }
+    transaction.commit().unwrap();
+    drop(connection);
+
+    let report = report(&home, "opencode");
+
+    assert_eq!(processed(&report), 5 + 5 + 7 + 3);
+    assert_eq!(report.harnesses[0].status, HarnessReadStatus::Ok);
+    let _ = fs::remove_dir_all(home);
 }

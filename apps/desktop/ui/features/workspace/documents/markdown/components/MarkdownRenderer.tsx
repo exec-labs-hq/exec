@@ -4,6 +4,8 @@ import type { MouseEvent, ReactNode } from 'react';
 import { openExternalUrl } from '../../../../../platform/tauri/window.js';
 import type { CanvasStructure } from '../../canvas/public.js';
 import { MARKS, markdownTree, safeMarkdownHref } from '../model/markdown.js';
+import { modalityFor } from '../../canvas/blocks/registry.js';
+import { MarkdownDiagram } from './MarkdownDiagram.js';
 import { renderMarkdownList } from './MarkdownList.js';
 import { renderMarkdownTable } from './MarkdownTable.js';
 
@@ -130,6 +132,9 @@ class MarkdownRenderer {
       case 'FencedCode':
       case 'CodeBlock': {
         const body = node.getChild('CodeText');
+        const infoNode = node.getChild('CodeInfo');
+        const info = infoNode ? this.text(infoNode.from, infoNode.to) : '';
+        if (body && modalityFor(info)) return <MarkdownDiagram key={key} info={info} source={this.text(body.from, body.to)} />;
         return <pre key={key}><code>{body ? this.text(body.from, body.to) : ''}</code></pre>;
       }
       case 'Table': return renderMarkdownTable(node, key, this);

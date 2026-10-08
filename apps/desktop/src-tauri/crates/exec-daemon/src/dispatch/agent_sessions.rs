@@ -63,12 +63,7 @@ pub(super) fn dispatch(
         }
         "coding_harness_usage_report" => {
             let args: UsageArgs = decode(payload)?;
-            to_json(&usage::report(
-                services,
-                user_id,
-                args.repository_id,
-                args.lookback_days,
-            )?)
+            to_json(&usage::report(services, user_id, args.lookback_days)?)
         }
         "agent_session_resume" => {
             let args: ResumeArgs = decode(payload)?;
@@ -121,7 +116,6 @@ struct CatalogRefreshArgs {
 
 #[derive(Deserialize)]
 struct UsageArgs {
-    repository_id: Option<String>,
     lookback_days: Option<u16>,
 }
 

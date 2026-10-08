@@ -2,40 +2,20 @@
 
 use super::*;
 
-pub fn absolute_path(value: &str) -> Option<PathBuf> {
-    if value.is_empty() || value.len() > MAX_DATABASE_DIRECTORY_BYTES {
-        return None;
-    }
-    let path = PathBuf::from(value);
-    path.is_absolute().then_some(path)
-}
-
-/// A source file names one session.  Accepting a later directory would let a
-/// malformed record re-attribute earlier numeric usage to another project.
-pub fn record_working_directory(file: &mut FileUsage, raw: &ProjectedText) {
-    if !raw.invalid && raw.value.is_none() {
-        return;
-    }
-    let Some(directory) = raw.value.as_deref().and_then(absolute_path) else {
-        file.project_binding_invalid = true;
-        return;
-    };
-    match &file.recorded_cwd {
-        None => file.recorded_cwd = Some(directory),
-        Some(existing) if existing != &directory => file.project_binding_invalid = true,
-        Some(_) => {}
-    }
-}
-
 /// Preserve a source-reported model identifier for presentation only.
 ///
-/// This never selects a pricing table or makes a billing claim. Empty values
-/// do not erase the last valid model observed in the same session.
+/// Empty values do not erase the last valid model observed in the same file.
 pub fn record_model(file: &mut FileUsage, model: Option<&str>) {
     let Some(model) = model.and_then(sanitize_display_text) else {
         return;
     };
     file.current_model = Some(model);
+}
+
+/// For readers where every row names its own model: a row without one is
+/// "unknown", never the previous row's model.
+pub fn row_model(file: &mut FileUsage, model: Option<&str>) {
+    file.current_model = model.and_then(sanitize_display_text);
 }
 
 pub fn timestamp(record: &JsonlRecordProjection) -> Option<i64> {

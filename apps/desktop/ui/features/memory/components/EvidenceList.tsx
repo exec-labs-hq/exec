@@ -4,6 +4,7 @@ import { JumpToAnchorGlyph, QuoteGlyph } from '../../../components/icons/index.j
 import { HarnessIcon } from '../../agents/public.js';
 import { SettingsButton } from '../../settings/public.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
+import { MemoryMarkdown } from './MemoryMarkdown.js';
 import { normalizeEpochMs } from '../model/time.js';
 import type { MemoryEvidenceItem } from '../model/types.js';
 
@@ -63,14 +64,14 @@ function EvidenceRow({ item, index, onOpenTrajectory }: {
       </div>
       <div className="mt-3 rounded-sm border border-border bg-background/50 px-3.5 py-3">
         {excerpt ? (
-          <blockquote className="whitespace-pre-wrap break-words type-caption leading-relaxed text-foreground/90">
-            {shown}
+          <blockquote>
+            <MemoryMarkdown>{shown}</MemoryMarkdown>
             {long && (
               <button
                 type="button"
                 onClick={() => setExpanded((value) => !value)}
                 aria-expanded={expanded}
-                className="ml-1.5 rounded-sm type-caption font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 rounded-sm type-caption font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {expanded ? 'Show less' : 'Show more'}
               </button>

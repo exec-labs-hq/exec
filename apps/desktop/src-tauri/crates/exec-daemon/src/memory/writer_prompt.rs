@@ -17,7 +17,9 @@ The answer must have this shape:\n\
 Rules:\n\
 - Title: imperative, specific, at most 80 characters, naming the tool, file or error.\n\
 - applies_when: starts with when, before or after, and names a trigger a future agent would recognize.\n\
-- lines: 1 to 10 short lines. First what to do, then why in one line from the evidence, then how to confirm it worked. Put exact commands and paths in backticks.\n\
+- Write for a teammate reading quickly: plain words, short sentences, no jargon or filler. Say what to do, not the story of how you found out.\n\
+- lines: 3 to 12 lines, each a markdown bullet. Use this order: `- **Do:** ...` the action, `- **Why:** ...` one line from the evidence, `- **Check:** ...` how to confirm it worked. Put exact commands, files and errors in backticks.\n\
+- Diagram: when the lesson is a sequence, a flow or a before/after, add a small ASCII diagram instead of describing it in prose. Put it in its own ``` block, one array entry per line, each line at most 70 characters, at most 5 lines between the fences, drawn with plain `+ - | > v` characters. Skip the diagram when one sentence says it.\n\
 - labels: 2 to 4 lowercase words. Reuse an existing label from the story when one fits.\n\
 - evidence_event_ids: ids from the story that support every claim.\n\
 - Not a memory: a summary of what happened, a one-off fact, anything true only on one machine or one day, speculation the events do not show, or something the project's own docs already say.\n\

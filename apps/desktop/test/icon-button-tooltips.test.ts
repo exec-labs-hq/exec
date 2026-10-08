@@ -38,7 +38,7 @@ test('every touched surface imports the Astryx Tooltip', () => {
 
 test('icon-only buttons use the Astryx Tooltip without a hover indication', () => {
   const expectations: Array<[keyof typeof sources, string]> = [    ['titleBar', '<Tooltip content="Toggle files panel" hasHoverIndication={false}>'],
-    ['titleBar', '<Tooltip content="Usage across projects" hasHoverIndication={false}>'],
+    ['titleBar', '<Tooltip content="Usage" hasHoverIndication={false}>'],
     ['titleBar', '<Tooltip content="Back" hasHoverIndication={false}>'],
     ['titleBar', '<Tooltip content="Forward" hasHoverIndication={false}>'],
     ['composerInput', '<Tooltip content="Switch to voice" hasHoverIndication={false}>'],
@@ -87,7 +87,7 @@ test('tooltips stay short: no label runs past four words', () => {
 
 test('icon-only buttons no longer carry native title tooltips', () => {
   const forbidden: Array<[keyof typeof sources, string]> = [
-    ['titleBar', 'title="Usage across projects"'],
+    ['titleBar', 'title="Usage"'],
     ['composerInput', 'title="Voice mode"'],
     ['composer', 'title="Voice mode"'],
     ['voiceCluster', "title={muted ? 'Unmute mic' : 'Mute mic'}"],

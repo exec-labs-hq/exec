@@ -5,15 +5,13 @@ import test from 'node:test';
 const read = (path: string): string => readFileSync(new URL(`../ui/${path}`, import.meta.url), 'utf8');
 
 test('Usage and Privacy Settings pages have final owners', () => {
-  const usagePage = read('features/settings/components/UsageSettingsPage.tsx');
-  const usageOverview = read('features/settings/components/UsageSettingsOverview.tsx');
+  const usagePage = read('features/usage/components/UsagePage.tsx');
   const privacyPage = read('features/settings/components/PrivacyDataSettingsPage.tsx');
   const privacyController = read('features/settings/components/usePrivacyDataSettings.ts');
   const sectionContent = read('features/settings/components/SettingsSectionContent.tsx');
 
   for (const [path, source] of [
-    ['features/settings/components/UsageSettingsPage.tsx', usagePage],
-    ['features/settings/components/UsageSettingsOverview.tsx', usageOverview],
+    ['features/usage/components/UsagePage.tsx', usagePage],
     ['features/settings/components/PrivacyDataSettingsPage.tsx', privacyPage],
     ['features/settings/components/usePrivacyDataSettings.ts', privacyController],
   ] as const) {
@@ -22,10 +20,9 @@ test('Usage and Privacy Settings pages have final owners', () => {
     assert.doesNotMatch(source, /shared\/ipc/, `${path} must not depend on the retired facade`);
   }
 
-  assert.match(sectionContent, /from '\.\/UsageSettingsPage\.js'/);
+  assert.match(sectionContent, /from '\.\.\/\.\.\/usage\/public\.js'/);
   assert.match(sectionContent, /from '\.\/PrivacyDataSettingsPage\.js'/);
-  assert.match(usagePage, /loading\?: boolean/);
-  assert.match(usageOverview, /from '@astryxdesign\/core\/Skeleton'/);
+  assert.match(read('features/usage/components/UsageSkeleton.tsx'), /from '@astryxdesign\/core\/Skeleton'/);
   assert.match(privacyController, /Promise\.all\(\[/);
   assert.match(privacyController, /Could not load data-sharing preferences\. Try again\./);
   assert.match(privacyPage, /Help improve Exec with/);

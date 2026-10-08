@@ -150,7 +150,7 @@ test("the title bar preserves traffic-light clearance and every navigation contr
   assert.match(titleBarSource, /aria-label="Toggle files panel"[\s\S]*?aria-pressed=\{filesPanelOpen\}/);
   assert.match(titleBarSource, /<NotificationBell active=\{notificationsActive\} onOpen=\{onOpenNotifications\} \/>/);
   assert.match(titleBarSource, /aria-label=\{themeMode === 'dark' \? 'Switch to light theme' : 'Switch to dark theme'\}/);
-  assert.match(titleBarSource, /aria-label="Usage across projects"[\s\S]*?aria-pressed=\{allProjectsUsageActive\}/);
+  assert.match(titleBarSource, /aria-label="Usage"[\s\S]*?aria-pressed=\{usageActive\}/);
   assert.match(titleBarSource, /aria-label=\{settingsActive \? 'Close settings' : 'Settings'\}/);
 });
 

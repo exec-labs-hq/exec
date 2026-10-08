@@ -1,3 +1,4 @@
+import { MemoryMarkdown } from './MemoryMarkdown.js';
 import type { MemoryRecord } from '../model/types.js';
 
 export function CandidateComparison({ target, proposedBody }: {
@@ -15,11 +16,11 @@ export function CandidateComparison({ target, proposedBody }: {
       <div className="grid gap-2.5 sm:grid-cols-2">
         <article className="rounded-sm border border-border bg-muted/30 p-3">
           <h3 className="type-hint normal-case tracking-normal text-muted-foreground">Current memory</h3>
-          <p className="mt-2 whitespace-pre-wrap break-words type-caption leading-relaxed text-foreground/90">{target.body}</p>
+          <MemoryMarkdown className="mt-2">{target.body}</MemoryMarkdown>
         </article>
         <article className="rounded-sm border border-primary/20 bg-primary/5 p-3">
           <h3 className="type-hint normal-case tracking-normal text-primary">Suggested lesson</h3>
-          <p className="mt-2 whitespace-pre-wrap break-words type-caption leading-relaxed text-foreground/90">{proposedBody}</p>
+          <MemoryMarkdown className="mt-2">{proposedBody}</MemoryMarkdown>
         </article>
       </div>
     </section>

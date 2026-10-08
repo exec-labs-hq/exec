@@ -1,21 +1,17 @@
 //! Conversation metadata loader for Antigravity CLI usage projection.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
 use rusqlite::{params, Connection, OpenFlags};
 
-use super::super::providers::antigravity::{parse_workspace_directory, validated_session_id};
+use super::super::providers::antigravity::validated_session_id;
 use super::*;
 
-pub(super) struct ConversationMeta {
-    pub directory: Option<PathBuf>,
-    pub updated_at: Option<i64>,
-}
-
 pub(super) struct ConversationMetadataScan {
-    pub conversations: HashMap<String, ConversationMeta>,
+    /// Last-modified time per conversation, used when a task log has no timestamp.
+    pub updated_at: HashMap<String, i64>,
     pub status: UsageSourceStatus,
 }
 
@@ -28,7 +24,7 @@ pub(super) fn load_conversation_metadata(
         Ok(conn) => conn,
         Err(_) => {
             return ConversationMetadataScan {
-                conversations: map,
+                updated_at: map,
                 status: UsageSourceStatus::Partial,
             }
         }
@@ -38,22 +34,21 @@ pub(super) fn load_conversation_metadata(
         .is_err()
     {
         return ConversationMetadataScan {
-            conversations: map,
+            updated_at: map,
             status: UsageSourceStatus::Unavailable,
         };
     }
     conn.progress_handler(10_000, Some(move || Instant::now() >= deadline));
 
     let query = "SELECT CASE WHEN length(CAST(conversation_id AS BLOB)) BETWEEN 1 AND 128 THEN conversation_id END, \
-                        CASE WHEN length(CAST(workspace_uris AS BLOB)) BETWEEN 1 AND ?1 THEN workspace_uris END, \
                         CAST(strftime('%s', last_modified_time) AS INTEGER) \
-                 FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT ?2";
+                 FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT ?1";
 
     let mut stmt = match conn.prepare(query) {
         Ok(stmt) => stmt,
         Err(error) => {
             return ConversationMetadataScan {
-                conversations: map,
+                updated_at: map,
                 status: if super::sqlite_query_was_interrupted(&error) {
                     UsageSourceStatus::Limited
                 } else {
@@ -62,24 +57,17 @@ pub(super) fn load_conversation_metadata(
             }
         }
     };
-    let rows = stmt.query_map(
-        params![
-            (MAX_DATABASE_DIRECTORY_BYTES * 4) as i64,
-            MAX_FILES_PER_PROVIDER as i64 + 1
-        ],
-        |row| {
-            Ok((
-                row.get::<_, Option<String>>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, Option<i64>>(2)?,
-            ))
-        },
-    );
+    let rows = stmt.query_map(params![MAX_FILES_PER_PROVIDER as i64 + 1], |row| {
+        Ok((
+            row.get::<_, Option<String>>(0)?,
+            row.get::<_, Option<i64>>(1)?,
+        ))
+    });
     let rows = match rows {
         Ok(rows) => rows,
         Err(error) => {
             return ConversationMetadataScan {
-                conversations: map,
+                updated_at: map,
                 status: if super::sqlite_query_was_interrupted(&error) {
                     UsageSourceStatus::Limited
                 } else {
@@ -99,7 +87,7 @@ pub(super) fn load_conversation_metadata(
             status = UsageSourceStatus::Limited;
             break;
         }
-        let (id, uris, updated_at) = match row {
+        let (id, updated_at) = match row {
             Ok(row) => row,
             Err(error) if super::sqlite_query_was_interrupted(&error) => {
                 status = UsageSourceStatus::Limited;
@@ -122,26 +110,12 @@ pub(super) fn load_conversation_metadata(
             status = UsageSourceStatus::Partial;
             continue;
         };
-        let directory = uris
-            .filter(|u| u.len() <= MAX_DATABASE_DIRECTORY_BYTES * 4)
-            .as_deref()
-            .and_then(parse_workspace_directory)
-            .filter(|path| {
-                path.as_os_str().as_encoded_bytes().len() <= MAX_DATABASE_DIRECTORY_BYTES
-            });
-        if directory.is_none() {
-            status = UsageSourceStatus::Partial;
+        if let Some(updated_at) = updated_at.filter(|ts| has_usable_usage_timestamp(*ts)) {
+            map.insert(validated_id.to_string(), updated_at);
         }
-        map.insert(
-            validated_id.to_string(),
-            ConversationMeta {
-                directory,
-                updated_at: updated_at.filter(|ts| has_usable_usage_timestamp(*ts)),
-            },
-        );
     }
     ConversationMetadataScan {
-        conversations: map,
+        updated_at: map,
         status,
     }
 }

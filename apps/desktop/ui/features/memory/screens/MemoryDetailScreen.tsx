@@ -13,6 +13,7 @@ import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
 import { MemoryLines } from '../components/MemoryLines.js';
 import { projectDisplayText } from '../model/project-labels.js';
 import type { FeedbackRating, MemoryDetail, MemoryRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
+import { MemoryMarkdown } from '../components/MemoryMarkdown.js';
 import { useMemoryArchive } from '../runtime/useMemoryArchive.js';
 import {
   SettingsButton,
@@ -211,7 +212,7 @@ export function MemoryDetailScreen({
             onSave={() => void handleSave()}
           />
         ) : (
-          <p className="whitespace-pre-wrap px-3.5 py-3 type-caption leading-relaxed text-foreground">{memory.body}</p>
+          <MemoryMarkdown className="px-4 py-3.5">{memory.body}</MemoryMarkdown>
         )}
       </SettingsGroup>
 

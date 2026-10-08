@@ -14,45 +14,75 @@ fn enabled(id: &str) -> Vec<EnabledIntegration> {
     }]
 }
 
-fn scan_if_present(path: &str, harness_id: &str) {
+/// Reads this machine's real history for one harness and prints what it found.
+/// Run with `cargo test -p exec-domain live_usage -- --ignored --nocapture`.
+fn probe(harness_id: &str) {
     let Ok(home) = std::env::var("HOME").map(PathBuf::from) else {
         return;
     };
-    if !home.join(path).exists() {
-        return;
-    }
-    let report = CodingHarnessUsageService::new().report(
-        &home,
-        "user-1",
-        Vec::new(),
-        enabled(harness_id),
-        365,
-        UsageProjectionScope::AllProjects,
+    let report = CodingHarnessUsageService::new().report(&home, enabled(harness_id), 30);
+    let processed: u64 = report
+        .buckets
+        .iter()
+        .map(|bucket| {
+            bucket.tokens.uncached_input_tokens
+                + bucket.tokens.cache_read_tokens
+                + bucket.tokens.cache_write_tokens
+                + bucket.tokens.output_tokens
+        })
+        .sum();
+    let cost: f64 = report.buckets.iter().map(|bucket| bucket.cost_usd).sum();
+    let unpriced: u64 = report
+        .buckets
+        .iter()
+        .map(|bucket| bucket.unpriced_tokens)
+        .sum();
+    println!(
+        "{harness_id}: {:?}, {} buckets, {processed} tokens, ${cost:.2}, {unpriced} unpriced",
+        report.harnesses[0].status,
+        report.buckets.len()
     );
-    assert_eq!(
-        report
-            .coverage
-            .first()
-            .expect("provider coverage")
-            .integration_id,
-        harness_id
-    );
+    assert_eq!(report.harnesses[0].harness_id, harness_id);
 }
 
 #[test]
 #[ignore = "requires real local home directory telemetry"]
-fn report_scans_real_antigravity_if_present() {
-    scan_if_present(".gemini/antigravity-cli", "antigravity");
+fn live_usage_codex() {
+    probe("codex");
 }
 
 #[test]
 #[ignore = "requires real local home directory telemetry"]
-fn report_scans_real_copilot_if_present() {
-    scan_if_present(".copilot/session-store.db", "copilot");
+fn live_usage_claude_code() {
+    probe("claude_code");
 }
 
 #[test]
 #[ignore = "requires real local home directory telemetry"]
-fn report_scans_real_hermes_if_present() {
-    scan_if_present(".hermes/state.db", "hermes");
+fn live_usage_pi() {
+    probe("pi");
+}
+
+#[test]
+#[ignore = "requires real local home directory telemetry"]
+fn live_usage_opencode() {
+    probe("opencode");
+}
+
+#[test]
+#[ignore = "requires real local home directory telemetry"]
+fn live_usage_copilot() {
+    probe("copilot");
+}
+
+#[test]
+#[ignore = "requires real local home directory telemetry"]
+fn live_usage_hermes() {
+    probe("hermes");
+}
+
+#[test]
+#[ignore = "requires real local home directory telemetry"]
+fn live_usage_antigravity() {
+    probe("antigravity");
 }
