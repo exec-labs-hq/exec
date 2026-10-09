@@ -2,11 +2,12 @@
 
 use exec_memory_protocol::requests::MemoryOp;
 use exec_memory_protocol::types::MemoryScopeKind;
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_memory::insert_memory_text;
 use exec_memoryd::db::queries_source::{list_sources, upsert_source};
-use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, list_trajectories};
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::queries_trajectory::{
+    insert_or_get_trajectory, list_trajectories, TrajectoryFilter,
+};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::health::HealthTracker;
 use exec_memoryd::queue::store::*;
 use exec_memoryd::search::execute_search;
@@ -18,7 +19,7 @@ use tempfile::tempdir;
 #[tokio::test]
 async fn test_defect_dispatch_start_import_not_unsupported() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -62,7 +63,7 @@ async fn test_defect_dispatch_start_import_not_unsupported() {
 #[tokio::test]
 async fn test_defect_source_scan_does_not_overwrite_user_disabled_preference() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -106,7 +107,7 @@ async fn test_defect_source_scan_does_not_overwrite_user_disabled_preference() {
 #[tokio::test]
 async fn test_queue_coalescing_and_crash_recovery() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -158,7 +159,7 @@ async fn test_queue_coalescing_and_crash_recovery() {
 #[tokio::test]
 async fn test_trajectories_without_project_id_visible() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -179,7 +180,7 @@ async fn test_trajectories_without_project_id_visible() {
         )?;
 
         // Query without project_id filter (All projects)
-        let (trajs, _) = list_trajectories(conn, None, None, None, 10, None)?;
+        let (trajs, _) = list_trajectories(conn, &TrajectoryFilter::default(), 10, None)?;
         assert_eq!(
             trajs.len(),
             1,
@@ -196,18 +197,20 @@ async fn test_trajectories_without_project_id_visible() {
 #[tokio::test]
 async fn test_project_scoped_memory_isolation() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     db.with_write(|conn| {
         run_migrations(conn).unwrap();
 
+        let project_a = memory_v2::project(conn, "project-a");
+        let project_b = memory_v2::project(conn, "project-b");
         // 1. Insert a private memory for Project A
         let mem_a = insert_memory_text(
             conn,
             MemoryScopeKind::Project,
-            Some("project_A"),
+            Some(&project_a.project_id),
             "Database connection timeout in Project A",
             "Increase connection pool timeout to 30s when connecting to external postgres",
             &[],
@@ -225,8 +228,13 @@ async fn test_project_scoped_memory_isolation() {
 
         // 3. Search as Project B with include_global = true
         // Project A's private memory MUST NOT be visible!
-        let results_b_with_global =
-            execute_search(conn, "connection timeout", Some("project_B"), true, 10)?;
+        let results_b_with_global = execute_search(
+            conn,
+            "connection timeout",
+            Some(&project_b.project_id),
+            true,
+            10,
+        )?;
         assert!(
             results_b_with_global
                 .iter()
@@ -236,7 +244,8 @@ async fn test_project_scoped_memory_isolation() {
 
         // 4. Search as Project B with include_global = false
         // Must be completely empty
-        let results_b_no_global = execute_search(conn, "timeout", Some("project_B"), false, 10)?;
+        let results_b_no_global =
+            execute_search(conn, "timeout", Some(&project_b.project_id), false, 10)?;
         assert!(
             results_b_no_global.is_empty(),
             "Project B has no matching memories and global is disabled"
@@ -244,23 +253,30 @@ async fn test_project_scoped_memory_isolation() {
 
         // 5. Search as Project A with include_global = false
         // Project A's memory MUST be returned!
-        let results_a = execute_search(conn, "connection timeout", Some("project_A"), false, 10)?;
+        let results_a = execute_search(
+            conn,
+            "connection timeout",
+            Some(&project_a.project_id),
+            false,
+            10,
+        )?;
         assert_eq!(results_a.len(), 1);
         assert_eq!(results_a[0].memory_id, mem_a.id);
 
         // 6. Search global memory as Project B with include_global = true
-        let results_global = execute_search(conn, "cargo clippy", Some("project_B"), true, 10)?;
+        let results_global =
+            execute_search(conn, "cargo clippy", Some(&project_b.project_id), true, 10)?;
         assert!(!results_global.is_empty());
         assert_eq!(results_global[0].memory_id, mem_global.id);
 
         // 7. Verify Fallback search isolation (empty query)
-        let fallback_b = execute_search(conn, "", Some("project_B"), false, 10)?;
+        let fallback_b = execute_search(conn, "", Some(&project_b.project_id), false, 10)?;
         assert!(
             fallback_b.is_empty(),
             "Fallback search for Project B without global must return no memories from Project A!"
         );
 
-        let fallback_a = execute_search(conn, "", Some("project_A"), false, 10)?;
+        let fallback_a = execute_search(conn, "", Some(&project_a.project_id), false, 10)?;
         assert_eq!(fallback_a.len(), 1);
         assert_eq!(fallback_a[0].memory_id, mem_a.id);
 
@@ -269,3 +285,8 @@ async fn test_project_scoped_memory_isolation() {
     .await
     .unwrap();
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

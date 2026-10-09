@@ -1,25 +1,24 @@
 //! Candidate approval and relation application for the review queue.
 
-use chrono::Utc;
+use crate::db::{
+    note_access,
+    queries_memory_intake::{audit_memory, extend_checked, replace_checked},
+    write_builders,
+    write_operations::{self, Effects},
+};
 use exec_memory_protocol::{
     errors::MemoryProtocolError, Actor, CandidateRelation, CandidateStatus, MemoryDraft,
-    MemoryRecord, MemoryScopeKind, MemoryStatus, RawDraft, Via,
+    MemoryRecord, MemoryScopeKind, MemoryStatus, NoteReadRef, RawDraft, Via,
 };
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
-
-use crate::db::{
-    candidate_encoding::enum_name,
-    queries_memory::{get_memory, insert_memory_in_transaction},
-    queries_memory_intake::{
-        confirm_memory_in_transaction, extend_memory_in_transaction, replace_memory_in_transaction,
-    },
-};
+use rusqlite::Connection;
 
 use super::{get_candidate, internal};
 
 /// Person-supplied edits and relation resolution for a pending candidate.
 #[derive(Default)]
 pub struct CandidateApproval<'a> {
+    pub read_ref: Option<&'a NoteReadRef>,
+    pub operation_id: Option<&'a str>,
     pub title: Option<&'a str>,
     pub body: Option<&'a str>,
     pub scope_kind: Option<MemoryScopeKind>,
@@ -35,10 +34,26 @@ pub fn approve_candidate(
     candidate_id: &str,
     approval: CandidateApproval<'_>,
 ) -> Result<MemoryRecord, MemoryProtocolError> {
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(internal)?;
-    let candidate = get_candidate(&tx, candidate_id)?;
+    let operation = approval
+        .operation_id
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("approve:{candidate_id}"));
+    let request_hash = write_operations::request_hash(&(
+        "approve",
+        candidate_id,
+        approval.title,
+        approval.body,
+        approval.scope_kind,
+        approval.scope_id,
+        approval.relation,
+        approval.target_memory_id,
+        approval.read_ref,
+    ))?;
+    if let Some(done) = write_operations::require_request(conn, &operation, &request_hash)? {
+        return Ok(done);
+    }
+    super::ownership::require_unowned(conn, candidate_id)?;
+    let candidate = get_candidate(conn, candidate_id)?;
     if candidate.status != CandidateStatus::Pending {
         return Err(MemoryProtocolError::InvalidRequest(
             "Only pending candidates can be approved".into(),
@@ -67,33 +82,30 @@ pub fn approve_candidate(
     let detail = serde_json::json!({ "candidate_id": candidate_id, "edited_fields": edited });
     let resolution =
         resolve_candidate_relation(&candidate, approval.relation, approval.target_memory_id)?;
-    let memory = apply_candidate_relation(&tx, &draft, &detail, &resolution)?;
-
-    let updated = tx
-        .execute(
-            "UPDATE memory_candidates
-         SET status = 'approved', reviewed_at = ?1, relation = ?2, target_memory_id = ?3
-         WHERE id = ?4 AND status = 'pending'",
-            params![
-                Utc::now().timestamp(),
-                enum_name(resolution.relation),
-                resolution.target_memory_id,
-                candidate_id,
-            ],
-        )
-        .map_err(internal)?;
-    if updated != 1 {
-        return Err(MemoryProtocolError::InvalidRequest(
-            "Only pending candidates can be approved".into(),
-        ));
-    }
-    tx.execute(
-        "UPDATE memory_evidence SET memory_id = ?1 WHERE candidate_id = ?2",
-        params![memory.id, candidate_id],
+    let effects = Effects {
+        read_ref: approval.read_ref.cloned(),
+        request_hash: Some(request_hash.clone()),
+        candidate_id: Some(candidate_id.into()),
+        relation: Some(
+            serde_json::to_value(resolution.relation)
+                .map_err(internal)?
+                .as_str()
+                .unwrap_or("new")
+                .into(),
+        ),
+        target_id: resolution.target_memory_id.clone(),
+        audit: None,
+    };
+    apply_candidate_relation(
+        conn,
+        &draft,
+        &detail,
+        &resolution,
+        approval.read_ref,
+        &operation,
+        effects,
+        &request_hash,
     )
-    .map_err(internal)?;
-    tx.commit().map_err(internal)?;
-    Ok(memory)
 }
 
 fn value_or_existing<'a>(
@@ -120,15 +132,7 @@ fn resolve_candidate_relation(
     relation_override: Option<CandidateRelation>,
     target_override: Option<&str>,
 ) -> Result<CandidateResolution, MemoryProtocolError> {
-    let relation = relation_override
-        .or(candidate.relation)
-        .unwrap_or(CandidateRelation::New);
-    if relation == CandidateRelation::PossibleDuplicate {
-        return Err(MemoryProtocolError::InvalidRequest(
-            "Choose whether this possible duplicate is new, adds detail, or replaces the target"
-                .into(),
-        ));
-    }
+    let relation = relation_override.unwrap_or(candidate.relation);
     let target_memory_id = target_override
         .map(str::trim)
         .filter(|id| !id.is_empty())
@@ -150,66 +154,108 @@ fn resolve_candidate_relation(
                 target_memory_id: Some(target_memory_id),
             })
         }
-        CandidateRelation::PossibleDuplicate => unreachable!(),
     }
 }
 
+// Compatibility facade keeps explicit caller, precondition and durable operation inputs.
+#[allow(clippy::too_many_arguments)]
 fn apply_candidate_relation(
-    tx: &Transaction<'_>,
+    conn: &Connection,
     draft: &MemoryDraft,
-    detail: &serde_json::Value,
+    _detail: &serde_json::Value,
     resolution: &CandidateResolution,
+    reference: Option<&NoteReadRef>,
+    operation: &str,
+    effects: Effects,
+    request_hash: &str,
 ) -> Result<MemoryRecord, MemoryProtocolError> {
     if resolution.relation == CandidateRelation::New {
-        return insert_memory_in_transaction(
-            tx,
-            draft,
-            &Actor::user(),
-            Via::ScanReview,
-            Some(detail),
+        let lane =
+            note_access::write_lane(conn, draft.scope_kind, draft.scope_id.as_deref(), None)?;
+        note_access::require_complete(
+            conn,
+            draft.scope_id.as_deref(),
+            None,
+            draft.scope_kind == MemoryScopeKind::UserGlobal,
+        )?;
+        let id = format!("mem_{}", uuid::Uuid::new_v4());
+        let note = write_builders::new_note(draft, &Actor::user(), Via::ScanReview, &id);
+        return write_builders::commit(
+            conn,
+            operation,
+            "approve-new",
+            vec![(lane, note, None)],
+            effects,
+            &id,
+            request_hash,
         );
     }
-    let target_id = resolution.target_memory_id.as_deref().ok_or_else(|| {
-        MemoryProtocolError::InvalidRequest(
-            "This candidate needs a target memory before it can be approved".into(),
+    let target_id = resolution
+        .target_memory_id
+        .as_deref()
+        .ok_or_else(|| MemoryProtocolError::InvalidRequest("Choose a target memory".into()))?;
+    let reference = reference.ok_or_else(|| {
+        MemoryProtocolError::Conflict(
+            "Read the target memory again before approving this candidate".into(),
         )
     })?;
-    let target = get_memory(tx, target_id, draft.scope_id.as_deref())?;
-    if !target_matches_draft_scope(&target, draft) {
-        return Err(MemoryProtocolError::InvalidRequest(
-            "The selected target must be in the candidate's scope".into(),
+    let (_, lane, read) = note_access::pinned(conn, reference)?;
+    if read.note.id != target_id {
+        return Err(MemoryProtocolError::Unauthorized(
+            "The memory reference names another note".into(),
         ));
     }
-    if target.status == MemoryStatus::Archived {
+    let context = crate::db::write_operation_model::lane_context(&lane)?;
+    let target = read
+        .note
+        .to_record(context.map(|checkout| checkout.project_id));
+    if !target_matches_draft_scope(&target, draft) || target.status != MemoryStatus::Active {
         return Err(MemoryProtocolError::InvalidRequest(
-            "Restore the target memory before approving this candidate".into(),
+            "Choose an active target in the candidate's scope".into(),
         ));
     }
     match resolution.relation {
         CandidateRelation::AddsDetail => {
-            let (lines, added_lines) =
-                crate::intake::extension_lines(&target, draft).map_err(|_| {
-                    MemoryProtocolError::InvalidRequest(
-                        "This candidate can no longer be applied to its target memory".into(),
-                    )
-                })?;
-            if added_lines.is_empty() {
-                confirm_memory_in_transaction(tx, &target.id, &Actor::user(), Via::ScanReview)
-            } else {
-                extend_memory_in_transaction(
-                    tx,
-                    &target.id,
-                    &lines,
-                    &added_lines,
+            let (lines, added) = crate::intake::extension_lines(&target, draft).map_err(|_| {
+                MemoryProtocolError::Conflict("The candidate target changed".into())
+            })?;
+            if added.is_empty() {
+                audit_memory(
+                    conn,
+                    target_id,
+                    exec_memory_protocol::EventAction::Confirmed,
                     &Actor::user(),
                     Via::ScanReview,
+                    operation,
+                    effects,
+                )
+            } else {
+                extend_checked(
+                    conn,
+                    target_id,
+                    &lines,
+                    &added,
+                    reference,
+                    &Actor::user(),
+                    Via::ScanReview,
+                    operation,
+                    effects,
                 )
             }
         }
-        CandidateRelation::Replaces => {
-            replace_memory_in_transaction(tx, &target.id, draft, &Actor::user(), Via::ScanReview)
-        }
-        CandidateRelation::New | CandidateRelation::PossibleDuplicate => unreachable!(),
+        CandidateRelation::Replaces => replace_checked(
+            conn,
+            target_id,
+            draft,
+            reference,
+            &Actor::user(),
+            Via::ScanReview,
+            operation,
+            effects,
+        ),
+        _ => Err(MemoryProtocolError::InvalidRequest(
+            "Choose a candidate relation".into(),
+        )),
     }
 }
 

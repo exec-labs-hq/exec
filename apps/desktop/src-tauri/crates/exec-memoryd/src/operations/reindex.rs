@@ -1,4 +1,4 @@
-//! Full FTS re-indexing for memory_fts and trajectory_fts.
+//! Rebuild derived note indices and trajectory search.
 
 use exec_memory_protocol::errors::MemoryProtocolError;
 use rusqlite::TransactionBehavior;
@@ -7,23 +7,15 @@ use crate::db::DbHandle;
 
 pub async fn run_full_reindex(db: &DbHandle) -> Result<(), MemoryProtocolError> {
     db.with_write(|conn| {
+        let store=crate::db::note_access::store(conn)?;
+        for (_,lane) in crate::db::note_access::lanes(conn,None,None,true)? {store.rebuild_index(&lane).map_err(crate::db::note_access::note_error)?;}
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
 
-        tx.execute("DELETE FROM memory_fts", [])
+        // Recreate the scoped, disposable corpus from authorized files on the next search.
+        tx.execute_batch("DROP TABLE IF EXISTS memory_note_search")
             .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
-
-        tx.execute(
-            "INSERT INTO memory_fts (memory_id, title, body, search_tokens)
-             SELECT id,
-                    title,
-                    body,
-                    TRIM(COALESCE(labels, '') || ' ' || COALESCE(applies_when, '') || ' ' || COALESCE(refs_json, ''))
-             FROM memories WHERE status IN ('active', 'archived')",
-            [],
-        )
-        .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
 
         tx.execute("DELETE FROM trajectory_fts", [])
             .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;

@@ -29,12 +29,14 @@ fn memory(title: &str, scope_id: &str) -> MemoryDraft {
 }
 
 fn queued_l4_job(conn: &mut rusqlite::Connection) -> String {
+    let proj_context = memory_v2::project(conn, "proj_context").project_id;
+
     let trajectory = insert_or_get_trajectory(
         conn,
         "user",
         "codex",
         "writer-context",
-        Some("proj_context"),
+        Some(proj_context.as_str()),
         "workspace",
         1,
         "full_auto",
@@ -50,7 +52,7 @@ fn queued_l4_job(conn: &mut rusqlite::Connection) -> String {
         &json!({
             "story": {
                 "scope_kind": "project",
-                "scope_id": "proj_context",
+                "scope_id": proj_context.as_str(),
                 "events": [{
                     "id": "event-1",
                     "text": "The build failed because a dependency was missing. Adding it fixed verification."
@@ -65,9 +67,11 @@ fn queued_l4_job(conn: &mut rusqlite::Connection) -> String {
 #[test]
 fn l4_includes_relevant_same_scope_active_and_archived_cards_only() {
     let mut conn = memory_v2::migrated_database();
+    let proj_context = memory_v2::project(&conn, "proj_context").project_id;
+    let proj_foreign = memory_v2::project(&conn, "proj_foreign").project_id;
     let active = insert_memory(
         &mut conn,
-        &memory("Add the missing build dependency", "proj_context"),
+        &memory("Add the missing build dependency", proj_context.as_str()),
         &Actor::user(),
         Via::Ui,
         None,
@@ -75,7 +79,7 @@ fn l4_includes_relevant_same_scope_active_and_archived_cards_only() {
     .unwrap();
     let archived = insert_memory(
         &mut conn,
-        &memory("Repair an archived dependency issue", "proj_context"),
+        &memory("Repair an archived dependency issue", proj_context.as_str()),
         &Actor::user(),
         Via::Ui,
         None,
@@ -84,7 +88,7 @@ fn l4_includes_relevant_same_scope_active_and_archived_cards_only() {
     archive_memory(&mut conn, &archived.id, &Actor::user(), Via::Ui).unwrap();
     let foreign = insert_memory(
         &mut conn,
-        &memory("Add the missing build dependency", "proj_foreign"),
+        &memory("Add the missing build dependency", proj_foreign.as_str()),
         &Actor::user(),
         Via::Ui,
         None,

@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   approveCandidate,
   dismissCandidate,
+  getMemory,
   listCandidates,
   updateCandidate,
 } from '../api/client.js';
 import type {
-  CandidateApprovalRelation,
+  CandidateRelation,
   MemoryCandidateRecord,
   MemoryScopeKind,
+  NoteReadRef,
 } from '../model/types.js';
+import { useMemoryWriteIntent } from './useMemoryWriteIntent.js';
 
 export interface UseCandidateReviewResult {
   candidates: MemoryCandidateRecord[];
@@ -27,8 +30,10 @@ export interface UseCandidateReviewResult {
       body?: string;
       scope_kind?: MemoryScopeKind;
       scope_id?: string | null;
-      relation?: CandidateApprovalRelation;
+      relation?: CandidateRelation;
       target_memory_id?: string;
+      read_ref?: NoteReadRef;
+      operation_id?: string;
     },
   ) => Promise<void>;
   dismiss: (candidateId: string) => Promise<void>;
@@ -48,6 +53,7 @@ export interface UseCandidateReviewOptions {
 }
 
 export function useCandidateReview({ projectId }: UseCandidateReviewOptions = {}): UseCandidateReviewResult {
+  const operationId = useMemoryWriteIntent();
   const selectedProjectId = projectId ?? null;
   const [candidates, setCandidates] = useState<MemoryCandidateRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,24 +126,31 @@ export function useCandidateReview({ projectId }: UseCandidateReviewOptions = {}
         body?: string;
         scope_kind?: MemoryScopeKind;
         scope_id?: string | null;
-        relation?: CandidateApprovalRelation;
+        relation?: CandidateRelation;
         target_memory_id?: string;
+      read_ref?: NoteReadRef;
+      operation_id?: string;
       },
     ) => {
       const sequence = requestSequence.current;
       const prev = candidates;
       setCandidates((curr) => curr.filter((c) => c.id !== candidateId));
       try {
-        await approveCandidate({
-          candidate_id: candidateId,
-          ...updates,
-        });
+        const candidate = candidates.find((item) => item.id === candidateId);
+        const relation = updates?.relation ?? candidate?.relation;
+        const targetId = updates?.target_memory_id ?? candidate?.target_memory_id;
+        const readRef = updates?.read_ref ?? (relation !== 'new' && targetId
+          ? (await getMemory(targetId, candidate?.scope_id)).memory.read_ref : undefined);
+        const payload = { candidate_id: candidateId, ...updates,
+          ...(readRef ? { read_ref: readRef } : {}) };
+        await approveCandidate({ ...payload,
+          operation_id: updates?.operation_id ?? operationId(payload) });
       } catch (err) {
         if (sequence === requestSequence.current) setCandidates(prev);
         throw err;
       }
     },
-    [candidates],
+    [candidates, operationId],
   );
 
   const dismiss = useCallback(

@@ -1,17 +1,13 @@
-//! Search and ranking modules for memory FTS5.
+//! Search and ranking modules for authoritative memory notes.
 
-pub mod agent;
+mod fts;
+pub mod lexical;
 pub mod metadata;
 pub mod normalize;
 pub mod plan;
-pub mod query;
 pub mod rank;
-pub mod recent;
-pub mod rerank;
+mod read_results;
 pub mod searcher;
 pub mod snippets;
-
-#[cfg(test)]
-mod rerank_tests;
 
 pub use searcher::execute_search;

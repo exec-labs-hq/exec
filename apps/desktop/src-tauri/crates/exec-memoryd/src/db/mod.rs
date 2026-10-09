@@ -1,9 +1,11 @@
 //! Database module for exec-memoryd (SQLite WAL, migrations, CRUD, FTS).
 
-mod backfill_v2;
-pub mod backup;
 mod candidate_encoding;
 pub mod migrate;
+pub mod note_access;
+mod note_hydrate;
+pub mod note_runtime;
+mod note_usage;
 pub mod open;
 pub mod queries_candidate;
 pub mod queries_candidate_list;
@@ -20,10 +22,20 @@ pub mod queries_processing;
 pub mod queries_settings;
 pub mod queries_source;
 pub mod queries_trajectory;
+mod runtime_migrate;
 pub mod session_text;
 pub mod write;
+pub(crate) mod write_builders;
+pub(crate) mod write_operation_model;
+pub mod write_operations;
+mod write_replay;
+mod write_replay_checks;
+pub mod write_resolution;
+mod write_resolution_snapshot;
+mod write_retention;
+mod write_retry;
 
-pub use backup::create_backup;
 pub use migrate::run_migrations;
 pub use open::open_database;
+pub use runtime_migrate::run_runtime_migrations;
 pub use write::DbHandle;

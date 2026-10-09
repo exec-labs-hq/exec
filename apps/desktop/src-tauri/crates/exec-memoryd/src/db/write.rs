@@ -6,22 +6,38 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::open::{open_connection, open_database};
+use super::open::{
+    identity, open_database, open_pinned_reader, validate_identity, DatabaseIdentity,
+};
 
 #[derive(Clone)]
 pub struct DbHandle {
     db_path: PathBuf,
+    identity: Option<DatabaseIdentity>,
+    file_database: bool,
+    ownership: Option<Arc<crate::ownership::MemoryOwnership>>,
     writer: Arc<Mutex<Connection>>,
     cancellation: Arc<crate::queue::cancellation::CancellationRegistry>,
 }
 
 impl DbHandle {
     pub fn new(db_path: impl Into<PathBuf>, conn: Connection) -> Self {
+        let db_path = db_path.into();
+        let file_database = conn.path().is_some();
+        let identity = identity(&db_path).ok();
         Self {
-            db_path: db_path.into(),
+            db_path,
+            identity,
+            file_database,
+            ownership: None,
             writer: Arc::new(Mutex::new(conn)),
             cancellation: Arc::new(crate::queue::cancellation::CancellationRegistry::new()),
         }
+    }
+
+    pub fn with_ownership(mut self, lease: Arc<crate::ownership::MemoryOwnership>) -> Self {
+        self.ownership = Some(lease);
+        self
     }
 
     pub fn cancellation(&self) -> &Arc<crate::queue::cancellation::CancellationRegistry> {
@@ -31,6 +47,7 @@ impl DbHandle {
     pub fn open(db_path: impl Into<PathBuf>) -> Result<Self, MemoryProtocolError> {
         let p: PathBuf = db_path.into();
         let conn = open_database(&p)?;
+        identity(&p).map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
         Ok(Self::new(p, conn))
     }
 
@@ -54,10 +71,25 @@ impl DbHandle {
         R: Send + 'static,
     {
         let writer = self.writer.clone();
+        let ownership = self.ownership.clone();
+        let db_path = self.db_path.clone();
+        let identity = self.identity;
+        let file_database = self.file_database;
         tokio::task::spawn_blocking(move || {
+            let _ownership = ownership;
+            if let Some(ownership) = &_ownership {
+                ownership.revalidate()?;
+            }
             let mut guard = writer
                 .lock()
                 .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+            if let Some(ownership) = &_ownership {
+                ownership.revalidate()?;
+            }
+            if file_database {
+                validate_identity(&db_path, identity)
+                    .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+            }
             f(&mut guard)
         })
         .await
@@ -100,8 +132,14 @@ impl DbHandle {
         R: Send + 'static,
     {
         let db_path = self.db_path.clone();
+        let identity = self.identity;
+        let ownership = self.ownership.clone();
         tokio::task::spawn_blocking(move || {
-            let conn = open_connection(&db_path)
+            let _ownership = ownership;
+            if let Some(ownership) = &_ownership {
+                ownership.revalidate()?;
+            }
+            let conn = open_pinned_reader(&db_path, identity)
                 .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
             f(&conn)
         })
@@ -111,6 +149,6 @@ impl DbHandle {
 
     /// Opens an independent read connection for queries without blocking writer.
     pub fn open_reader(&self) -> Result<Connection, rusqlite::Error> {
-        open_connection(&self.db_path)
+        open_pinned_reader(&self.db_path, self.identity)
     }
 }

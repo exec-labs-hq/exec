@@ -1,6 +1,9 @@
 //! The direct-write intake state machine. memoryd constructs and interprets
 //! classifier work but never performs network I/O itself.
 mod apply;
+pub mod checked;
+mod checked_status;
+mod completed;
 mod decide;
 mod guard;
 mod merge;
@@ -17,8 +20,6 @@ use exec_memory_protocol::{
     RefusedReason, RememberOutcome, StepState, Via,
 };
 
-use crate::db::queries_memory::insert_memory;
-use crate::db::queries_memory_intake::{block_archived_memory, confirm_memory};
 use crate::judge::{budget, cache, gates::Gates, rubrics};
 
 use self::decide::{IntakeContext, IntakeDecision};
@@ -73,9 +74,21 @@ pub fn intake_prepare_with_gate(
         Ok(draft) => draft,
         Err(reason) => return Ok(done_refused(reason)),
     };
-    prepare_tidy(conn, draft, actor, via, decision, judge_model, gates)
+    prepare_tidy(
+        conn,
+        draft,
+        actor,
+        via,
+        decision,
+        judge_model,
+        gates,
+        None,
+        None,
+    )
 }
 
+// Compatibility facade keeps explicit caller, precondition and durable operation inputs.
+#[allow(clippy::too_many_arguments)]
 fn prepare_tidy(
     conn: &mut Connection,
     draft: MemoryDraft,
@@ -84,17 +97,77 @@ fn prepare_tidy(
     decision: Option<AgentDecision>,
     judge_model: Option<&str>,
     gates: &Gates,
+    context: Option<exec_memory_protocol::CheckedWrite>,
+    request_hash: Option<String>,
 ) -> Result<IntakeStep, MemoryProtocolError> {
-    if let Some(exact) = similar::exact_memory(conn, &draft)? {
-        return exact_outcome(conn, exact, actor, via);
+    let checkout = context.as_ref().and_then(|c| c.checkout.as_ref());
+    if let Some(explicit) = decision
+        .as_ref()
+        .filter(|d| d.action != exec_memory_protocol::DecisionAction::New)
+    {
+        let targets = if let Some(reference) = context.as_ref().and_then(|c| c.read_ref.as_ref()) {
+            let (_, lane, read) = crate::db::note_access::pinned(conn, reference)?;
+            vec![crate::db::note_access::record(
+                conn,
+                &read,
+                crate::db::write_operation_model::lane_context(&lane)?.map(|c| c.project_id),
+            )?]
+        } else if let Some(id) = explicit.target_id.as_deref() {
+            vec![crate::db::queries_memory::get_scoped(
+                conn,
+                id,
+                draft.scope_id.as_deref(),
+                checkout,
+            )?]
+        } else {
+            vec![]
+        };
+        return apply::apply_decision_checked(
+            conn,
+            &draft,
+            explicit,
+            &targets,
+            actor,
+            via,
+            context.as_ref(),
+            request_hash.as_deref(),
+        )
+        .map(done);
+    }
+    if let Some(exact) = similar::exact_memory_checked(conn, &draft, checkout)? {
+        return exact_outcome_checked(
+            conn,
+            exact,
+            actor,
+            via,
+            context.as_ref(),
+            request_hash.as_deref(),
+        );
     }
 
-    let suspects = similar::select_suspects(conn, &draft)?;
+    let suspects = similar::select_suspects_checked(conn, &draft, checkout)?;
     if suspects.is_empty() {
-        return create_or_confirm(conn, &draft, actor, via);
+        return create_or_confirm_checked(
+            conn,
+            &draft,
+            actor,
+            via,
+            context.as_ref(),
+            request_hash.as_deref(),
+        );
     }
     if let Some(decision) = decision {
-        return apply::apply_decision(conn, &draft, &decision, &suspects, actor, via).map(done);
+        return apply::apply_decision_checked(
+            conn,
+            &draft,
+            &decision,
+            &suspects,
+            actor,
+            via,
+            context.as_ref(),
+            request_hash.as_deref(),
+        )
+        .map(done);
     }
     let Some(model) = judge_model.filter(|model| !model.is_empty()) else {
         return Ok(needs_decision(&similar::cards(&suspects)));
@@ -102,16 +175,25 @@ fn prepare_tidy(
     if !gates.classifier_open() {
         return Ok(needs_decision(&similar::cards(&suspects)));
     }
-    let known_labels = similar::known_labels(conn, &draft)?;
+    let known_labels = similar::known_labels_checked(conn, &draft, checkout)?;
     let cards = similar::cards(&suspects);
     let revisions = suspects
         .iter()
         .map(|memory| (memory.id.clone(), memory.revision))
         .collect();
     let Some(request) = rubrics::intake(&draft, &cards, &known_labels, model) else {
-        return create_or_confirm(conn, &draft, actor, via);
+        return create_or_confirm_checked(
+            conn,
+            &draft,
+            actor,
+            via,
+            context.as_ref(),
+            request_hash.as_deref(),
+        );
     };
     let pending = PendingIntake {
+        context,
+        request_hash,
         stage: PendingStage::Intake,
         draft,
         actor: actor.clone(),
@@ -152,6 +234,13 @@ fn continue_pending(
     from_cache: bool,
     gates: &Gates,
 ) -> Result<IntakeStep, MemoryProtocolError> {
+    for card in &pending.suspects {
+        if let Some(reference) = &card.read_ref {
+            if crate::db::note_access::pinned(conn, reference).is_err() {
+                return Ok(needs_decision(&pending.suspects));
+            }
+        }
+    }
     let answers = match result {
         Ok(answers) => answers,
         Err(error) => {
@@ -181,6 +270,8 @@ fn continue_pending(
                 suspects: &pending.suspects,
                 revisions: &pending.revisions,
                 known_labels: &pending.known_labels,
+                write: pending.context.as_ref(),
+                request_hash: pending.request_hash.as_deref(),
             },
             &pending.actor,
             pending.via,
@@ -219,21 +310,47 @@ pub(in crate::intake) fn cache_context(
     }
 }
 
-fn exact_outcome(
+fn exact_outcome_checked(
     conn: &mut Connection,
     exact: exec_memory_protocol::MemoryRecord,
     actor: &Actor,
     via: Via,
+    context: Option<&exec_memory_protocol::CheckedWrite>,
+    request_hash: Option<&str>,
 ) -> Result<IntakeStep, MemoryProtocolError> {
+    let operation = context
+        .map(|c| c.operation_id.clone())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let effects = crate::db::write_operations::Effects {
+        read_ref: exact.read_ref.clone(),
+        request_hash: request_hash.map(str::to_string),
+        ..Default::default()
+    };
     match exact.status {
         exec_memory_protocol::MemoryStatus::Active => {
-            confirm_memory(conn, &exact.id, actor, via)?;
+            crate::db::queries_memory_intake::audit_memory(
+                conn,
+                &exact.id,
+                exec_memory_protocol::EventAction::Confirmed,
+                actor,
+                via,
+                &operation,
+                effects,
+            )?;
             Ok(done(RememberOutcome::Confirmed {
                 memory_id: exact.id,
             }))
         }
         exec_memory_protocol::MemoryStatus::Archived => {
-            let blocked = block_archived_memory(conn, &exact.id, actor, via)?;
+            let blocked = crate::db::queries_memory_intake::audit_memory(
+                conn,
+                &exact.id,
+                exec_memory_protocol::EventAction::BlockedAttempt,
+                actor,
+                via,
+                &operation,
+                effects,
+            )?;
             Ok(done(RememberOutcome::BlockedArchived {
                 memory_id: blocked.id,
                 archived_at: blocked.archived_at.unwrap_or(blocked.updated_at),
@@ -245,19 +362,30 @@ fn exact_outcome(
     }
 }
 
-fn create_or_confirm(
+fn create_or_confirm_checked(
     conn: &mut Connection,
     draft: &MemoryDraft,
     actor: &Actor,
     via: Via,
+    context: Option<&exec_memory_protocol::CheckedWrite>,
+    request_hash: Option<&str>,
 ) -> Result<IntakeStep, MemoryProtocolError> {
-    match insert_memory(conn, draft, actor, via, None) {
+    match crate::db::queries_memory::create_operation_with_hash(
+        conn,
+        draft,
+        actor,
+        via,
+        None,
+        context.and_then(|c| c.checkout.as_ref()),
+        context.map(|c| c.operation_id.as_str()),
+        request_hash,
+    ) {
         Ok(memory) => Ok(done(RememberOutcome::Created { memory })),
         Err(MemoryProtocolError::InvalidRequest(message)) if message.contains("same content") => {
             let Some(exact) = similar::exact_memory(conn, draft)? else {
                 return Err(MemoryProtocolError::InvalidRequest(message));
             };
-            exact_outcome(conn, exact, actor, via)
+            exact_outcome_checked(conn, exact, actor, via, context, request_hash)
         }
         Err(error) => Err(error),
     }

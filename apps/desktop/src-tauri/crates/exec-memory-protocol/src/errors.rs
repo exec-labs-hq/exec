@@ -18,6 +18,9 @@ pub enum MemoryProtocolError {
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
 
+    #[error("Memory changed: {0}")]
+    Conflict(String),
+
     #[error("Not found: {0}")]
     NotFound(String),
 

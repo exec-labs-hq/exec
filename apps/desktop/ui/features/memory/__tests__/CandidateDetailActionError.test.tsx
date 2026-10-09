@@ -18,7 +18,7 @@ const detail: CandidateDetail = {
   candidate: {
     id: 'candidate-1', scope_kind: 'project', scope_id: 'project-1',
     title: 'Check lockfile', body: 'Run the lockfile check before release.',
-    labels: [], refs: [], status: 'pending', origin: 'scan', confidence: 1,
+    labels: [], refs: [], status: 'pending', origin: 'scan', confidence_level: 'high', confidence: 1,
     created_at: 100, relation: 'new',
   },
   evidence: [],
@@ -39,6 +39,46 @@ afterEach(async () => {
 });
 
 describe('CandidateDetailScreen action errors', () => {
+  it('pins approval to the displayed target and retains the draft on a conflict', async () => {
+    const readRef = { read_token: 'checkout-a', revision: 4, content_hash: 'displayed-digest' };
+    vi.mocked(getCandidate).mockResolvedValueOnce({ ...detail,
+      candidate: { ...detail.candidate, relation: 'replaces', target_memory_id: 'memory-1' } });
+    vi.mocked(getMemory).mockResolvedValue({ memory: {
+      id: 'memory-1', scope_kind: 'project', scope_id: 'project-1', title: 'Displayed target',
+      body: 'Original checkout content', labels: [], refs: [], status: 'active', revision: 4,
+      confirmed_count: 0, created_by: { kind: 'user' }, helpful_count: 0, harmful_count: 0,
+      created_at: 1, updated_at: 1, read_ref: readRef,
+    }, evidence: [], events: [] });
+    const onApprove = vi.fn().mockRejectedValue(Object.assign(new Error('Memory changed. Read it again.'), { code: 'conflict' }));
+    const onBack = vi.fn();
+    await act(async () => root.render(<CandidateDetailScreen candidateId="candidate-1"
+      onApprove={onApprove} onDismiss={vi.fn()} onBack={onBack} />));
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')!.click());
+    const input = host.querySelector<HTMLInputElement>('#candidate-title')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'Edited suggestion');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => Array.from(host.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Replace memory'))?.click());
+    expect(onApprove).toHaveBeenCalledWith('candidate-1', expect.objectContaining({
+      title: 'Edited suggestion', read_ref: readRef, operation_id: expect.any(String),
+    }));
+    expect(host.querySelector<HTMLInputElement>('#candidate-title')?.value).toBe('Edited suggestion');
+    expect(host.textContent).toContain('Memory changed. Read it again.');
+    expect(getMemory).toHaveBeenCalledTimes(1); expect(onBack).not.toHaveBeenCalled();
+    const approve = () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Replace memory'));
+    expect(approve()?.disabled).toBe(true);
+    const original = await vi.mocked(getMemory).mock.results[0]!.value;
+    const freshRef = { ...readRef, revision: 5, read_token: 'latest-token', content_hash: 'latest-digest' };
+    vi.mocked(getMemory).mockResolvedValue({ ...original, memory: { ...original.memory, body: 'Fresh comparison content', read_ref: freshRef } });
+    await act(async () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Read latest memory'))?.click());
+    expect(host.querySelector<HTMLInputElement>('#candidate-title')?.value).toBe('Edited suggestion');
+    expect(host.textContent).toContain('Fresh comparison content');
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    await act(async () => approve()?.click());
+    expect(onApprove).toHaveBeenLastCalledWith('candidate-1', expect.objectContaining({ title: 'Edited suggestion', read_ref: freshRef }));
+  });
   it.each([
     { relation: 'new' as const, action: 'Create new memory', button: 'Approve memory', targetId: undefined },
     { relation: 'adds_detail' as const, action: 'Extend existing memory', button: 'Add to memory', targetId: 'memory-1' },
@@ -73,25 +113,6 @@ describe('CandidateDetailScreen action errors', () => {
     expect(onApprove).toHaveBeenCalledWith('candidate-1', expect.objectContaining({
       relation, target_memory_id: targetId,
     }));
-  });
-
-  it('does not offer a manual save choice for an older unresolved duplicate', async () => {
-    vi.mocked(getCandidate).mockResolvedValueOnce({
-      ...detail,
-      candidate: { ...detail.candidate, relation: 'possible_duplicate', target_memory_id: 'memory-1' },
-    });
-    const onApprove = vi.fn();
-    await act(async () => root.render(<CandidateDetailScreen
-      candidateId="candidate-1" onApprove={onApprove} onDismiss={vi.fn()} onBack={vi.fn()}
-    />));
-    expect(host.textContent).toContain('No save action selected');
-    expect(host.textContent).toContain('cannot be approved here');
-    expect(host.textContent).not.toContain('Choose how to save');
-    expect(host.textContent).not.toContain('Agent selected');
-    expect(Array.from(host.querySelectorAll('button')).some((button) =>
-      /Approve memory|Add to memory|Replace memory|Save separately|Merge details/.test(button.textContent ?? '')
-    )).toBe(false);
-    expect(onApprove).not.toHaveBeenCalled();
   });
 
   it('sends the selected project when a global suggestion becomes project-scoped', async () => {

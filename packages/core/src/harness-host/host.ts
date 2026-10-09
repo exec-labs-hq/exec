@@ -69,6 +69,7 @@ import {
   runtimeEventDraftFromLegacy,
 } from './runtimeEvent.js';
 import type { HarnessRuntimeEventDraft } from './runtimeEvent.js';
+import { withUsableTitle } from './toolTitle.js';
 import { HarnessTextLane } from './textLane.js';
 import { RestrictedOutput } from './restrictedOutput.js';
 import {
@@ -630,7 +631,7 @@ export class HarnessHost {
         }
         bound.reconcileTurnId = request.execTurnId;
         try {
-          await bound.adapter.reconcile(bound.session, request.execTurnId, request.reason);
+          await bound.adapter.reconcile(bound.session, request.execTurnId, request.reason, request.nativeTurnId);
         } finally {
           bound.reconcileTurnId = null;
         }
@@ -1259,7 +1260,10 @@ export class HarnessHost {
     const deliveryClass = this.deliveryClassForAdapterEvent(adapterEvent);
     const observedAt = this.now();
     this.observeTurnProgress(bound, adapterEvent, observedAt);
-    const runtimeDraft = adapterEvent.runtime ?? runtimeEventDraftFromLegacy(adapterEvent.event);
+    // Every adapter and both transcript protocols pass here, so a blank tool
+    // name is stopped once, before the wire, rather than in each pack.
+    const event = withUsableTitle(adapterEvent.event);
+    const runtimeDraft = adapterEvent.runtime ?? runtimeEventDraftFromLegacy(event);
     const runtime = bound === undefined
       ? undefined
       : createHarnessRuntimeEvent({
@@ -1281,14 +1285,14 @@ export class HarnessHost {
       sessionId,
       sequence,
       observedAt,
-      adapterEvent.event,
+      event,
       execTurnId,
       eventGeneration,
       runtime,
     );
     const createLine = (sequence: number) => {
       const frame = createFrame(sequence);
-      if (bound) this.recordRate(bound, deliveryClass, adapterEvent.event, frame);
+      if (bound) this.recordRate(bound, deliveryClass, event, frame);
       return encodeFrame(frame);
     };
     return { bound, deliveryClass, createFrame, createLine };

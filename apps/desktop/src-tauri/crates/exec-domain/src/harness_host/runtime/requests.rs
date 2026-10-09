@@ -70,7 +70,7 @@ impl HarnessHostRuntime {
                 RuntimeState::Running {
                     user_id: running_user_id,
                     bridge,
-                } if running_user_id == user_id => Some(bridge.clone()),
+                } if running_user_id == user_id && !bridge.is_terminal() => Some(bridge.clone()),
                 RuntimeState::Vacant | RuntimeState::Running { .. } => None,
                 // `Starting` is not known-absent. Archive must leave the
                 // workspace intact until that bounded lifecycle settles.

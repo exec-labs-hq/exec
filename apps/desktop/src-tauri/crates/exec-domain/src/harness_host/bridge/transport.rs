@@ -58,6 +58,7 @@ pub(super) fn handshake<R: BufRead>(
 }
 
 pub(super) fn spawn_reader(shared: Arc<Shared>, reader: BufReader<ChildStdout>) {
+    *shared.reader_finished.0.lock().unwrap() = false;
     std::thread::Builder::new()
         .name("harness-host-reader".into())
         .spawn(move || {
@@ -91,7 +92,10 @@ pub(super) fn spawn_reader(shared: Arc<Shared>, reader: BufReader<ChildStdout>) 
                 message: "Exec lost its connection to the coding agent.".into(),
                 retryable: true,
             });
+            shared.content_worker.drain();
             shared.observer.disconnected();
+            *shared.reader_finished.0.lock().unwrap() = true;
+            shared.reader_finished.1.notify_all();
         })
         .expect("harness host reader thread starts");
 }

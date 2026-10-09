@@ -322,31 +322,30 @@ impl EventObserver for RuntimeEventObserver {
             *complete = false;
         }
         let events = self.events.clone();
-        let _ = std::thread::Builder::new()
-            .name("artifact-crash-recovery".into())
-            .spawn(move || {
-                let Ok(_guard) = recovery_gate.lock() else {
-                    return;
-                };
-                match artifacts.recover_interrupted(&store, false, chrono::Utc::now().timestamp()) {
-                    Ok(recovered) => {
-                        for conversation_id in recovered {
-                            crate::event_sink::emit(
-                                events.as_ref(),
-                                EventScope::Everyone,
-                                HARNESS_RESYNCHRONISE,
-                                conversation_id,
-                            );
-                        }
-                        if let Ok(mut complete) = recovery_complete.lock() {
-                            *complete = true;
-                        }
-                    }
-                    Err(_) => {
-                        eprintln!("[harness-host] local output recovery is waiting for storage");
-                    }
+        // This callback runs on the owned reader thread. Its completion is the
+        // fence that permits replacement, so recovery must not escape into a
+        // delayed task that could later scan the replacement's new streams.
+        let Ok(_guard) = recovery_gate.lock() else {
+            return;
+        };
+        match artifacts.recover_interrupted(&store, false, chrono::Utc::now().timestamp()) {
+            Ok(recovered) => {
+                for conversation_id in recovered {
+                    crate::event_sink::emit(
+                        events.as_ref(),
+                        EventScope::Everyone,
+                        HARNESS_RESYNCHRONISE,
+                        conversation_id,
+                    );
                 }
-            });
+                if let Ok(mut complete) = recovery_complete.lock() {
+                    *complete = true;
+                }
+            }
+            Err(_) => {
+                eprintln!("[harness-host] local output recovery is waiting for storage");
+            }
+        }
     }
 
     fn epoch_failed(&self, active_turns: Vec<(String, String)>, category: &'static str) {

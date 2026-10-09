@@ -37,6 +37,10 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
   - Never block an OS callback, and never allow a Rust panic to cross an FFI callback boundary.
   - Bound all queues, retries, and cancellation grace periods.
   - See [`docs/architecture/reliability.md`](docs/architecture/reliability.md).
+- **Verification Is Parallel And Mandatory (`fast-test-case-verify`):**
+  - Full verification is ONLY `bash scripts/agents/agent-verify`. Never run subsystem test suites one after another, and never loop the full suite while coding.
+  - While coding, run only the single test file you touch. Run `agent-verify` once before `Done`.
+  - See [`.agents/skills/fast-test-case-verify/SKILL.md`](.agents/skills/fast-test-case-verify/SKILL.md).
 - **Naming Authority:**
   - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**.
   - See [`docs/architecture/naming.md`](docs/architecture/naming.md).
@@ -102,6 +106,7 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Bug Fix Protocol:** [`.agents/skills/bug-fix/SKILL.md`](.agents/skills/bug-fix/SKILL.md)
 - **Planned Feature Protocol:** [`.agents/skills/feature-development/SKILL.md`](.agents/skills/feature-development/SKILL.md)
 - **Monolith Refactoring:** [`.agents/skills/refactoring-giant-files/SKILL.md`](.agents/skills/refactoring-giant-files/SKILL.md)
+- **Fast Test Case Verify (parallel, nothing skipped):** [`.agents/skills/fast-test-case-verify/SKILL.md`](.agents/skills/fast-test-case-verify/SKILL.md)
 - **Interactive Probing:** [`.agents/skills/node-repl-testing/SKILL.md`](.agents/skills/node-repl-testing/SKILL.md)
 - **Isolated Desktop QA and WebKit Debugging:** [`.agents/skills/isolated-desktop-qa/SKILL.md`](.agents/skills/isolated-desktop-qa/SKILL.md)
 - **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)
@@ -124,33 +129,15 @@ export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/da
 
 ## Master Verification Gates
 
-Run the automated monorepo gate runner:
+Mandatory, and the only full-verification path (parallel, low priority, bounded, self-cleaning; follow `fast-test-case-verify`):
 
 ```bash
-bash scripts/agents/agent-verify
+bash scripts/agents/agent-verify                           # every gate, before Done
+bash scripts/agents/agent-verify --only desktop-ui,core-test   # iterate on one subsystem
+bash scripts/agents/agent-verify --with-build              # also the desktop release bundle check
 ```
 
-Or run the verification commands for the affected subsystems individually before marking any task `Done`:
+Gates: line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-typecheck, desktop-ui, desktop-legacy, reliability-faults, go, engine-rust, tauri-rust.
+Do not hand-run the underlying commands in sequence. Add any new gate to `scripts/agents/agent-verify`.
 
-```bash
-# macOS Native Environment (required for Rust crates)
-export PATH="$HOME/.cargo/bin:$PATH"
-export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin:$LIBRARY_PATH"
-
-# Core TypeScript
-npm --prefix packages/core run typecheck && npm --prefix packages/core test
-
-# Desktop TypeScript
-npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test:ui
-
-# Desktop Rust Shell
-cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
-
-# Rust Engines (Audio)
-cd packages/engine && cargo test
-
-# Go API Gateway
-cd services/api && go vet ./... && go test ./...
-```
-
-Never label a task `Done` until every applicable gate passes cleanly.
+Never label a task `Done` until `agent-verify` passes cleanly.

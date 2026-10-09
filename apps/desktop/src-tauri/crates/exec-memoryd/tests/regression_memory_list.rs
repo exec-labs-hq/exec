@@ -12,10 +12,12 @@ use memory_v2::migrated_database;
 #[test]
 fn list_memories_filters_by_status_query_and_project_before_paginating() {
     let mut conn = migrated_database();
+    let a = memory_v2::project(&conn, "project-a");
+    let b = memory_v2::project(&conn, "project-b");
     let active = insert_memory_text(
         &mut conn,
         MemoryScopeKind::Project,
-        Some("proj_a"),
+        Some(&a.project_id),
         "Use pnpm",
         "Use pnpm for installs.",
         &["pnpm"],
@@ -24,7 +26,7 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
     let second_active = insert_memory_text(
         &mut conn,
         MemoryScopeKind::Project,
-        Some("proj_a"),
+        Some(&a.project_id),
         "Use yarn",
         "Use yarn only for the legacy workspace.",
         &["yarn"],
@@ -33,7 +35,7 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
     let archived = insert_memory_text(
         &mut conn,
         MemoryScopeKind::Project,
-        Some("proj_a"),
+        Some(&a.project_id),
         "Old deploy step",
         "Use the retired deploy command.",
         &["deploy"],
@@ -42,7 +44,7 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
     insert_memory_text(
         &mut conn,
         MemoryScopeKind::Project,
-        Some("proj_b"),
+        Some(&b.project_id),
         "Other project",
         "This must never appear in proj_a.",
         &["other"],
@@ -54,7 +56,7 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
         &conn,
         Some(MemoryStatus::Active),
         Some("pnpm"),
-        Some("proj_a"),
+        Some(&a.project_id),
         20,
         None,
     )
@@ -68,7 +70,7 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
         &conn,
         Some(MemoryStatus::Archived),
         None,
-        Some("proj_a"),
+        Some(&a.project_id),
         20,
         None,
     )
@@ -76,7 +78,8 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
     assert_eq!(archived_page.memories.len(), 1);
     assert_eq!(archived_page.memories[0].id, archived.id);
 
-    let all_page = list_memories(&conn, None, Some("deploy"), Some("proj_a"), 1, None).unwrap();
+    let all_page =
+        list_memories(&conn, None, Some("deploy"), Some(&a.project_id), 1, None).unwrap();
     assert_eq!(all_page.memories.len(), 1);
     assert_eq!(all_page.memories[0].id, archived.id);
     assert!(all_page.next_cursor.is_none());
@@ -85,7 +88,7 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
         &conn,
         Some(MemoryStatus::Active),
         None,
-        Some("proj_a"),
+        Some(&a.project_id),
         1,
         None,
     )
@@ -98,7 +101,7 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
         &conn,
         Some(MemoryStatus::Active),
         None,
-        Some("proj_a"),
+        Some(&a.project_id),
         1,
         Some(next_cursor),
     )
@@ -117,10 +120,11 @@ fn list_memories_filters_by_status_query_and_project_before_paginating() {
 #[test]
 fn list_memories_treats_search_wildcards_as_literal_text() {
     let mut conn = migrated_database();
+    let a = memory_v2::project(&conn, "project-a");
     let literal = insert_memory_text(
         &mut conn,
         MemoryScopeKind::Project,
-        Some("proj_a"),
+        Some(&a.project_id),
         r"Use 100% of build_cache\logs",
         "Literal search metacharacters belong to this title.",
         &[],
@@ -129,7 +133,7 @@ fn list_memories_treats_search_wildcards_as_literal_text() {
     insert_memory_text(
         &mut conn,
         MemoryScopeKind::Project,
-        Some("proj_a"),
+        Some(&a.project_id),
         "Use 100x of buildXcache logs",
         "This title must not match wildcards from another title.",
         &[],
@@ -137,7 +141,7 @@ fn list_memories_treats_search_wildcards_as_literal_text() {
     .unwrap();
 
     for query in ["%", "_", r"\"] {
-        let page = list_memories(&conn, None, Some(query), Some("proj_a"), 20, None).unwrap();
+        let page = list_memories(&conn, None, Some(query), Some(&a.project_id), 20, None).unwrap();
         assert_eq!(
             page.memories.len(),
             1,

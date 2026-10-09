@@ -6,7 +6,6 @@ use crate::judge_types::{
     DraftedLesson, JudgeAnswers, JudgeError, JudgeRequest, WriterError, WriterRequest,
 };
 use crate::outcomes::RememberOutcome;
-use crate::responses::MemorySearchPage;
 
 /// Opaque state a step carries. The daemon echoes it back untouched, so memoryd
 /// stays stateless per request. At most `MAX_STATE_BYTES`.
@@ -25,23 +24,14 @@ impl StepState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
+// One bounded IPC frame owns this record; preserve the public match API without
+// a separate heap allocation for every successful intake response.
+#[allow(clippy::large_enum_variant)]
 pub enum IntakeStep {
     Done {
         outcome: RememberOutcome,
     },
     NeedsJudge {
-        state: StepState,
-        request: JudgeRequest,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "step", rename_all = "snake_case")]
-pub enum SearchStep {
-    Done {
-        page: MemorySearchPage,
-    },
-    NeedsRerank {
         state: StepState,
         request: JudgeRequest,
     },

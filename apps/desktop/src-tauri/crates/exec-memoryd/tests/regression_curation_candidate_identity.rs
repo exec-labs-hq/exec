@@ -51,6 +51,16 @@ fn queued_job(conn: &mut Connection, session: &str, project_id: &str) -> (String
         [format!("{session}-fingerprint"), job_id.clone()],
     )
     .unwrap();
+    exec_memoryd::curation::checkpoint::save(
+        conn,
+        &job_id,
+        &format!("{session}-fingerprint"),
+        "l4",
+        &serde_json::json!({
+            "story": { "scope_kind": "project", "scope_id": project_id }
+        }),
+    )
+    .unwrap();
     (job_id, event_id)
 }
 
@@ -82,13 +92,25 @@ fn candidate_id(result: &serde_json::Value) -> String {
 #[test]
 fn identical_lessons_in_different_projects_keep_separate_candidates() {
     let mut conn = memory_v2::migrated_database();
-    let (first_job, first_event) = queued_job(&mut conn, "session-a", "proj_a");
-    let (second_job, second_event) = queued_job(&mut conn, "session-b", "proj_b");
+    let proj_a = memory_v2::project(&conn, "proj_a").project_id;
+    let proj_b = memory_v2::project(&conn, "proj_b").project_id;
+    let (first_job, first_event) = queued_job(&mut conn, "session-a", proj_a.as_str());
+    let (second_job, second_event) = queued_job(&mut conn, "session-b", proj_b.as_str());
 
-    let first =
-        commit_drafted_lesson(&mut conn, &first_job, &lesson("proj_a", first_event), 1).unwrap();
-    let second =
-        commit_drafted_lesson(&mut conn, &second_job, &lesson("proj_b", second_event), 2).unwrap();
+    let first = commit_drafted_lesson(
+        &mut conn,
+        &first_job,
+        &lesson(proj_a.as_str(), first_event),
+        1,
+    )
+    .unwrap();
+    let second = commit_drafted_lesson(
+        &mut conn,
+        &second_job,
+        &lesson(proj_b.as_str(), second_event),
+        2,
+    )
+    .unwrap();
 
     assert_ne!(candidate_id(&first), candidate_id(&second));
     let count: i64 = conn
@@ -103,8 +125,9 @@ fn identical_lessons_in_different_projects_keep_separate_candidates() {
 fn replay_after_review_never_creates_a_second_candidate() {
     for status in ["approved", "dismissed"] {
         let mut conn = memory_v2::migrated_database();
-        let (job_id, event_id) = queued_job(&mut conn, status, "proj_replay");
-        let drafted = lesson("proj_replay", event_id);
+        let proj_replay = memory_v2::project(&conn, "proj_replay").project_id;
+        let (job_id, event_id) = queued_job(&mut conn, status, proj_replay.as_str());
+        let drafted = lesson(proj_replay.as_str(), event_id);
         let first = commit_drafted_lesson(&mut conn, &job_id, &drafted, 1).unwrap();
         let id = candidate_id(&first);
         conn.execute(
@@ -127,8 +150,9 @@ fn replay_after_review_never_creates_a_second_candidate() {
 #[test]
 fn skipped_exact_active_lesson_confirms_without_candidate() {
     let mut conn = memory_v2::migrated_database();
-    let (job_id, event_id) = queued_job(&mut conn, "active-skip", "proj_skip");
-    let mut drafted = lesson("proj_skip", event_id);
+    let proj_skip = memory_v2::project(&conn, "proj_skip").project_id;
+    let (job_id, event_id) = queued_job(&mut conn, "active-skip", proj_skip.as_str());
+    let mut drafted = lesson(proj_skip.as_str(), event_id);
     let memory = insert_memory(
         &mut conn,
         &MemoryDraft::tidy(drafted.lesson.clone().unwrap()).unwrap(),
@@ -151,7 +175,7 @@ fn skipped_exact_active_lesson_confirms_without_candidate() {
         .unwrap();
     let confirmed: i64 = conn
         .query_row(
-            "SELECT confirmed_count FROM memories WHERE id = ?1",
+            "SELECT confirmed_count FROM memory_usage WHERE memory_id = ?1",
             [&memory.id],
             |row| row.get(0),
         )
@@ -162,8 +186,9 @@ fn skipped_exact_active_lesson_confirms_without_candidate() {
 #[test]
 fn replayed_exact_active_lesson_does_not_confirm_twice() {
     let mut conn = memory_v2::migrated_database();
-    let (job_id, event_id) = queued_job(&mut conn, "active-replay", "proj_replay");
-    let drafted = lesson("proj_replay", event_id);
+    let proj_replay = memory_v2::project(&conn, "proj_replay").project_id;
+    let (job_id, event_id) = queued_job(&mut conn, "active-replay", proj_replay.as_str());
+    let drafted = lesson(proj_replay.as_str(), event_id);
     let memory = insert_memory(
         &mut conn,
         &MemoryDraft::tidy(drafted.lesson.clone().unwrap()).unwrap(),
@@ -177,7 +202,7 @@ fn replayed_exact_active_lesson_does_not_confirm_twice() {
     let replay = commit_drafted_lesson(&mut conn, &job_id, &drafted, 2).unwrap();
     let confirmed: i64 = conn
         .query_row(
-            "SELECT confirmed_count FROM memories WHERE id = ?1",
+            "SELECT confirmed_count FROM memory_usage WHERE memory_id = ?1",
             [&memory.id],
             |row| row.get(0),
         )
@@ -189,8 +214,9 @@ fn replayed_exact_active_lesson_does_not_confirm_twice() {
 #[test]
 fn skipped_exact_archived_lesson_blocks_without_candidate() {
     let mut conn = memory_v2::migrated_database();
-    let (job_id, event_id) = queued_job(&mut conn, "archived-skip", "proj_skip");
-    let mut drafted = lesson("proj_skip", event_id);
+    let proj_skip = memory_v2::project(&conn, "proj_skip").project_id;
+    let (job_id, event_id) = queued_job(&mut conn, "archived-skip", proj_skip.as_str());
+    let mut drafted = lesson(proj_skip.as_str(), event_id);
     let memory = insert_memory(
         &mut conn,
         &MemoryDraft::tidy(drafted.lesson.clone().unwrap()).unwrap(),

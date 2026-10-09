@@ -11,7 +11,7 @@ use crate::fingerprint::{id_for, memory_fingerprint, normalize};
 use crate::intake::scan;
 
 use super::writer_relation::{candidate_relation, canonical_scope, relation_name, scope_kind_name};
-use super::{checkpoint, score_retention};
+use super::{checkpoint, confidence, score_retention};
 
 pub fn evidence_is_valid(lesson: &DraftedLesson, story_event_ids: &[String]) -> bool {
     lesson.lesson.is_none()
@@ -61,6 +61,7 @@ pub fn commit_drafted_lesson(
         Some(raw) => {
             let draft =
                 MemoryDraft::tidy(raw.clone()).map_err(MemoryProtocolError::InvalidRequest)?;
+            super::writer_scope::validate(&tx, job_id, &trajectory_id, &draft)?;
             validate_evidence(&tx, &trajectory_id, &lesson.evidence_event_ids)?;
             let actor = Actor::agent(Some(lesson.writer_harness_id.clone()));
             match scan::apply_exact_outcome(&tx, &draft, &actor)? {
@@ -68,6 +69,7 @@ pub fn commit_drafted_lesson(
                 None if is_skip(lesson) => (None, None),
                 None => {
                     let scores = score_retention::l1_scores(&tx, job_id)?;
+                    let confidence = confidence::score(&tx, &trajectory_id)?;
                     (
                         Some(insert_scan_candidate(
                             &tx,
@@ -75,6 +77,7 @@ pub fn commit_drafted_lesson(
                             &draft,
                             lesson,
                             scores.as_deref(),
+                            confidence,
                             now,
                         )?),
                         None,
@@ -99,6 +102,7 @@ fn insert_scan_candidate(
     draft: &MemoryDraft,
     lesson: &DraftedLesson,
     scores: Option<&str>,
+    confidence: f64,
     now: i64,
 ) -> Result<String, MemoryProtocolError> {
     let (relation, target_memory_id) = candidate_relation(tx, draft, lesson)?;
@@ -110,7 +114,7 @@ fn insert_scan_candidate(
          (id, scope_kind, scope_id, title, body, labels, applies_when, refs_json, status, origin,
           confidence, content_hash, created_at, source_trajectory_id, relation, target_memory_id,
           writer_harness_id, scores_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', 'scan', 1.0, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', 'scan', ?16, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT(id) DO NOTHING",
         params![
             candidate_id,
@@ -128,6 +132,7 @@ fn insert_scan_candidate(
             target_memory_id,
             lesson.writer_harness_id,
             scores,
+            confidence,
         ],
     )
     .map_err(internal)?;

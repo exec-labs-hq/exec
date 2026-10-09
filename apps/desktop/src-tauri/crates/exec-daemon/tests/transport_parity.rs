@@ -22,6 +22,11 @@ use exec_domain::store::orchestration::{
 };
 
 fn scratch_root(label: &str) -> PathBuf {
+    native_account::isolate_memory_child();
+    assert!(
+        std::env::var_os("EXEC_MEMORYD_BINARY").is_some(),
+        "every remote fixture must isolate memory before boot"
+    );
     // Keep real Unix socket paths short and free of macOS /tmp and /var aliases.
     let dir = PathBuf::from("/tmp")
         .canonicalize()

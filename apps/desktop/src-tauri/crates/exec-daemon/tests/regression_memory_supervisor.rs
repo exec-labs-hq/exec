@@ -8,16 +8,16 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use exec_daemon::memory::MemorySupervisor;
-use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::{run_migrations, DbHandle};
-use exec_memoryd::health::HealthTracker;
-use exec_memoryd::server::run_query_server;
 use exec_memoryd::shutdown::ShutdownSignal;
+
+#[path = "support/memory_supervisor_fixture.rs"]
+mod memory_supervisor_fixture;
 
 struct TempDir(PathBuf);
 impl TempDir {
     fn new() -> Self {
-        let p = std::env::temp_dir().join(format!("exec_test_supervisor_{}", Uuid::new_v4()));
+        let p = std::path::PathBuf::from("/tmp")
+            .join(format!("es-{}", &Uuid::new_v4().to_string()[..8]));
         fs::create_dir_all(&p).expect("create temp dir");
         Self(p)
     }
@@ -114,13 +114,13 @@ async fn supervisor_restarts_a_child_that_exits_after_becoming_healthy() {
     let fake_bin = tmp.path().join("exiting_child");
     fs::write(
         &fake_bin,
-        "#!/bin/sh\ncount=0\n[ -f \"$2/launches\" ] && count=$(cat \"$2/launches\")\nprintf '%s' $((count + 1)) > \"$2/launches\"\nsleep 0.2\n",
+        "#!/bin/sh\nprintf '%s' \"$4\" > \"$2/child-owner\"\ncount=0\n[ -f \"$2/launches\" ] && count=$(cat \"$2/launches\")\nprintf '%s' $((count + 1)) > \"$2/launches\"\nsleep 0.2\n",
     )
     .expect("write fake child");
     fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).expect("chmod +x");
 
     let supervisor = Arc::new(
-        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(1))
+        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(3))
             .expect("supervisor initialized"),
     );
     let shutdown = start_healthy_memory_fixture(&supervisor).await;
@@ -130,7 +130,7 @@ async fn supervisor_restarts_a_child_that_exits_after_becoming_healthy() {
         .expect("first child becomes healthy");
 
     let launches = tmp.path().join("memory").join("launches");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let count = fs::read_to_string(&launches)
             .ok()
@@ -154,13 +154,13 @@ async fn explicit_stop_does_not_restart_the_memory_child() {
     let fake_bin = tmp.path().join("long_running_child");
     fs::write(
         &fake_bin,
-        "#!/bin/sh\ncount=0\n[ -f \"$2/launches\" ] && count=$(cat \"$2/launches\")\nprintf '%s' $((count + 1)) > \"$2/launches\"\nsleep 5\n",
+        "#!/bin/sh\nprintf '%s' \"$4\" > \"$2/child-owner\"\ncount=0\n[ -f \"$2/launches\" ] && count=$(cat \"$2/launches\")\nprintf '%s' $((count + 1)) > \"$2/launches\"\nsleep 5\n",
     )
     .expect("write fake child");
     fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).expect("chmod +x");
 
     let supervisor = Arc::new(
-        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(1))
+        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(3))
             .expect("supervisor initialized"),
     );
     let shutdown = start_healthy_memory_fixture(&supervisor).await;
@@ -200,11 +200,11 @@ fn launch_count(root: &std::path::Path) -> u32 {
 async fn explicit_restart_restores_post_boot_crash_recovery() {
     let tmp = TempDir::new();
     let fake_bin = tmp.path().join("restartable_child");
-    fs::write(&fake_bin, "#!/bin/sh\ncount=0\n[ -f \"$2/launches\" ] && count=$(cat \"$2/launches\")\ncount=$((count + 1))\nprintf '%s' $count > \"$2/launches\"\n[ $count -eq 1 ] && sleep 5 || sleep 0.2\n")
+    fs::write(&fake_bin, "#!/bin/sh\nprintf '%s' \"$4\" > \"$2/child-owner\"\ncount=0\n[ -f \"$2/launches\" ] && count=$(cat \"$2/launches\")\ncount=$((count + 1))\nprintf '%s' $count > \"$2/launches\"\n[ $count -eq 1 ] && sleep 5 || sleep 0.2\n")
         .unwrap();
     fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).unwrap();
     let supervisor = Arc::new(
-        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(1)).unwrap(),
+        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(3)).unwrap(),
     );
     let shutdown = start_healthy_memory_fixture(&supervisor).await;
     supervisor.start().await.unwrap();
@@ -217,7 +217,7 @@ async fn explicit_restart_restores_post_boot_crash_recovery() {
 }
 
 async fn wait_for_launches(root: &std::path::Path, expected: u32) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while launch_count(root) < expected {
         assert!(
             tokio::time::Instant::now() < deadline,
@@ -228,30 +228,28 @@ async fn wait_for_launches(root: &std::path::Path, expected: u32) {
 }
 
 async fn start_healthy_memory_fixture(supervisor: &MemorySupervisor) -> ShutdownSignal {
-    let config = MemoryConfig::new(supervisor.manager().query_socket().parent().unwrap());
-    config.ensure_directories().unwrap();
-    let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
-    db.with_writer(|conn| run_migrations(conn).unwrap());
-    let shutdown = ShutdownSignal::new();
-    let socket = supervisor.manager().query_socket().to_path_buf();
-    let server_socket = socket.clone();
-    let server_shutdown = shutdown.clone();
-    tokio::spawn(async move {
-        let _ = run_query_server(
-            &server_socket,
-            db,
-            Arc::new(HealthTracker::new()),
-            server_shutdown,
-        )
-        .await;
-    });
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-    while !socket.exists() {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "fixture socket bound"
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    shutdown
+    memory_supervisor_fixture::start(supervisor, true).await
+}
+
+#[tokio::test]
+async fn an_unrelated_ready_socket_cannot_approve_a_sleeping_child() {
+    let tmp = TempDir::new();
+    let fake_bin = tmp.path().join("unrelated_child");
+    fs::write(&fake_bin, "#!/bin/sh\nsleep 5\n").unwrap();
+    fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    let supervisor = Arc::new(
+        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_millis(200)).unwrap(),
+    );
+    let shutdown = memory_supervisor_fixture::start(&supervisor, false).await;
+    assert!(
+        supervisor.manager().check_health().await,
+        "the unrelated owner reports normal Ready"
+    );
+    assert!(
+        supervisor.start().await.is_err(),
+        "normal health cannot authenticate the spawned child"
+    );
+    assert!(!supervisor.is_child_running());
+    supervisor.stop();
+    shutdown.shutdown();
 }

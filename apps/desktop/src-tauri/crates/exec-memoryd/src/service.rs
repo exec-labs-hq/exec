@@ -22,9 +22,10 @@ pub struct MemoryService {
 
 impl MemoryService {
     pub fn new(config: MemoryDaemonConfig) -> Self {
+        let health = Arc::new(HealthTracker::new().with_owner_token(config.owner_token.clone()));
         Self {
             config,
-            health: Arc::new(HealthTracker::new()),
+            health,
             shutdown: ShutdownCoordinator::new(),
         }
     }
@@ -34,14 +35,50 @@ impl MemoryService {
     }
 
     pub async fn run(self) -> Result<(), MemoryProtocolError> {
+        let ownership = Arc::new(crate::ownership::MemoryOwnership::acquire(
+            &self.config.data_dir,
+            &self.config.notes_root,
+        )?);
         self.config.ensure_directories()?;
+        let parent_task = if self.config.parent_lifetime_stdin {
+            let shutdown = self.shutdown.clone();
+            Some(tokio::spawn(async move {
+                if let Err(error) = crate::parent_lifetime::watch(shutdown.clone()).await {
+                    eprintln!("[exec-memoryd] Parent lifetime watch failed: {error}");
+                    shutdown.shutdown();
+                }
+            }))
+        } else {
+            None
+        };
 
+        crate::socket_ownership::ensure_no_live_listener(&self.config.query_socket_path).await?;
+        crate::socket_ownership::ensure_no_live_listener(&self.config.ingest_socket_path).await?;
+        ownership.revalidate()?;
         // 1. Open database connection and run forward migrations
-        let db = Arc::new(DbHandle::open(&self.config.db_path)?);
+        let db = Arc::new(DbHandle::open(&self.config.db_path)?.with_ownership(ownership));
         db.with_write(|c| {
             run_migrations(c).map_err(|e| MemoryProtocolError::Internal(e.to_string()))
         })
         .await?;
+        let notes_root = self.config.notes_root.clone();
+        let recovery = self.config.recovery_dir.clone();
+        db.with_write(move |conn| crate::db::note_runtime::configure(conn, &notes_root, &recovery))
+            .await?;
+        // Recovery is installed here at cutover, before replay or any readiness.
+        db.with_write(crate::db::write_operations::recover_pending)
+            .await?;
+        // Retired-storage removal is housekeeping: a stubborn entry is retried on the next
+        // start and must never keep memory from serving.
+        let data_dir = self.config.data_dir.clone();
+        match tokio::task::spawn_blocking(move || crate::legacy_cleanup::cleanup(&data_dir)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => eprintln!("[exec-memoryd] Legacy storage cleanup deferred: {error}"),
+            Err(error) => eprintln!("[exec-memoryd] Legacy storage cleanup stopped: {error}"),
+        }
+        if self.shutdown.is_triggered() {
+            return Ok(());
+        }
         db.with_write(|conn| crate::judge::cache::prune_startup(conn))
             .await?;
         let judge_gates = Arc::new(crate::judge::gates::Gates::default());
@@ -54,7 +91,7 @@ impl MemoryService {
         self.health.set(ServiceHealth::Ready);
 
         // 3. Spawn Query Server
-        let q_task = {
+        let mut q_task = {
             let socket_path = self.config.query_socket_path.clone();
             let db_c = db.clone();
             let health_c = self.health.clone();
@@ -78,7 +115,7 @@ impl MemoryService {
         };
 
         // 4. Spawn Ingest Server
-        let ing_task = {
+        let mut ing_task = {
             let socket_path = self.config.ingest_socket_path.clone();
             let db_c = db.clone();
             let home_str = self.config.home_dir_string();
@@ -91,7 +128,7 @@ impl MemoryService {
         };
 
         // 5. Spawn Background Source Scanner
-        let scan_task = {
+        let mut scan_task = {
             let db_c = db.clone();
             let home_str = self.config.home_dir_string();
             let sig = self.shutdown.subscribe();
@@ -100,7 +137,7 @@ impl MemoryService {
             })
         };
 
-        let curation_task = {
+        let mut curation_task = {
             let db_c = db.clone();
             let sig = self.shutdown.subscribe();
             tokio::spawn(async move {
@@ -108,7 +145,7 @@ impl MemoryService {
             })
         };
 
-        let spool_task = {
+        let mut spool_task = {
             let db_c = db.clone();
             let spool = spool_mgr;
             let home_str = self.config.home_dir_string();
@@ -117,7 +154,7 @@ impl MemoryService {
         };
 
         // 6. Spawn Background Queue Worker
-        let worker_task = {
+        let mut worker_task = {
             let db_c = db.clone();
             let home_path = self.config.home_dir.clone().unwrap_or_else(|| {
                 std::env::var("HOME")
@@ -136,14 +173,31 @@ impl MemoryService {
             _ = main_sig.recv() => {
                 println!("[exec-memoryd] Shutdown signal received, exiting gracefully...");
             }
-            _ = q_task => {}
-            _ = ing_task => {}
-            _ = scan_task => {}
-            _ = curation_task => {}
-            _ = spool_task => {}
-            _ = worker_task => {}
+            _ = &mut q_task => {}
+            _ = &mut ing_task => {}
+            _ = &mut scan_task => {}
+            _ = &mut curation_task => {}
+            _ = &mut spool_task => {}
+            _ = &mut worker_task => {}
         }
 
+        self.shutdown.shutdown();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        for mut task in [
+            q_task,
+            ing_task,
+            scan_task,
+            curation_task,
+            spool_task,
+            worker_task,
+        ] {
+            if !task.is_finished() && tokio::time::timeout_at(deadline, &mut task).await.is_err() {
+                task.abort();
+            }
+        }
+        if let Some(task) = parent_task {
+            task.abort();
+        }
         Ok(())
     }
 }

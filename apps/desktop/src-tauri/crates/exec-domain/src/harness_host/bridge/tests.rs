@@ -3,6 +3,12 @@ use super::transport::harness_host_diagnostic;
 use super::types::NORMAL_QUEUE_CAPACITY;
 use super::*;
 
+#[path = "epoch_recovery_tests.rs"]
+mod epoch_recovery_tests;
+
+#[path = "content_epoch_tests.rs"]
+mod content_epoch_tests;
+
 #[test]
 fn ordinary_host_diagnostics_are_not_labelled_as_errors() {
     assert_eq!(
@@ -32,6 +38,8 @@ struct RecordingObserver {
     quarantines: Mutex<Vec<QuarantineRecord>>,
     failed_turns: Mutex<Vec<QuarantineRecord>>,
     disconnects: AtomicUsize,
+    block_disconnect: AtomicBool,
+    disconnect_release: (Mutex<bool>, Condvar),
     next_failure: Mutex<Option<ObserveError>>,
     epoch_failures: Mutex<Vec<EpochFailure>>,
     content_requests: AtomicUsize,
@@ -119,6 +127,13 @@ impl EventObserver for RecordingObserver {
     }
     fn disconnected(&self) {
         self.disconnects.fetch_add(1, Ordering::SeqCst);
+        if self.block_disconnect.load(Ordering::SeqCst) {
+            let (released, signal) = &self.disconnect_release;
+            let mut released = released.lock().unwrap();
+            while !*released {
+                released = signal.wait(released).unwrap();
+            }
+        }
     }
     fn epoch_failed(&self, active_turns: Vec<(String, String)>, category: &'static str) {
         self.epoch_failures
@@ -174,6 +189,8 @@ fn shared_with_writer(observer: Arc<RecordingObserver>, writer: Arc<HostWriter>)
         _tracked: Mutex::new(None),
         ready: OnceLock::new(),
         shutting_down: Mutex::new(false),
+        terminal: AtomicBool::new(false),
+        reader_finished: (Mutex::new(true), Condvar::new()),
         next_request_id: Mutex::new(0),
         quarantined_sessions: Mutex::new(HashSet::new()),
         active_turns: Mutex::new(HashMap::new()),

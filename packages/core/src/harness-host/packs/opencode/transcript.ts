@@ -18,6 +18,7 @@ import {
   type ArtifactContentClient,
   type PreparedContentBlock,
 } from '../../transcriptV2.js';
+import { toolTitle } from '../../toolTitle.js';
 import type { OpenCodeMessage } from '../../transport/opencode.js';
 
 export interface OpenCodeTranscriptSession extends AdapterSession {
@@ -231,7 +232,7 @@ export class OpenCodeTranscriptMapper {
       nativeItemId: callId,
       revision,
       semanticType: 'tool.call',
-      title: string(state.title) ?? string(part.tool) ?? 'OpenCode tool',
+      title: toolTitle({ title: state.title, toolName: part.tool, fallback: 'OpenCode tool' }),
       normalizedStatus: normalizeToolStatus(state.status),
       ...(string(state.status) ? { nativeStatus: string(state.status) } : {}),
       blocks: inlinePreparedBlocks(canonicalKey, prepared),

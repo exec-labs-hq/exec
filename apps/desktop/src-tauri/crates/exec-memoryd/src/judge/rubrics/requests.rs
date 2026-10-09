@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use exec_memory_protocol::{JudgeRequest, MemoryDraft, QuestionSpec, SimilarMemory};
 use serde_json::{json, Value};
 
-use super::super::thresholds::{EVENTS_PER_CALL, SEARCH_RERANK_MAX_CANDIDATES, SUSPECTS_MAX};
+use super::super::thresholds::{EVENTS_PER_CALL, SUSPECTS_MAX};
 use super::definitions::{
     label_choice, labels, rubric_hash, DOMAIN_TEXT, EVENT_ROLES, EVENT_ROLE_LABELS, EVIDENCE_TEXT,
-    FALSE_TEXT, INTAKE, LABEL_TEXT, MATCH_TEXT, OUTCOME_TEXT, RELATION, RELATION_TEXT,
-    RELEVANCE_TEXT, ROLE_TEXT, SCOPE_TEXT, SEARCH_RELEVANCE, SENSITIVE_TEXT, TRIAGE, TRUE_TEXT,
+    FALSE_TEXT, INTAKE, LABEL_TEXT, MATCH_TEXT, OUTCOME_TEXT, RELATION, RELATION_TEXT, ROLE_TEXT,
+    SCOPE_TEXT, SENSITIVE_TEXT, TRIAGE, TRUE_TEXT,
 };
 use crate::fingerprint::{canonical_json, sha256_hex};
 
@@ -114,23 +114,6 @@ pub fn relation(draft: &MemoryDraft, existing: &SimilarMemory, model: &str) -> J
         RELATION,
         model,
         json!({ "draft": draft_state(draft), "existing": card(existing) }),
-        questions,
-    )
-}
-
-/// One yes/no question per candidate (`m1` through `m16`).
-pub fn search_relevance(task: &str, cards: &[SimilarMemory], model: &str) -> JudgeRequest {
-    let mut memories = serde_json::Map::new();
-    let mut questions = Vec::new();
-    for (index, memory) in cards.iter().take(SEARCH_RERANK_MAX_CANDIDATES).enumerate() {
-        let key = format!("m{}", index + 1);
-        memories.insert(key.clone(), card(memory));
-        questions.push((key, noul(RELEVANCE_TEXT)));
-    }
-    finish(
-        SEARCH_RELEVANCE,
-        model,
-        json!({ "task": task, "memories": Value::Object(memories) }),
         questions,
     )
 }

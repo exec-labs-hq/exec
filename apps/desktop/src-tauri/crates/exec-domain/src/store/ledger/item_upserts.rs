@@ -57,10 +57,17 @@ impl Store {
         } else {
             None
         };
+        // A blank label would hide the tool's name for good, so only text a
+        // reader can see is stored; readers fall back on the semantic type.
+        let label = event
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !title.is_empty());
         let payload_json = serde_json::to_string(&serde_json::json!({
             "kind": "item_upsert",
             "itemId": event.native_item_id,
-            "label": event.title,
+            "label": label,
             "status": event.normalized_status.to_string(),
             "semanticType": event.semantic_type,
         }))

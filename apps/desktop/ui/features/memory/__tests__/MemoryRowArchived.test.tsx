@@ -51,7 +51,7 @@ describe('MemoryRow archived presentation', () => {
     expect(host.textContent).toContain('Archived');
     expect(host.firstElementChild?.className).not.toContain('opacity-70');
     expect(host.querySelector('h3')?.className).toContain('text-muted-foreground');
-    expect(host.textContent).toContain('Restore');
+    expect(host.querySelector('[aria-label="Restore Check lockfile"]')).not.toBeNull();
     expect(host.querySelector('[data-memory-row-status]')?.className).toContain('items-center');
     expect(host.querySelector('[data-memory-row-chevron]')?.className).toContain('justify-center');
   });

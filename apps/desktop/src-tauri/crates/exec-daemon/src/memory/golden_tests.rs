@@ -101,6 +101,8 @@ fn exact_fixture_quality_accepts_perfect_coverage() {
 #[test]
 fn requires_the_selected_label_and_margin() {
     let target = SimilarMemory {
+        path: None,
+        read_ref: None,
         id: "target".into(),
         title: "x".into(),
         first_lines: vec![],
@@ -128,6 +130,8 @@ fn requires_the_selected_label_and_margin() {
 #[test]
 fn archived_match_uses_its_lower_floor_without_an_active_match_margin() {
     let target = SimilarMemory {
+        path: None,
+        read_ref: None,
         id: "target".into(),
         title: "x".into(),
         first_lines: vec![],

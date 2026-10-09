@@ -5,10 +5,11 @@ use exec_memory_protocol::{
     Via,
 };
 use exec_memoryd::db::queries_memory_state::archive_memory;
-use exec_memoryd::db::run_migrations;
-use exec_memoryd::intake::{intake_prepare, FakeJudge};
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+use exec_memoryd::intake::FakeJudge;
 
-fn draft(title: &str, lines: &[&str]) -> RawDraft {
+fn draft(scope_id: &str, title: &str, lines: &[&str]) -> RawDraft {
     RawDraft {
         title: title.into(),
         lines: lines.iter().map(|line| (*line).into()).collect(),
@@ -16,20 +17,20 @@ fn draft(title: &str, lines: &[&str]) -> RawDraft {
         applies_when: None,
         refs: vec![],
         scope_kind: MemoryScopeKind::Project,
-        scope_id: Some("proj_agent_intake".into()),
+        scope_id: Some(scope_id.into()),
     }
 }
 
 #[test]
 fn an_agent_decision_is_applied_and_sensitive_text_is_never_stored() {
-    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-    run_migrations(&mut conn).unwrap();
+    let mut conn = memory_v2::migrated_database();
+    let scope_id = memory_v2::project(&conn, "proj_agent_intake").project_id;
     let agent = Actor::agent(Some("codex".into()));
     let judge = FakeJudge::unavailable();
 
     let first = intake_prepare(
         &mut conn,
-        draft("Use pnpm", &["Use pnpm for this repository."]),
+        draft(&scope_id, "Use pnpm", &["Use pnpm for this repository."]),
         &agent,
         Via::Mcp,
         None,
@@ -46,6 +47,7 @@ fn an_agent_decision_is_applied_and_sensitive_text_is_never_stored() {
     let append = intake_prepare(
         &mut conn,
         draft(
+            &scope_id,
             "Package commands",
             &["Use pnpm install after changing dependencies."],
         ),
@@ -67,7 +69,11 @@ fn an_agent_decision_is_applied_and_sensitive_text_is_never_stored() {
 
     let replacement = intake_prepare(
         &mut conn,
-        draft("Use pnpm only", &["Do not use npm in this repository."]),
+        draft(
+            &scope_id,
+            "Use pnpm only",
+            &["Do not use npm in this repository."],
+        ),
         &agent,
         Via::Mcp,
         Some(AgentDecision {
@@ -87,6 +93,7 @@ fn an_agent_decision_is_applied_and_sensitive_text_is_never_stored() {
     let secret = intake_prepare(
         &mut conn,
         draft(
+            &scope_id,
             "Credential",
             &["Set token=verysecretvalue before deploying."],
         ),
@@ -104,26 +111,25 @@ fn an_agent_decision_is_applied_and_sensitive_text_is_never_stored() {
             }
         }
     ));
-    let secret_rows: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM memories WHERE body LIKE '%verysecretvalue%'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let secret_rows = exec_memoryd::db::note_access::all_records(&conn, None, None, true)
+        .unwrap()
+        .into_iter()
+        .filter(|memory| memory.body.contains("verysecretvalue"))
+        .count();
     assert_eq!(secret_rows, 0);
 }
 
 #[test]
 fn direct_agent_writes_never_fall_back_to_candidates_without_a_judge() {
-    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-    run_migrations(&mut conn).unwrap();
+    let mut conn = memory_v2::migrated_database();
+    let scope_id = memory_v2::project(&conn, "proj_agent_intake").project_id;
     let agent = Actor::agent(Some("codex".into()));
     let judge = FakeJudge::unavailable();
 
     let created = intake_prepare(
         &mut conn,
         draft(
+            &scope_id,
             "Run typecheck first",
             &["Run npm run typecheck before committing."],
         ),
@@ -153,6 +159,7 @@ fn direct_agent_writes_never_fall_back_to_candidates_without_a_judge() {
     let confirmed = intake_prepare(
         &mut conn,
         draft(
+            &scope_id,
             "Run typecheck first",
             &["Run npm run typecheck before committing."],
         ),
@@ -175,6 +182,7 @@ fn direct_agent_writes_never_fall_back_to_candidates_without_a_judge() {
     let blocked = intake_prepare(
         &mut conn,
         draft(
+            &scope_id,
             "Run typecheck first",
             &["Run npm run typecheck before committing."],
         ),
@@ -194,6 +202,7 @@ fn direct_agent_writes_never_fall_back_to_candidates_without_a_judge() {
     let uncertain = intake_prepare(
         &mut conn,
         draft(
+            &scope_id,
             "Check the build",
             &["Run the build command before committing."],
         ),
@@ -209,4 +218,39 @@ fn direct_agent_writes_never_fall_back_to_candidates_without_a_judge() {
             outcome: RememberOutcome::NeedsDecision { .. }
         }
     ));
+}
+
+fn intake_prepare(
+    conn: &mut rusqlite::Connection,
+    raw: RawDraft,
+    actor: &Actor,
+    via: Via,
+    decision: Option<AgentDecision>,
+    _judge: FakeJudge,
+) -> Result<IntakeStep, exec_memory_protocol::MemoryProtocolError> {
+    let read_ref = decision
+        .as_ref()
+        .and_then(|decision| decision.target_id.as_deref())
+        .map(|id| {
+            exec_memoryd::db::queries_memory::get_memory(conn, id, raw.scope_id.as_deref())
+                .unwrap()
+                .read_ref
+                .unwrap()
+        });
+    let checkout = memory_v2::project(conn, "proj_agent_intake");
+    exec_memoryd::intake::checked::prepare(
+        conn,
+        raw,
+        actor,
+        via,
+        decision,
+        None,
+        &exec_memoryd::judge::gates::Gates::default(),
+        Some(exec_memory_protocol::CheckedWrite {
+            checkout: Some(checkout),
+            read_ref,
+            operation_id: uuid::Uuid::new_v4().to_string(),
+            dry_run: false,
+        }),
+    )
 }

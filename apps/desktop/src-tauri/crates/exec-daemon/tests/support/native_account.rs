@@ -70,9 +70,33 @@ impl CredentialApi for FixtureCredential {
 }
 
 pub fn initialize(root: &Path, user_id: &str) {
+    isolate_memory_child();
     static INSTALLED: OnceLock<()> = OnceLock::new();
     INSTALLED
         .get_or_init(|| keyring::set_default_credential_builder(Box::new(FixtureStore::default())));
     exec_daemon::accounts::publish_native_account(root, Some(user_id))
         .expect("native fixture must publish its account before channel authentication");
+}
+
+pub fn isolate_memory_child() {
+    use std::os::unix::fs::PermissionsExt;
+    static BINARY: OnceLock<tempfile::TempDir> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let fixture = tempfile::tempdir().expect("memory binary fixture");
+        let binary = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent().unwrap().parent().unwrap()
+            .join("target/debug/exec-memoryd");
+        assert!(binary.is_file(), "build exec-memoryd before boot integration tests");
+        let quoted = binary.to_str().unwrap().replace('\'', "'\\''");
+        let wrapper = fixture.path().join("isolated-memoryd");
+        // Only the fixed launcher is interpreted. All child arguments remain
+        // separately quoted, including data roots containing spaces.
+        std::fs::write(
+            &wrapper,
+            format!("#!/bin/sh\nmkdir -p \"$2/home\"\nexec '{quoted}' \"$@\" --notes-root \"$2/notes\" --home-dir \"$2/home\"\n"),
+        ).unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::env::set_var("EXEC_MEMORYD_BINARY", wrapper);
+        fixture
+    });
 }

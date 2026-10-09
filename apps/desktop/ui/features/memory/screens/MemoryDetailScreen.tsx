@@ -1,26 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { BackGlyph } from '../../../components/icons/index.js';
-import { getMemory, submitMemoryFeedback, updateMemory } from '../api/client.js';
+import { getMemory, updateMemory } from '../api/client.js';
 import { ArchivedNotice } from '../components/ArchivedNotice.js';
-import { MemoryActor } from '../components/MemoryActor.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
-import { EvidenceList } from '../components/EvidenceList.js';
 import { MemoryEditForm } from '../components/MemoryEditForm.js';
-import { MemoryFeedback, type PersonFeedbackChoice } from '../components/MemoryFeedback.js';
-import { MemoryHistory } from '../components/MemoryHistory.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
-import { MemoryLines } from '../components/MemoryLines.js';
 import { projectDisplayText } from '../model/project-labels.js';
-import type { FeedbackRating, MemoryDetail, MemoryRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
+import type { MemoryDetail, MemoryRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
 import { MemoryMarkdown } from '../components/MemoryMarkdown.js';
+import { MemoryConflictNotice } from '../components/MemoryConflictNotice.js';
+import { MemoryRecoveryPanel } from '../components/MemoryRecoveryPanel.js';
+import { MemoryDetailHeader } from '../components/MemoryDetailHeader.js';
+import { MemoryDetailSections } from '../components/MemoryDetailSections.js';
+import { useMemoryWriteIntent } from '../runtime/useMemoryWriteIntent.js';
+import { useMemoryConflictRecovery } from '../runtime/useMemoryConflictRecovery.js';
 import { useMemoryArchive } from '../runtime/useMemoryArchive.js';
+import { usePersonMemoryFeedback } from '../runtime/usePersonMemoryFeedback.js';
 import {
-  SettingsButton,
   SettingsError,
   SettingsGroup,
-  SettingsRow,
-  SettingsStatus,
 } from '../../settings/public.js';
 
 export interface MemoryDetailScreenProps {
@@ -48,13 +47,13 @@ export function MemoryDetailScreen({
   onOpenTrajectory,
   onScopeChanged,
 }: MemoryDetailScreenProps): React.JSX.Element {
+  const operationId = useMemoryWriteIntent();
   const [data, setData] = useState<MemoryDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [showArchiveDialog, setShowArchiveDialog] = useState(false);
-  const [feedback, setFeedback] = useState<FeedbackRating | null>(null);
-  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const feedback = usePersonMemoryFeedback(memoryId, setError);
   const [isSaving, setIsSaving] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [bodyDraft, setBodyDraft] = useState('');
@@ -63,6 +62,16 @@ export function MemoryDetailScreen({
   const [refsDraft, setRefsDraft] = useState('');
   const [scopeDraft, setScopeDraft] = useState<MemoryScopeKind>('project');
   const [scopeIdDraft, setScopeIdDraft] = useState<string | null>(null);
+  const recovery = useMemoryConflictRecovery(async () => {
+    const response = await getMemory(memoryId, data?.memory.scope_id ?? projectId);
+    setData(response);
+    setError(null);
+    archive.clearError();
+  });
+  const readLatest = async () => {
+    try { await recovery.refresh(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.'); }
+  };
 
   const loadData = useCallback(async () => {
     try {
@@ -70,7 +79,7 @@ export function MemoryDetailScreen({
       setError(null);
       const response = await getMemory(memoryId, projectId);
       setData(response);
-      setFeedback(response.person_feedback ?? null);
+      feedback.setValue(response.person_feedback ?? null);
       setTitleDraft(response.memory.title);
       setBodyDraft(response.memory.body);
       setLabelsDraft(response.memory.labels.join(' '));
@@ -87,6 +96,12 @@ export function MemoryDetailScreen({
 
   const archive = useMemoryArchive({
     memoryId,
+    readRef: data?.memory.read_ref,
+    onError: (cause) => {
+      recovery.capture(cause);
+      setError(cause instanceof Error ? cause.message : 'Unable to change memory');
+      setShowArchiveDialog(false);
+    },
     onChanged: (memory) => {
       setData((current) => current ? { ...current, memory } : current);
       void loadData();
@@ -106,8 +121,9 @@ export function MemoryDetailScreen({
     try {
       setIsSaving(true);
       setError(null);
-      const memory = await updateMemory({
+      const payload = {
         memory_id: memoryId,
+        ...(data.memory.read_ref ? { read_ref: data.memory.read_ref } : {}),
         title: titleDraft.trim(),
         body: bodyDraft.trim(),
         labels: splitValues(labelsDraft),
@@ -115,14 +131,17 @@ export function MemoryDetailScreen({
         refs: splitValues(refsDraft),
         scope_kind: scopeDraft,
         scope_id: scopeDraft === 'project' ? scopeIdDraft : null,
-      });
+      };
+      const memory = await updateMemory({ ...payload, operation_id: operationId(payload) });
       setData((current) => current ? { ...current, memory } : current);
       setIsEditing(false);
+      recovery.reset();
       void refreshHistory(memory);
       if (memory.scope_kind !== data.memory.scope_kind || memory.scope_id !== data.memory.scope_id) {
         onScopeChanged?.(memory.scope_kind === 'project' ? memory.scope_id ?? null : null);
       }
     } catch (cause) {
+      recovery.capture(cause);
       setError(cause instanceof Error ? cause.message : 'Unable to save memory');
     } finally {
       setIsSaving(false);
@@ -139,19 +158,6 @@ export function MemoryDetailScreen({
     }
   };
 
-  const handleFeedback = async (rating: PersonFeedbackChoice) => {
-    try {
-      setFeedbackBusy(true);
-      setError(null);
-      await submitMemoryFeedback({ memory_id: memoryId, rating });
-      setFeedback(rating);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to record feedback');
-    } finally {
-      setFeedbackBusy(false);
-    }
-  };
-
   if (loading && !data) return <MemoryDetailSkeleton />;
   if (!data) {
     return (
@@ -162,7 +168,9 @@ export function MemoryDetailScreen({
     );
   }
 
-  const { memory, evidence, events } = data;
+  const { memory } = data;
+  const conflicts = data.recovery_conflicts ?? [];
+  const writeDisabled = recovery.needsRead || recovery.reading || conflicts.length > 0;
   const memoryProjectName = projectDisplayText(projects, memory.scope_id)
     ?? (memory.scope_id === projectId ? projectName : null);
   const scopeLabel = memory.scope_kind === 'project' ? (memoryProjectName ?? 'Project') : 'Across projects';
@@ -175,20 +183,15 @@ export function MemoryDetailScreen({
         Memories
       </button>
 
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="type-display text-foreground">{memory.title}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <MemoryActor actor={memory.created_by} userImageUrl={userImageUrl} />
-            <SettingsStatus label={archived ? 'Archived' : 'Active'} tone="neutral" />
-          </div>
-        </div>
-        {!archived && !isEditing && <SettingsButton label="Edit" variant="secondary" onClick={() => setIsEditing(true)} />}
-      </div>
+      <MemoryDetailHeader memory={memory} userImageUrl={userImageUrl} editing={isEditing} onEdit={() => setIsEditing(true)} />
 
-      {error && <SettingsError message={error} />}
-      {archived && <ArchivedNotice isRestoring={archive.busyAction === 'restore'} onRestore={() => void archive.restore()} />}
+      {recovery.needsRead
+        ? <MemoryConflictNotice message={error} reading={recovery.reading} onRead={() => void readLatest()} />
+        : error && <SettingsError message={error} />}
+      <MemoryRecoveryPanel conflicts={conflicts} readRef={memory.read_ref} projects={projects} onRead={readLatest} />
+      {archived && <ArchivedNotice disabled={writeDisabled} isRestoring={archive.busyAction === 'restore'} onRestore={() => void archive.restore()} />}
 
+      {isEditing && recovery.hasRead && <SettingsGroup title="Latest memory - reconcile your draft before saving"><MemoryMarkdown className="px-4 py-3.5">{memory.body}</MemoryMarkdown></SettingsGroup>}
       <SettingsGroup title="Memory">
         {isEditing ? (
           <MemoryEditForm
@@ -208,7 +211,8 @@ export function MemoryDetailScreen({
             projects={projects}
             onProjectChange={setScopeIdDraft}
             isSaving={isSaving}
-            onCancel={() => setIsEditing(false)}
+            saveDisabled={writeDisabled}
+            onCancel={() => { setIsEditing(false); recovery.reset(); }}
             onSave={() => void handleSave()}
           />
         ) : (
@@ -216,31 +220,9 @@ export function MemoryDetailScreen({
         )}
       </SettingsGroup>
 
-      <SettingsGroup title="Details">
-        <SettingsRow title="Scope" control={<SettingsStatus label={scopeLabel} tone="neutral" />} />
-        <SettingsRow title="Labels" control={<MemoryLines lines={memory.labels} emptyLabel="None" />} />
-        {memory.applies_when && <SettingsRow title="Applies when" control={<span className="type-caption text-foreground">{memory.applies_when}</span>} />}
-        <SettingsRow title="References" control={<MemoryLines lines={memory.refs} emptyLabel="None" />} />
-      </SettingsGroup>
-
-      <SettingsGroup title="History"><MemoryHistory events={events} userImageUrl={userImageUrl} /></SettingsGroup>
-
-      <EvidenceList evidence={evidence} onOpenTrajectory={onOpenTrajectory} />
-
-      {!archived && (
-        <>
-          <MemoryFeedback value={feedback} busy={feedbackBusy} onChange={(rating) => void handleFeedback(rating)} />
-          {memory.status !== 'superseded' && (
-            <SettingsGroup title="Manage">
-              <SettingsRow
-                title="Archive memory"
-                description="Agents stop seeing it."
-                control={<SettingsButton label="Archive" variant="primary" onClick={() => setShowArchiveDialog(true)} />}
-              />
-            </SettingsGroup>
-          )}
-        </>
-      )}
+      <MemoryDetailSections data={data} scopeLabel={scopeLabel} userImageUrl={userImageUrl}
+        feedback={feedback.value} feedbackBusy={feedback.busy} disabled={writeDisabled}
+        onFeedback={(rating) => void feedback.submit(rating)} onArchive={() => setShowArchiveDialog(true)} onOpenTrajectory={onOpenTrajectory} />
 
       <MemoryConfirmDialog
         isOpen={showArchiveDialog}

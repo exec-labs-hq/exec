@@ -2134,6 +2134,10 @@
         "execTurnId": {
           "type": "string"
         },
+        "nativeTurnId": {
+          "description": "Exact native turn persisted for this Exec turn; never guessed from latest history.",
+          "type": "string"
+        },
         "op": {
           "const": "session.reconcile",
           "type": "string"
@@ -2460,6 +2464,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "fe9eb9c43c57b911f2dbcccd7d74b84f90f61765fca22b01a4cdf3f0ec4c179f",
-  "x-protocol-version": 4271815108
+  "x-protocol-hash": "0d4b3f12b1f8d26fc1971e3f4dfec49d75085ff1ac154e46260252d070c11a85",
+  "x-protocol-version": 223035154
 }

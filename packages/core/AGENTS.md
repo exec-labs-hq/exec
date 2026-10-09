@@ -65,9 +65,8 @@ npm --prefix packages/core run protocol:check
 
 ## Local Verification Gates
 
+Run the one parallel gate runner (see `.agents/skills/fast-test-case-verify/SKILL.md`), never the commands one by one:
+
 ```bash
-npm --prefix packages/core run typecheck
-npm --prefix packages/core run lint
-npm --prefix packages/core run protocol:check
-npm --prefix packages/core test
+bash scripts/agents/agent-verify --only core-typecheck,core-lint,core-protocol,core-test
 ```

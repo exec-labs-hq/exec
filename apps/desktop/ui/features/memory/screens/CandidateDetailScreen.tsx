@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getCandidate, getMemory, restoreMemory } from '../api/client.js';
-import type { CandidateApprovalRelation, CandidateDetail, MemoryRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
+import type { CandidateRelation, CandidateDetail, MemoryRecord, MemoryScopeKind, NoteReadRef, ProjectSummary } from '../model/types.js';
 import { SettingsButton, SettingsError } from '../../settings/public.js';
 import { CandidateDraftForm } from '../components/CandidateDraftForm.js';
 import { CandidateDetailHeader } from '../components/CandidateDetailHeader.js';
 import { CandidateComparison } from '../components/CandidateComparison.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
+import { MemoryConflictNotice } from '../components/MemoryConflictNotice.js';
 import { EvidenceList } from '../components/EvidenceList.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
+import { useMemoryWriteIntent } from '../runtime/useMemoryWriteIntent.js';
 import { RestoreTargetDialog } from '../components/RestoreTargetDialog.js';
+import { useMemoryConflictRecovery } from '../runtime/useMemoryConflictRecovery.js';
 
 export interface CandidateDetailScreenProps {
   candidateId: string;
@@ -22,8 +25,10 @@ export interface CandidateDetailScreenProps {
       body: string;
       scope_kind: MemoryScopeKind;
       scope_id?: string | null;
-      relation: CandidateApprovalRelation;
+      relation: CandidateRelation;
       target_memory_id?: string;
+      read_ref?: NoteReadRef;
+      operation_id?: string;
     },
   ) => Promise<void>;
   onDismiss: (candidateId: string) => Promise<void>;
@@ -39,6 +44,7 @@ export function CandidateDetailScreen({
   onDismiss,
   onOpenTrajectory,
 }: CandidateDetailScreenProps): React.JSX.Element {
+  const operationId = useMemoryWriteIntent();
   const [data, setData] = useState<CandidateDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +58,17 @@ export function CandidateDetailScreen({
   const [showDismissModal, setShowDismissModal] = useState(false);
   const [target, setTarget] = useState<MemoryRecord | null>(null);
   const [showRestoreTarget, setShowRestoreTarget] = useState(false);
-  const [pendingRelation, setPendingRelation] = useState<CandidateApprovalRelation | null>(null);
+  const [pendingRelation, setPendingRelation] = useState<CandidateRelation | null>(null);
+  const recovery = useMemoryConflictRecovery(async () => {
+    if (!data?.candidate.target_memory_id) return;
+    const latest = await getMemory(data.candidate.target_memory_id, data.candidate.scope_id);
+    setTarget(latest.memory);
+    setError(null);
+  });
+  const readLatest = async () => {
+    try { await recovery.refresh(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.'); }
+  };
 
   const loadData = useCallback(async () => {
     try {
@@ -93,12 +109,14 @@ export function CandidateDetailScreen({
     data &&
     (titleDraft !== data.candidate.title ||
       bodyDraft !== data.candidate.body ||
-      scopeDraft !== data.candidate.scope_kind);
+      scopeDraft !== data.candidate.scope_kind ||
+      (scopeDraft === 'project' && scopeIdDraft !== (data.candidate.scope_id ?? null)));
 
-  const approvalUpdates = (relation: CandidateApprovalRelation) => ({
+  const approvalUpdates = (relation: CandidateRelation, readRef = target?.read_ref) => ({
     title: titleDraft.trim(), body: bodyDraft.trim(), scope_kind: scopeDraft,
     scope_id: scopeDraft === 'project' ? scopeIdDraft : null, relation,
     target_memory_id: relation === 'new' ? undefined : data?.candidate.target_memory_id ?? undefined,
+    ...(relation !== 'new' && readRef ? { read_ref: readRef } : {}),
   });
 
   const handleApprove = async () => {
@@ -106,15 +124,15 @@ export function CandidateDetailScreen({
       setError('Choose a project for this suggested lesson.');
       return;
     }
-    const relation = data?.candidate.relation === 'possible_duplicate'
-      ? null : data?.candidate.relation ?? 'new';
-    if (!relation) {
-      setError('This suggestion has no agent-selected save action.');
-      return;
-    }
+    const relation = data?.candidate.relation;
+    if (!relation) return;
     const needsTarget = relation !== 'new';
     if (needsTarget && !data?.candidate.target_memory_id) {
       setError('This suggestion cannot be approved because its existing memory is missing.');
+      return;
+    }
+    if (needsTarget && !target) {
+      setError('Read the existing memory before approving this suggestion.');
       return;
     }
     if (needsTarget && target?.status === 'archived') {
@@ -125,9 +143,11 @@ export function CandidateDetailScreen({
     try {
       setIsApproving(true);
       setError(null);
-      await onApprove(candidateId, approvalUpdates(relation));
+      const updates = approvalUpdates(relation);
+      await onApprove(candidateId, { ...updates, operation_id: operationId(updates) });
       onBack();
     } catch (err) {
+      recovery.capture(err);
       setError(err instanceof Error ? err.message : 'Failed to approve memory');
     } finally {
       setIsApproving(false);
@@ -139,12 +159,16 @@ export function CandidateDetailScreen({
     try {
       setIsApproving(true);
       setError(null);
-      await restoreMemory(target.id);
-      setTarget({ ...target, status: 'active' });
+      const restore = { id: target.id, read_ref: target.read_ref };
+      const restored = await restoreMemory(target.id, target.read_ref, operationId(restore));
+      setTarget(restored);
       setShowRestoreTarget(false);
-      await onApprove(candidateId, approvalUpdates(pendingRelation));
+      const updates = approvalUpdates(pendingRelation, restored.read_ref);
+      await onApprove(candidateId, { ...updates, operation_id: operationId(updates) });
       onBack();
     } catch (err) {
+      recovery.capture(err);
+      setShowRestoreTarget(false);
       setError(err instanceof Error ? err.message : 'Failed to restore memory');
     } finally {
       setIsApproving(false);
@@ -198,7 +222,9 @@ export function CandidateDetailScreen({
 
       <CandidateDraftForm candidate={candidate} targetTitle={target?.title} title={titleDraft} body={bodyDraft} scope={scopeDraft} onTitleChange={setTitleDraft} onBodyChange={setBodyDraft} onScopeChange={setScopeDraft} projectId={scopeIdDraft} projects={projects} onProjectChange={setScopeIdDraft} />
 
-      {error && <SettingsError message={error} />}
+      {recovery.needsRead
+        ? <MemoryConflictNotice message={error} reading={recovery.reading} onRead={() => void readLatest()} />
+        : error && <SettingsError message={error} />}
 
       {candidate.relation && candidate.relation !== 'new' && <CandidateComparison target={target} proposedBody={bodyDraft} />}
 
@@ -211,7 +237,7 @@ export function CandidateDetailScreen({
           onClick={handleDismissClick}
           disabled={isDismissing || isApproving}
         />
-        {candidate.relation !== 'possible_duplicate' ? <SettingsButton label={approveLabel} variant="primary" onClick={() => void handleApprove()} busy={isApproving} disabled={isDismissing} /> : null}
+        <SettingsButton label={approveLabel} variant="primary" onClick={() => void handleApprove()} busy={isApproving} disabled={isDismissing || recovery.needsRead || recovery.reading} />
       </div>
 
       <MemoryConfirmDialog

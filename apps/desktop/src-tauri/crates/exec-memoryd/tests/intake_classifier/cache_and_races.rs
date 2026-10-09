@@ -1,6 +1,6 @@
 use exec_memory_protocol::{Actor, IntakeStep, MemoryDraft, RememberOutcome, Via};
 use exec_memoryd::db::queries_memory::insert_memory;
-use exec_memoryd::db::queries_memory_intake::confirm_memory;
+use exec_memoryd::db::queries_memory::{get_memory, update_memory};
 use exec_memoryd::intake::{intake_continue_with_gate, intake_prepare_with_gate};
 use exec_memoryd::judge::cache;
 use exec_memoryd::judge::gates::Gates;
@@ -9,11 +9,13 @@ use crate::intake_classifier_support::{answer, answers, draft, needs_judge, seed
 
 #[test]
 fn cached_answers_are_model_scoped_and_do_not_spend_another_call() {
-    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    let mut conn = crate::memory_v2::migrated_database();
+    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     seed(&mut conn);
     let raw = draft(
+        &scope_id,
         "Install policy",
         "Use pnpm install after changing dependencies.",
     );
@@ -80,11 +82,13 @@ fn cached_answers_are_model_scoped_and_do_not_spend_another_call() {
 
 #[test]
 fn matching_none_after_a_concurrent_write_confirms_the_new_exact_memory() {
-    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    let mut conn = crate::memory_v2::migrated_database();
+    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     seed(&mut conn);
     let raw = draft(
+        &scope_id,
         "Install policy",
         "Use pnpm install after changing dependencies.",
     );
@@ -124,8 +128,9 @@ fn matching_none_after_a_concurrent_write_confirms_the_new_exact_memory() {
 }
 
 #[test]
-fn relation_answer_reruns_once_when_its_target_changes() {
-    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+fn relation_answer_requires_a_new_decision_when_its_target_changes() {
+    let mut conn = crate::memory_v2::migrated_database();
+    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     let target_id = seed(&mut conn);
@@ -133,7 +138,11 @@ fn relation_answer_reruns_once_when_its_target_changes() {
     let (state, _) = needs_judge(
         intake_prepare_with_gate(
             &mut conn,
-            draft("Tool choice", "Use pnpm instead of npm for dependencies."),
+            draft(
+                &scope_id,
+                "Tool choice",
+                "Use pnpm instead of npm for dependencies.",
+            ),
             &actor,
             Via::Mcp,
             None,
@@ -161,24 +170,10 @@ fn relation_answer_reruns_once_when_its_target_changes() {
     .unwrap();
     let (relation_state, _) = needs_judge(first_relation);
 
-    confirm_memory(&mut conn, &target_id, &Actor::user(), Via::Ui).unwrap();
-    let (rerun_state, rerun_request) = needs_judge(
-        intake_continue_with_gate(
-            &mut conn,
-            relation_state,
-            Ok(answers(&[(
-                "relation",
-                answer(Some("same"), None, &[("same", 0.9)]),
-            )])),
-            &gates,
-        )
-        .unwrap(),
-    );
-    assert_eq!(rerun_request.rubric_id, "relation");
-    confirm_memory(&mut conn, &target_id, &Actor::user(), Via::Ui).unwrap();
+    change_target(&mut conn, &target_id);
     let outcome = intake_continue_with_gate(
         &mut conn,
-        rerun_state,
+        relation_state,
         Ok(answers(&[(
             "relation",
             answer(Some("same"), None, &[("same", 0.9)]),
@@ -186,10 +181,31 @@ fn relation_answer_reruns_once_when_its_target_changes() {
         &gates,
     )
     .unwrap();
+    let changed = get_memory(&conn, &target_id, Some(&scope_id)).unwrap();
+    assert!(changed.body.contains("Independent human edit"));
+    assert_eq!(changed.revision, 2);
     assert!(matches!(
         outcome,
         IntakeStep::Done {
             outcome: RememberOutcome::NeedsDecision { .. }
         }
     ));
+}
+
+fn change_target(conn: &mut rusqlite::Connection, id: &str) {
+    let scope_id = crate::memory_v2::project(conn, "proj_classifier").project_id;
+    let memory = get_memory(conn, id, Some(&scope_id)).unwrap();
+    let mut lines: Vec<String> = memory.body.lines().map(str::to_string).collect();
+    lines.push(format!("Independent human edit {}", uuid::Uuid::new_v4()));
+    let draft = MemoryDraft::tidy(exec_memory_protocol::RawDraft {
+        title: memory.title,
+        lines,
+        labels: memory.labels,
+        applies_when: memory.applies_when,
+        refs: memory.refs,
+        scope_kind: memory.scope_kind,
+        scope_id: memory.scope_id,
+    })
+    .unwrap();
+    update_memory(conn, id, &draft, &Actor::user(), Via::Ui).unwrap();
 }

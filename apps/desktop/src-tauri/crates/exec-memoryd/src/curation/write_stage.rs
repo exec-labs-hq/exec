@@ -28,18 +28,18 @@ pub fn advance_l3(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let (scope_kind, scope_id) = match scope {
-        "everywhere" => ("user_global", None),
-        "project" => {
-            let Some(project_id) = project_scope(conn, trajectory_id)? else {
+        "everywhere" | "project" => match project_scope(conn, trajectory_id)? {
+            Some(project_id) => ("project", Some(project_id)),
+            None if scope == "everywhere" => ("user_global", None),
+            None => {
                 return checkpoint::finish_terminal(
                     conn,
                     job_id,
                     json!({ "triage": data, "gate_reason": "missing_project_scope" }),
                     Utc::now().timestamp(),
                 );
-            };
-            ("project", Some(project_id))
-        }
+            }
+        },
         _ => {
             return checkpoint::finish_terminal(
                 conn,
@@ -49,6 +49,8 @@ pub fn advance_l3(
             )
         }
     };
+    // Background lessons belong to the project that supplied their evidence.
+    // Keep the classifier's original scope hint in data.triage for review.
     let mut story = story::build_story(&tagging::load_events(conn, trajectory_id)?);
     let story_map = story
         .as_object_mut()

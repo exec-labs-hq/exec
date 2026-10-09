@@ -12,6 +12,10 @@ impl MemoryProvider {
     }
 
     pub(super) fn drive_intake(&self, op: MemoryOp) -> Result<RememberOutcome, ToolError> {
+        let context = match &op {
+            MemoryOp::IntakePrepare { context, .. } => context.clone(),
+            _ => None,
+        };
         let mut step = self.query_intake(op)?;
         loop {
             match step {
@@ -23,15 +27,29 @@ impl MemoryProvider {
                         }),
                         None => Err(JudgeError::Unavailable),
                     };
-                    step = self.query_intake(MemoryOp::IntakeContinue { state, result })?;
+                    step = self.query_intake(MemoryOp::IntakeContinue {
+                        state,
+                        result,
+                        context: context.clone(),
+                    })?;
                 }
             }
         }
     }
 
     fn query_intake(&self, op: MemoryOp) -> Result<IntakeStep, ToolError> {
-        let result = tokio::task::block_in_place(|| self.runtime.block_on(self.manager.query(op)))
-            .map_err(|error| ToolError::new(ErrorCode::ToolFailed, error.message))?;
+        let result =
+            match tokio::task::block_in_place(|| self.runtime.block_on(self.manager.query(op))) {
+                Ok(result) => result,
+                Err(error) if error.code == "conflict" => {
+                    return Ok(IntakeStep::Done {
+                        outcome: RememberOutcome::Conflict {
+                            reason: error.message,
+                        },
+                    })
+                }
+                Err(error) => return Err(ToolError::new(ErrorCode::ToolFailed, error.message)),
+            };
         match result {
             MemoryResult::IntakeStep(step) => Ok(step),
             _ => Err(ToolError::new(ErrorCode::ToolFailed, "Unexpected result")),

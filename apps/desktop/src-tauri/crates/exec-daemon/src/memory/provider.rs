@@ -4,8 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 use exec_mcp_hub::{Provider, ToolCall};
-use exec_mcp_protocol::tool::{Effect, ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
-use serde_json::json;
+use exec_mcp_protocol::tool::{ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
 use tokio::runtime::Handle;
 
 use super::client::MemoryManager;
@@ -21,6 +20,7 @@ pub struct MemoryProvider {
     pub(super) manager: MemoryManager,
     pub(super) runtime: Handle,
     pub(super) judge: Option<Arc<JudgeExecutor>>,
+    pub(super) session_checkouts: RwLock<HashMap<String, exec_memory_protocol::CheckoutContext>>,
     pub(super) session_projects: RwLock<HashMap<String, String>>,
     pub(super) session_harnesses: RwLock<HashMap<String, String>>,
     pub(super) session_writes: Mutex<HashMap<String, SessionWriteState>>,
@@ -36,6 +36,7 @@ impl MemoryProvider {
             manager,
             runtime,
             judge,
+            session_checkouts: RwLock::new(HashMap::new()),
             session_projects: RwLock::new(HashMap::new()),
             session_harnesses: RwLock::new(HashMap::new()),
             session_writes: Mutex::new(HashMap::new()),
@@ -62,6 +63,16 @@ impl MemoryProvider {
             .read()
             .ok()
             .and_then(|map| map.get(session).cloned())
+    }
+
+    pub(super) fn get_session_checkout(
+        &self,
+        session: &str,
+    ) -> Option<exec_memory_protocol::CheckoutContext> {
+        self.session_checkouts
+            .read()
+            .ok()
+            .and_then(|contexts| contexts.get(session).cloned())
     }
 
     /// Reserves one session slot before the memory operation starts. This makes
@@ -100,122 +111,14 @@ impl Provider for MemoryProvider {
     }
 
     fn catalog(&self) -> Vec<ToolDescriptor> {
-        vec![
-            ToolDescriptor {
-                name: "memory_search".into(),
-                title: Some("Search Memories".into()),
-                description: "Search active memories. Use two or three distinctive words, such as a tool, file, or error string. Pass task for the work in progress and project only when this session is not bound to one.".into(),
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "query": { "type": "string", "maxLength": 2000 },
-                        "task": { "type": "string", "maxLength": 2000 },
-                        "project": { "type": "string", "maxLength": 200 },
-                        "labels": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
-                        "include_global": { "type": "boolean" },
-                        "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
-                    },
-                    "anyOf": [{ "required": ["query"] }, { "required": ["task"] }],
-                    "additionalProperties": false
-                }),
-                effect: Effect::Read,
-                scope: None,
-                timeout_ms: Some(10000),
-                max_in_flight: Some(8),
-            },
-            ToolDescriptor {
-                name: "memory_get".into(),
-                title: Some("Get Memory".into()),
-                description: "Retrieve an approved memory record by its ID.".into(),
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "memory_id": { "type": "string" }
-                    },
-                    "required": ["memory_id"]
-                }),
-                effect: Effect::Read,
-                scope: None,
-                timeout_ms: Some(5000),
-                max_in_flight: Some(8),
-            },
-            ToolDescriptor {
-                name: "memory_remember".into(),
-                title: Some("Remember Memory".into()),
-                description: "Save a reusable project or global memory directly.".into(),
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "title": { "type": "string", "maxLength": 80 },
-                        "lines": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 12 },
-                        "labels": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
-                        "applies_when": { "type": "string", "maxLength": 200 },
-                        "refs": { "type": "array", "items": { "type": "string" }, "maxItems": 8 },
-                        "scope": { "type": "string", "enum": ["project", "global"] },
-                        "decision": {
-                            "type": "object",
-                            "properties": {
-                                "action": { "type": "string", "enum": ["skip", "append", "replace", "new"] },
-                                "target_id": { "type": "string" }
-                            },
-                            "required": ["action"]
-                        }
-                    },
-                    "required": ["title", "lines", "scope"],
-                    "additionalProperties": false
-                }),
-                effect: Effect::Write,
-                scope: None,
-                // Alias lookup and bounded classifier steps must finish before the caller times out.
-                timeout_ms: Some(60_000),
-                max_in_flight: Some(4),
-            },
-            ToolDescriptor {
-                name: "memory_feedback".into(),
-                title: Some("Submit Memory Feedback".into()),
-                description: "Submit helpfulness feedback on an approved memory.".into(),
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "memory_id": { "type": "string" },
-                        "rating": { "type": "string", "enum": ["helpful", "unhelpful"] },
-                        "note": { "type": "string" }
-                    },
-                    "required": ["memory_id", "rating"]
-                }),
-                effect: Effect::Write,
-                scope: None,
-                timeout_ms: Some(5000),
-                max_in_flight: Some(4),
-            },
-            ToolDescriptor {
-                name: "trajectory_outcome".into(),
-                title: Some("Record Trajectory Outcome".into()),
-                description: "Record the final outcome of an agent trajectory session.".into(),
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "trajectory_id": { "type": "string" },
-                        "outcome": { "type": "string", "enum": ["success", "failure", "aborted"] },
-                        "summary": { "type": "string" }
-                    },
-                    "required": ["outcome"]
-                }),
-                effect: Effect::Write,
-                scope: None,
-                timeout_ms: Some(5000),
-                max_in_flight: Some(4),
-            },
-        ]
+        super::provider_catalog::catalog()
     }
 
     fn call(&self, call: ToolCall) -> ToolOutcome {
         match call.tool.as_str() {
-            "memory_search" => self.handle_search(call),
-            "memory_get" => self.handle_get(call),
+            "memory_retrieve" => self.handle_retrieve(call),
+            "memory_overview" => self.handle_overview(call),
             "memory_remember" => self.handle_remember(call),
-            "memory_feedback" => self.handle_feedback(call),
-            "trajectory_outcome" => self.handle_trajectory_outcome(call),
             other => Err(ToolError::new(
                 ErrorCode::NotFound,
                 format!("Unknown tool: {other}"),
@@ -230,10 +133,29 @@ impl Provider for MemoryProvider {
         workspace_path: Option<&str>,
         harness_id: Option<&str>,
     ) {
+        // Rebinding a reused session must never retain its previous checkout.
+        self.session_ended(session);
         let resolved = workspace_path
             .and_then(exec_memoryd::scope::resolve_memory_scope)
             .or_else(|| project_id.and_then(exec_memoryd::scope::resolve_memory_scope));
         if let Some(pid) = resolved {
+            let root_path = workspace_path
+                .and_then(|path| {
+                    exec_memoryd::scope::checkout_root_for_path(std::path::Path::new(path))
+                })
+                .map(|path| path.to_string_lossy().to_string());
+            if let Some(root_path) = root_path.as_ref() {
+                if let Ok(mut contexts) = self.session_checkouts.write() {
+                    contexts.insert(
+                        session.to_string(),
+                        exec_memory_protocol::CheckoutContext {
+                            project_id: pid.clone(),
+                            root_path: root_path.clone(),
+                            session_id: Some(session.to_string()),
+                        },
+                    );
+                }
+            }
             self.set_session_project(session, &pid);
             let display_name = exec_memoryd::projects::display_name_from_workspace(workspace_path);
             let manager = self.manager.clone();
@@ -243,6 +165,7 @@ impl Provider for MemoryProvider {
                         project_id: pid,
                         display_name,
                         legacy_scope_id: None,
+                        root_path,
                     })
                     .await;
             });
@@ -258,6 +181,9 @@ impl Provider for MemoryProvider {
     }
 
     fn session_ended(&self, session: &str) {
+        if let Ok(mut contexts) = self.session_checkouts.write() {
+            contexts.remove(session);
+        }
         if let Ok(mut map) = self.session_projects.write() {
             map.remove(session);
         }

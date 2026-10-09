@@ -1,9 +1,8 @@
 //! Regression tests for REV-018: Queue lease backoff, terminal job pruning, and cancellation preservation.
 
 use exec_memory_protocol::errors::MemoryProtocolError;
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_source::upsert_source;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::queue::store::*;
 use std::sync::Arc;
 use tempfile::tempdir;
@@ -11,7 +10,7 @@ use tempfile::tempdir;
 #[tokio::test]
 async fn test_retry_wait_leasing_and_backoff() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -67,7 +66,7 @@ async fn test_retry_wait_leasing_and_backoff() {
 #[tokio::test]
 async fn test_prune_terminal_jobs_retention() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -122,7 +121,7 @@ async fn test_prune_terminal_jobs_retention() {
 #[tokio::test]
 async fn test_cancelled_jobs_not_overwritten_by_worker() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -165,3 +164,8 @@ async fn test_cancelled_jobs_not_overwritten_by_worker() {
     .await
     .unwrap();
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

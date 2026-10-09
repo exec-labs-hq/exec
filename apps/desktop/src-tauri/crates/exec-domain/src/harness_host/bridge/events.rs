@@ -159,6 +159,7 @@ impl Shared {
             let request =
                 HarnessRequest::SessionReconcileRequest(protocol::SessionReconcileRequest {
                     exec_turn_id: exec_turn_id.clone(),
+                    native_turn_id: None,
                     op: "session.reconcile".into(),
                     reason: protocol::SessionReconcileRequestReason::MissingOutput,
                     session_id: session_id.clone(),
@@ -236,6 +237,13 @@ impl Shared {
     }
 
     pub(super) fn fail_epoch(&self, category: &'static str) -> bool {
+        if !self.fail_all_pending(HarnessFailure {
+            code: protocol::HarnessFailureCode::InternalError,
+            message: "Exec lost its connection to the coding agent.".into(),
+            retryable: true,
+        }) {
+            return false;
+        }
         self.reject(format!("host epoch fault: {category}"));
         let active_turns = self
             .active_turns
@@ -359,8 +367,13 @@ impl Shared {
     /// Settle every caller still waiting, because the epoch that owed them a
     /// response is gone. Silence here would leave each one waiting for its full
     /// deadline for an answer that can never arrive.
-    pub(super) fn fail_all_pending(&self, failure: HarnessFailure) {
-        let waiters: Vec<_> = self.pending.lock().unwrap().drain().collect();
+    pub(super) fn fail_all_pending(&self, failure: HarnessFailure) -> bool {
+        let (newly_terminal, waiters): (_, Vec<_>) = {
+            let _admission = self.next_request_id.lock().unwrap();
+            let newly_terminal = !self.terminal.swap(true, Ordering::AcqRel);
+            let waiters = self.pending.lock().unwrap().drain().collect();
+            (newly_terminal, waiters)
+        };
         if !waiters.is_empty() {
             let mut counters = self.counters.lock().unwrap();
             counters.disconnects_with_pending_requests += 1;
@@ -369,5 +382,6 @@ impl Shared {
         for (_, waiter) in waiters {
             let _ = waiter.send(Err(failure.clone()));
         }
+        newly_terminal
     }
 }

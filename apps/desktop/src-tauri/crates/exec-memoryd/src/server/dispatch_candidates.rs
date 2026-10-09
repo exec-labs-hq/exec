@@ -78,6 +78,8 @@ pub async fn dispatch_candidate_op(
             scope_id,
             relation,
             target_memory_id,
+            read_ref,
+            operation_id,
         } => {
             let mem = db
                 .with_write(move |conn| {
@@ -85,6 +87,8 @@ pub async fn dispatch_candidate_op(
                         conn,
                         &candidate_id,
                         CandidateApproval {
+                            read_ref: read_ref.as_ref(),
+                            operation_id: operation_id.as_deref(),
                             title: title.as_deref(),
                             body: body.as_deref(),
                             scope_kind,

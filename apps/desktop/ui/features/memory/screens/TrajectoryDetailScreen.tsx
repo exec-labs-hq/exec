@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Token, type TokenColor } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { BackGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
-import { getTrajectory } from '../api/client.js';
-import type { TrajectoryDetail } from '../model/types.js';
 import {
   SettingsButton,
+  SettingsError,
   SettingsGroup,
   SettingsRow,
   type SettingsStatusTone,
@@ -34,6 +33,7 @@ import { HarnessIcon } from '../../agents/HarnessIcon.js';
 import { TrajectoryEventRow } from '../components/TrajectoryEventRow.js';
 import { JudgementSummary } from '../components/JudgementSummary.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
+import { TRAJECTORY_EVENT_PAGE_SIZE, useTrajectoryDetail } from '../runtime/useTrajectoryDetail.js';
 import { formatDateRange } from '../model/time.js';
 import { resolveTrajectoryStatus, trajectoryOutcome, trajectoryTitle } from '../model/trajectory-display.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
@@ -51,30 +51,11 @@ export function TrajectoryDetailScreen({
   onBack,
   onProcess,
 }: TrajectoryDetailScreenProps): React.JSX.Element {
-  const [data, setData] = useState<TrajectoryDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
+  const { trajectory, events, hasMore, loading, loadingMore, error, moreError, loadMore } =
+    useTrajectoryDetail(trajectoryId);
   const [expandedEventIds, setExpandedEventIds] = useState<Set<string>>(new Set());
   const [isProcessing, setIsProcessing] = useState(false);
   const [processError, setProcessError] = useState<string | null>(null);
-
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await getTrajectory(trajectoryId);
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load session');
-    } finally {
-      setLoading(false);
-    }
-  }, [trajectoryId]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
 
   const toggleEventExpand = (eventId: string) => {
     setExpandedEventIds((curr) => {
@@ -89,11 +70,11 @@ export function TrajectoryDetailScreen({
   };
 
   const toggleAllExpanded = () => {
-    if (!data) return;
-    if (expandedEventIds.size === data.events.length) {
+    // Only what is loaded: expanding never reaches for the rest of a long session.
+    if (expandedEventIds.size === events.length) {
       setExpandedEventIds(new Set());
     } else {
-      setExpandedEventIds(new Set(data.events.map((e) => e.id)));
+      setExpandedEventIds(new Set(events.map((e) => e.id)));
     }
   };
 
@@ -110,11 +91,11 @@ export function TrajectoryDetailScreen({
     }
   };
 
-  if (loading && !data) {
+  if (loading && !trajectory) {
     return <MemoryDetailSkeleton />;
   }
 
-  if (error || !data) {
+  if (error || !trajectory) {
     return (
       <div className="py-8 text-center">
         <p className="type-caption text-danger">{error ?? 'Session not found'}</p>
@@ -125,7 +106,6 @@ export function TrajectoryDetailScreen({
     );
   }
 
-  const { trajectory, events } = data;
   const coverageLabel = trajectory.coverage === 'complete' ? 'Complete' : 'Partial';
   const outcome = resolveTrajectoryStatus(trajectory);
   const agentName = formatMemoryAgentName(trajectory.harness_id);
@@ -222,6 +202,21 @@ export function TrajectoryDetailScreen({
           ))
         ) : (
           <div className="p-4 type-caption text-muted-foreground">No events recorded for this session.</div>
+        )}
+        {moreError && (
+          <div className="px-3.5 pb-2">
+            <SettingsError message={moreError} />
+          </div>
+        )}
+        {hasMore && (
+          <div className="flex justify-center border-t border-border p-2">
+            <SettingsButton
+              label={`Show ${TRAJECTORY_EVENT_PAGE_SIZE} more`}
+              variant="quiet"
+              onClick={() => void loadMore()}
+              busy={loadingMore}
+            />
+          </div>
         )}
       </SettingsGroup>
 

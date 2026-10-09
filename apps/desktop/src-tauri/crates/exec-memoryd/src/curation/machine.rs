@@ -6,9 +6,9 @@ use exec_memory_protocol::{CurationStep, JudgeAnswers, JudgeError, Stage, StageR
 use rusqlite::{params, Connection};
 use serde_json::json;
 
+use crate::judge::budget;
 use crate::queue::lease::{lease_next_job, QueueLane};
 use crate::queue::lifecycle::{fail_or_requeue, mark_running, set_blocked};
-use crate::judge::budget;
 
 use super::checkpoint;
 use super::gate;

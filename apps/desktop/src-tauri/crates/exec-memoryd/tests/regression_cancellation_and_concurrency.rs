@@ -6,17 +6,16 @@ use tokio::time::sleep;
 
 use exec_memory_protocol::requests::MemoryOp;
 use exec_memory_protocol::types::MemoryScopeKind;
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_memory::insert_memory_text;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::queries_memory_list::list_memories;
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::health::HealthTracker;
-use exec_memoryd::search::execute_search;
 use exec_memoryd::server::dispatch::dispatch_op;
 
 #[tokio::test]
 async fn test_cancellation_registry_and_write_fencing() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -70,25 +69,27 @@ async fn test_cancellation_registry_and_write_fencing() {
 #[tokio::test]
 async fn test_concurrent_read_while_write_transaction_is_held() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
 
-    db.with_write(|conn| {
-        run_migrations(conn).unwrap();
-        insert_memory_text(
-            conn,
-            MemoryScopeKind::Project,
-            Some("proj_alpha"),
-            "Build script guideline",
-            "Always run cargo test before git commit",
-            &[],
-        )?;
-        Ok(())
-    })
-    .await
-    .unwrap();
+    let project_id = db
+        .with_write(|conn| {
+            run_migrations(conn).unwrap();
+            let project = memory_v2::project(conn, "alpha");
+            insert_memory_text(
+                conn,
+                MemoryScopeKind::Project,
+                Some(&project.project_id),
+                "Build script guideline",
+                "Always run cargo test before git commit",
+                &[],
+            )?;
+            Ok(project.project_id)
+        })
+        .await
+        .unwrap();
 
     // Spawn a write transaction that holds the writer lock for 250ms
     let db_write = db.clone();
@@ -108,7 +109,7 @@ async fn test_concurrent_read_while_write_transaction_is_held() {
     // While writer is still sleeping in the write transaction, execute concurrent read
     let start_read = Instant::now();
     let read_result = db
-        .with_read(|conn| execute_search(conn, "cargo test", Some("proj_alpha"), true, 10))
+        .with_read(move |conn| list_memories(conn, None, None, Some(&project_id), 10, None))
         .await
         .unwrap();
 
@@ -120,8 +121,13 @@ async fn test_concurrent_read_while_write_transaction_is_held() {
         "Read took {:?}, which is too slow! Readers must not block behind writer mutex",
         read_duration
     );
-    assert_eq!(read_result.len(), 1);
-    assert_eq!(read_result[0].title, "Build script guideline");
+    assert_eq!(read_result.memories.len(), 1);
+    assert_eq!(read_result.memories[0].title, "Build script guideline");
 
     write_task.await.unwrap().unwrap();
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

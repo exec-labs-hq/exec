@@ -12,12 +12,13 @@ mod memory_v2;
 #[test]
 fn closed_classifier_gate_idles_for_the_gate_instead_of_the_floor() {
     let mut conn = memory_v2::migrated_database();
+    let project = memory_v2::project(&conn, "proj_gate").project_id;
     let trajectory = insert_or_get_trajectory(
         &mut conn,
         "user",
         "codex",
         "gate-wait",
-        Some("proj_gate"),
+        Some(project.as_str()),
         "workspace",
         1,
         "full_auto",

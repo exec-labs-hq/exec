@@ -7,21 +7,25 @@ pub(super) struct ContentJob {
 
 pub(super) struct ContentWorker {
     sender: SyncSender<ContentJob>,
+    outstanding: Arc<(Mutex<usize>, Condvar)>,
 }
 
 impl ContentWorker {
     pub(super) fn spawn(observer: Arc<dyn EventObserver>, writer: Arc<HostWriter>) -> Self {
         let (sender, receiver) = mpsc::sync_channel::<ContentJob>(4);
         let receiver = Arc::new(Mutex::new(receiver));
+        let outstanding = Arc::new((Mutex::new(0), Condvar::new()));
         for index in 0..2 {
             let observer = observer.clone();
             let writer = writer.clone();
             let receiver = receiver.clone();
+            let outstanding = outstanding.clone();
             let _ = std::thread::Builder::new()
                 .name(format!("artifact-finalizer-{index}"))
                 .spawn(move || loop {
                     let job = receiver.lock().unwrap().recv();
                     let Ok(job) = job else { return };
+                    let _completion = ContentCompletion(outstanding.clone());
                     let response = observer.content_request(job.request);
                     let frame = host::content_response(job.id, response);
                     let _ = writer.priority(OutboundFrame {
@@ -30,13 +34,43 @@ impl ContentWorker {
                     });
                 });
         }
-        Self { sender }
+        Self {
+            sender,
+            outstanding,
+        }
     }
 
     pub(super) fn submit(&self, job: ContentJob) -> Result<(), Box<ContentJob>> {
-        self.sender.try_send(job).map_err(|error| match error {
+        // Count before enqueue so a fast callback cannot finish an uncounted
+        // job. EOF runs on the submitting reader after its last admission.
+        let mut outstanding = self.outstanding.0.lock().unwrap();
+        *outstanding += 1;
+        let result = self.sender.try_send(job).map_err(|error| match error {
             TrySendError::Full(job) | TrySendError::Disconnected(job) => Box::new(job),
-        })
+        });
+        if result.is_err() {
+            *outstanding -= 1;
+            self.outstanding.1.notify_all();
+        }
+        result
+    }
+
+    /// The owned reader stays fenced until all admitted callbacks finish.
+    /// Its runtime caller independently bounds waiting for that reader.
+    pub(super) fn drain(&self) {
+        let (outstanding, signal) = &*self.outstanding;
+        let outstanding = outstanding.lock().unwrap();
+        drop(signal.wait_while(outstanding, |count| *count != 0).unwrap());
+    }
+}
+
+struct ContentCompletion(Arc<(Mutex<usize>, Condvar)>);
+
+impl Drop for ContentCompletion {
+    fn drop(&mut self) {
+        let (outstanding, signal) = &*self.0;
+        *outstanding.lock().unwrap() -= 1;
+        signal.notify_all();
     }
 }
 

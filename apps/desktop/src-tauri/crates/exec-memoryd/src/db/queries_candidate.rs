@@ -1,6 +1,7 @@
-//! Candidate proposal and review queries for memory.db.
+//! Candidate proposal and review queries for exec.db.
 
 mod approval;
+mod ownership;
 
 use chrono::Utc;
 use exec_memory_protocol::{errors::MemoryProtocolError, types::*};
@@ -21,12 +22,63 @@ pub(crate) const CANDIDATE_SELECT: &str =
         status, origin, confidence, created_at, reviewed_at, source_trajectory_id,
         relation, target_memory_id, writer_harness_id, scores_json FROM memory_candidates";
 
+/// Scans always record how a lesson relates to existing memory, so a missing or unknown
+/// relation is a corrupt row, not an implied `new`.
+fn relation(stored: Option<String>, column: usize) -> rusqlite::Result<CandidateRelation> {
+    match stored.as_deref() {
+        Some("new") => Ok(CandidateRelation::New),
+        Some("adds_detail") => Ok(CandidateRelation::AddsDetail),
+        Some("replaces") => Ok(CandidateRelation::Replaces),
+        other => Err(rusqlite::Error::FromSqlConversionFailure(
+            column,
+            rusqlite::types::Type::Text,
+            format!("unknown candidate relation {other:?}").into(),
+        )),
+    }
+}
+
+/// A listed row: where it sits in the paging order, and its record when it is readable.
+pub(crate) struct ListedCandidate {
+    pub id: String,
+    pub created_at: i64,
+    pub record: Option<MemoryCandidateRecord>,
+}
+
+/// Reads a row for a list. A row that cannot be read is left out, not fatal, so one bad
+/// row never hides the good ones; its place in the paging order is still kept so paging
+/// moves past it.
+pub(crate) fn map_listed_candidate(row: &Row) -> rusqlite::Result<ListedCandidate> {
+    let id: String = row.get(0)?;
+    let created_at: i64 = row.get(11)?;
+    let record = match map_candidate_row(row) {
+        Ok(record) => Some(record),
+        Err(error) => {
+            eprintln!("[exec-memoryd] Skipped unreadable candidate {id}: {error}");
+            None
+        }
+    };
+    Ok(ListedCandidate {
+        id,
+        created_at,
+        record,
+    })
+}
+
 pub(crate) fn map_candidate_row(row: &Row) -> rusqlite::Result<MemoryCandidateRecord> {
     let scope: String = row.get(1)?;
     let labels: String = row.get(5)?;
     let refs: String = row.get(7)?;
     let status: String = row.get(8)?;
     let origin: String = row.get(9)?;
+    let confidence: f64 = row.get(10)?;
+    // Scans are the only writer, so any other origin is a corrupt row, not an older kind.
+    if origin != "scan" {
+        return Err(rusqlite::Error::FromSqlConversionFailure(
+            9,
+            rusqlite::types::Type::Text,
+            format!("unknown candidate origin {origin:?}").into(),
+        ));
+    }
     Ok(MemoryCandidateRecord {
         id: row.get(0)?,
         scope_kind: parse_scope(&scope),
@@ -41,23 +93,13 @@ pub(crate) fn map_candidate_row(row: &Row) -> rusqlite::Result<MemoryCandidateRe
             "dismissed" => CandidateStatus::Dismissed,
             _ => CandidateStatus::Pending,
         },
-        origin: if origin == "scan" {
-            CandidateOrigin::Scan
-        } else {
-            // Development rows predate the T10 `scan` origin and remain reviewable.
-            CandidateOrigin::Legacy
-        },
-        confidence: row.get(10)?,
+        origin: CandidateOrigin::Scan,
+        confidence,
+        confidence_level: crate::judge::confidence::level(confidence),
         created_at: row.get(11)?,
         reviewed_at: row.get(12)?,
         source_trajectory_id: row.get(13)?,
-        relation: match row.get::<_, Option<String>>(14)?.as_deref() {
-            Some("new") => Some(CandidateRelation::New),
-            Some("adds_detail") => Some(CandidateRelation::AddsDetail),
-            Some("replaces") => Some(CandidateRelation::Replaces),
-            Some("possible_duplicate") => Some(CandidateRelation::PossibleDuplicate),
-            _ => None,
-        },
+        relation: relation(row.get::<_, Option<String>>(14)?, 14)?,
         target_memory_id: row.get(15)?,
         writer_harness_id: row.get(16)?,
         scores: row
@@ -83,6 +125,7 @@ pub fn update_candidate(
     scope_kind: MemoryScopeKind,
     scope_id: Option<&str>,
 ) -> Result<MemoryCandidateRecord, MemoryProtocolError> {
+    ownership::require_unowned(conn, candidate_id)?;
     let scope_id = if scope_kind == MemoryScopeKind::Project {
         Some(
             scope_id
@@ -97,10 +140,22 @@ pub fn update_candidate(
     } else {
         None
     };
+    let content_hash = crate::fingerprint::memory_fingerprint(
+        title,
+        &body.lines().map(str::to_string).collect::<Vec<_>>(),
+    );
     let updated = conn
         .execute(
-            "UPDATE memory_candidates SET title = ?1, body = ?2, scope_kind = ?3, scope_id = ?4 WHERE id = ?5 AND status = 'pending'",
-            params![title, body, enum_name(scope_kind), scope_id, candidate_id],
+            "UPDATE memory_candidates SET title = ?1, body = ?2, scope_kind = ?3, scope_id = ?4,
+                 content_hash = ?6 WHERE id = ?5 AND status = 'pending'",
+            params![
+                title,
+                body,
+                enum_name(scope_kind),
+                scope_id,
+                candidate_id,
+                content_hash
+            ],
         )
         .map_err(internal)?;
     if updated == 0 {
@@ -115,6 +170,7 @@ pub fn dismiss_candidate(
     conn: &mut Connection,
     candidate_id: &str,
 ) -> Result<(), MemoryProtocolError> {
+    ownership::require_unowned(conn, candidate_id)?;
     let rows = conn
         .execute(
             "UPDATE memory_candidates SET status = 'dismissed', reviewed_at = ?1 WHERE id = ?2 AND status = 'pending'",
@@ -133,12 +189,17 @@ pub fn get_candidate(
     conn: &Connection,
     candidate_id: &str,
 ) -> Result<MemoryCandidateRecord, MemoryProtocolError> {
+    let not_found = || MemoryProtocolError::NotFound(format!("Candidate {candidate_id} not found"));
     conn.query_row(
         &format!("{CANDIDATE_SELECT} WHERE id = ?1"),
         params![candidate_id],
         map_candidate_row,
     )
     .optional()
-    .map_err(internal)?
-    .ok_or_else(|| MemoryProtocolError::NotFound(format!("Candidate {candidate_id} not found")))
+    // An unreadable row is treated as absent, the same as it is in lists.
+    .or_else(|error| match error {
+        rusqlite::Error::FromSqlConversionFailure(..) => Ok(None),
+        other => Err(internal(other)),
+    })?
+    .ok_or_else(not_found)
 }

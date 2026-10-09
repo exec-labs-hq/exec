@@ -21,7 +21,7 @@ pub struct ScoringInput<'a> {
 }
 
 pub fn calculate_score(input: &ScoringInput) -> f64 {
-    // 1. FTS5 ranks are negative; normalize against this candidate set's best hit.
+    // 1. Normalize lexical relevance against this candidate set's best hit.
     let bm25_abs = input.bm25.abs();
     let lexical = if input.best_bm25 > 0.0 {
         (bm25_abs / input.best_bm25).clamp(0.0, 1.0)

@@ -16,6 +16,7 @@ class MarkdownRenderer {
   constructor(
     private readonly documentText: string,
     private readonly headings: CanvasStructure['headings'] = [],
+    private readonly interactive = true,
   ) {}
 
   text(from: number, to: number): string {
@@ -61,7 +62,7 @@ class MarkdownRenderer {
       case 'Image': {
         const url = node.getChild('URL');
         const alt = this.linkLabel(node);
-        const source = url ? safeMarkdownHref(this.text(url.from, url.to)) : null;
+        const source = this.interactive && url ? safeMarkdownHref(this.text(url.from, url.to)) : null;
         return source ? <img key={key} src={source} alt={alt} /> : <span key={key}>{alt}</span>;
       }
       case 'Link': return this.link(node, key);
@@ -75,7 +76,7 @@ class MarkdownRenderer {
 
   private link(node: SyntaxNode, key: string): ReactNode {
     const url = node.getChild('URL');
-    const href = url ? safeMarkdownHref(this.text(url.from, url.to)) : null;
+    const href = this.interactive && url ? safeMarkdownHref(this.text(url.from, url.to)) : null;
     const marks = this.linkMarks(node);
     const label = marks.length >= 2
       ? this.inline(node, marks[0]!.to, marks[1]!.from)
@@ -86,6 +87,7 @@ class MarkdownRenderer {
 
   private autoLink(node: SyntaxNode, key: string): ReactNode {
     const raw = this.text(node.from, node.to);
+    if (!this.interactive) return <span key={key}>{raw.replace(/^<|>$/g, '')}</span>;
     const href = safeMarkdownHref(raw);
     if (!href) return raw;
     return <a key={key} href={href} onClick={preventNavigation(href)}>{raw.replace(/^<|>$/g, '')}</a>;
@@ -190,4 +192,9 @@ function preventNavigation(href: string) {
 
 export function renderMarkdown(content: string, headings: CanvasStructure['headings']): ReactNode[] {
   return new MarkdownRenderer(content, headings).blocks(markdownTree(content));
+}
+
+/** Titles contain phrasing content only; links and images become inert text. */
+export function renderMarkdownInline(content: string): ReactNode[] {
+  return new MarkdownRenderer(content, [], false).inline(markdownTree(content));
 }

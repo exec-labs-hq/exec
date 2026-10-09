@@ -1,11 +1,8 @@
 //! Unix socket query listener for memory.sock.
 
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::net::UnixListener;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
@@ -68,20 +65,7 @@ pub async fn run_query_server_with_runtime_gates(
     curation_gates: Arc<CurationGates>,
     mut shutdown: ShutdownSignal,
 ) -> Result<(), MemoryProtocolError> {
-    if socket_path.exists() {
-        let _ = fs::remove_file(socket_path);
-    }
-
-    if let Some(parent) = socket_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| {
-            MemoryProtocolError::Internal(format!("Socket dir creation error: {e}"))
-        })?;
-    }
-
-    let listener = UnixListener::bind(socket_path)
-        .map_err(|e| MemoryProtocolError::Internal(format!("Failed to bind query socket: {e}")))?;
-
-    let _ = fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600));
+    let (listener, _socket_lease) = crate::socket_ownership::bind(socket_path).await?;
     let connection_slots = Arc::new(Semaphore::new(MAX_QUERY_CONNECTIONS));
 
     loop {
@@ -152,10 +136,12 @@ pub async fn run_query_server_with_runtime_gates(
                                     result,
                                 };
 
-                                if let Ok(bytes) = serde_json::to_vec(&resp) {
+                                if let Some(bytes) = super::response::frame(resp) {
                                     if !matches!(timeout(SOCKET_IO_TIMEOUT, write_frame(&mut writer, &bytes)).await, Ok(Ok(()))) {
                                         break;
                                     }
+                                } else {
+                                    break;
                                 }
                             }
                         });
@@ -168,8 +154,5 @@ pub async fn run_query_server_with_runtime_gates(
         }
     }
 
-    if socket_path.exists() {
-        let _ = fs::remove_file(socket_path);
-    }
     Ok(())
 }

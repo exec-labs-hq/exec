@@ -425,6 +425,8 @@ export interface SessionReconcileRequest {
   op: 'session.reconcile';
   sessionId: string;
   execTurnId: string;
+  /** Exact native turn persisted for this Exec turn; never guessed from latest history. */
+  nativeTurnId?: string;
   reason: 'host_restart' | 'missing_output' | 'pressure';
 }
 

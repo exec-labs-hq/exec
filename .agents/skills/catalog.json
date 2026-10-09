@@ -63,6 +63,11 @@
       "name": "workspace-ui-preview",
       "path": ".agents/skills/workspace-ui-preview/SKILL.md",
       "description": "Render local UI components with dummy data for visual QA"
+    },
+    {
+      "name": "fast-test-case-verify",
+      "path": ".agents/skills/fast-test-case-verify/SKILL.md",
+      "description": "Parallel, related-first full verification with no skipped tests"
     }
   ]
 }

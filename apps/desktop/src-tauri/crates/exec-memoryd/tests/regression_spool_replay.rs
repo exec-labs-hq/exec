@@ -35,14 +35,32 @@ fn event(harness_id: &str, logical_key: &str) -> IngestEventEnvelope {
 
 async fn run_startup(config: &MemoryConfig) {
     let service = MemoryService::new(config.clone());
-    service.shutdown_coordinator().shutdown();
-    service.run().await.unwrap();
+    let shutdown = service.shutdown_coordinator().clone();
+    let running = tokio::spawn(service.run());
+    let client = MemoryClient::new(config.query_socket_path.clone());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if matches!(
+                client
+                    .execute_with_timeout(MemoryOp::Health, Duration::from_millis(100))
+                    .await,
+                Ok(MemoryResult::Health(ServiceHealth::Ready))
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    shutdown.shutdown();
+    running.await.unwrap().unwrap();
 }
 
 #[tokio::test]
 async fn live_service_replays_offline_hook_spool_without_restart() {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let service = MemoryService::new(config.clone());
     let shutdown = service.shutdown_coordinator().clone();
     let service_task = tokio::spawn(service.run());
@@ -93,7 +111,7 @@ async fn live_service_replays_offline_hook_spool_without_restart() {
 #[tokio::test]
 async fn failed_event_keeps_spool_batch_for_retry() {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let spool = SpoolManager::new(config.spool_dir.clone());
     let path = spool
         .write_spool(&[event("codex", "good"), event("invalid-harness", "bad")])
@@ -118,7 +136,7 @@ async fn failed_event_keeps_spool_batch_for_retry() {
 #[tokio::test]
 async fn malformed_spool_file_is_preserved_without_blocking_other_files() {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let spool = SpoolManager::new(config.spool_dir.clone());
     spool.ensure_dir().unwrap();
     let malformed = config.spool_dir.join("000-malformed.jsonl");
@@ -140,7 +158,7 @@ async fn malformed_spool_file_is_preserved_without_blocking_other_files() {
 #[test]
 fn hook_created_spool_is_private_even_when_directory_preexists() {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     fs::create_dir_all(&config.spool_dir).unwrap();
     fs::set_permissions(&config.spool_dir, fs::Permissions::from_mode(0o755)).unwrap();
     let spool = SpoolManager::new(config.spool_dir.clone());
@@ -166,7 +184,7 @@ fn hook_created_spool_is_private_even_when_directory_preexists() {
 #[test]
 fn spool_reader_rejects_symlinked_batch() {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let spool = SpoolManager::new(config.spool_dir.clone());
     spool.ensure_dir().unwrap();
     let outside = temp.path().join("outside.jsonl");
@@ -185,7 +203,7 @@ fn spool_reader_rejects_symlinked_batch() {
 #[test]
 fn full_spool_returns_capacity_error_without_erasing_pending_batches() {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let spool = SpoolManager::new(config.spool_dir.clone());
     spool.ensure_dir().unwrap();
     for index in 0..500 {
@@ -209,7 +227,7 @@ fn full_spool_returns_capacity_error_without_erasing_pending_batches() {
 #[test]
 fn concurrent_hook_writers_cannot_exceed_spool_capacity() {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let spool = Arc::new(SpoolManager::new(config.spool_dir.clone()));
     spool.ensure_dir().unwrap();
     for index in 0..499 {
@@ -237,3 +255,6 @@ fn concurrent_hook_writers_cannot_exceed_spool_capacity() {
     assert_eq!(successes, 1);
     assert_eq!(spool.pending_files().unwrap().len(), 500);
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;

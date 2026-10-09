@@ -1,39 +1,59 @@
-//! Entry point for exec-memoryd binary.
-
+//! Entry point for exec-memoryd; owned by Exec's supervisor when launched there.
 use exec_memoryd::{MemoryConfig, MemoryService};
 use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut data_dir: Option<PathBuf> = None;
+    let mut data_dir = None;
+    let mut notes_root = None;
+    let mut home_dir = None;
+    let mut parent_lifetime = false;
+    let mut owner_token = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if arg == "--data-dir" {
-            if let Some(val) = args.next() {
-                data_dir = Some(PathBuf::from(val));
+        match arg.as_str() {
+            "--data-dir" => {
+                data_dir = Some(PathBuf::from(args.next().ok_or("Missing data directory")?))
             }
+            "--notes-root" => {
+                notes_root = Some(PathBuf::from(args.next().ok_or("Missing notes root")?))
+            }
+            "--home-dir" => {
+                home_dir = Some(PathBuf::from(args.next().ok_or("Missing home directory")?))
+            }
+            "--parent-lifetime-stdin" => parent_lifetime = true,
+            "--owner-token" => owner_token = Some(args.next().ok_or("Missing owner token")?),
+            _ => return Err(format!("Unknown argument: {arg}").into()),
         }
     }
-
-    let resolved_data_dir = data_dir.unwrap_or_else(|| {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        PathBuf::from(home).join(".exec").join("memory")
+    let data_dir = data_dir.unwrap_or_else(|| {
+        std::env::var("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(".exec/memory")
     });
-
-    println!(
-        "[exec-memoryd] Starting with data dir: {}",
-        resolved_data_dir.display()
-    );
-    let config = MemoryConfig::new(resolved_data_dir);
+    let mut config = MemoryConfig::new(data_dir);
+    if let Some(home) = home_dir {
+        config.notes_root = home.join("exec/memory");
+        config.home_dir = Some(home);
+    }
+    if let Some(root) = notes_root {
+        config.notes_root = root;
+    }
+    config.parent_lifetime_stdin = parent_lifetime;
+    config.owner_token = owner_token;
     let service = MemoryService::new(config);
-
-    // Setup signal handler
-    let shutdown_coord = service.shutdown_coordinator().clone();
+    let shutdown = service.shutdown_coordinator().clone();
     tokio::spawn(async move {
-        tokio::signal::ctrl_c().await.ok();
-        shutdown_coord.shutdown();
+        let Ok(mut terminate) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        else {
+            shutdown.shutdown();
+            return;
+        };
+        tokio::select! { _=tokio::signal::ctrl_c()=>{}, _=terminate.recv()=>{} }
+        shutdown.shutdown();
     });
-
     service.run().await?;
     Ok(())
 }

@@ -1,22 +1,16 @@
 #![allow(dead_code)]
-
-//! Shared test fixture for MCP memory provider integration tests.
-
-use std::fs;
-use std::sync::Arc;
-use std::time::Instant;
-use tempfile::tempdir;
-
+//! MCP integration fixture with real registered roots and authoritative notes.
 use exec_daemon::memory::{MemoryManager, MemoryProvider};
 use exec_mcp_hub::{Principal, Provider, ToolCall};
 use exec_memory_protocol::types::*;
-use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::queries_memory::insert_memory_text;
-use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
-use exec_memoryd::db::{run_migrations, DbHandle};
-use exec_memoryd::health::HealthTracker;
-use exec_memoryd::server::run_query_server;
-use exec_memoryd::shutdown::ShutdownSignal;
+use exec_memoryd::{
+    config::MemoryConfig,
+    db::{run_runtime_migrations as run_migrations, DbHandle},
+    health::HealthTracker,
+    server::run_query_server,
+    shutdown::ShutdownSignal,
+};
+use std::{fs, sync::Arc, time::Instant};
 
 pub struct MemoryTestFixture {
     pub db: Arc<DbHandle>,
@@ -25,11 +19,14 @@ pub struct MemoryTestFixture {
     pub global_id: String,
     pub proj_a_id: String,
     pub proj_b_id: String,
+    pub project_a: String,
+    pub project_b: String,
+    pub root_a: String,
+    pub root_b: String,
     pub traj_b_id: String,
     pub shutdown_signal: ShutdownSignal,
     _tmp: tempfile::TempDir,
 }
-
 pub fn make_call(session: &str, tool: &str, arguments: serde_json::Value) -> ToolCall {
     ToolCall {
         call_id: "test_call".into(),
@@ -37,143 +34,116 @@ pub fn make_call(session: &str, tool: &str, arguments: serde_json::Value) -> Too
         tool: tool.into(),
         principal: Principal::LocalUser,
         arguments,
-        deadline: Instant::now() + std::time::Duration::from_secs(10),
+        deadline: Instant::now() + std::time::Duration::from_secs(60),
     }
 }
-
+fn checkout(root: &std::path::Path, name: &str) -> (String, String) {
+    let path = root.join(name);
+    fs::create_dir_all(path.join(".git")).unwrap();
+    fs::write(
+        path.join(".git/config"),
+        format!("[remote \"origin\"]\nurl = https://github.com/exec-fixtures/{name}.git\n"),
+    )
+    .unwrap();
+    let path = path.to_string_lossy().into_owned();
+    let project = exec_memoryd::scope::resolve_memory_scope(&path).unwrap();
+    (path, project)
+}
 impl MemoryTestFixture {
     pub async fn setup() -> Self {
-        let tmp = tempdir().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(tmp.path()).unwrap();
-        let config = MemoryConfig::new(root.join("memory"));
+        let (root_a, project_a) = checkout(&root, "proj_a");
+        let (root_b, project_b) = checkout(&root, "proj_b");
+        let mut config = MemoryConfig::new(root.join("memory"));
+        config.notes_root = root.join("notes");
+        config.home_dir = Some(root.clone());
         config.ensure_directories().unwrap();
-
         let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
-        db.with_write(|conn| {
-            run_migrations(conn).unwrap();
-
-            // 1. Seed global memory
-            insert_memory_text(
-                conn,
-                MemoryScopeKind::UserGlobal,
-                None,
-                "Global Workflow Guideline",
-                "Universal rule for coding across all workspaces",
-                &[],
-            )
-            .unwrap();
-
-            // 2. Seed project A memory
-            insert_memory_text(
-                conn,
-                MemoryScopeKind::Project,
-                Some("proj_a"),
-                "Project A Secret Config",
-                "Confidential database credentials and schema for Project A",
-                &[],
-            )
-            .unwrap();
-
-            // The session identifier is deliberately bound to project A below.
-            // An outcome lookup must still refuse this project B trajectory.
-            insert_or_get_trajectory(
-                conn,
-                "user",
-                "codex",
-                "session_a",
-                Some("proj_b"),
-                "fixture-path",
-                1,
-                "full_auto",
-                "Project B trajectory",
-            )
-            .unwrap();
-
-            // 3. Seed project B memory
-            insert_memory_text(
-                conn,
-                MemoryScopeKind::Project,
-                Some("proj_b"),
-                "Project B Architecture Plan",
-                "Confidential internal design and proprietary tokens for Project B",
-                &[],
-            )
-            .unwrap();
-
-            Ok(())
-        })
-        .await
-        .unwrap();
-
-        // Fetch memory IDs
-        let (global_id, proj_a_id, proj_b_id) = db
-            .with_read(|conn| {
-                let mut stmt = conn
-                    .prepare("SELECT id, scope_id FROM memories ORDER BY created_at ASC")
-                    .unwrap();
-                let rows = stmt
-                    .query_map([], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-                    })
-                    .unwrap();
-                let mut g = String::new();
-                let mut a = String::new();
-                let mut b = String::new();
-                for r in rows.flatten() {
-                    if r.1.is_none() {
-                        g = r.0;
-                    } else if r.1.as_deref() == Some("proj_a") {
-                        a = r.0;
-                    } else if r.1.as_deref() == Some("proj_b") {
-                        b = r.0;
-                    }
+        let a = project_a.clone();
+        let b = project_b.clone();
+        let ra = root_a.clone();
+        let rb = root_b.clone();
+        let notes = config.notes_root.clone();
+        let recovery = config.recovery_dir.clone();
+        let (global_id, proj_a_id, proj_b_id, traj_b_id) = db
+            .with_write(move |conn| {
+                run_migrations(conn).unwrap();
+                exec_memoryd::db::note_runtime::configure(conn, &notes, &recovery)?;
+                for (id, path, name) in [(&a, &ra, "proj_a"), (&b, &rb, "proj_b")] {
+                    exec_memoryd::projects::upsert_project(conn, id, name)?;
+                    exec_memoryd::projects::register_project_root(conn, id, path)?;
                 }
-                Ok((g, a, b))
+                let global = exec_memoryd::db::queries_memory::insert_memory_text(
+                    conn,
+                    MemoryScopeKind::UserGlobal,
+                    None,
+                    "Global Workflow Guideline",
+                    "Universal rule for coding across all workspaces",
+                    &[],
+                )?;
+                let project_a = exec_memoryd::db::queries_memory::insert_memory_text(
+                    conn,
+                    MemoryScopeKind::Project,
+                    Some(&a),
+                    "Project A Secret Config",
+                    "Confidential database schema for Project A",
+                    &[],
+                )?;
+                let project_b = exec_memoryd::db::queries_memory::insert_memory_text(
+                    conn,
+                    MemoryScopeKind::Project,
+                    Some(&b),
+                    "Project B Architecture Plan",
+                    "Confidential internal design for Project B",
+                    &[],
+                )?;
+                let trajectory = exec_memoryd::db::queries_trajectory::insert_or_get_trajectory(
+                    conn,
+                    "user",
+                    "codex",
+                    "session_a",
+                    Some(&b),
+                    "fixture-path",
+                    1,
+                    "full_auto",
+                    "Project B trajectory",
+                )?;
+                Ok((global.id, project_a.id, project_b.id, trajectory.id))
             })
             .await
             .unwrap();
-        let traj_b_id = db
-            .with_read(|conn| {
-                conn.query_row(
-                    "SELECT id FROM trajectories WHERE native_session_id = 'session_a' AND project_id = 'proj_b'",
-                    [],
-                    |row| row.get(0),
-                )
-                .map_err(|error| exec_memory_protocol::MemoryProtocolError::Internal(error.to_string()))
-            })
-            .await
-            .unwrap();
-
         let manager = MemoryManager::new(&root.join("memory"));
-        let socket_path = manager.query_socket().to_path_buf();
+        let socket = manager.query_socket().to_path_buf();
         let shutdown_signal = ShutdownSignal::new();
-        let health = Arc::new(HealthTracker::new());
-
-        let srv_socket = socket_path.clone();
-        let srv_db = db.clone();
-        let srv_health = health.clone();
-        let srv_shutdown = shutdown_signal.clone();
+        let server_socket = socket.clone();
+        let server_db = db.clone();
+        let signal = shutdown_signal.clone();
         tokio::spawn(async move {
-            let _ = run_query_server(&srv_socket, srv_db, srv_health, srv_shutdown).await;
+            let _ = run_query_server(
+                &server_socket,
+                server_db,
+                Arc::new(HealthTracker::new()),
+                signal,
+            )
+            .await;
         });
-
-        // Wait briefly for socket binding
         for _ in 0..50 {
-            if socket_path.exists() {
+            if socket.exists() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        assert!(socket_path.exists(), "Socket must be bound");
-
+        assert!(socket.exists());
         let provider =
             MemoryProvider::new(manager.clone(), tokio::runtime::Handle::current(), None);
-
-        // Bind sessions via Provider lifecycle contract
-        provider.session_started("session_a", Some("proj_a"), None, Some("codex"));
-        provider.session_started("session_b", Some("proj_b"), None, Some("claude_code"));
-        // "session_unbound" is deliberately not bound to any project
-
+        provider.session_started("session_a", Some(&project_a), Some(&root_a), Some("codex"));
+        provider.session_started(
+            "session_b",
+            Some(&project_b),
+            Some(&root_b),
+            Some("claude_code"),
+        );
         Self {
             db,
             provider,
@@ -181,6 +151,10 @@ impl MemoryTestFixture {
             global_id,
             proj_a_id,
             proj_b_id,
+            project_a,
+            project_b,
+            root_a,
+            root_b,
             traj_b_id,
             shutdown_signal,
             _tmp: tmp,

@@ -15,6 +15,7 @@ pub enum EventAction {
     Archived,
     Restored,
     BlockedAttempt,
+    RecoveryResolved,
 }
 
 impl EventAction {
@@ -28,6 +29,7 @@ impl EventAction {
             Self::Archived => "archived",
             Self::Restored => "restored",
             Self::BlockedAttempt => "blocked_attempt",
+            Self::RecoveryResolved => "recovery_resolved",
         }
     }
 
@@ -41,6 +43,7 @@ impl EventAction {
             "archived" => Self::Archived,
             "restored" => Self::Restored,
             "blocked_attempt" => Self::BlockedAttempt,
+            "recovery_resolved" => Self::RecoveryResolved,
             _ => return None,
         })
     }

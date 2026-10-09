@@ -598,6 +598,7 @@ export class CodexAdapter implements HarnessAdapter {
     session: AdapterSession,
     execTurnId: string,
     reason: 'host_restart' | 'missing_output' | 'pressure' = 'missing_output',
+    nativeTurnId?: string,
   ): Promise<void> {
     const bound = this.require(session);
     await reconcileCodexSession(
@@ -607,6 +608,8 @@ export class CodexAdapter implements HarnessAdapter {
       reason,
       this.options.content,
       (_turnId, eventId, event) => this.emitDurable(bound, eventId, event, execTurnId),
+      undefined,
+      nativeTurnId,
     );
   }
 

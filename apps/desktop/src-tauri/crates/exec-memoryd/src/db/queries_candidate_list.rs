@@ -5,7 +5,7 @@ use exec_memory_protocol::{
 };
 use rusqlite::{params_from_iter, types::Value, Connection};
 
-use super::queries_candidate::{map_candidate_row, CANDIDATE_SELECT};
+use super::queries_candidate::{map_listed_candidate, CANDIDATE_SELECT};
 
 fn internal(error: impl ToString) -> MemoryProtocolError {
     MemoryProtocolError::Internal(error.to_string())
@@ -36,15 +36,8 @@ pub fn list_candidate_page_for_project(
     let scope = project_id.map(|project_id| {
         let canonical = crate::scope::resolve_memory_scope(project_id)
             .unwrap_or_else(|| project_id.to_string());
-        values.extend([
-            Value::Text(canonical.clone()),
-            Value::Text(canonical.clone()),
-            Value::Text(canonical.clone()),
-        ]);
-        " AND (scope_kind IN ('user_global', 'userglobal') OR
-         (scope_kind = 'project' AND (scope_id = ? OR scope_id IN
-         (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ?)
-         OR scope_id IN (SELECT canonical_scope_id FROM memory_scope_aliases WHERE legacy_scope_id = ?))))"
+        values.push(Value::Text(canonical));
+        " AND (scope_kind IN ('user_global','userglobal') OR (scope_kind='project' AND scope_id=?))"
     });
     let cursor = cursor
         .map(|cursor| {
@@ -84,21 +77,22 @@ pub fn list_candidate_page_for_project(
         scope.unwrap_or("")
     );
     let mut statement = conn.prepare(&sql).map_err(internal)?;
-    let mut candidates = statement
-        .query_map(params_from_iter(values), map_candidate_row)
+    let mut listed = statement
+        .query_map(params_from_iter(values), map_listed_candidate)
         .map_err(internal)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(internal)?;
-    let next_cursor = if candidates.len() > bounded_limit {
-        candidates.truncate(bounded_limit);
-        candidates
+    // The page boundary follows the stored rows, including any left out as unreadable.
+    let next_cursor = if listed.len() > bounded_limit {
+        listed.truncate(bounded_limit);
+        listed
             .last()
-            .map(|candidate| format!("{}:{}", candidate.created_at, candidate.id))
+            .map(|row| format!("{}:{}", row.created_at, row.id))
     } else {
         None
     };
     Ok(CandidatePage {
-        candidates,
+        candidates: listed.into_iter().filter_map(|row| row.record).collect(),
         next_cursor,
     })
 }

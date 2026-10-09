@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listTrajectories } from '../api/client.js';
 import type { TrajectoryRecord } from '../model/types.js';
 import { normalizeEpochMs } from '../model/time.js';
-import { trajectoryTitle } from '../model/trajectory-display.js';
+import { useDebouncedValue } from './useDebouncedValue.js';
+
+/** How long typing must pause before a search is sent. */
+const SEARCH_DEBOUNCE_MS = 300;
+/** Sessions per request; the server caps it as well. */
+const PAGE_SIZE = 50;
 
 export interface UseTrajectoryListOptions {
   activeProjectId?: string | null;
@@ -48,6 +53,10 @@ export function useTrajectoryList({ activeProjectId }: UseTrajectoryListOptions 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [agentFilter, setAgentFilter] = useState<string>('all');
+  const settledQuery = useDebouncedValue(searchQuery.trim(), SEARCH_DEBOUNCE_MS);
+  // Typed text not yet sent: the shown rows answer an older question.
+  const searchPending = searchQuery.trim() !== settledQuery;
+  const query = settledQuery === '' ? null : settledQuery;
 
   const fetchBatch = useCallback(
     async (cursor: string | null = null, append: boolean = false) => {
@@ -58,7 +67,8 @@ export function useTrajectoryList({ activeProjectId }: UseTrajectoryListOptions 
         const data = await listTrajectories({
           project_id: projectId,
           harness_id: agentFilter === 'all' ? null : agentFilter,
-          limit: 50,
+          query,
+          limit: PAGE_SIZE,
           cursor,
         });
 
@@ -85,7 +95,7 @@ export function useTrajectoryList({ activeProjectId }: UseTrajectoryListOptions 
         if (sequence === requestSequence.current) setLoading(false);
       }
     },
-    [projectId, agentFilter],
+    [projectId, agentFilter, query],
   );
 
   useEffect(() => {
@@ -99,17 +109,11 @@ export function useTrajectoryList({ activeProjectId }: UseTrajectoryListOptions 
   }, [fetchBatch, nextCursor, loading]);
 
   const currentScope = loadedScope?.projectId === projectId && loadedScope.agentFilter === agentFilter;
-  const filteredTrajectories = useMemo(() => {
-    if (!currentScope) return [];
-    if (!searchQuery.trim()) return trajectories;
-    const q = searchQuery.toLowerCase();
-    return trajectories.filter(
-      (t) =>
-        trajectoryTitle(t).toLowerCase().includes(q) ||
-        t.native_session_id.toLowerCase().includes(q) ||
-        t.harness_id.toLowerCase().includes(q),
-    );
-  }, [currentScope, trajectories, searchQuery]);
+  // Search is answered by the server over every session; nothing here filters rows.
+  const visibleTrajectories = useMemo(
+    () => (currentScope ? trajectories : []),
+    [currentScope, trajectories],
+  );
 
   const grouped = useMemo(() => {
     const buckets: Record<TrajectoryDateGroup, TrajectoryRecord[]> = {
@@ -120,7 +124,7 @@ export function useTrajectoryList({ activeProjectId }: UseTrajectoryListOptions 
       Earlier: [],
     };
 
-    for (const t of filteredTrajectories) {
+    for (const t of visibleTrajectories) {
       const g = getDateGroup(t.started_at);
       buckets[g].push(t);
     }
@@ -129,12 +133,12 @@ export function useTrajectoryList({ activeProjectId }: UseTrajectoryListOptions 
     return order
       .filter((g) => buckets[g].length > 0)
       .map((group) => ({ group, trajectories: buckets[group] }));
-  }, [filteredTrajectories]);
+  }, [visibleTrajectories]);
 
   return {
-    trajectories: filteredTrajectories,
+    trajectories: visibleTrajectories,
     grouped,
-    loading: loading || !currentScope,
+    loading: loading || !currentScope || searchPending,
     error: currentScope ? error : null,
     hasMore: currentScope && Boolean(nextCursor),
     loadMore,

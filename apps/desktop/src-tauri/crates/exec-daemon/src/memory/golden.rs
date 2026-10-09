@@ -215,6 +215,8 @@ fn draft(value: &str) -> Result<MemoryDraft, ()> {
 
 fn existing(pair: &GoldenPair) -> SimilarMemory {
     SimilarMemory {
+        path: None,
+        read_ref: None,
         id: format!("golden-{}", pair.id),
         title: pair.existing.chars().take(80).collect(),
         first_lines: vec![pair.existing.clone()],

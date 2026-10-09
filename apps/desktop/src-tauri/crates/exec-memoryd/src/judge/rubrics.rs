@@ -10,6 +10,6 @@ mod tests;
 
 pub use definitions::{
     hash_static, rubric_hash, StaticQuestion, EVENT_ROLES, EVENT_ROLE_LABELS, INTAKE, RELATION,
-    SEARCH_RELEVANCE, TRIAGE,
+    TRIAGE,
 };
-pub use requests::{event_roles, intake, relation, search_relevance, triage};
+pub use requests::{event_roles, intake, relation, triage};

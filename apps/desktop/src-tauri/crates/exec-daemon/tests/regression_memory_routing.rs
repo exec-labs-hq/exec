@@ -2,6 +2,8 @@
 
 #[path = "support/native_account.rs"]
 mod native_account;
+#[path = "support/recovery_socket.rs"]
+mod recovery_socket;
 
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
@@ -44,12 +46,27 @@ fn read_frame(reader: &mut BufReader<UnixStream>) -> serde_json::Value {
 }
 
 #[test]
+fn recovery_resolution_is_a_core_unary_operation() {
+    assert!(exec_daemon::dispatch::is_supported(
+        "memory_conflict_resolve"
+    ));
+    assert!(
+        serde_json::from_value::<UnaryOperationName>(serde_json::Value::String(
+            "memory_conflict_resolve".into()
+        ))
+        .is_ok(),
+        "the native unary router must admit deliberate memory recovery"
+    );
+}
+
+#[test]
 fn test_memory_overview_unary_routing_end_to_end() {
     // 1. Verify Tauri router's handles_core_unary check accepts each state operation.
     for name in [
         "memory_overview",
         "memory_archive",
         "memory_restore",
+        "memory_conflict_resolve",
         "memory_list",
     ] {
         assert!(
@@ -63,7 +80,19 @@ fn test_memory_overview_unary_routing_end_to_end() {
     let tmp = TempDir::new().expect("tempdir");
     let data_root = tmp.path().canonicalize().expect("resolve account root");
     native_account::initialize(&data_root, "test-user-1");
+    assert!(
+        std::env::var_os("EXEC_MEMORYD_BINARY").is_some(),
+        "real daemon integration fixtures must isolate memory child notes and home"
+    );
     let daemon = exec_daemon::boot::boot(&data_root).expect("daemon boot");
+    assert!(
+        data_root.join("memory/notes").is_dir(),
+        "child notes must stay inside the fixture"
+    );
+    assert!(
+        data_root.join("memory/home").is_dir(),
+        "child source scanning must stay inside the fixture"
+    );
 
     let socket_path = daemon.socket_path.clone();
     let token = daemon.token.value().to_owned();
@@ -169,11 +198,84 @@ fn test_memory_overview_unary_routing_end_to_end() {
         if name == "memory_list" {
             assert!(response.get("result").is_some(), "list must return a page");
         } else {
-            assert_eq!(response["error"]["code"], "not_found");
+            // A legacy mutation without a read reference must request a fresh
+            // read before resolving a target, including an unknown memory ID.
+            assert_eq!(response["error"]["code"], "conflict");
         }
     }
 
-    // 6. Clean shutdown
+    // 6. A paged session read must decode its limit and cursor. The session does
+    // not exist, so the daemon may fail the lookup but never the payload.
+    write_frame(
+        &mut writer,
+        &serde_json::json!({
+            "t": "request",
+            "correlation_id": "corr-trajectory-page-1",
+            "version": EXEC_PROTOCOL_VERSION,
+            "deadline_ms": 5000,
+            "idempotency_key": "idem-trajectory-page-1",
+            "operation": {
+                "name": "memory_trajectory_get",
+                "payload": { "trajectory_id": "missing", "limit": 20, "cursor": "20:e20" }
+            },
+        }),
+    );
+    let response = read_frame(&mut reader);
+    assert_eq!(response["correlation_id"], "corr-trajectory-page-1");
+    assert_eq!(
+        response["error"]["code"],
+        "not_found",
+        "limit and cursor must decode and reach the lookup: {:?}",
+        response.get("error")
+    );
+
+    // 7. A searched, paged session list must decode every field it is sent. The
+    // list is empty, but a payload the daemon cannot read would be an error.
+    write_frame(
+        &mut writer,
+        &serde_json::json!({
+            "t": "request",
+            "correlation_id": "corr-trajectory-list-1",
+            "version": EXEC_PROTOCOL_VERSION,
+            "deadline_ms": 5000,
+            "idempotency_key": "idem-trajectory-list-1",
+            "operation": {
+                "name": "memory_trajectory_list",
+                "payload": {
+                    "project_id": null, "harness_id": "codex", "query": "migration",
+                    "limit": 50, "cursor": null
+                }
+            },
+        }),
+    );
+    let response = read_frame(&mut reader);
+    assert_eq!(response["correlation_id"], "corr-trajectory-list-1");
+    assert!(
+        response.get("error").is_none(),
+        "query must decode: {:?}",
+        response.get("error")
+    );
+
+    // 8. A fresh anchor and resolution token must reach the child and map Ack.
+    let mut recovery_call = 0;
+    recovery_socket::resolve_current(&data_root, |name, payload| {
+        recovery_call += 1;
+        let correlation = format!("recovery-{recovery_call}");
+        write_frame(
+            &mut writer,
+            &serde_json::json!({
+                "t": "request", "correlation_id": correlation,
+                "version": EXEC_PROTOCOL_VERSION, "deadline_ms": 5000,
+                "idempotency_key": correlation,
+                "operation": { "name": name, "payload": payload },
+            }),
+        );
+        let response = read_frame(&mut reader);
+        assert_eq!(response["correlation_id"], correlation);
+        response
+    });
+
+    // 9. Clean shutdown
     shutdown.request();
     drop(writer);
     drop(reader);

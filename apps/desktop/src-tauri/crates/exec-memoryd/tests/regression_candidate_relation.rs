@@ -1,8 +1,7 @@
 //! Candidate approval must apply its reviewed relation instead of always creating a memory.
 
 use exec_memory_protocol::{
-    errors::MemoryProtocolError, Actor, CandidateOrigin, CandidateStatus, MemoryScopeKind,
-    RawDraft, Via,
+    errors::MemoryProtocolError, Actor, CandidateStatus, MemoryScopeKind, RawDraft, Via,
 };
 use exec_memoryd::db::queries_candidate::{approve_candidate, get_candidate, CandidateApproval};
 use exec_memoryd::db::queries_memory::{get_memory, insert_memory};
@@ -38,7 +37,6 @@ fn approving_an_adds_detail_candidate_extends_its_target() {
     let candidate = memory_v2::seed_candidate(
         &conn,
         &draft("Run checks", "Run focused tests after typecheck."),
-        CandidateOrigin::Scan,
         0.9,
     )
     .unwrap();
@@ -48,8 +46,15 @@ fn approving_an_adds_detail_candidate_extends_its_target() {
     )
     .unwrap();
 
-    let approved =
-        approve_candidate(&mut conn, &candidate.id, CandidateApproval::default()).unwrap();
+    let approved = approve_candidate(
+        &mut conn,
+        &candidate.id,
+        CandidateApproval {
+            read_ref: target.read_ref.as_ref(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
 
     assert_eq!(approved.id, target.id);
     let current = get_memory(&conn, &target.id, None).unwrap();
@@ -57,12 +62,7 @@ fn approving_an_adds_detail_candidate_extends_its_target() {
         current.body,
         "Run typecheck before committing.\nRun focused tests after typecheck."
     );
-    assert_eq!(
-        conn.query_row("SELECT COUNT(*) FROM memories", [], |row| row
-            .get::<_, i64>(0))
-            .unwrap(),
-        1
-    );
+    assert_eq!(memory_v2::memory_count(&conn), 1);
     assert_eq!(
         get_candidate(&conn, &candidate.id).unwrap().status,
         CandidateStatus::Approved
@@ -80,15 +80,16 @@ fn approving_against_an_archived_target_requires_restoration() {
         None,
     )
     .unwrap();
-    conn.execute(
-        "UPDATE memories SET status = 'archived' WHERE id = ?1",
-        params![target.id],
+    let archived = exec_memoryd::db::queries_memory_state::archive_memory(
+        &mut conn,
+        &target.id,
+        &Actor::user(),
+        Via::Ui,
     )
     .unwrap();
     let candidate = memory_v2::seed_candidate(
         &conn,
         &draft("New workflow", "Use the replacement workflow."),
-        CandidateOrigin::Scan,
         0.9,
     )
     .unwrap();
@@ -98,11 +99,18 @@ fn approving_against_an_archived_target_requires_restoration() {
     )
     .unwrap();
 
-    let error =
-        approve_candidate(&mut conn, &candidate.id, CandidateApproval::default()).unwrap_err();
+    let error = approve_candidate(
+        &mut conn,
+        &candidate.id,
+        CandidateApproval {
+            read_ref: archived.read_ref.as_ref(),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
 
     assert!(
-        matches!(error, MemoryProtocolError::InvalidRequest(message) if message.contains("Restore the target memory"))
+        matches!(error, MemoryProtocolError::InvalidRequest(message) if message.contains("active target"))
     );
     assert_eq!(
         get_candidate(&conn, &candidate.id).unwrap().status,
@@ -111,7 +119,7 @@ fn approving_against_an_archived_target_requires_restoration() {
 }
 
 #[test]
-fn possible_duplicate_requires_and_records_a_persons_resolution() {
+fn a_person_can_save_an_adds_detail_lesson_as_a_separate_memory() {
     let mut conn = memory_v2::migrated_database();
     let target = insert_memory(
         &mut conn,
@@ -124,19 +132,16 @@ fn possible_duplicate_requires_and_records_a_persons_resolution() {
     let candidate = memory_v2::seed_candidate(
         &conn,
         &draft("Separate guidance", "Keep this as a separate memory."),
-        CandidateOrigin::Scan,
         0.9,
     )
     .unwrap();
     conn.execute(
         "UPDATE memory_candidates
-         SET relation = 'possible_duplicate', target_memory_id = ?1
+         SET relation = 'adds_detail', target_memory_id = ?1
          WHERE id = ?2",
         params![target.id, candidate.id],
     )
     .unwrap();
-
-    assert!(approve_candidate(&mut conn, &candidate.id, CandidateApproval::default()).is_err());
 
     let created = approve_candidate(
         &mut conn,
@@ -152,7 +157,7 @@ fn possible_duplicate_requires_and_records_a_persons_resolution() {
     let resolved = get_candidate(&conn, &candidate.id).unwrap();
     assert_eq!(
         resolved.relation,
-        Some(exec_memory_protocol::CandidateRelation::New)
+        exec_memory_protocol::CandidateRelation::New
     );
     assert_eq!(resolved.target_memory_id, None);
 }

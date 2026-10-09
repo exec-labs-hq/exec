@@ -1,13 +1,11 @@
-//! Feedback queries for memories in memory.db.
+//! Feedback queries for memories in exec.db.
 
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use uuid::Uuid;
 
 use exec_memory_protocol::errors::MemoryProtocolError;
-use exec_memory_protocol::{types::*, MemoryMutationAuthority};
-
-use super::queries_memory::get_memory;
+use exec_memory_protocol::types::*;
 
 fn internal(error: impl ToString) -> MemoryProtocolError {
     MemoryProtocolError::Internal(error.to_string())
@@ -45,40 +43,37 @@ fn adjust_counts(
         FeedbackRating::Incorrect | FeedbackRating::Outdated => return Ok(()),
     };
     tx.execute(
-        &format!("UPDATE memories SET {column} = MAX(0, {column} + ?1) WHERE id = ?2"),
+        "INSERT OR IGNORE INTO memory_usage(memory_id) VALUES(?1)",
+        [memory_id],
+    )
+    .map_err(internal)?;
+    tx.execute(
+        &format!("UPDATE memory_usage SET {column} = MAX(0, {column} + ?1) WHERE memory_id = ?2"),
         params![delta, memory_id],
     )
     .map_err(internal)?;
     Ok(())
 }
 
-/// Records feedback. A person holds one rating per memory that a later choice
-/// replaces; agent ratings are independent, append-only signals.
+/// Records the person's one rating per memory. A later choice replaces it.
 pub fn submit_feedback(
     conn: &mut Connection,
     memory_id: &str,
     rating: FeedbackRating,
     note: Option<&str>,
-    authority: &MemoryMutationAuthority,
 ) -> Result<(), MemoryProtocolError> {
     let now = Utc::now().timestamp();
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(internal)?;
-    authorize_feedback(&tx, memory_id, authority)?;
-
-    let is_person = matches!(authority, MemoryMutationAuthority::Person);
-    let previous = if is_person {
-        tx.query_row(
+    let previous = tx
+        .query_row(
             "SELECT rating FROM memory_feedback WHERE memory_id = ?1 AND author = 'person'",
             params![memory_id],
             |row| row.get::<_, String>(0),
         )
         .optional()
-        .map_err(internal)?
-    } else {
-        None
-    };
+        .map_err(internal)?;
 
     match previous {
         Some(previous) => {
@@ -98,14 +93,13 @@ pub fn submit_feedback(
         None => {
             tx.execute(
                 "INSERT INTO memory_feedback (id, memory_id, rating, note, created_at, author)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'person')",
                 params![
                     format!("fb_{}", Uuid::new_v4()),
                     memory_id,
                     rating_name(rating),
                     note,
                     now,
-                    if is_person { "person" } else { "agent" },
                 ],
             )
             .map_err(internal)?;
@@ -129,21 +123,4 @@ pub fn person_feedback(
         .optional()
         .map_err(internal)?;
     Ok(rating.as_deref().and_then(parse_rating))
-}
-
-fn authorize_feedback(
-    conn: &Connection,
-    memory_id: &str,
-    authority: &MemoryMutationAuthority,
-) -> Result<(), MemoryProtocolError> {
-    let MemoryMutationAuthority::BoundProject { project_id } = authority else {
-        return Ok(());
-    };
-    match get_memory(conn, memory_id, Some(project_id)) {
-        Ok(_) => Ok(()),
-        Err(MemoryProtocolError::NotFound(_)) => Err(MemoryProtocolError::Unauthorized(
-            "Memory is outside the bound project".into(),
-        )),
-        Err(error) => Err(error),
-    }
 }

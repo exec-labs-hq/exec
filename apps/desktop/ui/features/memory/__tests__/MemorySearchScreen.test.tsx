@@ -254,7 +254,7 @@ describe('MemorySearchScreen', () => {
   });
 
   it('confirms archival before removing a memory from agent use', async () => {
-    const current = memory('m1', 'Use the setup script');
+    const current = { ...memory('m1', 'Use the setup script'), read_ref: {read_token: 'original-checkout', revision: 2, content_hash: 'displayed-digest'} };
     mocks.listMemories.mockResolvedValue({
       memories: [current],
       counts: { active: 1, archived: 0, all: 1 },
@@ -275,6 +275,6 @@ describe('MemorySearchScreen', () => {
 
     const confirmButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Archive');
     await act(async () => confirmButton?.click());
-    expect(mocks.archiveMemory).toHaveBeenCalledWith('m1');
+    expect(mocks.archiveMemory).toHaveBeenCalledWith('m1', current.read_ref, expect.any(String));
   });
 });

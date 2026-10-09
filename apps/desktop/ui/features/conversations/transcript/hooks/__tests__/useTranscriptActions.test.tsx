@@ -84,7 +84,7 @@ function Probe({
     onOpenOutput: (output) => { outputs.push(output); },
     onReconnect,
     setIncompleteTurns,
-    setPersistenceFault,
+    clearPersistenceFault: () => setPersistenceFault(false),
     setError,
     setState,
     notifyStateChange: (nextState) => { notifications.push(nextState); },

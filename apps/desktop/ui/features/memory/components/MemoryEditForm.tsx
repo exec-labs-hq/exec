@@ -25,6 +25,7 @@ export interface MemoryEditFormProps {
   projects: readonly ProjectSummary[];
   onProjectChange: (projectId: string | null) => void;
   isSaving: boolean;
+  saveDisabled?: boolean;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -46,6 +47,7 @@ export function MemoryEditForm({
   projects,
   onProjectChange,
   isSaving,
+  saveDisabled,
   onCancel,
   onSave,
 }: MemoryEditFormProps): React.JSX.Element {
@@ -126,6 +128,7 @@ export function MemoryEditForm({
           variant="primary"
           onClick={onSave}
           busy={isSaving}
+          disabled={saveDisabled}
         />
       </div>
     </div>

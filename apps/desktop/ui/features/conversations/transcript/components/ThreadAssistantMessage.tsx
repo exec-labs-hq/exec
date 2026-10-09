@@ -6,11 +6,13 @@ import {
   type ReactNode,
 } from 'react';
 import { Markdown } from '@astryxdesign/core/Markdown';
+import { ChevronRight } from 'lucide-react';
 
 import type { FileNode } from '../../../../entities/workspace/model/files.js';
 import { classifyWorkspaceLink } from '../../../../entities/workspace/model/workspace-link.js';
 import { openExternalUrl } from '../../../../platform/tauri/window.js';
 import type { ThreadAssistantMessageProps, WorkspaceFileLinkPort } from '../model/thread-primitives.js';
+import { completedChecklist } from '../model/completed-checklist.js';
 
 const WorkspaceFileLinkContext = createContext<WorkspaceFileLinkPort | undefined>(undefined);
 const MARKDOWN_LINK_CLASS = 'text-primary underline';
@@ -76,23 +78,35 @@ export function ThreadAssistantMessage({
   streaming = false,
   workspaceFileLinks,
 }: ThreadAssistantMessageProps): React.JSX.Element {
+  const result = completedChecklist(content, streaming);
+  const markdown = (
+    <Markdown
+      density="default"
+      headingLevelStart={3}
+      isStreaming={streaming}
+      autolink="gfm"
+      contentWidth="100%"
+      contentAlign="center"
+      components={{ link: TranscriptMarkdownLink }}
+    >
+      {result ?? content}
+    </Markdown>
+  );
   return (
     <WorkspaceFileLinkContext.Provider value={workspaceFileLinks}>
       <div
         className="mx-auto w-full min-w-0 max-w-full break-words [overflow-wrap:anywhere] [word-break:break-word] text-transcript text-foreground"
         aria-live={streaming ? 'polite' : undefined}
       >
-        <Markdown
-          density="default"
-          headingLevelStart={3}
-          isStreaming={streaming}
-          autolink="gfm"
-          contentWidth="100%"
-          contentAlign="center"
-          components={{ link: TranscriptMarkdownLink }}
-        >
-          {content}
-        </Markdown>
+        {result === null ? markdown : (
+          <details className="group py-0.5">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm py-0.5 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <ChevronRight className="h-3 w-3 shrink-0 group-open:rotate-90" aria-hidden="true" />
+              <span className="type-caption">Result</span>
+            </summary>
+            <div className="mt-1 border-l border-border pl-3">{markdown}</div>
+          </details>
+        )}
       </div>
     </WorkspaceFileLinkContext.Provider>
   );

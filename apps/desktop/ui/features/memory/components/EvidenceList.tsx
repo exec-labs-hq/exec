@@ -14,6 +14,8 @@ export interface EvidenceListProps {
 }
 
 const COLLAPSED_CHARS = 280;
+/** Excerpts shown first, and added by each "Show more". */
+const EVIDENCE_PAGE = 5;
 
 function speaker(item: MemoryEvidenceItem): string {
   if (item.role === 'user') return 'You wrote';
@@ -85,7 +87,9 @@ function EvidenceRow({ item, index, onOpenTrajectory }: {
 
 /** Session excerpts that support a memory or suggestion, oldest first. */
 export function EvidenceList({ evidence, onOpenTrajectory }: EvidenceListProps): React.JSX.Element | null {
+  const [visible, setVisible] = useState(EVIDENCE_PAGE);
   if (evidence.length === 0) return null;
+  const remaining = evidence.length - visible;
   return (
     <section aria-labelledby="memory-evidence-heading">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -100,8 +104,17 @@ export function EvidenceList({ evidence, onOpenTrajectory }: EvidenceListProps):
         </span>
       </div>
       <div className="flex flex-col gap-2.5">
-        {evidence.map((item, index) => <EvidenceRow key={item.id} item={item} index={index} onOpenTrajectory={onOpenTrajectory} />)}
+        {evidence.slice(0, visible).map((item, index) => <EvidenceRow key={item.id} item={item} index={index} onOpenTrajectory={onOpenTrajectory} />)}
       </div>
+      {remaining > 0 && (
+        <div className="flex justify-center pt-2">
+          <SettingsButton
+            label={`Show ${Math.min(EVIDENCE_PAGE, remaining)} more`}
+            variant="quiet"
+            onClick={() => setVisible((count) => count + EVIDENCE_PAGE)}
+          />
+        </div>
+      )}
     </section>
   );
 }

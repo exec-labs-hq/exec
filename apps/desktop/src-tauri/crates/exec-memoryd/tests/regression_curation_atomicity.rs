@@ -8,14 +8,15 @@ use serde_json::json;
 #[path = "support/memory_v2.rs"]
 mod memory_v2;
 
-fn running_l3_job() -> (rusqlite::Connection, String, String) {
+fn running_l3_job() -> (memory_v2::TestDatabase, String, String) {
     let mut conn = memory_v2::migrated_database();
+    let proj_atomicity = memory_v2::project(&conn, "proj_atomicity").project_id;
     let trajectory = insert_or_get_trajectory(
         &mut conn,
         "user",
         "codex",
         "atomicity-regression",
-        Some("proj_atomicity"),
+        Some(proj_atomicity.as_str()),
         "workspace",
         1,
         "full_auto",

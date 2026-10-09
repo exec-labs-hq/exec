@@ -1,11 +1,9 @@
 //! Least-privilege MCP tool configuration for supported CLI agents.
 //!
 //! Configures discrete, explicit permissions for Exec memory tools only:
-//! - memory_search
-//! - memory_get
+//! - memory_retrieve
+//! - memory_overview
 //! - memory_remember
-//! - memory_feedback
-//! - trajectory_outcome
 //!
 //! Never uses --dangerously-skip-permissions or unrestricted mcp(*).
 
@@ -18,23 +16,29 @@ use serde_json::{json, Value};
 
 use crate::contracts::SourceError;
 
-pub const MEMORY_TOOLS: &[&str] = &[
+pub const MEMORY_TOOLS: &[&str] = &["memory_retrieve", "memory_overview", "memory_remember"];
+
+// Exact retired grants are removed on explicit reconfiguration.
+const RETIRED_MEMORY_TOOLS: &[&str] = &[
     "memory_search",
     "memory_get",
-    "memory_remember",
     "memory_feedback",
     "trajectory_outcome",
 ];
 
 /// Summarizes which Exec memory tools an agent already pre-approves.
-fn tools_status(approved: impl Fn(&str) -> bool) -> SourceMcpToolsStatus {
+fn tools_status(approved: impl Fn(&str) -> bool, has_retired_grants: bool) -> SourceMcpToolsStatus {
     let missing_tools: Vec<String> = MEMORY_TOOLS
         .iter()
         .filter(|tool| !approved(tool))
         .map(|tool| (*tool).to_string())
         .collect();
     if missing_tools.is_empty() {
-        SourceMcpToolsStatus::Configured
+        if has_retired_grants {
+            SourceMcpToolsStatus::Outdated
+        } else {
+            SourceMcpToolsStatus::Configured
+        }
     } else if missing_tools.len() == MEMORY_TOOLS.len() {
         SourceMcpToolsStatus::NotConfigured
     } else {
@@ -61,12 +65,16 @@ pub fn antigravity_memory_tools_status(user_home: &Path) -> SourceMcpToolsStatus
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    tools_status(|tool| {
+    let approved = |tool: &str| {
         let permission = format!("mcp(exec/{tool})");
         allow
             .iter()
             .any(|value| value.as_str() == Some(&permission))
-    })
+    };
+    tools_status(
+        approved,
+        RETIRED_MEMORY_TOOLS.iter().any(|tool| approved(tool)),
+    )
 }
 
 /// Read-only probe of Factory Droid's pre-approved Exec memory tools.
@@ -81,7 +89,12 @@ pub fn droid_memory_tools_status(user_home: &Path) -> SourceMcpToolsStatus {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    tools_status(|tool| tools.contains_key(tool))
+    tools_status(
+        |tool| tools.contains_key(tool),
+        RETIRED_MEMORY_TOOLS
+            .iter()
+            .any(|tool| tools.contains_key(*tool)),
+    )
 }
 
 pub fn configure_antigravity_memory_tools(
@@ -125,6 +138,11 @@ pub fn configure_antigravity_memory_tools(
         }
     };
 
+    allow.retain(|value| {
+        !RETIRED_MEMORY_TOOLS
+            .iter()
+            .any(|tool| value.as_str() == Some(&format!("mcp(exec/{tool})")))
+    });
     let mut added = 0;
     for tool in MEMORY_TOOLS {
         let perm_str = format!("mcp(exec/{tool})");
@@ -195,6 +213,9 @@ pub fn configure_droid_memory_tools(
             SourceError::InvalidCursor("persistentPermissions.tools.exec is not an object".into())
         })?;
 
+    for tool in RETIRED_MEMORY_TOOLS {
+        exec_tools.remove(*tool);
+    }
     let now_iso = Utc::now().to_rfc3339();
     let mut added = 0;
     for tool in MEMORY_TOOLS {
@@ -222,119 +243,5 @@ pub fn configure_droid_memory_tools(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn test_antigravity_least_privilege_config() {
-        let tmp = tempdir().unwrap();
-        let agy_dir = tmp.path().join(".gemini").join("antigravity-cli");
-        fs::create_dir_all(&agy_dir).unwrap();
-
-        let res = configure_antigravity_memory_tools(tmp.path()).unwrap();
-        assert!(matches!(res, SourceMcpConfigResult::Configured { .. }));
-
-        // Check settings.json content
-        let content = fs::read_to_string(agy_dir.join("settings.json")).unwrap();
-        let val: Value = serde_json::from_str(&content).unwrap();
-        let allow = val["permissions"]["allow"].as_array().unwrap();
-
-        for tool in MEMORY_TOOLS {
-            let perm = format!("mcp(exec/{tool})");
-            assert!(
-                allow.iter().any(|v| v.as_str() == Some(&perm)),
-                "Missing perm: {perm}"
-            );
-        }
-        // Verify no unrestricted mcp(*) exists
-        assert!(!allow.iter().any(|v| v.as_str() == Some("mcp(*)")));
-
-        // Idempotent second call
-        let res2 = configure_antigravity_memory_tools(tmp.path()).unwrap();
-        assert!(matches!(res2, SourceMcpConfigResult::Configured { .. }));
-    }
-
-    #[test]
-    fn antigravity_status_reflects_existing_permissions_without_writing() {
-        let tmp = tempdir().unwrap();
-        assert_eq!(
-            antigravity_memory_tools_status(tmp.path()),
-            SourceMcpToolsStatus::AgentNotInitialized
-        );
-        let agy_dir = tmp.path().join(".gemini").join("antigravity-cli");
-        fs::create_dir_all(&agy_dir).unwrap();
-        assert_eq!(
-            antigravity_memory_tools_status(tmp.path()),
-            SourceMcpToolsStatus::NotConfigured
-        );
-        assert!(
-            !agy_dir.join("settings.json").exists(),
-            "probe must not write"
-        );
-
-        let partial = json!({ "permissions": { "allow": [
-            "mcp(exec/memory_search)", "mcp(exec/memory_get)", "mcp(exec/memory_feedback)",
-            "mcp(exec/trajectory_outcome)", "command(*)"
-        ] } });
-        fs::write(agy_dir.join("settings.json"), partial.to_string()).unwrap();
-        assert_eq!(
-            antigravity_memory_tools_status(tmp.path()),
-            SourceMcpToolsStatus::Partial {
-                missing_tools: vec!["memory_remember".into()]
-            }
-        );
-
-        configure_antigravity_memory_tools(tmp.path()).unwrap();
-        assert_eq!(
-            antigravity_memory_tools_status(tmp.path()),
-            SourceMcpToolsStatus::Configured
-        );
-    }
-
-    #[test]
-    fn droid_status_reflects_existing_permissions() {
-        let tmp = tempdir().unwrap();
-        assert_eq!(
-            droid_memory_tools_status(tmp.path()),
-            SourceMcpToolsStatus::AgentNotInitialized
-        );
-        fs::create_dir_all(tmp.path().join(".factory")).unwrap();
-        assert_eq!(
-            droid_memory_tools_status(tmp.path()),
-            SourceMcpToolsStatus::NotConfigured
-        );
-        configure_droid_memory_tools(tmp.path()).unwrap();
-        assert_eq!(
-            droid_memory_tools_status(tmp.path()),
-            SourceMcpToolsStatus::Configured
-        );
-    }
-
-    #[test]
-    fn test_droid_least_privilege_config() {
-        let tmp = tempdir().unwrap();
-        let factory_dir = tmp.path().join(".factory");
-        fs::create_dir_all(&factory_dir).unwrap();
-
-        let res = configure_droid_memory_tools(tmp.path()).unwrap();
-        assert!(matches!(res, SourceMcpConfigResult::Configured { .. }));
-
-        // Check mcp.json content
-        let content = fs::read_to_string(factory_dir.join("mcp.json")).unwrap();
-        let val: Value = serde_json::from_str(&content).unwrap();
-        let exec_tools = &val["persistentPermissions"]["tools"]["exec"];
-
-        for tool in MEMORY_TOOLS {
-            assert!(
-                exec_tools.get(*tool).is_some(),
-                "Missing tool permission: {tool}"
-            );
-            assert_eq!(exec_tools[*tool]["impactLevel"], "low");
-        }
-
-        // Idempotent second call
-        let res2 = configure_droid_memory_tools(tmp.path()).unwrap();
-        assert!(matches!(res2, SourceMcpConfigResult::Configured { .. }));
-    }
-}
+#[path = "mcp_config_tests.rs"]
+mod tests;

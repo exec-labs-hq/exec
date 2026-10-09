@@ -85,8 +85,8 @@ describe('ReviewQueueScreen', () => {
         title: 'Fix proxy in npm',
         body: 'Check proxy setup.',
         status: 'pending',
-        origin: 'scan',
-        confidence: 0.95,
+        origin: 'scan', relation: 'new', confidence_level: 'high',
+        confidence: 1,
         created_at: Date.now() - 60000,
         reviewed_at: null,
       },
@@ -116,22 +116,6 @@ describe('ReviewQueueScreen', () => {
       card?.click();
     });
     expect(onOpen).toHaveBeenCalledWith('c1');
-  });
-
-  it('gives legacy generic preference proposals a useful directive title', async () => {
-    const candidates: MemoryCandidateRecord[] = [{
-      id: 'c2', labels: ['preference'], applies_when: null, refs: [], scope_kind: 'project', scope_id: 'p1',
-      title: 'User Correction Preference',
-      body: 'Instruction: Use pnpm for this repository.', status: 'pending',
-      origin: 'scan', confidence: 0.8, created_at: Date.now(), reviewed_at: null,
-    }];
-
-    await act(async () => {
-      root.render(<ReviewQueueScreen candidates={candidates} loading={false} onOpenCandidate={vi.fn()} onViewMemories={vi.fn()} />);
-    });
-
-    expect(host.textContent).toContain('Use pnpm for this repository.');
-    expect(host.textContent).not.toContain('User Correction Preference');
   });
 
   it('renders visible retryable error state when candidate loading fails, distinguishable from empty state', async () => {
@@ -186,7 +170,7 @@ describe('ReviewQueueScreen', () => {
     const candidate = (id: string, projectId: string): MemoryCandidateRecord => ({
       id, labels: [], refs: [], scope_kind: 'project', scope_id: projectId,
       title: id, body: 'Check the project setup.', status: 'pending',
-      origin: 'scan', confidence: 0.9, created_at: 100,
+      origin: 'scan', relation: 'new', confidence_level: 'high', confidence: 1, created_at: 100,
     });
     await act(async () => {
       root.render(<ReviewQueueScreen

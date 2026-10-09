@@ -26,8 +26,9 @@ function SkillMarkdownLink({ href, children }: { href: string; children: ReactNo
 /** Rendered Markdown with external links routed through the native browser adapter. */
 export function SkillMarkdown({ body }: { body: string }): React.JSX.Element {
   return (
-    <div className="max-w-[680px] px-6 py-5 text-[13px] leading-relaxed text-foreground">
-      <Markdown components={{ link: SkillMarkdownLink }}>{stripFrontmatter(body)}</Markdown>
+    <div className="px-6 py-5 text-[13px] leading-relaxed text-foreground">
+      {/* Full-width blocks: Astryx sizes each code block to its own content unless told otherwise. */}
+      <Markdown contentWidth="100%" components={{ link: SkillMarkdownLink }}>{stripFrontmatter(body)}</Markdown>
     </div>
   );
 }

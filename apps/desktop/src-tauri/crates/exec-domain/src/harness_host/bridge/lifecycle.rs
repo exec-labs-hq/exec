@@ -116,6 +116,8 @@ impl HarnessHostBridge {
             _tracked: Mutex::new(Some(tracked)),
             ready: OnceLock::new(),
             shutting_down: Mutex::new(false),
+            terminal: AtomicBool::new(false),
+            reader_finished: (Mutex::new(true), Condvar::new()),
             next_request_id: Mutex::new(0),
             quarantined_sessions: Mutex::new(HashSet::new()),
             active_turns: Mutex::new(HashMap::new()),

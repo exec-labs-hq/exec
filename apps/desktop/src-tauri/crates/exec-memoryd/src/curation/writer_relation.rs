@@ -4,7 +4,7 @@ use exec_memory_protocol::{
     errors::MemoryProtocolError, CandidateRelation, DecisionAction, DraftedLesson, MemoryDraft,
     MemoryScopeKind,
 };
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::Transaction;
 
 pub(super) fn candidate_relation(
     tx: &Transaction<'_>,
@@ -18,20 +18,18 @@ pub(super) fn candidate_relation(
         DecisionAction::New => return Ok((CandidateRelation::New, None)),
         DecisionAction::Append => CandidateRelation::AddsDetail,
         DecisionAction::Replace => CandidateRelation::Replaces,
+        DecisionAction::Archive | DecisionAction::Restore => {
+            return Err(MemoryProtocolError::InvalidRequest(
+                "Writer cannot change memory status".into(),
+            ))
+        }
         DecisionAction::Skip => return Ok((CandidateRelation::New, None)),
     };
     let target_id = decision.target_id.as_deref().ok_or_else(|| {
         MemoryProtocolError::InvalidRequest("Writer relation needs a target memory".into())
     })?;
-    let target = tx
-        .query_row(
-            "SELECT scope_kind, scope_id FROM memories WHERE id = ?1",
-            [target_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
-        )
-        .optional()
-        .map_err(internal)?
-        .ok_or_else(|| MemoryProtocolError::NotFound(format!("Memory {target_id} not found")))?;
+    let record = crate::db::queries_memory::get_memory(tx, target_id, draft.scope_id.as_deref())?;
+    let target = (scope_kind_name(record.scope_kind), record.scope_id);
     if target.0 != scope_kind_name(draft.scope_kind) || !same_scope_id(draft, target.1.as_deref()) {
         return Err(MemoryProtocolError::InvalidRequest(
             "Writer target must be in the lesson scope".into(),
@@ -75,10 +73,5 @@ pub(super) fn relation_name(relation: CandidateRelation) -> &'static str {
         CandidateRelation::New => "new",
         CandidateRelation::AddsDetail => "adds_detail",
         CandidateRelation::Replaces => "replaces",
-        CandidateRelation::PossibleDuplicate => "possible_duplicate",
     }
-}
-
-fn internal(error: impl ToString) -> MemoryProtocolError {
-    MemoryProtocolError::Internal(error.to_string())
 }

@@ -75,6 +75,15 @@ impl MemoryManager {
         self.check_health_timeout(Duration::from_millis(500)).await
     }
 
+    pub async fn check_health_for_owner(&self, timeout: Duration, owner_token: String) -> bool {
+        matches!(
+            self.query_client
+                .execute_with_timeout(MemoryOp::OwnedHealth { owner_token }, timeout)
+                .await,
+            Ok(MemoryResult::Health(ServiceHealth::Ready))
+        )
+    }
+
     /// Check if the service is alive and healthy within an explicit timeout.
     pub async fn check_health_timeout(&self, timeout: Duration) -> bool {
         match self
@@ -91,6 +100,7 @@ impl MemoryManager {
 pub fn map_protocol_error(error: MemoryProtocolError) -> ServiceError {
     match error {
         MemoryProtocolError::NotFound(msg) => ServiceError::new("not_found", msg, false),
+        MemoryProtocolError::Conflict(msg) => ServiceError::new("conflict", msg, false),
         MemoryProtocolError::InvalidRequest(msg) => {
             ServiceError::new("invalid_request", msg, false)
         }

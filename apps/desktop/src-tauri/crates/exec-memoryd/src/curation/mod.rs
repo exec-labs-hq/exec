@@ -2,6 +2,7 @@
 
 pub mod chat_fingerprint;
 pub mod checkpoint;
+mod confidence;
 pub mod control;
 pub mod enqueue;
 pub mod filter;
@@ -18,6 +19,7 @@ pub mod writer;
 mod writer_context;
 mod writer_relation;
 pub(crate) mod writer_request;
+mod writer_scope;
 
 pub use control::{dismiss_job, heartbeat, retry_processing};
 pub use enqueue::{mark_completed, run_sweeper, sweep_once};

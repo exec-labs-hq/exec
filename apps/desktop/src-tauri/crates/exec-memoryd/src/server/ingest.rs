@@ -1,11 +1,8 @@
 //! Ingestion Unix socket server for memory-ingest.sock.
 
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::net::UnixListener;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
@@ -30,20 +27,7 @@ pub async fn run_ingest_server(
     home_dir: Option<String>,
     mut shutdown: ShutdownSignal,
 ) -> Result<(), MemoryProtocolError> {
-    if socket_path.exists() {
-        let _ = fs::remove_file(socket_path);
-    }
-
-    if let Some(parent) = socket_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| {
-            MemoryProtocolError::Internal(format!("Socket dir creation error: {e}"))
-        })?;
-    }
-
-    let listener = UnixListener::bind(socket_path)
-        .map_err(|e| MemoryProtocolError::Internal(format!("Failed to bind ingest socket: {e}")))?;
-
-    let _ = fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600));
+    let (listener, _socket_lease) = crate::socket_ownership::bind(socket_path).await?;
     let connection_slots = Arc::new(Semaphore::new(MAX_INGEST_CONNECTIONS));
 
     loop {
@@ -114,9 +98,6 @@ pub async fn run_ingest_server(
         }
     }
 
-    if socket_path.exists() {
-        let _ = fs::remove_file(socket_path);
-    }
     Ok(())
 }
 

@@ -28,6 +28,7 @@ export interface SourceMcpConfigResult {
 
 export type SourceMcpToolsStatus =
   | { state: 'configured' }
+  | { state: 'outdated' }
   | { state: 'partial'; missing_tools: string[] }
   | { state: 'not_configured' }
   | { state: 'agent_not_initialized' };

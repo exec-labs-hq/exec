@@ -5,16 +5,15 @@ use tempfile::tempdir;
 
 use exec_memory_protocol::errors::MemoryProtocolError;
 use exec_memory_protocol::types::{CoverageLevel, SourceStatusKind};
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_source::{list_sources, update_source_status, upsert_source};
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::queue::lifecycle::fail_or_retry_job;
 use exec_memoryd::queue::store::{enqueue_reconcile, lease_next_job, QueueLane};
 
 #[tokio::test]
 async fn test_terminal_reconciliation_failure_persists_degraded_and_preserves_coverage() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path().join("memory"));
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -186,3 +185,8 @@ async fn test_terminal_reconciliation_failure_persists_degraded_and_preserves_co
     );
     assert_eq!(source2.diagnostic_code.as_deref(), Some("corrupt_record"));
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

@@ -1,0 +1,377 @@
+{
+  "base_commit": "38748f28e12dce4e9dfd84ba9c091d07bee0c31f",
+  "cases": [
+    {
+      "labels": [],
+      "query": "pnpm Docker",
+      "status": "active",
+      "top": "Run pnpm inside Docker"
+    },
+    {
+      "labels": [],
+      "query": "container dependencies",
+      "status": "active",
+      "top": "Run pnpm inside Docker"
+    },
+    {
+      "labels": [],
+      "query": "pnpm install",
+      "status": "active",
+      "top": "Run pnpm inside Docker"
+    },
+    {
+      "labels": [],
+      "query": "Docker install",
+      "status": "active",
+      "top": "Run pnpm inside Docker"
+    },
+    {
+      "labels": [],
+      "query": "Clerk token",
+      "status": "active",
+      "top": "Clerk token refresh"
+    },
+    {
+      "labels": [],
+      "query": "session expires",
+      "status": "active",
+      "top": "Clerk token refresh"
+    },
+    {
+      "labels": [],
+      "query": "token refresh",
+      "status": "active",
+      "top": "Clerk token refresh"
+    },
+    {
+      "labels": [],
+      "query": "Clerk session",
+      "status": "active",
+      "top": "Clerk token refresh"
+    },
+    {
+      "labels": [],
+      "query": "cargo clippy",
+      "status": "active",
+      "top": "Rust clippy checks"
+    },
+    {
+      "labels": [],
+      "query": "Rust checks",
+      "status": "active",
+      "top": "Rust clippy checks"
+    },
+    {
+      "labels": [],
+      "query": "publishing changes",
+      "status": "active",
+      "top": "Rust clippy checks"
+    },
+    {
+      "labels": [],
+      "query": "clippy changes",
+      "status": "active",
+      "top": "Rust clippy checks"
+    },
+    {
+      "labels": [],
+      "query": "git worktree",
+      "status": "active",
+      "top": "Git worktree review"
+    },
+    {
+      "labels": [],
+      "query": "original worktree",
+      "status": "active",
+      "top": "Git worktree review"
+    },
+    {
+      "labels": [],
+      "query": "review merging",
+      "status": "active",
+      "top": "Git worktree review"
+    },
+    {
+      "labels": [],
+      "query": "git changes",
+      "status": "active",
+      "top": "Git worktree review"
+    },
+    {
+      "labels": [],
+      "query": "Postgres pool",
+      "status": "active",
+      "top": "Postgres connection pool"
+    },
+    {
+      "labels": [],
+      "query": "connection queries",
+      "status": "active",
+      "top": "Postgres connection pool"
+    },
+    {
+      "labels": [],
+      "query": "database pool",
+      "status": "active",
+      "top": "Postgres connection pool"
+    },
+    {
+      "labels": [],
+      "query": "Postgres queries",
+      "status": "active",
+      "top": "Postgres connection pool"
+    },
+    {
+      "labels": [],
+      "query": "TypeScript compiler",
+      "status": "active",
+      "top": "TypeScript compiler diagnostics"
+    },
+    {
+      "labels": [],
+      "query": "tsc diagnostics",
+      "status": "active",
+      "top": "TypeScript compiler diagnostics"
+    },
+    {
+      "labels": [],
+      "query": "inspect compiler",
+      "status": "active",
+      "top": "TypeScript compiler diagnostics"
+    },
+    {
+      "labels": [],
+      "query": "TypeScript diagnostics",
+      "status": "active",
+      "top": "TypeScript compiler diagnostics"
+    },
+    {
+      "labels": [],
+      "query": "Vite preview",
+      "status": "active",
+      "top": "Launch local preview"
+    },
+    {
+      "labels": [],
+      "query": "localhost inspection",
+      "status": "active",
+      "top": "Launch local preview"
+    },
+    {
+      "labels": [],
+      "query": "preview server",
+      "status": "active",
+      "top": "Launch local preview"
+    },
+    {
+      "labels": [],
+      "query": "visual inspection",
+      "status": "active",
+      "top": "Launch local preview"
+    },
+    {
+      "labels": [],
+      "query": "deployment variables",
+      "status": "active",
+      "top": "Deployment environment validation"
+    },
+    {
+      "labels": [],
+      "query": "environment release",
+      "status": "active",
+      "top": "Deployment environment validation"
+    },
+    {
+      "labels": [],
+      "query": "validate deployment",
+      "status": "active",
+      "top": "Deployment environment validation"
+    },
+    {
+      "labels": [],
+      "query": "environment validation",
+      "status": "active",
+      "top": "Deployment environment validation"
+    },
+    {
+      "labels": [],
+      "query": "npm installation",
+      "status": "archived",
+      "top": "Archived npm installation"
+    },
+    {
+      "labels": [],
+      "query": "package lock",
+      "status": "archived",
+      "top": "Archived npm installation"
+    },
+    {
+      "labels": [],
+      "query": "retired workflow",
+      "status": "archived",
+      "top": "Archived npm installation"
+    },
+    {
+      "labels": [],
+      "query": "npm files",
+      "status": "archived",
+      "top": "Archived npm installation"
+    },
+    {
+      "labels": [],
+      "query": "Python virtualenv",
+      "status": "archived",
+      "top": "Archived Python virtualenv"
+    },
+    {
+      "labels": [],
+      "query": "private interpreter",
+      "status": "archived",
+      "top": "Archived Python virtualenv"
+    },
+    {
+      "labels": [],
+      "query": "activated workflow",
+      "status": "archived",
+      "top": "Archived Python virtualenv"
+    },
+    {
+      "labels": [],
+      "query": "Python interpreter",
+      "status": "archived",
+      "top": "Archived Python virtualenv"
+    },
+    {
+      "labels": [
+        "build"
+      ],
+      "query": "pnpm Docker",
+      "status": "active",
+      "top": "Run pnpm inside Docker"
+    },
+    {
+      "labels": [
+        "auth"
+      ],
+      "query": "Clerk token",
+      "status": "active",
+      "top": "Clerk token refresh"
+    },
+    {
+      "labels": [
+        "rust"
+      ],
+      "query": "cargo clippy",
+      "status": "active",
+      "top": "Rust clippy checks"
+    },
+    {
+      "labels": [
+        "git"
+      ],
+      "query": "git worktree",
+      "status": "active",
+      "top": "Git worktree review"
+    },
+    {
+      "labels": [
+        "database"
+      ],
+      "query": "Postgres pool",
+      "status": "active",
+      "top": "Postgres connection pool"
+    },
+    {
+      "labels": [],
+      "query": "unlisted Kubernetes ingress",
+      "status": "active",
+      "top": null
+    },
+    {
+      "labels": [],
+      "query": "unlisted spreadsheet formula",
+      "status": "active",
+      "top": null
+    },
+    {
+      "labels": [],
+      "query": "unlisted Swift animation",
+      "status": "active",
+      "top": null
+    },
+    {
+      "labels": [],
+      "query": "unlisted audio echo",
+      "status": "active",
+      "top": null
+    },
+    {
+      "labels": [],
+      "query": "unlisted video captions",
+      "status": "active",
+      "top": null
+    }
+  ],
+  "notes": [
+    {
+      "archived": false,
+      "body": "Use pnpm in the container to install dependencies.",
+      "label": "build",
+      "title": "Run pnpm inside Docker"
+    },
+    {
+      "archived": false,
+      "body": "Refresh the Clerk session token before it expires.",
+      "label": "auth",
+      "title": "Clerk token refresh"
+    },
+    {
+      "archived": false,
+      "body": "Run cargo clippy before publishing Rust changes.",
+      "label": "rust",
+      "title": "Rust clippy checks"
+    },
+    {
+      "archived": false,
+      "body": "Review git changes in the original worktree before merging.",
+      "label": "git",
+      "title": "Git worktree review"
+    },
+    {
+      "archived": false,
+      "body": "Use the Postgres connection pool for database queries.",
+      "label": "database",
+      "title": "Postgres connection pool"
+    },
+    {
+      "archived": false,
+      "body": "Run tsc to inspect TypeScript compiler diagnostics.",
+      "label": "types",
+      "title": "TypeScript compiler diagnostics"
+    },
+    {
+      "archived": false,
+      "body": "Start the Vite preview server on localhost for visual inspection.",
+      "label": "preview",
+      "title": "Launch local preview"
+    },
+    {
+      "archived": false,
+      "body": "Validate deployment environment variables before the release.",
+      "label": "release",
+      "title": "Deployment environment validation"
+    },
+    {
+      "archived": true,
+      "body": "The retired npm installation workflow used package lock files.",
+      "label": "retired",
+      "title": "Archived npm installation"
+    },
+    {
+      "archived": true,
+      "body": "The old Python virtualenv workflow activated a private interpreter.",
+      "label": "retired",
+      "title": "Archived Python virtualenv"
+    }
+  ]
+}

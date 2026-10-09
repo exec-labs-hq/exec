@@ -7,11 +7,17 @@ import type { MemoryCandidateRecord } from '../model/types.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 import { normalizeEpochMs } from '../model/time.js';
 import { assessCandidate } from '../model/candidate-review.js';
+import { ConfidenceBadge } from './ConfidenceBadge.js';
 import { RelationBadge } from './RelationBadge.js';
+import { MemoryTitle } from './MemoryTitle.js';
 
 export interface CandidateReviewCardProps {
   candidate: MemoryCandidateRecord;
   onClick: () => void;
+  /** Names the project when the card sits in a list that does not group by project. */
+  projectLabel?: string;
+  /** Turn off where the surrounding card already names the level, so it is not repeated. */
+  showLevel?: boolean;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -30,18 +36,12 @@ function formatRelativeTime(timestamp: number): string {
   });
 }
 
-function getDisplayTitle(candidate: MemoryCandidateRecord): string {
-  if (candidate.title !== 'User Correction Preference') return candidate.title;
-  const directive = candidate.body.replace(/^Instruction:\s*/i, '').split('\n')[0]?.trim();
-  if (!directive) return candidate.title;
-  return directive.length > 88 ? `${directive.slice(0, 85).trimEnd()}...` : directive;
-}
-
 export function CandidateReviewCard({
   candidate,
   onClick,
+  projectLabel,
+  showLevel = true,
 }: CandidateReviewCardProps): React.JSX.Element {
-  const displayTitle = getDisplayTitle(candidate);
   const { needsRewrite } = assessCandidate(candidate);
 
   return (
@@ -52,9 +52,10 @@ export function CandidateReviewCard({
     >
       <div className="flex items-start justify-between gap-3">
         <h3 className="text-sm font-medium text-foreground tracking-tight group-hover:text-primary transition-colors line-clamp-1">
-          {displayTitle}
+          <MemoryTitle>{candidate.title}</MemoryTitle>
         </h3>
         <div className="flex shrink-0 items-center gap-2">
+          {showLevel ? <ConfidenceBadge candidate={candidate} /> : null}
           {needsRewrite && <SettingsStatus label="Needs rewrite" tone="attention" />}
           {candidate.labels.slice(0, 1).map((label) => <SettingsStatus key={label} label={label} tone="neutral" />)}
           <RelationBadge relation={candidate.relation} />
@@ -65,8 +66,11 @@ export function CandidateReviewCard({
       </div>
 
       <div className="flex items-center justify-between gap-2 type-hint normal-case tracking-normal text-muted-foreground">
-        <span title={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'}>
-          <HarnessIcon harnessId={candidate.writer_harness_id ?? 'agent'} label={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'} size="sm" />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span title={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'}>
+            <HarnessIcon harnessId={candidate.writer_harness_id ?? 'agent'} label={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'} size="sm" />
+          </span>
+          {projectLabel ? <span className="truncate">{projectLabel}</span> : null}
         </span>
         <span className="shrink-0 text-muted-foreground/80">
           {formatRelativeTime(candidate.created_at)}

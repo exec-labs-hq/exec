@@ -10,12 +10,13 @@ mod memory_v2;
 #[test]
 fn curation_jobs_coalesce_and_do_not_starve_the_sync_lane() {
     let mut conn = memory_v2::migrated_database();
+    let proj_curation = memory_v2::project(&conn, "proj_curation").project_id;
     let trajectory = insert_or_get_trajectory(
         &mut conn,
         "user",
         "codex",
         "session-curation",
-        Some("proj_curation"),
+        Some(proj_curation.as_str()),
         "workspace",
         1,
         "full_auto",

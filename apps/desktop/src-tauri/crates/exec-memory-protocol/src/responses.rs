@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::errors::MemoryProtocolError;
 use crate::events::MemoryEvent;
 use crate::processing::{ProcessingStatus, ProjectSummary};
-use crate::steps::{CurationStep, IntakeStep, SearchStep};
+use crate::steps::{CurationStep, IntakeStep};
 use crate::types::*;
 use crate::MemorySettings;
 
@@ -22,8 +22,9 @@ pub enum MemoryResult {
     Overview(MemoryOverview),
 
     // Memories
+    Retrieve(crate::RetrievePage),
+    NotesOverview(crate::NotesOverview),
     Search(MemorySearchPage),
-    SearchStep(SearchStep),
     GetMemory(MemoryDetail),
     UpdateMemory(MemoryRecord),
     ArchiveMemory(MemoryRecord),
@@ -48,10 +49,6 @@ pub enum MemoryResult {
     // Trajectories
     ListTrajectories(TrajectoryPage),
     GetTrajectory(TrajectoryDetail),
-    UpdateTrajectoryOutcome {
-        trajectory_id: String,
-    },
-
     // Sources
     ListSources(Vec<SourceDescriptor>),
     ConfigureSource(SourceDescriptor),
@@ -111,6 +108,8 @@ pub struct MemoryDetail {
     /// The rating a person currently holds for this memory, if any.
     #[serde(default)]
     pub person_feedback: Option<FeedbackRating>,
+    #[serde(default)]
+    pub recovery_conflicts: Vec<crate::MemoryRecoveryConflict>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -133,8 +132,13 @@ pub struct TrajectoryPage {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrajectoryDetail {
-    pub trajectory: TrajectoryRecord,
+    /// The session record; sent with the first page only.
+    #[serde(default)]
+    pub trajectory: Option<TrajectoryRecord>,
     pub events: Vec<TrajectoryEventRecord>,
+    /// Present when more events follow this page.
+    #[serde(default)]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

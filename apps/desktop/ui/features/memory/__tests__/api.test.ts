@@ -122,6 +122,14 @@ describe('Memory API Client', () => {
     await client.getTrajectory('t1');
     expect(mocks.invokeFinite).toHaveBeenCalledWith('memory_trajectory_get', { trajectory_id: 't1' });
 
+    mocks.invokeFinite.mockResolvedValueOnce({ trajectory: { id: 't1' }, events: [] });
+    await client.getTrajectory('t1', { limit: 20, cursor: '20:e20' });
+    expect(mocks.invokeFinite).toHaveBeenLastCalledWith('memory_trajectory_get', {
+      trajectory_id: 't1',
+      limit: 20,
+      cursor: '20:e20',
+    });
+
     mocks.invokeFinite.mockResolvedValueOnce([]);
     await client.listSources();
     expect(mocks.invokeFinite).toHaveBeenCalledWith('memory_source_list', {});

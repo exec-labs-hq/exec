@@ -5,11 +5,13 @@ import {
   SettingsError,
   SettingsGroup,
 } from '../../settings/public.js';
-import { TrajectoryRow } from '../components/TrajectoryRow.js';
+import { TrajectoryListRow } from '../components/TrajectoryListRow.js';
 import { TrajectoryListToolbar } from '../components/TrajectoryListToolbar.js';
 import { MemoryListSkeleton } from '../components/MemoryListSkeleton.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
+import { sessionCountLabel } from '../model/session-count.js';
 import { groupByMemoryProject, type MemoryProjectGroup } from '../model/project-groups.js';
+import { useLatestCallback } from '../runtime/useLatestCallback.js';
 import { useTrajectoryList } from '../runtime/useTrajectoryList.js';
 import type { ProjectSummary, TrajectoryRecord } from '../model/types.js';
 import type { ProcessingItem } from '../model/processing.js';
@@ -51,6 +53,10 @@ export function TrajectoryListScreen({
     agentFilter,
     setAgentFilter,
   } = useTrajectoryList({ activeProjectId });
+  // Rows are memoized, so they must not see a new handler each time the parent re-renders.
+  const open = useLatestCallback((trajectoryId: string) => onOpenTrajectory(trajectoryId));
+  const process = useLatestCallback((trajectoryId: string) => onProcess?.(trajectoryId));
+  const canProcess = onProcess !== undefined;
   const trajectoryItems: TrajectoryProjectItem[] = trajectories.map((trajectory) => ({
     trajectory,
     projectId: trajectory.project_id ?? null,
@@ -85,22 +91,24 @@ export function TrajectoryListScreen({
           <SettingsButton label="Try again" variant="secondary" onClick={() => void refresh()} />
         </div>
       ) : projectGroups.length > 0 ? (
-        projectGroups.map((group) => (
+        projectGroups.map((group, index) => (
           <SettingsGroup
             key={`${group.projectId ?? 'global'}:${group.name}`}
             title={group.name}
-            note={`${group.items.length} ${
-              group.items.length === 1 ? 'session' : 'sessions'
-            }`}
+            // Newest first: only the last date group can still grow. Project groups interleave.
+            note={sessionCountLabel(
+              group.items.length,
+              hasMore && (activeProjectId === null || index === projectGroups.length - 1),
+            )}
           >
             {group.items.map(({ trajectory: t }) => (
-              <TrajectoryRow
+              <TrajectoryListRow
                 key={t.id}
                 trajectory={t}
                 projectName={activeProjectName}
                 processingState={processingByTrajectory.get(t.id)?.state}
-                onClick={() => onOpenTrajectory(t.id)}
-                onProcess={onProcess ? () => onProcess(t.id) : undefined}
+                onOpen={open}
+                onProcess={canProcess ? process : undefined}
               />
             ))}
           </SettingsGroup>

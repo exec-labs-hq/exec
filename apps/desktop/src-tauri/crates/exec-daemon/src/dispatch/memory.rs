@@ -19,6 +19,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "memory_update"
             | "memory_archive"
             | "memory_restore"
+            | "memory_conflict_resolve"
             | "memory_list"
             | "memory_settings_get"
             | "memory_settings_update"
@@ -51,10 +52,12 @@ pub(super) fn supports(name: &str) -> bool {
 
 pub(super) fn dispatch(
     services: &Services,
-    _context: &RequestContext,
+    context: &RequestContext,
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
+    let payload =
+        super::memory_scope::canonical_payload(services, &context.principal.user_id, payload)?;
     let mgr = services.memory.manager();
     let rt = &services.runtime;
 
@@ -70,6 +73,24 @@ pub(super) fn dispatch(
     }
 
     match name {
+        "memory_conflict_resolve" => {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "snake_case", deny_unknown_fields)]
+            struct ResolutionArgs {
+                operation_id: String,
+                resolution_token: String,
+                read_ref: NoteReadRef,
+            }
+            let args: ResolutionArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::ResolveMemoryConflict {
+                operation_id: args.operation_id,
+                resolution_token: args.resolution_token,
+                read_ref: args.read_ref,
+            }))? {
+                MemoryResult::Ack => to_json(&json!({ "resolved": true })),
+                _ => Err(ServiceError::internal()),
+            }
+        }
         "memory_overview" => match rt.block_on(mgr.query(MemoryOp::Overview))? {
             MemoryResult::Overview(o) => to_json(&o),
             _ => Err(ServiceError::internal()),
@@ -84,7 +105,7 @@ pub(super) fn dispatch(
                 status: a.status,
                 include_global: a.include_global.unwrap_or(true),
                 limit: a.limit.map(|limit| limit.clamp(1, 20)),
-                judge_model: None,
+                checkout: None,
             };
             match rt.block_on(mgr.query(op))? {
                 MemoryResult::Search(p) => to_json(&p),
@@ -92,7 +113,11 @@ pub(super) fn dispatch(
             }
         }
         "memory_project_list" => match rt.block_on(mgr.query(MemoryOp::ListProjects))? {
-            MemoryResult::Projects(projects) => to_json(&projects),
+            MemoryResult::Projects(projects) => super::memory_scope::project_options(
+                services,
+                &context.principal.user_id,
+                &projects,
+            ),
             _ => Err(ServiceError::internal()),
         },
         "memory_get" => {
@@ -100,6 +125,7 @@ pub(super) fn dispatch(
             match rt.block_on(mgr.query(MemoryOp::GetMemory {
                 memory_id: a.memory_id,
                 project_id: a.project_id,
+                checkout: None,
             }))? {
                 MemoryResult::GetMemory(d) => to_json(&d),
                 _ => Err(ServiceError::internal()),
@@ -107,8 +133,13 @@ pub(super) fn dispatch(
         }
         "memory_update" => {
             let a: PatchArgs = decode(payload)?;
-            let (memory_id, draft) = a.into_draft();
-            let op = MemoryOp::UpdateMemory { memory_id, draft };
+            let (memory_id, draft, read_ref, operation_id) = a.into_draft();
+            let op = MemoryOp::UpdateMemory {
+                memory_id,
+                draft,
+                read_ref,
+                operation_id,
+            };
             match rt.block_on(mgr.query(op))? {
                 MemoryResult::UpdateMemory(r) => to_json(&r),
                 _ => Err(ServiceError::internal()),
@@ -118,6 +149,8 @@ pub(super) fn dispatch(
             let a: ArchiveArgs = decode(payload)?;
             match rt.block_on(mgr.query(MemoryOp::ArchiveMemory {
                 memory_id: a.memory_id,
+                read_ref: a.read_ref,
+                operation_id: a.operation_id,
             }))? {
                 MemoryResult::ArchiveMemory(memory) => to_json(&memory),
                 _ => Err(ServiceError::internal()),
@@ -127,6 +160,8 @@ pub(super) fn dispatch(
             let a: ArchiveArgs = decode(payload)?;
             match rt.block_on(mgr.query(MemoryOp::RestoreMemory {
                 memory_id: a.memory_id,
+                read_ref: a.read_ref,
+                operation_id: a.operation_id,
             }))? {
                 MemoryResult::RestoreMemory(memory) => to_json(&memory),
                 _ => Err(ServiceError::internal()),
@@ -152,7 +187,6 @@ pub(super) fn dispatch(
                 memory_id: a.memory_id,
                 rating: a.rating,
                 note: a.note,
-                authority: MemoryMutationAuthority::Person,
             };
             rt.block_on(mgr.query(op))?;
             to_json(&json!({ "recorded": true }))
@@ -210,6 +244,7 @@ pub(super) fn dispatch(
                 project_id: a.project_id,
                 harness_id: a.harness_id,
                 outcome: a.outcome,
+                query: a.query,
                 limit: a.limit,
                 cursor: a.cursor,
             };
@@ -219,9 +254,11 @@ pub(super) fn dispatch(
             }
         }
         "memory_trajectory_get" => {
-            let a: TrajectoryIdArg = decode(payload)?;
+            let a: TrajectoryEventsArgs = decode(payload)?;
             let op = MemoryOp::GetTrajectory {
                 trajectory_id: a.trajectory_id,
+                limit: a.limit,
+                cursor: a.cursor,
             };
             match rt.block_on(mgr.query(op))? {
                 MemoryResult::GetTrajectory(d) => to_json(&d),

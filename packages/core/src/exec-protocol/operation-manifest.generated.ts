@@ -74,6 +74,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'memory_candidate_get', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_list', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_update', area: 'memory', lane: 'unary' },
+  { name: 'memory_conflict_resolve', area: 'memory', lane: 'unary' },
   { name: 'memory_feedback', area: 'memory', lane: 'unary' },
   { name: 'memory_get', area: 'memory', lane: 'unary' },
   { name: 'memory_import_cancel', area: 'memory', lane: 'unary' },
@@ -274,6 +275,7 @@ export type CoreOperationName =
   | 'memory_candidate_get'
   | 'memory_candidate_list'
   | 'memory_candidate_update'
+  | 'memory_conflict_resolve'
   | 'memory_feedback'
   | 'memory_get'
   | 'memory_import_cancel'
@@ -464,6 +466,7 @@ export type UnaryOperationName =
   | 'memory_candidate_get'
   | 'memory_candidate_list'
   | 'memory_candidate_update'
+  | 'memory_conflict_resolve'
   | 'memory_feedback'
   | 'memory_get'
   | 'memory_import_cancel'

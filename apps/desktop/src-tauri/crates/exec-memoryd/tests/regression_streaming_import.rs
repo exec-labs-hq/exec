@@ -1,9 +1,8 @@
 //! Regression tests for REV-035: Streaming historical imports, bounded producer/consumer channels,
 //! cancellation safety, and progress update coalescing.
 
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_source::{get_source_by_id, get_source_cursor, upsert_source};
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::queue::reconcile::run_reconcile_source;
 use serde_json::json;
 use std::fs::{create_dir_all, File};
@@ -29,7 +28,7 @@ fn write_codex_session_file(path: &std::path::Path, session_id: &str, event_coun
 #[tokio::test]
 async fn test_large_corpus_bounded_streaming_and_coalescing() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let root = std::fs::canonicalize(tmp.path()).unwrap();
@@ -139,7 +138,7 @@ async fn test_large_corpus_bounded_streaming_and_coalescing() {
 #[tokio::test]
 async fn test_streaming_cancellation_midway_halts_and_preserves_uncommitted_state() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let root = std::fs::canonicalize(tmp.path()).unwrap();
@@ -200,3 +199,8 @@ async fn test_streaming_cancellation_midway_halts_and_preserves_uncommitted_stat
         "Cursor must NOT be committed when cancelled midway"
     );
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

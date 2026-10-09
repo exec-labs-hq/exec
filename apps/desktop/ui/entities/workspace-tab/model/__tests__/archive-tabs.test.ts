@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { archiveWorkspaceTabs } from '../archive-tabs.js';
 import { serializeWorkspaceTabs } from '../serialization-v1.js';
 import { deserializeWorkspaceTabs } from '../deserialization-v1.js';

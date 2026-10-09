@@ -6,6 +6,7 @@ export const BUILTIN_SKILLS = [
   { name: 'exec-planner-guide', label: 'Planner guide', description: 'Write a detailed plan folder an agent can follow without drifting.' },
   { name: 'exec-reviewer-guide', label: 'Reviewer guide', description: 'How an agent reviews a worktree and records its findings.' },
   { name: 'exec-loops-guide', label: 'Loops guide', description: 'How an agent works one Run of a Loop and reports the result.' },
+  { name: 'exec-memory-guide', label: 'Memory guide', description: 'Retrieve and remember checked notes in this checkout and personal memory.' },
   { name: 'exec-computer-use', label: 'Computer Use', description: 'Operate macOS desktop GUI applications with edge-to-edge mirror view.' },
 ] as const;
 

@@ -4,6 +4,7 @@ import { assessCandidate } from '../model/candidate-review.js';
 import type { MemoryCandidateRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
 import { ProjectSwitcher } from './ProjectSwitcher.js';
 import { MemoryMarkdown } from './MemoryMarkdown.js';
+import { MemoryTitle } from './MemoryTitle.js';
 
 export interface CandidateDraftFormProps {
   candidate: MemoryCandidateRecord;
@@ -23,23 +24,18 @@ export function CandidateDraftForm({
   candidate, targetTitle, title, body, scope, onTitleChange, onBodyChange, onScopeChange,
   projectId, projects, onProjectChange,
 }: CandidateDraftFormProps): React.JSX.Element {
-  const assessment = assessCandidate(candidate);
+  const assessment = assessCandidate({ ...candidate, title, body, scope_kind: scope });
   const lessonRef = useRef<HTMLTextAreaElement>(null);
   const [editing, setEditing] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
   const saveAction = candidate.relation === 'adds_detail'
     ? 'Extend existing memory'
     : candidate.relation === 'replaces'
       ? 'Replace existing memory'
-      : candidate.relation === 'possible_duplicate'
-        ? 'No save action selected'
-        : 'Create new memory';
-  const saveDetail = candidate.relation === 'possible_duplicate'
-    ? 'This older suggestion has no agent decision and cannot be approved here.'
-    : candidate.relation === 'adds_detail' || candidate.relation === 'replaces'
-      ? targetTitle ? `Existing memory: ${targetTitle}` : 'This action targets the memory selected during drafting.'
-      : candidate.relation == null
-        ? 'Older suggestions default to a new memory.'
-        : 'This lesson will be saved as a separate memory.';
+      : 'Create new memory';
+  const saveDetail = candidate.relation === 'new'
+    ? 'This lesson will be saved as a separate memory.'
+    : 'This action targets the memory selected during drafting.';
 
   useLayoutEffect(() => {
     const lesson = lessonRef.current;
@@ -72,22 +68,36 @@ export function CandidateDraftForm({
         <div className="min-w-0">
           <p className="type-hint normal-case tracking-normal text-muted-foreground">Save action</p>
           <p className="mt-0.5 type-caption font-medium text-foreground">{saveAction}</p>
-          <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">{saveDetail}</p>
+          <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">
+            {(candidate.relation === 'adds_detail' || candidate.relation === 'replaces') && targetTitle
+              ? <>Existing memory: <MemoryTitle>{targetTitle}</MemoryTitle></> : saveDetail}
+          </p>
         </div>
-        {candidate.relation && candidate.relation !== 'possible_duplicate' && (
-          <SettingsStatus label={candidate.relation === 'new' ? 'Set automatically' : 'Agent selected'} tone="neutral" />
-        )}
+        <SettingsStatus label={candidate.relation === 'new' ? 'Set automatically' : 'Agent selected'} tone="neutral" />
       </div>
 
       <div className="flex flex-col gap-2.5 px-4 py-3.5">
         <div className="flex flex-col gap-1">
-          <label htmlFor="candidate-title" className="type-hint normal-case tracking-normal text-muted-foreground">Title</label>
-          <input
-            id="candidate-title"
-            value={title}
-            onChange={(event) => onTitleChange(event.target.value)}
-            className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) focus:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
-          />
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="candidate-title" className="type-hint normal-case tracking-normal text-muted-foreground">Title</label>
+            <button type="button" onClick={() => setEditingTitle((value) => !value)}
+              aria-label={editingTitle ? 'Preview title' : 'Edit title'} aria-pressed={editingTitle}
+              className="rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {editingTitle ? 'Preview' : 'Edit'}
+            </button>
+          </div>
+          {editingTitle ? (
+            <input
+              id="candidate-title"
+              value={title}
+              onChange={(event) => onTitleChange(event.target.value)}
+              className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) focus:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          ) : (
+            <div id="candidate-title" className="rounded-sm border border-border bg-background/40 px-3.5 py-2.5">
+              {title.trim() ? <MemoryTitle className="type-caption font-medium">{title}</MemoryTitle> : <p className="type-caption text-muted-foreground">No title yet.</p>}
+            </div>
+          )}
         </div>
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
@@ -95,6 +105,7 @@ export function CandidateDraftForm({
             <button
               type="button"
               onClick={() => setEditing((value) => !value)}
+              aria-label={editing ? 'Preview lesson' : 'Edit lesson'}
               aria-pressed={editing}
               className="rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >

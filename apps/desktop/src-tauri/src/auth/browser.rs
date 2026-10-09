@@ -268,7 +268,8 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
                     Some(LoopbackRequest::Continue) => {
                         let is_action = raw_text.contains("X-Exec-Action: open")
                             || raw_text.contains("x-exec-action: open")
-                            || (!raw_text.contains("text/html") && raw_text.contains("sec-fetch-dest: empty"));
+                            || (!raw_text.contains("text/html")
+                                && raw_text.contains("sec-fetch-dest: empty"));
                         if is_action {
                             foreground_active_window(&app);
                             ("204 No Content", "text/plain; charset=utf-8", b"")

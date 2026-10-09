@@ -161,7 +161,11 @@ fn pretag(
 
 fn obvious_role(event: &StoryEvent) -> Option<&'static str> {
     let text = event.content_redacted.as_deref()?.to_lowercase();
-    if ["error", "failed", "panic", "exception"]
+    // A person's correction often names the failure or suggests a retry. Its
+    // role must survive those generic keywords so confidence counts it once.
+    if event.role.as_deref() == Some("user") && is_correction(&text) {
+        Some("user_correction")
+    } else if ["error", "failed", "panic", "exception"]
         .iter()
         .any(|word| text.contains(word))
     {
@@ -181,17 +185,62 @@ fn obvious_role(event: &StoryEvent) -> Option<&'static str> {
         .any(|word| text.contains(word))
     {
         Some("verification")
-    } else if event.role.as_deref() == Some("user")
-        && ["no", "instead", "wrong", "actually"]
-            .iter()
-            .any(|word| text.contains(word))
-    {
-        Some("user_correction")
     } else {
         None
     }
 }
 
+/// Whole words only: `no` inside "know" or "now" is not a correction. This is
+/// deliberately stricter than the queue-admission filter, whose job is only to
+/// let a possible lesson through, not to count one.
+fn is_correction(lowercase_text: &str) -> bool {
+    lowercase_text
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| matches!(word, "no" | "instead" | "wrong" | "actually"))
+}
+
 fn internal(error: impl ToString) -> MemoryProtocolError {
     MemoryProtocolError::Internal(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(text: &str) -> StoryEvent {
+        StoryEvent {
+            id: "e".into(),
+            role: Some("user".into()),
+            tool_name: None,
+            content_redacted: Some(text.into()),
+            story_role: None,
+        }
+    }
+
+    #[test]
+    fn a_word_that_merely_contains_no_is_not_a_correction() {
+        for text in [
+            "I know how this works now",
+            "Please note the cannon fix",
+            "Nothing else",
+        ] {
+            assert_eq!(obvious_role(&user(text)), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_real_correction_is_still_recognised() {
+        for text in [
+            "No, use pnpm",
+            "Do it differently, actually",
+            "that is wrong",
+            "Use X instead.",
+        ] {
+            assert_eq!(
+                obvious_role(&user(text)),
+                Some("user_correction"),
+                "{text:?}"
+            );
+        }
+    }
 }

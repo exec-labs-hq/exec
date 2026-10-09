@@ -1362,3 +1362,33 @@ test('an unknown harness id is refused with a user-safe message', async () => {
   assert.equal(response.ok, false);
   assert.equal(response.error?.code, 'unknown_harness');
 });
+
+test('no adapter can put a blank tool name on the wire', async () => {
+  const harness = setup();
+  await openSession(harness, 'conversation-1');
+  const item = (title: string | undefined) => ({
+    kind: 'item_upsert' as const,
+    canonicalKey: 'tool/call-1',
+    semanticType: 'tool.call',
+    revision: 0,
+    normalizedStatus: 'working' as const,
+    blocks: [],
+    ...(title === undefined ? {} : { title }),
+  });
+
+  harness.host.emit('conversation-1', 'a1', { kind: 'activity', itemId: 'call-1', label: '', status: 'started' });
+  harness.host.emit('conversation-1', 'a2', { kind: 'activity', itemId: 'call-2', label: '  ', status: 'started' });
+  harness.host.emit('conversation-1', 'a3', { kind: 'activity', itemId: 'call-3', label: ' Ran tests ', status: 'started' });
+  harness.host.emit('conversation-1', 'u1', item(''));
+  harness.host.emit('conversation-1', 'u2', item('   '));
+  harness.host.emit('conversation-1', 'u3', item(' Update README '));
+  harness.host.emit('conversation-1', 'u4', item(undefined));
+
+  const sent = events(harness).map((frame) => frame.envelope.event);
+  const labels = sent.flatMap((event) => event.kind === 'activity' ? [event.label] : []);
+  assert.deepEqual(labels, ['Tool call', 'Tool call', 'Ran tests']);
+  const titles = sent.flatMap((event) => event.kind === 'item_upsert' ? [event.title] : []);
+  assert.deepEqual(titles, [undefined, undefined, 'Update README', undefined]);
+  // A blank title is omitted, never sent as an empty string.
+  assert.ok(sent.filter((event) => event.kind === 'item_upsert').every((event) => event.title !== ''));
+});

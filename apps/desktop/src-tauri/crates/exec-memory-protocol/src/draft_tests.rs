@@ -83,7 +83,14 @@ fn slugs_match_the_grammar() {
 fn keeps_diagram_spacing_inside_a_fence() {
     let d = MemoryDraft::tidy(raw(
         "Run build before test",
-        &["- **Do:** Build first.", "```", "[build] --> [test]", "   |", "   v  ok", "```"],
+        &[
+            "- **Do:** Build first.",
+            "```",
+            "[build] --> [test]",
+            "   |",
+            "   v  ok",
+            "```",
+        ],
     ))
     .unwrap();
     assert_eq!(d.lines[3], "   |");

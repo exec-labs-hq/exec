@@ -1,4 +1,5 @@
 import { surfaceBottomInset } from '../model/composer-clearance.js';
+import { hasCurrentPersistenceFault } from '../model/current-recovery.js';
 import type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 import { useHarnessThreadView } from '../hooks/useHarnessThreadView.js';
 import { HarnessThreadLiveTail, HarnessThreadTimeline } from './HarnessThreadTimeline.js';
@@ -54,7 +55,7 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
         </>
       )}
       liveTailContent={<HarnessThreadLiveTail isAtLatest={view.isAtLatest} tails={view.visibleTails} workspaceFileLinks={props.workspaceFileLinks} />}
-      hasIncompleteOutput={view.persistenceFault}
+      hasIncompleteOutput={hasCurrentPersistenceFault(view.persistenceFailure, view.turns, view.incompleteTurns)}
       isTurnLocalFault={view.persistenceFaultScope === 'turn' || (view.persistenceFault && view.state !== 'failed')}
       onRetryPersistence={props.onReconnect ? () => { void actions.reconnect(); } : undefined}
       reconnecting={actions.reconnecting}

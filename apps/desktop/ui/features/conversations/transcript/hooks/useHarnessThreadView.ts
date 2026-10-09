@@ -54,7 +54,7 @@ export function useHarnessThreadView({
     onOpenOutput,
     onReconnect,
     setIncompleteTurns: sync.setIncompleteTurns,
-    setPersistenceFault: sync.setPersistenceFault,
+    clearPersistenceFault: sync.clearPersistenceFault,
     setError: sync.setError,
     setState: sync.setState,
     notifyStateChange: sync.notifyStateChange,

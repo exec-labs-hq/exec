@@ -10,40 +10,15 @@ Run from repo root unless noted.
 - Never ship a speculative fix. Validate the cause, fix the root cause, and prove fail-before and pass-after regression coverage.
 - Review every fix for reliability, security, readability, maintainability, and scalability.
 
-## Verification Gates (run in this order before marking anything Done)
+## Verification Gates (mandatory, parallel, run once before marking anything Done)
 
 ```sh
-# 1. Desktop Rust
-export PATH="$HOME/.cargo/bin:$PATH"
-export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin:$LIBRARY_PATH"
-cd apps/desktop/src-tauri && cargo fmt && cargo test && cargo clippy --all-targets -- -D warnings
-
-# 2. Engine Rust
-cd packages/engine && cargo fmt && cargo test && cargo clippy -- -D warnings
-
-# 3. Core TypeScript
-npm --prefix packages/core run typecheck
-npm --prefix packages/core run lint
-npm --prefix packages/core run protocol:check
-npm --prefix packages/core test
-
-# 4. Desktop TypeScript
-npm --prefix apps/desktop run typecheck
-npm --prefix apps/desktop test
-npm --prefix apps/desktop run build
-
-# 5. Go API
-cd services/api && go vet ./... && go test ./...
-
-# 6. Reliability audit
-node scripts/ci/check-reliability.mjs
-
-# 7. Cross-layer fault harness
-node scripts/ci/reliability-faults.mjs
-
-# 8. Diff check
-git diff --check
+bash scripts/agents/agent-verify            # all gates at once; see .agents/skills/fast-test-case-verify/SKILL.md
+bash scripts/agents/agent-verify --with-build   # plus the desktop release bundle check
 ```
+
+Never run the underlying suites one after another.
+Reliability audit (not part of agent-verify, has known unreviewed findings): `node scripts/ci/check-reliability.mjs`.
 
 ## Common Development Commands
 

@@ -16,21 +16,19 @@ mod dispatch_trajectories;
 use exec_memory_protocol::errors::MemoryProtocolError;
 use exec_memory_protocol::requests::MemoryOp;
 use exec_memory_protocol::responses::*;
-use exec_memory_protocol::{Actor, MemoryDraft, SearchStep, Via};
+use exec_memory_protocol::{Actor, MemoryDraft, Via};
 use std::sync::Arc;
 
 use crate::curation::CurationGates;
 use crate::db::queries_events::list_events;
 use crate::db::queries_evidence::{list_evidence, EvidenceOwner};
 use crate::db::queries_feedback::{person_feedback, submit_feedback};
-use crate::db::queries_memory::{get_memory, update_memory};
+use crate::db::queries_memory::{get_scoped, update_checked_operation};
 use crate::db::queries_overview::get_memory_overview;
 use crate::db::queries_settings::{get_settings, update_settings};
 use crate::db::DbHandle;
 use crate::health::HealthTracker;
 use crate::judge::gates::Gates;
-use crate::search::agent::prepare as prepare_agent_search;
-use crate::search::rerank::finish as finish_search_rerank;
 use crate::search::searcher::{execute_search_v2, SearchOptions};
 
 pub async fn dispatch_op(
@@ -65,6 +63,17 @@ pub async fn dispatch_op_with_runtime_gates(
     curation_gates: Arc<CurationGates>,
 ) -> Result<MemoryResult, MemoryProtocolError> {
     match op {
+        MemoryOp::OwnedHealth { owner_token } => {
+            if !health.check_owner(&owner_token) {
+                return Err(MemoryProtocolError::Unauthorized(
+                    "Memory belongs to another Exec process".into(),
+                ));
+            }
+            Ok(MemoryResult::Health(health.get()))
+        }
+        MemoryOp::Retrieve { .. } | MemoryOp::NotesOverview { .. } => {
+            crate::server::dispatch_notes::dispatch(db, op).await
+        }
         MemoryOp::Health => Ok(MemoryResult::Health(health.get())),
         MemoryOp::Overview => {
             let h = health.get();
@@ -81,54 +90,26 @@ pub async fn dispatch_op_with_runtime_gates(
             status,
             include_global,
             limit,
-            judge_model,
+            checkout,
         } => {
-            if judge_model.is_some() {
-                let step = db
-                    .with_write(move |conn| {
-                        let options = SearchOptions {
+            let page = db
+                .with_write(move |conn| {
+                    execute_search_v2(
+                        conn,
+                        &SearchOptions {
                             query: &query,
                             task: task.as_deref(),
                             project_id: project_id.as_deref(),
+                            checkout: checkout.as_ref(),
                             labels: &labels,
                             status,
                             include_global,
                             limit,
-                        };
-                        prepare_agent_search(conn, &options, judge_model.as_deref(), &gates)
-                    })
-                    .await?;
-                Ok(MemoryResult::SearchStep(step))
-            } else {
-                let page = db
-                    .with_read(move |conn| {
-                        execute_search_v2(
-                            conn,
-                            &SearchOptions {
-                                query: &query,
-                                task: task.as_deref(),
-                                project_id: project_id.as_deref(),
-                                labels: &labels,
-                                status,
-                                include_global,
-                                limit,
-                            },
-                        )
-                    })
-                    .await?;
-                Ok(MemoryResult::Search(page))
-            }
-        }
-        MemoryOp::SearchFinish { state, result } => {
-            let SearchStep::Done { page } = db
-                .with_write(move |conn| finish_search_rerank(conn, state, result, &gates))
-                .await?
-            else {
-                return Err(MemoryProtocolError::Internal(
-                    "Search continuation requested another step".into(),
-                ));
-            };
-            Ok(MemoryResult::SearchStep(SearchStep::Done { page }))
+                        },
+                    )
+                })
+                .await?;
+            Ok(MemoryResult::Search(page))
         }
         MemoryOp::ListProjects | MemoryOp::ObserveProject { .. } => {
             dispatch_projects::dispatch_project_op(db, op).await
@@ -136,15 +117,22 @@ pub async fn dispatch_op_with_runtime_gates(
         MemoryOp::GetMemory {
             memory_id,
             project_id,
+            checkout,
         } => {
             let pid = project_id.clone();
-            let (mem, events, person_feedback, evidence) = db
+            let (mem, events, person_feedback, evidence, recovery_conflicts) = db
                 .with_read(move |conn| {
-                    let mem = get_memory(conn, &memory_id, pid.as_deref())?;
+                    let mem = get_scoped(conn, &memory_id, pid.as_deref(), checkout.as_ref())?;
                     let events = list_events(conn, &mem.id, 50)?;
                     let person_feedback = person_feedback(conn, &mem.id)?;
                     let evidence = list_evidence(conn, EvidenceOwner::Memory(&mem.id))?;
-                    Ok((mem, events, person_feedback, evidence))
+                    let recovery_conflicts = mem
+                        .read_ref
+                        .as_ref()
+                        .map(|reference| crate::db::write_resolution::list(conn, reference))
+                        .transpose()?
+                        .unwrap_or_default();
+                    Ok((mem, events, person_feedback, evidence, recovery_conflicts))
                 })
                 .await?;
             Ok(MemoryResult::GetMemory(MemoryDetail {
@@ -152,19 +140,34 @@ pub async fn dispatch_op_with_runtime_gates(
                 evidence,
                 events,
                 person_feedback,
+                recovery_conflicts,
             }))
         }
-        MemoryOp::UpdateMemory { memory_id, draft } => {
+        MemoryOp::UpdateMemory {
+            memory_id,
+            draft,
+            read_ref,
+            operation_id,
+        } => {
             let draft = MemoryDraft::tidy(draft).map_err(MemoryProtocolError::InvalidRequest)?;
             let mem = db
                 .with_write(move |conn| {
-                    update_memory(conn, &memory_id, &draft, &Actor::user(), Via::Ui)
+                    update_checked_operation(
+                        conn,
+                        &memory_id,
+                        &draft,
+                        read_ref.as_ref(),
+                        &Actor::user(),
+                        Via::Ui,
+                        operation_id.as_deref(),
+                    )
                 })
                 .await?;
             Ok(MemoryResult::UpdateMemory(mem))
         }
         MemoryOp::ArchiveMemory { .. }
         | MemoryOp::RestoreMemory { .. }
+        | MemoryOp::ResolveMemoryConflict { .. }
         | MemoryOp::ListMemories { .. } => {
             dispatch_memory_state::dispatch_memory_state_op(db, op).await
         }
@@ -172,12 +175,9 @@ pub async fn dispatch_op_with_runtime_gates(
             memory_id,
             rating,
             note,
-            authority,
         } => {
-            db.with_write(move |conn| {
-                submit_feedback(conn, &memory_id, rating, note.as_deref(), &authority)
-            })
-            .await?;
+            db.with_write(move |conn| submit_feedback(conn, &memory_id, rating, note.as_deref()))
+                .await?;
             Ok(MemoryResult::SubmitFeedback)
         }
         MemoryOp::IntakePrepare { .. } | MemoryOp::IntakeContinue { .. } => {
@@ -211,9 +211,7 @@ pub async fn dispatch_op_with_runtime_gates(
         | MemoryOp::DismissCandidate { .. } => {
             dispatch_candidates::dispatch_candidate_op(db, op).await
         }
-        MemoryOp::ListTrajectories { .. }
-        | MemoryOp::GetTrajectory { .. }
-        | MemoryOp::UpdateTrajectoryOutcome { .. } => {
+        MemoryOp::ListTrajectories { .. } | MemoryOp::GetTrajectory { .. } => {
             dispatch_trajectories::dispatch_trajectory_op(db, op).await
         }
         MemoryOp::ListSources

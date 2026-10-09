@@ -1,15 +1,14 @@
 import React from 'react';
-import {
-  SettingsButton,
-  SettingsGroup,
-} from '../../settings/public.js';
+import { SettingsButton } from '../../settings/public.js';
 import { CheckGlyph } from '../../../components/icons/index.js';
-import { CandidateReviewCard } from '../components/CandidateReviewCard.js';
+import { CandidateGroups } from '../components/CandidateGroups.js';
+import { CandidateRows } from '../components/CandidateRows.js';
+import { LowConfidenceSection } from '../components/LowConfidenceSection.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
 import { MemoryListSkeleton } from '../components/MemoryListSkeleton.js';
 import { ProcessingList } from '../components/ProcessingList.js';
 import { ReviewViewSwitch, type ReviewView } from '../components/ReviewViewSwitch.js';
-import { groupByMemoryProject } from '../model/project-groups.js';
+import { confidenceRank, isLowConfidence } from '../model/candidate-confidence.js';
 import type { MemoryCandidateRecord, ProjectSummary } from '../model/types.js';
 import type { ProcessingStatus } from '../model/processing.js';
 
@@ -128,34 +127,28 @@ export function ReviewQueueScreen({
     );
   }
 
-  const hasLegacyCandidates = candidates.some((candidate) => candidate.origin === 'legacy');
-  const groups = projectId === null
-    ? groupByMemoryProject(
-      candidates.map((candidate) => ({ candidate, projectId: candidate.scope_id ?? null })),
-      projects,
-    )
-    : [{ projectId, name: 'Needs review', items: candidates.map((candidate) => ({ candidate, projectId: candidate.scope_id ?? null })) }];
+  const lowConfidence = candidates.filter(isLowConfidence);
+  // Array.sort is stable, so suggestions keep their order within a band.
+  const confident = candidates
+    .filter((candidate) => !isLowConfidence(candidate))
+    .sort((a, b) => confidenceRank(a) - confidenceRank(b));
 
   return (
     <div className="flex flex-1 flex-col gap-6 [&>section]:mt-0">
       {toolbar}
-      {hasLegacyCandidates ? <p className="rounded-sm border border-border bg-muted/30 px-3 py-2 type-caption text-muted-foreground">Older suggestions from agents are still here. Approve or dismiss them.</p> : null}
       {candidates.length > 0 ? (
-        groups.map((group) => (
-          <SettingsGroup
-            key={group.projectId ?? 'global'}
-            title={group.name}
-            note={`${group.items.length} suggested ${group.items.length === 1 ? 'lesson' : 'lessons'}`}
-          >
-            {group.items.map(({ candidate }) => (
-              <CandidateReviewCard
-                key={candidate.id}
-                candidate={candidate}
-                onClick={() => onOpenCandidate(candidate.id)}
-              />
-            ))}
-          </SettingsGroup>
-        ))
+        <>
+          {confident.length > 0 ? (
+            <CandidateGroups candidates={confident} projects={projects} projectId={projectId} singleGroupTitle="Needs review" onOpenCandidate={onOpenCandidate} />
+          ) : (
+            <p className="type-caption text-muted-foreground">Only Low lessons are waiting.</p>
+          )}
+          {lowConfidence.length > 0 ? (
+            <LowConfidenceSection count={lowConfidence.length} incomplete={hasMore}>
+              <CandidateRows candidates={lowConfidence} projects={projects} projectId={projectId} onOpenCandidate={onOpenCandidate} showLevel={false} />
+            </LowConfidenceSection>
+          ) : null}
+        </>
       ) : (
         <MemoryEmptyState
           icon={CheckGlyph}

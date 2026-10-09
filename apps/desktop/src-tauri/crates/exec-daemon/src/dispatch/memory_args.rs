@@ -26,6 +26,8 @@ pub(super) struct IdArg {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct ArchiveArgs {
     pub memory_id: String,
+    pub read_ref: Option<NoteReadRef>,
+    pub operation_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -54,8 +56,18 @@ pub(super) struct TrajectoryIdArg {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(super) struct TrajectoryEventsArgs {
+    pub trajectory_id: String,
+    pub limit: Option<usize>,
+    pub cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub(super) struct PatchArgs {
     pub memory_id: String,
+    pub read_ref: Option<NoteReadRef>,
+    pub operation_id: Option<String>,
     pub title: String,
     pub body: String,
     #[serde(default)]
@@ -69,7 +81,7 @@ pub(super) struct PatchArgs {
 }
 
 impl PatchArgs {
-    pub(super) fn into_draft(self) -> (String, RawDraft) {
+    pub(super) fn into_draft(self) -> (String, RawDraft, Option<NoteReadRef>, Option<String>) {
         let draft = RawDraft {
             title: self.title,
             lines: self.body.lines().map(str::to_string).collect(),
@@ -79,7 +91,7 @@ impl PatchArgs {
             scope_kind: self.scope_kind,
             scope_id: self.scope_id,
         };
-        (self.memory_id, draft)
+        (self.memory_id, draft, self.read_ref, self.operation_id)
     }
 }
 
@@ -94,6 +106,8 @@ pub(super) struct QueueArgs {
 #[derive(Deserialize)]
 pub(super) struct ApproveArgs {
     pub candidate_id: String,
+    pub read_ref: Option<NoteReadRef>,
+    pub operation_id: Option<String>,
     pub title: Option<String>,
     pub body: Option<String>,
     pub scope_kind: Option<MemoryScopeKind>,
@@ -112,10 +126,12 @@ pub(super) struct UpdateCandidateArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct TrajectoryListArgs {
     pub project_id: Option<String>,
     pub harness_id: Option<String>,
     pub outcome: Option<String>,
+    pub query: Option<String>,
     pub limit: Option<usize>,
     pub cursor: Option<String>,
 }

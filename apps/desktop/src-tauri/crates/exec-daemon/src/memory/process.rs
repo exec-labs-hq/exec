@@ -1,7 +1,7 @@
 //! Process supervisor for the exec-memoryd child service.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,6 +15,7 @@ pub struct MemorySupervisor {
     binary_path: PathBuf,
     data_dir: PathBuf,
     child: Mutex<Option<Child>>,
+    owner_token: Mutex<Option<String>>,
     manager: MemoryManager,
     readiness_timeout: Duration,
     monitor_started: AtomicBool,
@@ -51,6 +52,7 @@ impl MemorySupervisor {
             binary_path,
             data_dir: memory_dir,
             child: Mutex::new(None),
+            owner_token: Mutex::new(None),
             manager,
             readiness_timeout,
             monitor_started: AtomicBool::new(false),
@@ -154,7 +156,7 @@ impl MemorySupervisor {
         };
 
         if is_running {
-            if self.manager.check_health().await {
+            if self.check_owned_health(Duration::from_millis(500)).await {
                 return Ok(());
             }
             self.stop_child();
@@ -171,9 +173,25 @@ impl MemorySupervisor {
                 ));
             }
             if guard.is_none() {
+                let owner_token = uuid::Uuid::new_v4().to_string();
+                *self.owner_token.lock().unwrap() = Some(owner_token.clone());
                 // Discrete argument array: never execute unsanitized shell strings
                 let mut cmd = Command::new(&self.binary_path);
-                cmd.arg("--data-dir").arg(&self.data_dir);
+                cmd.arg("--data-dir")
+                    .arg(&self.data_dir)
+                    .arg("--owner-token")
+                    .arg(owner_token)
+                    .arg("--parent-lifetime-stdin")
+                    .stdin(Stdio::piped());
+                #[cfg(test)]
+                {
+                    // Unit runtimes start real children under temporary roots.
+                    // Keep note storage and source scanning inside that fixture.
+                    cmd.arg("--notes-root")
+                        .arg(self.data_dir.join("notes"))
+                        .arg("--home-dir")
+                        .arg(self.data_dir.join("home"));
+                }
 
                 let child = cmd.spawn().map_err(|err| {
                     ServiceError::new(
@@ -201,7 +219,7 @@ impl MemorySupervisor {
             }
             let probe_timeout = remaining.min(Duration::from_millis(100));
 
-            if self.manager.check_health_timeout(probe_timeout).await {
+            if self.check_owned_health(probe_timeout).await {
                 return Ok(());
             }
 
@@ -246,6 +264,15 @@ impl MemorySupervisor {
             format!("exec-memoryd failed to report healthy within {timeout_desc}"),
             true,
         ))
+    }
+
+    async fn check_owned_health(&self, timeout: Duration) -> bool {
+        let token = self.owner_token.lock().unwrap().clone();
+        if let Some(token) = token {
+            self.manager.check_health_for_owner(timeout, token).await
+        } else {
+            false
+        }
     }
 
     /// Bounded graceful shutdown of the child process.

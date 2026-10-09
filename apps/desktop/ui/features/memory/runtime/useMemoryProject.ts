@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listProjects } from '../api/client.js';
 import {
+  canonicalProjectSelection,
   decodeProjectSelection,
   defaultProjectSelection,
   encodeProjectSelection,
@@ -85,18 +86,20 @@ export function useMemoryProject({ activeProjectId, userId }: UseMemoryProjectOp
 
   const currentUser = loadedUserId === selectedUserId;
   const visibleProjects = currentUser ? projects : [];
-  const validRemembered = remembered && currentUser
-    && remembered !== activeProjectId
-    && !visibleProjects.some((project) => project.project_id === remembered)
+  const canonicalActive = canonicalProjectSelection(activeProjectId, visibleProjects);
+  const canonicalRemembered = canonicalProjectSelection(remembered, visibleProjects);
+  const validRemembered = canonicalRemembered && currentUser
+    && canonicalRemembered !== canonicalActive
+    && !visibleProjects.some((project) => project.project_id === canonicalRemembered)
       ? undefined
-      : remembered;
+      : canonicalRemembered;
 
   return useMemo(() => ({
-    projectId: defaultProjectSelection(validRemembered, activeProjectId),
+    projectId: defaultProjectSelection(validRemembered, canonicalActive),
     projects: visibleProjects,
     loading: loading || !currentUser,
     error: currentUser ? error : null,
     selectProject,
     refresh,
-  }), [activeProjectId, currentUser, error, loading, refresh, selectProject, validRemembered, visibleProjects]);
+  }), [canonicalActive, currentUser, error, loading, refresh, selectProject, validRemembered, visibleProjects]);
 }

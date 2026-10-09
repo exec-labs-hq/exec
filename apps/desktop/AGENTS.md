@@ -200,21 +200,10 @@ Strictly adhere to [`docs/architecture/modularity.md`](../../docs/architecture/m
 
 ## 6. Local Verification Gates
 
-Before marking any task complete in `apps/desktop/`, run:
+Before marking any task complete in `apps/desktop/`, run the one parallel gate runner (see `.agents/skills/fast-test-case-verify/SKILL.md`):
 
 ```bash
-# 1. TypeScript typecheck
-npm --prefix apps/desktop run typecheck
-
-# 2. Modern UI Vitest tests
-npm --prefix apps/desktop run test:ui
-
-# 3. Desktop integration tests
-npm --prefix apps/desktop run test:legacy
-
-# 4. Full test suite (legacy + UI)
-npm --prefix apps/desktop test
-
-# 5. Rust tests & clippy
-cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
+bash scripts/agents/agent-verify --only desktop-typecheck,desktop-ui,desktop-legacy,tauri-rust
 ```
+
+While coding, run only the file you touch: `npm --prefix apps/desktop exec vitest -- run <file>`.

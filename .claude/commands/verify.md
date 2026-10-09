@@ -1,29 +1,9 @@
 ---
-description: Run the master verification gates across all active subsystems
+description: Run the master verification gates in parallel
 ---
 
-Run all primary TypeScript and UI gates automatically:
 ```bash
 bash scripts/agents/agent-verify
 ```
 
-Or run targeted subsystem gates based on which packages have changes:
-
-```bash
-# Core TypeScript
-npm --prefix packages/core run typecheck && npm --prefix packages/core test
-
-# Desktop TypeScript & UI tests
-npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test:ui
-
-# Desktop Rust shell
-cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
-
-# Rust Engines (Audio)
-cd packages/engine && cargo test
-
-# Go API Gateway
-cd services/api && go vet ./... && go test ./...
-```
-
-Inspect any failures and fix them at the root cause before declaring the task complete.
+Narrow while iterating: `--only desktop-ui,core-test`. Inspect failures and fix root causes before declaring the task complete.

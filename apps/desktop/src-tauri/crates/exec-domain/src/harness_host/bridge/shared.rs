@@ -12,6 +12,8 @@ pub(super) struct Shared {
     pub(super) _tracked: Mutex<Option<TrackedChildGroup>>,
     pub(super) ready: OnceLock<HostReady>,
     pub(super) shutting_down: Mutex<bool>,
+    pub(super) terminal: AtomicBool,
+    pub(super) reader_finished: (Mutex<bool>, Condvar),
     pub(super) next_request_id: Mutex<u64>,
     pub(super) quarantined_sessions: Mutex<HashSet<String>>,
     pub(super) active_turns: Mutex<HashMap<String, String>>,
@@ -22,6 +24,9 @@ pub(super) struct Shared {
 
 impl Shared {
     pub(super) fn current_session_ids(&self) -> Vec<String> {
+        if self.terminal.load(Ordering::Acquire) {
+            return Vec::new();
+        }
         let generations = self.binding_generations.lock().unwrap();
         let quarantined = self.quarantined_sessions.lock().unwrap();
         let mut ids: Vec<String> = generations

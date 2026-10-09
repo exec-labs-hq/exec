@@ -231,6 +231,7 @@ export interface HarnessAdapter {
     session: AdapterSession,
     execTurnId: string,
     reason: 'host_restart' | 'missing_output' | 'pressure',
+    nativeTurnId?: string,
   ): Promise<void>;
 
   /** Release native resources. Must be safe to call twice. */

@@ -1,54 +1,57 @@
-//! Search response metadata derived from the same scoped memory set as the hits.
-
+//! Metadata from validated notes and runtime project names.
 use exec_memory_protocol::responses::MemorySearchPage;
-use exec_memory_protocol::{errors::MemoryProtocolError, MemoryStatus, ProjectSummary};
-use rusqlite::{params_from_iter, types::Value, Connection};
-
-use super::plan::{scope_clause, status_name};
-use crate::db::queries_memory_state::split_labels;
-
-fn internal(error: impl ToString) -> MemoryProtocolError {
-    MemoryProtocolError::Internal(error.to_string())
-}
-
+use exec_memory_protocol::{MemoryProtocolError, MemoryStatus, ProjectSummary};
+use rusqlite::{Connection, OptionalExtension};
 pub fn known_labels(
     conn: &Connection,
     project_id: Option<&str>,
     include_global: bool,
     status: MemoryStatus,
 ) -> Result<Vec<String>, MemoryProtocolError> {
-    let mut values = vec![Value::Text(status_name(status).to_string())];
-    let Some(scope) = scope_clause("m.", project_id, include_global, &mut values) else {
-        return Ok(Vec::new());
-    };
-    let sql = format!("SELECT m.labels FROM memories m WHERE m.status = ? AND {scope}");
-    let mut statement = conn.prepare(&sql).map_err(internal)?;
-    let mut labels = statement
-        .query_map(params_from_iter(values), |row| row.get::<_, String>(0))
-        .map_err(internal)?
-        .filter_map(Result::ok)
-        .flat_map(|labels| split_labels(&labels))
-        .collect::<Vec<_>>();
+    let mut labels = super::lexical::documents(
+        conn,
+        &super::searcher::SearchOptions {
+            project_id,
+            include_global,
+            status: Some(status),
+            ..Default::default()
+        },
+    )?
+    .into_iter()
+    .flat_map(|doc| doc.memory.labels)
+    .collect::<Vec<_>>();
     labels.sort();
     labels.dedup();
     labels.truncate(50);
     Ok(labels)
 }
-
 pub fn selected_project(
     conn: &Connection,
     project_id: Option<&str>,
 ) -> Result<Option<ProjectSummary>, MemoryProtocolError> {
-    let Some(project_id) = project_id else {
+    let Some(id) = project_id else {
         return Ok(None);
     };
-    crate::projects::list_projects(conn).map(|projects| {
-        projects
-            .into_iter()
-            .find(|project| project.project_id == project_id)
-    })
+    conn.query_row(
+        "SELECT project_id,display_name,
+        (SELECT COUNT(*) FROM memory_candidates WHERE scope_kind='project' AND scope_id=?1),
+        (SELECT COUNT(*) FROM trajectories WHERE project_id=?1)
+        FROM memory_projects WHERE project_id=?1",
+        [id],
+        |row| {
+            Ok(ProjectSummary {
+                project_id: row.get(0)?,
+                display_name: row.get(1)?,
+                memory_count: 0,
+                candidate_count: row.get(2)?,
+                trajectory_count: row.get(3)?,
+                processing_count: 0,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| MemoryProtocolError::Internal(e.to_string()))
 }
-
 pub fn empty_page(
     conn: &Connection,
     project_id: Option<&str>,
@@ -56,7 +59,7 @@ pub fn empty_page(
     status: MemoryStatus,
 ) -> Result<MemorySearchPage, MemoryProtocolError> {
     Ok(MemorySearchPage {
-        results: Vec::new(),
+        results: vec![],
         next_cursor: None,
         truncated: false,
         total_matches: 0,

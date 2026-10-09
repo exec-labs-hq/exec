@@ -19,7 +19,9 @@ async fn new_trajectory_is_ingested_before_its_completion_hint_is_acknowledged()
         .prefix("memory-outbox-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let mut config = MemoryConfig::new(temp.path().join("memory"));
+    config.notes_root = temp.path().join("notes");
+    config.home_dir = Some(temp.path().to_path_buf());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     db.with_write(|conn| {
@@ -27,7 +29,7 @@ async fn new_trajectory_is_ingested_before_its_completion_hint_is_acknowledged()
     })
     .await
     .unwrap();
-    let manager = MemoryManager::new(temp.path());
+    let manager = MemoryManager::new(&config.data_dir);
     let shutdown = ShutdownSignal::new();
     let query = {
         let path = manager.query_socket().to_path_buf();
@@ -109,19 +111,20 @@ async fn new_trajectory_is_ingested_before_its_completion_hint_is_acknowledged()
     })
     .await
     .unwrap();
-    let (hinted, project_id, alias) = db
-        .with_read(|conn| {
+    let query_project = canonical.clone();
+    let (hinted, project_id, registered_root) = db
+        .with_read(move |conn| {
             let trajectory = conn.query_row(
                 "SELECT completed_hint_at, project_id FROM trajectories WHERE native_session_id = 'new-session'",
                 [],
                 |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, Option<String>>(1)?)),
             ).map_err(|error| MemoryProtocolError::Internal(error.to_string()))?;
-            let alias = conn.query_row(
-                "SELECT canonical_scope_id FROM memory_scope_aliases WHERE legacy_scope_id = 'repository-uuid'",
-                [],
+            let registered_root = conn.query_row(
+                "SELECT root_path FROM memory_project_roots WHERE project_id = ?1",
+                [&query_project],
                 |row| row.get::<_, String>(0),
             ).map_err(|error| MemoryProtocolError::Internal(error.to_string()))?;
-            Ok((trajectory.0, trajectory.1, alias))
+            Ok((trajectory.0, trajectory.1, registered_root))
         })
         .await
         .unwrap();
@@ -133,5 +136,8 @@ async fn new_trajectory_is_ingested_before_its_completion_hint_is_acknowledged()
     ingest.await.unwrap().unwrap();
     assert_eq!(hinted, Some(now));
     assert_eq!(project_id.as_deref(), Some(canonical.as_str()));
-    assert_eq!(alias, canonical);
+    assert_eq!(
+        std::path::Path::new(&registered_root),
+        repository_path.canonicalize().unwrap()
+    );
 }

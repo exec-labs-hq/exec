@@ -14,7 +14,7 @@ impl HarnessHostBridge {
     }
 
     pub fn transport_healthy(&self) -> bool {
-        !self.shared.writer.is_unhealthy()
+        !self.shared.terminal.load(Ordering::Acquire) && !self.shared.writer.is_unhealthy()
     }
 
     /// Send a request and wait for its correlated answer.
@@ -106,6 +106,11 @@ impl HarnessHostBridge {
             }
             *shutting_down = true;
         }
+        self.shared.fail_all_pending(HarnessFailure {
+            code: protocol::HarnessFailureCode::InternalError,
+            message: "The coding agent has stopped.".into(),
+            retryable: true,
+        });
         self.shared.writer.priority(OutboundFrame {
             line: encode(&host::shutdown()),
             label: "shutdown",
@@ -139,6 +144,9 @@ impl Drop for HarnessHostBridge {
 
 impl Shared {
     pub async fn request(&self, payload: HarnessRequest) -> Result<HarnessResponse, RequestError> {
+        if self.terminal.load(Ordering::Acquire) {
+            return Err(RequestError::Disconnected);
+        }
         if *self.shutting_down.lock().unwrap() {
             return Err(RequestError::Rejected);
         }
@@ -152,15 +160,20 @@ impl Shared {
         }
         let reserved_turn = request_turn_owner(&payload)
             .map(|(session_id, exec_turn_id)| (session_id.to_owned(), exec_turn_id.to_owned()));
-        if let Some((session_id, exec_turn_id)) = &reserved_turn {
-            self.active_turns
-                .lock()
-                .unwrap()
-                .insert(session_id.clone(), exec_turn_id.clone());
-        }
         let (sender, receiver) = oneshot::channel();
         let id = {
             let mut next = self.next_request_id.lock().unwrap();
+            // Admission and terminal draining share this fence. A request may
+            // have passed the first check just before the reader saw EOF.
+            if self.terminal.load(Ordering::Acquire) {
+                return Err(RequestError::Disconnected);
+            }
+            if let Some((session_id, exec_turn_id)) = &reserved_turn {
+                self.active_turns
+                    .lock()
+                    .unwrap()
+                    .insert(session_id.clone(), exec_turn_id.clone());
+            }
             let candidate = *next + 1;
             let id = format!("r{candidate}");
             self.pending.lock().unwrap().insert(id.clone(), sender);

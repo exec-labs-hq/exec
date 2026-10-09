@@ -2,10 +2,9 @@
 
 use exec_memory_protocol::errors::MemoryProtocolError;
 use exec_memory_protocol::types::ContentLevel;
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_source::{configure_source, upsert_source};
 use exec_memoryd::db::queries_trajectory::get_trajectory_events;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::queue::reconcile::run_reconcile_source;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -14,7 +13,7 @@ use tempfile::tempdir;
 #[tokio::test]
 async fn test_metadata_only_content_level_omits_message_and_tool_content() {
     let dir = tempdir().unwrap();
-    let config = MemoryConfig::new(dir.path());
+    let config = memory_v2::daemon_config(dir.path());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
 
@@ -70,7 +69,7 @@ async fn test_metadata_only_content_level_omits_message_and_tool_content() {
                     |r| r.get(0),
                 )
                 .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
-            get_trajectory_events(conn, &traj_id)
+            get_trajectory_events(conn, &traj_id, None, None).map(|(events, _)| events)
         })
         .await
         .unwrap();
@@ -86,3 +85,8 @@ async fn test_metadata_only_content_level_omits_message_and_tool_content() {
         );
     }
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

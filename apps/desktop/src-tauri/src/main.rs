@@ -68,9 +68,9 @@ mod operation;
 mod permissions;
 mod qa;
 pub mod reliability;
+mod system;
 #[cfg(target_os = "windows")]
 mod windows_shell;
-mod system;
 mod workspace_paths;
 // Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
 mod state;

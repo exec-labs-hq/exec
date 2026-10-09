@@ -5,10 +5,10 @@ const LABELS: Readonly<Record<CandidateRelation, string>> = {
   new: 'New',
   adds_detail: 'Adds to',
   replaces: 'Replaces',
-  possible_duplicate: 'Possible duplicate',
 };
 
-export function RelationBadge({ relation }: { relation?: CandidateRelation | null }): React.JSX.Element | null {
-  if (!relation) return null;
-  return <SettingsStatus label={LABELS[relation]} tone={relation === 'possible_duplicate' ? 'attention' : 'neutral'} />;
+/** An unrecognised relation is left out rather than failing the row. */
+export function RelationBadge({ relation }: { relation: CandidateRelation }): React.JSX.Element | null {
+  const label = LABELS[relation];
+  return label ? <SettingsStatus label={label} tone="neutral" /> : null;
 }

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 271,
-  "core_command_count": 197,
-  "shell_command_count": 74,
+  "command_count": 277,
+  "core_command_count": 198,
+  "shell_command_count": 79,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -467,6 +467,18 @@
       "area": "shell"
     },
     {
+      "name": "finish_clerk_sign_out",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "get_clerk_auth_epoch",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "get_clerk_client_token",
       "scope": "shell",
       "lane": "shell",
@@ -477,6 +489,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"
+    },
+    {
+      "name": "get_local_hostname",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     },
     {
       "name": "get_operation",
@@ -774,6 +792,12 @@
     },
     {
       "name": "memory_candidate_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_conflict_resolve",
       "scope": "core",
       "lane": "unary",
       "area": "memory"
@@ -1403,6 +1427,12 @@
       "area": "shell"
     },
     {
+      "name": "reveal_auth_window",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "reveal_path",
       "scope": "core",
       "lane": "unary",
@@ -1470,6 +1500,12 @@
     },
     {
       "name": "set_voice_muted",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "sign_out_clerk",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

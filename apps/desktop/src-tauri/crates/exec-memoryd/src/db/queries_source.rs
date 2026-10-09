@@ -1,4 +1,4 @@
-//! Source, cursor, and memory overview queries for memory.db.
+//! Source, cursor, and memory overview queries for exec.db.
 
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};

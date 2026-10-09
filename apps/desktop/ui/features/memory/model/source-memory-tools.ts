@@ -53,6 +53,13 @@ export function memoryToolsView(
       action: 'update',
     };
   }
+  if (stored?.state === 'outdated') {
+    return {
+      status: { label: 'Update available', tone: 'attention' },
+      description: 'Remove old Exec memory tool permissions. The three current memory tools stay available.',
+      action: 'update',
+    };
+  }
   if (stored?.state === 'agent_not_initialized') {
     return {
       status: { label: 'Not found', tone: 'neutral' },

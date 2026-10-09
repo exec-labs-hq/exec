@@ -7,6 +7,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct HealthTracker {
     state: Arc<AtomicU8>,
+    owner_token: Option<String>,
 }
 
 const HEALTH_READY: u8 = 0;
@@ -24,7 +25,16 @@ impl HealthTracker {
     pub fn new() -> Self {
         Self {
             state: Arc::new(AtomicU8::new(HEALTH_READY)),
+            owner_token: None,
         }
+    }
+
+    pub fn with_owner_token(mut self, token: Option<String>) -> Self {
+        self.owner_token = token;
+        self
+    }
+    pub fn check_owner(&self, token: &str) -> bool {
+        !token.is_empty() && self.owner_token.as_deref() == Some(token)
     }
 
     pub fn get(&self) -> ServiceHealth {

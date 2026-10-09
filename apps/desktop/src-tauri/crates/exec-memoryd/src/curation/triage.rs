@@ -99,21 +99,16 @@ fn event_json(event: &ProjectionEvent) -> Value {
 }
 
 fn known_labels(conn: &Connection) -> Result<Vec<String>, MemoryProtocolError> {
-    let mut statement = conn
-        .prepare("SELECT labels FROM memories WHERE status = 'active' AND trim(labels) != ''")
-        .map_err(internal)?;
     let mut labels = BTreeSet::new();
-    for labels_value in statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(internal)?
-    {
-        for label in labels_value.map_err(internal)?.split_whitespace() {
-            labels.insert(label.to_string());
-            if labels.len() == 30 {
-                return Ok(labels.into_iter().collect());
-            }
+    for memory in crate::db::note_access::all_records(conn, None, None, true)? {
+        if memory.status != exec_memory_protocol::MemoryStatus::Active {
+            continue;
+        }
+        for label in memory.labels {
+            labels.insert(label);
         }
     }
+    let labels = labels.into_iter().take(30).collect::<BTreeSet<_>>();
     Ok(labels.into_iter().collect())
 }
 

@@ -60,7 +60,7 @@ export function SourceMemoryTools({ source, onSetup }: SourceMemoryToolsProps): 
       <MemoryConfirmDialog
         isOpen={confirmOpen}
         title={`Set up memory tools for ${source.display_name}`}
-        description={`${source.display_name} will be allowed to use Exec memory_search, memory_get, memory_remember, memory_feedback, and trajectory_outcome without asking each time. No other tools or permissions change.`}
+        description={`${source.display_name} will be allowed to use Exec memory_overview, memory_retrieve, and memory_remember without asking each time. Old Exec memory tool permissions will be removed. No other tools or permissions change.`}
         confirmLabel="Configure tools"
         isDanger={false}
         isBusy={isConfiguring}

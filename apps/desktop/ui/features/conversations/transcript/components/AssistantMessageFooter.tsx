@@ -6,6 +6,7 @@ import { AssistantMessageForkMenu } from './AssistantMessageForkMenu.js';
 
 interface AssistantMessageFooterProps {
   content: string;
+  /** Unix seconds from the persisted conversation item. */
   createdAt: number;
   durationSeconds?: number | null;
   bottomInset?: number;
@@ -20,14 +21,14 @@ function formatDuration(seconds: number): string {
   return `${mins}m ${remainingSecs}s`;
 }
 
-function formatTimestamp(timestampMs: number): string {
+function formatTimestamp(timestampSeconds: number): string {
   try {
     return new Intl.DateTimeFormat(undefined, {
       month: 'short',
       day: 'numeric',
       hour: 'numeric',
       minute: '2-digit',
-    }).format(new Date(timestampMs));
+    }).format(new Date(timestampSeconds * 1000));
   } catch {
     return '';
   }

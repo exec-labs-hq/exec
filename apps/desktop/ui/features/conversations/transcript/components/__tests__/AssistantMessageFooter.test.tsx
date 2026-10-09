@@ -54,7 +54,7 @@ afterEach(async () => {
 });
 
 test('renders duration and timestamp formatting cleanly', async () => {
-  const createdAt = 1727780000000;
+  const createdAt = 1727780000;
   await act(async () => {
     root.render(
       <AssistantMessageFooter
@@ -76,7 +76,7 @@ test('clicking copy button copies message text to clipboard', async () => {
     root.render(
       <AssistantMessageFooter
         content="Copyable assistant message."
-        createdAt={Date.now()}
+        createdAt={Math.floor(Date.now() / 1000)}
         durationSeconds={12}
         onForkToManaged={mocks.onForkToManaged}
         onForkToTerminal={mocks.onForkToTerminal}
@@ -100,7 +100,7 @@ test('clicking continue button toggles agent selector and emits callbacks', asyn
     root.render(
       <AssistantMessageFooter
         content="Assistant message content."
-        createdAt={Date.now()}
+        createdAt={Math.floor(Date.now() / 1000)}
         durationSeconds={45}
         onForkToManaged={mocks.onForkToManaged}
         onForkToTerminal={mocks.onForkToTerminal}
@@ -137,7 +137,7 @@ test('keyboard ArrowDown on continue button opens the menu', async () => {
     root.render(
       <AssistantMessageFooter
         content="Assistant message content."
-        createdAt={Date.now()}
+        createdAt={Math.floor(Date.now() / 1000)}
         durationSeconds={45}
         onForkToManaged={mocks.onForkToManaged}
         onForkToTerminal={mocks.onForkToTerminal}
@@ -159,7 +159,7 @@ test('selecting a terminal agent invokes onForkToTerminal callback', async () =>
     root.render(
       <AssistantMessageFooter
         content="Assistant message content."
-        createdAt={Date.now()}
+        createdAt={Math.floor(Date.now() / 1000)}
         durationSeconds={45}
         onForkToManaged={mocks.onForkToManaged}
         onForkToTerminal={mocks.onForkToTerminal}

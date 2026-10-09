@@ -70,6 +70,8 @@ pub enum SourceMcpConfigResult {
 pub enum SourceMcpToolsStatus {
     /// Every Exec memory tool is pre-approved.
     Configured,
+    /// Retired Exec memory tool grants remain in the agent's settings.
+    Outdated,
     /// Some Exec memory tools still ask before each use.
     Partial { missing_tools: Vec<String> },
     /// No Exec memory tool is pre-approved.

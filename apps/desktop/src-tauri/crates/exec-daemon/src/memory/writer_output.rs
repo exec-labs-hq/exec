@@ -38,15 +38,21 @@ pub fn parse_output(
     }
     let lesson = match output.lesson {
         Some(lesson) => {
-            if !(1..=12).contains(&lesson.lines.len()) || !(2..=4).contains(&lesson.labels.len()) {
+            let lines = super::writer_format::normalize(lesson.lines);
+            let nonblank_lines = lines
+                .iter()
+                .flat_map(|line| line.lines())
+                .filter(|line| !line.trim().is_empty())
+                .count();
+            if !(1..=12).contains(&nonblank_lines) || !(2..=4).contains(&lesson.labels.len()) {
                 return Err(WriterError::BadOutput(
-                    "lesson must have 1-12 lines and 2-4 labels".into(),
+                    "lesson must have 1-12 nonblank lines and 2-4 labels".into(),
                 ));
             }
             let (scope_kind, scope_id) = scope_from_story(story)?;
             Some(RawDraft {
                 title: lesson.title,
-                lines: lesson.lines,
+                lines,
                 labels: lesson.labels,
                 applies_when: lesson.applies_when,
                 refs: vec![],

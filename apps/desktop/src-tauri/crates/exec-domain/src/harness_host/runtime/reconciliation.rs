@@ -24,7 +24,7 @@ pub fn schedule_native_reconciliation(
             let begin_user_id = user_id.clone();
             let begin_conversation_id = conversation_id.clone();
             let begin_turn_id = turn_id.clone();
-            if run_ledger(move || {
+            let Ok(plan) = run_ledger(move || {
                 begin_store.begin_native_reconciliation(
                     &begin_user_id,
                     &begin_conversation_id,
@@ -32,16 +32,16 @@ pub fn schedule_native_reconciliation(
                 )
             })
             .await
-            .is_err()
-            {
+            else {
                 continue;
-            }
+            };
             let succeeded = runtime
                 .clone()
                 .request(
                     user_id.clone(),
                     HarnessRequest::SessionReconcileRequest(SessionReconcileRequest {
                         exec_turn_id: turn_id.clone(),
+                        native_turn_id: plan.native_turn_id,
                         op: "session.reconcile".into(),
                         reason: SessionReconcileRequestReason::HostRestart,
                         session_id: conversation_id.clone(),

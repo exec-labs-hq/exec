@@ -3,6 +3,7 @@ import { BackGlyph, MemoryGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/public.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 import type { MemoryCandidateRecord } from '../model/types.js';
+import { ConfidenceBadge } from './ConfidenceBadge.js';
 
 export function CandidateDetailHeader({ candidate, onBack }: {
   candidate: MemoryCandidateRecord;
@@ -29,6 +30,7 @@ export function CandidateDetailHeader({ candidate, onBack }: {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <ConfidenceBadge candidate={candidate} />
           {candidate.writer_harness_id && (
             <span title={formatMemoryAgentName(candidate.writer_harness_id)} className="flex size-7 items-center justify-center rounded-sm border border-border bg-card">
               <HarnessIcon harnessId={candidate.writer_harness_id} label={formatMemoryAgentName(candidate.writer_harness_id)} size="sm" />

@@ -46,6 +46,7 @@ Exec is an AI-first native desktop execution environment designed for developers
   - `exec-cli`: Local developer CLI (`execctl`).
   - `exec-fatal-record`: High-reliability crash recording and fatal diagnostic reporting.
   - `exec-mcp-protocol`, `exec-mcp-hub`, `exec-mcp`: Agent tools over MCP (wire contract, execd's hub, and the stdio program every agent launches). See `docs/contracts/mcp.md`.
+  - `exec-memoryd`, `exec-memory-protocol`: Supervised memory child, file-authoritative notes and memory runtime tables in the existing `exec.db`. See [`memory.md`](memory.md).
 
 ### 3. Audio Engine: `exec-audiod` (`packages/engine`)
 - **Technology:** Rust, CoreAudio / CPAL, speexdsp-resampler, WebRTC AEC.

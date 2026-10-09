@@ -7,9 +7,9 @@ export function SkillInstallationStatus({ installs }: { installs: SkillInstallat
   if (installs.length === 0) return <SettingsStatus label="Not published" tone="neutral" />;
   const conflict = installs.find((install) => install.state === 'conflict');
   if (conflict) return <SettingsStatus label={`Left unchanged in ${skillDestinationLabel(conflict.destination)}`} tone="attention" />;
-  const installed = installs.filter((install) => install.state === 'installed');
-  if (installed.length > 0) {
-    return <SettingsStatus label={`Installed for ${installed.map((item) => skillDestinationLabel(item.destination)).join(' and ')}`} tone="success" />;
+  const installed = installs.some((install) => install.state === 'installed');
+  if (installed) {
+    return <SettingsStatus label="Installed" tone="success" />;
   }
   return <SettingsStatus label="Unavailable" tone="danger" />;
 }

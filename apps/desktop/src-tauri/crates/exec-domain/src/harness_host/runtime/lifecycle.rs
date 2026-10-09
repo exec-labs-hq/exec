@@ -55,28 +55,25 @@ impl HarnessHostRuntime {
             .state
             .lock()
             .map_err(|_| "Harness Host is unavailable.".to_string())?;
+        let mut stale = None;
         loop {
             match &*state {
                 RuntimeState::Running {
                     user_id: running_user_id,
                     bridge,
-                } if running_user_id == user_id => return Ok(bridge.clone()),
+                } if running_user_id == user_id && !bridge.is_terminal() => {
+                    return Ok(bridge.clone());
+                }
                 RuntimeState::Running { .. } => {
                     // A desktop host is scoped to its authenticated user because
                     // executable overrides are user-local. Tear it down before
                     // starting the next user's process so no configuration can
                     // cross an account boundary.
-                    let stale = match std::mem::replace(&mut *state, RuntimeState::Vacant) {
-                        RuntimeState::Running { bridge, .. } => bridge,
+                    stale = match std::mem::replace(&mut *state, RuntimeState::Starting) {
+                        RuntimeState::Running { user_id, bridge } => Some((user_id, bridge)),
                         _ => unreachable!("matched Running state"),
                     };
-                    drop(state);
-                    stale.shutdown();
-                    if let Ok(mut sessions) = self.scoped_sessions.lock() {
-                        sessions.clear();
-                    }
-                    self.background_liveness.clear();
-                    return self.bridge(user_id);
+                    break;
                 }
                 RuntimeState::Starting => {
                     // Bounded: an unbounded wait here makes this caller's fate
@@ -99,6 +96,27 @@ impl HarnessHostRuntime {
             }
         }
         drop(state);
+        // Keep Starting installed during teardown and boot so concurrent
+        // callers wait for exactly one replacement of this process epoch.
+        if let Some((old_user, stale)) = stale {
+            stale.shutdown();
+            if let Err(error) = stale.wait_for_disconnect(deadlines::HARNESS_START_WAIT_BOUND) {
+                let mut state = self
+                    .state
+                    .lock()
+                    .map_err(|_| "Harness Host is unavailable.".to_string())?;
+                *state = RuntimeState::Running {
+                    user_id: old_user,
+                    bridge: stale,
+                };
+                self.started.notify_all();
+                return Err(error);
+            }
+            if let Ok(mut sessions) = self.scoped_sessions.lock() {
+                sessions.clear();
+            }
+            self.background_liveness.clear();
+        }
 
         let result = (|| {
             self.ensure_artifact_recovery()?;

@@ -14,7 +14,8 @@ export default mergeConfig(
       testTimeout: 30_000,
       hookTimeout: 30_000,
       isolate: true,
-      fileParallelism: false,
+      fileParallelism: true,
+      pool: 'vmThreads',
     },
   }),
 );

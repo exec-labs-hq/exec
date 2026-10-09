@@ -1,101 +1,19 @@
-//! Regression tests for REV-017: Trajectory project isolation, outcome persistence, and MCP outcome reporting.
+//! Regression tests for automatic trajectory outcomes, project isolation, and reads.
 
-use exec_memory_protocol::requests::{MemoryMutationAuthority, MemoryOp};
+use exec_memory_protocol::requests::MemoryOp;
 use exec_memory_protocol::responses::MemoryResult;
 use exec_memory_protocol::types::RawIngestEvent;
-use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, list_trajectories};
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::queries_trajectory::{list_trajectories, TrajectoryFilter};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::health::HealthTracker;
 use exec_memoryd::server::dispatch::dispatch_op;
 use std::sync::Arc;
 use tempfile::tempdir;
 
 #[tokio::test]
-async fn test_trajectory_outcome_persistence_and_retrieval() {
-    let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
-    config.ensure_directories().unwrap();
-
-    let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
-    let health = Arc::new(HealthTracker::new());
-
-    let traj_id = db
-        .with_write(|conn| {
-            run_migrations(conn).unwrap();
-
-            let traj = insert_or_get_trajectory(
-                conn,
-                "test_user",
-                "codex",
-                "native_sess_1",
-                Some("proj_alpha"),
-                "path_hash_1",
-                1000,
-                "full_auto",
-                "Initial session",
-            )?;
-            Ok(traj.id)
-        })
-        .await
-        .unwrap();
-
-    // Verify initial outcome is "unknown"
-    let (list_before, _) = db
-        .with_read(|conn| {
-            list_trajectories(conn, Some("proj_alpha"), None, Some("unknown"), 10, None)
-        })
-        .await
-        .unwrap();
-    assert_eq!(list_before.len(), 1);
-
-    // Call UpdateTrajectoryOutcome via dispatch_op (MCP endpoint simulation)
-    let op = MemoryOp::UpdateTrajectoryOutcome {
-        trajectory_id: Some(traj_id.clone()),
-        session_id: None,
-        outcome: "success".into(),
-        summary: Some("Task solved successfully".into()),
-        authority: MemoryMutationAuthority::Person,
-    };
-
-    let result = dispatch_op(&db, &health, op)
-        .await
-        .expect("dispatch_op succeeded");
-    match result {
-        MemoryResult::UpdateTrajectoryOutcome { trajectory_id } => {
-            assert_eq!(trajectory_id, traj_id);
-        }
-        other => panic!("Unexpected result variant: {:?}", other),
-    }
-
-    // Query with outcome filter "success"
-    let (list_success, _) = db
-        .with_read(|conn| {
-            list_trajectories(conn, Some("proj_alpha"), None, Some("success"), 10, None)
-        })
-        .await
-        .unwrap();
-    assert_eq!(list_success.len(), 1);
-    assert_eq!(list_success[0].id, traj_id);
-    assert_eq!(list_success[0].outcome, "success");
-
-    // Query with outcome filter "failed" (must be empty)
-    let (list_failed, _) = db
-        .with_read(|conn| {
-            list_trajectories(conn, Some("proj_alpha"), None, Some("failed"), 10, None)
-        })
-        .await
-        .unwrap();
-    assert!(
-        list_failed.is_empty(),
-        "Trajectory should not match outcome 'failed'"
-    );
-}
-
-#[tokio::test]
 async fn test_managed_session_batch_ingest_preserves_project_and_outcome() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -141,7 +59,16 @@ async fn test_managed_session_batch_ingest_preserves_project_and_outcome() {
     // Verify trajectory has project_id and outcome set
     let (matching, _) = db
         .with_read(|conn| {
-            list_trajectories(conn, Some("project_zeta"), None, Some("success"), 10, None)
+            list_trajectories(
+                conn,
+                &TrajectoryFilter {
+                    project_id: Some("project_zeta"),
+                    outcome: Some("success"),
+                    ..Default::default()
+                },
+                10,
+                None,
+            )
         })
         .await
         .unwrap();
@@ -154,9 +81,41 @@ async fn test_managed_session_batch_ingest_preserves_project_and_outcome() {
     assert_eq!(matching[0].project_id.as_deref(), Some("project_zeta"));
     assert_eq!(matching[0].outcome, "success");
 
+    let detail = dispatch_op(
+        &db,
+        &health,
+        MemoryOp::GetTrajectory {
+            trajectory_id: matching[0].id.clone(),
+            limit: None,
+            cursor: None,
+        },
+    )
+    .await
+    .unwrap();
+    let MemoryResult::GetTrajectory(detail) = detail else {
+        panic!("Expected a trajectory detail");
+    };
+    assert_eq!(detail.trajectory.as_ref().unwrap().id, matching[0].id);
+    assert_eq!(detail.trajectory.as_ref().unwrap().outcome, "success");
+    assert_eq!(
+        detail.trajectory.as_ref().unwrap().ended_at,
+        Some(1700000000000)
+    );
+    assert_eq!(detail.events.len(), 1);
+
     // Verify project isolation: querying other project returns nothing
     let (other_project, _) = db
-        .with_read(|conn| list_trajectories(conn, Some("project_other"), None, None, 10, None))
+        .with_read(|conn| {
+            list_trajectories(
+                conn,
+                &TrajectoryFilter {
+                    project_id: Some("project_other"),
+                    ..Default::default()
+                },
+                10,
+                None,
+            )
+        })
         .await
         .unwrap();
     assert!(
@@ -168,7 +127,7 @@ async fn test_managed_session_batch_ingest_preserves_project_and_outcome() {
 #[tokio::test]
 async fn test_trajectory_pagination_and_visible_event_count() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -251,7 +210,17 @@ async fn test_trajectory_pagination_and_visible_event_count() {
 
     // Page 1: limit 1
     let (page1, cursor1) = db
-        .with_read(|conn| list_trajectories(conn, Some("proj_pg"), None, None, 1, None))
+        .with_read(|conn| {
+            list_trajectories(
+                conn,
+                &TrajectoryFilter {
+                    project_id: Some("proj_pg"),
+                    ..Default::default()
+                },
+                1,
+                None,
+            )
+        })
         .await
         .unwrap();
 
@@ -273,7 +242,15 @@ async fn test_trajectory_pagination_and_visible_event_count() {
     let cur = cursor1.clone();
     let (page2, cursor2) = db
         .with_read(move |conn| {
-            list_trajectories(conn, Some("proj_pg"), None, None, 1, cur.as_deref())
+            list_trajectories(
+                conn,
+                &TrajectoryFilter {
+                    project_id: Some("proj_pg"),
+                    ..Default::default()
+                },
+                1,
+                cur.as_deref(),
+            )
         })
         .await
         .unwrap();
@@ -287,3 +264,8 @@ async fn test_trajectory_pagination_and_visible_event_count() {
     assert_eq!(page2[0].started_at, 1727400001000);
     assert!(cursor2.is_none(), "No more pages after last record");
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

@@ -3,10 +3,11 @@
  */
 
 import { invokeFinite } from '../../../platform/tauri/client.js';
+import { checkedMemoryWrite } from './checkedWrite.js';
 import type {
   AggregateSyncStatus,
   CandidateDetail,
-  CandidateApprovalRelation,
+  CandidateRelation,
   CandidatePage,
   CandidateStatus,
   ContentLevel,
@@ -18,6 +19,7 @@ import type {
   MemoryOverview,
   MemoryPage,
   MemoryRecord,
+  NoteReadRef,
   MemoryScopeKind,
   MemorySearchPage,
   ProjectSummary,
@@ -51,6 +53,8 @@ export const getMemory = (memoryId: string, projectId?: string | null): Promise<
 
 export const updateMemory = (args: {
   memory_id: string;
+  read_ref?: NoteReadRef | null;
+  operation_id?: string;
   title: string;
   body: string;
   labels?: string[];
@@ -59,13 +63,22 @@ export const updateMemory = (args: {
   scope_kind: MemoryScopeKind;
   scope_id?: string | null;
 }): Promise<MemoryRecord> =>
-  invokeFinite<MemoryRecord>('memory_update', args);
+  checkedMemoryWrite<MemoryRecord>('memory_update', args);
 
-export const archiveMemory = (memoryId: string): Promise<MemoryRecord> =>
-  invokeFinite<MemoryRecord>('memory_archive', { memory_id: memoryId });
+export const archiveMemory = (memoryId: string, readRef?: NoteReadRef | null, operationId?: string): Promise<MemoryRecord> =>
+  checkedMemoryWrite<MemoryRecord>('memory_archive', { memory_id: memoryId,
+    ...(readRef ? { read_ref: readRef } : {}), ...(operationId ? { operation_id: operationId } : {}),
+  });
 
-export const restoreMemory = (memoryId: string): Promise<MemoryRecord> =>
-  invokeFinite<MemoryRecord>('memory_restore', { memory_id: memoryId });
+export const restoreMemory = (memoryId: string, readRef?: NoteReadRef | null, operationId?: string): Promise<MemoryRecord> =>
+  checkedMemoryWrite<MemoryRecord>('memory_restore', { memory_id: memoryId,
+    ...(readRef ? { read_ref: readRef } : {}), ...(operationId ? { operation_id: operationId } : {}),
+  });
+
+export const resolveMemoryConflict = (args: {
+  operation_id: string; resolution_token: string; read_ref: NoteReadRef;
+}): Promise<{ resolved: boolean }> =>
+  checkedMemoryWrite('memory_conflict_resolve', args);
 
 export const listMemories = (args?: {
   status?: MemoryStatus;
@@ -108,14 +121,16 @@ export const updateCandidate = (args: {
 
 export const approveCandidate = (args: {
   candidate_id: string;
+  read_ref?: NoteReadRef | null;
+  operation_id?: string;
   title?: string;
   body?: string;
   scope_kind?: MemoryScopeKind;
   scope_id?: string | null;
-  relation?: CandidateApprovalRelation;
+  relation?: CandidateRelation;
   target_memory_id?: string;
 }): Promise<MemoryRecord> =>
-  invokeFinite<MemoryRecord>('memory_candidate_approve', args);
+  checkedMemoryWrite<MemoryRecord>('memory_candidate_approve', args);
 
 export const dismissCandidate = (candidateId: string): Promise<{ dismissed: boolean }> =>
   invokeFinite<{ dismissed: boolean }>('memory_candidate_dismiss', { candidate_id: candidateId });
@@ -124,13 +139,17 @@ export const listTrajectories = (args?: {
   project_id?: string | null;
   harness_id?: string | null;
   outcome?: string | null;
+  query?: string | null;
   limit?: number;
   cursor?: string | null;
 }): Promise<TrajectoryPage> =>
   invokeFinite<TrajectoryPage>('memory_trajectory_list', args ?? {});
 
-export const getTrajectory = (trajectoryId: string): Promise<TrajectoryDetail> =>
-  invokeFinite<TrajectoryDetail>('memory_trajectory_get', { trajectory_id: trajectoryId });
+export const getTrajectory = (
+  trajectoryId: string,
+  page?: { limit?: number; cursor?: string },
+): Promise<TrajectoryDetail> =>
+  invokeFinite<TrajectoryDetail>('memory_trajectory_get', { trajectory_id: trajectoryId, ...page });
 
 export const listSources = (): Promise<SourceDescriptor[]> =>
   invokeFinite<SourceDescriptor[]>('memory_source_list', {});

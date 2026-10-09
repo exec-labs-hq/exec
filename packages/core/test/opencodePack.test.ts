@@ -424,3 +424,49 @@ test('OpenCode private writer launches with no Exec tools even when the daemon o
     if (previous.socket === undefined) delete process.env.EXEC_MCP_SOCKET; else process.env.EXEC_MCP_SOCKET = previous.socket;
   }
 });
+
+test('OpenCode names an MCP tool call by its tool when the vendor reports an empty title', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  harness.adapter.bound(ready.session);
+  await harness.adapter.send(ready.session, 'check memory');
+  // OpenCode gives MCP tools `state.title === ""`. `"" ?? tool` kept the empty
+  // string, so the row had no name and its query looked like the tool.
+  for (const title of ['', '   ', undefined]) {
+    harness.emitEvent()({
+      type: 'message.part.updated',
+      properties: {
+        part: {
+          id: `tool-${String(title)}`, sessionID: 'opencode-native-1', type: 'tool', tool: 'exec_memory_retrieve',
+          state: { status: 'completed', ...(title === undefined ? {} : { title }) },
+        },
+      },
+    });
+  }
+  const labels = harness.events.flatMap((entry) => entry.event.kind === 'activity' ? [entry.event.label] : []);
+  assert.deepEqual(labels, ['exec_memory_retrieve', 'exec_memory_retrieve', 'exec_memory_retrieve']);
+});
+
+test('OpenCode V2 titles an MCP tool item by its tool when the vendor title is empty', async () => {
+  const harness = setup(true);
+  const execTurnId = 'exec-turn-1';
+  const userMessageId = openCodeMessageId(execTurnId);
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
+  });
+  harness.adapter.bound(ready.session);
+  await harness.adapter.send(ready.session, 'check memory', { execTurnId });
+  const info = { id: 'assistant-1', role: 'assistant', parentID: userMessageId };
+  const toolPart = {
+    id: 'part-2', sessionID: 'opencode-native-1', messageID: 'assistant-1', type: 'tool', callID: 'call-1',
+    tool: 'exec_memory_overview',
+    state: { status: 'completed', title: '', input: { scope: 'all' }, output: '{}', metadata: { truncated: false } },
+  };
+  await harness.emitEvent()({ type: 'message.updated', properties: { info } });
+  harness.setMessages([{ info, parts: [toolPart] }]);
+  await harness.emitEvent()({ type: 'session.idle', properties: { sessionID: 'opencode-native-1' } });
+  const titles = harness.events.flatMap((entry) => (
+    entry.event.kind === 'item_upsert' && entry.event.semanticType === 'tool.call' ? [entry.event.title] : []
+  ));
+  assert.deepEqual(titles, ['exec_memory_overview']);
+});

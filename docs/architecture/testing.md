@@ -4,12 +4,14 @@ Rules for verification gates, regression tests, and the definition of Done.
 
 ## Definition of Done
 
+Run every gate below through `bash scripts/agents/agent-verify` (parallel, mandatory; see `.agents/skills/fast-test-case-verify/SKILL.md`). Do not hand-run them in sequence.
+
 A task is Done only when ALL of these pass:
 
 ```
-[ ] Desktop Rust: cargo fmt (no changes)
-[ ] Desktop Rust: cargo test (all pass, zero regressions from baseline)
-[ ] Desktop Rust: cargo clippy --all-targets -- -D warnings (zero errors)
+[ ] Desktop Rust: cargo fmt --all --check (no changes)
+[ ] Desktop Rust: cargo test --workspace (all members pass, zero regressions from baseline)
+[ ] Desktop Rust: cargo clippy --workspace --all-targets -- -D warnings (zero errors)
 [ ] Engine Rust:  cargo fmt, cargo test, cargo clippy -- -D warnings
 [ ] Core TS:      npm --prefix packages/core run typecheck (zero errors)
 [ ] Core TS:      npm --prefix packages/core run lint (zero warnings)
@@ -19,9 +21,9 @@ A task is Done only when ALL of these pass:
 [ ] Desktop TS:   npm --prefix apps/desktop test (all pass)
 [ ] Desktop TS:   npm --prefix apps/desktop run build (zero errors)
 [ ] Go API:       go vet ./... && go test ./... (all pass, and nothing skipped)
-[ ] Reliability:  node scripts/check-reliability.mjs (audit passed)
-[ ] Fault harness: node scripts/reliability-faults.mjs (exit 0)
-[ ] Realtime audit: node scripts/check-no-cascaded-voice.mjs (no retired voice stack)
+[ ] Reliability:  node scripts/ci/check-reliability.mjs (audit passed)
+[ ] Fault harness: node scripts/ci/reliability-faults.mjs (exit 0)
+[ ] Realtime audit: node scripts/ci/check-no-cascaded-voice.mjs (no retired voice stack)
 [ ] Realtime eval:  node scripts/realtime-eval.mjs (all measurable thresholds pass)
 [ ] Diff check:   git diff --check (no trailing whitespace)
 ```
@@ -73,8 +75,7 @@ Before starting any fix or feature, establish the baseline test counts.
 
 ```sh
 # Establish baseline
-cd apps/desktop/src-tauri && cargo test 2>&1 | tail -3
-cd packages/core && npm test 2>&1 | grep -E 'pass|fail'
+bash scripts/agents/agent-verify
 ```
 
 Known pre-existing failures as of 2026-07-25:
@@ -154,7 +155,7 @@ Any other raw value appearing in the audit output is a violation to fix.
 
 ## Cross-Layer Fault Harness
 
-The fault harness (`scripts/reliability-faults.mjs`) runs targeted tests across all layers:
+The fault harness (`scripts/ci/reliability-faults.mjs`) runs targeted tests across all layers:
 - Orchestrator supervision (3 tests)
 - Core process/audio/provider faults (41 tests)
 - Desktop finite IPC watchdog (6 tests)
@@ -170,7 +171,7 @@ Run from repo root:
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
 export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin:$LIBRARY_PATH"
-node scripts/reliability-faults.mjs
+node scripts/ci/reliability-faults.mjs
 ```
 
 ## Bounded Startup Verification

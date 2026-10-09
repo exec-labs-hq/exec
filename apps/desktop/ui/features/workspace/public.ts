@@ -6,6 +6,7 @@ export {
   type MarkdownDocumentComposerProps,
 } from './documents/markdown/composer/MarkdownDocumentComposer.js';
 export { useDocumentWriteRuntime } from './documents/hooks/useDocumentWriteRuntime.js';
+export { renderMarkdownInline } from './documents/markdown/components/MarkdownRenderer.js';
 export {
   MarkdownPreview,
   type MarkdownPreviewProps,

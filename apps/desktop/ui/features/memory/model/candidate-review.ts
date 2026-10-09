@@ -31,28 +31,27 @@ function textIssues(candidate: CandidateFields): string[] {
 }
 
 function rationale(candidate: CandidateFields): string {
-  if (candidate.origin === 'scan') {
-    const writer = candidate.writer_harness_id
-      ? `Drafted by ${formatMemoryAgentName(candidate.writer_harness_id)}`
-      : 'Drafted';
-    const situation = candidate.applies_when?.trim();
-    return situation
-      ? `${writer} from a session where it applied, for when ${situation}.`
-      : `${writer} from a session where it applied.`;
-  }
-  return 'Captured automatically by an earlier version of Memory from something said in a session.';
+  const writer = candidate.writer_harness_id
+    ? `Drafted by ${formatMemoryAgentName(candidate.writer_harness_id)}`
+    : 'Drafted';
+  const situation = candidate.applies_when?.trim().replace(/[.!?]+$/, '');
+  const trigger = situation && /^(when|before|after)\b/i.test(situation)
+    ? situation
+    : `when ${situation}`;
+  return situation
+    ? `${writer} from a past session, for use ${trigger}.`
+    : `${writer} from a past session.`;
 }
 
 /** Evaluates a suggested lesson before a person approves it. Never changes it. */
 export function assessCandidate(candidate: CandidateFields): CandidateAssessment {
   const issues = textIssues(candidate);
-  const legacy = candidate.origin !== 'scan';
   return {
     needsRewrite: issues.length > 0,
     issues,
     rationale: rationale(candidate),
-    scopeNote: legacy && candidate.scope_kind === 'user_global'
-      ? 'Suggested for every project without a reason. Choose Project unless it truly applies everywhere.'
+    scopeNote: candidate.scope_kind === 'user_global'
+      ? 'Confirm this applies across projects. Repository paths and project configuration should use Project scope.'
       : null,
   };
 }

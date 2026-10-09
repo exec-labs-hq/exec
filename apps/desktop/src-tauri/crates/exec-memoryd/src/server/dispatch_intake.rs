@@ -6,7 +6,7 @@ use exec_memory_protocol::errors::MemoryProtocolError;
 use exec_memory_protocol::{MemoryOp, MemoryResult};
 
 use crate::db::DbHandle;
-use crate::intake::{intake_continue_with_gate, intake_prepare_with_gate};
+use crate::intake::checked;
 use crate::judge::gates::Gates;
 
 pub async fn dispatch_intake_op(
@@ -21,10 +21,11 @@ pub async fn dispatch_intake_op(
             via,
             decision,
             judge_model,
+            context,
         } => {
             let step = db
                 .with_write(move |conn| {
-                    intake_prepare_with_gate(
+                    checked::prepare(
                         conn,
                         draft,
                         &actor,
@@ -32,15 +33,28 @@ pub async fn dispatch_intake_op(
                         decision,
                         judge_model.as_deref(),
                         &gates,
+                        context,
                     )
                 })
-                .await?;
+                .await;
+            let step = match step {
+                Ok(step) => step,
+                Err(error) => checked::failure(error)?,
+            };
             Ok(MemoryResult::IntakeStep(step))
         }
-        MemoryOp::IntakeContinue { state, result } => {
+        MemoryOp::IntakeContinue {
+            state,
+            result,
+            context,
+        } => {
             let step = db
-                .with_write(move |conn| intake_continue_with_gate(conn, state, result, &gates))
-                .await?;
+                .with_write(move |conn| checked::finish(conn, state, result, &gates, context))
+                .await;
+            let step = match step {
+                Ok(step) => step,
+                Err(error) => checked::failure(error)?,
+            };
             Ok(MemoryResult::IntakeStep(step))
         }
         _ => Err(MemoryProtocolError::InvalidRequest(

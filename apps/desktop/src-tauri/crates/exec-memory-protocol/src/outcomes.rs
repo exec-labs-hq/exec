@@ -9,6 +9,16 @@ use crate::types::{MemoryRecord, MemoryStatus};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum RememberOutcome {
+    Archived {
+        memory: MemoryRecord,
+    },
+    Restored {
+        memory: MemoryRecord,
+    },
+    Skipped,
+    Conflict {
+        reason: String,
+    },
     Created {
         memory: MemoryRecord,
     },
@@ -42,11 +52,20 @@ pub enum RefusedReason {
     InvalidForm(String),
     SessionCap,
     Unavailable,
+    NoProject,
+    IncompleteCatalog,
+    RecoveryConflict,
+    UnsupportedFilesystem,
+    ResourceLimit,
 }
 
 /// A compact card for a memory that may already say the same thing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SimilarMemory {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_ref: Option<crate::NoteReadRef>,
     pub id: String,
     pub title: String,
     pub first_lines: Vec<String>,
@@ -69,4 +88,6 @@ pub enum DecisionAction {
     Append,
     Replace,
     New,
+    Archive,
+    Restore,
 }

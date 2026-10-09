@@ -19,6 +19,7 @@ pub async fn dispatch_project_op(
             project_id,
             display_name,
             legacy_scope_id,
+            root_path,
         } => {
             db.with_write(move |conn| {
                 crate::projects::observe_project(
@@ -26,7 +27,11 @@ pub async fn dispatch_project_op(
                     &project_id,
                     &display_name,
                     legacy_scope_id.as_deref(),
-                )
+                )?;
+                if let Some(root) = root_path {
+                    crate::projects::register_project_root(conn, &project_id, &root)?;
+                }
+                Ok(())
             })
             .await?;
             Ok(MemoryResult::Projects(Vec::new()))

@@ -10,7 +10,8 @@ import type {
 interface ActivityPayload {
   itemId?: string;
   detail?: string;
-  label?: string;
+  label?: string | null;
+  semanticType?: string;
   status?: string;
 }
 
@@ -34,12 +35,23 @@ function activityStatus(status?: string): ThreadActivityStatus {
   return 'working';
 }
 
+/**
+ * The name shown on a row. A stored label can be blank (older OpenCode MCP
+ * calls), and `??` keeps a blank, so a nameless row showed only its argument.
+ * The fallback names the kind of item rather than claiming it is still running.
+ */
+function activityLabel(label: string | null | undefined, semanticType: string | undefined): string {
+  const text = label?.trim();
+  if (text) return text;
+  return semanticType?.startsWith('tool.') ? 'Tool call' : 'Activity';
+}
+
 export function parseHarnessActivity(item: HarnessLedgerItem): ThreadActivityEntry | null {
   if (item.kind !== 'activity') return null;
   const metadata = payload<ActivityPayload>(item);
   return {
     id: metadata?.itemId ?? item.id,
-    label: metadata?.label ?? 'Working',
+    label: activityLabel(metadata?.label, metadata?.semanticType),
     detail: metadata?.detail,
     status: activityStatus(metadata?.status),
   };

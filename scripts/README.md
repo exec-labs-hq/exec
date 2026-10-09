@@ -48,10 +48,19 @@ scripts/
 
 ## Running Verification & Tests
 
-Run all script test suites in one command:
+Run the Node script test suites in one command:
 ```sh
 make test-scripts
 ```
+
+The universal `agent-verify` runner also includes the scoped Memory reset repair
+fixture tests in its `memory-reset-test` gate. The dev-only
+`scripts/dev/repair-memory-reset-tags.py` tool accepts a database path and one to
+five explicit `--trajectory` IDs. It defaults to a dry run; `--apply` requires a
+new `--backup` path. It clears only code-generated roles on trajectories that
+remain fully reset, with no candidates, active curation jobs, or checkpoints.
+The current Rust pretagger recomputes those roles on the next scan. Judge roles,
+other trajectories, candidates, and migration records remain unchanged.
 
 Run static reliability boundary checks:
 ```sh

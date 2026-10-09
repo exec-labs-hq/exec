@@ -8,7 +8,7 @@ use exec_memory_protocol::{
     MEMORY_PROTOCOL_VERSION,
 };
 use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::server::{ingest::handle_ingest_req, run_ingest_server};
 use exec_memoryd::shutdown::ShutdownSignal;
 use tempfile::Builder;
@@ -55,7 +55,7 @@ async fn ingest_socket_rejects_an_incompatible_protocol_version() {
         .prefix("memory-ingest-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let db = migrated_db(&config).await;
     let shutdown = ShutdownSignal::new();
     let socket_path = config.ingest_socket_path.clone();
@@ -97,7 +97,7 @@ async fn ingest_rejects_oversized_batch_before_any_event_is_written() {
         .prefix("memory-ingest-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let db = migrated_db(&config).await;
 
     let result = handle_ingest_req(&db, None, batch(MAX_BATCH_EVENTS + 1)).await;
@@ -117,3 +117,8 @@ async fn ingest_rejects_oversized_batch_before_any_event_is_written() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

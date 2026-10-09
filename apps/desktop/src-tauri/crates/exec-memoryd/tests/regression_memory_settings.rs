@@ -4,9 +4,8 @@ use std::sync::Arc;
 
 use exec_memory_protocol::responses::MemoryResult;
 use exec_memory_protocol::{MemoryOp, MemorySettings, SettingsPatch};
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_settings::{get_settings, update_settings};
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::health::HealthTracker;
 use exec_memoryd::server::dispatch::dispatch_op;
 use tempfile::tempdir;
@@ -94,7 +93,7 @@ fn legacy_writer_route_resets_without_losing_save_limits() {
 #[tokio::test]
 async fn settings_socket_operations_return_defaults_and_the_confirmed_patch() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     db.with_write(|conn| {
@@ -130,3 +129,5 @@ async fn settings_socket_operations_return_defaults_and_the_confirmed_patch() {
         MemoryResult::MemorySettings(ref settings) if settings.lessons_per_day == 25
     ));
 }
+
+use memory_v2::configure_persisted as run_migrations;

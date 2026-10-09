@@ -27,14 +27,16 @@ pub const PROJECTION_HEAD: usize = 40;
 /// Events kept from the end of a long chat.
 pub const PROJECTION_TAIL: usize = 40;
 
-/// A search candidate is kept when the classifier rates it at least this relevant.
-pub const SEARCH_RELEVANT_MIN: f64 = 0.50;
-/// Candidates sent to the search rerank in one call.
-pub const SEARCH_RERANK_MAX_CANDIDATES: usize = 16;
-/// The rerank runs when the top scores are within this spread of each other.
-pub const SEARCH_RERANK_CLOSE_SPREAD: f64 = 0.15;
-/// The rerank gives up after this and returns plain BM25 results.
-pub const SEARCH_RERANK_TIMEOUT_MS: u64 = 2500;
+/// A confidence score at or above this is High.
+pub const HIGH_CONFIDENCE_MIN: f64 = 0.8;
+/// At or above this, and below `HIGH_CONFIDENCE_MIN`, is Medium. Anything lower is Low.
+pub const MEDIUM_CONFIDENCE_MIN: f64 = 0.5;
+/// Confidence points one correction from the person adds to a lesson.
+pub const CONFIDENCE_CORRECTION_POINTS: u32 = 2;
+/// Confidence points one retry or dead end adds: the agent hit a wall.
+pub const CONFIDENCE_STRUGGLE_POINTS: u32 = 1;
+/// Points that make a lesson fully confident. Fewer scale down linearly.
+pub const CONFIDENCE_FULL_POINTS: u32 = 2;
 
 /// Free filter points a chat needs to be queued.
 pub const MIN_POINTS: i64 = 2;

@@ -56,6 +56,10 @@ pub async fn run_outbox_forwarder(
                             repository.legacy_id.clone(),
                             canonical,
                             display_name,
+                            exec_memoryd::scope::checkout_root_for_path(std::path::Path::new(
+                                &repository.path,
+                            ))
+                            .map(|root| root.to_string_lossy().into_owned()),
                         ));
                     }
                     repository_paths.insert(repository.legacy_id, repository.path);
@@ -69,7 +73,8 @@ pub async fn run_outbox_forwarder(
             continue;
         }
         for _ in 0..SCOPE_OBSERVATIONS_PER_PASS {
-            let Some((legacy_id, canonical, display_name)) = pending_aliases.front() else {
+            let Some((legacy_id, canonical, display_name, root_path)) = pending_aliases.front()
+            else {
                 break;
             };
             let result = manager
@@ -79,6 +84,7 @@ pub async fn run_outbox_forwarder(
                         project_id: canonical.clone(),
                         display_name: display_name.clone(),
                         legacy_scope_id: Some(legacy_id.clone()),
+                        root_path: root_path.clone(),
                     },
                     COMPLETION_HINT_TIMEOUT,
                 )

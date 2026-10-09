@@ -28,11 +28,14 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 271);
-  assert.equal(inventory.core_command_count, 197);
-  assert.equal(inventory.shell_command_count, 74);
+  assert.equal(inventory.command_count, 277);
+  assert.equal(inventory.core_command_count, 198);
+  assert.equal(inventory.shell_command_count, 79);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 197);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 198);
+  assert.deepEqual(inventory.commands.find((command) => command.name === 'memory_conflict_resolve'), {
+    name: 'memory_conflict_resolve', scope: 'core', lane: 'unary', area: 'memory',
+  });
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 18);
   assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 29);
   assert.deepEqual(

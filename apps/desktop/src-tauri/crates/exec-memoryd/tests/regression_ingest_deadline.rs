@@ -15,7 +15,7 @@ use exec_memory_protocol::{
     MEMORY_PROTOCOL_VERSION,
 };
 use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::ingest::envelope::IngestEventEnvelope;
 use exec_memoryd::ingest::pipeline::ingest_single_event;
 use exec_memoryd::server::ingest::handle_ingest_req_before;
@@ -72,7 +72,7 @@ fn spooled() -> IngestEventEnvelope {
 
 async fn fixture() -> (tempfile::TempDir, MemoryConfig, Arc<DbHandle>) {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     db.with_write(|conn| {
@@ -279,3 +279,8 @@ async fn a_zero_deadline_is_still_refused() {
     ));
     assert_eq!(events(&db).await, 0);
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

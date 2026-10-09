@@ -3183,3 +3183,7 @@ fn a_malformed_cursor_is_rejected_instead_of_silently_restarting_the_list() {
         Err(LedgerError::InvalidEvent(_))
     ));
 }
+#[path = "blank_item_title_tests.rs"]
+mod blank_item_title_tests;
+#[path = "reconciliation_identity_tests.rs"]
+mod reconciliation_identity_tests;

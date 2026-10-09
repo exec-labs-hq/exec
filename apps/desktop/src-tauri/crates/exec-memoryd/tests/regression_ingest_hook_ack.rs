@@ -5,7 +5,6 @@ use exec_memory_protocol::limits::INGEST_TIMEOUT_MS;
 use exec_memory_protocol::requests::MemoryRequest;
 use exec_memory_protocol::responses::MemoryResponse;
 use exec_memory_protocol::MemoryProtocolError;
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::ingest::spool::SpoolManager;
 use tempfile::Builder;
 use tokio::io::AsyncWriteExt;
@@ -19,7 +18,7 @@ async fn server_error_response_keeps_hook_event_in_offline_spool() {
         .prefix("memory-hook-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     config.ensure_directories().unwrap();
     let listener = UnixListener::bind(&config.ingest_socket_path).unwrap();
     let reply = tokio::spawn(async move {
@@ -44,7 +43,7 @@ async fn server_error_response_keeps_hook_event_in_offline_spool() {
             "--session",
             "hook-error-session",
             "--data-dir",
-            temp.path().to_str().unwrap(),
+            config.data_dir.to_str().unwrap(),
             "--content",
             "The event must survive a server error",
         ])
@@ -70,7 +69,7 @@ async fn unresponsive_ingest_socket_falls_back_to_spool_within_deadline() {
         .prefix("memory-hook-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     config.ensure_directories().unwrap();
     let listener = UnixListener::bind(&config.ingest_socket_path).unwrap();
     let server = tokio::spawn(async move {
@@ -85,7 +84,7 @@ async fn unresponsive_ingest_socket_falls_back_to_spool_within_deadline() {
         "--session",
         "hook-timeout-session",
         "--data-dir",
-        temp.path().to_str().unwrap(),
+        config.data_dir.to_str().unwrap(),
         "--content",
         "The event must survive a stalled server",
     ]);
@@ -116,7 +115,7 @@ async fn offline_hook_spool_never_persists_raw_secret_content() {
         .prefix("memory-hook-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let secret = "hunter2hunter2";
     let output = Command::new(env!("CARGO_BIN_EXE_exec-memory-ingest"))
         .args([
@@ -125,7 +124,7 @@ async fn offline_hook_spool_never_persists_raw_secret_content() {
             "--session",
             "hook-secret-session",
             "--data-dir",
-            temp.path().to_str().unwrap(),
+            config.data_dir.to_str().unwrap(),
             "--content",
             "password=hunter2hunter2",
         ])
@@ -150,7 +149,7 @@ async fn hook_reports_failure_when_full_spool_cannot_retain_event() {
         .prefix("memory-hook-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     config.ensure_directories().unwrap();
     for index in 0..500 {
         fs::write(config.spool_dir.join(format!("{index:04}.jsonl")), b"\n").unwrap();
@@ -163,7 +162,7 @@ async fn hook_reports_failure_when_full_spool_cannot_retain_event() {
             "--session",
             "hook-full-session",
             "--data-dir",
-            temp.path().to_str().unwrap(),
+            config.data_dir.to_str().unwrap(),
             "--content",
             "This event cannot fit in the offline spool",
         ])
@@ -190,7 +189,7 @@ async fn oversized_stdin_is_omitted_before_it_can_reach_the_spool() {
         .prefix("memory-hook-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     let mut child = Command::new(env!("CARGO_BIN_EXE_exec-memory-ingest"))
         .args([
             "--harness",
@@ -198,7 +197,7 @@ async fn oversized_stdin_is_omitted_before_it_can_reach_the_spool() {
             "--session",
             "hook-large-session",
             "--data-dir",
-            temp.path().to_str().unwrap(),
+            config.data_dir.to_str().unwrap(),
         ])
         .stdin(std::process::Stdio::piped())
         .kill_on_drop(true)
@@ -220,3 +219,6 @@ async fn oversized_stdin_is_omitted_before_it_can_reach_the_spool() {
     assert!(stored.contains("Event content exceeded 1 MB and was omitted"));
     assert!(!stored.contains("oversized-content-"));
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;

@@ -11,6 +11,7 @@ mod memory_v2;
 #[test]
 fn completion_hint_enqueues_a_quiet_high_signal_chat_without_waiting_for_idle_timeout() {
     let mut conn = memory_v2::migrated_database();
+    let proj_sweep = memory_v2::project(&conn, "proj_sweep").project_id;
     let now = Utc::now().timestamp();
     let contents = [
         ("user", None, "Please fix the build"),
@@ -36,7 +37,7 @@ fn completion_hint_enqueues_a_quiet_high_signal_chat_without_waiting_for_idle_ti
                 result_summary: None,
                 metadata: None,
                 workspace_root: None,
-                project_id: Some("proj_sweep".into()),
+                project_id: Some(proj_sweep.as_str().into()),
                 outcome: None,
             },
             None,
@@ -50,7 +51,7 @@ fn completion_hint_enqueues_a_quiet_high_signal_chat_without_waiting_for_idle_ti
             &mut conn,
             "codex",
             Some("sweep-session"),
-            Some("proj_sweep"),
+            Some(proj_sweep.as_str()),
             now * 1000
         )
         .unwrap(),
@@ -71,6 +72,7 @@ fn completion_hint_enqueues_a_quiet_high_signal_chat_without_waiting_for_idle_ti
 #[test]
 fn project_only_completion_hint_skips_ambiguous_active_trajectories() {
     let mut conn = memory_v2::migrated_database();
+    let proj_sweep = memory_v2::project(&conn, "proj_sweep").project_id;
     let now = Utc::now().timestamp();
     for session in ["first-session", "second-session"] {
         ingest_single_event(
@@ -88,7 +90,7 @@ fn project_only_completion_hint_skips_ambiguous_active_trajectories() {
                 result_summary: None,
                 metadata: None,
                 workspace_root: None,
-                project_id: Some("proj_sweep".into()),
+                project_id: Some(proj_sweep.as_str().into()),
                 outcome: None,
             },
             None,
@@ -98,7 +100,14 @@ fn project_only_completion_hint_skips_ambiguous_active_trajectories() {
     }
 
     assert_eq!(
-        mark_completed(&mut conn, "codex", None, Some("proj_sweep"), now * 1000).unwrap(),
+        mark_completed(
+            &mut conn,
+            "codex",
+            None,
+            Some(proj_sweep.as_str()),
+            now * 1000
+        )
+        .unwrap(),
         0,
         "a terminal slot never identifies which of multiple project chats completed"
     );

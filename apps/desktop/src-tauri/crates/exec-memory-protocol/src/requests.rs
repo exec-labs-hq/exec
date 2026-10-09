@@ -7,7 +7,10 @@ use crate::judge_types::{JudgeAnswers, JudgeError};
 use crate::outcomes::AgentDecision;
 use crate::steps::StepState;
 use crate::types::*;
-use crate::{Actor, SettingsPatch, Via};
+use crate::{
+    Actor, CheckedWrite, CheckoutContext, NoteReadRef, RetrievalScope, RetrieveRequest,
+    SettingsPatch, Via,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MemoryRequest {
@@ -27,24 +30,27 @@ pub struct MemoryRequest {
     pub op: MemoryOp,
 }
 
-/// The principal that authorizes a mutable memory operation.
-///
-/// Console actions are explicit person operations. MCP actions must carry the
-/// immutable project bound to their hub session, never an optional scope.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum MemoryMutationAuthority {
-    Person,
-    BoundProject { project_id: String },
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", content = "payload", rename_all = "snake_case")]
 pub enum MemoryOp {
     Health,
+    OwnedHealth {
+        owner_token: String,
+    },
     Overview,
 
     // Memories
+    Retrieve {
+        request: RetrieveRequest,
+        #[serde(default)]
+        checkout: Option<CheckoutContext>,
+    },
+    NotesOverview {
+        scope: RetrievalScope,
+        project_id: Option<String>,
+        #[serde(default)]
+        checkout: Option<CheckoutContext>,
+    },
     Search {
         query: String,
         task: Option<String>,
@@ -54,14 +60,8 @@ pub enum MemoryOp {
         status: Option<MemoryStatus>,
         include_global: bool,
         limit: Option<usize>,
-        /// Resolved `decide` model for agent-only reranking. Console searches
-        /// leave this absent and always receive the free BM25 result.
-        judge_model: Option<String>,
-    },
-    /// Complete an agent search after exec-daemon runs its optional reranker.
-    SearchFinish {
-        state: StepState,
-        result: Result<JudgeAnswers, JudgeError>,
+        #[serde(default)]
+        checkout: Option<CheckoutContext>,
     },
     /// Trusted observation emitted when a session or ingest producer resolves a project.
     ObserveProject {
@@ -70,21 +70,42 @@ pub enum MemoryOp {
         /// Trusted bridge from a historical repository UUID to this canonical scope.
         #[serde(default)]
         legacy_scope_id: Option<String>,
+        #[serde(default)]
+        root_path: Option<String>,
     },
     ListProjects,
     GetMemory {
+        #[serde(default)]
+        checkout: Option<CheckoutContext>,
         memory_id: String,
         project_id: Option<String>,
     },
     UpdateMemory {
+        #[serde(default)]
+        read_ref: Option<NoteReadRef>,
+        #[serde(default)]
+        operation_id: Option<String>,
         memory_id: String,
         draft: RawDraft,
     },
     ArchiveMemory {
+        #[serde(default)]
+        read_ref: Option<NoteReadRef>,
+        #[serde(default)]
+        operation_id: Option<String>,
         memory_id: String,
     },
     RestoreMemory {
+        #[serde(default)]
+        read_ref: Option<NoteReadRef>,
+        #[serde(default)]
+        operation_id: Option<String>,
         memory_id: String,
+    },
+    ResolveMemoryConflict {
+        operation_id: String,
+        resolution_token: String,
+        read_ref: NoteReadRef,
     },
     ListMemories {
         status: Option<MemoryStatus>,
@@ -97,11 +118,12 @@ pub enum MemoryOp {
         memory_id: String,
         rating: FeedbackRating,
         note: Option<String>,
-        authority: MemoryMutationAuthority,
     },
     /// Start a direct memory intake. The daemon either returns an outcome or,
     /// once the judge executor is enabled, an opaque step for the caller.
     IntakePrepare {
+        #[serde(default)]
+        context: Option<CheckedWrite>,
         draft: RawDraft,
         actor: Actor,
         via: Via,
@@ -113,6 +135,8 @@ pub enum MemoryOp {
     },
     /// Continue an intake step after exec-daemon executes the requested judge work.
     IntakeContinue {
+        #[serde(default)]
+        context: Option<CheckedWrite>,
         state: StepState,
         result: Result<JudgeAnswers, JudgeError>,
     },
@@ -177,6 +201,10 @@ pub enum MemoryOp {
         scope_id: Option<String>,
     },
     ApproveCandidate {
+        #[serde(default)]
+        read_ref: Option<NoteReadRef>,
+        #[serde(default)]
+        operation_id: Option<String>,
         candidate_id: String,
         title: Option<String>,
         body: Option<String>,
@@ -198,20 +226,21 @@ pub enum MemoryOp {
         project_id: Option<String>,
         harness_id: Option<String>,
         outcome: Option<String>,
+        /// Free text matched against titles, session ids, agents and event text.
+        #[serde(default)]
+        query: Option<String>,
         limit: Option<usize>,
         cursor: Option<String>,
     },
     GetTrajectory {
         trajectory_id: String,
+        /// Events per page. The daemon applies a default and a hard cap.
+        #[serde(default)]
+        limit: Option<usize>,
+        /// Opaque `next_cursor` of the previous page; absent for the first page.
+        #[serde(default)]
+        cursor: Option<String>,
     },
-    UpdateTrajectoryOutcome {
-        trajectory_id: Option<String>,
-        session_id: Option<String>,
-        outcome: String,
-        summary: Option<String>,
-        authority: MemoryMutationAuthority,
-    },
-
     // Sources
     ListSources,
     ConfigureSource {

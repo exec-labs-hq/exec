@@ -62,6 +62,8 @@ pub(super) fn dispatch_candidate(
                 scope_id: a.scope_id,
                 relation: a.relation,
                 target_memory_id: a.target_memory_id,
+                read_ref: a.read_ref,
+                operation_id: a.operation_id,
             };
             match rt.block_on(mgr.query(op))? {
                 MemoryResult::ApproveCandidate(r) => to_json(&r),

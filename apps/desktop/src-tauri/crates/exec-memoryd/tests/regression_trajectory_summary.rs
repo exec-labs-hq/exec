@@ -2,6 +2,7 @@
 
 use exec_memoryd::db::queries_trajectory::{
     get_trajectory, insert_or_get_trajectory, insert_trajectory_event, list_trajectories,
+    TrajectoryFilter,
 };
 
 #[path = "support/memory_v2.rs"]
@@ -69,7 +70,16 @@ fn list_and_detail_expose_a_readable_session_summary() {
     )
     .unwrap();
 
-    let (page, _) = list_trajectories(&conn, Some("proj_alpha"), None, None, 10, None).unwrap();
+    let (page, _) = list_trajectories(
+        &conn,
+        &TrajectoryFilter {
+            project_id: Some("proj_alpha"),
+            ..Default::default()
+        },
+        10,
+        None,
+    )
+    .unwrap();
     let summary = |id: &str| page.iter().find(|t| t.id == id).unwrap().summary.clone();
     assert_eq!(
         summary(&trajectory.id).as_deref(),

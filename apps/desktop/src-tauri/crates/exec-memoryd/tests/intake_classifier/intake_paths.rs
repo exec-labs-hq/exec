@@ -6,7 +6,8 @@ use crate::intake_classifier_support::{answer, answers, draft, needs_judge, seed
 
 #[test]
 fn classifier_handles_sensitive_match_relation_and_gateway_fallback() {
-    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    let mut conn = crate::memory_v2::migrated_database();
+    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     let target_id = seed(&mut conn);
@@ -14,7 +15,11 @@ fn classifier_handles_sensitive_match_relation_and_gateway_fallback() {
     let (state, request) = needs_judge(
         intake_prepare_with_gate(
             &mut conn,
-            draft("Package guidance", "Use pnpm before adding a dependency."),
+            draft(
+                &scope_id,
+                "Package guidance",
+                "Use pnpm before adding a dependency.",
+            ),
             &actor,
             Via::Mcp,
             None,
@@ -41,7 +46,11 @@ fn classifier_handles_sensitive_match_relation_and_gateway_fallback() {
     let (state, _) = needs_judge(
         intake_prepare_with_gate(
             &mut conn,
-            draft("Install speed", "Use pnpm install after lockfile changes."),
+            draft(
+                &scope_id,
+                "Install speed",
+                "Use pnpm install after lockfile changes.",
+            ),
             &actor,
             Via::Mcp,
             None,
@@ -77,7 +86,11 @@ fn classifier_handles_sensitive_match_relation_and_gateway_fallback() {
     let (state, _) = needs_judge(
         intake_prepare_with_gate(
             &mut conn,
-            draft("Tool choice", "Use pnpm instead of npm for dependencies."),
+            draft(
+                &scope_id,
+                "Tool choice",
+                "Use pnpm instead of npm for dependencies.",
+            ),
             &actor,
             Via::Mcp,
             None,
@@ -128,7 +141,11 @@ fn classifier_handles_sensitive_match_relation_and_gateway_fallback() {
     let (state, _) = needs_judge(
         intake_prepare_with_gate(
             &mut conn,
-            draft("Offline choice", "Use pnpm and keep the lockfile current."),
+            draft(
+                &scope_id,
+                "Offline choice",
+                "Use pnpm and keep the lockfile current.",
+            ),
             &actor,
             Via::Mcp,
             None,

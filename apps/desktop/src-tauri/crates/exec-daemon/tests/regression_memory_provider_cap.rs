@@ -42,7 +42,7 @@ async fn configured_session_cap_is_enforced() {
                 }),
             ))
             .expect("write before the cap succeeds");
-        assert_eq!(output.value["outcome"], "created");
+        assert_eq!(output.value["outcome"], "saved");
     }
 
     let capped = provider
@@ -57,7 +57,7 @@ async fn configured_session_cap_is_enforced() {
         ))
         .expect("the cap is a domain outcome, not a tool failure");
     assert_eq!(capped.value["outcome"], "refused");
-    assert_eq!(capped.value["reason"]["reason"], "session_cap");
+    assert_eq!(capped.value["refused_reason"], "session_cap");
 
     fixture.shutdown_signal.trigger();
 }
@@ -92,14 +92,14 @@ async fn concurrent_writes_reserve_the_last_session_slot() {
     assert_eq!(
         outcomes
             .iter()
-            .filter(|outcome| outcome["outcome"] == "created")
+            .filter(|outcome| outcome["outcome"] == "saved")
             .count(),
         1
     );
     assert_eq!(
         outcomes
             .iter()
-            .filter(|outcome| outcome["reason"]["reason"] == "session_cap")
+            .filter(|outcome| outcome["refused_reason"] == "session_cap")
             .count(),
         1
     );

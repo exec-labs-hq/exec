@@ -182,7 +182,9 @@ fn tidy_lines(raw: &[String]) -> Result<Vec<String>, String> {
                     continue;
                 }
                 if kept.chars().count() > LINE_MAX {
-                    return Err(format!("diagram lines must be at most {LINE_MAX} characters"));
+                    return Err(format!(
+                        "diagram lines must be at most {LINE_MAX} characters"
+                    ));
                 }
                 lines.push(kept);
                 continue;

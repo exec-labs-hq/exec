@@ -18,7 +18,9 @@ async fn repository_lookup_failure_retains_legacy_outbox_records() {
         .prefix("memory-outbox-scope-")
         .tempdir_in("/tmp")
         .unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let mut config = MemoryConfig::new(temp.path().join("memory"));
+    config.notes_root = temp.path().join("notes");
+    config.home_dir = Some(temp.path().to_path_buf());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     db.with_write(|conn| {
@@ -26,7 +28,7 @@ async fn repository_lookup_failure_retains_legacy_outbox_records() {
     })
     .await
     .unwrap();
-    let manager = MemoryManager::new(temp.path());
+    let manager = MemoryManager::new(&config.data_dir);
     let shutdown = ShutdownSignal::new();
     let ingest = {
         let path = manager.ingest_socket().to_path_buf();

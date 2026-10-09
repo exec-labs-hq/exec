@@ -34,14 +34,15 @@ fn triage_answers(outcome: &str) -> JudgeAnswers {
     }
 }
 
-fn seeded_job() -> (rusqlite::Connection, String) {
+fn seeded_job() -> (memory_v2::TestDatabase, String) {
     let mut conn = memory_v2::migrated_database();
+    let proj_curation = memory_v2::project(&conn, "proj_curation").project_id;
     let trajectory = insert_or_get_trajectory(
         &mut conn,
         "user",
         "codex",
         "curation-triage",
-        Some("proj_curation"),
+        Some(proj_curation.as_str()),
         "workspace",
         1,
         "full_auto",
@@ -228,6 +229,7 @@ fn reclaimed_l1_lease_rejects_the_previous_report_token() {
 #[test]
 fn code_pre_tags_skip_l2_classifier_and_preserve_writer_scope() {
     let (mut conn, _) = seeded_job();
+    let proj_curation = memory_v2::project(&conn, "proj_curation").project_id;
     let gates = CurationGates::default();
     let (job_id, report_token) = l1_step(&mut conn, &gates);
     curation_report(
@@ -254,7 +256,7 @@ fn code_pre_tags_skip_l2_classifier_and_preserve_writer_scope() {
         panic!("code tags should advance directly to the writer");
     };
     assert_eq!(request.story["scope_kind"], "project");
-    assert_eq!(request.story["scope_id"], "proj_curation");
+    assert_eq!(request.story["scope_id"], proj_curation.as_str());
     let tagged: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM trajectory_events WHERE story_role_source = 'code'",

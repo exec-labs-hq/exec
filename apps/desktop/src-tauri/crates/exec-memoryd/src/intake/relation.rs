@@ -6,7 +6,6 @@ use serde_json::json;
 use exec_memory_protocol::errors::MemoryProtocolError;
 use exec_memory_protocol::{JudgeAnswers, JudgeRequest, MemoryStatus};
 
-use crate::db::queries_memory_state::read_memory;
 use crate::fingerprint::{canonical_json, sha256_hex};
 use crate::judge::{cache, gates::Gates, rubrics};
 
@@ -26,7 +25,7 @@ pub(super) fn request_step(
     if !gates.classifier_open() {
         return Ok(needs_decision(&pending.suspects));
     }
-    let current = read_memory(conn, &target_id)?;
+    let current = pinned_target(conn, &pending, &target_id)?;
     if current.status != MemoryStatus::Active {
         return Ok(needs_decision(&pending.suspects));
     }
@@ -67,7 +66,7 @@ pub(super) fn finish(
     rerun_after_change: bool,
     gates: &Gates,
 ) -> Result<exec_memory_protocol::IntakeStep, MemoryProtocolError> {
-    let current = read_memory(conn, &target_id)?;
+    let current = pinned_target(conn, &pending, &target_id)?;
     if current.status == MemoryStatus::Active && current.revision != expected_revision {
         if rerun_after_change {
             return Ok(needs_decision(&pending.suspects));
@@ -82,6 +81,8 @@ pub(super) fn finish(
         &pending.suspects,
         &pending.actor,
         pending.via,
+        pending.context.as_ref(),
+        pending.request_hash.as_deref(),
     )
     .map(super::done)
 }
@@ -106,4 +107,21 @@ fn revisioned_request(
         &canonical_json(&questions),
     ]);
     request
+}
+
+fn pinned_target(
+    conn: &Connection,
+    pending: &PendingIntake,
+    id: &str,
+) -> Result<exec_memory_protocol::MemoryRecord, MemoryProtocolError> {
+    let reference = pending
+        .suspects
+        .iter()
+        .find(|s| s.id == id)
+        .and_then(|s| s.read_ref.as_ref())
+        .ok_or_else(|| {
+            MemoryProtocolError::Conflict("Read the memory before continuing this decision".into())
+        })?;
+    let (_, _, read) = crate::db::note_access::pinned(conn, reference)?;
+    crate::db::note_access::record(conn, &read, pending.draft.scope_id.clone())
 }

@@ -15,6 +15,8 @@ const accountButton = read('../ui/features/navigation/sidebar/SidebarAccountButt
 const repositoryMenu = read('../ui/features/projects/components/RepositoryMenu.tsx');
 const activityCard = read('../ui/features/orchestration/components/ActivityCard.tsx');
 const commandPalette = read('../ui/features/navigation/command-palette/ExecCommandPalette.tsx');
+const paletteItems = read('../ui/features/navigation/command-palette/model/build-items.ts');
+const paletteDestinations = read('../ui/features/navigation/command-palette/model/destinations.ts');
 const homeEntryFlow = read('../ui/features/home/hooks/useHomeEntryFlow.ts');
 const sidebarSource = [sidebarHost, sidebarController, repositoryPanel, repositoryGroup, devWorkspace, secondaryWorktreeRow, tasksPanel, sidebarModel, accountButton].join('\n');
 
@@ -73,9 +75,15 @@ test('Sidebar external actions use final feature ports', () => {
   assert.match(repositoryMenu, /'Escape'[\s\S]*'ArrowDown'[\s\S]*'ArrowUp'/);
   assert.match(activityCard, /A worker needs your decision/);
   assert.match(activityCard, /onOpenWorker\(worker\)/);
-  assert.match(commandPalette, /label="Search commands"/);
-  assert.match(commandPalette, /target: 'plans'/);
-  assert.doesNotMatch([repositoryMenu, activityCard, commandPalette].join('\n'), /console\//);
+  assert.match(commandPalette, /label="Search"/);
+  assert.match(commandPalette, /placeholder="Search tasks, worktrees, projects, and pages"/);
+  assert.match(commandPalette, /createPaletteSource\(items\)/);
+  assert.match(commandPalette, /searchSource=\{source\}/);
+  assert.match(paletteItems, /return \[\.\.\.taskItems, \.\.\.worktreeItems, \.\.\.projectItems, \.\.\.DESTINATION_ITEMS\]/);
+  assert.match(paletteDestinations, /page\('plans', 'Plans', 'Go to', PlanGlyph\)/);
+  assert.match(paletteDestinations, /action: \{ type: 'navigate', target \}/);
+  assert.match(commandPalette, /if \(action\.type === 'navigate'\) onNavigate\(action\.target\)/);
+  assert.doesNotMatch([repositoryMenu, activityCard, commandPalette, paletteItems, paletteDestinations].join('\n'), /console\//);
 });
 
 test("the unified home composer restores its Project picker with the shared prompt border", () => {

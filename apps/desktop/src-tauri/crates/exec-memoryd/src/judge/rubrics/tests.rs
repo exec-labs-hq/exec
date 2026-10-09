@@ -18,6 +18,8 @@ fn draft() -> MemoryDraft {
 
 fn suspect(id: &str) -> SimilarMemory {
     SimilarMemory {
+        path: None,
+        read_ref: None,
         id: id.into(),
         title: format!("title {id}"),
         first_lines: vec!["line".into()],
@@ -53,7 +55,7 @@ fn rubric_hash_changes_when_an_instruction_changes() {
             }]
         )
     );
-    for id in [INTAKE, RELATION, SEARCH_RELEVANCE, TRIAGE, EVENT_ROLES] {
+    for id in [INTAKE, RELATION, TRIAGE, EVENT_ROLES] {
         assert_eq!(rubric_hash(id).len(), 64);
     }
 }
@@ -104,13 +106,6 @@ fn cache_key_tracks_model_state_and_rubric() {
 
 #[test]
 fn question_counts_stay_inside_the_gateway_limit() {
-    let cards = (0..20)
-        .map(|index| suspect(&format!("mem_{index}")))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        search_relevance("task", &cards, "m").questions.len(),
-        super::super::thresholds::SEARCH_RERANK_MAX_CANDIDATES
-    );
     let events = (0..30)
         .map(|index| (index.to_string(), "text".into()))
         .collect::<Vec<_>>();

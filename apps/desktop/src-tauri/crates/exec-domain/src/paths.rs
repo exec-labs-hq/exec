@@ -9,6 +9,7 @@ pub struct VisibleRoots {
     pub root: PathBuf,
     pub repositories: PathBuf,
     pub worktrees: PathBuf,
+    pub memory: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +38,7 @@ impl VisibleRoots {
         Self {
             repositories: root.join("repositories"),
             worktrees: root.join("worktrees"),
+            memory: root.join("memory"),
             root,
         }
     }
@@ -134,6 +136,7 @@ mod tests {
     #[test]
     fn repository_directories_include_stable_identity() {
         let roots = VisibleRoots::from_home(Path::new("/Users/example"));
+        assert_eq!(roots.memory, Path::new("/Users/example/exec/memory"));
         let path = allocate_worktree_path(
             &roots,
             "Tune RPA",

@@ -1,11 +1,9 @@
 //! Idempotent, harness-specific preparation of least-privilege memory tools.
 //!
 //! Configures explicit permissions for Exec memory tools only:
-//! - memory_search
-//! - memory_get
+//! - memory_retrieve
+//! - memory_overview
 //! - memory_remember
-//! - memory_feedback
-//! - trajectory_outcome
 //!
 //! Never uses --dangerously-skip-permissions, unrestricted mcp(*), or hidden automatic grants.
 
@@ -17,10 +15,12 @@ use serde_json::{json, Value};
 
 use super::Cli;
 
-pub const MEMORY_TOOLS: &[&str] = &[
+pub const MEMORY_TOOLS: &[&str] = &["memory_retrieve", "memory_overview", "memory_remember"];
+
+// Cleanup identifiers only; these tools cannot be registered or called.
+const RETIRED_MEMORY_TOOLS: &[&str] = &[
     "memory_search",
     "memory_get",
-    "memory_remember",
     "memory_feedback",
     "trajectory_outcome",
 ];
@@ -46,10 +46,17 @@ pub fn is_least_privilege_configured(cli: Cli, user_home: &Path) -> bool {
                 .and_then(|c| serde_json::from_str::<Value>(&c).ok())
                 .and_then(|v| {
                     let allow = v.get("permissions")?.get("allow")?.as_array()?;
-                    Some(MEMORY_TOOLS.iter().all(|t| {
+                    let current = MEMORY_TOOLS.iter().all(|t| {
                         let perm = format!("mcp(exec/{t})");
                         allow.iter().any(|p| p.as_str() == Some(&perm))
-                    }))
+                    });
+                    let retired = RETIRED_MEMORY_TOOLS.iter().any(|tool| {
+                        let permission = format!("mcp(exec/{tool})");
+                        allow
+                            .iter()
+                            .any(|value| value.as_str() == Some(&permission))
+                    });
+                    Some(current && !retired)
                 })
                 .unwrap_or(false)
         }
@@ -64,7 +71,12 @@ pub fn is_least_privilege_configured(cli: Cli, user_home: &Path) -> bool {
                         .get("tools")?
                         .get("exec")?
                         .as_object()?;
-                    Some(MEMORY_TOOLS.iter().all(|t| exec_tools.contains_key(*t)))
+                    Some(
+                        MEMORY_TOOLS.iter().all(|t| exec_tools.contains_key(*t))
+                            && !RETIRED_MEMORY_TOOLS
+                                .iter()
+                                .any(|t| exec_tools.contains_key(*t)),
+                    )
                 })
                 .unwrap_or(false)
         }
@@ -110,6 +122,11 @@ fn configure_antigravity(user_home: &Path) -> Result<String, String> {
         }
     };
 
+    allow.retain(|value| {
+        !RETIRED_MEMORY_TOOLS
+            .iter()
+            .any(|tool| value.as_str() == Some(format!("mcp(exec/{tool})").as_str()))
+    });
     let mut added = 0;
     for tool in MEMORY_TOOLS {
         let perm_str = format!("mcp(exec/{tool})");
@@ -176,6 +193,9 @@ fn configure_droid(user_home: &Path) -> Result<String, String> {
         .as_object_mut()
         .ok_or_else(|| "persistentPermissions.tools.exec is not an object".to_string())?;
 
+    for tool in RETIRED_MEMORY_TOOLS {
+        exec_tools.remove(*tool);
+    }
     let now_iso = Utc::now().to_rfc3339();
     let mut added = 0;
     for tool in MEMORY_TOOLS {
@@ -201,55 +221,5 @@ fn configure_droid(user_home: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn test_antigravity_least_privilege_setup() {
-        let tmp = tempdir().unwrap();
-        let agy_dir = tmp.path().join(".gemini").join("antigravity-cli");
-        fs::create_dir_all(&agy_dir).unwrap();
-
-        assert!(!is_least_privilege_configured(Cli::Antigravity, tmp.path()));
-
-        let res = prepare_least_privilege_memory_tools(Cli::Antigravity, tmp.path()).unwrap();
-        assert!(res.contains("Configured"));
-
-        assert!(is_least_privilege_configured(Cli::Antigravity, tmp.path()));
-
-        // Check settings.json format
-        let content = fs::read_to_string(agy_dir.join("settings.json")).unwrap();
-        let val: Value = serde_json::from_str(&content).unwrap();
-        let allow = val["permissions"]["allow"].as_array().unwrap();
-
-        for tool in MEMORY_TOOLS {
-            let perm = format!("mcp(exec/{tool})");
-            assert!(allow.iter().any(|v| v.as_str() == Some(&perm)));
-        }
-        assert!(!allow.iter().any(|v| v.as_str() == Some("mcp(*)")));
-    }
-
-    #[test]
-    fn test_droid_least_privilege_setup() {
-        let tmp = tempdir().unwrap();
-        let factory_dir = tmp.path().join(".factory");
-        fs::create_dir_all(&factory_dir).unwrap();
-
-        assert!(!is_least_privilege_configured(Cli::Droid, tmp.path()));
-
-        let res = prepare_least_privilege_memory_tools(Cli::Droid, tmp.path()).unwrap();
-        assert!(res.contains("Configured"));
-
-        assert!(is_least_privilege_configured(Cli::Droid, tmp.path()));
-
-        // Check mcp.json format
-        let content = fs::read_to_string(factory_dir.join("mcp.json")).unwrap();
-        let val: Value = serde_json::from_str(&content).unwrap();
-        let exec_tools = &val["persistentPermissions"]["tools"]["exec"];
-
-        for tool in MEMORY_TOOLS {
-            assert_eq!(exec_tools[*tool]["impactLevel"], "low");
-        }
-    }
-}
+#[path = "least_privilege_tests.rs"]
+mod tests;

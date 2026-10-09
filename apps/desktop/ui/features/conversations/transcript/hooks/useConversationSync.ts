@@ -28,6 +28,7 @@ import {
   type TurnDeltaTail,
 } from '../model/stream.js';
 import { snapshotForConversationCache } from '../model/snapshot.js';
+import { retainPersistenceFault, type PersistenceFault } from '../model/current-recovery.js';
 
 
 interface ConversationSyncOptions {
@@ -60,8 +61,7 @@ export function useConversationSync({
   const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>([]);
   const pendingDeltasRef = useRef<DeltaFragment[]>([]);
   const [incompleteTurns, setIncompleteTurns] = useState<Set<string>>(() => new Set());
-  const [persistenceFault, setPersistenceFault] = useState(false);
-  const [persistenceFaultScope, setPersistenceFaultScope] = useState<'turn' | 'session' | 'global' | null>(null);
+  const [persistenceFailure, setPersistenceFailure] = useState<PersistenceFault | null>(null);
   const [pendingItems, setPendingItems] = useState<HarnessLedgerItem[]>([]);
   const lastSequence = useRef(0);
   const itemsRef = useRef(items);
@@ -93,8 +93,7 @@ export function useConversationSync({
     setError(null);
     setDeltaTails([]);
     setIncompleteTurns(new Set());
-    setPersistenceFault(false);
-    setPersistenceFaultScope(null);
+    setPersistenceFailure(null);
     setPendingItems([]);
     lastSequence.current = lastHarnessLedgerSequence(initial?.items ?? [], 0);
 
@@ -219,8 +218,7 @@ export function useConversationSync({
       if (failure.conversationId !== conversationId) return;
       const failedTurnId = failure.execTurnId;
       if (failedTurnId) setIncompleteTurns((current) => new Set(current).add(failedTurnId));
-      setPersistenceFault(true);
-      setPersistenceFaultScope(failure.scope);
+      setPersistenceFailure(current => retainPersistenceFault(current, { scope: failure.scope, turnId: failedTurnId }));
       if (failure.scope !== 'turn') {
         setState('failed');
         notifyStateChange('quarantined');
@@ -283,10 +281,10 @@ export function useConversationSync({
     setDeltaTails,
     incompleteTurns,
     setIncompleteTurns,
-    persistenceFault,
-    setPersistenceFault,
-    persistenceFaultScope,
-    setPersistenceFaultScope,
+    persistenceFailure,
+    persistenceFault: persistenceFailure !== null,
+    persistenceFaultScope: persistenceFailure?.scope ?? null,
+    clearPersistenceFault: () => setPersistenceFailure(null),
     pendingItems,
     setPendingItems,
     notifyStateChange,

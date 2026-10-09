@@ -3,7 +3,6 @@ use exec_memory_protocol::requests::*;
 use exec_memory_protocol::responses::*;
 use exec_memory_protocol::types::*;
 use exec_memory_protocol::version::*;
-use exec_memory_protocol::{JudgeError, SearchStep, StepState};
 
 #[test]
 fn test_version_compatibility() {
@@ -19,6 +18,7 @@ fn test_request_serialization_roundtrip() {
         request_id: "req-123".into(),
         deadline_ms: DEFAULT_REQUEST_DEADLINE_MS,
         op: MemoryOp::Search {
+            checkout: None,
             query: "ECONNRESET npm".into(),
             task: None,
             project_id: Some("proj-vox".into()),
@@ -26,7 +26,6 @@ fn test_request_serialization_roundtrip() {
             status: Some(MemoryStatus::Active),
             include_global: true,
             limit: Some(5),
-            judge_model: Some("provider:decide-v1".into()),
         },
     };
 
@@ -38,19 +37,11 @@ fn test_request_serialization_roundtrip() {
 }
 
 #[test]
-fn agent_search_continuation_roundtrips_with_a_judge_failure() {
-    let op = MemoryOp::SearchFinish {
-        state: StepState(serde_json::json!({"page": {"reranked": false}})),
-        result: Err(JudgeError::Timeout),
-    };
-    let json = serde_json::to_string(&op).unwrap();
-    assert_eq!(serde_json::from_str::<MemoryOp>(&json).unwrap(), op);
-}
-
-#[test]
 fn test_response_serialization_roundtrip() {
     let page = MemorySearchPage {
         results: vec![MemorySearchResultItem {
+            path: None,
+            read_ref: None,
             memory_id: "mem-456".into(),
             title: "Check project proxy before npm retry".into(),
             body: "Do not retry blindly.".into(),
@@ -81,14 +72,6 @@ fn test_response_serialization_roundtrip() {
         serde_json::from_str(&serialized).expect("deserialize response");
 
     assert_eq!(resp, deserialized);
-
-    let stepped = MemoryResponse {
-        request_id: "req-124".into(),
-        result: Ok(MemoryResult::SearchStep(SearchStep::Done { page })),
-    };
-    let serialized = serde_json::to_string(&stepped).expect("serialize search step");
-    let deserialized: MemoryResponse = serde_json::from_str(&serialized).expect("deserialize");
-    assert_eq!(stepped, deserialized);
 }
 
 #[test]
@@ -97,6 +80,8 @@ fn test_new_shared_types_roundtrip() {
 
     let outcome = RememberOutcome::NeedsDecision {
         similar: vec![SimilarMemory {
+            path: None,
+            read_ref: None,
             id: "mem_1".into(),
             title: "Use pnpm".into(),
             first_lines: vec!["Use pnpm.".into()],
@@ -156,7 +141,7 @@ fn test_new_shared_types_roundtrip() {
 
 #[test]
 fn test_protocol_version_and_limits_for_memory_v2() {
-    assert_eq!(exec_memory_protocol::MEMORY_PROTOCOL_VERSION, 11);
+    assert_eq!(exec_memory_protocol::MEMORY_PROTOCOL_VERSION, 13);
     assert_eq!(exec_memory_protocol::MAX_SEARCH_RESULTS, 20);
     assert_eq!(exec_memory_protocol::MAX_SEARCH_RESPONSE_BYTES, 32 * 1024);
 }

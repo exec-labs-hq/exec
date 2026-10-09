@@ -11,14 +11,10 @@ use exec_memory_protocol::{
     RefusedReason, RememberOutcome, SimilarMemory, Via,
 };
 
-use crate::db::queries_memory::insert_memory;
-use crate::db::queries_memory_intake::{block_archived_memory, confirm_memory};
-use crate::db::queries_memory_state::read_memory;
 use crate::judge::thresholds::{
     MATCH_ACTIVE_MIN, MATCH_ARCHIVED_MIN, MATCH_MARGIN_MIN, RELATION_MIN, SENSITIVE_BLOCK,
 };
 
-use super::apply::apply_decision;
 use super::similar;
 
 pub(super) enum IntakeDecision {
@@ -33,6 +29,8 @@ pub(super) struct IntakeContext<'a> {
     pub suspects: &'a [SimilarMemory],
     pub revisions: &'a BTreeMap<String, u32>,
     pub known_labels: &'a [String],
+    pub write: Option<&'a exec_memory_protocol::CheckedWrite>,
+    pub request_hash: Option<&'a str>,
 }
 
 pub(super) fn intake(
@@ -63,8 +61,15 @@ pub(super) fn intake(
         return fallback(context.suspects);
     };
     if target_id == "none" {
-        return create(conn, &labeled, actor, via)
-            .map(|outcome| IntakeDecision::Done(Box::new(outcome)));
+        return create(
+            conn,
+            &labeled,
+            actor,
+            via,
+            context.write,
+            context.request_hash,
+        )
+        .map(|outcome| IntakeDecision::Done(Box::new(outcome)));
     }
     let Some(target) = context
         .suspects
@@ -78,9 +83,21 @@ pub(super) fn intake(
     };
 
     if target.status == MemoryStatus::Archived && confidence >= MATCH_ARCHIVED_MIN {
-        let current = read_memory(conn, &target.id)?;
+        let Some(reference) = target.read_ref.as_ref() else {
+            return fallback(context.suspects);
+        };
+        let (_, _, read) = crate::db::note_access::pinned(conn, reference)?;
+        let current = crate::db::note_access::record(conn, &read, draft.scope_id.clone())?;
         if current.status == MemoryStatus::Archived {
-            let blocked = block_archived_memory(conn, &current.id, actor, via)?;
+            let blocked = audit(
+                conn,
+                &current,
+                exec_memory_protocol::EventAction::BlockedAttempt,
+                actor,
+                via,
+                context.write,
+                context.request_hash,
+            )?;
             return Ok(IntakeDecision::Done(Box::new(
                 RememberOutcome::BlockedArchived {
                     memory_id: blocked.id,
@@ -106,6 +123,8 @@ pub(super) fn intake(
     })
 }
 
+// Compatibility facade keeps explicit caller, precondition and durable operation inputs.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn relation(
     conn: &mut Connection,
     draft: &MemoryDraft,
@@ -114,6 +133,8 @@ pub(super) fn relation(
     suspects: &[SimilarMemory],
     actor: &Actor,
     via: Via,
+    write: Option<&exec_memory_protocol::CheckedWrite>,
+    request_hash: Option<&str>,
 ) -> Result<RememberOutcome, exec_memory_protocol::MemoryProtocolError> {
     let Some(relation) = answer.answers.get("relation") else {
         return Ok(needs_decision(suspects));
@@ -125,9 +146,25 @@ pub(super) fn relation(
         return Ok(needs_decision(suspects));
     }
 
-    let current = read_memory(conn, target_id)?;
+    let Some(reference) = suspects
+        .iter()
+        .find(|m| m.id == target_id)
+        .and_then(|m| m.read_ref.as_ref())
+    else {
+        return Ok(needs_decision(suspects));
+    };
+    let (_, _, read) = crate::db::note_access::pinned(conn, reference)?;
+    let current = crate::db::note_access::record(conn, &read, draft.scope_id.clone())?;
     if current.status == MemoryStatus::Archived {
-        let blocked = block_archived_memory(conn, &current.id, actor, via)?;
+        let blocked = audit(
+            conn,
+            &current,
+            exec_memory_protocol::EventAction::BlockedAttempt,
+            actor,
+            via,
+            write,
+            request_hash,
+        )?;
         return Ok(RememberOutcome::BlockedArchived {
             memory_id: blocked.id,
             archived_at: blocked.archived_at.unwrap_or(blocked.updated_at),
@@ -139,12 +176,20 @@ pub(super) fn relation(
 
     match choice {
         "same" => {
-            confirm_memory(conn, &current.id, actor, via)?;
+            audit(
+                conn,
+                &current,
+                exec_memory_protocol::EventAction::Confirmed,
+                actor,
+                via,
+                write,
+                request_hash,
+            )?;
             Ok(RememberOutcome::Confirmed {
                 memory_id: current.id,
             })
         }
-        "adds_detail" => apply_decision(
+        "adds_detail" => super::apply::apply_decision_checked(
             conn,
             draft,
             &AgentDecision {
@@ -154,9 +199,11 @@ pub(super) fn relation(
             &[current],
             actor,
             via,
+            write,
+            request_hash,
         ),
         "replaces" => Ok(needs_decision(suspects)),
-        "unrelated" => create(conn, draft, actor, via),
+        "unrelated" => create(conn, draft, actor, via, write, request_hash),
         _ => Ok(needs_decision(suspects)),
     }
 }
@@ -166,8 +213,19 @@ fn create(
     draft: &MemoryDraft,
     actor: &Actor,
     via: Via,
+    write: Option<&exec_memory_protocol::CheckedWrite>,
+    request_hash: Option<&str>,
 ) -> Result<RememberOutcome, exec_memory_protocol::MemoryProtocolError> {
-    match insert_memory(conn, draft, actor, via, None) {
+    match crate::db::queries_memory::create_operation_with_hash(
+        conn,
+        draft,
+        actor,
+        via,
+        None,
+        write.and_then(|c| c.checkout.as_ref()),
+        write.map(|c| c.operation_id.as_str()),
+        request_hash,
+    ) {
         Ok(memory) => Ok(RememberOutcome::Created { memory }),
         Err(exec_memory_protocol::MemoryProtocolError::InvalidRequest(message))
             if message.contains("same content") =>
@@ -179,13 +237,29 @@ fn create(
             };
             match exact.status {
                 MemoryStatus::Active => {
-                    confirm_memory(conn, &exact.id, actor, via)?;
+                    audit(
+                        conn,
+                        &exact,
+                        exec_memory_protocol::EventAction::Confirmed,
+                        actor,
+                        via,
+                        write,
+                        request_hash,
+                    )?;
                     Ok(RememberOutcome::Confirmed {
                         memory_id: exact.id,
                     })
                 }
                 MemoryStatus::Archived => {
-                    let blocked = block_archived_memory(conn, &exact.id, actor, via)?;
+                    let blocked = audit(
+                        conn,
+                        &exact,
+                        exec_memory_protocol::EventAction::BlockedAttempt,
+                        actor,
+                        via,
+                        write,
+                        request_hash,
+                    )?;
                     Ok(RememberOutcome::BlockedArchived {
                         memory_id: blocked.id,
                         archived_at: blocked.archived_at.unwrap_or(blocked.updated_at),
@@ -256,4 +330,32 @@ fn choice_margin(answer: &Answer, chosen: &str) -> f64 {
         .max_by(|left, right| left.partial_cmp(right).unwrap_or(Ordering::Equal))
         .unwrap_or(0.0);
     chosen_probability - runner_up
+}
+
+#[allow(clippy::too_many_arguments)]
+fn audit(
+    conn: &Connection,
+    memory: &exec_memory_protocol::MemoryRecord,
+    action: exec_memory_protocol::EventAction,
+    actor: &Actor,
+    via: Via,
+    context: Option<&exec_memory_protocol::CheckedWrite>,
+    hash: Option<&str>,
+) -> Result<exec_memory_protocol::MemoryRecord, exec_memory_protocol::MemoryProtocolError> {
+    let operation = context
+        .map(|c| c.operation_id.clone())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    crate::db::queries_memory_intake::audit_memory(
+        conn,
+        &memory.id,
+        action,
+        actor,
+        via,
+        &operation,
+        crate::db::write_operations::Effects {
+            read_ref: memory.read_ref.clone(),
+            request_hash: hash.map(str::to_string),
+            ..Default::default()
+        },
+    )
 }

@@ -69,7 +69,7 @@ describe('SourceDetailScreen MCP configuration', () => {
     const setupMcp = vi.fn().mockResolvedValue({
       status: 'configured',
       source_id: 'src_antigravity',
-      details: 'Configured least-privilege permissions for 5 Exec memory tool(s)',
+      details: 'Configured least-privilege permissions for 3 Exec memory tool(s)',
     } as SourceMcpConfigResult);
 
     await act(async () => {
@@ -101,6 +101,10 @@ describe('SourceDetailScreen MCP configuration', () => {
 
     expect(document.body.textContent).toContain('Set up memory tools for Antigravity');
     expect(document.body.textContent).toContain('No other tools or permissions change.');
+    expect(document.body.textContent).toContain('memory_overview, memory_retrieve, and memory_remember');
+    for (const retired of ['memory_search', 'memory_get', 'memory_feedback', 'trajectory_outcome']) {
+      expect(document.body.textContent).not.toContain(retired);
+    }
 
     // Click "Configure tools"
     const confirmButton = Array.from(document.body.querySelectorAll('button')).find(
@@ -170,6 +174,14 @@ describe('SourceDetailScreen MCP configuration', () => {
 
     expect(host.textContent).toContain('Update available');
     expect(host.textContent).toContain('memory_remember');
+    expect(buttonWithText('Update')).toBeDefined();
+  });
+
+  it('offers cleanup when retired tool permissions remain', async () => {
+    renderSource({ ...mockBaseSource, mcp_tools: { state: 'outdated' } }, vi.fn());
+    expect(host.textContent).toContain('Update available');
+    expect(host.textContent).toContain('Remove old Exec memory tool permissions');
+    expect(host.textContent).not.toContain('0 tools');
     expect(buttonWithText('Update')).toBeDefined();
   });
 

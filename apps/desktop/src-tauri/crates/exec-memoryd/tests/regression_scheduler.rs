@@ -5,8 +5,7 @@ use std::sync::Arc;
 use tempfile::tempdir;
 
 use exec_memory_protocol::errors::MemoryProtocolError;
-use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::sources::scheduler::scan_all_sources_at;
 
 #[tokio::test]
@@ -17,7 +16,7 @@ async fn test_periodic_sync_scheduling_controlled_time() {
     let claude_projects = home.join(".claude").join("projects");
     fs::create_dir_all(&claude_projects).unwrap();
 
-    let config = MemoryConfig::new(root.join("memory"));
+    let config = memory_v2::daemon_config(&root);
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -204,3 +203,8 @@ async fn test_periodic_sync_scheduling_controlled_time() {
         .unwrap();
     assert_eq!(queued_901, 1, "Must not queue duplicate job");
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

@@ -231,6 +231,9 @@ export function TrajectoryEventContent({
       </div>
 
       {isExpanded ? <TrajectoryEventInspector kind={kind} rawPayload={rawPayload} parsedJson={parsedJson} resultSummary={event.result_summary} /> : null}
+      {isExpanded && event.truncated ? (
+        <p className="mt-1.5 type-hint normal-case tracking-normal text-muted-foreground">This event is long. Only the first part is shown.</p>
+      ) : null}
     </div>
   );
 }

@@ -10,7 +10,7 @@ use exec_memoryd::intake::{intake_prepare, FakeJudge};
 #[path = "support/memory_v2.rs"]
 mod memory_v2;
 
-fn raw_draft(title: &str, line: &str, label: &str) -> RawDraft {
+fn raw_draft(scope_id: &str, title: &str, line: &str, label: &str) -> RawDraft {
     RawDraft {
         title: title.into(),
         lines: vec![line.into()],
@@ -18,16 +18,18 @@ fn raw_draft(title: &str, line: &str, label: &str) -> RawDraft {
         applies_when: None,
         refs: vec![],
         scope_kind: MemoryScopeKind::Project,
-        scope_id: Some("proj_suspects".into()),
+        scope_id: Some(scope_id.into()),
     }
 }
 
 #[test]
 fn archived_title_match_is_case_insensitive_even_without_shared_labels() {
     let mut conn = memory_v2::migrated_database();
+    let scope_id = memory_v2::project(&conn, "suspects").project_id;
     let archived = insert_memory(
         &mut conn,
         &MemoryDraft::tidy(raw_draft(
+            &scope_id,
             "Store Access Tokens Outside the Repository",
             "Never commit secrets to source control.",
             "security",
@@ -43,6 +45,7 @@ fn archived_title_match_is_case_insensitive_even_without_shared_labels() {
     let result = intake_prepare(
         &mut conn,
         raw_draft(
+            &scope_id,
             "Keep access tokens out of git",
             "Place credential files elsewhere.",
             "credential",

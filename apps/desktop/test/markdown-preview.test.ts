@@ -117,6 +117,7 @@ test('a heading is addressed the same way in the rendered document as in the edi
   // The plan rail navigates by address. If the two halves numbered sections
   // differently, Contents would scroll to one section and highlight another.
   const { EditorState } = await import('@codemirror/state');
+  const { ensureSyntaxTree } = await import('@codemirror/language');
   const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown');
   const { GFM } = await import('@lezer/markdown');
   const { deriveStructure } = await import('../ui/features/workspace/documents/canvas/structure/model.js');
@@ -136,10 +137,15 @@ test('a heading is addressed the same way in the rendered document as in the edi
     '',
   ].join('\n');
 
-  const editor = deriveStructure(EditorState.create({
+  const state = EditorState.create({
     doc: plan,
     extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })],
-  }));
+  });
+  // An editor keeps parsing in the background, but this state has no view. The
+  // parser stops at a wall-clock budget, so on a busy machine the tree can be cut
+  // short. Finish the parse so the test depends on the document, not on timing.
+  ensureSyntaxTree(state, state.doc.length, 10_000);
+  const editor = deriveStructure(state);
   const html = render(plan);
 
   const addresses = [...html.matchAll(/data-address="([^"]+)"/g)].map((match) => match[1]);

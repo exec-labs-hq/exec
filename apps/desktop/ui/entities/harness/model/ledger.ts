@@ -10,6 +10,7 @@ export interface HarnessLedgerItem {
   textContent: string | null;
   payloadJson: string | null;
   contentSha256: string | null;
+  /** Unix seconds from the persisted ledger, independent of runtime event clocks. */
   createdAt: number;
   recovered?: boolean;
   postSettlement?: boolean;
@@ -40,6 +41,7 @@ export interface HarnessLedgerTurn {
   integrityEventId: string | null;
   /** Bounded, content-free structural detail, interpreted by category. */
   integrityDetail: string | null;
+  /** Unix seconds from the persisted turn projection. */
   settledAt: number | null;
   completedAt: number | null;
 }

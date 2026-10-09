@@ -6,7 +6,7 @@ use std::time::Duration;
 use exec_memory_protocol::frames::{read_frame, write_frame};
 use exec_memory_protocol::{MemoryOp, MemoryRequest, MEMORY_PROTOCOL_VERSION};
 use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::health::HealthTracker;
 use exec_memoryd::server::run_query_server;
 use exec_memoryd::shutdown::ShutdownSignal;
@@ -21,7 +21,7 @@ async fn start_server() -> (
     tokio::task::JoinHandle<Result<(), exec_memory_protocol::MemoryProtocolError>>,
 ) {
     let temp = tempdir().unwrap();
-    let config = MemoryConfig::new(temp.path());
+    let config = memory_v2::daemon_config(temp.path());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     db.with_write(|conn| {
@@ -96,3 +96,8 @@ async fn excess_query_connection_is_rejected_without_waiting_for_idle_timeout() 
 
     assert_eq!(read.unwrap().unwrap(), 0, "excess socket must be closed");
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

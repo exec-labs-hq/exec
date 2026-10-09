@@ -1,52 +1,198 @@
 #!/usr/bin/env bash
-set -eo pipefail
+set -uo pipefail
+set -m # every gate gets its own process group so cleanup can reap the whole tree
 
 # scripts/agents/agent-verify
-# Universal Verification Gate for AI coding agents across all subsystems.
+# The ONLY full verification entry point. All gates run in parallel, at low CPU
+# priority, bounded by a timeout, serialized machine-wide by a lock, and fully
+# cleaned up on exit (success, failure, Ctrl-C, SIGTERM): no stray processes,
+# no temp files, no stale lock.
+#
+# Usage: agent-verify [--only g1,g2] [--skip g1,g2] [--with-build] [--keep-logs]
+# Env:   AGENT_VERIFY_TIMEOUT=1800 (seconds per run), AGENT_VERIFY_NICE=10 (CPU niceness)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$ROOT_DIR"
+cd "$ROOT_DIR" || exit 2
+renice -n "${AGENT_VERIFY_NICE:-10}" -p "$$" >/dev/null 2>&1 || true # every child inherits low priority
+export PATH="$HOME/.cargo/bin:$PATH"
+export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin:${LIBRARY_PATH:-}"
 
-echo "========================================================"
-echo "          EXEC AGENT-VERIFY: MONOREPO GATES             "
-echo "========================================================"
+TIMEOUT="${AGENT_VERIFY_TIMEOUT:-1800}"
+TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
+LOCK_DIR="$TMP_BASE/exec-agent-verify.lock"
+ONLY=""; SKIP=""; KEEP_LOGS=0; WITH_BUILD=0
 
-FAILED=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --only) ONLY=",$2,"; shift 2 ;;
+    --skip) SKIP=",$2,"; shift 2 ;;
+    --with-build) WITH_BUILD=1; shift ;;
+    --keep-logs) KEEP_LOGS=1; shift ;;
+    *) echo "unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
 
-run_gate() {
-  local name="$1"
-  shift
-  echo -e "\n--> Running gate: $name"
-  if "$@"; then
-    echo "  [PASS] $name"
-  else
-    echo "  [FAIL] $name"
-    FAILED=$((FAILED + 1))
-  fi
+# Reap log dirs of runs that were hard-killed (kill -9 cannot be trapped): owner pid is dead.
+for d in "$TMP_BASE"/agent-verify.*; do
+  [ -d "$d" ] && [ -O "$d" ] || continue
+  owner="$(cat "$d/pid" 2>/dev/null || true)"
+  if [ -n "$owner" ]; then
+    kill -0 "$owner" 2>/dev/null || rm -rf "$d"                                   # owner is dead
+  elif [ -n "$(find "$d" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then rm -rf "$d"; fi # no pid file, old
+done
+
+LOG_DIR="$(mktemp -d "$TMP_BASE/agent-verify.XXXXXX")"
+echo "$$" >"$LOG_DIR/pid"
+GATES=(); PIDS=(); HAVE_LOCK=0
+
+pgroup_alive() { kill -0 -- "-$1" 2>/dev/null; }
+
+# Every pid below the given roots, including children that started their own process
+# group (tests do this on purpose) or were orphaned to pid 1 when a parent died.
+descendants() {
+  ps -axo pid=,ppid= | awk -v roots="$*" '
+    BEGIN { n = split(roots, r, " "); for (i = 1; i <= n; i++) want[r[i]] = 1 }
+    { pid[NR] = $1; par[NR] = $2 }
+    END {
+      do { changed = 0
+        for (i = 1; i <= NR; i++) if ((par[i] in want) && !(pid[i] in want)) { want[pid[i]] = 1; out[pid[i]] = 1; changed = 1 }
+      } while (changed)
+      for (k in out) print k
+    }'
 }
 
-# 1. Line budget check
-run_gate "Line Budget (<300L)" node scripts/agents/check-line-counts.mjs
-run_gate "Line Budget Inventory Regression" node --test scripts/agents/check-line-counts.test.mjs
+# Stop gates (given by their pgid) and everything under them: tree snapshot, TERM,
+# bounded grace, snapshot again, KILL, bounded wait until they are really gone.
+terminate_gates() {
+  local pgs=("$@") victims pid pg i alive
+  [ "${#pgs[@]}" -gt 0 ] || return 0
+  victims="$(descendants "${pgs[@]}") ${pgs[*]}"
+  for pg in "${pgs[@]}"; do kill -TERM -- "-$pg" 2>/dev/null; done
+  for pid in $victims; do kill -TERM "$pid" 2>/dev/null; done
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    alive=0
+    for pid in $victims; do kill -0 "$pid" 2>/dev/null && alive=1; done
+    for pg in "${pgs[@]}"; do pgroup_alive "$pg" && alive=1; done
+    [ "$alive" = 0 ] && return 0; sleep 0.5
+  done
+  victims="$victims $(descendants $victims)"
+  for pg in "${pgs[@]}"; do kill -KILL -- "-$pg" 2>/dev/null; done
+  for pid in $victims; do kill -KILL "$pid" 2>/dev/null; done
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    alive=0
+    for pid in $victims; do kill -0 "$pid" 2>/dev/null && alive=1; done
+    [ "$alive" = 0 ] && return 0; sleep 0.2
+  done
+}
 
-# 2. Agent context validation
-run_gate "Agent Context Map Validation" node scripts/agents/validate-agent-context.mjs
+cleanup() {
+  trap - EXIT INT TERM HUP PIPE
+  { terminate_gates "${PIDS[@]:-}"; wait; } 2>/dev/null
+  if [ "$HAVE_LOCK" = 1 ] && [ "$(cat "$LOCK_DIR/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK_DIR"; fi
+  case "$LOG_DIR" in
+    */agent-verify.*) if [ "$KEEP_LOGS" = 1 ]; then echo "logs kept: $LOG_DIR"; else rm -rf "$LOG_DIR"; fi ;;
+  esac
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+trap 'exit 141' PIPE # `agent-verify | head` must still clean up
 
-# 3. Core TypeScript
-run_gate "Core TypeScript Typecheck" npm --prefix packages/core run typecheck
-run_gate "Core Unit Tests" npm --prefix packages/core test
+# Machine-wide lock: two agents stampeding 11 gates each would choke the host.
+acquire_lock() {
+  local waited=0 owner
+  until mkdir "$LOCK_DIR" 2>/dev/null; do
+    owner="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then rm -rf "$LOCK_DIR"; continue; fi
+    [ "$waited" = 0 ] && echo "agent-verify: another run (pid ${owner:-?}) is active, waiting..."
+    if [ "$waited" -ge "$TIMEOUT" ]; then echo "agent-verify: lock wait exceeded ${TIMEOUT}s, aborting" >&2; exit 3; fi
+    sleep 2; waited=$((waited + 2))
+  done
+  echo "$$" >"$LOCK_DIR/pid"; HAVE_LOCK=1
+}
 
-# 4. Desktop TypeScript
-run_gate "Desktop TypeScript Typecheck" npm --prefix apps/desktop run typecheck
-run_gate "Desktop UI Tests" npm --prefix apps/desktop run test:ui
+gate() {
+  local name="$1"; shift
+  if [ -n "$ONLY" ] && [[ "$ONLY" != *",$name,"* ]]; then return; fi
+  if [[ "$SKIP" == *",$name,"* ]]; then return; fi
+  GATES+=("$name")
+  (
+    set +m # no nested process groups: every command in a gate stays in the gate's group
+    start=$(date +%s)
+    if "$@" >"$LOG_DIR/$name.log" 2>&1; then rc=0; else rc=1; fi
+    echo "$rc $(( $(date +%s) - start ))" >"$LOG_DIR/$name.rc.tmp" && mv "$LOG_DIR/$name.rc.tmp" "$LOG_DIR/$name.rc"
+  ) &
+  PIDS+=("$!")
+}
 
-echo -e "\n========================================================"
-if [ $FAILED -eq 0 ]; then
-  echo "  ALL APPLICABLE AGENT GATES PASSED CLEANLY (0 errors)  "
-  echo "========================================================"
-  exit 0
-else
-  echo "  $FAILED VERIFICATION GATE(S) FAILED                  "
-  echo "========================================================"
-  exit 1
+in_dir() { local dir="$1"; shift; ( cd "$dir" && eval "$@" ); }
+
+acquire_lock
+
+gate line-budget        node scripts/agents/check-line-counts.mjs
+gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs
+gate memory-reset-test  env PYTHONDONTWRITEBYTECODE=1 python3 scripts/dev/repair-memory-reset-tags.test.py
+gate agent-context      node scripts/agents/validate-agent-context.mjs
+gate diff-check         git diff --check
+gate core-typecheck     npm --prefix packages/core run typecheck
+gate core-lint          npm --prefix packages/core run lint
+gate core-protocol      in_dir packages/core 'npm run protocol:check && npm run exec-protocol:check'
+gate core-test          npm --prefix packages/core test
+gate desktop-typecheck  npm --prefix apps/desktop run typecheck
+gate desktop-ui         npm --prefix apps/desktop run test:ui
+gate desktop-legacy     npm --prefix apps/desktop run test:legacy
+gate reliability-faults node scripts/ci/reliability-faults.mjs
+gate go                 in_dir services/api 'go vet ./... && go test ./...'
+gate engine-rust        in_dir packages/engine 'cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings'
+gate tauri-rust         in_dir apps/desktop/src-tauri 'cargo fmt --all --check && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'
+# Focused follow-up after the workspace test phase has already passed.
+if [[ "$ONLY" == *",tauri-clippy,"* ]]; then
+  gate tauri-clippy     in_dir apps/desktop/src-tauri 'cargo clippy --workspace --all-targets -- -D warnings'
 fi
+# Opt-in (release bundling check, ~35s): writes to the log dir, never to apps/desktop/dist which Tauri compiles against.
+if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",desktop-build,"* ]]; then
+  gate desktop-build    in_dir apps/desktop 'npx vite build --outDir "$LOG_DIR/desktop-dist" --emptyOutDir'
+fi
+
+# Wait with a deadline. A hung gate is killed and reported, never left running.
+start_all=$(date +%s); reported=" "
+while :; do
+  pending=0
+  for i in "${!GATES[@]}"; do
+    n="${GATES[$i]}"
+    if [ -e "$LOG_DIR/$n.rc" ]; then
+      if [[ "$reported" != *" $n "* ]]; then
+        reported="$reported$n "; read -r rc secs <"$LOG_DIR/$n.rc"
+        [ "$rc" = 0 ] && printf '  [PASS] %-20s %4ss\n' "$n" "$secs" || printf '  [FAIL] %-20s %4ss\n' "$n" "$secs"
+      fi
+    elif ! pgroup_alive "${PIDS[$i]}"; then # gate died without reporting: fail it now, never wait out the timeout
+      echo "1 0" >"$LOG_DIR/$n.rc"; echo "gate exited without a result" >>"$LOG_DIR/$n.log"
+      pending=$((pending + 1))
+    else pending=$((pending + 1)); fi
+  done
+  [ "$pending" = 0 ] && break
+  if [ $(( $(date +%s) - start_all )) -ge "$TIMEOUT" ]; then
+    for i in "${!GATES[@]}"; do
+      n="${GATES[$i]}"
+      if [ ! -e "$LOG_DIR/$n.rc" ]; then
+        { terminate_gates "${PIDS[$i]}"; wait "${PIDS[$i]}"; } 2>/dev/null; echo "1 $TIMEOUT" >"$LOG_DIR/$n.rc"
+        echo "TIMEOUT: gate '$n' exceeded ${TIMEOUT}s and was killed" >>"$LOG_DIR/$n.log"
+        printf '  [FAIL] %-20s %4ss (timeout)\n' "$n" "$TIMEOUT"
+      fi
+    done
+    break
+  fi
+  sleep 1
+done
+wait 2>/dev/null
+
+FAILED=0
+for n in "${GATES[@]}"; do
+  read -r rc _ <"$LOG_DIR/$n.rc"
+  if [ "$rc" != 0 ]; then FAILED=$((FAILED + 1)); echo -e "\n--- $n (last 60 lines) ---"; tail -60 "$LOG_DIR/$n.log"; fi
+done
+echo "========================================================"
+if [ "$FAILED" -eq 0 ]; then echo "  ALL GATES PASSED (${#GATES[@]} gates, $(( $(date +%s) - start_all ))s)"
+else echo "  $FAILED GATE(S) FAILED"; fi
+echo "========================================================"
+[ "$FAILED" -eq 0 ]

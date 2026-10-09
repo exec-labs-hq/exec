@@ -26,6 +26,10 @@ pub(super) enum PendingStage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct PendingIntake {
+    #[serde(default)]
+    pub context: Option<exec_memory_protocol::CheckedWrite>,
+    #[serde(default)]
+    pub request_hash: Option<String>,
     pub stage: PendingStage,
     pub draft: MemoryDraft,
     pub actor: Actor,

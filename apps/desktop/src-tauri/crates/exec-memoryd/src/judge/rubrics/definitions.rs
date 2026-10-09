@@ -6,7 +6,6 @@ use crate::fingerprint::{canonical_json, sha256_hex};
 
 pub const INTAKE: &str = "intake";
 pub const RELATION: &str = "relation";
-pub const SEARCH_RELEVANCE: &str = "search_relevance";
 pub const TRIAGE: &str = "triage";
 pub const EVENT_ROLES: &str = "event_roles";
 
@@ -28,13 +27,11 @@ pub(crate) const MATCH_TEXT: &str = "Which existing memory states the same fact 
 pub(crate) const LABEL_TEXT: &str =
     "Which existing label best describes the draft? Pick new if none fits.";
 pub(crate) const RELATION_TEXT: &str = "Compared with the existing memory, does the draft say the same thing, add new detail, replace it because the existing one is now wrong, or is it unrelated?";
-pub(crate) const RELEVANCE_TEXT: &str =
-    "Would this memory help an agent doing the task described in the state?";
 pub(crate) const OUTCOME_TEXT: &str = "Did the agent complete the user's task in this chat?";
 pub(crate) const REUSABLE_TEXT: &str =
     "Does this chat contain a correction or fix that a future agent in this project should reuse?";
 pub(crate) const EVIDENCE_TEXT: &str = "Is that lesson supported by concrete events in the chat?";
-pub(crate) const SCOPE_TEXT: &str = "Does the lesson apply only to this project or to any project?";
+pub(crate) const SCOPE_TEXT: &str = "Does the lesson apply only to this project or to any project? Choose project by default. Repository paths, configurations, database tables, architecture, and project tooling belong to project. Choose everywhere only for a portable rule that needs no repository assumptions.";
 pub(crate) const DOMAIN_TEXT: &str =
     "Which existing label best describes the topic of the lesson? Pick new if none fits.";
 pub(crate) const ROLE_TEXT: &str = "What role does this event play in the story of the chat?";
@@ -60,7 +57,6 @@ pub const INTAKE_STATIC: [StaticQuestion; 3] = [
     q("label", "choice", LABEL_TEXT),
 ];
 pub const RELATION_STATIC: [StaticQuestion; 1] = [q("relation", "choice", RELATION_TEXT)];
-pub const SEARCH_STATIC: [StaticQuestion; 1] = [q("m", "noul", RELEVANCE_TEXT)];
 pub const TRIAGE_STATIC: [StaticQuestion; 6] = [
     q("outcome", "choice", OUTCOME_TEXT),
     q("reusable", "noul", REUSABLE_TEXT),
@@ -86,7 +82,6 @@ pub fn rubric_hash(rubric_id: &str) -> String {
     match rubric_id {
         INTAKE => hash_static(INTAKE, &INTAKE_STATIC),
         RELATION => hash_static(RELATION, &RELATION_STATIC),
-        SEARCH_RELEVANCE => hash_static(SEARCH_RELEVANCE, &SEARCH_STATIC),
         TRIAGE => hash_static(TRIAGE, &TRIAGE_STATIC),
         EVENT_ROLES => hash_static(EVENT_ROLES, &ROLES_STATIC),
         _ => String::new(),

@@ -91,20 +91,6 @@ pub fn record_call(conn: &Connection) -> Result<(), MemoryProtocolError> {
     Ok(())
 }
 
-/// Counts one search rerank, which is also a classifier call.
-pub fn record_search_call(conn: &Connection) -> Result<(), MemoryProtocolError> {
-    conn.execute(
-        "INSERT INTO judge_usage(day, calls, search_calls, cost_usd)
-         VALUES (?1, 1, 1, '0')
-         ON CONFLICT(day) DO UPDATE SET
-             calls = calls + 1,
-             search_calls = search_calls + 1",
-        params![local_day()],
-    )
-    .map_err(internal)?;
-    Ok(())
-}
-
 /// Atomically reserves one writer run before dispatching it outside SQLite.
 pub fn try_reserve_writer_run(conn: &Connection, cap: u32) -> Result<bool, MemoryProtocolError> {
     let changed = conn

@@ -29,6 +29,33 @@ afterEach(async () => {
   host.remove();
 });
 
+test('shows completed checklist replies as a collapsible result without checkmarks', async () => {
+  await act(async () => {
+    root.render(<ThreadAssistantMessage content={'- [x] Saved and verified `fixture`.\n- [x] Absolute path: `/memory/note.md`.'} />);
+  });
+  const result = host.querySelector('details');
+  expect(result).not.toBeNull();
+  expect(result?.open).toBe(false);
+  expect(result?.querySelector('summary')?.textContent).toBe('Result');
+  expect(result?.textContent).toContain('Saved and verified');
+  expect(result?.querySelector('code')?.textContent).toBe('fixture');
+  expect(host.querySelector('[role="checkbox"]')).toBeNull();
+  await act(async () => result?.querySelector('summary')?.click());
+  expect(result?.open).toBe(true);
+});
+
+test.each([
+  ['streaming', '- [x] Saved fixture.', true],
+  ['unfinished', '- [ ] Verify fixture.', false],
+  ['partly finished', '- [x] Saved fixture.\n- [ ] Verify fixture.', false],
+  ['nested', '- [x] Saved fixture.\n  - Check details.', false],
+  ['mixed', 'Explanation\n\n- [x] Saved fixture.', false],
+  ['code', '```text\n- [x] Keep this literal.\n```', false],
+])('keeps %s content in ordinary Markdown', async (_name, content, streaming) => {
+  await act(async () => root.render(<ThreadAssistantMessage content={content} streaming={streaming} />));
+  expect(host.querySelector('details')).toBeNull();
+});
+
 test('opens transcript Markdown links through the native external browser adapter', async () => {
   await act(async () => {
     root.render(<ThreadAssistantMessage content="[Open documentation](https://exec.example/transcript)" />);

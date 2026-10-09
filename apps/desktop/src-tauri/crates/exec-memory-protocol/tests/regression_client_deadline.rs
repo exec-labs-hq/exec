@@ -47,6 +47,7 @@ async fn deadline_includes_a_peer_that_does_not_read_the_request() {
     });
     let client = MemoryClient::new(socket);
     let op = MemoryOp::Search {
+        checkout: None,
         query: "x".repeat(2_000_000),
         task: None,
         project_id: None,
@@ -54,7 +55,6 @@ async fn deadline_includes_a_peer_that_does_not_read_the_request() {
         status: None,
         include_global: true,
         limit: Some(1),
-        judge_model: None,
     };
 
     let bounded = tokio::time::timeout(

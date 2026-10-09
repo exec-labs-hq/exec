@@ -81,7 +81,7 @@ fn active_counts(
              LEFT JOIN trajectories t ON q.subject_id = t.id
              WHERE q.status IN ('queued', 'retry_wait', 'leased', 'running', 'blocked')
                AND (?1 IS NULL OR (q.work_kind = 'curate_trajectory' AND
-                    (t.project_id = ?1 OR t.project_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ?1))))",
+                    t.project_id = ?1))",
             [project_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -109,7 +109,7 @@ fn active_items(
     );
     let mut values = Vec::new();
     if let Some(project) = project_id {
-        sql.push_str(" AND q.work_kind = 'curate_trajectory' AND (t.project_id = ?1 OR t.project_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ?1))");
+        sql.push_str(" AND q.work_kind = 'curate_trajectory' AND t.project_id = ?1");
         values.push(project);
     }
     sql.push_str(" ORDER BY CASE WHEN q.status IN ('failed', 'blocked') THEN 0 ELSE 1 END, q.priority DESC, q.updated_at DESC LIMIT ");
@@ -181,7 +181,7 @@ fn failed_count(conn: &Connection, project_id: Option<&str>) -> Result<usize, Me
     let sql = if project_id.is_some() {
         "SELECT COUNT(*) FROM sync_queue q JOIN trajectories t ON q.subject_id = t.id
          WHERE q.work_kind = 'curate_trajectory' AND q.status = 'failed'
-           AND (t.project_id = ?1 OR t.project_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ?1))"
+           AND t.project_id = ?1"
     } else {
         "SELECT COUNT(*) FROM sync_queue WHERE status = 'failed'"
     };
@@ -201,7 +201,7 @@ fn recent_results(
         "SELECT q.id, COALESCE(t.title, q.reason), q.updated_at, q.result_json
          FROM sync_queue q JOIN trajectories t ON q.subject_id = t.id
          WHERE q.work_kind = 'curate_trajectory' AND q.status IN ('complete', 'completed')
-           AND (t.project_id = ?1 OR t.project_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ?1))
+           AND t.project_id = ?1
          ORDER BY q.updated_at DESC LIMIT ?2"
     } else {
         "SELECT q.id, COALESCE(t.title, q.reason), q.updated_at, q.result_json
@@ -269,7 +269,7 @@ fn backlog_remaining(
 ) -> Result<usize, MemoryProtocolError> {
     let sql = if project_id.is_some() {
         "SELECT COUNT(*) FROM trajectories WHERE last_event_at IS NOT NULL
-         AND judged_fingerprint IS NULL AND (project_id = ?1 OR project_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ?1))"
+         AND judged_fingerprint IS NULL AND project_id = ?1"
     } else {
         "SELECT COUNT(*) FROM trajectories WHERE last_event_at IS NOT NULL AND judged_fingerprint IS NULL"
     };

@@ -112,3 +112,15 @@ Storage failures return structured `auth_storage_read`, `auth_storage_save`,
 Superseded work returns `auth_stale`.
 Incomplete logout returns non-retryable `auth_logout_pending` with a finish-signout
 action. Session synchronization stops its automatic retries until cleanup finishes.
+
+### Checked memory writes
+
+- Memory detail/list/candidate results carry an optional `read_ref` with token, revision and content hash.
+- Update/archive/restore/approval forward the displayed reference and an operation ID.
+- A stale write returns the typed `conflict` code; UI keeps the draft and requires an explicit fresh read.
+- Fresh-read recovery presents current content before a separate deliberate save; it never silently retries the mutation.
+- Memory detail also returns bounded `recovery_conflicts` for durable interrupted writes. `memory_conflict_resolve` takes the displayed `read_ref`, an `operation_id` and the fresh all-target `resolution_token`; its separate **Keep current files** action preserves the versions and cancels the old intent without applying its effects.
+- Agent tools derive checkout context from the authenticated session and retain it across continuations.
+- `memory_retrieve` and `memory_overview` use typed note contracts; historical search/get shapes retain adapters.
+- Ownership health probes identify the spawned child; ordinary health remains available.
+- See [memory storage and recovery](../architecture/memory.md) for authority, runtime schema and file preconditions.

@@ -9,6 +9,7 @@ mod computer_use;
 mod discovery;
 mod files;
 mod loops_guide;
+mod memory_guide;
 mod planner_guide;
 mod planning_driver;
 mod planning_py_commands;
@@ -21,6 +22,10 @@ mod reviewer_guide;
 mod destination_tests;
 #[cfg(test)]
 mod discovery_tests;
+#[cfg(test)]
+mod memory_guide_contract_tests;
+#[cfg(test)]
+mod memory_guide_tests;
 #[cfg(test)]
 mod planning_driver_edge_tests;
 #[cfg(test)]

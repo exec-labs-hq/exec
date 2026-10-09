@@ -12,10 +12,6 @@ pub fn record_call(conn: &Connection) -> Result<(), MemoryProtocolError> {
     queries_judgment::record_call(conn)
 }
 
-pub fn record_search_call(conn: &Connection) -> Result<(), MemoryProtocolError> {
-    queries_judgment::record_search_call(conn)
-}
-
 pub fn record_cost(conn: &Connection, cost_usd: Option<&str>) -> Result<(), MemoryProtocolError> {
     queries_judgment::record_cost(conn, cost_usd)
 }

@@ -289,6 +289,10 @@ function validateRequestShape(op: string, payload: Record<string, unknown>): str
     case 'session.reconcile': {
       const missing = requireStrings(payload, ['sessionId', 'execTurnId', 'reason']);
       if (missing) return missing;
+      if (payload.nativeTurnId !== undefined && (
+        typeof payload.nativeTurnId !== 'string'
+        || payload.nativeTurnId.length === 0 || payload.nativeTurnId.length > 1024
+      )) return 'session.reconcile.nativeTurnId is invalid';
       return ['host_restart', 'missing_output', 'pressure'].includes(payload.reason as string)
         ? null
         : 'session.reconcile.reason is invalid';

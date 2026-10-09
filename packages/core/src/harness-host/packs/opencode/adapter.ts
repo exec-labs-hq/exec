@@ -7,6 +7,7 @@
 
 import { AdapterError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
+import { toolTitle } from '../../toolTitle.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type {
   AdapterEvent,
@@ -465,7 +466,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     const state = object(part.state);
     const status = state?.status === 'completed' ? 'succeeded' : state?.status === 'error' ? 'failed' : 'started';
     this.emit(session, this.nextEventId(session, `tool:${string(part.id)}`), {
-      kind: 'activity', itemId: string(part.id)!, label: string(state?.title) ?? string(part.tool) ?? 'OpenCode tool', status,
+      kind: 'activity', itemId: string(part.id)!, label: toolTitle({ title: state?.title, toolName: part.tool, fallback: 'OpenCode tool' }), status,
     });
   }
 

@@ -135,11 +135,13 @@ impl Store {
             contract: Option<String>,
             lifecycle_state: String,
             integrity_code: Option<String>,
+            native_turn_id: Option<String>,
         }
         let candidate: Option<NativeReconcileCandidate> = transaction
             .query_row(
                 "SELECT conversation.native_reconciliation,conversation.binding_generation, \
-                        turn.terminal_assistant_contract, turn.lifecycle_state, turn.integrity_code \
+                        turn.terminal_assistant_contract, turn.lifecycle_state, turn.integrity_code, \
+                        turn.native_turn_id \
                  FROM conversation_turns AS turn \
                  JOIN conversations AS conversation ON conversation.id=turn.conversation_id \
                  WHERE turn.id=?1 AND conversation.id=?2 AND conversation.user_id=?3 \
@@ -152,6 +154,7 @@ impl Store {
                         contract: row.get(2)?,
                         lifecycle_state: row.get(3)?,
                         integrity_code: row.get(4)?,
+                        native_turn_id: row.get(5)?,
                     })
                 },
             )
@@ -187,6 +190,7 @@ impl Store {
         transaction.commit()?;
         Ok(NativeReconciliationPlan {
             mode: candidate.mode,
+            native_turn_id: candidate.native_turn_id,
         })
     }
 
@@ -203,6 +207,7 @@ impl Store {
                AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
                AND conversation.binding_generation>0 \
                AND conversation.native_reconciliation<>'none' \
+               AND (conversation.harness_id<>'codex' OR turn.native_turn_id IS NOT NULL) \
                AND turn.terminal_assistant_contract IS NOT NULL \
                AND (turn.terminal_state IS NULL OR turn.output_disposition IN ('missing','partial')) \
              ORDER BY turn.ordinal LIMIT 32",

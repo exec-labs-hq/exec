@@ -5,6 +5,7 @@
 
 pub mod budget;
 pub mod cache;
+pub mod confidence;
 pub mod gates;
 pub mod rubrics;
 pub mod thresholds;

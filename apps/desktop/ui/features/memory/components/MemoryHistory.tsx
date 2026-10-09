@@ -11,6 +11,7 @@ const ACTION_COPY: Record<MemoryEventAction, string> = {
   archived: 'Archived',
   restored: 'Restored',
   blocked_attempt: 'Tried to add this again (blocked)',
+  recovery_resolved: 'Kept current files after an interrupted change',
 };
 
 function formatDate(timestamp: number): string {

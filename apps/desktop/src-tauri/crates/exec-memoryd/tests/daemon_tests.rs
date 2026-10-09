@@ -1,13 +1,12 @@
 //! Integration tests for exec-memoryd (storage, FTS search, candidates, redaction).
 
 use exec_memory_protocol::types::*;
-use exec_memory_protocol::{Actor, MemoryDraft, MemoryMutationAuthority, RawDraft, Via};
-use exec_memoryd::config::MemoryConfig;
+use exec_memory_protocol::{Actor, MemoryDraft, RawDraft, Via};
 use exec_memoryd::db::queries_candidate::*;
 use exec_memoryd::db::queries_feedback::submit_feedback;
 use exec_memoryd::db::queries_memory::*;
 use exec_memoryd::db::queries_memory_state::archive_memory;
-use exec_memoryd::db::{create_backup, run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::ingest::redact::scrub_secrets;
 use exec_memoryd::search::execute_search;
 use tempfile::tempdir;
@@ -16,38 +15,45 @@ use tempfile::tempdir;
 mod memory_v2;
 
 #[tokio::test]
-async fn test_migrations_and_backup() {
+async fn test_runtime_baseline_reuses_the_exec_database() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
-    config.ensure_directories().unwrap();
+    let config = memory_v2::daemon_config(tmp.path());
 
     let db = DbHandle::open(&config.db_path).unwrap();
-    db.with_write(|conn| {
-        run_migrations(conn).unwrap();
+    let fixture_root = tmp.path().to_path_buf();
+    db.with_write(move |conn| {
+        memory_v2::configure(conn, &fixture_root);
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM memory_schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 3);
         Ok(())
     })
     .await
     .unwrap();
 
-    let backup_path = create_backup(&config.db_path, &config.backup_dir).unwrap();
-    assert!(backup_path.exists());
+    assert!(config.db_path.ends_with("exec.db"));
+    assert!(config.db_path.exists());
 }
 
 #[tokio::test]
 async fn test_memory_crud_and_fts_search() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
-    config.ensure_directories().unwrap();
+    let config = memory_v2::daemon_config(tmp.path());
 
     let db = DbHandle::open(&config.db_path).unwrap();
-    db.with_write(|conn| {
-        run_migrations(conn).unwrap();
+    let fixture_root = tmp.path().to_path_buf();
+    db.with_write(move |conn| {
+        memory_v2::configure(conn, &fixture_root);
 
+        let project = memory_v2::project(conn, "repository");
         // Insert memory
         let mem = insert_memory_text(
             conn,
             MemoryScopeKind::Project,
-            Some("proj_1"),
+            Some(&project.project_id),
             "Fix for E0308 mismatched types",
             "When encountering mismatched types, cast sequence using try_into()",
             &[],
@@ -56,7 +62,13 @@ async fn test_memory_crud_and_fts_search() {
         assert_eq!(mem.status, MemoryStatus::Active);
 
         // Search memory
-        let results = execute_search(conn, "mismatched types", Some("proj_1"), true, 10)?;
+        let results = execute_search(
+            conn,
+            "mismatched types",
+            Some(&project.project_id),
+            true,
+            10,
+        )?;
         assert!(!results.is_empty());
         assert_eq!(results[0].memory_id, mem.id);
         assert!(results[0].score > 0.0);
@@ -69,7 +81,7 @@ async fn test_memory_crud_and_fts_search() {
             applies_when: None,
             refs: vec![],
             scope_kind: MemoryScopeKind::Project,
-            scope_id: Some("proj_1".into()),
+            scope_id: Some(project.project_id.clone()),
         })
         .unwrap();
         let updated = update_memory(conn, &mem.id, &draft, &Actor::user(), Via::Ui)?;
@@ -78,14 +90,8 @@ async fn test_memory_crud_and_fts_search() {
         assert_eq!(updated.labels, vec!["updated".to_string()]);
 
         // Submit feedback
-        submit_feedback(
-            conn,
-            &mem.id,
-            FeedbackRating::Helpful,
-            Some("Worked great"),
-            &MemoryMutationAuthority::Person,
-        )?;
-        let refreshed = get_memory(conn, &mem.id, Some("proj_1"))?;
+        submit_feedback(conn, &mem.id, FeedbackRating::Helpful, Some("Worked great"))?;
+        let refreshed = get_memory(conn, &mem.id, Some(&project.project_id))?;
         assert_eq!(refreshed.helpful_count, 1);
 
         // Archive memory. It stays available to the Console and intake index, but
@@ -93,20 +99,21 @@ async fn test_memory_crud_and_fts_search() {
         let archived = archive_memory(conn, &mem.id, &Actor::user(), Via::Ui)?;
         assert_eq!(archived.status, MemoryStatus::Archived);
         assert_eq!(
-            get_memory(conn, &mem.id, Some("proj_1"))?.status,
+            get_memory(conn, &mem.id, Some(&project.project_id))?.status,
             MemoryStatus::Archived
         );
-        assert!(execute_search(conn, "updated", Some("proj_1"), true, 10)?.is_empty());
-        let fts_rows: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM memory_fts WHERE memory_id = ?1",
-                [&mem.id],
-                |row| row.get(0),
-            )
-            .map_err(|error| {
-                exec_memory_protocol::MemoryProtocolError::Internal(error.to_string())
-            })?;
-        assert_eq!(fts_rows, 1);
+        assert!(execute_search(conn, "updated", Some(&project.project_id), true, 10)?.is_empty());
+        let records = exec_memoryd::db::note_access::all_records(
+            conn,
+            Some(&project.project_id),
+            None,
+            false,
+        )?;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].status, MemoryStatus::Archived);
+        assert!(std::fs::read_to_string(records[0].path.as_ref().unwrap())
+            .unwrap()
+            .contains("status: archived"));
 
         Ok(())
     })
@@ -117,12 +124,12 @@ async fn test_memory_crud_and_fts_search() {
 #[tokio::test]
 async fn test_candidate_lifecycle() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
-    config.ensure_directories().unwrap();
+    let config = memory_v2::daemon_config(tmp.path());
 
     let db = DbHandle::open(&config.db_path).unwrap();
-    db.with_write(|conn| {
-        run_migrations(conn).unwrap();
+    let fixture_root = tmp.path().to_path_buf();
+    db.with_write(move |conn| {
+        memory_v2::configure(conn, &fixture_root);
 
         // Create candidate
         let draft = MemoryDraft::tidy(RawDraft {
@@ -135,7 +142,7 @@ async fn test_candidate_lifecycle() {
             scope_id: None,
         })
         .unwrap();
-        let cand = memory_v2::seed_candidate(conn, &draft, CandidateOrigin::Legacy, 1.0)?;
+        let cand = memory_v2::seed_candidate(conn, &draft, 1.0)?;
         assert_eq!(cand.status, CandidateStatus::Pending);
 
         // List candidates
@@ -143,7 +150,7 @@ async fn test_candidate_lifecycle() {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].labels, vec!["preference".to_string()]);
         assert_eq!(list[0].scope_kind, MemoryScopeKind::UserGlobal);
-        assert_eq!(list[0].origin, CandidateOrigin::Legacy);
+        assert_eq!(list[0].origin, CandidateOrigin::Scan);
 
         // Approve candidate into memory
         let approved = approve_candidate(

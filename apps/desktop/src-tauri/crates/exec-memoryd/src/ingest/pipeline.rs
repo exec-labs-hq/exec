@@ -21,6 +21,18 @@ pub fn ingest_single_event(
     os_user: &str,
 ) -> Result<Option<String>, MemoryProtocolError> {
     let harness_id = normalize_harness_id(&ev.harness_id)?;
+    if let Some(workspace) = ev.workspace_root.as_deref() {
+        if let Some(root) = crate::scope::checkout_root_for_path(std::path::Path::new(workspace)) {
+            if let Some(project_id) = crate::scope::resolve_memory_scope(workspace) {
+                crate::projects::upsert_project(
+                    conn,
+                    &project_id,
+                    &crate::projects::display_name_from_workspace(Some(workspace)),
+                )?;
+                crate::projects::register_project_root(conn, &project_id, &root.to_string_lossy())?;
+            }
+        }
+    }
     let ws_hash = compute_workspace_hash(ev.workspace_root.as_deref());
 
     // Scrub secrets & relativize paths

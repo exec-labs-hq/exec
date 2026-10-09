@@ -1,4 +1,4 @@
-//! The per-memory history in `memory_events`.
+//! File revision history plus runtime confirmation and blocked-attempt audit.
 
 use chrono::Utc;
 use rusqlite::{params, Connection};
@@ -37,16 +37,37 @@ pub fn insert_event(
     via: Via,
     detail: Option<&serde_json::Value>,
 ) -> Result<(), MemoryProtocolError> {
+    insert_audit(
+        conn,
+        memory_id,
+        &format!("audit_{}", Uuid::new_v4()),
+        action,
+        actor,
+        via,
+        detail,
+    )
+}
+
+pub fn insert_audit(
+    conn: &Connection,
+    memory_id: &str,
+    operation_id: &str,
+    action: EventAction,
+    actor: &Actor,
+    via: Via,
+    detail: Option<&serde_json::Value>,
+) -> Result<(), MemoryProtocolError> {
     let kind = match actor.kind {
         ActorKind::Agent => "agent",
         ActorKind::User => "user",
     };
     conn.execute(
-        "INSERT INTO memory_events (id, memory_id, action, actor_kind, actor_harness_id, via, detail_json, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO memory_audit_events (id, memory_id, operation_id, action, actor_kind, actor_harness_id, via, detail_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             format!("evt_{}", Uuid::new_v4()),
             memory_id,
+            operation_id,
             action.as_str(),
             kind,
             actor.harness_id,
@@ -68,7 +89,7 @@ pub fn list_events(
     let mut stmt = conn
         .prepare(
             "SELECT id, action, actor_kind, actor_harness_id, via, detail_json, created_at
-             FROM memory_events WHERE memory_id = ?1
+             FROM memory_audit_events WHERE memory_id = ?1
              ORDER BY created_at DESC, rowid DESC LIMIT ?2",
         )
         .map_err(internal)?;
@@ -111,6 +132,18 @@ pub fn list_events(
             created_at,
         });
     }
+    if let Ok(memory) = super::queries_memory::get_any(conn, memory_id) {
+        if let Some(reference) = memory.read_ref {
+            let (_, _, read) = super::note_access::pinned(conn, &reference)?;
+            events.extend(read.note.events());
+        }
+    }
+    events.sort_by(|a, b| {
+        b.created_at
+            .cmp(&a.created_at)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    events.truncate(limit);
     Ok(events)
 }
 
@@ -120,7 +153,7 @@ pub fn count_blocked_attempts(
     memory_id: &str,
 ) -> Result<u32, MemoryProtocolError> {
     conn.query_row(
-        "SELECT COUNT(*) FROM memory_events WHERE memory_id = ?1 AND action = 'blocked_attempt'",
+        "SELECT COUNT(*) FROM memory_audit_events WHERE memory_id = ?1 AND action = 'blocked_attempt'",
         params![memory_id],
         |r| r.get::<_, i64>(0),
     )

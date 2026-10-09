@@ -68,3 +68,11 @@ the suspect-selection set and the match-margin rule before lowering the match
 floor. If a relation label has low precision, increase `RELATION_MIN` before
 changing the match thresholds. Every tuning change needs a new report and a
 focused regression that explains the changed boundary.
+
+## Offline note-search baseline
+
+- `note_search_baseline.json` records 50 queries over ten synthetic developer notes.
+- The stored `base_commit` identifies the actual pre-cutover SQL implementation used to capture top results.
+- Inputs cover ordinary title/body terms, label filters, archived status and empty misses.
+- `regression_note_search_baseline` repeats the same queries against notes and verifies the first title or empty result, plus usable selected read references.
+- This is local lexical-search compatibility evidence; it does not evaluate the live classifier or tune its thresholds.

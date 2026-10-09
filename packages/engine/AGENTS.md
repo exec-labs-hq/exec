@@ -57,8 +57,8 @@ packages/engine/
 
 ## Local Verification Gates
 
+Run the one parallel gate runner (see `.agents/skills/fast-test-case-verify/SKILL.md`), never the commands one by one:
+
 ```bash
-cd packages/engine && cargo fmt --check
-cd packages/engine && cargo test
-cd packages/engine && cargo clippy --all-targets -- -D warnings
+bash scripts/agents/agent-verify --only engine-rust
 ```

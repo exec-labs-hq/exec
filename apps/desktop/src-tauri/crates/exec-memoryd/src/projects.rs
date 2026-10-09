@@ -2,7 +2,7 @@
 
 use chrono::Utc;
 use exec_memory_protocol::{errors::MemoryProtocolError, ProjectSummary};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use std::path::Path;
 
 const UNNAMED_PROJECT: &str = "Unnamed project";
@@ -47,48 +47,52 @@ pub fn upsert_project(
     Ok(())
 }
 
-/// Register a trusted historical repository ID without rewriting stored rows.
-/// Existing alias-aware reads then present old and new records as one project.
+/// Observe identity only. Local-only development aliases are intentionally retired.
 pub fn observe_project(
     conn: &mut Connection,
     project_id: &str,
     display_name: &str,
-    legacy_scope_id: Option<&str>,
+    _legacy_scope_id: Option<&str>,
 ) -> Result<(), MemoryProtocolError> {
-    let tx = conn.transaction().map_err(internal)?;
-    if let Some(legacy) = legacy_scope_id.filter(|id| !id.trim().is_empty()) {
-        if !crate::scope::is_opaque_project_scope(project_id) || legacy == project_id {
-            return Err(MemoryProtocolError::InvalidRequest(
-                "Invalid project scope alias".into(),
-            ));
-        }
-        if crate::scope::resolve_memory_scope(legacy).is_some_and(|id| id != project_id) {
-            return Err(MemoryProtocolError::InvalidRequest(
-                "Project scope alias does not match its repository".into(),
-            ));
-        }
-        let existing: Option<String> = tx
-            .query_row(
-                "SELECT canonical_scope_id FROM memory_scope_aliases WHERE legacy_scope_id = ?1",
-                [legacy],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(internal)?;
-        if existing.as_deref().is_some_and(|id| id != project_id) {
-            return Err(MemoryProtocolError::InvalidRequest(
-                "Project scope alias conflicts with an existing project".into(),
-            ));
-        }
-        tx.execute(
-            "INSERT OR IGNORE INTO memory_scope_aliases (legacy_scope_id, canonical_scope_id, created_at)
-             VALUES (?1, ?2, ?3)",
-            params![legacy, project_id, Utc::now().timestamp()],
+    upsert_project(conn, project_id, display_name)
+}
+
+/// Register only a checkout independently revalidated against its origin identity.
+pub fn register_project_root(
+    conn: &Connection,
+    project_id: &str,
+    root_path: &str,
+) -> Result<(), MemoryProtocolError> {
+    let root =
+        crate::scope::validated_checkout(project_id, Path::new(root_path)).ok_or_else(|| {
+            MemoryProtocolError::Unauthorized("Project checkout does not match its identity".into())
+        })?;
+    conn.execute("INSERT INTO memory_project_roots(project_id,root_path,last_seen_at)
+        VALUES(?1,?2,?3) ON CONFLICT(project_id,root_path) DO UPDATE SET last_seen_at=excluded.last_seen_at",
+        params![project_id,root.to_string_lossy(),Utc::now().timestamp()]).map_err(internal)?;
+    Ok(())
+}
+
+/// Newest usable root first; a disappeared or repurposed checkout is excluded.
+pub fn known_roots(
+    conn: &Connection,
+    project_id: &str,
+) -> Result<Vec<String>, MemoryProtocolError> {
+    let mut query = conn
+        .prepare(
+            "SELECT root_path FROM memory_project_roots WHERE project_id=?1
+        ORDER BY last_seen_at DESC, root_path ASC",
         )
         .map_err(internal)?;
-    }
-    upsert_project(&tx, project_id, display_name)?;
-    tx.commit().map_err(internal)
+    let roots = query
+        .query_map([project_id], |row| row.get::<_, String>(0))
+        .map_err(internal)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(internal)?;
+    Ok(roots
+        .into_iter()
+        .filter(|root| crate::scope::validated_checkout(project_id, Path::new(root)).is_some())
+        .collect())
 }
 
 /// Resolve only an already-observed id or exact display name. Unknown input narrows to none.
@@ -122,44 +126,32 @@ pub fn resolve_known_project(
 }
 
 pub fn list_projects(conn: &Connection) -> Result<Vec<ProjectSummary>, MemoryProtocolError> {
-    let mut statement = conn
-        .prepare(
-            "WITH raw_ids(project_id) AS (
-                SELECT project_id FROM memory_projects
-                UNION SELECT scope_id FROM memories WHERE scope_kind = 'project' AND scope_id IS NOT NULL
-                UNION SELECT scope_id FROM memory_candidates WHERE scope_kind = 'project' AND scope_id IS NOT NULL
-                UNION SELECT project_id FROM trajectories WHERE project_id IS NOT NULL
-             ), ids(project_id) AS (
-                SELECT DISTINCT COALESCE(a.canonical_scope_id, raw.project_id)
-                FROM raw_ids raw LEFT JOIN memory_scope_aliases a ON a.legacy_scope_id = raw.project_id
-             )
-             SELECT ids.project_id,
-                    COALESCE(p.display_name, 'Unnamed project'),
-                    (SELECT COUNT(*) FROM memories m WHERE m.scope_kind = 'project' AND
-                      (m.scope_id = ids.project_id OR m.scope_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ids.project_id))),
-                    (SELECT COUNT(*) FROM memory_candidates c WHERE c.scope_kind = 'project' AND
-                      (c.scope_id = ids.project_id OR c.scope_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ids.project_id))),
-                    (SELECT COUNT(*) FROM trajectories t WHERE t.project_id = ids.project_id OR
-                      t.project_id IN (SELECT legacy_scope_id FROM memory_scope_aliases WHERE canonical_scope_id = ids.project_id)),
-                    0
-             FROM ids
-             LEFT JOIN memory_projects p ON p.project_id = ids.project_id
-             ORDER BY lower(COALESCE(p.display_name, 'Unnamed project')), ids.project_id",
-        )
-        .map_err(internal)?;
-    let projects = statement
+    let mut query=conn.prepare("WITH ids(project_id) AS (
+        SELECT project_id FROM memory_projects UNION SELECT scope_id FROM memory_candidates
+        WHERE scope_kind='project' AND scope_id IS NOT NULL UNION SELECT project_id FROM trajectories WHERE project_id IS NOT NULL)
+        SELECT ids.project_id, COALESCE(p.display_name,'Unnamed project'),
+        (SELECT COUNT(*) FROM memory_candidates c WHERE c.scope_kind='project' AND c.scope_id=ids.project_id),
+        (SELECT COUNT(*) FROM trajectories t WHERE t.project_id=ids.project_id)
+        FROM ids LEFT JOIN memory_projects p ON p.project_id=ids.project_id
+        ORDER BY lower(COALESCE(p.display_name,'Unnamed project')),ids.project_id").map_err(internal)?;
+    let mut projects = query
         .query_map([], |row| {
             Ok(ProjectSummary {
                 project_id: row.get(0)?,
                 display_name: row.get(1)?,
-                memory_count: row.get::<_, i64>(2)? as usize,
-                candidate_count: row.get::<_, i64>(3)? as usize,
-                trajectory_count: row.get::<_, i64>(4)? as usize,
-                processing_count: row.get::<_, i64>(5)? as usize,
+                memory_count: 0,
+                candidate_count: row.get::<_, i64>(2)? as usize,
+                trajectory_count: row.get::<_, i64>(3)? as usize,
+                processing_count: 0,
             })
         })
         .map_err(internal)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(internal)?;
+    for project in &mut projects {
+        project.memory_count =
+            crate::db::note_access::all_records(conn, Some(&project.project_id), None, false)?
+                .len();
+    }
     Ok(projects)
 }

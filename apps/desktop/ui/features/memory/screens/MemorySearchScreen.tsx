@@ -8,9 +8,10 @@ import { MemoryListToolbar } from '../components/MemoryListToolbar.js';
 import { MemoryListSkeleton } from '../components/MemoryListSkeleton.js';
 import { memoryListEmptyCopy } from '../model/list-empty-state.js';
 import { groupByMemoryProject } from '../model/project-groups.js';
-import type { ProjectSummary } from '../model/types.js';
+import type { MemoryRecord, ProjectSummary } from '../model/types.js';
 import { useMemoryArchive } from '../runtime/useMemoryArchive.js';
 import { useMemoryList } from '../runtime/useMemoryList.js';
+import { useMemoryConflictRecovery } from '../runtime/useMemoryConflictRecovery.js';
 
 export interface MemorySearchScreenProps {
   userImageUrl?: string | null;
@@ -30,18 +31,21 @@ export function MemorySearchScreen({
   onOpenMemory,
 }: MemorySearchScreenProps): React.JSX.Element {
   const list = useMemoryList({ activeProjectId });
+  const [pendingArchive, setPendingArchive] = useState<MemoryRecord | null>(null);
+  const recovery = useMemoryConflictRecovery(async () => { await list.refresh(); archive.clearError(); });
   const archive = useMemoryArchive({
     onChanged: () => void list.refresh(),
+    onError: (cause) => { recovery.capture(cause); setPendingArchive(null); },
   });
-  const [pendingArchiveId, setPendingArchiveId] = useState<string | null>(null);
-  const pendingArchive = list.memories.find((memory) => memory.id === pendingArchiveId);
   const isEmpty = list.memories.length === 0;
-  const groups = activeProjectId === null
-    ? groupByMemoryProject(
-      list.memories.map((memory) => ({ memory, projectId: memory.scope_id ?? null })),
-      projects,
-    )
-    : [{ projectId: activeProjectId, name: activeProjectName ?? 'Memories', items: list.memories.map((memory) => ({ memory, projectId: memory.scope_id ?? null })) }];
+  // A project filter also returns personal lessons; headings describe each note's own scope.
+  const groups = groupByMemoryProject(
+    list.memories.map((memory) => ({ memory, projectId: memory.scope_kind === 'project' ? memory.scope_id ?? null : null })),
+    projects,
+  ).map(group => group.projectId !== null && group.projectId === activeProjectId && activeProjectName
+    && !projects.some(project => project.project_id === group.projectId)
+    ? { ...group, name: activeProjectName }
+    : group);
   const emptyCopy = memoryListEmptyCopy({
     status: list.status,
     query: list.query,
@@ -64,6 +68,8 @@ export function MemorySearchScreen({
         counts={list.counts}
         onStatusChange={list.setStatus}
       />
+      {archive.error && !pendingArchive && <SettingsError message={archive.error} />}
+      {recovery.needsRead && <SettingsButton label="Read latest memories" variant="secondary" busy={recovery.reading} onClick={() => void recovery.refresh()} />}
 
       {list.error && !isEmpty && (
         <div className="flex items-center justify-between gap-3">
@@ -98,10 +104,12 @@ export function MemorySearchScreen({
                 userImageUrl={userImageUrl}
                 onOpen={() => onOpenMemory(memory.id, memory.scope_kind === 'project' ? memory.scope_id ?? null : null)}
                 onArchive={() => {
-                  setPendingArchiveId(memory.id);
+                  if (recovery.needsRead || recovery.reading) return;
+                  setPendingArchive(memory);
                 }}
                 onRestore={() => {
-                  void archive.restore(memory.id);
+                  if (recovery.needsRead || recovery.reading) return;
+                  void archive.restore(memory.id, memory.read_ref);
                 }}
                 busyAction={archive.busyAction}
               />
@@ -115,7 +123,7 @@ export function MemorySearchScreen({
         </div>
       )}
       <MemoryConfirmDialog
-        isOpen={pendingArchive !== undefined}
+        isOpen={pendingArchive !== null}
         title="Archive this memory?"
         description="Agents will stop seeing it and can't add it again. You can restore it any time."
         confirmLabel="Archive"
@@ -123,11 +131,11 @@ export function MemorySearchScreen({
         isBusy={archive.busyAction === 'archive'}
         error={archive.error}
         onConfirm={async () => {
-          if (!pendingArchiveId) return;
-          const result = await archive.archive(pendingArchiveId);
-          if (result) setPendingArchiveId(null);
+          if (!pendingArchive) return;
+          const result = await archive.archive(pendingArchive.id, pendingArchive.read_ref);
+          if (result) setPendingArchive(null);
         }}
-        onCancel={() => setPendingArchiveId(null)}
+        onCancel={() => setPendingArchive(null)}
       />
     </div>
   );

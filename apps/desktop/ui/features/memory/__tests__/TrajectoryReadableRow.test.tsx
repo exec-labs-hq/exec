@@ -97,8 +97,10 @@ it('shows warning icon when the trajectory status is failed', async () => {
   expect(token?.querySelector('svg')).toBeDefined();
 });
 
-it('searches by the displayed title', async () => {
-  mocks.listTrajectories.mockResolvedValue({ trajectories: [base, { ...base, id: 't2', summary: 'Rename the ledger writer' }], next_cursor: null });
+it('asks the server to search by what the person typed from the displayed title', async () => {
+  mocks.listTrajectories
+    .mockResolvedValueOnce({ trajectories: [base, { ...base, id: 't2', summary: 'Rename the ledger writer' }], next_cursor: null })
+    .mockResolvedValueOnce({ trajectories: [base], next_cursor: null });
   await act(async () => root.render(<TrajectoryListScreen activeProjectId="p1" onOpenTrajectory={vi.fn()} />));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
   const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
@@ -106,6 +108,8 @@ it('searches by the displayed title', async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(search, 'usage button');
     search.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  expect(mocks.listTrajectories).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'usage button' }));
   expect(host.textContent).toContain('Fix the usage button alignment');
   expect(host.textContent).not.toContain('Rename the ledger writer');
 });

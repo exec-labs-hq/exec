@@ -132,6 +132,27 @@ where
                     .iter()
                     .find_map(|p| crate::scope::resolve_memory_scope(p))
             });
+        let workspace_root = traj
+            .workspace_paths
+            .iter()
+            .find_map(|path| crate::scope::checkout_root_for_path(Path::new(path)))
+            .or_else(|| {
+                traj.project_hint
+                    .as_deref()
+                    .and_then(|path| crate::scope::checkout_root_for_path(Path::new(path)))
+            })
+            .map(|path| path.to_string_lossy().into_owned());
+        if let (Some(project_id), Some(root)) = (proj_hint.clone(), workspace_root.clone()) {
+            db.with_write(move |conn| {
+                crate::projects::upsert_project(
+                    conn,
+                    &project_id,
+                    &crate::projects::display_name_from_workspace(Some(&root)),
+                )?;
+                crate::projects::register_project_root(conn, &project_id, &root)
+            })
+            .await?;
+        }
         let traj_outcome = traj.outcome.clone();
         let traj_ended_at = traj.ended_at.unwrap_or(traj.started_at);
 
@@ -148,6 +169,7 @@ where
             let s_id = session_id.clone();
             let h_str = home_str.clone();
             let p_hint = proj_hint.clone();
+            let workspace = workspace_root.clone();
             let t_outcome = traj_outcome.clone();
 
             let canc = cancelled.clone();
@@ -172,7 +194,7 @@ where
                             content,
                             result_summary,
                             metadata,
-                            workspace_root: None,
+                            workspace_root: workspace.clone(),
                             project_id: p_hint.clone(),
                             outcome: ev.outcome,
                         };

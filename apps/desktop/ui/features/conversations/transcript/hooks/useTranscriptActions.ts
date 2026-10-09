@@ -26,7 +26,7 @@ interface TranscriptActionsOptions {
   onOpenOutput?: (input: TranscriptOutput) => void;
   onReconnect?: () => Promise<void>;
   setIncompleteTurns: Dispatch<SetStateAction<Set<string>>>;
-  setPersistenceFault: Dispatch<SetStateAction<boolean>>;
+  clearPersistenceFault: () => void;
   setError: Dispatch<SetStateAction<string | null>>;
   setState: Dispatch<SetStateAction<string>>;
   notifyStateChange: (state: string) => void;
@@ -53,7 +53,7 @@ export function useTranscriptActions({
   onOpenOutput,
   onReconnect,
   setIncompleteTurns,
-  setPersistenceFault,
+  clearPersistenceFault,
   setError,
   setState,
   notifyStateChange,
@@ -130,7 +130,7 @@ export function useTranscriptActions({
     try {
       await onReconnect();
       setIncompleteTurns(new Set());
-      setPersistenceFault(false);
+      clearPersistenceFault();
       setError(null);
       setState('ready');
       notifyStateChange('ready');

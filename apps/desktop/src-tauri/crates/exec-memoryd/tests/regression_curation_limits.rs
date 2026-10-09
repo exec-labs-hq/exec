@@ -21,12 +21,14 @@ use serde_json::json;
 mod memory_v2;
 
 fn queued_job(conn: &mut rusqlite::Connection, session: &str) -> String {
+    let proj_limits = memory_v2::project(conn, "proj_limits").project_id;
+
     let trajectory = insert_or_get_trajectory(
         conn,
         "user",
         "codex",
         session,
-        Some("proj_limits"),
+        Some(proj_limits.as_str()),
         "workspace",
         1,
         "full_auto",
@@ -37,13 +39,15 @@ fn queued_job(conn: &mut rusqlite::Connection, session: &str) -> String {
 }
 
 fn queued_l4_job(conn: &mut rusqlite::Connection, session: &str) -> String {
+    let proj_limits = memory_v2::project(conn, "proj_limits").project_id;
+
     let job_id = queued_job(conn, session);
     checkpoint::save(
         conn,
         &job_id,
         "quota-fingerprint",
         L4,
-        &json!({ "story": { "scope_kind": "project", "scope_id": "proj_limits" } }),
+        &json!({ "story": { "scope_kind": "project", "scope_id": proj_limits.as_str() } }),
     )
     .unwrap();
     job_id

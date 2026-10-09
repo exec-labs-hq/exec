@@ -1,9 +1,8 @@
 //! Regression tests for REV-020: Truthful source capabilities, MCP config rejection, and historical import metrics.
 
 use exec_memory_protocol::requests::MemoryOp;
-use exec_memoryd::config::MemoryConfig;
 use exec_memoryd::db::queries_source::{list_sources, upsert_source};
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::health::HealthTracker;
 use exec_memoryd::server::dispatch::dispatch_op;
 use std::sync::Arc;
@@ -12,7 +11,7 @@ use tempfile::tempdir;
 #[tokio::test]
 async fn test_source_capabilities_truthfully_report_no_mcp_config() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
 
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
@@ -71,7 +70,7 @@ async fn test_source_capabilities_truthfully_report_no_mcp_config() {
 #[tokio::test]
 async fn list_sources_reports_memory_tools_status_for_configurable_sources() {
     let tmp = tempdir().unwrap();
-    let config = MemoryConfig::new(tmp.path());
+    let config = memory_v2::daemon_config(tmp.path());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     let health = Arc::new(HealthTracker::new());
@@ -116,3 +115,8 @@ async fn list_sources_reports_memory_tools_status_for_configurable_sources() {
         "a source without memory-tool setup reports no status"
     );
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

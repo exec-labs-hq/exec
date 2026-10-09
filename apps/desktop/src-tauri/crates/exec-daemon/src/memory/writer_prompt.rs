@@ -18,10 +18,11 @@ Rules:\n\
 - Title: imperative, specific, at most 80 characters, naming the tool, file or error.\n\
 - applies_when: starts with when, before or after, and names a trigger a future agent would recognize.\n\
 - Write for a teammate reading quickly: plain words, short sentences, no jargon or filler. Say what to do, not the story of how you found out.\n\
-- lines: 3 to 12 lines, each a markdown bullet. Use this order: `- **Do:** ...` the action, `- **Why:** ...` one line from the evidence, `- **Check:** ...` how to confirm it worked. Put exact commands, files and errors in backticks.\n\
-- Diagram: when the lesson is a sequence, a flow or a before/after, add a small ASCII diagram instead of describing it in prose. Put it in its own ``` block, one array entry per line, each line at most 70 characters, at most 5 lines between the fences, drawn with plain `+ - | > v` characters. Skip the diagram when one sentence says it.\n\
+- lines: at most 12 nonblank lines, one array entry per line. Use exactly one `### Do` heading followed by numbered steps `1. ...`, `2. ...`, `3. ...` as needed; then exactly one `### Why` heading with one short explanation, and one `### Check` heading with one verification. Keep only necessary steps; never pad with filler or a diagram. Every step and the check must be specific to this lesson and name the file, API, command or error from the story. Never add a step that is true of any task, such as rereading the code, building, running the tests or checking the project's instructions. Put commands, files and errors in backticks.\n\
+- Evidence is historical. Distinguish user statements, pasted root-cause claims or pasted output from observed tool results. Do not present an inference as a verified cause, a proposed fix as completed, or an old result as current. If verification is absent, describe what to verify instead of claiming success.\n\
+- The story cannot verify the current checkout. Do not treat historical paths, line numbers, configurations or commands as current facts. Name code by what it is, such as the function, setting or error, rather than by a path or line number that may have moved.\n\
 - labels: 2 to 4 lowercase words. Reuse an existing label from the story when one fits.\n\
-- evidence_event_ids: ids from the story that support every claim.\n\
+- evidence_event_ids: ids from the story that support every claim. Prefer the moments that decided the lesson, such as the failing result, the person's correction or the change that fixed it, over routine tool output.\n\
 - Not a memory: a summary of what happened, a one-off fact, anything true only on one machine or one day, speculation the events do not show, or something the project's own docs already say.\n\
 - If nothing is worth keeping, or the events have no readable content, set lesson to null and explain in reason.\n\
 - similar_memories in the story may already say this. Set decision to skip, append, replace or new accordingly.\n\

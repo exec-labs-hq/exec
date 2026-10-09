@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use exec_memory_protocol::{MemoryOp, MemoryResult};
-use exec_memoryd::config::MemoryConfig;
-use exec_memoryd::db::{run_migrations, DbHandle};
+use exec_memoryd::db::DbHandle;
 use exec_memoryd::health::HealthTracker;
 use exec_memoryd::server::dispatch::dispatch_op;
 use rusqlite::params;
@@ -13,7 +12,7 @@ use tempfile::tempdir;
 #[tokio::test]
 async fn candidate_pages_are_stable_across_equal_timestamps_and_project_scoped() {
     let temporary = tempdir().unwrap();
-    let config = MemoryConfig::new(temporary.path());
+    let config = memory_v2::daemon_config(temporary.path());
     config.ensure_directories().unwrap();
     let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
     db.with_write(|conn| {
@@ -27,8 +26,8 @@ async fn candidate_pages_are_stable_across_equal_timestamps_and_project_scoped()
             conn.execute(
                 "INSERT INTO memory_candidates(
                     id, scope_kind, scope_id, title, body, labels, applies_when, refs_json,
-                    status, origin, confidence, content_hash, created_at
-                 ) VALUES (?1, 'project', ?2, 'Title', 'Body', '', NULL, '[]', 'pending', 'scan', 1.0, ?1, 100)",
+                    status, origin, confidence, content_hash, created_at, relation
+                 ) VALUES (?1, 'project', ?2, 'Title', 'Body', '', NULL, '[]', 'pending', 'scan', 1.0, ?1, 100, 'new')",
                 params![id, project_id],
             )
             .unwrap();
@@ -65,3 +64,8 @@ async fn candidate_pages_are_stable_across_equal_timestamps_and_project_scoped()
     }
     assert_eq!(seen, ["candidate_c", "candidate_b", "candidate_a"]);
 }
+
+#[path = "support/memory_v2.rs"]
+mod memory_v2;
+
+use memory_v2::configure_persisted as run_migrations;

@@ -11,12 +11,13 @@ use memory_v2::migrated_database;
 #[test]
 fn candidate_evidence_resolves_the_referenced_session_event() {
     let mut conn = migrated_database();
+    let project = memory_v2::project(&conn, "alpha");
     let trajectory = insert_or_get_trajectory(
         &mut conn,
         "user",
         "antigravity",
         "conv-1",
-        Some("proj_alpha"),
+        Some(&project.project_id),
         "hash",
         1_000,
         "full_auto",
@@ -41,9 +42,9 @@ fn candidate_evidence_resolves_the_referenced_session_event() {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO memory_candidates (id, scope_kind, scope_id, title, body, status, origin, confidence, content_hash, created_at)
-         VALUES ('cand_1', 'project', 'proj_alpha', 'Regenerate code', 'Run the codegen script.', 'pending', 'scan', 1.0, 'c', 0)",
-        [],
+        "INSERT INTO memory_candidates (id, scope_kind, scope_id, title, body, status, origin, confidence, content_hash, created_at, relation)
+         VALUES ('cand_1', 'project', ?1, 'Regenerate code', 'Run the codegen script.', 'pending', 'scan', 1.0, 'c', 0, 'new')",
+        [&project.project_id],
     )
     .unwrap();
     conn.execute(

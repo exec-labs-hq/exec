@@ -13,6 +13,7 @@ pub struct TurnSettlement<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeReconciliationPlan {
     pub mode: String,
+    pub native_turn_id: Option<String>,
 }
 
 /// Why a ledger write was refused.

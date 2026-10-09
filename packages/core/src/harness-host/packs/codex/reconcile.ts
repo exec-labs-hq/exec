@@ -192,6 +192,7 @@ export async function reconcileCodexSession(
   content: ArtifactContentClient | undefined,
   emit: (turnId: string, eventId: string, event: HarnessEvent) => Promise<void>,
   codexHome?: string,
+  nativeTurnId?: string,
 ): Promise<void> {
   if (session.transcriptProtocol !== 'v2') {
     throw new AdapterError(
@@ -216,8 +217,20 @@ export async function reconcileCodexSession(
     );
   }
 
-  const targetTurnId = bound.turnIdMap.get(execTurnId) ?? bound.activeTurnId ?? undefined;
+  const mappedTurnId = bound.turnIdMap.get(execTurnId);
+  if (nativeTurnId !== undefined && (
+    typeof nativeTurnId !== 'string' || nativeTurnId.length === 0 || nativeTurnId.length > 1024
+    || (mappedTurnId !== undefined && mappedTurnId !== nativeTurnId)
+  )) {
+    throw new AdapterError('invalid_request', 'The native turn does not match this task.', false);
+  }
+  const targetTurnId = nativeTurnId ?? mappedTurnId;
+  if (!targetTurnId) {
+    throw new AdapterError('unknown_session', 'This task has no verified native turn to restore.', false);
+  }
+  let observed = false;
   await streamCodexRollout(rolloutPath, bound.nativeSessionId, targetTurnId, async (rawItem, turnId) => {
+    observed = true;
     const item = normalizeRolloutItem(rawItem);
     if (item.type === 'userMessage' || item.type === 'reasoning') {
       return;
@@ -259,4 +272,7 @@ export async function reconcileCodexSession(
       await persistPreparedArtifacts(content, session, execTurnId, canonicalKey, prepared);
     }
   });
+  if (!observed) {
+    throw new AdapterError('unknown_session', 'The native history for this task is unavailable.', true);
+  }
 }

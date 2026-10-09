@@ -1,4 +1,4 @@
-//! Memory overview aggregate queries for memory.db.
+//! Memory overview aggregate queries for exec.db.
 
 use rusqlite::Connection;
 
@@ -9,13 +9,10 @@ pub fn get_memory_overview(
     conn: &Connection,
     health: ServiceHealth,
 ) -> Result<MemoryOverview, MemoryProtocolError> {
-    let total_active_memories: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM memories WHERE status = 'active'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
+    let total_active_memories = super::note_access::all_records(conn, None, None, true)?
+        .into_iter()
+        .filter(|m| m.status == exec_memory_protocol::MemoryStatus::Active)
+        .count();
 
     let pending_candidates_count: i64 = conn
         .query_row(
@@ -62,7 +59,7 @@ pub fn get_memory_overview(
         health,
         pending_candidate_count: pending_candidates_count as usize,
         total_stored_bytes: total_stored_bytes as u64,
-        active_memory_count: total_active_memories as usize,
+        active_memory_count: total_active_memories,
         total_trajectory_count: total_trajectories as usize,
         sync_state,
         queued_source_count: queued_count,

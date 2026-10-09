@@ -116,7 +116,7 @@ export function TranscriptTurn({
 
   const renderItem = (item: HarnessLedgerItem): JSX.Element => {
     const turnDurationSeconds = turn.userItem?.createdAt
-      ? Math.max(0, Math.round(((turn.projection?.completedAt ?? turn.projection?.settledAt ?? item.createdAt) - turn.userItem.createdAt) / 1000))
+      ? Math.max(0, Math.round((turn.projection?.completedAt ?? turn.projection?.settledAt ?? item.createdAt) - turn.userItem.createdAt))
       : null;
     return (
       <TranscriptItem

@@ -68,6 +68,11 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
                 "Loops guide",
                 "How an agent works one Run of a Loop and reports the result.",
             ),
+            "exec-memory-guide" => (
+                "exec-memory-guide",
+                "Memory guide",
+                "Retrieve and remember checked notes in this checkout and personal memory.",
+            ),
             other => (other, other, "Built-in Exec skill."),
         };
         map.insert(

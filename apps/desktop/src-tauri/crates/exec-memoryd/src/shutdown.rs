@@ -45,13 +45,36 @@ impl ShutdownSignal {
     }
 
     pub async fn wait(&self) {
+        self.wait_after_check(|| {}).await;
+    }
+
+    async fn wait_after_check(&self, hook: impl FnOnce()) {
+        let notified = self.notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         if self.is_triggered() {
             return;
         }
-        self.notify.notified().await;
+        hook();
+        notified.await;
     }
 
     pub async fn recv(&mut self) {
         self.wait().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn shutdown_between_check_and_wait_is_observed() {
+        let signal = ShutdownSignal::new();
+        assert!(tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            signal.wait_after_check(|| signal.trigger())
+        )
+        .await
+        .is_ok());
     }
 }

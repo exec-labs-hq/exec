@@ -3,6 +3,12 @@
   "description": "Exact reviewed baseline. Remove entries as supervised runners and explicit failure dispositions replace them; do not add entries without a concrete rationale.",
   "entries": [
     {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/agent-verify.test.mjs",
+      "fingerprint": "import { spawnSync } from 'node:child_process';",
+      "reason": "Hermetic workspace gate regression executes discrete Cargo arguments from the real gate against temporary dependency-free crates. Each invocation has a 30-second timeout, 1 MiB output cap, offline resolution, isolated target directory, and finally-block fixture cleanup."
+    },
+    {
       "rule": "direct-process-wait",
       "file": "apps/desktop/src-tauri/src/context/focused_app.rs",
       "fingerprint": "let _ = child.wait();",

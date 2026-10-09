@@ -21,7 +21,8 @@ export type MemoryEventAction =
   | 'replaced'
   | 'archived'
   | 'restored'
-  | 'blocked_attempt';
+  | 'blocked_attempt'
+  | 'recovery_resolved';
 
 export type MemoryEventVia = 'mcp' | 'ui' | 'scan_review';
 
@@ -36,10 +37,12 @@ export interface MemoryEvent {
 
 export type CandidateStatus = 'pending' | 'approved' | 'dismissed';
 
-export type CandidateOrigin = 'scan' | 'legacy';
+export type CandidateOrigin = 'scan';
 
-export type CandidateRelation = 'new' | 'adds_detail' | 'replaces' | 'possible_duplicate';
-export type CandidateApprovalRelation = Exclude<CandidateRelation, 'possible_duplicate'>;
+/** How strongly the session's own events back a suggestion; decided by the memory service. */
+export type ConfidenceLevel = 'high' | 'medium' | 'low';
+
+export type CandidateRelation = 'new' | 'adds_detail' | 'replaces';
 
 export type FeedbackRating = 'helpful' | 'harmful' | 'incorrect' | 'outdated';
 
@@ -49,7 +52,15 @@ export type CoverageLevel = 'complete' | 'partial' | 'metadata_only' | 'unavaila
 
 export type ServiceHealth = 'ready' | 'syncing' | 'degraded' | 'unavailable';
 
+export interface NoteReadRef {
+  read_token: string;
+  revision: number;
+  content_hash: string;
+}
+
 export interface MemoryRecord {
+  path?: string | null;
+  read_ref?: NoteReadRef | null;
   id: string;
   scope_kind: MemoryScopeKind;
   scope_id?: string | null;
@@ -86,6 +97,8 @@ export interface MemoryEvidenceItem {
 }
 
 export interface MemorySearchResultItem {
+  path?: string | null;
+  read_ref?: NoteReadRef | null;
   memory_id: string;
   title: string;
   body: string;
@@ -112,6 +125,8 @@ export interface MemorySearchPage {
 
 export interface ProjectSummary {
   project_id: string;
+  /** Authorized configured repository identities supplied by the native UI adapter. */
+  scope_aliases?: string[];
   display_name: string;
   memory_count: number;
   candidate_count: number;
@@ -124,6 +139,7 @@ export interface MemoryDetail {
   evidence: MemoryEvidenceItem[];
   events: MemoryEvent[];
   person_feedback?: FeedbackRating | null;
+  recovery_conflicts?: import('./recovery.js').MemoryRecoveryConflict[];
 }
 
 export interface MemoryListCounts {
@@ -150,10 +166,11 @@ export interface MemoryCandidateRecord {
   status: CandidateStatus;
   origin: CandidateOrigin;
   confidence: number;
+  confidence_level: ConfidenceLevel;
   created_at: number;
   reviewed_at?: number | null;
   source_trajectory_id?: string | null;
-  relation?: CandidateRelation | null;
+  relation: CandidateRelation;
   target_memory_id?: string | null;
   writer_harness_id?: string | null;
   scores?: Record<string, unknown> | null;
@@ -209,8 +226,10 @@ export interface TrajectoryPage {
 }
 
 export interface TrajectoryDetail {
-  trajectory: TrajectoryRecord;
+  /** Sent with the first page only. */
+  trajectory?: TrajectoryRecord | null;
   events: TrajectoryEventRecord[];
+  next_cursor?: string | null;
 }
 
 export interface ImportStatus {

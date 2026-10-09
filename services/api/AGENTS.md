@@ -72,7 +72,8 @@ services/api/
 
 ## Local Verification Gates
 
+Run the one parallel gate runner (see `.agents/skills/fast-test-case-verify/SKILL.md`), never the commands one by one:
+
 ```bash
-cd services/api && go vet ./...
-cd services/api && go test ./...
+bash scripts/agents/agent-verify --only go
 ```

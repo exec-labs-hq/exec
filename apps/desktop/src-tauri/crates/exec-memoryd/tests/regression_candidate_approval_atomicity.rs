@@ -1,8 +1,6 @@
-//! A failed review update must never leave a memory transition behind.
+//! Published review transitions finish their runtime effects exactly once after a failure.
 
-use exec_memory_protocol::{
-    Actor, CandidateOrigin, CandidateStatus, MemoryDraft, MemoryScopeKind, RawDraft, Via,
-};
+use exec_memory_protocol::{Actor, CandidateStatus, MemoryDraft, MemoryScopeKind, RawDraft, Via};
 use exec_memoryd::db::queries_candidate::{approve_candidate, get_candidate, CandidateApproval};
 use exec_memoryd::db::queries_memory::insert_memory;
 use rusqlite::{params, Connection};
@@ -30,7 +28,7 @@ fn row_count(conn: &Connection, table: &str) -> i64 {
     .unwrap()
 }
 
-fn assert_rollback(relation: &str) {
+fn assert_recovery(relation: &str) {
     let mut conn = memory_v2::migrated_database();
     let target = if relation == "new" {
         None
@@ -46,13 +44,8 @@ fn assert_rollback(relation: &str) {
             .unwrap(),
         )
     };
-    let candidate = memory_v2::seed_candidate(
-        &conn,
-        &draft("Candidate", "New detail."),
-        CandidateOrigin::Scan,
-        0.9,
-    )
-    .unwrap();
+    let candidate =
+        memory_v2::seed_candidate(&conn, &draft("Candidate", "New detail."), 0.9).unwrap();
     conn.execute(
         "UPDATE memory_candidates SET relation = ?1, target_memory_id = ?2 WHERE id = ?3",
         params![
@@ -62,8 +55,7 @@ fn assert_rollback(relation: &str) {
         ],
     )
     .unwrap();
-    let memory_count = row_count(&conn, "memories");
-    let event_count = row_count(&conn, "memory_events");
+    let initial_receipts = row_count(&conn, "memory_operation_receipts");
     conn.execute_batch(
         "CREATE TRIGGER fail_candidate_approval BEFORE UPDATE OF status ON memory_candidates
          WHEN NEW.status = 'approved'
@@ -71,31 +63,58 @@ fn assert_rollback(relation: &str) {
     )
     .unwrap();
 
-    assert!(approve_candidate(&mut conn, &candidate.id, CandidateApproval::default()).is_err());
-
-    assert_eq!(row_count(&conn, "memories"), memory_count);
-    assert_eq!(row_count(&conn, "memory_events"), event_count);
+    let approval = CandidateApproval {
+        read_ref: target.as_ref().and_then(|m| m.read_ref.as_ref()),
+        ..Default::default()
+    };
+    assert!(approve_candidate(&mut conn, &candidate.id, approval).is_err());
+    assert_eq!(
+        row_count(&conn, "memory_operation_receipts"),
+        initial_receipts
+    );
     assert_eq!(
         get_candidate(&conn, &candidate.id).unwrap().status,
         CandidateStatus::Pending
     );
+    assert_eq!(row_count(&conn, "memory_audit_events"), 0);
+    conn.execute_batch("DROP TRIGGER fail_candidate_approval")
+        .unwrap();
+    exec_memoryd::db::write_operations::recover_pending(&mut conn).unwrap();
+    exec_memoryd::db::write_operations::recover_pending(&mut conn).unwrap();
+    assert_eq!(
+        get_candidate(&conn, &candidate.id).unwrap().status,
+        CandidateStatus::Approved
+    );
+    assert_eq!(
+        row_count(&conn, "memory_operation_receipts"),
+        initial_receipts + 1
+    );
+    assert_eq!(
+        memory_v2::memory_count(&conn),
+        if relation == "replaces" { 2 } else { 1 }
+    );
     if let Some(target) = target {
         let after = exec_memoryd::db::queries_memory::get_memory(&conn, &target.id, None).unwrap();
-        assert_eq!(after, target, "the target transition must be rolled back");
+        if relation == "adds_detail" {
+            assert_eq!(after.body, "Existing detail.\nNew detail.");
+            assert_eq!(after.revision, target.revision + 1);
+        } else {
+            assert_eq!(after.status, exec_memory_protocol::MemoryStatus::Superseded);
+        }
     }
 }
 
 #[test]
-fn failed_new_approval_rolls_back_created_memory() {
-    assert_rollback("new");
+fn failed_new_approval_recovers_created_memory_once() {
+    assert_recovery("new");
 }
 
 #[test]
-fn failed_adds_detail_approval_rolls_back_extension() {
-    assert_rollback("adds_detail");
+fn failed_adds_detail_approval_recovers_extension_once() {
+    assert_recovery("adds_detail");
 }
 
 #[test]
-fn failed_replaces_approval_rolls_back_replacement() {
-    assert_rollback("replaces");
+fn failed_replaces_approval_recovers_replacement_once() {
+    assert_recovery("replaces");
 }

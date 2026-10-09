@@ -1,24 +1,18 @@
-//! Memory search execution using a precision-first FTS plan and relative ranking.
-
-use exec_memory_protocol::errors::MemoryProtocolError;
+//! Precision-first FTS5 search over the current authorized note snapshot.
+use super::{
+    fts::Snapshot,
+    lexical::{self, Document},
+    plan::from_index,
+    rank::{calculate_score, relevance_floor, ScoringInput},
+    snippets::extract_why_matched,
+};
 use exec_memory_protocol::responses::MemorySearchPage;
-use exec_memory_protocol::types::{MemorySearchResultItem, MemoryStatus};
-use rusqlite::{params_from_iter, types::Value, Connection};
+use exec_memory_protocol::{
+    CheckoutContext, MemoryProtocolError, MemoryRecord, MemorySearchResultItem, MemoryStatus,
+};
+use rusqlite::Connection;
 
-use super::metadata::{empty_page, known_labels, selected_project};
-use super::plan::{build_plan, scope_clause, status_name, QueryAttempt};
-use super::query::build_fts5_query;
-use super::rank::{calculate_score, relevance_floor, ScoringInput};
-use super::recent::page as recent_page;
-use super::snippets::extract_why_matched;
-use crate::db::queries_memory::parse_scope;
-use crate::db::queries_memory_state::split_labels;
-
-const DEFAULT_LIMIT: usize = 5;
-const MAX_RESULTS: usize = 20;
 const MAX_CANDIDATES: usize = 200;
-const MAX_QUERY_BYTES: usize = 2_000;
-
 #[derive(Debug, Default)]
 pub struct SearchOptions<'a> {
     pub query: &'a str,
@@ -28,55 +22,9 @@ pub struct SearchOptions<'a> {
     pub status: Option<MemoryStatus>,
     pub include_global: bool,
     pub limit: Option<usize>,
+    pub checkout: Option<&'a CheckoutContext>,
 }
 
-struct Hit {
-    id: String,
-    scope_kind: exec_memory_protocol::MemoryScopeKind,
-    scope_id: Option<String>,
-    project_name: Option<String>,
-    title: String,
-    body: String,
-    labels: Vec<String>,
-    applies_when: Option<String>,
-    refs: Vec<String>,
-    helpful: u32,
-    harmful: u32,
-    updated_at: i64,
-    bm25: f64,
-}
-
-fn internal(error: impl ToString) -> MemoryProtocolError {
-    MemoryProtocolError::Internal(error.to_string())
-}
-
-fn map_hit(row: &rusqlite::Row) -> rusqlite::Result<Hit> {
-    let scope: String = row.get(1)?;
-    let labels: String = row.get(6)?;
-    let refs: String = row.get(8)?;
-    Ok(Hit {
-        id: row.get(0)?,
-        scope_kind: parse_scope(&scope),
-        scope_id: row.get(2)?,
-        project_name: row.get(3)?,
-        title: row.get(4)?,
-        body: row.get(5)?,
-        labels: split_labels(&labels),
-        applies_when: row.get(7)?,
-        refs: serde_json::from_str(&refs).unwrap_or_default(),
-        helpful: row.get(9)?,
-        harmful: row.get(10)?,
-        updated_at: row.get(11)?,
-        bm25: row.get(12)?,
-    })
-}
-
-const HIT_COLUMNS: &str = "m.id, m.scope_kind, m.scope_id,
-    CASE WHEN m.scope_kind = 'project' THEN COALESCE(p.display_name, 'Unnamed project') END,
-    m.title, m.body, m.labels, m.applies_when, m.refs_json,
-    m.helpful_count, m.harmful_count, m.updated_at";
-
-/// Compatibility helper for existing internal callers.
 pub fn execute_search(
     conn: &Connection,
     query: &str,
@@ -91,7 +39,7 @@ pub fn execute_search(
             project_id,
             include_global,
             limit: Some(limit),
-            ..SearchOptions::default()
+            ..Default::default()
         },
     )
     .map(|page| page.results)
@@ -101,11 +49,36 @@ pub fn execute_search_v2(
     conn: &Connection,
     options: &SearchOptions<'_>,
 ) -> Result<MemorySearchPage, MemoryProtocolError> {
-    let task = options.task.filter(|task| !task.trim().is_empty());
+    let (docs, count) = lexical::snapshot(conn, options)?;
+    let mut page = from_snapshot(conn, options, docs, 20)?;
+    if let Some(project) = &mut page.project {
+        project.memory_count = count;
+    }
+    Ok(page)
+}
+
+pub(crate) fn from_snapshot(
+    conn: &Connection,
+    options: &SearchOptions<'_>,
+    docs: Vec<Document>,
+    max_return: usize,
+) -> Result<MemorySearchPage, MemoryProtocolError> {
+    let mut page = rank_snapshot(conn, options, &docs, max_return)?;
+    super::read_results::hydrate(conn, &mut page, &docs)?;
+    Ok(page)
+}
+
+pub(crate) fn rank_snapshot(
+    conn: &Connection,
+    options: &SearchOptions<'_>,
+    docs: &[Document],
+    max_return: usize,
+) -> Result<MemorySearchPage, MemoryProtocolError> {
+    let task = options.task.filter(|t| !t.trim().is_empty());
     let query = options.query.trim();
-    if query.len() > MAX_QUERY_BYTES || task.is_some_and(|task| task.len() > MAX_QUERY_BYTES) {
+    if query.len() > 2000 || task.is_some_and(|t| t.len() > 2000) || options.labels.len() > 4 {
         return Err(MemoryProtocolError::InvalidRequest(
-            "Memory search text is too long".into(),
+            "Memory search filters exceed their limits".into(),
         ));
     }
     let raw = if query.is_empty() {
@@ -113,182 +86,161 @@ pub fn execute_search_v2(
     } else {
         query
     };
-    let status = options.status.unwrap_or(MemoryStatus::Active);
-    let limit = options.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_RESULTS);
-    let plan = build_plan(
-        conn,
-        raw,
-        query.is_empty() && task.is_some(),
-        options.project_id,
-        options.include_global,
-        status,
-    )?;
-    let Some(plan) = plan else {
-        return if raw.is_empty() {
-            recent_page(
-                conn,
-                options.project_id,
-                options.include_global,
-                status,
-                limit,
-            )
-        } else {
-            empty_page(conn, options.project_id, options.include_global, status)
-        };
+    let index = Snapshot::synchronize(conn, docs)?;
+    let limit = options.limit.unwrap_or(5).clamp(1, max_return);
+    let mut labels = docs
+        .iter()
+        .flat_map(|doc| doc.memory.labels.clone())
+        .collect::<Vec<_>>();
+    labels.sort();
+    labels.dedup();
+    labels.truncate(50);
+    let mut page = MemorySearchPage {
+        results: vec![],
+        next_cursor: None,
+        truncated: false,
+        total_matches: 0,
+        refine_hint: None,
+        known_labels: labels,
+        reranked: false,
+        project: super::metadata::selected_project(conn, options.project_id)?,
     };
-
-    let mut hits = execute_attempt(conn, &plan.primary, options, status)?;
+    let Some(plan) = from_index(raw, query.is_empty() && task.is_some(), &index)? else {
+        if raw.is_empty() {
+            let mut recent = docs.iter().collect::<Vec<_>>();
+            recent.sort_by(|a, b| {
+                b.memory
+                    .updated_at
+                    .cmp(&a.memory.updated_at)
+                    .then(a.memory.id.cmp(&b.memory.id))
+            });
+            page.total_matches = recent.len();
+            page.truncated = recent.len() > limit;
+            page.results = recent
+                .into_iter()
+                .take(limit)
+                .map(|doc| {
+                    item(
+                        doc.memory.clone(),
+                        0.5,
+                        vec!["recent".into()],
+                        page.project.as_ref().map(|p| p.display_name.as_str()),
+                    )
+                })
+                .collect();
+        }
+        index.commit()?;
+        return Ok(page);
+    };
+    let candidate_limit = MAX_CANDIDATES.max(max_return);
+    let mut hits = index.search(&plan.primary, candidate_limit)?;
     if hits.len() < 3 {
         if let Some(relaxed) = &plan.relaxed {
-            hits = execute_attempt(conn, relaxed, options, status)?;
+            hits = index.search(relaxed, candidate_limit)?;
         }
     }
     if hits.is_empty() {
         if let Some(fallback) = &plan.fallback {
-            hits = execute_attempt(conn, fallback, options, status)?;
+            hits = index.search(fallback, candidate_limit)?;
         }
     }
-
-    let total_matches = hits.len().min(MAX_CANDIDATES);
-    let best_bm25 = hits.iter().map(|hit| hit.bm25.abs()).fold(0.0, f64::max);
-    let mut results = hits
+    hits.sort_by(|a, b| {
+        b.1.total_cmp(&a.1)
+            .then(docs[a.0].memory.id.cmp(&docs[b.0].memory.id))
+    });
+    hits.truncate(MAX_CANDIDATES.max(max_return));
+    let best = hits.iter().map(|h| h.1).fold(0.0, f64::max);
+    page.total_matches = hits.len();
+    page.results = hits
         .into_iter()
-        .map(|hit| ranked_item(hit, &plan.terms, options.project_id, best_bm25))
-        .collect::<Vec<_>>();
-    results.sort_by(|left, right| right.score.total_cmp(&left.score));
-    let floor = results
+        .map(|(index, bm25)| {
+            let memory = &docs[index].memory;
+            let score = calculate_score(&ScoringInput {
+                bm25,
+                best_bm25: best,
+                scope_kind: memory.scope_kind,
+                scope_id: memory.scope_id.as_deref(),
+                target_project_id: options.project_id,
+                query_tokens: &plan.terms,
+                title: &memory.title,
+                labels: &memory.labels,
+                applies_when: memory.applies_when.as_deref(),
+                refs: &memory.refs,
+                helpful_count: memory.helpful_count,
+                harmful_count: memory.harmful_count,
+                updated_at: memory.updated_at,
+            });
+            let why = extract_why_matched(
+                &plan.terms,
+                &memory.title,
+                &memory.body,
+                &memory.labels,
+                memory.applies_when.as_deref(),
+                &memory.refs,
+            );
+            item(
+                memory.clone(),
+                score,
+                why,
+                page.project.as_ref().map(|p| p.display_name.as_str()),
+            )
+        })
+        .collect();
+    page.results.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then(a.memory_id.cmp(&b.memory_id))
+    });
+    let floor = page
+        .results
         .first()
-        .map(|result| relevance_floor(result.score))
+        .map(|r| relevance_floor(r.score))
         .unwrap_or(1.0);
-    results.retain(|result| result.score >= floor);
-    results.truncate(limit);
-
-    let refine_hint = (plan.broad || total_matches > limit).then(|| {
+    page.results.retain(|r| r.score >= floor);
+    page.results.truncate(limit);
+    page.truncated = page.total_matches > page.results.len();
+    page.refine_hint = (plan.broad || page.total_matches > limit).then(|| {
         format!(
-            "{total_matches} memories match. Add a distinctive word such as a tool, a file, or an error string."
+            "{} memories match. Add a distinctive word such as a tool, a file, or an error string.",
+            page.total_matches
         )
     });
-    Ok(MemorySearchPage {
-        truncated: total_matches > results.len(),
-        results,
-        next_cursor: None,
-        total_matches,
-        refine_hint,
-        known_labels: known_labels(conn, options.project_id, options.include_global, status)?,
-        reranked: false,
-        project: selected_project(conn, options.project_id)?,
-    })
+    index.commit()?;
+    Ok(page)
 }
-
-fn execute_attempt(
-    conn: &Connection,
-    attempt: &QueryAttempt,
-    options: &SearchOptions<'_>,
-    status: MemoryStatus,
-) -> Result<Vec<Hit>, MemoryProtocolError> {
-    let Some(expression) = build_fts5_query(&attempt.terms, attempt.mode) else {
-        return Ok(Vec::new());
-    };
-    let mut values = vec![
-        Value::Text(expression),
-        Value::Text(status_name(status).to_string()),
-    ];
-    let Some(scope) = scope_clause(
-        "m.",
-        options.project_id,
-        options.include_global,
-        &mut values,
-    ) else {
-        return Ok(Vec::new());
-    };
-    let labels = options
-        .labels
-        .iter()
-        .filter(|label| !label.trim().is_empty())
-        .collect::<Vec<_>>();
-    let label_filters = labels
-        .iter()
-        .map(|_| "(' ' || lower(m.labels) || ' ') LIKE '% ' || lower(?) || ' %'")
-        .collect::<Vec<_>>();
-    values.extend(
-        labels
-            .into_iter()
-            .map(|label| Value::Text(label.trim().to_string())),
-    );
-    let sql = format!(
-        "SELECT {HIT_COLUMNS}, bm25(memory_fts, 0.0, 5.0, 1.0, 3.0) AS bm25_score
-         FROM memory_fts
-         JOIN memories m ON m.id = memory_fts.memory_id
-         LEFT JOIN memory_projects p ON p.project_id = m.scope_id
-         WHERE memory_fts MATCH ? AND m.status = ? AND {scope}{}
-         ORDER BY bm25_score ASC, m.id ASC
-         LIMIT {MAX_CANDIDATES}",
-        if label_filters.is_empty() {
-            String::new()
-        } else {
-            format!(" AND {}", label_filters.join(" AND "))
-        }
-    );
-    let mut statement = conn.prepare(&sql).map_err(internal)?;
-    let hits = statement
-        .query_map(params_from_iter(values), map_hit)
-        .map_err(internal)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(internal)?;
-    Ok(hits)
-}
-
-fn ranked_item(
-    hit: Hit,
-    query_terms: &[String],
-    project_id: Option<&str>,
-    best_bm25: f64,
+pub(crate) fn item(
+    memory: MemoryRecord,
+    score: f64,
+    why_matched: Vec<String>,
+    project_name: Option<&str>,
 ) -> MemorySearchResultItem {
-    let score = calculate_score(&ScoringInput {
-        bm25: hit.bm25,
-        best_bm25,
-        scope_kind: hit.scope_kind,
-        scope_id: hit.scope_id.as_deref(),
-        target_project_id: project_id,
-        query_tokens: query_terms,
-        title: &hit.title,
-        labels: &hit.labels,
-        applies_when: hit.applies_when.as_deref(),
-        refs: &hit.refs,
-        helpful_count: hit.helpful,
-        harmful_count: hit.harmful,
-        updated_at: hit.updated_at,
-    });
-    let why_matched = extract_why_matched(
-        query_terms,
-        &hit.title,
-        &hit.body,
-        &hit.labels,
-        hit.applies_when.as_deref(),
-        &hit.refs,
-    );
     MemorySearchResultItem {
-        memory_id: hit.id,
-        title: hit.title,
-        body: truncate_utf8(&hit.body, 800),
-        labels: hit.labels.clone(),
-        applies_when: hit.applies_when.clone(),
-        scope: hit.scope_kind,
-        scope_id: hit.scope_id,
-        project_name: hit.project_name,
+        memory_id: memory.id,
+        title: memory.title,
+        body: truncate(&memory.body, 800),
+        labels: memory.labels,
+        applies_when: memory.applies_when,
+        scope: memory.scope_kind,
+        scope_id: memory.scope_id,
+        project_name: if memory.scope_kind == exec_memory_protocol::MemoryScopeKind::Project {
+            project_name.map(str::to_string)
+        } else {
+            None
+        },
         why_matched,
-        updated_at: hit.updated_at,
+        updated_at: memory.updated_at,
         score,
+        path: memory.path,
+        read_ref: memory.read_ref,
     }
 }
-
-fn truncate_utf8(value: &str, max_bytes: usize) -> String {
-    if value.len() <= max_bytes {
-        return value.to_string();
+pub(crate) fn truncate(value: &str, max: usize) -> String {
+    if value.len() <= max {
+        return value.into();
     }
-    let mut end = max_bytes;
+    let mut end = max;
     while !value.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}…", &value[..end])
+    format!("{}...", &value[..end])
 }

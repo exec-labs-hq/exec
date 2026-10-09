@@ -21,6 +21,7 @@ pub(crate) mod harness_stream;
 mod memory;
 mod memory_args;
 mod memory_candidates;
+mod memory_scope;
 mod memory_sources;
 mod notifications;
 mod operation;

@@ -15,7 +15,7 @@ describe('CandidateReviewCard', () => {
       labels: [],
       refs: [],
       status: 'pending',
-      origin: 'scan',
+      origin: 'scan', relation: 'new', confidence_level: 'high',
       confidence: 0.9,
       created_at: Math.floor(Date.now() / 1000) - 3_600,
       writer_harness_id: 'claude_code',

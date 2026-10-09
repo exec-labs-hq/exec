@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 pub struct MemoryConfig {
     pub data_dir: PathBuf,
     pub db_path: PathBuf,
+    pub notes_root: PathBuf,
+    pub recovery_dir: PathBuf,
+    pub parent_lifetime_stdin: bool,
+    pub owner_token: Option<String>,
     pub query_socket_path: PathBuf,
     pub ingest_socket_path: PathBuf,
     pub spool_dir: PathBuf,
@@ -24,7 +28,14 @@ impl MemoryConfig {
         let home_dir = std::env::var("HOME").ok().map(PathBuf::from);
         let socket_dir = Self::resolve_socket_dir(&dir);
         Self {
-            db_path: dir.join("memory.db"),
+            db_path: dir.parent().unwrap_or(&dir).join("exec.db"),
+            notes_root: home_dir
+                .as_ref()
+                .map(|home| home.join("exec/memory"))
+                .unwrap_or_else(|| dir.join("notes")),
+            recovery_dir: dir.join("spool/note-recovery"),
+            parent_lifetime_stdin: false,
+            owner_token: None,
             query_socket_path: socket_dir.join("memory.sock"),
             ingest_socket_path: socket_dir.join("memory-ingest.sock"),
             spool_dir: dir.join("spool"),
@@ -45,11 +56,6 @@ impl MemoryConfig {
             hash = hash.wrapping_mul(0x100_0000_01b3);
         }
         let dir = PathBuf::from("/tmp").join(format!("em-{:012x}", hash & 0xffff_ffff_ffff));
-        let _ = fs::create_dir_all(&dir);
-        #[cfg(unix)]
-        {
-            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-        }
         dir
     }
 
@@ -67,14 +73,15 @@ impl MemoryConfig {
 
     /// Initializes data directories with strict permissions (0700).
     pub fn initialize_directories(&self) -> std::io::Result<()> {
-        fs::create_dir_all(&self.data_dir)?;
-        fs::set_permissions(&self.data_dir, fs::Permissions::from_mode(0o700))?;
-
-        fs::create_dir_all(&self.spool_dir)?;
-        fs::set_permissions(&self.spool_dir, fs::Permissions::from_mode(0o700))?;
-
-        fs::create_dir_all(&self.backup_dir)?;
-        fs::set_permissions(&self.backup_dir, fs::Permissions::from_mode(0o700))?;
+        for path in [
+            &self.data_dir,
+            &self.spool_dir,
+            &self.recovery_dir,
+            &self.notes_root,
+            &Self::resolve_socket_dir(&self.data_dir),
+        ] {
+            crate::notes::dir::Dir::open(path, true, true).map_err(std::io::Error::other)?;
+        }
 
         Ok(())
     }
