@@ -44,7 +44,7 @@ export function SidebarRepositoryGroup({
   const [collapsed, setCollapsed] = useState(true);
 
   return (
-    <div className="mb-2">
+    <div className="mb-0.5">
       <div className="group/repo flex items-center gap-1.5 rounded-sm pl-1.5 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
         <button
           type="button"

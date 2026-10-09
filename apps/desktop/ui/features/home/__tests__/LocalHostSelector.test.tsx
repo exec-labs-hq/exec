@@ -11,13 +11,14 @@ test('LocalHostSelector renders trigger with laptop icon and computer status', (
   expect(markup).toContain('lucide-laptop-minimal');
 });
 
-test('LocalHostSelector renders popover with host name and disabled connect action when open', () => {
+test('LocalHostSelector renders popover with host name and connect host slot when open', () => {
   const markup = renderToStaticMarkup(<LocalHostSelector defaultOpen />);
   expect(markup).toContain('role="dialog"');
   expect(markup).toContain('Local');
   expect(markup).toContain('This Mac');
   expect(markup).toContain('Abduls-MacBook-Pro.local');
-  expect(markup).toContain('Connect new host (coming soon)');
-  expect(markup).toContain('disabled=""');
+  expect(markup).toContain('Connect new host');
+  expect(markup).toContain('Coming soon');
+  expect(markup).toContain('hover:border-primary/40');
 });
 

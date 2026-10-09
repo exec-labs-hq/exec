@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
 
 import { LaptopGlyph, NewGlyph } from '../../../components/icons/index.js';
 import { getLocalHostname } from '../../../platform/tauri/app.js';
@@ -72,27 +73,25 @@ export function LocalHostSelector({
         <div
           role="dialog"
           aria-label="Host connection"
-          className="absolute top-[calc(100%+8px)] left-0 z-50 w-[320px] overflow-hidden rounded-[14px] border border-border-strong bg-card/95 p-2.5 shadow-floating backdrop-blur-2xl"
+          className="absolute top-[calc(100%+8px)] left-0 z-50 w-[232px] overflow-hidden rounded-card border border-border-strong bg-card/95 p-1.5 shadow-floating backdrop-blur-2xl"
         >
-          <div className="px-2 pt-1 pb-2 text-[12px] font-medium text-muted-foreground">
+          <div className="px-1.5 pt-0.5 pb-1 text-[11px] font-medium text-muted-foreground">
             Local
           </div>
-          <div className="flex items-center gap-2 rounded-lg bg-muted/70 px-3 py-2 text-[13px] text-foreground">
-            <span className="size-2.5 shrink-0 rounded-full bg-emerald-500" />
+          <div className="flex items-center gap-1.5 rounded-sm bg-muted/70 px-2 py-1.5 text-[12px] text-foreground">
+            <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
             <span className="font-semibold text-foreground">This Mac</span>
             <span className="text-muted-foreground/60">•</span>
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{hostname}</span>
           </div>
-          <div className="-mx-2.5 my-2 border-t border-border" />
-          <button
-            type="button"
-            disabled
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1 text-left text-[13px] text-muted-foreground/60 cursor-not-allowed"
-            aria-disabled="true"
-          >
-            <Icon icon={NewGlyph} size="sm" color="inherit" />
-            <span>Connect new host (coming soon)</span>
-          </button>
+          <div className="-mx-1.5 my-1.5 border-t border-border" />
+          <EmptyStateCard
+            variant="slot"
+            icon={NewGlyph}
+            title="Connect new host"
+            description="Coming soon"
+            ariaLabel="Connect new host (coming soon)"
+          />
         </div>
       )}
     </div>
