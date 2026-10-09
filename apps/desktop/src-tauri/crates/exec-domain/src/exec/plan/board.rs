@@ -51,6 +51,8 @@ pub struct PlanBoardItem {
     pub updated_at: String,
     /// The chat of the local Loop that owns this folder, filled by the store.
     pub thread_id: Option<String>,
+    /// The harness of the chat that first wrote this plan, filled by the store.
+    pub author_harness_id: Option<String>,
     /// The chat whose worktree holds the copy the board shows, filled by the
     /// store. "Open in editor" opens the plan there, so a person edits exactly
     /// the copy they see, which is also the copy that chat's agent reads.
@@ -106,6 +108,7 @@ pub fn board_item(plan: &ScannedPlan) -> PlanBoardItem {
             .map(|header| header.updated.clone())
             .unwrap_or_default(),
         thread_id: None,
+        author_harness_id: None,
         workspace_thread_id: None,
         checklist_done: done,
         checklist_total: total,

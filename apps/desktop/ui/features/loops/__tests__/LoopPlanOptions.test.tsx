@@ -17,7 +17,7 @@ let host:HTMLDivElement;let root:Root;
 beforeEach(()=>{Reflect.set(globalThis,'IS_REACT_ACT_ENVIRONMENT',true);host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.clearAllMocks();});
 function plan(id:string,updatedAt:string):PlanBoardItem {
-  return {folder:id,id,kind:'feature',lane:'planned',invalidReason:null,title:id,summary:'A representative plan',updatedAt,threadId:null,workspaceThreadId:null,checklistDone:0,checklistTotal:2,files:[],latestReview:null};
+  return {folder:id,id,kind:'feature',lane:'planned',invalidReason:null,title:id,summary:'A representative plan',updatedAt,threadId:null,authorHarnessId:null,workspaceThreadId:null,checklistDone:0,checklistTotal:2,files:[],latestReview:null};
 }
 test('existing plans are newest first even when the board response is grouped in another order',async()=>{
   const old=plan('OLD','2026-10-01T00:00:00Z');const latest=plan('NEW','2026-10-05T00:00:00Z');

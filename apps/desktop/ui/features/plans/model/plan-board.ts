@@ -51,6 +51,8 @@ export interface PlanBoardItem {
   updatedAt: string;
   /** The chat that wrote this plan, or null. */
   threadId: string | null;
+  /** The harness of the chat that first wrote this plan, or null. */
+  authorHarnessId: string | null;
   /** The chat whose worktree holds the copy shown, where "Open in editor" opens it. */
   workspaceThreadId: string | null;
   checklistDone: number;
@@ -120,6 +122,7 @@ function decodeItem(value: unknown): PlanBoardItem {
     summary: text(item.summary, 'summary'),
     updatedAt: text(item.updated_at, 'updated_at'),
     threadId: nullableText(item.thread_id, 'thread_id'),
+    authorHarnessId: nullableText(item.author_harness_id, 'author_harness_id'),
     workspaceThreadId: nullableText(item.workspace_thread_id, 'workspace_thread_id'),
     checklistDone: count(item.checklist_done, 'checklist_done'),
     checklistTotal: count(item.checklist_total, 'checklist_total'),

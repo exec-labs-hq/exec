@@ -21,7 +21,7 @@ const seenStatuses: string[] = [];
 function plan(id: string, lane: PlanBoardItem['lane']): PlanBoardItem {
   return {
     folder: `${id}-x`, id, kind: 'feature', lane, invalidReason: null, title: id, summary: '',
-    updatedAt: '', threadId: null, workspaceThreadId: null, checklistDone: 0, checklistTotal: 0, files: [],
+    updatedAt: '', threadId: null, authorHarnessId: null, workspaceThreadId: null, checklistDone: 0, checklistTotal: 0, files: [],
     latestReview: null,
   };
 }

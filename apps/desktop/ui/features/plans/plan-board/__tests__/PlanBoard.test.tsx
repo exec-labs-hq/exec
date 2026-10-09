@@ -67,6 +67,15 @@ test('renders five lanes with each plan in the lane its header names', async () 
   expect(host.querySelectorAll('[data-plan-card]')).toHaveLength(3);
 });
 
+test('a card shows its author harness icon only when the author is known', async () => {
+  setState({ items: [planItem({ folder: 'EXE-1-x', id: 'EXE-1', authorHarnessId: 'codex' }), planItem({ folder: 'EXE-2-x', id: 'EXE-2', authorHarnessId: null })] });
+  await render();
+
+  const cards = host.querySelectorAll('[data-plan-card]');
+  expect(cards[0]?.querySelector('[data-plan-author] img')?.getAttribute('alt')).toBe('Written by Codex');
+  expect(cards[1]?.querySelector('[data-plan-author]')).toBeNull();
+});
+
 test('shows the loading, empty, no-repository, and error states from the Design PRD', async () => {
   setState({ status: 'loading' });
   await render();

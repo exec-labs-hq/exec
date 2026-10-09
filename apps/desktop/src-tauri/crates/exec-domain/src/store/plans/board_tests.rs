@@ -143,6 +143,18 @@ fn board_chat_comes_from_plan_sessions() {
     assert_eq!(thread(owned).as_deref(), Some("thread-1"));
     assert_eq!(thread("EXE-1-teammate-plan"), None);
     assert_eq!(thread("EXE-77-nobody"), None);
+
+    let author = |folder: &str| {
+        board
+            .items
+            .iter()
+            .find(|i| i.folder == folder)
+            .unwrap()
+            .author_harness_id
+            .clone()
+    };
+    assert_eq!(author(owned).as_deref(), Some("codex"));
+    assert_eq!(author("EXE-1-teammate-plan"), None);
 }
 
 #[test]

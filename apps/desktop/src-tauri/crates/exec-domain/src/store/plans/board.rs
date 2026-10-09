@@ -32,6 +32,22 @@ const PLAN_CHAT_QUERY: &str = "
   WHERE session.user_id = ?1 AND session.repository_id = ?2
   GROUP BY session.plan_folder";
 
+/// The harness of the first chat that wrote each plan folder. Unlike the chat
+/// above, it survives that chat being closed: the author does not change.
+const PLAN_AUTHOR_QUERY: &str = "
+  SELECT session.plan_folder,
+    (SELECT conversation.harness_id
+     FROM plan_sessions AS first
+     JOIN conversations AS conversation
+       ON conversation.id = first.conversation_id AND conversation.user_id = first.user_id
+     WHERE first.user_id = session.user_id AND first.repository_id = session.repository_id
+       AND first.plan_folder = session.plan_folder
+     ORDER BY first.created_at_ms ASC, first.conversation_id ASC
+     LIMIT 1)
+  FROM plan_sessions AS session
+  WHERE session.user_id = ?1 AND session.repository_id = ?2
+  GROUP BY session.plan_folder";
+
 impl Store {
     /// One card per plan folder in the project, newest first.
     pub fn plan_board(
@@ -40,7 +56,8 @@ impl Store {
         repository_id: &str,
     ) -> Result<PlanBoard, ArtifactQueryError> {
         let project = self.artifact_project(user_id, repository_id)?;
-        let chats = self.plan_chats(user_id, repository_id)?;
+        let chats = self.plan_folder_values(PLAN_CHAT_QUERY, user_id, repository_id)?;
+        let authors = self.plan_folder_values(PLAN_AUTHOR_QUERY, user_id, repository_id)?;
         let scan = scan_checkouts(&project.checkouts.paths);
         let reviews = newest_by_plan(&scan_reviews(&project.checkouts.paths).reports);
         let items = scan
@@ -49,6 +66,7 @@ impl Store {
             .map(|plan| {
                 let mut item = board_item(plan);
                 item.thread_id = chats.get(&item.folder).cloned().flatten();
+                item.author_harness_id = authors.get(&item.folder).cloned().flatten();
                 item.workspace_thread_id = project.checkouts.threads[plan.checkout].clone();
                 item.latest_review = reviews.get(&item.folder).cloned();
                 item
@@ -87,16 +105,18 @@ impl Store {
         locate_folder(&project.checkouts.paths, folder).ok_or(ArtifactQueryError::FileUnavailable)
     }
 
-    /// Plan folder to the chat that wrote it. Folders from other people's
-    /// sessions, even with the same key, have no entry.
-    fn plan_chats(
+    /// Plan folder to one value of the session that wrote it, as chosen by
+    /// `query`. Folders from other people's sessions, even with the same key,
+    /// have no entry.
+    fn plan_folder_values(
         &self,
+        query: &str,
         user_id: &str,
         repository_id: &str,
     ) -> Result<HashMap<String, Option<String>>, ArtifactQueryError> {
         let connection = self.lock_connection().map_err(artifact_storage)?;
         let mut statement = connection
-            .prepare(PLAN_CHAT_QUERY)
+            .prepare(query)
             .map_err(artifact_storage)?;
         let rows = statement
             .query_map(params![user_id, repository_id], |row| {

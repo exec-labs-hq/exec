@@ -2,6 +2,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useId, useState } from 'react';
 
+import { formatHarnessName, HarnessIcon } from '../../agents/public.js';
 import { ChevronDownGlyph, TaskListGlyph, WarningGlyph } from '../../../components/icons/index.js';
 import type { PlanBoardItem } from '../model/plan-board.js';
 import { planAttention, planKindBadge, planProgress, planReviewAttention } from '../model/plan-presentation.js';
@@ -50,6 +51,17 @@ export function PlanBoardCard({
         className="flex w-full cursor-pointer flex-col gap-1 px-3.5 pb-3 pt-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
         <span className="flex w-full items-center gap-1.5 text-[11.5px] leading-4 text-muted-foreground">
+          {item.authorHarnessId !== null && (
+            <Tooltip content={`Written by ${formatHarnessName(item.authorHarnessId)}`} hasHoverIndication={false}>
+              <span data-plan-author className="flex shrink-0">
+                <HarnessIcon
+                  harnessId={item.authorHarnessId}
+                  label={`Written by ${formatHarnessName(item.authorHarnessId)}`}
+                  size="md"
+                />
+              </span>
+            </Tooltip>
+          )}
           <span className="tabular-nums">{item.id}</span>
           {kind !== null && <><span aria-hidden="true">·</span><span data-plan-kind>{kind}</span></>}
           {(attention !== null || review !== null) && (
