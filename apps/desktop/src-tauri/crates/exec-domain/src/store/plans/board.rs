@@ -115,9 +115,7 @@ impl Store {
         repository_id: &str,
     ) -> Result<HashMap<String, Option<String>>, ArtifactQueryError> {
         let connection = self.lock_connection().map_err(artifact_storage)?;
-        let mut statement = connection
-            .prepare(query)
-            .map_err(artifact_storage)?;
+        let mut statement = connection.prepare(query).map_err(artifact_storage)?;
         let rows = statement
             .query_map(params![user_id, repository_id], |row| {
                 Ok((row.get(0)?, row.get(1)?))

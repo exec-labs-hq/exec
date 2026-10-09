@@ -33,6 +33,7 @@ export interface ProcessingResult {
   blocked_by_archive: boolean;
   nothing_reusable: boolean;
   gate_reason?: string | null;
+  harness_id?: string | null;
 }
 
 export interface ProcessingCounts {

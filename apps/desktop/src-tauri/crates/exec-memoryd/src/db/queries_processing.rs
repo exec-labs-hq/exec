@@ -138,12 +138,15 @@ fn active_items(
                 .unwrap_or_else(|| "Source sync".into()),
             ProcessingKind::Index => "Memory index".into(),
         };
+        let harness_id: Option<String> = row
+            .get::<_, Option<String>>(11)?
+            .or_else(|| row.get::<_, Option<String>>(13).ok().flatten());
         Ok(ProcessingItem {
             id: row.get(0)?,
             trajectory_id: row.get(14)?,
             kind,
             title,
-            harness_id: row.get(11)?,
+            harness_id,
             project_id: row.get(12)?,
             state: match status.as_str() {
                 "leased" | "running" => ProcessingState::Running,
@@ -198,13 +201,13 @@ fn recent_results(
     project_id: Option<&str>,
 ) -> Result<Vec<ProcessingResult>, MemoryProtocolError> {
     let sql = if project_id.is_some() {
-        "SELECT q.id, COALESCE(t.title, q.reason), q.updated_at, q.result_json
+        "SELECT q.id, COALESCE(t.title, q.reason), q.updated_at, q.result_json, t.harness_id
          FROM sync_queue q JOIN trajectories t ON q.subject_id = t.id
          WHERE q.work_kind = 'curate_trajectory' AND q.status IN ('complete', 'completed')
            AND t.project_id = ?1
          ORDER BY q.updated_at DESC LIMIT ?2"
     } else {
-        "SELECT q.id, COALESCE(t.title, q.reason), q.updated_at, q.result_json
+        "SELECT q.id, COALESCE(t.title, q.reason), q.updated_at, q.result_json, t.harness_id
          FROM sync_queue q LEFT JOIN trajectories t ON q.subject_id = t.id
          WHERE q.work_kind = 'curate_trajectory' AND q.status IN ('complete', 'completed')
          ORDER BY q.updated_at DESC LIMIT ?1"
@@ -253,6 +256,7 @@ fn recent_results(
                 .get("gate_reason")
                 .and_then(|value| value.as_str())
                 .map(str::to_string),
+            harness_id: row.get(4)?,
         })
     };
     let rows = match project_id {

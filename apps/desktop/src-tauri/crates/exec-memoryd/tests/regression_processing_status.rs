@@ -32,6 +32,7 @@ fn processing_status_reads_source_work_without_a_display_name_column() {
     assert_eq!(status.items[0].kind, ProcessingKind::Source);
     assert_eq!(status.items[0].state, ProcessingState::Queued);
     assert_eq!(status.items[0].title, "Claude Code");
+    assert_eq!(status.items[0].harness_id.as_deref(), Some("claude_code"));
 }
 
 #[test]

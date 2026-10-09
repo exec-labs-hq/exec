@@ -101,5 +101,9 @@ describe('ProcessingList', () => {
     expect(onProcess).toHaveBeenCalledWith('trajectory_1');
     expect(onRetry).toHaveBeenCalledWith('blocked');
     expect(onDismiss).toHaveBeenCalledWith('blocked');
+
+    // Both recently finished and active/attention sections render icons
+    const finishedRow = host.querySelector('section:last-of-type');
+    expect(finishedRow?.querySelector('svg, img')).not.toBeNull();
   });
 });

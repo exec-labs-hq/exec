@@ -61,6 +61,8 @@ pub struct ProcessingResult {
     pub blocked_by_archive: bool,
     pub nothing_reusable: bool,
     pub gate_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

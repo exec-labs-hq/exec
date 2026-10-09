@@ -1,6 +1,9 @@
+import { Icon } from '@astryxdesign/core/Icon';
+import { MemoryGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/HarnessIcon.js';
 import { SettingsButton } from '../../settings/public.js';
 import { attentionCopy } from './attentionCopy.js';
+import { formatMemoryAgentName } from '../model/agent-name.js';
 import type { ProcessingItem, ProcessingResult } from '../model/processing.js';
 
 export interface ProcessingRowProps {
@@ -28,6 +31,19 @@ function retryCopy(nextTryAt: number | null | undefined): string | null {
   return `Trying again in ${Math.ceil(seconds / 3_600)} hours`;
 }
 
+function ProcessingItemIcon({ item }: { item: ProcessingItem }): React.JSX.Element {
+  if (item.kind === 'index') {
+    return (
+      <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center justify-center text-icon-muted">
+        <Icon icon={MemoryGlyph} size="sm" color="inherit" />
+      </span>
+    );
+  }
+  const harnessId = item.harness_id || 'agent';
+  const label = item.harness_id ? formatMemoryAgentName(item.harness_id) : 'Coding agent';
+  return <HarnessIcon harnessId={harnessId} label={label} size="sm" />;
+}
+
 export function ProcessingRow({ item, projectName, onRetry, onDismiss, onProcess }: ProcessingRowProps): React.JSX.Element {
   const stage = stageCopy(item);
   const attention = item.state === 'blocked' || item.state === 'failed';
@@ -38,7 +54,7 @@ export function ProcessingRow({ item, projectName, onRetry, onDismiss, onProcess
     <div className="flex items-start justify-between gap-3 p-3.5">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm border border-border bg-muted/50">
-          {item.harness_id ? <HarnessIcon harnessId={item.harness_id} label={item.harness_id} size="sm" /> : <span aria-hidden="true" className="size-1.5 rounded-sm bg-muted-foreground" />}
+          <ProcessingItemIcon item={item} />
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate type-caption font-medium text-foreground" title={item.title}>{item.title}</p>
@@ -70,9 +86,17 @@ export function ProcessingResultRow({ result }: { result: ProcessingResult }): R
   else if (result.already_known) summary = 'Already known';
   else if (result.blocked_by_archive) summary = 'Matches something you archived';
 
+  const harnessId = result.harness_id || 'agent';
+  const label = result.harness_id ? formatMemoryAgentName(result.harness_id) : 'Coding agent';
+
   return (
     <div className="flex items-center justify-between gap-3 p-3.5">
-      <p className="min-w-0 truncate type-caption font-medium text-foreground">{result.title}</p>
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <div className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-border bg-muted/50">
+          <HarnessIcon harnessId={harnessId} label={label} size="sm" />
+        </div>
+        <p className="min-w-0 truncate type-caption font-medium text-foreground" title={result.title}>{result.title}</p>
+      </div>
       <p className="shrink-0 type-hint normal-case tracking-normal text-muted-foreground">{summary}</p>
     </div>
   );
