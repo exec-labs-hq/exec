@@ -7,11 +7,13 @@ import type { PromptDestinationOptions } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import { defaultModel, resolveHarnessId, selectionKey } from '../model/selection.js';
 import { composerTargetActions, type ComposerTargetSwitch } from './composer-target-actions.js';
+import { useComposerChatSelectionSync } from './useComposerChatSelectionSync.js';
 
 interface UseComposerTargetOptions {
   activeConversationId: string | null;
   activeHarnessId: string | null;
   activeModelId: string | null;
+  documentTarget?: boolean;
   destination?: PromptDestinationOptions;
   dismissPicker: () => void;
   onClearCommands: () => void;
@@ -41,6 +43,7 @@ export function useComposerTarget({
   activeConversationId,
   activeHarnessId,
   activeModelId,
+  documentTarget = false,
   destination,
   dismissPicker,
   onClearCommands,
@@ -63,9 +66,9 @@ export function useComposerTarget({
   const [modelsLoadFailedFor, setModelsLoadFailedFor] = useState<string | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<ComposerTargetSwitch | null>(null);
   const [armedSwitch, setArmedSwitch] = useState<ComposerTargetSwitch | null>(null);
-  const boundConversation = activeConversationId !== null;
+  const boundConversation = activeConversationId !== null && !documentTarget;
   const offeredTerminalAgents = terminalAgents;
-  const terminalAgent = pickedTerminalAgentId
+  const terminalAgent = !documentTarget && pickedTerminalAgentId
     ? offeredTerminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
     : null;
   const harnessId = terminalAgent ? null : resolveHarnessId({
@@ -98,34 +101,16 @@ export function useComposerTarget({
       : null);
   const selectedHarnessIdRef = useRef<string | null>(harnessId);
   selectedHarnessIdRef.current = harnessId;
-  const previousConversationRef = useRef(activeConversationId);
   const syncedHarnessRef = useRef<string | null>(activeHarnessId);
   const syncedModelRef = useRef<string | null>(activeModelId);
   const clearCommandsRef = useRef(onClearCommands);
   clearCommandsRef.current = onClearCommands;
 
-  useEffect(() => {
-    const conversationChanged = activeConversationId !== previousConversationRef.current;
-    previousConversationRef.current = activeConversationId;
-    if (conversationChanged) {
-      setPickedHarnessId(activeHarnessId);
-      setModelId(activeModelId);
-      syncedHarnessRef.current = activeHarnessId;
-      syncedModelRef.current = activeModelId;
-      setPendingSwitch(null);
-      setArmedSwitch(null);
-      return;
-    }
-    if (armedSwitch) return;
-    if (activeHarnessId !== syncedHarnessRef.current) {
-      syncedHarnessRef.current = activeHarnessId;
-      setPickedHarnessId(activeHarnessId);
-    }
-    if (activeModelId !== syncedModelRef.current) {
-      syncedModelRef.current = activeModelId;
-      setModelId(activeModelId);
-    }
-  }, [activeConversationId, activeHarnessId, activeModelId, armedSwitch]);
+  useComposerChatSelectionSync({
+    activeConversationId, activeHarnessId, activeModelId, documentTarget, armed: armedSwitch !== null,
+    pickedHarnessId, modelId, syncedHarnessRef, syncedModelRef, setPickedHarnessId, setModelId,
+    clearSwitches: () => { setPendingSwitch(null); setArmedSwitch(null); },
+  });
 
   useEffect(() => {
     clearCommandsRef.current();
@@ -174,7 +159,7 @@ export function useComposerTarget({
   const actions = composerTargetActions({
     activeHarnessId, activeModelId, boundConversation, currentHarnessId: harnessId,
     currentModelId: modelId, currentSelectedModel: selectedModel, currentTerminalAgent: terminalAgent,
-    destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange,
+    destination: documentTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange,
     onSelectionChange, pendingSwitch, setArmedSwitch, setModelId, setPendingSwitch, setPickedHarnessId,
     setPickedTerminalAgentId, syncedHarnessRef, syncedModelRef,
   });

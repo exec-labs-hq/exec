@@ -17,6 +17,7 @@ class MarkdownRenderer {
     private readonly documentText: string,
     private readonly headings: CanvasStructure['headings'] = [],
     private readonly interactive = true,
+    private readonly onOpenLink: (href: string) => void = (href) => { void openExternalUrl(href); },
   ) {}
 
   text(from: number, to: number): string {
@@ -82,7 +83,7 @@ class MarkdownRenderer {
       ? this.inline(node, marks[0]!.to, marks[1]!.from)
       : [this.text(node.from, node.to)];
     if (!href) return <span key={key}>{label}</span>;
-    return <a key={key} href={href} onClick={preventNavigation(href)}>{label}</a>;
+    return <a key={key} href={href} onClick={preventNavigation(href, this.onOpenLink)}>{label}</a>;
   }
 
   private autoLink(node: SyntaxNode, key: string): ReactNode {
@@ -90,7 +91,7 @@ class MarkdownRenderer {
     if (!this.interactive) return <span key={key}>{raw.replace(/^<|>$/g, '')}</span>;
     const href = safeMarkdownHref(raw);
     if (!href) return raw;
-    return <a key={key} href={href} onClick={preventNavigation(href)}>{raw.replace(/^<|>$/g, '')}</a>;
+    return <a key={key} href={href} onClick={preventNavigation(href, this.onOpenLink)}>{raw.replace(/^<|>$/g, '')}</a>;
   }
 
   private linkMarks(node: SyntaxNode): SyntaxNode[] {
@@ -183,15 +184,21 @@ class MarkdownRenderer {
   }
 }
 
-function preventNavigation(href: string) {
+/** Web pages open in Exec's browser through `open`; mail links always belong to the system. */
+function preventNavigation(href: string, open: (href: string) => void) {
   return (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
-    void openExternalUrl(href);
+    if (/^mailto:/i.test(href)) void openExternalUrl(href);
+    else open(href);
   };
 }
 
-export function renderMarkdown(content: string, headings: CanvasStructure['headings']): ReactNode[] {
-  return new MarkdownRenderer(content, headings).blocks(markdownTree(content));
+export function renderMarkdown(
+  content: string,
+  headings: CanvasStructure['headings'],
+  onOpenLink?: (href: string) => void,
+): ReactNode[] {
+  return new MarkdownRenderer(content, headings, true, onOpenLink).blocks(markdownTree(content));
 }
 
 /** Titles contain phrasing content only; links and images become inert text. */

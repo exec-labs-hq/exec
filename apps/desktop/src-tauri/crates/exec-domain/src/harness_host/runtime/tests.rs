@@ -318,6 +318,7 @@ fn scoped_session_registry_enforces_owner_and_user_ownership() {
             owner_id: "thread-1".into(),
             harness_id: "codex".into(),
             kind: ScopedSessionKind::Document,
+            pending_decisions: HashMap::new(),
         },
     );
 

@@ -36,13 +36,15 @@ test('native document and task session actions preserve wire fields', async () =
 
   await documents.createDocumentHarnessSession('thread_1', 'codex');
   await documents.sendDocumentHarnessText('thread_1', 'session_1', 'Hello');
+  await documents.respondDocumentHarnessRequest('thread_1', 'session_1', 'request_1', { answer: 'Yes' });
   await documents.closeDocumentHarnessSession('thread_1', 'session_1');
   await tasks.archiveTaskConversation('conversation_1');
   await tasks.loadTasks('cursor_1', 25);
 
   expect(mocks.invokeHarness.mock.calls).toEqual([
     ['document_harness_session_create', { thread_id: 'thread_1', harness_id: 'codex', model_id: null }],
-    ['document_harness_session_send', { thread_id: 'thread_1', session_id: 'session_1', text: 'Hello' }],
+    ['document_harness_session_send', { thread_id: 'thread_1', session_id: 'session_1', text: 'Hello', effort: null }],
+    ['document_harness_session_respond', { thread_id: 'thread_1', session_id: 'session_1', native_request_id: 'request_1', response: { answer: 'Yes' } }],
     ['document_harness_session_close', { thread_id: 'thread_1', session_id: 'session_1' }],
     ['archive_task_conversation', { conversation_id: 'conversation_1' }],
   ]);

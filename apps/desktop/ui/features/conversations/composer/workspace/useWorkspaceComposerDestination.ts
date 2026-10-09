@@ -88,7 +88,7 @@ export function useWorkspaceComposerDestination(
     : centreWorkspaceTabs.find((tab) => isComposerEligibleTabKind(tab?.kind)) ?? null;
   const promptDocument = resolvePromptDocument({
     pinnedTabId: state.pinnedDocumentTabId,
-    documents: visibleWorkspaceDocuments,
+    documents: openPromptDocuments(state.workspaceTabs.tabs, state.activeThreadId),
     focusedTab: composerFocusCandidate,
   });
   const composerOwnerTab = resolveWorkspaceComposerOwner(

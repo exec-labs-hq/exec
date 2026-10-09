@@ -25,10 +25,22 @@ export const sendDocumentHarnessText = (
   threadId: string,
   sessionId: string,
   text: string,
+  effort: string | null = null,
 ): Promise<AcknowledgedResult> =>
   isBrowserPreview
     ? unavailable()
-    : invokeHarness('document_harness_session_send', { thread_id: threadId, session_id: sessionId, text });
+    : invokeHarness('document_harness_session_send', { thread_id: threadId, session_id: sessionId, text, effort });
+
+export const respondDocumentHarnessRequest = (
+  threadId: string,
+  sessionId: string,
+  requestId: string,
+  response: Record<string, unknown>,
+): Promise<AcknowledgedResult> =>
+  isBrowserPreview ? unavailable()
+    : invokeHarness('document_harness_session_respond', {
+      thread_id: threadId, session_id: sessionId, native_request_id: requestId, response,
+    });
 
 export const closeDocumentHarnessSession = (
   threadId: string,

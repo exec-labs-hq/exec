@@ -2,13 +2,28 @@ import { ConsoleComposerSurface } from './ConsoleComposerSurface.js';
 import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession, invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
+import { documentComposerStatus, visibleWorkspaceTabIds } from './model/document-composer-status.js';
 
 /** Supplies the one persistent dock from final runtime ports. */
 export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { composer, conversation, document, root, shell, workspace, workspaceCommands } = ports;
   const promptDocument = conversation.promptDocument;
   const composerOwnerTab = conversation.composerOwnerTab;
-  const documentRun = document.documentAgent.state.run;
+  const operationStatus = documentComposerStatus({
+    agent: document.documentAgent,
+    tabs: workspace.workspaceTabs.tabs,
+    threadId: workspace.activeThread?.id ?? null,
+    targetTabId: promptDocument?.id ?? null,
+    visibleTabIds: visibleWorkspaceTabIds({
+      hasWorkspaceSplit: workspace.hasWorkspaceSplit,
+      primaryWorkspaceTab: workspace.primaryWorkspaceTab,
+      splitWorkspaceTab: workspace.splitWorkspaceTab,
+      activeId: workspace.workspaceTabs.activeId,
+    }),
+    onOpen: conversation.activateWorkspaceTab,
+    onOpenAgentSettings: () => shell.navigate('settings:agents'),
+    onRestorePrompt: (instruction) => root.homeDraft.seedPendingComposerDraft(instruction, []),
+  });
   return (
     <ConsoleComposerSurface
       active={root.routeState.isLive}
@@ -23,32 +38,6 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         scopeId: conversation.activeTask?.scopeId ?? root.taskRuntimeState.taskState.scopeId,
         runtime: composer.taskComposerRuntime,
       }}
-      document={promptDocument ? {
-        id: promptDocument.id,
-        props: {
-          threadId: promptDocument.threadId,
-          documentTitle: promptDocument.title,
-          destination: conversation.promptDestination,
-          phase: documentRun?.tabId === promptDocument.id ? documentRun.phase : null,
-          activity: documentRun?.tabId === promptDocument.id ? documentRun.activity : null,
-          startedAt: documentRun?.tabId === promptDocument.id ? documentRun.startedAt : null,
-          busyElsewhere: documentRun !== null && documentRun?.tabId !== promptDocument.id,
-          recovery: documentRun?.tabId === promptDocument.id ? documentRun.recovery : null,
-          notice: document.documentAgent.state.notice?.tabId === promptDocument.id
-            ? document.documentAgent.state.notice.message
-            : null,
-          canRevert: document.documentAgent.state.undo?.tabId === promptDocument.id
-            && document.documentAgent.state.undo.path === promptDocument.path
-            && promptDocument.content === promptDocument.savedContent,
-          onSubmit: (input) => document.documentAgent.start({ ...input, tabId: promptDocument.id }),
-          onStop: document.documentAgent.stop,
-          onOpenBusyDocument: document.openDocumentAgentRun,
-          onRevert: () => document.documentAgent.revert(promptDocument.id),
-          onDismissNotice: document.documentAgent.dismissNotice,
-          onOpenAgentSettings: () => shell.navigate('settings:agents'),
-          onSubmitToTerminalTab: workspaceCommands.submitTerminalTabPrompt,
-        },
-      } : null}
       voice={{
         state: root.voice.status.sessionState,
         sessionId: root.voice.status.liveSessionId,
@@ -59,10 +48,24 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         onEscape: () => undefined,
       }}
       conversation={{
+        documentTarget: promptDocument ? {
+          tabId: promptDocument.id,
+          title: promptDocument.title,
+          busy: document.documentAgent.state.run !== null,
+          ...(document.documentAgent.state.run ? { onStop: document.documentAgent.stop } : {}),
+          onSubmit: async (input) => {
+            if (!document.documentAgent.start({ ...input, tabId: promptDocument.id })) {
+              throw new Error(document.documentAgent.state.run
+                ? 'This document is already being edited.'
+                : 'This document is no longer open.');
+            }
+          },
+        } : null,
+        operationStatus,
         activeHarnessId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.harnessId : null,
         activeModelId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.selectedModelId : null,
         activeConversationId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
-        isWorking: composerOwnerTab?.kind === 'chat'
+        isWorking: !promptDocument && composerOwnerTab?.kind === 'chat'
           && (root.harnessConversationStates[composerOwnerTab.sessionId ?? ''] === 'working'
             || root.harnessConversationStates[composerOwnerTab.sessionId ?? ''] === 'creating'),
         isUnavailable: root.storageHealth === 'stalled',
@@ -73,7 +76,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         onEnsureSession: composer.ensureHarnessSession,
         onSubmitText: composer.submitHarnessText,
         onModelChange: (newModelId) => {
-          if (composerOwnerTab?.kind === 'chat' && composerOwnerTab.id) {
+          if (!promptDocument && composerOwnerTab?.kind === 'chat' && composerOwnerTab.id) {
             workspace.setWorkspaceTabs((current) => ({
               ...current,
               tabs: current.tabs.map((tab) => tab.id === composerOwnerTab.id

@@ -12,26 +12,31 @@ import { BLOCK_LANE_WIDTH, PROSE_WIDTH } from '../canvas/theme/public.js';
 import { MarkdownPreview } from './MarkdownPreview.js';
 import { MarkdownSourceCanvas } from './components/MarkdownSourceCanvas.js';
 import type { MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
-import { EmptyStateCard } from '../../../../components/EmptyStateCard.js';
-import { DocumentGlyph } from '../../../../components/icons/index.js';
+import { EmptyMarkdownDocument } from './components/EmptyMarkdownDocument.js';
 import { DocumentToolbar, type DocumentMode } from '../toolbar/public.js';
+import type { DocumentAgentResult } from '../agent/model/contracts.js';
 
 export interface MarkdownDocumentViewProps {
   tab: MarkdownWorkspaceTab;
   /** An agent turn owns this document: it is not the person's to edit. */
   agentOwned: boolean;
+  result?: DocumentAgentResult;
   /** Room for the docked prompt, so the last line is never behind it. */
   bottomInset: number;
   onChange: (content: string) => void;
   onSave: (title: string) => Promise<void>;
+  /** Opens a web link in Exec's built-in browser. */
+  onOpenLink?: (href: string) => void;
 }
 
 export function MarkdownDocumentView({
   tab,
   agentOwned,
+  result,
   bottomInset,
   onChange,
   onSave,
+  onOpenLink,
 }: MarkdownDocumentViewProps): React.JSX.Element {
   const dirty = tab.content !== tab.savedContent;
   // A document that has never been saved always has something for Save to do,
@@ -69,6 +74,10 @@ export function MarkdownDocumentView({
     if (wasAgentOwned.current && !agentOwned) setMode('preview');
     wasAgentOwned.current = agentOwned;
   }, [agentOwned]);
+  const completedAt = result?.status === 'completed' || result?.status === 'unchanged' ? result.completedAt : null;
+  useEffect(() => {
+    if (completedAt !== null) setMode('preview');
+  }, [completedAt]);
   const runSave = useCallback((title: string): void => {
     // Re-checked here, not only at `save`, because a trailing write is issued
     // after an await. A turn can take the document during that await, and this
@@ -129,17 +138,11 @@ export function MarkdownDocumentView({
       />
       <div className="min-h-0 flex-1 overflow-y-auto px-8" style={{ paddingBottom: bottomInset }}>
         {mode === 'preview' ? (
-          <div className="mx-auto w-full pt-4" style={{ maxWidth: PROSE_WIDTH }}>
+          <div className="mx-auto flex min-h-full w-full flex-col pt-4" style={{ maxWidth: PROSE_WIDTH }}>
             {tab.content.trim().length > 0 ? (
-              <MarkdownPreview content={tab.content} />
+              <MarkdownPreview content={tab.content} onOpenLink={onOpenLink} />
             ) : (
-              <EmptyStateCard
-                variant="hero"
-                icon={DocumentGlyph}
-                title="This document is empty"
-                description="Choose Edit to write it, or ask an agent below."
-                className="mt-8"
-              />
+              <EmptyMarkdownDocument onEdit={() => setMode('developer')} />
             )}
           </div>
         ) : (

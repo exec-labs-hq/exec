@@ -167,7 +167,7 @@ fn every_core_stream_operation_has_one_daemon_stream_router() {
 
     assert_eq!(
         core_stream.len(),
-        18,
+        19,
         "stream inventory changed; audit its router coverage"
     );
     for name in core_stream {

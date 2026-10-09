@@ -10,11 +10,11 @@ const composerRegion = read('../ConsoleComposerRegion.tsx');
 
 test('the composition adapter preserves task, document, voice, and conversation precedence', () => {
   expect(source).toContain('taskOrNoThread={hasTaskConversation || !hasActiveThread}');
-  expect(source).toContain('hasDocument={document !== null}');
+  expect(source).toContain('hasDocument={conversation.documentTarget != null}');
   expect(source).toContain('<TaskComposer');
   expect(source).toContain('scopeId={task.scopeId}');
   expect(source).toContain('reuseActiveConversation={hasTaskConversation}');
-  expect(source).toContain('<MarkdownDocumentComposer key={document.id} {...document.props} />');
+  expect(source).toContain('renderDocumentSurface={() => <HarnessComposer {...conversation} />}');
   expect(source).toContain('<VoiceCluster {...voice} />');
   expect(source).toContain('<HarnessComposer {...conversation} />');
 });
@@ -22,7 +22,7 @@ test('the composition adapter preserves task, document, voice, and conversation 
 test('the Console region supplies explicit composition data instead of retaining mode render closures', () => {
   expect(composerRegion).toContain("from './ConsoleComposerSurface.js'");
   expect(composerRegion).toContain('<ConsoleComposerSurface');
-  expect(composerRegion).toContain('document={promptDocument ? {');
+  expect(composerRegion).toContain('documentTarget: promptDocument ? {');
   expect(composerRegion).toContain('voice={{');
   expect(composerRegion).toContain('conversation={{');
   expect(composerRegion).not.toContain('renderDocumentSurface={()');

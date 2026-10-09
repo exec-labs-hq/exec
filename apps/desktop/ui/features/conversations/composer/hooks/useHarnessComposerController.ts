@@ -21,6 +21,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   const contextItems = props.contextItems ?? [];
   const terminalAgents = props.terminalAgents ?? [];
   const captureMode = props.onCapture !== undefined && selectedRepositoryId !== null;
+  const documentTarget = props.documentTarget ?? null;
   const { attachments, clearDraft, setAttachments, setText, text } = useComposerDraftState({
     initialPastedTextAttachments: props.initialPastedTextAttachments ?? [],
     initialText: props.initialText,
@@ -39,6 +40,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     activeConversationId: props.activeConversationId,
     activeHarnessId: props.activeHarnessId,
     activeModelId: props.activeModelId,
+    documentTarget: documentTarget !== null,
     destination: props.destination,
     dismissPicker: () => presentation.setPicker(null),
     layout,
@@ -53,7 +55,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   });
   const commands = useComposerCommands({
     activeConversationId: props.activeConversationId,
-    captureMode,
+    captureMode: captureMode || documentTarget !== null,
     harness: target.harness,
     harnessId: target.harnessId,
     isUnavailable: props.isUnavailable,
@@ -84,6 +86,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
   const disabled = props.isSubmitDisabled === true || submitting || commands.preparing || presentation.conversationOpening
     || (props.isUnavailable && !target.terminalDestination)
+    || documentTarget?.busy === true
     || (!target.harnessId && !target.terminalAgent && !target.terminalDestination);
   const selectedRepository = repositories.find((repository) => repository.id === selectedRepositoryId) ?? null;
   const filteredRepositories = repositories.filter((repository) => repository.name.toLowerCase().includes(presentation.repositorySearch.trim().toLowerCase()));
@@ -99,6 +102,10 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     contextItems,
     ensureSession: commands.ensureSession,
     harnessId: target.harnessId,
+    documentTarget,
+    modelId: target.selectedModel,
+    modelLabel: target.models.find((model) => model.id === target.selectedModel)?.displayName,
+    agentLabel: target.harness?.displayName,
     hasPendingSwitch: target.pendingSwitch !== null,
     homeWorkMode,
     isPassThroughMode: commands.isPassThroughMode,
@@ -193,14 +200,15 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       harnessName: target.harness?.displayName ?? null,
       inputRef: presentation.inputRef,
       isStopping: interrupt.isStopping,
-      isWorking: props.isWorking,
+      isWorking: props.isWorking || documentTarget?.onStop !== undefined,
       layout,
       onEnterVoice: props.onEnterVoice,
       onInterrupt: interrupt.requestInterrupt,
+      ...(documentTarget?.onStop ? { onStopDocument: documentTarget.onStop } : {}),
       onKeyDown: handleInputKeyDown,
       onPaste: attachmentInput.handlePaste,
       onTextChange: attachmentInput.handleTextChange,
-      placeholder: props.placeholder,
+      placeholder: documentTarget ? `Ask an agent to edit ${documentTarget.title}...` : props.placeholder,
       preparing: commands.preparing,
       submitting,
       terminalAgentName: target.terminalAgent?.name ?? null,
@@ -242,11 +250,11 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       selectorRef: presentation.selectorRef,
       showRepositorySelector: layout === 'home' && !!props.onRepositoryChange,
       showWorkModeSelector: showWorkModeSelector && selectedRepositoryId !== null,
-      terminalAgents: target.offeredTerminalAgents,
+      terminalAgents: documentTarget ? [] : target.offeredTerminalAgents,
       workModes: WORK_MODES,
     },
     statusStrip: {
-      armedSwitch: target.armedSwitch,
+      armedSwitch: documentTarget ? null : target.armedSwitch,
       layout,
       onConfirmSwitch: target.confirmSwitch,
       onContinueThisChat: target.continueThisChat,
@@ -256,7 +264,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       },
       onKeepThisChat: target.keepThisChat,
       onRetry: sendComposer,
-      pendingSwitch: target.pendingSwitch,
+      pendingSwitch: documentTarget ? null : target.pendingSwitch,
       sendError: interrupt.failure
         ? { message: interrupt.failure, text: '', title: 'Could not stop the task' }
         : sendError,

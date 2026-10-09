@@ -32,6 +32,7 @@ export interface WorkspaceOutputOpen {
 }
 
 export interface WorkspaceTabContentAdapterProps {
+  documentResult?: import('../documents/agent/model/contracts.js').DocumentAgentResult;
   tab: WorkspaceTab;
   worktreePath: string | null;
   bottomInset: number;
@@ -78,6 +79,7 @@ export function WorkspaceTabContentAdapter({
   onViewChanges,
   onReviewChanges,
   agentOwnedDocumentId,
+  documentResult,
   onMarkdownChange,
   onMarkdownSave,
   onEditDiagnosticsChange,
@@ -120,7 +122,7 @@ export function WorkspaceTabContentAdapter({
     );
   }
   if (tab.kind === 'markdown') {
-    return <MarkdownDocumentView key={tab.id} tab={tab} agentOwned={tab.id === agentOwnedDocumentId} bottomInset={bottomInset} onChange={(content) => onMarkdownChange(tab, content)} onSave={(title) => onMarkdownSave(tab.id, title)} />;
+    return <MarkdownDocumentView key={tab.id} tab={tab} agentOwned={tab.id === agentOwnedDocumentId} result={documentResult} bottomInset={bottomInset} onChange={(content) => onMarkdownChange(tab, content)} onSave={(title) => onMarkdownSave(tab.id, title)} onOpenLink={onOpenBrowserUrl ?? workspaceFileLinks?.openBrowserUrl} />;
   }
   if (tab.kind === 'edit' && tab.metadata?.mode === 'large-readonly') return <LargeFileView metadata={tab.metadata} />;
   // A file that cannot be edited as text is not a dead end. It is a document:

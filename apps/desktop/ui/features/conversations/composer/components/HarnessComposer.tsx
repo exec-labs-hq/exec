@@ -4,6 +4,7 @@ import { ComposerDropOverlay } from './ComposerDropOverlay.js';
 import { ComposerInput } from './ComposerInput.js';
 import { ComposerSelectorRow } from './ComposerSelectorRow.js';
 import { ComposerStatusStrip } from './ComposerStatusStrip.js';
+import { ComposerOperationStrip } from './ComposerOperationStrip.js';
 import { useHarnessComposerController } from '../hooks/useHarnessComposerController.js';
 import type { HarnessComposerProps } from '../model/contracts.js';
 
@@ -12,6 +13,7 @@ export function HarnessComposer(props: HarnessComposerProps): React.JSX.Element 
   const controller = useHarnessComposerController(props);
   return (
     <>
+      <ComposerOperationStrip status={props.operationStatus ?? null} />
       <ComposerStatusStrip {...controller.statusStrip} />
       <form {...controller.form} aria-label="Prompt composer">
         {controller.commandPalette && <ComposerCommandPalette {...controller.commandPalette} />}

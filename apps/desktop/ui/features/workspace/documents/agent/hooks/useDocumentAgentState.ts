@@ -7,6 +7,7 @@ import type {
   DocumentAgentPhase,
   DocumentAgentRecovery,
   DocumentAgentState,
+  DocumentAgentStart,
 } from '../model/contracts.js';
 
 /** Ownership of a session requested before its handle has been returned. */
@@ -22,6 +23,8 @@ export interface DocumentAgentTarget {
   /** The bytes to put back if the turn does not complete normally. */
   baseline: string;
   agentLabel: string;
+  documentTitle: string;
+  request: DocumentAgentStart;
 }
 
 export interface DocumentAgentRuntime {

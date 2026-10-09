@@ -1,5 +1,6 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { ComposerStatusPanel } from '../../../../components/ComposerStatusPanel.js';
 
 interface ComposerStatusError {
   message: string;
@@ -65,15 +66,10 @@ export function ComposerStatusStrip({
         </div>
       )}
       {(pendingSwitch || armedSwitch) && (
-        <div
-          className={
-            '-mb-px flex self-stretch items-center gap-3 rounded-t-card '
-            + 'border border-b-0 border-border-strong bg-card px-3 py-1.5 '
-            + (layout === 'home' ? 'mx-4' : 'mx-3')
-          }
+        <ComposerStatusPanel
+          layout={layout}
           role={pendingSwitch ? 'group' : 'status'}
-          aria-label={pendingSwitch ? 'Switch agent or model' : undefined}
-          aria-live={pendingSwitch ? undefined : 'polite'}
+          label={pendingSwitch ? 'Switch agent or model' : undefined}
         >
           {pendingSwitch ? (
             <>
@@ -103,7 +99,7 @@ export function ComposerStatusStrip({
               </button>
             </>
           )}
-        </div>
+        </ComposerStatusPanel>
       )}
     </>
   );

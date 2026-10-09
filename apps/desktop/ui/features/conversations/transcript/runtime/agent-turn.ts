@@ -3,6 +3,7 @@ import { UNCONTROLLED_COPY } from '../model/agent-turn.js';
 import type {
   AgentTurnHandle,
   TurnEnd,
+  TurnDecision,
   TurnProgress,
   TurnScope,
   TurnTermination,
@@ -16,6 +17,7 @@ export async function startAgentTurn(
   modelId: string,
   prompt: string,
   onProgress?: (progress: TurnProgress) => void,
+  onDecision?: (decision: TurnDecision) => void,
 ): Promise<AgentTurnHandle> {
   const session = await scope.create(harnessId, modelId === 'default' ? null : modelId);
   const sessionId = session.binding.sessionId;
@@ -26,7 +28,8 @@ export async function startAgentTurn(
     await scope.close(sessionId).catch(() => undefined);
     throw error instanceof Error ? error : new Error("The agent couldn't start. Try again.");
   };
-  const stream = await listenForAgentTurn(sessionId, settleEnd, failed, onProgress).catch(abandonSession);
+  const stream = await listenForAgentTurn(sessionId, settleEnd, failed, onProgress,
+    scope.respond ? onDecision : undefined).catch(abandonSession);
 
   let closed: Promise<void> | null = null;
   let isClosed = false;
@@ -64,6 +67,10 @@ export async function startAgentTurn(
     settled,
     isClosed: () => isClosed,
     outputText: stream.outputText,
+    respond: async (requestId, response) => {
+      if (isClosed || closed || !scope.respond) throw new Error('This request is no longer available.');
+      await scope.respond(sessionId, requestId, response);
+    },
     stop: async () => {
       try {
         await close();

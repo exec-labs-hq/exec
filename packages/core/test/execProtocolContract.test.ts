@@ -28,16 +28,19 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 277);
-  assert.equal(inventory.core_command_count, 198);
+  assert.equal(inventory.command_count, 278);
+  assert.equal(inventory.core_command_count, 199);
   assert.equal(inventory.shell_command_count, 79);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 198);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 199);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'memory_conflict_resolve'), {
     name: 'memory_conflict_resolve', scope: 'core', lane: 'unary', area: 'memory',
   });
-  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 18);
-  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 29);
+  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 19);
+  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 30);
+  assert.deepEqual(inventory.commands.find((command) => command.name === 'document_harness_session_respond'), {
+    name: 'document_harness_session_respond', scope: 'core', lane: 'stream', area: 'harness',
+  });
   assert.deepEqual(
     new Set(CORE_OPERATION_MANIFEST.map((operation) => operation.name)),
     new Set(inventory.commands.filter((command) => command.scope === 'core').map((command) => command.name)),
@@ -105,7 +108,7 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
     new Set(expectedUnaryNames),
     'every unary operation in operations.contract.json must appear once in schema UnaryOperationName, and no extra schema operation may exist',
   );
-  assert.equal(schema.definitions.StreamOperationName.enum.length, 18);
+  assert.equal(schema.definitions.StreamOperationName.enum.length, 19);
   const missingIdempotencyKey = structuredClone(schema);
   delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;
   assert.throws(

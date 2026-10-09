@@ -17,6 +17,8 @@ export interface ToolCallRowProps {
   readonly label: string;
   readonly chip: string | null;
   readonly status: ThreadActivityStatus;
+  /** Replaces the status word when the generic one would mislead, such as a stopped step. */
+  readonly note?: string;
   readonly blocks: readonly HarnessContentBlock[];
   /** Open the full payload in a center-pane tab, the way a file opens. */
   readonly onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
@@ -43,6 +45,7 @@ export function ToolCallRow({
   label,
   chip,
   status,
+  note,
   blocks,
   onOpenOutput,
 }: ToolCallRowProps): React.JSX.Element {
@@ -93,9 +96,9 @@ export function ToolCallRow({
             {chip}
           </span>
         )}
-        {STATUS_TEXT[status] && (
+        {(note ?? STATUS_TEXT[status]) && (
           <span className={`ml-auto shrink-0 type-hint normal-case tracking-normal ${failed ? 'text-destructive' : 'text-muted-foreground'}`}>
-            {STATUS_TEXT[status]}
+            {note ?? STATUS_TEXT[status]}
           </span>
         )}
       </button>

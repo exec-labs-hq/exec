@@ -130,6 +130,7 @@ pub struct ScopedSessionOwnership {
     pub owner_id: String,
     pub harness_id: String,
     pub kind: ScopedSessionKind,
+    pub pending_decisions: HashMap<String, super::PendingDocumentDecision>,
 }
 
 /// One lazily-started host process for this desktop lifetime.

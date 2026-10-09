@@ -19,6 +19,8 @@ interface ComposerInputProps {
   layout: 'home' | 'docked';
   onEnterVoice?: () => void;
   onInterrupt: (conversationId: string) => Promise<void>;
+  /** Present while a document request is running; it takes the place of a chat interrupt. */
+  onStopDocument?: () => void;
   onKeyDown: KeyboardEventHandler<HTMLTextAreaElement>;
   onPaste: ClipboardEventHandler<HTMLTextAreaElement>;
   onTextChange: (text: string) => void;
@@ -49,6 +51,7 @@ export function ComposerInput({
   layout,
   onEnterVoice,
   onInterrupt,
+  onStopDocument,
   onKeyDown,
   onPaste,
   onTextChange,
@@ -94,8 +97,9 @@ export function ComposerInput({
                   </button>
                 </Tooltip>
               )}
-              {isWorking && activeConversationId && !hasTerminalDestination ? (
-                <button type="button" disabled={isStopping} onClick={() => void onInterrupt(activeConversationId)} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95 disabled:cursor-not-allowed disabled:opacity-70" aria-label={isStopping ? 'Stopping task' : 'Cancel running task'}>
+              {isWorking && (activeConversationId || onStopDocument) && !hasTerminalDestination ? (
+                <button type="button" disabled={isStopping}
+                  onClick={() => { if (onStopDocument) onStopDocument(); else if (activeConversationId) void onInterrupt(activeConversationId); }} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95 disabled:cursor-not-allowed disabled:opacity-70" aria-label={isStopping ? 'Stopping task' : 'Cancel running task'}>
                   {isStopping ? 'Stopping' : 'Cancel'}
                 </button>
               ) : (

@@ -17,6 +17,7 @@ pub(crate) fn supports(name: &str) -> bool {
     matches!(
         name,
         "document_harness_session_close"
+            | "document_harness_session_respond"
             | "document_harness_session_create"
             | "document_harness_session_send"
             | "harness_session_close"
@@ -38,6 +39,7 @@ pub(crate) fn dispatch_stream(
     let user_id = context.principal.user_id.clone();
     match name {
         "document_harness_session_close"
+        | "document_harness_session_respond"
         | "document_harness_session_create"
         | "document_harness_session_send" => document::dispatch(services, user_id, name, payload),
         "harness_session_close"
@@ -58,9 +60,15 @@ mod tests {
     use super::supports;
 
     #[test]
+    fn document_decisions_have_a_response_route() {
+        assert!(supports("document_harness_session_respond"));
+    }
+
+    #[test]
     fn exposes_exactly_the_harness_stream_inventory() {
         let names = [
             "document_harness_session_close",
+            "document_harness_session_respond",
             "document_harness_session_create",
             "document_harness_session_send",
             "harness_session_close",

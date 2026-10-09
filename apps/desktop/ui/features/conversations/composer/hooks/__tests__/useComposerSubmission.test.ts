@@ -76,3 +76,21 @@ test('a managed send retains its exact retry payload after failure', async () =>
   });
   expect(setSubmitting).toHaveBeenLastCalledWith(false);
 });
+
+test('sending to markdown preserves the chosen agent and bypasses the chat session', async () => {
+  const ensureSession = vi.fn(async () => ready);
+  const onSubmit = vi.fn(async () => undefined);
+  const clearDraft = vi.fn();
+  const input = options({
+    documentTarget: { tabId: 'doc', title: 'Essay.md', onSubmit },
+    modelId: 'gpt-6.1-sol', agentLabel: 'Codex', selectedEffort: 'medium',
+    ensureSession, clearDraft,
+  });
+  await useComposerSubmission(input).sendComposer('Write a brief essay about AI agents.');
+  expect(ensureSession).not.toHaveBeenCalled();
+  expect(onSubmit).toHaveBeenCalledWith({
+    instruction: 'Write a brief essay about AI agents.', harnessId: 'codex',
+    modelId: 'gpt-6.1-sol', agentLabel: 'Codex', effort: 'medium',
+  });
+  expect(clearDraft).toHaveBeenCalledOnce();
+});

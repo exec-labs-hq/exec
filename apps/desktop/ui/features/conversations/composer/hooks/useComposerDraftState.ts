@@ -20,7 +20,9 @@ export function useComposerDraftState({
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const appliedInitialTextRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!initialText || initialText === appliedInitialTextRef.current) return;
+    // Once the text is taken, the same text may be offered again (a prompt restored a second time).
+    if (!initialText) { appliedInitialTextRef.current = null; return; }
+    if (initialText === appliedInitialTextRef.current) return;
     appliedInitialTextRef.current = initialText;
     setText(initialText);
     onInitialTextApplied?.(initialText);

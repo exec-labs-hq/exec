@@ -9,6 +9,16 @@ export function isSavedMarkdownTab(tab: MarkdownWorkspaceTab): tab is SavedMarkd
 }
 
 /**
+ * A tab restored from a previous session: it names its file, but the file's
+ * content and metadata have not been read yet. It is neither a draft (it has a
+ * file) nor saved (nothing is loaded), and must never be treated as a new
+ * document, or saving it would try to create the file it already is.
+ */
+export function isUnloadedMarkdownTab(tab: MarkdownWorkspaceTab): tab is MarkdownWorkspaceTab & { path: string; metadata: null } {
+  return tab.path !== null && tab.metadata === null;
+}
+
+/**
  * Start a new Markdown document. Nothing is written until it is saved.
  *
  * The name is a proposal, unique among the drafts already open so two new

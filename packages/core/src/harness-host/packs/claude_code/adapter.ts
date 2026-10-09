@@ -671,7 +671,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           );
         } else {
           await this.emitDurable(session, `tool:${block.tool_use_id}:completed`, {
-            kind: 'activity', itemId: block.tool_use_id, label: 'Claude tool',
+            kind: 'activity', itemId: block.tool_use_id, label: snapshot?.name ?? 'Claude tool',
             status: block.is_error === true ? 'failed' : 'succeeded',
           });
         }

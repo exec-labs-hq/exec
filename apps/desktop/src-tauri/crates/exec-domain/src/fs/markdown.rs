@@ -44,9 +44,10 @@ pub fn markdown_worktree(
         .map_err(|_| fs_error("The active workspace folder is unavailable."))
 }
 
-/// Create `untitled.md`, then a numeric suffix only when the prior filename is
-/// already present. `create_new` closes the check-and-create race without ever
-/// overwriting a person's file.
+/// Create the named Markdown file exclusively. A name already present is refused
+/// as `name_taken`: choosing another name is the caller's decision, and
+/// `create_new` closes the check-and-create race without ever overwriting a
+/// person's file.
 pub fn create_markdown_file_in_worktree(
     worktree: &Path,
     title: &str,

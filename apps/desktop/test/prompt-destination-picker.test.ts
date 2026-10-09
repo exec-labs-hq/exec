@@ -127,8 +127,8 @@ test('the one prompt box offers the same destinations however it is currently ai
   // offer two different sets of destinations from the same control.
   assert.match(conversationCompositionSource, /const composer = useComposerRuntime/);
   assert.match(workspaceDestinationSource, /const promptDestination = usePromptDestination\(\{[\s\S]*?tabNavigation,/);
-  assert.equal(composerRegionSource.match(/destination: conversation\.promptDestination/g)?.length, 2);
-  assert.match(consoleComposerSurfaceSource, /<MarkdownDocumentComposer key=\{document\.id\} \{\.\.\.document\.props\} \/>/);
+  assert.equal(composerRegionSource.match(/destination: conversation\.promptDestination/g)?.length, 1);
+  assert.match(consoleComposerSurfaceSource, /renderDocumentSurface=\{\(\) => <HarnessComposer \{\.\.\.conversation\} \/>\}/);
   assert.match(consoleComposerSurfaceSource, /<HarnessComposer \{\.\.\.conversation\} \/>/);
   assert.match(documentComposerHeaderSource, /<PromptDestinationPicker/);
   assert.match(composerSelectorRowSource, /<PromptDestinationPicker/);
@@ -141,18 +141,15 @@ test('the document composer is feature-owned', () => {
   assert.match(documentComposerSource, /forceExpanded: working/);
 });
 
-test('every open document can be chosen, and the chosen one is on screen', () => {
+test('every open document can be chosen independently of the tab on screen', () => {
   // Every open document is offered, because a destination control that omits
   // the documents a person has open is not a destination control.
   assert.match(workspaceDestinationSource, /openDocuments: openPromptDocuments\(state\.workspaceTabs\.tabs, state\.activeThreadId\),/);
   assert.match(destinationHookSource, /documents: openDocuments\.map/);
-  // Choosing one reveals it, so no agent rewrites a file out of sight. A
-  // document already showing in the split pane is left where it is: activating
-  // it would shuffle what the main pane shows.
-  assert.match(
-    destinationHookSource,
-    /if \(!visibleDocuments\.some\(\(document\) => document\.id === tabId\)\) \{\s*tabNavigation\.activateWorkspaceTab\(tabId\);/,
-  );
+  const documentSelection = destinationHookSource.split('onSelectDocument: (tabId) => {')[1]?.split('},')[0];
+  assert.ok(documentSelection);
+  assert.doesNotMatch(documentSelection, /activateWorkspaceTab/);
+  assert.match(workspaceDestinationSource, /documents: openPromptDocuments\(state\.workspaceTabs\.tabs, state\.activeThreadId\)/);
   // A tab moved into the split pane is never the active tab, so the rendered
   // set comes from the panes rather than from the tab strip.
   assert.match(workspaceDestinationSource, /const visibleWorkspaceDocuments = visiblePromptDocuments\(centreWorkspaceTabs\);/);
@@ -160,7 +157,7 @@ test('every open document can be chosen, and the chosen one is on screen', () =>
   // A terminal is never a document, so the pane a document follows is the
   // nearest one that can hold a document.
   assert.match(workspaceDestinationSource, /focusedTab: composerFocusCandidate,/);
-  // A pick survives exactly as long as the document is still on screen.
+  // A pick survives while its document remains open in this worktree.
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === pinnedTabId\)/);
   assert.match(destinationSource, /documents\.find\(\(document\) => document\.id === focusedTab\?\.id\) \?\? null/);
   // Choosing a conversation releases the document, which may still be visible
@@ -221,8 +218,10 @@ test('selecting a saved destination awaits the existing durable conversation-ope
 });
 
 test('changing destination clears a prior tab model when the selected conversation uses its native default', () => {
-  assert.match(composerTargetSource, /const conversationChanged = activeConversationId !== previousConversationRef\.current;/);
-  assert.match(composerTargetSource, /if \(conversationChanged\) \{\s*setPickedHarnessId\(activeHarnessId\);\s*setModelId\(activeModelId\);/);
+  const sync = readFileSync(new URL('../ui/features/conversations/composer/hooks/useComposerChatSelectionSync.ts', import.meta.url), 'utf8');
+  assert.match(composerTargetSource, /useComposerChatSelectionSync/);
+  assert.match(sync, /const conversationChanged = activeConversationId !== previousConversation\.current;/);
+  assert.match(sync, /if \(conversationChanged\) \{\s*setPickedHarnessId\(activeHarnessId\);\s*setModelId\(activeModelId\);/);
 });
 
 test('a chosen document owns the control, so no conversation row also claims the next message', () => {

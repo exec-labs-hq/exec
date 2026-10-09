@@ -482,6 +482,7 @@
       "enum": [
         "document_harness_session_close",
         "document_harness_session_create",
+        "document_harness_session_respond",
         "document_harness_session_send",
         "harness_session_close",
         "harness_session_create",
@@ -1085,6 +1086,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "1db050244fee719e022c8d8371b5288c2a304e1aa76447384361a8d9f0ddb4b5",
-  "x-protocol-version": 498094116
+  "x-protocol-hash": "f4226228b9f2be65e576ee3b97e3665db0e537816866c1bd1c5c61d60de89557",
+  "x-protocol-version": 4095894056
 }

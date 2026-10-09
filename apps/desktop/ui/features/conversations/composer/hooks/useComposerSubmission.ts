@@ -14,6 +14,7 @@ import {
 import type { PromptTerminalTabOption } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { ComposerSendError } from './useComposerSubmissionState.js';
+import type { DocumentPromptTarget } from '../model/document-target.js';
 
 interface UseComposerSubmissionOptions {
   attachments: readonly PromptAttachment[];
@@ -24,6 +25,10 @@ interface UseComposerSubmissionOptions {
   contextItems: readonly ComposerContextItem[];
   ensureSession: () => Promise<SessionReadyResult | null>;
   harnessId: string | null;
+  documentTarget?: DocumentPromptTarget | null;
+  modelId?: string | null;
+  modelLabel?: string;
+  agentLabel?: string;
   hasPendingSwitch: boolean;
   homeWorkMode: 'plan' | 'free-flow' | 'loop';
   isPassThroughMode: boolean;
@@ -61,6 +66,10 @@ export function useComposerSubmission({
   contextItems,
   ensureSession,
   harnessId,
+  documentTarget,
+  modelId,
+  modelLabel,
+  agentLabel,
   hasPendingSwitch,
   homeWorkMode,
   isPassThroughMode,
@@ -95,9 +104,21 @@ export function useComposerSubmission({
       return;
     }
     setSendError(null);
-    if (hasPendingSwitch) clearPendingSwitch();
     setSubmitting(true);
     try {
+      if (documentTarget) {
+        if (documentTarget.busy || !harnessId) return;
+        await documentTarget.onSubmit({
+          instruction: formatAttachmentsForSubmit(attachments, withCtx),
+          harnessId, modelId: modelId ?? 'default', agentLabel: agentLabel ?? 'The agent',
+          effort: selectedEffort,
+          ...(modelLabel ? { modelLabel } : {}),
+        });
+        clearDraft();
+        onContextConsumed?.();
+        return;
+      }
+      if (hasPendingSwitch) clearPendingSwitch();
       if (captureMode) {
         onCapture?.(
           terminalAgent ? formatAttachmentsForSubmit(attachments, withCtx) : pathAttachmentText,

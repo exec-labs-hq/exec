@@ -5,17 +5,28 @@ import {
 } from '../../../../entities/workspace-tab/model/file-reconciliation.js';
 import {
   isSavedMarkdownTab,
+  isUnloadedMarkdownTab,
   updateMarkdownTab,
 } from '../../../../entities/workspace-tab/model/markdown-tabs.js';
 import { activateTab, type WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
-import type { MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
+import type { MarkdownWorkspaceTab, SavedMarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import {
   createMarkdownWorkspaceFile,
+  getFileMetadata,
+  readWorkspaceFile,
   renameMarkdownWorkspaceFile,
   writeWorkspaceFile,
 } from '../../../../platform/tauri/files/content.js';
 import { useDocumentAgent } from '../agent/hooks/useDocumentAgent.js';
 import type { DocumentAgent } from '../agent/model/contracts.js';
+import { createMarkdownWithFreeName } from '../runtime/create-markdown-file.js';
+
+/**
+ * What a first save does when the draft's name is already a file on disk.
+ * A person's own Save is `exact`, so they are told and choose; a save an agent
+ * run depends on is `next-free`, so a leftover file cannot block the run.
+ */
+type DraftNaming = 'exact' | 'next-free';
 
 export interface DocumentWriteRuntimeTabsPort {
   current: MutableRefObject<WorkspaceTabsState>;
@@ -67,12 +78,27 @@ export function useDocumentWriteRuntime({ actions, tabs }: UseDocumentWriteRunti
     return admitted;
   }, []);
 
-  const writeMarkdownDocument = useCallback(async (tabId: string, title: string): Promise<void> => {
-    const tab = workspaceTabsRef.current.tabs.find((item) => item.id === tabId);
-    if (!tab || tab.kind !== 'markdown') return;
+  // A restored tab has a path but no loaded file yet. Read it now rather than
+  // wait for background hydration, which only runs for the active tab.
+  const loadMarkdownDocument = useCallback(async (tab: MarkdownWorkspaceTab & { path: string }): Promise<SavedMarkdownWorkspaceTab> => {
+    const metadata = await getFileMetadata(tab.path);
+    const { content } = await readWorkspaceFile(tab.path);
+    setWorkspaceTabs((current) => updateMarkdownTab(current, tab.id, { content, savedContent: content, metadata }));
+    return { ...tab, content, savedContent: content, metadata };
+  }, [setWorkspaceTabs]);
+
+  const writeMarkdownDocument = useCallback(async (
+    tabId: string,
+    title: string,
+    naming: DraftNaming,
+  ): Promise<SavedMarkdownWorkspaceTab> => {
+    const found = workspaceTabsRef.current.tabs.find((item) => item.id === tabId);
+    if (!found || found.kind !== 'markdown') throw new Error('This document is no longer open.');
+    const tab = isUnloadedMarkdownTab(found) ? await loadMarkdownDocument(found) : found;
 
     if (!isSavedMarkdownTab(tab)) {
-      const created = await createMarkdownWorkspaceFile(tab.threadId, title, tab.content);
+      const create = naming === 'next-free' ? createMarkdownWithFreeName : createMarkdownWorkspaceFile;
+      const created = await create(tab.threadId, title, tab.content);
       setWorkspaceTabs((current) => updateMarkdownTab(current, tabId, {
         title: created.name,
         path: created.path,
@@ -81,7 +107,7 @@ export function useDocumentWriteRuntime({ actions, tabs }: UseDocumentWriteRunti
       }));
       setFilesVersion((version) => version + 1);
       setChangesVersion((version) => version + 1);
-      return;
+      return { ...tab, title: created.name, path: created.path, metadata: created, savedContent: tab.content };
     }
 
     // Capture the requested content once. A later keystroke remains dirty
@@ -100,15 +126,16 @@ export function useDocumentWriteRuntime({ actions, tabs }: UseDocumentWriteRunti
 
     // Save completes before a rename so a failed rename leaves the original
     // path containing the exact content the person asked to persist.
-    if (title === tab.title) return;
+    if (title === tab.title) return { ...tab, metadata, savedContent: content };
     const renamed = await renameMarkdownWorkspaceFile(tab.threadId, sourcePath, title);
     setWorkspaceTabs((current) => reconcileRenamedWorkspacePath(current, sourcePath, renamed));
     setFilesVersion((version) => version + 1);
     setChangesVersion((version) => version + 1);
-  }, [setChangesVersion, setFilesVersion, setWorkspaceTabs, workspaceTabsRef]);
+    return { ...tab, path: renamed.path, title: renamed.name, metadata: renamed, savedContent: content };
+  }, [loadMarkdownDocument, setChangesVersion, setFilesVersion, setWorkspaceTabs, workspaceTabsRef]);
 
   const saveMarkdownDocument = useCallback((tabId: string, title: string): Promise<void> => (
-    queueMarkdownWrite(tabId, () => writeMarkdownDocument(tabId, title))
+    queueMarkdownWrite(tabId, () => writeMarkdownDocument(tabId, title, 'exact')).then(() => undefined)
   ), [queueMarkdownWrite, writeMarkdownDocument]);
 
   const readMarkdownDocument = useCallback((tabId: string): MarkdownWorkspaceTab | null => {
@@ -118,12 +145,12 @@ export function useDocumentWriteRuntime({ actions, tabs }: UseDocumentWriteRunti
 
   const documentAgent = useDocumentAgent({
     read: readMarkdownDocument,
-    flush: (tabId) => {
+    flush: (tabId) => queueMarkdownWrite(tabId, () => {
       const tab = readMarkdownDocument(tabId);
       return tab
-        ? saveMarkdownDocument(tabId, tab.title)
+        ? writeMarkdownDocument(tabId, tab.title, 'next-free')
         : Promise.reject(new Error('This document is no longer open.'));
-    },
+    }),
     adopt: (tabId, content, metadata) => {
       setWorkspaceTabs((current) => updateMarkdownTab(current, tabId, {
         content,
@@ -132,6 +159,15 @@ export function useDocumentWriteRuntime({ actions, tabs }: UseDocumentWriteRunti
       }));
       setChangesVersion((version) => version + 1);
     },
+    rename: (tabId, title) => queueMarkdownWrite(tabId, async () => {
+      const tab = workspaceTabsRef.current.tabs.find((item) => item.id === tabId);
+      if (!tab || tab.kind !== 'markdown' || !isSavedMarkdownTab(tab)) throw new Error('This document is no longer open.');
+      const renamed = await renameMarkdownWorkspaceFile(tab.threadId, tab.path, title);
+      setWorkspaceTabs((current) => reconcileRenamedWorkspacePath(current, tab.path, renamed));
+      setFilesVersion((version) => version + 1);
+      setChangesVersion((version) => version + 1);
+      return renamed;
+    }),
     queueWrite: queueMarkdownWrite,
   });
   const documentAgentRef = useRef(documentAgent);

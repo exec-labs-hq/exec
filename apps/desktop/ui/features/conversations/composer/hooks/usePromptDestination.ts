@@ -34,7 +34,6 @@ export function usePromptDestination({
   hasMultipleConversations,
   openDocuments,
   selectedDocumentTabId,
-  visibleDocuments,
   centreWorkspaceTabs,
   workspaceTabs,
   pinnedTerminalTabId,
@@ -102,15 +101,10 @@ export function usePromptDestination({
       setPinnedDocumentTabId(null);
       setPinnedTerminalTabId(null);
     },
-    // Revealed before it is aimed at, unless a pane is already showing it -
-    // activating a tab that lives in the split pane would shuffle what the
-    // main pane is showing, and the person can already see it there.
+    // A document is a send target, independent of the tab the person is reading.
     onSelectDocument: (tabId) => {
       setPinnedDocumentTabId(tabId);
       setPinnedTerminalTabId(null);
-      if (!visibleDocuments.some((document) => document.id === tabId)) {
-        tabNavigation.activateWorkspaceTab(tabId);
-      }
     },
     // Revealed before it is aimed at, on the same rule as a document: nobody
     // should be typing at an agent they cannot see. A terminal already showing

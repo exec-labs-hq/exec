@@ -15,6 +15,8 @@ import type {
 } from './prompt-destination.js';
 import type { SessionTargetRequest } from '../../model/session-target.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
+import type { DocumentPromptTarget } from './document-target.js';
+import type { ComposerOperationStatus } from './operation-status.js';
 
 export interface RepositoryOption {
   id: string;
@@ -37,6 +39,8 @@ export const WORK_MODES = [
 ] as const satisfies ReadonlyArray<ModeToggleItem<HomeWorkMode>>;
 
 export interface HarnessComposerProps {
+  documentTarget?: DocumentPromptTarget | null;
+  operationStatus?: ComposerOperationStatus | null;
   layout?: 'home' | 'docked';
   placeholder?: string;
   activeHarnessId: string | null;

@@ -15,6 +15,7 @@ mod content_close;
 mod content_open;
 mod conversation_create;
 mod diagnostics;
+mod document_decisions;
 mod durable_stop;
 mod events;
 mod idle_reaper;
@@ -50,6 +51,7 @@ pub use conversation_create::{
     send_conversation_text, send_conversation_text_with_recovery_delegation,
 };
 pub use diagnostics::HarnessTranscriptDiagnostics;
+pub use document_decisions::{respond_document_session, DocumentDecision, PendingDocumentDecision};
 pub use durable_stop::{
     acknowledge_conversation_for_durable_stop, close_conversation_for_durable_stop,
 };

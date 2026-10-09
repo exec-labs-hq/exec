@@ -9,7 +9,6 @@ import { useCallback, useEffect } from 'react';
 
 import {
   restoreMarkdownWorkspaceFile,
-  writeWorkspaceFile,
 } from '../../../../../platform/tauri/files/content.js';
 import type {
   DocumentAgent,
@@ -17,10 +16,10 @@ import type {
   DocumentAgentRun,
   DocumentAgentStart,
 } from '../model/contracts.js';
-import { failureCopy } from '../runtime/disk.js';
+import { canStopDocumentRun } from '../model/contracts.js';
 import { useDocumentAgentRecovery } from './useDocumentAgentRecovery.js';
 import { useDocumentAgentRun } from './useDocumentAgentRun.js';
-import { useDocumentAgentState, type DocumentAgentTarget } from './useDocumentAgentState.js';
+import { useDocumentAgentState } from './useDocumentAgentState.js';
 
 /** A worktree removal must wait only this long before it honestly refuses. */
 const SETTLE_TIMEOUT_MS = 20_000;
@@ -29,13 +28,15 @@ export function useDocumentAgent(io: DocumentAgentIO): DocumentAgent {
   const { state, runtime } = useDocumentAgentState(io);
   const recovery = useDocumentAgentRecovery(runtime);
   const run = useDocumentAgentRun(runtime, recovery);
-  const start = useCallback((input: DocumentAgentStart): void => {
-    if (runtime.stateRef.current.run || !input.instruction.trim()) return;
+  const start = useCallback((input: DocumentAgentStart): boolean => {
+    if (runtime.stateRef.current.run || !input.instruction.trim() || !input.harnessId
+      || !runtime.ioRef.current.read(input.tabId)) return false;
     void run(input);
+    return true;
   }, [run, runtime]);
   const stop = useCallback((): void => {
     const current = runtime.stateRef.current.run;
-    if (!current || current.phase !== 'running') return;
+    if (!current || !canStopDocumentRun(current.phase)) return;
     runtime.stoppedRef.current = true;
     const handle = runtime.handleRef.current;
     if (!handle) {
@@ -47,56 +48,31 @@ export function useDocumentAgent(io: DocumentAgentIO): DocumentAgent {
     if (!target) return;
     void recovery.terminate(handle, target, 'Stopped. The document is unchanged.');
   }, [recovery.terminate, runtime]);
-  const revert = useCallback((tabId: string): void => {
-    const undo = runtime.stateRef.current.undo;
-    if (runtime.stateRef.current.run || !undo || undo.tabId !== tabId) return;
-    const tab = runtime.ioRef.current.read(tabId);
-    if (!tab?.metadata || tab.path !== undo.path || tab.content !== tab.savedContent) return;
-    const expectedModifiedAt = tab.metadata.modifiedAt;
-    const target: DocumentAgentTarget = {
-      tabId,
-      threadId: tab.threadId,
-      path: undo.path,
-      baseline: undo.content,
-      agentLabel: undo.agentLabel,
-    };
-    runtime.targetRef.current = target;
+  const respond = useCallback(async (requestId: string, response: Record<string, unknown>): Promise<void> => {
+    const handle = runtime.handleRef.current;
+    const target = runtime.targetRef.current;
+    const current = runtime.stateRef.current.run;
+    if (!handle || !target || current?.phase !== 'waiting'
+      || !current.decisions.some((item) => item.nativeRequestId === requestId)) {
+      throw new Error('This request is no longer available.');
+    }
+    await handle.respond(requestId, response);
+    if (runtime.targetRef.current !== target || runtime.stoppedRef.current) return;
+    runtime.update((state) => {
+      if (!state.run || state.run.phase !== 'waiting') return state;
+      const decisions = state.run.decisions.filter((item) => item.nativeRequestId !== requestId);
+      return { ...state, run: { ...state.run, decisions, phase: decisions.length ? 'waiting' : 'running' } };
+    });
+  }, [runtime]);
+  const reclaim = useCallback((tabId: string): DocumentAgentStart | null => {
+    const result = runtime.stateRef.current.results[tabId];
+    if (!result || runtime.stateRef.current.run) return null;
     runtime.update((current) => ({
       ...current,
-      run: {
-        tabId,
-        threadId: tab.threadId,
-        phase: 'settling',
-        agentLabel: undo.agentLabel,
-        startedAt: Date.now(),
-        activity: null,
-        recovery: null,
-      },
-      notice: null,
+      results: Object.fromEntries(Object.entries(current.results).filter(([id]) => id !== tabId)),
+      notice: current.notice?.tabId === tabId ? null : current.notice,
     }));
-    void (async () => {
-      try {
-        const metadata = await runtime.ioRef.current.queueWrite(tabId, () =>
-          writeWorkspaceFile(undo.path, undo.content, expectedModifiedAt));
-        runtime.ioRef.current.adopt(tabId, undo.content, metadata);
-        runtime.update(() => ({
-          run: null,
-          notice: { tabId, message: 'Reverted to before the agent ran.' },
-          undo: null,
-        }));
-      } catch (error) {
-        runtime.update((current) => ({
-          ...current,
-          run: null,
-          notice: {
-            tabId,
-            message: failureCopy(error, "Couldn't revert this document. Try again."),
-          },
-        }));
-      } finally {
-        if (runtime.targetRef.current === target) runtime.targetRef.current = null;
-      }
-    })();
+    return result.request;
   }, [runtime]);
   const dismissNotice = useCallback((): void => {
     runtime.update((current) => current.notice ? { ...current, notice: null } : current);
@@ -137,5 +113,5 @@ export function useDocumentAgent(io: DocumentAgentIO): DocumentAgent {
     })();
   }, []);
 
-  return { state, start, stop, revert, dismissNotice, settleForThreads };
+  return { state, start, stop, respond, reclaim, dismissNotice, settleForThreads };
 }

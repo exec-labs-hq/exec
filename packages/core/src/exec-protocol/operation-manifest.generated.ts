@@ -19,6 +19,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'delete_repository', area: 'store', lane: 'unary' },
   { name: 'document_harness_session_close', area: 'harness', lane: 'stream' },
   { name: 'document_harness_session_create', area: 'harness', lane: 'stream' },
+  { name: 'document_harness_session_respond', area: 'harness', lane: 'stream' },
   { name: 'document_harness_session_send', area: 'harness', lane: 'stream' },
   { name: 'exec_dismiss_notification', area: 'notifications', lane: 'unary' },
   { name: 'exec_list_notifications', area: 'notifications', lane: 'unary' },
@@ -220,6 +221,7 @@ export type CoreOperationName =
   | 'delete_repository'
   | 'document_harness_session_close'
   | 'document_harness_session_create'
+  | 'document_harness_session_respond'
   | 'document_harness_session_send'
   | 'exec_dismiss_notification'
   | 'exec_list_notifications'
@@ -587,6 +589,7 @@ export type UnaryOperationName =
 export type StreamOperationName =
   | 'document_harness_session_close'
   | 'document_harness_session_create'
+  | 'document_harness_session_respond'
   | 'document_harness_session_send'
   | 'harness_session_close'
   | 'harness_session_create'

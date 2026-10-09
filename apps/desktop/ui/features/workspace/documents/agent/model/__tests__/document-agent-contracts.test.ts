@@ -7,7 +7,7 @@ import { documentTurnPrompt } from '../prompt.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string): string => readFileSync(resolve(here, path), 'utf8');
-const contracts = read('../contracts.ts');
+const contracts = read('../contracts.ts') + read('../state.ts');
 const prompt = read('../prompt.ts');
 const turnScope = read('../../runtime/document-turn-scope.ts');
 const disk = read('../../runtime/disk.ts');
@@ -17,7 +17,7 @@ const runHook = read('../../hooks/useDocumentAgentRun.ts');
 const controllerHook = read('../../hooks/useDocumentAgent.ts');
 
 test('the final model preserves the complete public Document Agent contract', () => {
-  expect(contracts).toContain("export type DocumentAgentPhase = 'running' | 'settling' | 'blocked';");
+  expect(contracts).toContain("export type DocumentAgentPhase = 'saving' | 'starting' | 'running' | 'waiting' | 'updating' | 'verifying' | 'settling' | 'blocked';");
   for (const contract of [
     'DocumentAgentRecovery',
     'DocumentAgentRun',
@@ -26,7 +26,7 @@ test('the final model preserves the complete public Document Agent contract', ()
     'DocumentAgentIO',
     'DocumentAgent',
   ]) expect(contracts).toContain(`export interface ${contract}`);
-  expect(contracts).toContain("import type { MarkdownWorkspaceTab } from '../../../../../entities/workspace-tab/model/types.js';");
+  expect(contracts).toContain('MarkdownWorkspaceTab, SavedMarkdownWorkspaceTab');
   expect(contracts).toContain('settleForThreads: (threadIds: ReadonlySet<string>) => Promise<boolean>;');
 });
 
@@ -48,7 +48,7 @@ test('the final prompt preserves every document-turn instruction byte', () => {
 test('the final runtime keeps typed native scope commands and safe disk guards', () => {
   expect(turnScope).toContain("from '../../../../../platform/tauri/harness/documents.js'");
   expect(turnScope).toContain('createDocumentHarnessSession(threadId, harnessId, modelId)');
-  expect(turnScope).toContain('sendDocumentHarnessText(threadId, sessionId, text)');
+  expect(turnScope).toContain('sendDocumentHarnessText(threadId, sessionId, text, effort)');
   expect(turnScope).toContain('closeDocumentHarnessSession(threadId, sessionId)');
   expect(disk.indexOf('const metadata = await getFileMetadata(path);')).toBeLessThan(
     disk.indexOf("if (metadata.mode !== 'editable') return null;"),
@@ -65,9 +65,9 @@ test('the final controller keeps one state/ref owner and close-before-restore re
   expect(runHook.indexOf('await runtime.ioRef.current.flush(target.tabId);')).toBeLessThan(
     runHook.indexOf('const handle = await startAgentTurn('),
   );
-  expect(runHook).toContain("phase: 'running'");
+  expect(runHook).toContain("phase: 'saving'");
   expect(recoveryHook.indexOf('await handle.stop();')).toBeLessThan(
-    recoveryHook.indexOf('await restore(target, message, true);'),
+    recoveryHook.indexOf('await restore(target, message, true,'),
   );
   expect(recoveryHook).toContain("kind: 'stop-failed'");
   expect(recoveryHook).toContain("kind: 'restore-failed'");

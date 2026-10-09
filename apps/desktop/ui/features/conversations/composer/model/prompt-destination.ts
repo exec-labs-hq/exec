@@ -75,8 +75,8 @@ export function visiblePromptDocuments(
 }
 
 /**
- * A selected document stays selected only while it remains visible in a pane.
- * Otherwise the prompt follows the focused, rendered document.
+ * An explicit target stays selected while its document remains open.
+ * Without a pin the prompt follows the focused document.
  */
 export function resolvePromptDocument({
   pinnedTabId,

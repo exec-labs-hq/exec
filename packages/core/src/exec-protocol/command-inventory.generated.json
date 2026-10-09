@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 277,
-  "core_command_count": 198,
+  "command_count": 278,
+  "core_command_count": 199,
   "shell_command_count": 79,
   "commands": [
     {
@@ -408,6 +408,12 @@
     },
     {
       "name": "document_harness_session_create",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "document_harness_session_respond",
       "scope": "core",
       "lane": "stream",
       "area": "harness"

@@ -1,6 +1,7 @@
 export { ThreadActivityTrace } from './components/ThreadActivityTrace.js';
 export { ThreadAssistantMessage } from './components/ThreadAssistantMessage.js';
 export { ThreadApprovalRequest } from './components/ThreadApprovalRequest.js';
+export { ToolCallRow } from './components/ToolCallRow.js';
 export { ThreadCodeArtifact } from './components/ThreadCodeArtifact.js';
 export { ThreadLoadingIndicator } from './components/ThreadLoadingIndicator.js';
 export { ThreadQuestionRequest } from './components/ThreadQuestionRequest.js';

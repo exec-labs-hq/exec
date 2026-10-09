@@ -81,6 +81,7 @@ export function useWorkspaceTabContentRenderer({
         onViewChanges={workspace.showGitChanges}
         onReviewChanges={review.openWorktreeReview}
         agentOwnedDocumentId={document.documentAgent.state.run?.tabId ?? null}
+        documentResult={document.documentAgent.state.results[tab.id]}
         onMarkdownChange={(markdown, content) => workspace.setWorkspaceTabs((current) => (
           updateMarkdownTab(current, markdown.id, { content })
         ))}

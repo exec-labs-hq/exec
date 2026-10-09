@@ -40,8 +40,22 @@ pub(super) fn dispatch(
                         args.thread_id,
                         args.session_id,
                         args.text,
+                        args.effort,
                     ))?,
             )
+        }
+        "document_harness_session_respond" => {
+            let args: RespondArgs = decode(payload)?;
+            to_json(&services.runtime.block_on(
+                exec_domain::harness_host::runtime::respond_document_session(
+                    runtime,
+                    user_id,
+                    &args.thread_id,
+                    &args.session_id,
+                    args.native_request_id,
+                    args.response,
+                ),
+            )?)
         }
         "document_harness_session_close" => {
             let args: CloseArgs = decode(payload)?;
@@ -74,6 +88,16 @@ struct SendArgs {
     thread_id: String,
     session_id: String,
     text: String,
+    effort: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct RespondArgs {
+    thread_id: String,
+    session_id: String,
+    native_request_id: String,
+    response: serde_json::Value,
 }
 
 #[derive(Deserialize)]

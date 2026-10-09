@@ -1,11 +1,14 @@
 import { useCallback } from 'react';
 
-import { startAgentTurn } from '../../../../conversations/transcript/agent-turn/public.js';
+import { startAgentTurn, EMPTY_TURN_ACTIVITY, appendTurnActivity } from '../../../../conversations/transcript/agent-turn/public.js';
 import { watchDocumentWrites } from '../../runtime/document-writes.js';
 import type { DocumentAgentStart } from '../model/contracts.js';
 import { documentTurnPrompt } from '../model/prompt.js';
 import { failureCopy, readDocument } from '../runtime/disk.js';
 import { documentTurnScope } from '../runtime/document-turn-scope.js';
+import { withDocumentOutcome } from '../runtime/outcome.js';
+import { documentChangeSummary } from '../model/change-summary.js';
+import { generatedDocumentTitle } from '../model/document-title.js';
 import type { DocumentAgentRecoveryActions } from './useDocumentAgentRecovery.js';
 import type {
   DocumentAgentRuntime,
@@ -28,6 +31,8 @@ export function useDocumentAgentRun(
       path: '',
       baseline: tab.content,
       agentLabel: input.agentLabel,
+      documentTitle: tab.title,
+      request: { ...input },
     };
     runtime.stoppedRef.current = false;
     runtime.targetRef.current = target;
@@ -36,27 +41,34 @@ export function useDocumentAgentRun(
     runtime.pendingStartRef.current = pendingStart;
     let admitted = false;
     let stopWatching: (() => void) | null = null;
-    runtime.update(() => ({
+    runtime.update((current) => ({
+      ...current,
       run: {
         tabId: target.tabId,
         threadId: target.threadId,
-        phase: 'running',
+        documentTitle: target.documentTitle,
+        modelId: input.modelId,
+        modelLabel: input.modelLabel,
+        phase: 'saving',
         agentLabel: target.agentLabel,
         startedAt: Date.now(),
-        activity: null,
+        activities: EMPTY_TURN_ACTIVITY,
         recovery: null,
+        decisions: [],
       },
       notice: null,
-      undo: null,
     }));
     const abandon = (message: string): void => {
-      runtime.update(() => ({ run: null, notice: { tabId: target.tabId, message }, undo: null }));
+      runtime.update((current) => withDocumentOutcome(runtime, target,
+        { ...current, run: null, notice: { tabId: target.tabId, message } },
+        message, runtime.stoppedRef.current ? 'stopped' : 'failed'));
     };
 
     try {
+      let saved;
       try {
         // An agent reads disk, so disk must first equal the document on screen.
-        await runtime.ioRef.current.flush(target.tabId);
+        saved = await runtime.ioRef.current.flush(target.tabId);
       } catch (error) {
         abandon(failureCopy(error, "Couldn't save this document before starting. Try again."));
         return;
@@ -65,12 +77,12 @@ export function useDocumentAgentRun(
         abandon('Stopped. The document is unchanged.');
         return;
       }
-      const saved = runtime.ioRef.current.read(target.tabId);
       if (!saved?.path) {
         abandon("Couldn't save this document before starting. Try again.");
         return;
       }
       target.path = saved.path;
+      target.documentTitle = saved.title;
       const before = await readDocument(target.path);
       if (!before) {
         abandon("Couldn't read this document before starting.");
@@ -81,22 +93,34 @@ export function useDocumentAgentRun(
         return;
       }
       target.baseline = before.content;
+      runtime.enter('starting', null);
 
       const handle = await startAgentTurn(
-        documentTurnScope(target.threadId),
+        documentTurnScope(target.threadId, input.effort ?? null),
         input.harnessId,
         input.modelId || 'default',
         documentTurnPrompt(target.path, input.instruction),
         (progress) => {
           // Late progress cannot repaint the document while it is settling.
-          runtime.update((current) => current.run?.phase === 'running'
-            ? { ...current, run: { ...current.run, activity: progress.label } }
+          runtime.update((current) => current.run && ['starting', 'running', 'waiting', 'updating'].includes(current.run.phase)
+            ? { ...current, run: { ...current.run, activities: appendTurnActivity(current.run.activities, progress) } }
+            : current);
+        },
+        (decision) => {
+          runtime.update((current) => current.run && !runtime.stoppedRef.current
+            && ['starting', 'running', 'waiting', 'updating'].includes(current.run.phase)
+            ? { ...current, run: { ...current.run, phase: 'waiting', decisions: [
+              ...current.run.decisions.filter((item) => item.nativeRequestId !== decision.nativeRequestId), decision,
+            ].slice(-64) } }
             : current);
         },
       );
       runtime.handleRef.current = handle;
+      if (runtime.stateRef.current.run?.phase === 'starting') runtime.enter('running', null);
       stopWatching = watchDocumentWrites(target.path, before.metadata, (written) => {
-        if (runtime.stateRef.current.run?.phase !== 'running') return;
+        const phase = runtime.stateRef.current.run?.phase;
+        if (!phase || !['running', 'waiting', 'updating'].includes(phase)) return;
+        if (phase !== 'waiting') runtime.enter('updating', null);
         runtime.ioRef.current.adopt(target.tabId, written.content, written.metadata);
       });
       admitted = true;
@@ -116,23 +140,24 @@ export function useDocumentAgentRun(
         return;
       }
 
+      runtime.enter('verifying', null);
+
       const after = await readDocument(target.path);
       if (runtime.stoppedRef.current) return;
       if (!after) {
         await restore(target, `${target.agentLabel} couldn't finish. Try again.`, true);
         return;
       }
+      runtime.ioRef.current.adopt(target.tabId, after.content, after.metadata);
       if (after.content === target.baseline) {
-        finish(target, `${target.agentLabel} made no changes`, null);
+        finish(target, 'The document is unchanged.', 'unchanged');
         return;
       }
-      runtime.ioRef.current.adopt(target.tabId, after.content, after.metadata);
-      finish(target, `${target.agentLabel} updated this document`, {
-        tabId: target.tabId,
-        path: target.path,
-        content: target.baseline,
-        agentLabel: target.agentLabel,
-      });
+      // Naming is best effort: a taken name or failed rename keeps the document as it is.
+      const title = generatedDocumentTitle(tab.title, after.content);
+      if (title) await runtime.ioRef.current.rename?.(target.tabId, title).catch(() => undefined);
+      if (runtime.stoppedRef.current) return;
+      finish(target, documentChangeSummary(target.baseline, after.content), 'completed');
     } catch (error) {
       if (!admitted) {
         abandon(runtime.stoppedRef.current

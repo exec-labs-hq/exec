@@ -16,6 +16,8 @@ export interface MarkdownPreviewProps {
   onActiveHeadingChange?: (address: string | null) => void;
   /** Extra classes on the article, e.g. `exec-doc-compact` for inline use. */
   className?: string;
+  /** Where web links open; without it they open in the system browser. */
+  onOpenLink?: (href: string) => void;
 }
 
 /** Renders untrusted Markdown as React elements with editor-compatible section addresses. */
@@ -25,12 +27,13 @@ export function MarkdownPreview({
   onStructureChange,
   onActiveHeadingChange,
   className,
+  onOpenLink,
 }: MarkdownPreviewProps): React.JSX.Element {
   const hostRef = useRef<HTMLElement | null>(null);
   const structure = useMemo(() => markdownStructure(content), [content]);
   const body = useMemo(
-    () => renderMarkdown(content, structure.headings),
-    [content, structure],
+    () => renderMarkdown(content, structure.headings, onOpenLink),
+    [content, structure, onOpenLink],
   );
 
   useEffect(() => onStructureChange?.(structure), [onStructureChange, structure]);

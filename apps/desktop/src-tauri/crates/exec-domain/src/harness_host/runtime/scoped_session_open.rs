@@ -64,6 +64,7 @@ pub async fn open_scoped_session(
                 owner_id,
                 harness_id: harness_id.clone(),
                 kind,
+                pending_decisions: HashMap::new(),
             },
         );
     }

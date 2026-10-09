@@ -35,6 +35,7 @@ pub async fn document_harness_session_send(
     thread_id: String,
     session_id: String,
     text: String,
+    effort: Option<String>,
 ) -> Result<AcknowledgedResult, ServiceError> {
     if text.trim().is_empty() {
         return Err(ServiceError::new(
@@ -51,7 +52,9 @@ pub async fn document_harness_session_send(
         ));
     }
     let runtime = runtime.clone();
-    send_scoped_session_text(runtime, user_id, &thread_id, &session_id, text).await?;
+    validate_effort(effort.as_deref())?;
+    send_scoped_session_text_with_effort(runtime, user_id, &thread_id, &session_id, text, effort)
+        .await?;
     Ok(AcknowledgedResult {
         op: "acknowledged".into(),
         session_id: Some(session_id),

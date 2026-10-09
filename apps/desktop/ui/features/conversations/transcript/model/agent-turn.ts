@@ -1,6 +1,8 @@
 import type {
   AcknowledgedResult,
   SessionReadyResult,
+  ApprovalRequestEvent,
+  QuestionEvent,
 } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 
 /** The three session operations a turn needs, already bound to their owner. */
@@ -8,7 +10,10 @@ export interface TurnScope {
   create: (harnessId: string, modelId: string | null) => Promise<SessionReadyResult>;
   send: (sessionId: string, text: string) => Promise<AcknowledgedResult>;
   close: (sessionId: string) => Promise<AcknowledgedResult>;
+  respond?: (sessionId: string, requestId: string, response: Record<string, unknown>) => Promise<AcknowledgedResult>;
 }
+
+export type TurnDecision = ApprovalRequestEvent | QuestionEvent;
 
 /** Shown when the session could not be closed, so the agent may still write. */
 export const UNCONTROLLED_COPY = "Exec couldn't stop the agent. Try again.";
@@ -27,6 +32,9 @@ export type TurnEnd = Exclude<TurnTermination, { kind: 'uncontrolled' }>;
 export interface TurnProgress {
   label: string;
   detail?: string;
+  itemId?: string;
+  status?: 'working' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  revision?: number;
 }
 
 /** The bounded lifecycle contract for an active agent turn. */
@@ -35,5 +43,6 @@ export interface AgentTurnHandle {
   stop: () => Promise<void>;
   isClosed: () => boolean;
   outputText: () => string;
+  respond: (requestId: string, response: Record<string, unknown>) => Promise<void>;
   release: () => void;
 }

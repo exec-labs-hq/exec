@@ -13,7 +13,7 @@ const composer = read('../../components/HarnessComposer.tsx');
 const controller = read('../useHarnessComposerController.ts');
 
 test('the final draft owner applies one-shot Home handoffs without replacing live input', () => {
-  expect(draft).toContain('if (!initialText || initialText === appliedInitialTextRef.current) return;');
+  expect(draft).toContain('if (initialText === appliedInitialTextRef.current) return;');
   expect(draft).toContain('current.length === 0 ? [...initialPastedTextAttachments] : current');
   expect(draft).toContain("setText('');");
   expect(draft).toContain('setAttachments([]);');

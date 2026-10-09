@@ -417,6 +417,12 @@
       "area": "harness"
     },
     {
+      "name": "document_harness_session_respond",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
       "name": "end_session",
       "scope": "shell",
       "lane": "shell",

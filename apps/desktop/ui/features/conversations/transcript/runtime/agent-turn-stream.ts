@@ -1,20 +1,13 @@
 import { onHarnessEvent } from '../../../../platform/tauri/harness/events.js';
 import type { HarnessEventEnvelope } from '../../../../../../../packages/core/src/harness-host/protocol.js';
-import type { TurnEnd, TurnProgress } from '../model/agent-turn.js';
+import type { TurnDecision, TurnEnd, TurnProgress } from '../model/agent-turn.js';
+import { turnFailureMessage } from '../model/turn-failure.js';
+import { progressOf } from '../model/turn-progress.js';
 
 /** The event stream state retained while one bounded turn is active. */
 export interface AgentTurnStream {
   outputText: () => string;
   stopListening: () => void;
-}
-
-/** The label to show for one event, or null when it says nothing useful. */
-function progressOf(event: HarnessEventEnvelope['event']): TurnProgress | null {
-  if (event.kind === 'activity') return { label: event.label, detail: event.detail };
-  if (event.kind === 'item_upsert' && event.normalizedStatus === 'working' && event.title) {
-    return { label: event.title };
-  }
-  return null;
 }
 
 /**
@@ -26,6 +19,7 @@ export async function listenForAgentTurn(
   settleEnd: (end: TurnEnd) => void,
   failed: (message: string) => TurnEnd,
   onProgress?: (progress: TurnProgress) => void,
+  onDecision?: (decision: TurnDecision) => void,
 ): Promise<AgentTurnStream> {
   const completedMessages = new Map<string, string>();
   const messageDeltas = new Map<string, string>();
@@ -43,11 +37,15 @@ export async function listenForAgentTurn(
     const progress = onProgress && progressOf(envelope.event);
     if (progress) onProgress?.(progress);
     if (envelope.event.kind === 'approval_request' || envelope.event.kind === 'question') {
+      if (onDecision) {
+        onDecision(envelope.event);
+        return;
+      }
       settleEnd(failed('The agent needs attention in its conversation.'));
       return;
     }
     if (envelope.event.kind === 'error') {
-      settleEnd(failed("The agent couldn't finish. Try again."));
+      settleEnd(failed(turnFailureMessage(envelope.event.failure)));
       return;
     }
     if (envelope.event.kind === 'turn' && envelope.event.status !== 'started') {

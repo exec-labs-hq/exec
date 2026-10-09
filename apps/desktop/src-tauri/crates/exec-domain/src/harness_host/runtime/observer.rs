@@ -67,7 +67,7 @@ impl RuntimeEventObserver {
 }
 
 impl EventObserver for RuntimeEventObserver {
-    fn observe(&self, envelope: HarnessEventEnvelope) -> Result<(), ObserveError> {
+    fn observe(&self, mut envelope: HarnessEventEnvelope) -> Result<(), ObserveError> {
         self.diagnostics.observed();
         if should_revoke_worker_capability(&envelope) {
             if let Some(conversation_id) = envelope.session_id.as_deref() {
@@ -82,15 +82,26 @@ impl EventObserver for RuntimeEventObserver {
             return Ok(());
         }
         if let Some(conversation_id) = envelope.session_id.as_deref() {
-            let sessions = self
+            let mut sessions = self
                 .scoped_sessions
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let is_scoped_session = sessions
-                .get(conversation_id)
-                .is_some_and(|owner| owner.user_id == self.user_id);
+            let owner = sessions
+                .get_mut(conversation_id)
+                .filter(|owner| owner.user_id == self.user_id);
+            let is_scoped_session = owner.is_some();
+            let invalid_decision = owner.is_some_and(|owner| {
+                document_decisions::record_document_event(owner, &envelope.event).is_err()
+            });
             drop(sessions);
             if is_scoped_session {
+                if invalid_decision {
+                    envelope.event = serde_json::from_value(serde_json::json!({
+                        "kind": "error", "failure": {
+                            "code": "invalid_request", "message": "This agent requested too many decisions.", "retryable": false
+                        }
+                    })).map_err(|_| ObserveError::StoreFault { category: "invalid_document_decision" })?;
+                }
                 crate::event_sink::emit(
                     self.events.as_ref(),
                     EventScope::Everyone,

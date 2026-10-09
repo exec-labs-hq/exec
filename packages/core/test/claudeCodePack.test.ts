@@ -334,6 +334,32 @@ test('the SDK stream maps deltas, messages, tool activity, turn state, and usage
   await harness.adapter.close(ready.session);
 });
 
+test('legacy tool activity keeps the tool name when the result arrives', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.events.length = 0;
+  await harness.adapter.send(ready.session, 'Make the change');
+  harness.query.emit(message({
+    type: 'assistant',
+    uuid: 'assistant-legacy-tool',
+    message: { content: [{ type: 'tool_use', id: 'tool-legacy', name: 'Bash' }] },
+  }));
+  harness.query.emit(message({
+    type: 'user',
+    message: { content: [{ type: 'tool_result', tool_use_id: 'tool-legacy', is_error: true }] },
+  }));
+  await flush();
+
+  const activity = harness.events
+    .map((entry) => entry.event)
+    .filter((event) => event.kind === 'activity');
+  assert.deepEqual(activity.map((event) => [event.label, event.status]), [
+    ['Bash', 'started'],
+    ['Bash', 'failed'],
+  ]);
+  await harness.adapter.close(ready.session);
+});
+
 test('Claude Code V2 preserves stable tool identity, exact input, and exact output', async () => {
   const events: Recorded[] = [];
   const harness = setup(undefined, recordingV2Sink(events));
