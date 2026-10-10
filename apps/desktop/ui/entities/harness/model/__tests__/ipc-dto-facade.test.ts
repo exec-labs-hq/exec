@@ -21,9 +21,7 @@ import type { HarnessInventory } from '../inventory.js';
 import type {
   HarnessPersistenceFailure,
   HarnessStorageHealthState,
-  PastedTextAttachmentInput,
 } from '../lifecycle.js';
-import type { TranscriptIntegrityReport } from '../transcript-integrity.js';
 import {
   listCurrentHarnessConversations,
   listHarnessConversationPage,
@@ -35,7 +33,6 @@ import {
 } from '../../../../platform/tauri/harness/snapshots.js';
 import { getHarnessItemArtifacts, readHarnessArtifactRange } from '../../../../platform/tauri/harness/artifacts.js';
 import { getHarnessInventory } from '../../../../platform/tauri/harness/catalog.js';
-import { getTranscriptIntegrity } from '../../../../platform/tauri/harness/integrity.js';
 import { onHarnessPersistenceFailure, onHarnessStorageHealth } from '../../../../platform/tauri/harness/events.js';
 import { loadTasks } from '../../../../platform/tauri/harness/tasks.js';
 
@@ -59,7 +56,6 @@ test('typed harness platform clients preserve every extracted entity DTO', () =>
   expectTypeOf<Awaited<ReturnType<typeof readHarnessArtifactRange>>>().toEqualTypeOf<HarnessArtifactRange>();
   expectTypeOf<Awaited<ReturnType<typeof getHarnessItemArtifacts>>[number]>().toEqualTypeOf<ItemArtifactSummary>();
   expectTypeOf<Awaited<ReturnType<typeof getHarnessInventory>>>().toEqualTypeOf<HarnessInventory>();
-  expectTypeOf<Awaited<ReturnType<typeof getTranscriptIntegrity>>>().toEqualTypeOf<TranscriptIntegrityReport>();
   expectTypeOf<Parameters<Parameters<typeof onHarnessPersistenceFailure>[0]>[0]>().toEqualTypeOf<HarnessPersistenceFailure>();
   expectTypeOf<Parameters<Parameters<typeof onHarnessStorageHealth>[0]>[0]>().toEqualTypeOf<HarnessStorageHealthState>();
   expect(CONVERSATION_PAGE_SIZE).toBe(50);

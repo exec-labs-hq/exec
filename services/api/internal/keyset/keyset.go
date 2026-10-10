@@ -75,11 +75,3 @@ type Page[T any] struct {
 	Items      []T
 	NextCursor string
 }
-
-// Limit clamps a client-requested page size into the range a list will serve.
-func Limit(requested, fallback, max int) int {
-	if requested <= 0 || requested > max {
-		return fallback
-	}
-	return requested
-}

@@ -48,7 +48,6 @@ make dev
 make ui
 npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop run test:ui
-npm --prefix apps/desktop run test:legacy
 ```
 
 Run Rust checks with `cargo test` and `cargo clippy --all-targets -- -D warnings` from `src-tauri`.

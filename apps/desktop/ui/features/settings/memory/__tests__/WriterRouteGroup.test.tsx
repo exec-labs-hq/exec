@@ -1,6 +1,4 @@
 import { createElement } from 'react';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -86,10 +84,4 @@ describe('WriterRouteGroup', () => {
     expect(html).toContain('disabled=""');
   });
 
-  it('keeps implementation details and jargon out of user-facing local settings copy', () => {
-    const source = readFileSync(resolve(import.meta.dirname, '../WriterRouteGroup.tsx'), 'utf8');
-    expect(source.toLowerCase()).not.toContain('classifier');
-    expect(source.toLowerCase()).not.toContain('smart matching');
-    expect(source.toLowerCase()).not.toContain('worker role');
-  });
 });

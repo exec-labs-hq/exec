@@ -133,8 +133,7 @@ src-tauri/
 └── icons/                # Platform app icons, tray assets, and manifests
 ```
 
-### 2.4 Integration Tests & Utilities
-- `test/`: Top-level integration test suite run via `tsx --test test/*.test.ts` (`npm run test:legacy`).
+### 2.4 Utilities
 - `config/`: Desktop build and runtime configuration profiles.
 - `scripts/`: Desktop build and maintenance automation scripts.
 
@@ -168,7 +167,6 @@ Follow this routing tree when creating new files:
    - Protocol types: `src-tauri/crates/exec-protocol/`
 7. **Tests:**
    - UI unit/component tests: `ui/**/__tests__/<name>.test.tsx` (runs with `npm run test:ui`).
-   - Desktop integration tests: `apps/desktop/test/<name>.test.ts` (runs with `npm run test:legacy`).
    - Rust tests: `src-tauri/src/integration_tests/` or crate `tests/` (`cargo test`).
 
 ---
@@ -203,7 +201,7 @@ Strictly adhere to [`docs/architecture/modularity.md`](../../docs/architecture/m
 Before marking any task complete in `apps/desktop/`, run the one parallel gate runner (see `.agents/skills/fast-test-case-verify/SKILL.md`):
 
 ```bash
-bash scripts/agents/agent-verify --only desktop-typecheck,desktop-ui,desktop-legacy,tauri-rust
+bash scripts/agents/agent-verify --only desktop-typecheck,desktop-ui,tauri-rust
 ```
 
 While coding, run only the file you touch: `npm --prefix apps/desktop exec vitest -- run <file>`.

@@ -153,9 +153,8 @@ src-tauri/
 
 ---
 
-### 2.4 `test/`, `config/`, and `scripts/`
+### 2.4 `config/` and `scripts/`
 
-- **`test/`**: Top-level integration tests run with the Node.js test runner via `npm run test:legacy` (`tsx --test test/*.test.ts`). Covers full desktop integration flows, IPC contracts, and complex interactions.
 - **`config/`**: Reserved for desktop build, environment, and packaging configuration profiles.
 - **`scripts/`**: Reserved for desktop development and build automation scripts.
 
@@ -206,7 +205,6 @@ Are you adding...
 └── Tests?
     ├── UI unit/component test                   ──> ui/**/__tests__/<name>.test.tsx (Vitest)
     ├── Platform/IPC client test                 ──> ui/platform/tauri/**/__tests__/<name>.test.ts (Vitest)
-    ├── Desktop end-to-end integration test      ──> apps/desktop/test/<name>.test.ts (tsx --test)
     └── Rust unit/integration test               ──> src-tauri/src/integration_tests/ or crate tests/
 ```
 
@@ -264,7 +262,6 @@ npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop run test:ui
 
 # 3. Desktop integration tests
-npm --prefix apps/desktop run test:legacy
 
 # 4. Rust tests & clippy
 cd apps/desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings

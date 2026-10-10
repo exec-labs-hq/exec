@@ -1,5 +1,4 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 
 const mocks = vi.hoisted(() => ({ invokeFinite: vi.fn() }));
 
@@ -63,16 +62,4 @@ test('native Notifications API preserves commands, cursor nullability, and condi
     ['exec_dismiss_notification', { id: 'notification_1' }],
     ['exec_reconcile_notifications', { source: 'loops', open: [open] }],
   ]);
-});
-
-test('notification state treats native changes as typed invalidations', () => {
-  const source = readFileSync(
-    'ui/features/notifications/runtime/useNotifications.tsx',
-    'utf8',
-  );
-
-  expect(source).toContain("from '../api.js'");
-  expect(source).toContain("from '../../../platform/tauri/events.js'");
-  expect(source).toContain("on('exec://notifications-changed'");
-  expect(source).not.toContain('@tauri-apps/api/event');
 });

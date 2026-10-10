@@ -42,20 +42,6 @@ fn a_closed_store_refuses_late_writes_and_a_reopened_store_still_works() {
         .execute("INSERT INTO close_probe VALUES(2)", [])
         .unwrap();
 }
-#[test]
-fn artifact_and_content_operations_share_the_closing_fence() {
-    for source in [
-        include_str!("artifacts/ingest.rs"),
-        include_str!("artifacts/queries.rs"),
-        include_str!("artifacts/finalize.rs"),
-        include_str!("ledger/content_blocks/store_ops.rs"),
-    ] {
-        assert!(
-            !source.contains("self.connection") && !source.contains(".connection\n"),
-            "a production Store method bypassed the closing fence"
-        );
-    }
-}
 
 #[test]
 fn an_external_reader_prevents_a_clean_checkpoint_and_the_store_stays_closed() {

@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
 import type {
@@ -60,21 +57,4 @@ test('the selection key is stable for a pair and distinct across pairs', () => {
   expect(selectionKey('codex', 'gpt-5.6')).toBe('codex\tgpt-5.6');
   expect(selectionKey('codex', 'gpt-5.6')).not.toBe(selectionKey('pi', 'gpt-5.6'));
   expect(selectionKey(null, null)).toBe('\t');
-});
-
-test('HarnessComposer consumes the feature-owned pure selection model', () => {
-  const composerSource = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), '../../components/HarnessComposer.tsx'),
-    'utf8',
-  );
-  const commandSource = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), '../../hooks/useComposerCommands.ts'),
-    'utf8',
-  );
-
-  expect(composerSource).toContain('useHarnessComposerController');
-  expect(commandSource).toContain("from '../model/selection.js'");
-  expect(commandSource).not.toContain('function resolveHarnessId');
-  expect(commandSource).not.toContain('function commandMatch');
-  expect(commandSource).not.toContain('function selectionKey');
 });

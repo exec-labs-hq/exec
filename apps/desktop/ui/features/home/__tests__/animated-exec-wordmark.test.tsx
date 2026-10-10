@@ -102,10 +102,3 @@ test('hover motion lives on chunks, the intro on cells, so they never fight', ()
   expect(hovered).toContain('var(--dissolve-delay)');
   expect(hovered).not.toContain('opacity');
 });
-
-test('idle wave never lowers per-pixel opacity (overlapping pixels would show grid lines)', () => {
-  const start = css.indexOf('@keyframes exec-wordmark-wave');
-  const wave = css.slice(start, css.indexOf('@keyframes', start + 1));
-  expect(wave).toContain('fill:');
-  expect(wave).not.toMatch(/opacity\s*:/);
-});

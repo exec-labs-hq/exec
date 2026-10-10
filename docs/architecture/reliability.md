@@ -9,7 +9,7 @@ Every rule here was validated by a fail-then-pass regression test.
 
 **The contract:**
 
-- Every child process launched by the desktop must be registered in `ChildProcessRegistry` (`apps/desktop/src-tauri/src/operation/process.rs`).
+- Every child process launched by the desktop must be registered in `ChildProcessRegistry` (`apps/desktop/src-tauri/src/operation.rs`).
 - Use the `TrackedChildGroup` RAII guard. It automatically unregisters on all return paths including panics.
 - On `tauri::RunEvent::Exit`, call `ChildProcessRegistry::global().terminate_all(EXIT_TEARDOWN_GRACE)` synchronously before the async runtime winds down.
 - The sequence is TERM signal → bounded grace period → KILL. Never skip straight to KILL.
@@ -47,7 +47,7 @@ Every rule here was validated by a fail-then-pass regression test.
 
 **The contract:**
 
-- All IPC commands called from the UI must use `invokeFinite` from `apps/desktop/ui/shared/ipc.ts`.
+- All IPC commands called from the UI must use `invokeFinite` from `apps/desktop/ui/platform/tauri/client.ts`.
 - `invokeFinite` wraps `invoke` with a 45-second watchdog.
 - If the watchdog fires, it rejects with a structured `hostUnresponsiveError` that the UI can handle.
 - Interactive commands that legitimately have no upper bound (OAuth browser redirect, native folder picker, permissions dialog) must use `invoke` directly and include a comment explaining why.

@@ -24,4 +24,3 @@ This index organizes the technical specifications, research documents, and archi
 
 - **[apps/desktop/README.md](../apps/desktop/README.md):** Desktop application setup, Vite development, and Tauri bundling.
 - **[services/api/README.md](../services/api/README.md):** Go API gateway, database migrations, and Docker Compose infrastructure.
-- **[prompts/README.md](../prompts/README.md):** System prompt fragments, policies, and role definitions.

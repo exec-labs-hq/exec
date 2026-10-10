@@ -137,7 +137,7 @@ bash scripts/agents/agent-verify --only desktop-ui,core-test   # iterate on one 
 bash scripts/agents/agent-verify --with-build              # also the desktop release bundle check
 ```
 
-Gates: line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-typecheck, desktop-ui, desktop-legacy, reliability-faults, go, engine-rust, tauri-rust.
+Gates: line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-typecheck, desktop-ui, reliability-faults, go, engine-rust, tauri-rust.
 Do not hand-run the underlying commands in sequence. Add any new gate to `scripts/agents/agent-verify`.
 
 Never label a task `Done` until `agent-verify` passes cleanly.

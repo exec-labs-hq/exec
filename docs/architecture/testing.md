@@ -145,13 +145,7 @@ sed -i '' 's/<old_hash>/<new_hash>/g' packages/core/test/golden/sidecar-protocol
 Before any PR that touches UI files, run the design audit commands from [`docs/architecture/design-system.md`](design-system.md).
 Zero token violations is the standard.
 
-Known acceptable exceptions that should appear in the grep output:
-- `AuthHero.tsx` raw colors - intentional auth surface palette
-- `ExecPromptBox.tsx` `rounded-[24px]` - intentional pill input
-- `ExecPromptBox.tsx` `rgba(0,0,0,0.9)` shadow - unique upward glow, no token equivalent
-- `RightPanel.tsx` `rounded-[3px]` - micro-badge
-
-Any other raw value appearing in the audit output is a violation to fix.
+Any raw value appearing in the audit output is a violation to fix.
 
 ## Cross-Layer Fault Harness
 

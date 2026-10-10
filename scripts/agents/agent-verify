@@ -140,7 +140,6 @@ gate core-protocol      in_dir packages/core 'npm run protocol:check && npm run 
 gate core-test          npm --prefix packages/core test
 gate desktop-typecheck  npm --prefix apps/desktop run typecheck
 gate desktop-ui         npm --prefix apps/desktop run test:ui
-gate desktop-legacy     npm --prefix apps/desktop run test:legacy
 gate reliability-faults node scripts/ci/reliability-faults.mjs
 gate go                 in_dir services/api 'go vet ./... && go test ./...'
 gate engine-rust        in_dir packages/engine 'cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings'

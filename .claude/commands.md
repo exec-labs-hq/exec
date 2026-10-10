@@ -26,12 +26,6 @@ Reliability audit (not part of agent-verify, has known unreviewed findings): `no
 # Full local stack
 make dev
 
-# Design studio (browser only, no Rust/sidecar)
-make design
-
-# Run the terminal CLI
-make exec
-
 # Build execd audio engine
 make engine
 

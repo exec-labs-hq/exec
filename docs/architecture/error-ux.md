@@ -96,10 +96,10 @@ Your projects and files are safe.
 
 ## Restart and Quit Implementation
 
-`Restart Exec` must call `restartExec()` from `apps/desktop/ui/shared/ipc.ts`.
+`Restart Exec` must call `restartExec()` from `apps/desktop/ui/platform/tauri/app.ts`.
 This invokes the Tauri controlled relaunch path, which runs exit teardown (process group termination) before relaunching.
 
-`Quit Exec` must call `quitExec()` from `apps/desktop/ui/shared/ipc.ts`.
+`Quit Exec` must call `quitExec()` from `apps/desktop/ui/platform/tauri/app.ts`.
 This invokes the Tauri controlled exit path, which runs exit teardown before exiting.
 
 **Do not** use `window.close()`, `process.exit()`, or any path that skips the Tauri exit handler.

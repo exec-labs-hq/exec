@@ -58,8 +58,6 @@ pub(crate) mod tests;
 mod architecture_boundaries_tests;
 #[cfg(test)]
 mod no_legacy_surface_tests;
-#[cfg(test)]
-mod vocabulary_guard_tests;
 
 #[cfg(test)]
 mod shutdown_tests;

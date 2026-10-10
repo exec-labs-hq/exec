@@ -46,19 +46,10 @@ func newAPIError(w http.ResponseWriter, code, msg string, retryable bool) apiErr
 	return e
 }
 
-// defaultRequestBytes bounds an ordinary request body. Endpoints that legitimately
-// carry more, because the domain allows a long objective, pass their own bound
-// to decodeJSONLimit.
-const defaultRequestBytes = 16 << 10
-
 // errRequestTooLarge distinguishes "more than this endpoint can carry" from "not
 // valid JSON", which are the same error to a decoder and completely different
 // problems to a person.
 var errRequestTooLarge = errors.New("request too large")
-
-func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
-	return decodeJSONLimit(w, r, dst, defaultRequestBytes)
-}
 
 // decodeJSONLimit is the one JSON entry point: it requires the JSON content
 // type, bounds the body, refuses unknown fields so a typo is reported instead of

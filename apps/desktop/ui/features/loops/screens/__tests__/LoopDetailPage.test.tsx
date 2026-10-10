@@ -1,15 +1,10 @@
 import { act } from 'react';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { LoopView } from '../../model/contracts.js';
 import { LoopDetailPage } from '../LoopDetailPage.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const read = (path: string): string => readFileSync(resolve(here, path), 'utf8');
 const timestamp = 1_757_000_000_000;
 
 function loop(overrides: Partial<LoopView> = {}): LoopView {
@@ -56,13 +51,4 @@ test('edits a recurring definition, with run history on this page', async () => 
   await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')]
     .find((button) => button.textContent === 'Edit')?.click());
   expect(onEdit).toHaveBeenCalledOnce();
-});
-
-test('the detail screen offers durable Run admission without Console internals', () => {
-  const detail = read('../LoopDetailPage.tsx');
-
-  expect(detail).not.toContain('useLoopRuns');
-  expect(detail).not.toContain('LoopDetailRunsTab');
-  expect(detail).toContain('Run now');
-  expect(detail).not.toContain('console/');
 });

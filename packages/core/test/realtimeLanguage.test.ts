@@ -9,16 +9,14 @@
  *    the provider auto-detected per utterance. An always-open microphone feeds it
  *    silence and room noise, and auto-detect on non-speech reliably picks a wrong
  *    language.
- * 2. `prompts/roles/realtime-host.md` never pinned a reply language, so once a
- *    wrong language was detected the model happily continued in it.
+ * 2. The host prompt never pinned a reply language, so once a wrong language
+ *    was detected the model happily continued in it.
  *
  * The hint is resolved from the OS locale rather than hard-coded to English,
  * because forcing English on a non-English user would be a different bug.
  */
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -111,24 +109,4 @@ test('pinning a language changes nothing else about the session payload', () => 
   }
   const audio = withLanguage.audio as { output: { voice: string } };
   assert.equal(audio.output.voice, 'ash', 'the output voice is unrelated to input language');
-});
-
-/**
- * The transcription hint only covers what the provider *hears*. The model chooses
- * what language to *speak*, so the prompt has to pin that too, or a single
- * misheard word still flips the reply language.
- */
-test('the realtime host prompt pins the reply language', () => {
-  const prompt = readFileSync(
-    join(import.meta.dirname, '../../../prompts/roles/realtime-host.md'),
-    'utf8',
-  );
-
-  assert.match(prompt, /^# Language$/m, 'the prompt must have a Language section');
-  assert.match(prompt, /use English/i, 'it must name a fallback language');
-  assert.match(
-    prompt,
-    /Never switch language because of background noise/i,
-    'it must forbid switching on noise, which is the observed failure',
-  );
 });

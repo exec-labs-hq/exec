@@ -28,4 +28,4 @@ All AI coding agents (Claude, Codex, Antigravity, Cursor, Copilot) discover reus
 - **Instructions:** Contained in `AGENTS.md`.
 - **Procedures / Skills:** Contained in `.agents/skills/`.
 - **Knowledge / Architecture:** Contained in `docs/architecture/` and `docs/contracts/`.
-- **Enforcement:** Enforced deterministically via `scripts/agent-verify` and CI.
+- **Enforcement:** Enforced deterministically via `scripts/agents/agent-verify` and CI.

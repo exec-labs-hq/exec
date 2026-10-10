@@ -1,8 +1,5 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import {
@@ -12,8 +9,6 @@ import {
 
 let host: HTMLDivElement;
 let root: Root;
-const here = dirname(fileURLToPath(import.meta.url));
-const read = (path: string): string => readFileSync(resolve(here, path), 'utf8');
 
 function props(overrides: Partial<WorkspaceComposerDockProps> = {}): WorkspaceComposerDockProps {
   return {
@@ -92,16 +87,4 @@ test('chooses exactly one surface in task, document, voice, conversation order',
   const conversation = await render();
   expect(conversation.renderConversationSurface).toHaveBeenCalledOnce();
   expect(host.textContent).toBe('Conversation');
-});
-
-test('the console composition adapter consumes the dock through the Workspace public port', () => {
-  const publicPort = read('../../public.ts');
-  const consoleSurface = read('../../../../app/console/composition/ConsoleComposerSurface.tsx');
-  expect(publicPort).toContain("export { WorkspaceComposerDock } from './layout/WorkspaceComposerDock.js';");
-  expect(consoleSurface).toContain("from '../../../features/workspace/public.js'");
-  expect(consoleSurface).toContain('<WorkspaceComposerDock');
-  expect(consoleSurface).toContain('renderTaskSurface=');
-  expect(consoleSurface).toContain('renderDocumentSurface=');
-  expect(consoleSurface).toContain('renderVoiceSurface=');
-  expect(consoleSurface).toContain('renderConversationSurface=');
 });

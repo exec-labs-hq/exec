@@ -6,7 +6,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 const checks = [
   ['orchestrator supervision', process.execPath, ['--test', 'scripts/dev/run-bounded.test.mjs'], 30_000],
   ['core process/audio/provider faults', 'npx', ['tsx', '--test', 'test/processSupervisor.test.ts', 'test/engineClient.test.ts', 'test/realtimeCredentials.test.ts'], 180_000, 'packages/core'],
-  ['desktop finite IPC watchdog', 'npx', ['tsx', '--test', 'test/finite-call.test.ts'], 60_000, 'apps/desktop'],
+  ['desktop finite IPC watchdog', 'npx', ['vitest', 'run', 'ui/platform/tauri/__tests__/finite-call.test.ts'], 60_000, 'apps/desktop'],
   ['desktop operation/transport/file faults', 'cargo', ['test'], 300_000, 'apps/desktop/src-tauri'],
   ['audio realtime saturation policy', 'cargo', ['test', '--manifest-path', 'packages/engine/Cargo.toml', 'output::tests::realtime_saturation_is_lossy_and_preserves_control_capacity'], 120_000],
   ['audio gated capture fail-closed', 'cargo', ['test', '--manifest-path', 'packages/engine/Cargo.toml', 'detect::tests::gating_without_vad_fails_closed_with_one_warning'], 120_000],

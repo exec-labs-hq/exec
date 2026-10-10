@@ -150,3 +150,18 @@ test('handles a question response with empty answer gracefully without throwing'
   ]);
 });
 
+
+test('only unanswered, well-formed native decisions are restored from the ledger', () => {
+  const answered = item({
+    id: 'answer-1',
+    kind: 'approval_response',
+    source: 'user',
+    payloadJson: JSON.stringify({ nativeRequestId: 'n1', response: { allow: true } }),
+  });
+  const malformed = item({ id: 'bad-request', kind: 'question', payloadJson: '{not json' });
+
+  const decisions = pendingHarnessDecisions([approvalRequestItem, questionRequestItem, answered, malformed]);
+
+  expect(decisions.map((decision) => decision.request.nativeRequestId)).toEqual(['n2']);
+  expect(decisions[0]?.kind).toBe('question');
+});

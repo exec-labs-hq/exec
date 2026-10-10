@@ -180,37 +180,6 @@ func UpsertInvitation(ctx context.Context, db Querier, invitation Invitation) er
 	return err
 }
 
-// UpsertDomain mirrors a company-domain record.
-func UpsertDomain(ctx context.Context, db Querier, domain Domain) error {
-	_, err := db.Exec(ctx, `INSERT INTO organization_domains
-		(id,organization_id,domain,affiliation_status,ownership_status,enrollment_mode,verified_at,deleted_at)
-		VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $5='verified' THEN now() END,NULL)
-		ON CONFLICT (id) DO UPDATE SET
-			affiliation_status=EXCLUDED.affiliation_status,
-			ownership_status=EXCLUDED.ownership_status,
-			enrollment_mode=EXCLUDED.enrollment_mode,
-			verified_at=CASE WHEN EXCLUDED.ownership_status='verified'
-				THEN COALESCE(organization_domains.verified_at,now()) END,
-			deleted_at=NULL,
-			updated_at=now()`,
-		domain.ID, domain.OrganizationID, domain.Domain, string(domain.AffiliationStatus),
-		string(domain.OwnershipStatus), domain.EnrollmentMode)
-	if isUniqueViolation(err) {
-		return ErrDomainClaimed
-	}
-	return err
-}
-
-// SetVerificationStatus updates Exec's presentation of company verification.
-// Only ownership-grade verification may reach domain_verified, which the
-// service enforces before calling this.
-func SetVerificationStatus(ctx context.Context, db Querier, organizationID string, status VerificationStatus) error {
-	_, err := db.Exec(ctx, `UPDATE organizations
-		SET verification_status=$2, version=version+1, updated_at=now()
-		WHERE id=$1 AND deleted_at IS NULL`, organizationID, string(status))
-	return err
-}
-
 // AppendAudit records one allowlisted administrative event.
 func AppendAudit(ctx context.Context, db Querier, event AuditEvent) error {
 	metadata := event.Metadata
@@ -641,9 +610,4 @@ func scanMutation(row scannable) (Mutation, error) {
 	mutation.ID = id.String()
 	mutation.Status = MutationStatus(status)
 	return mutation, nil
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

@@ -35,14 +35,14 @@ Recurring patterns that have been solved correctly once. Use these, do not reinv
 </>
 ```
 
-Source: `apps/desktop/ui/hub/modals/ProgressModal.tsx`
-Example: `apps/desktop/ui/hub/modals/OpenGitHubModal.tsx`
+Source: `apps/desktop/ui/features/projects/components/ProgressModal.tsx`
+Example: `apps/desktop/ui/features/projects/components/OpenGitHubModal.tsx`
 
 ## Pattern: Finite IPC Call
 
 **Problem:** `invoke()` has no timeout. A hung Rust command hangs the UI indefinitely.
 
-**Solution:** Use `invokeFinite` from `shared/ipc.ts` for all background commands.
+**Solution:** Use `invokeFinite` from `platform/tauri/client.ts` for all background commands.
 
 ```ts
 // CORRECT - has 45s watchdog
@@ -61,7 +61,7 @@ export const pickFolder = (title: string): Promise<string | null> =>
   invoke('pick_folder', { title });
 ```
 
-Source: `apps/desktop/ui/shared/finite-call.ts`, `apps/desktop/ui/shared/ipc.ts`
+Source: `apps/desktop/ui/platform/tauri/client.ts`
 
 ## Pattern: Service-Gated Session Sync
 
@@ -79,13 +79,13 @@ useEffect(() => {
 }, [health.core?.state, activeThreadId, liveSessionId]);
 ```
 
-The `maySynchronizeConversation` helper (from `shared/conversation-recovery.ts`) returns `false` when:
+The `maySynchronizeConversation` helper (from `features/voice/runtime/conversation-recovery.ts`) returns `false` when:
 - `health.core?.state` is not `'healthy'`
 - `activeThreadId` is null
 - The session is already synced
 
-Source: `apps/desktop/ui/shared/conversation-recovery.ts`
-Example: `apps/desktop/ui/hub/main.tsx`
+Source: `apps/desktop/ui/features/voice/runtime/conversation-recovery.ts`
+Example: `apps/desktop/ui/features/voice/runtime/useVoiceConversationBinding.ts`
 
 ## Pattern: Scoped vs Global Recovery
 
@@ -106,7 +106,7 @@ const handleSyncError = async (error: unknown) => {
 };
 ```
 
-Source: `apps/desktop/ui/shared/conversation-recovery.ts`
+Source: `apps/desktop/ui/features/voice/runtime/conversation-recovery.ts`
 
 ## Pattern: Operation with Cancellation
 
@@ -138,7 +138,7 @@ operation.snapshot   // OperationSnapshot | null
 operation.startError // string | null
 ```
 
-Source: `apps/desktop/ui/shared/react/use-managed-operation.ts`
+Source: `apps/desktop/ui/features/projects/hooks/use-managed-operation.ts`
 
 ## Pattern: Registered Child Process
 
@@ -163,7 +163,7 @@ fn spawn_untracked() -> Result<()> {
 }
 ```
 
-Source: `apps/desktop/src-tauri/src/operation/process.rs`
+Source: `apps/desktop/src-tauri/src/operation.rs`
 
 ## Pattern: Atomic File Save
 
@@ -203,7 +203,7 @@ if became_signed_in {
 Schedule the next webview synchronization from the JWT `exp` claim with a small skew.
 Do not use a fixed polling interval or Clerk's longer-lived session expiry as the bearer-token expiry.
 
-Source: `apps/desktop/ui/shared/ClerkSessionBridge.tsx`, `apps/desktop/src-tauri/src/auth/mod.rs`
+Source: `apps/desktop/ui/app/providers/ClerkSessionBridge.tsx`, `apps/desktop/src-tauri/src/auth/mod.rs`
 
 ## Pattern: Clerk Frontend API Transport
 
@@ -221,7 +221,7 @@ The pinned `@clerk/react` 6.12.10 and ClerkJS 6.25.13 runtime must use `useSignI
 Treat any Clerk package upgrade as the trigger to re-evaluate this boundary.
 Move to a supported non-legacy API only after its installed implementation delegates to the desktop transport and real system-browser sign-in passes in both development and packaged callback flows.
 
-Source: `apps/desktop/ui/shared/clerk-fapi-transport.ts`, `apps/desktop/src-tauri/src/auth/mod.rs`
+Source: `apps/desktop/ui/platform/clerk/clerk-fapi-transport.ts`, `apps/desktop/src-tauri/src/auth/mod.rs`
 
 ## Pattern: Exec Console Navigation
 
@@ -241,19 +241,16 @@ await openExecConsole(`thread:${threadId}`);
 await openExecConsole('perms');
 ```
 
-The function is exported from `apps/desktop/ui/shared/ipc.ts` as `openExecConsole`.
+The function is exported from `apps/desktop/ui/platform/tauri/voice.ts` as `openExecConsole`.
 The underlying Tauri command is `open_exec_console`.
 
 ## Pattern: Protocol Version Sync
 
-When the sidecar protocol schema changes, four files must stay in sync:
+Each wire contract (voice input, harness host, diagnostics, exec protocol) has a TypeScript source, a JSON schema, generated TypeScript types, and a generated Rust version constant.
+`packages/core/scripts/gen-protocol.mjs` lists every contract and writes all of them, so nothing is hand-edited.
 
-1. `packages/core/src/sidecar/protocol.schema.json` - source of truth
-2. `packages/core/src/sidecar/protocol.generated.ts` - TypeScript types (regenerated)
-3. `apps/desktop/src-tauri/src/sidecar/protocol_version.generated.rs` - Rust version constant (regenerated)
-4. `packages/core/test/golden/sidecar-protocol.ndjson` - golden fixture (version hash must match)
-
-Run `npm --prefix packages/core run protocol` after any schema change, then update the golden fixture hash.
+After changing a contract, run `npm --prefix packages/core run protocol`.
+`npm --prefix packages/core run protocol:check` and `exec-protocol:check` fail when generated files are stale, and `agent-verify` runs them as the `core-protocol` gate.
 
 ## Pattern: WebKit-Safe Focus and Layout in Interactive Controls
 
@@ -286,41 +283,13 @@ Related rules for anything the pointer can press:
 - Growth inside a vertically centered page (`justify-center`) moves every control on that page, not just the growing one.
 - Extract the focus or collapse rule into a pure function so the invariant is testable without a DOM.
 
-Source: `apps/desktop/ui/console/composer-focus.ts`, `apps/desktop/ui/console/HarnessComposer.tsx`, `apps/desktop/test/composer-focus.test.ts`.
+Source: `apps/desktop/ui/features/conversations/composer/model/focus.ts`, `apps/desktop/ui/features/conversations/composer/components/HarnessComposer.tsx`, `apps/desktop/ui/features/conversations/composer/model/__tests__/focus.test.ts`.
 Debugging procedure: `.agents/skills/isolated-desktop-qa/SKILL.md`.
-
-## Pattern: A Generated Projection Beside An Authoritative File
-
-**Problem:** A coding harness reads the repository, not the product.
-Anything a team knows only through the API - plan comment threads, for example - is invisible to the agent asked to do the work.
-The obvious fix, writing that context into the authoritative file, is wrong: `plan.md` has one writer, a digest guard, an immutable revision history, and a parser that turns its checkboxes into sub-plans.
-
-**Rule:** Project it into a separate generated file beside the authoritative one, and name it in the managed `AGENTS.md` block so agents know it exists.
-
-```
-API (source of truth)
-      │  build the whole document, never merge
-      ▼
-.exec/plans/<slug>/notes.md   generated, atomic replace, removed when empty
-.exec/plans/<slug>/plan.md    untouched: one writer, digest-guarded
-```
-
-A projection that is committed must earn it:
-
-- **Complete.** No cap, no truncation, no "most recent 500". A partial record is worse than an obviously absent one.
-- **Deterministic.** Identical input produces identical bytes. No clock reads, no relative ages, no locale formatting, one trailing newline. A file that rewrites itself on every open puts the whole team in a diff they did not cause.
-- **Generated, and it says so.** First line declares that edits are overwritten, and the writer replaces the file whole.
-- **Absent when empty.** No comments means no file, not an empty file, so a plan nobody discussed adds nothing to the repository.
-- **Non-blocking.** A failed write is retried on the next change; the durable truth is in the API, so a projection failure must never surface as an error to the person.
-
-Keep the builder a pure function (`plan-notes.ts`) so byte-determinism and completeness are unit-testable with no IO, and keep the writer in the native layer with the same atomic temp-plus-rename discipline as every other file the app owns.
-
-Source: `apps/desktop/ui/console/cadence/plan/plan-notes.ts`, `exec_write_plan_notes` in `apps/desktop/src-tauri/src/exec/mod.rs`, `apps/desktop/test/plan-comment-threads.test.ts`.
 
 ## Pattern: The Plan Canvas
 
 The plan document surface is a first-party CodeMirror 6 stack in
-`apps/desktop/ui/console/editor/canvas/`. It is not a generic markdown editor,
+`apps/desktop/ui/features/workspace/documents/canvas/`. It is not a generic markdown editor,
 and several of its rules exist because breaking them is silent.
 
 **`plan.md` bytes are the only truth.** Everything the canvas adds - rendered
@@ -329,10 +298,10 @@ persisted. An unedited document must round-trip byte-identical.
 
 **The durable task marker must survive.** A checklist line really is
 `- [ ] Title <!-- exec:task=t3 -->`. The Rust side writes that marker and
-`plan-identity.ts` parses it; deleting it orphans a sub-plan. It is concealed in
+`checklist-guard.ts` parses it; deleting it orphans a sub-plan. It is concealed in
 the view with `Decoration.replace({})` plus `EditorView.atomicRanges`, never
 edited out. Two regexes must stay in agreement: `TASK_MARKER` in
-`decorations/concealMarkers.ts` and `TASK_LINE` in `cadence/plan-identity.ts`.
+`decorations/concealMarkers.ts` and `CANONICAL_TASK_LINE` in `checklist-guard.ts`.
 If they drift, the reader sees something inconsistent with what the engine acted on.
 
 **A CodeMirror theme must declare `{ dark }`.** Without it CodeMirror layers its
@@ -364,7 +333,7 @@ slip past the guard, which is the case the guard exists for.
 
 **Capture the address and hash before the agent runs, not after.** Resolving at
 apply time would overwrite whatever occupies that position by then and the guard
-would be decorative. See `plan-targeted-fix.ts`.
+would be decorative.
 
 **A new diagram or block type is a registration, not an editor change.** Call
 `registerModality(['lang'], { id, label, render })`. A fence with no registered
@@ -378,6 +347,4 @@ touch the selection and does not focus the view. Someone clicking a section in
 the rail is reading, and dropping them into edit mode is a side effect they
 would not notice until they typed.
 
-Source: `apps/desktop/ui/console/editor/canvas/`,
-`apps/desktop/ui/console/cadence/plan/PlanProperties.tsx`,
-`apps/desktop/test/plan-canvas.test.ts`.
+Source: `apps/desktop/ui/features/workspace/documents/canvas/`.

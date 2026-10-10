@@ -20,7 +20,6 @@ This is the only allowed way to verify. Serial suite runs are forbidden.
 
 ```bash
 npm --prefix apps/desktop exec vitest -- run <file>         # desktop UI
-(cd apps/desktop && node --import ./test/support/ui-style-loader.mjs --import tsx --test <file>)  # desktop legacy
 (cd packages/core && npx tsx --test <file>)                 # core
 (cd services/api && go test ./internal/<pkg>/...)           # Go
 (cd apps/desktop/src-tauri && cargo test -p <crate> <name>) # Rust
@@ -35,7 +34,7 @@ bash scripts/agents/agent-verify --only tauri-clippy         # lint-only follow-
 bash scripts/agents/agent-verify --with-build                 # + desktop release bundle check
 ```
 
-Gates: line-budget, line-budget-test, memory-reset-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-typecheck, desktop-ui, desktop-legacy, reliability-faults, go, engine-rust, tauri-rust.
+Gates: line-budget, line-budget-test, memory-reset-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-typecheck, desktop-ui, reliability-faults, go, engine-rust, tauri-rust.
 Shared contracts (`exec-protocol`, `migrations/`, IPC types) touch every consumer: run the full set, not `--only`.
 `tauri-clippy` is a focused opt-in check; the default `tauri-rust` gate still runs
 formatting, every workspace test, and workspace Clippy. Use it only after tests

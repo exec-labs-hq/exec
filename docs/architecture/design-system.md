@@ -33,11 +33,6 @@ Four semantic radius tokens. Use only these - never geometric Tailwind aliases.
 - `rounded-md` - 6px, used for controls but not aligned to `--radius-small`
 - `rounded-2xl` - 16px, only acceptable as an intentional design exception with a comment
 
-**Intentional exceptions** (document these with a comment):
-- `rounded-[24px]` on `ExecPromptBox` wide input - pill geometry intentional
-- `rounded-[3px]` on micro-badges in RightPanel - too small for any semantic token
-- `rounded-t-2xl` on docked `ExecPromptBox` - intentional shape for the docked variant
-
 ## Shadow Tokens
 
 | Token | Use |
@@ -135,7 +130,7 @@ Not `bg-foreground/55` or `bg-foreground/50`. The accent color is the canonical 
 
 ## Thread Transcript Primitives
 
-The center thread panel uses the reusable components in `apps/desktop/ui/console/turnlog/ThreadPrimitives.tsx`.
+The center thread panel uses the reusable components in `apps/desktop/ui/features/conversations/transcript/components/`.
 These primitives are the visual contract for structured coding-harness events.
 
 | Component | Use | Constraint |
@@ -151,7 +146,7 @@ They must not define a local palette or duplicate light and dark theme rules.
 Future harness adapters map structured visible events to these components, but the components do not import adapter, IPC, process, or vendor SDK code.
 ## Settings Primitives
 
-Every settings section is composed from `apps/desktop/ui/console/settings/SettingsPrimitives.tsx`.
+Every settings section is composed from `apps/desktop/ui/features/settings/primitives/`.
 Do not hand-roll a settings header, row, field, button, status pill, or empty state.
 
 | Component | Use |
@@ -176,7 +171,7 @@ Rules:
 
 ## Clerk Account Surfaces
 
-Clerk renders the account UI. Style it only through `execClerkAppearance()` in `apps/desktop/ui/shared/clerk-appearance.ts`.
+Clerk renders the account UI. Style it only through `execClerkAppearance()` in `apps/desktop/ui/platform/clerk/clerk-appearance.ts`.
 
 - Pass `execClerkAppearance()` to every `openUserProfile` call. An unstyled call opens Clerk's default palette inside Exec.
 - Set documented `variables` only. Never set `appearance.elements`: those descriptors are shared between components, so an override written for one surface silently restyles another. That is what made the account modal render cramped and undersized.
@@ -228,7 +223,7 @@ grep -rn 'shadow-xl\|shadow-2xl' apps/desktop/ui/ --include='*.tsx' | grep -v no
 grep -rn 'bg-\[#\|text-\[#\|border-\[#' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'AuthHero'
 
 # Find raw rgba violations
-grep -rn 'rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'AuthHero\|ExecPromptBox\|Aura\|VoiceCluster\|Composer'
+grep -rn 'rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'VoiceCluster\|Composer'
 
 # Find raw duration violations
 grep -rn 'duration-[0-9]' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules

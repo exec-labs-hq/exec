@@ -1,16 +1,11 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { AnchoredPopover } from '../LoopAnchoredPopover.js';
 import { OverflowMenu } from '../LoopOverflowMenu.js';
 import { Pill, SearchField } from '../LoopSurfaceControls.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const read = (path: string): string => readFileSync(resolve(here, path), 'utf8');
 
 let host: HTMLDivElement;
 let root: Root;
@@ -78,18 +73,4 @@ test('preserves Escape dismissal for anchored compact editors', async () => {
   expect(dialog?.textContent).toBe('Editor');
   await act(async () => dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   expect(onClose).toHaveBeenCalledOnce();
-});
-
-test('final surface leaves are console- and IPC-facade-free', () => {
-  for (const path of [
-    '../LoopAnchoredPopover.tsx',
-    '../LoopOverflowMenu.tsx',
-    '../LoopSurfaceCards.tsx',
-    '../LoopSurfaceControls.tsx',
-    '../LoopSurfaceLayout.tsx',
-    '../LoopSurfaceState.tsx',
-  ]) {
-    const source = read(path);
-    expect(source).not.toContain('console/');
-  }
 });

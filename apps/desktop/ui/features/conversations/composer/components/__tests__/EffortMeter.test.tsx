@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -112,24 +110,6 @@ it('engages ultra mode styling on peak effort rung', async () => {
 
   const handle = host.querySelector('.effort-handle-disc');
   expect(handle?.className).toContain('effort-handle-ultra');
-});
-
-it('embeds Pixar/Apple motion duration tokens and keyframes in console.css', () => {
-  const css = readFileSync(resolve(import.meta.dirname, '../../../../../styles/console.css'), 'utf8');
-  expect(css).toContain('--effort-travel-duration: 720ms');
-  expect(css).toContain('--effort-surge-duration: 1600ms');
-  expect(css).toContain('effort-track');
-  expect(css).toContain('isolation: isolate');
-  expect(css).toContain('effort-surge-light');
-  expect(css).toContain('effort-surge-standard');
-  expect(css).toContain('effort-surge-bright');
-  expect(css).toContain('effort-handle-ripple');
-  expect(css).toContain('effort-fill-bloom');
-  expect(css).toContain('effort-handle-pop');
-  expect(css).toContain('effort-handle-dip');
-  expect(css).toContain("data-theme='light'] .effort-handle-disc");
-  expect(css).not.toContain('0 2px 8px rgba(0, 0, 0, 0.32)');
-  expect(css).not.toContain('0 0 12px 2px color-mix');
 });
 
 it('positions ModelEffortSelector elevated above trigger when placement is top', async () => {

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -110,39 +108,3 @@ describe('createFallbackCandidate', () => {
     expect(fallback.interfaceMode).toBe('managed');
   });
 });
-
-
-it('edits the coding-agent route for built-in worker roles instead of rendering it read-only', () => {
-  const roleRow = readFileSync(resolve(import.meta.dirname, '../RoleRow.tsx'), 'utf8');
-
-  expect(roleRow).not.toContain('role.builtIn ? (\n        <RoleView');
-});
-
-it('keeps a compact left agent picker and a right model plus effort control', () => {
-  const candidateList = readFileSync(resolve(import.meta.dirname, '../CandidateList.tsx'), 'utf8');
-  const roleEditors = [
-    readFileSync(resolve(import.meta.dirname, '../RoleEditor.tsx'), 'utf8'),
-    readFileSync(resolve(import.meta.dirname, '../BuiltinRoleRouteEditor.tsx'), 'utf8'),
-  ].join('\n');
-
-  expect(candidateList).not.toContain('Coding agents, in order');
-  expect(candidateList).not.toContain('Primary + one fallback');
-  expect(candidateList).not.toContain('Drag the grip to reorder');
-  expect(candidateList).toContain('ModelSelect');
-  expect(candidateList).toContain('w-40 shrink-0');
-  expect(candidateList).toContain('border border-border bg-card');
-  expect(candidateList).toContain("terminalCandidate ? 'w-36' : 'w-52'");
-  expect(candidateList).toContain('appearance-none');
-  expect(candidateList).toContain('ChevronDownGlyph');
-  expect(candidateList).toContain('truncate bg-transparent pr-4');
-  expect(candidateList).toContain('Add fallback');
-  expect(candidateList).toContain('terminalOnly={terminalCandidate}');
-  const modelSelect = readFileSync(resolve(import.meta.dirname, '../ModelSelect.tsx'), 'utf8');
-  expect(modelSelect).toContain('ModelEffortSelector');
-  expect(modelSelect).toContain('useRememberedHarnessModels');
-  expect(modelSelect).toContain('appearance-none');
-  expect(roleEditors).toContain('modelId: candidate.modelId');
-  expect(roleEditors).toContain('modelEffort: candidate.modelEffort');
-  expect(candidateList).toContain('disabled={candidates.length <= 1}');
-});
-

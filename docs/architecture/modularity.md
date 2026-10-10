@@ -39,7 +39,7 @@ Monolithic files degrade agent reasoning, cause context window bloat, and produc
 ## Decomposition Patterns by Subsystem
 
 ### 1. React Desktop UI (`apps/desktop/ui`)
-See full architectural reference: [`rules/desktop-architecture.md`](desktop-architecture.md).
+See full architectural reference: [`desktop.md`](desktop.md).
 When a component or feature grows:
 - Keep every file strictly **< 300 lines**.
 - Structure features under `ui/features/<feature-name>/` with single-responsibility boundaries:
