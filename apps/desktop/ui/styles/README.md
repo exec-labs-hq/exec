@@ -24,6 +24,22 @@ Astryx remains the component system. Tailwind remains the component-composition
 API. They do not own separate Exec palettes: both reference variables declared in
 `index.css`.
 
+## Interaction feedback
+
+Use `interactive-surface` for neutral buttons, menu items and actionable rows.
+Use `interactive-card` for bordered cards and empty-state surfaces. Its gradient
+underlay fades over the existing background without changing layout or elevation.
+Keep each control's visible keyboard focus ring and its existing selected state.
+
+Both utilities live in `interaction.css` and use the `--interaction-*` tokens
+from `index.css`. They exclude disabled and semantically selected controls, gate
+pointer feedback on hover-capable input, and honor reduced motion. Destructive
+surface actions retain a danger wash through their `text-danger`,
+`text-destructive` or matching hover text classes. Filled primary and destructive
+buttons retain Astryx's variant styling; its neutral hover overlay uses the same
+brand wash. Avoid adding separate neutral hover background classes alongside
+these utilities. Card hosts reserve `::before` for the decorative underlay.
+
 ## Token Taxonomy
 
 ### Conventional application roles

@@ -26,7 +26,7 @@ export function LoopsStartHere({
       <LoopsStartCards onCreateLoop={onCreateLoop} onDescribeLoop={onDescribeLoop} onOpenTemplates={onOpenTemplates} />
       <div className="mt-7">
         <SectionHeading title="Templates">
-          <button type="button" className="rounded-sm px-1 text-[12.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={onOpenTemplates}>Browse all</button>
+          <button type="button" className="rounded-sm px-1 text-[12.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground" onClick={onOpenTemplates}>Browse all</button>
         </SectionHeading>
         <div className="mb-3 overflow-x-auto pb-0.5">
           <TemplateCategoryChips category={category} onChange={setCategory} />

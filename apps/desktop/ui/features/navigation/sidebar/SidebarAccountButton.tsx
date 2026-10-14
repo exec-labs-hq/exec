@@ -100,7 +100,7 @@ export function SidebarAccountButton({ onOpenSettings }: { onOpenSettings?: () =
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
         title={`${active?.name ?? 'Workspace'} · ${name}`}
-        className="group/account flex h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+        className="group/account flex h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none"
       >
         {user?.imageUrl ? <img src={user.imageUrl} alt="" aria-hidden="true" className="size-6 shrink-0 rounded-pill border border-border object-cover" /> : (
           <span className="flex size-6 shrink-0 items-center justify-center rounded-pill bg-muted text-icon-secondary"><Icon icon={ProfileGlyph} size="xsm" color="inherit" /></span>
@@ -119,7 +119,7 @@ export function SidebarAccountButton({ onOpenSettings }: { onOpenSettings?: () =
             <div className="max-h-48 overflow-y-auto">
               {memberships.map((membership, index) => {
                 const current = membership.id === active?.id;
-                return <button key={membership.id} ref={(node) => { itemRefs.current[index] = node; }} type="button" role="menuitemradio" aria-checked={current} tabIndex={focused === index ? 0 : -1} onFocus={() => setFocused(index)} onClick={() => choose(index)} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${focused === index ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}>
+                return <button key={membership.id} ref={(node) => { itemRefs.current[index] = node; }} type="button" role="menuitemradio" aria-checked={current} tabIndex={focused === index ? 0 : -1} onFocus={() => setFocused(index)} onClick={() => choose(index)} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${focused === index ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}>
                   <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-muted text-[10px] font-medium uppercase text-foreground">{membership.name.slice(0, 1)}</span>
                   <span className="min-w-0 flex-1 truncate">{membership.name}</span>
                   <span className="type-hint shrink-0 normal-case tracking-normal text-muted-foreground">{membership.current_role === 'org:admin' ? 'Admin' : 'Member'}</span>
@@ -129,8 +129,8 @@ export function SidebarAccountButton({ onOpenSettings }: { onOpenSettings?: () =
             </div>
           </div>
           <div className="mt-1 border-t border-border pt-1">
-            <button ref={(node) => { itemRefs.current[memberships.length] = node; }} type="button" role="menuitem" tabIndex={focused === memberships.length ? 0 : -1} onFocus={() => setFocused(memberships.length)} onClick={() => choose(memberships.length)} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${focused === memberships.length ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Icon icon={SettingsGlyph} size="xsm" color="inherit" />Settings</button>
-            <button ref={(node) => { itemRefs.current[memberships.length + 1] = node; }} type="button" role="menuitem" tabIndex={focused === memberships.length + 1 ? 0 : -1} onFocus={() => setFocused(memberships.length + 1)} onClick={() => choose(memberships.length + 1)} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${focused === memberships.length + 1 ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Icon icon={ProfileGlyph} size="xsm" color="inherit" />Account settings</button>
+            <button ref={(node) => { itemRefs.current[memberships.length] = node; }} type="button" role="menuitem" tabIndex={focused === memberships.length ? 0 : -1} onFocus={() => setFocused(memberships.length)} onClick={() => choose(memberships.length)} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${focused === memberships.length ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Icon icon={SettingsGlyph} size="xsm" color="inherit" />Settings</button>
+            <button ref={(node) => { itemRefs.current[memberships.length + 1] = node; }} type="button" role="menuitem" tabIndex={focused === memberships.length + 1 ? 0 : -1} onFocus={() => setFocused(memberships.length + 1)} onClick={() => choose(memberships.length + 1)} className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${focused === memberships.length + 1 ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}><Icon icon={ProfileGlyph} size="xsm" color="inherit" />Account settings</button>
           </div>
         </div>
       )}

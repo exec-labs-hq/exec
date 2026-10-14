@@ -17,7 +17,7 @@ export function DocumentMessage({ copy, glyph, busy = false, actionLabel, onActi
       <p className="type-message font-medium text-foreground" style={{ textWrap: 'balance' }}>{copy.title}</p>
       {copy.body ? <p className="type-caption text-muted-foreground">{copy.body}</p> : null}
     </div>
-    {showAction ? <button type="button" onClick={onAction} className="mt-5 rounded-compact-control border border-border px-3 py-1.5 type-caption text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{actionLabel}</button> : null}
+    {showAction ? <button type="button" onClick={onAction} className="mt-5 rounded-compact-control border border-border px-3 py-1.5 type-caption text-foreground transition-colors interactive-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{actionLabel}</button> : null}
   </div></div>;
 }
 

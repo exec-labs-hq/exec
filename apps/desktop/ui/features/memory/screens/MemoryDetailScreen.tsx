@@ -163,7 +163,7 @@ export function MemoryDetailScreen({
     return (
       <div className="py-8 text-center">
         <p className="type-caption text-danger">{error ?? 'Memory not found'}</p>
-        <button type="button" onClick={onBack} className="mt-4 type-button text-foreground">Go back</button>
+        <button type="button" onClick={onBack} className="interactive-surface mt-4 type-button text-foreground">Go back</button>
       </div>
     );
   }
@@ -178,7 +178,7 @@ export function MemoryDetailScreen({
 
   return (
     <div className="flex flex-col gap-4 [&>section]:mt-0">
-      <button type="button" onClick={onBack} className="flex items-center gap-1.5 self-start type-button text-muted-foreground hover:text-foreground">
+      <button type="button" onClick={onBack} className="flex items-center gap-1.5 self-start type-button text-muted-foreground interactive-surface hover:text-foreground">
         <Icon icon={BackGlyph} size="xsm" color="inherit" />
         Memories
       </button>

@@ -50,7 +50,7 @@ export function WorkspaceFileSearchResults({
               onContextMenu={(event) => onFileContextMenu(event, result.file)}
               onKeyDown={(event) => onFileKeyDown(event, result.file)}
               className={'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-[13px] text-foreground ' +
-                (activeFilePath === result.path ? 'bg-accent' : 'hover:bg-muted')}
+                (activeFilePath === result.path ? 'bg-accent' : 'interactive-surface')}
             >
               <span className="flex w-4 shrink-0 justify-center">{renderFileIcon(result.name, result.file.badge)}</span>
               <span className="min-w-0 flex-1">

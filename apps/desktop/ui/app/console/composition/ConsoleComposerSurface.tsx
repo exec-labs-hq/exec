@@ -61,6 +61,10 @@ export function ConsoleComposerSurface({
             scopeId={task.scopeId}
             layout="docked"
             reuseActiveConversation={hasTaskConversation}
+            focusRequest={conversation.focusRequest}
+            draftContextId={conversation.draftContextId}
+            draftRequest={conversation.draftRequest}
+            onDraftRequestHandled={conversation.onDraftRequestHandled}
           />
         </>
       )}

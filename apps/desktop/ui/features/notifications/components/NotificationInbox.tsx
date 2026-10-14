@@ -11,7 +11,7 @@ export function NotificationInbox({ onOpen, onViewAll }: { onOpen: (view: Notifi
   return (
     <section className="mt-9" aria-labelledby="home-notifications-heading">
       <SectionHeading title="Notifications">
-        <button type="button" id="home-notifications-heading-action" className="rounded-sm px-1 text-[12px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={onViewAll}>
+        <button type="button" id="home-notifications-heading-action" className="rounded-sm px-1 text-[12px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground" onClick={onViewAll}>
           See all notifications
           {summary.unread > 0 && <span className="ml-1.5 text-foreground" aria-live="polite">{summary.unread}</span>}
         </button>

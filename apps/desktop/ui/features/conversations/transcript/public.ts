@@ -5,6 +5,8 @@ export { ToolCallRow } from './components/ToolCallRow.js';
 export { ThreadCodeArtifact } from './components/ThreadCodeArtifact.js';
 export { ThreadLoadingIndicator } from './components/ThreadLoadingIndicator.js';
 export { ThreadQuestionRequest } from './components/ThreadQuestionRequest.js';
+export { ConversationWelcome } from './components/ConversationWelcome.js';
+export { WelcomeSuggestions } from './components/WelcomeSuggestions.js';
 export { HarnessThreadView } from './components/HarnessThreadView.js';
 export { TaskCompletionSummary } from './components/TaskCompletionSummary.js';
 export type {

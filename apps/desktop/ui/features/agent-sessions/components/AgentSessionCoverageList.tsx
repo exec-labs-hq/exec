@@ -6,7 +6,7 @@ import { ChevronDownGlyph } from '../../../components/icons/index.js';
 import { coverageCopy } from '../model/coverage.js';
 
 const TEXT_BUTTON =
-  'shrink-0 rounded-sm px-1.5 py-0.5 text-[12px] text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted';
+  'shrink-0 rounded-sm px-1.5 py-0.5 text-[12px] text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface';
 
 export interface AgentSessionCoverageListProps {
   coverage: readonly IntegrationCoverage[];
@@ -40,7 +40,7 @@ export function AgentSessionCoverageList({
         aria-expanded={expanded}
         aria-controls="agent-session-coverage-content"
         onClick={onToggleExpanded}
-        className="group flex h-8 w-full items-center justify-between px-3 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted/40 focus-visible:bg-muted/50"
+        className="group flex h-8 w-full items-center justify-between px-3 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface "
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-[11px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">

@@ -73,7 +73,7 @@ function EvidenceRow({ item, index, onOpenTrajectory }: {
                 type="button"
                 onClick={() => setExpanded((value) => !value)}
                 aria-expanded={expanded}
-                className="mt-1 rounded-sm type-caption font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 rounded-sm type-caption font-medium text-primary interactive-surface hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {expanded ? 'Show less' : 'Show more'}
               </button>

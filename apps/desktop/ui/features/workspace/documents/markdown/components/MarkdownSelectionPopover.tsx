@@ -94,7 +94,7 @@ export function MarkdownSelectionPopover({
             aria-label={control.label}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => run(control)}
-            className="grid h-6 w-6 place-items-center rounded-compact-control text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+            className="grid h-6 w-6 place-items-center rounded-compact-control text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
           >
             <Icon icon={control.glyph} size="xsm" color="inherit" />
           </button>

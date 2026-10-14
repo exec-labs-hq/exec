@@ -27,7 +27,7 @@ export function RoleRow({ role, agents, skills, expanded, onToggle, onSave, onDe
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-2 px-3.5 py-3 text-left outline-none transition-colors hover:bg-muted focus-visible:bg-muted"
+        className="flex w-full items-center gap-2 px-3.5 py-3 text-left outline-none transition-colors interactive-surface "
       >
         <Icon icon={expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
         <span className="min-w-0 flex-1">

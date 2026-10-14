@@ -62,7 +62,7 @@ export function AttachmentCard({
     <button
       type="button"
       onClick={onClick}
-      className={`group flex items-center gap-2.5 rounded-card border border-border bg-card px-3 py-2 text-left transition-colors hover:border-border-strong hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer select-none ${className}`}
+      className={`group flex items-center gap-2.5 rounded-card border border-border bg-card px-3 py-2 text-left transition-colors interactive-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer select-none ${className}`}
       title={`Click to open ${name} in a tab`}
       aria-label={`Open attachment ${name}`}
     >

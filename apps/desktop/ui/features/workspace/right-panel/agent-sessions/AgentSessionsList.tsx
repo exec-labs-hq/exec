@@ -80,7 +80,7 @@ export function AgentSessionsList({
                     onClick={() => controller.toggle(group)}
                     aria-expanded={!collapsed}
                     aria-controls={listId}
-                    className="flex w-full items-center gap-1 rounded-sm bg-background/85 px-1.5 py-1.5 text-left outline-none backdrop-blur-md transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+                    className="flex w-full items-center gap-1 rounded-sm bg-background/85 px-1.5 py-1.5 text-left outline-none backdrop-blur-md transition-colors duration-(--duration-fast) interactive-surface "
                   >
                     <span
                       aria-hidden="true"
@@ -147,4 +147,4 @@ export function renderAgentMark(agentId: string): JSX.Element {
 }
 
 const TEXT_BUTTON =
-  'shrink-0 rounded-sm px-1.5 py-0.5 text-[12px] text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted';
+  'shrink-0 rounded-sm px-1.5 py-0.5 text-[12px] text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface ';

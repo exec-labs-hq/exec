@@ -34,7 +34,7 @@ interface ComposerInputProps {
 
 const toolButton =
   'flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-muted-foreground outline-none ' +
-  'transition-[background,color] duration-(--duration-fast) hover:bg-muted hover:text-foreground ' +
+  'transition-[background,color] duration-(--duration-fast) interactive-surface hover:text-foreground ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent';
 
 /** View-only composer input and action controls; all state transitions remain in its caller. */
@@ -99,7 +99,7 @@ export function ComposerInput({
               )}
               {isWorking && (activeConversationId || onStopDocument) && !hasTerminalDestination ? (
                 <button type="button" disabled={isStopping}
-                  onClick={() => { if (onStopDocument) onStopDocument(); else if (activeConversationId) void onInterrupt(activeConversationId); }} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95 disabled:cursor-not-allowed disabled:opacity-70" aria-label={isStopping ? 'Stopping task' : 'Cancel running task'}>
+                  onClick={() => { if (onStopDocument) onStopDocument(); else if (activeConversationId) void onInterrupt(activeConversationId); }} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) interactive-surface active:scale-95 disabled:cursor-not-allowed disabled:opacity-70" aria-label={isStopping ? 'Stopping task' : 'Cancel running task'}>
                   {isStopping ? 'Stopping' : 'Cancel'}
                 </button>
               ) : (

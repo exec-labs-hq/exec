@@ -14,6 +14,7 @@ export interface HarnessThreadViewProps {
   /** Bottom inset in px to clear the docked composer. */
   bottomInset?: number;
   onStartNewChat?: () => void;
+  onCompose?: (prompt: string) => void;
   onReconnect?: () => Promise<void>;
   onStateChange?: (state: string) => void;
   /** The plan task the agent declared. Used only to mark where its work begins. */

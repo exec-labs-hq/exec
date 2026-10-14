@@ -1,0 +1,89 @@
+/* Explicit opt-in keeps artwork, filled actions and selected states intact.
+   All paint values are canonical tokens in index.css. No geometry changes on hover. */
+@utility interactive-surface {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--motion-ease-standard);
+
+  &:where(:not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-selected='true'], [data-state='active'], [data-state='on'])) {
+    &:focus-visible {
+      background-image: linear-gradient(var(--interaction-wash), var(--interaction-wash));
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        background-image: linear-gradient(var(--interaction-wash), var(--interaction-wash));
+      }
+    }
+
+    &:is(.text-danger, .text-destructive, .hover\:text-danger, .hover\:text-destructive) {
+      &:focus-visible {
+        background-image: linear-gradient(var(--interaction-danger-wash), var(--interaction-danger-wash));
+      }
+
+      @media (hover: hover) {
+        &:hover {
+          background-image: linear-gradient(var(--interaction-danger-wash), var(--interaction-danger-wash));
+        }
+      }
+    }
+  }
+  @media (forced-colors: active) {
+    &:focus-visible:not([aria-disabled='true']) {
+      outline: 2px solid Highlight;
+    }
+  }
+}
+
+/* The isolated, non-interactive underlay fades without moving content or
+   replacing a card's background. It also responds to focus on a nested action. */
+@utility interactive-card {
+  position: relative;
+  isolation: isolate;
+  transition-property: border-color, box-shadow;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--motion-ease-standard);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--interaction-card-gradient);
+    opacity: 0;
+    transition: opacity var(--duration-medium) var(--motion-ease-standard);
+  }
+
+  &:where(:not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-selected='true'], [data-state='active'], [data-state='on'])) {
+    &:focus-visible,
+    &:has(:focus-visible) {
+      border-color: var(--interaction-border);
+
+      &::before {
+        opacity: 1;
+      }
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        border-color: var(--interaction-border);
+
+        &::before {
+          opacity: 1;
+        }
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    &::before {
+      display: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid Highlight;
+    }
+  }
+}

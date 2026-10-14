@@ -82,7 +82,7 @@ export function CandidateDraftForm({
             <label htmlFor="candidate-title" className="type-hint normal-case tracking-normal text-muted-foreground">Title</label>
             <button type="button" onClick={() => setEditingTitle((value) => !value)}
               aria-label={editingTitle ? 'Preview title' : 'Edit title'} aria-pressed={editingTitle}
-              className="rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal font-medium text-primary interactive-surface hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {editingTitle ? 'Preview' : 'Edit'}
             </button>
           </div>
@@ -107,7 +107,7 @@ export function CandidateDraftForm({
               onClick={() => setEditing((value) => !value)}
               aria-label={editing ? 'Preview lesson' : 'Edit lesson'}
               aria-pressed={editing}
-              className="rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal font-medium text-primary interactive-surface hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {editing ? 'Preview' : 'Edit'}
             </button>

@@ -70,7 +70,7 @@ export function SubagentTaskCards({
                 aria-expanded={open}
                 aria-controls={detailId}
                 onClick={() => setOpenId(open ? null : task.id)}
-                className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-2 text-left transition-colors duration-(--duration-fast) hover:bg-muted/40"
+                className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-2 text-left transition-colors duration-(--duration-fast) interactive-surface"
               >
                 <span className="flex shrink-0 items-center gap-1.5">
                   {harnessId && (

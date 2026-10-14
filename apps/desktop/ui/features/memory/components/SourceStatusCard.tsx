@@ -61,7 +61,7 @@ export function SourceStatusCard({
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full items-center justify-between gap-3.5 p-4 text-left transition-all duration-(--duration-fast) hover:bg-muted/40 active:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+      className="group flex w-full items-center justify-between gap-3.5 p-4 text-left interactive-surface active:bg-muted/60 focus-visible:outline-none"
     >
       <div className="flex min-w-0 items-center gap-3.5">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-muted/50 border border-border/50 shadow-panel">

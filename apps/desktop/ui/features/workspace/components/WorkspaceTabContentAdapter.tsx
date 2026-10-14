@@ -5,7 +5,7 @@
  * silently work in the primary pane while drifting in the split pane.
  */
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
-import { HarnessThreadView, type WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
+import { ConversationWelcome, HarnessThreadView, type WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
 import { LargeFileView } from '../documents/large-file/public.js';
 import { MarkdownDocumentView } from '../documents/markdown/public.js';
 import { CodeEditor } from '../documents/code/public.js';
@@ -21,6 +21,7 @@ import type {
   MarkdownWorkspaceTab,
 } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
+import { surfaceBottomInset } from '../../conversations/public.js';
 
 export interface WorkspaceOutputOpen {
   blockId: string;
@@ -38,6 +39,7 @@ export interface WorkspaceTabContentAdapterProps {
   bottomInset: number;
   snapshots: Record<string, HarnessConversationSnapshot>;
   resumeState: 'resuming' | 'failed' | undefined;
+  onCompose?: (prompt: string) => void;
   onReconnect: (conversationId: string) => Promise<void>;
   onStartNewChat: (harnessId: string, modelId: string | null) => void;
   onOpenOutput: (conversationId: string, output: WorkspaceOutputOpen) => void;
@@ -73,6 +75,7 @@ export function WorkspaceTabContentAdapter({
   resumeState,
   onReconnect,
   onStartNewChat,
+  onCompose,
   onOpenOutput,
   workspaceFileLinks,
   onConversationStateChange,
@@ -98,12 +101,13 @@ export function WorkspaceTabContentAdapter({
 }: WorkspaceTabContentAdapterProps): React.JSX.Element {
   if (tab.kind === 'chat') {
     if (!tab.sessionId) {
-      return <div className="flex h-full items-center justify-center text-center"><p className="type-caption text-muted-foreground">Choose a coding agent and send a task to start this conversation.</p></div>;
+      return <div className="flex h-full min-h-0 min-w-0 overflow-y-auto px-6" style={{ paddingBottom: surfaceBottomInset(bottomInset) }}><ConversationWelcome onCompose={onCompose} /></div>;
     }
     return (
       <HarnessThreadView
         key={tab.sessionId}
         conversationId={tab.sessionId}
+        onCompose={onCompose}
         initialSnapshot={snapshots[tab.sessionId]}
         resumeState={resumeState}
         worktreePath={worktreePath}

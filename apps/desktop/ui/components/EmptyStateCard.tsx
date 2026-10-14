@@ -3,17 +3,6 @@ import { Icon, type IconType } from '@astryxdesign/core/Icon';
 
 export type EmptyStateVariant = 'hero' | 'slot' | 'compact';
 
-/** Modular design system token classes for global empty-state hover capability. */
-export const EMPTY_STATE_HOVER_BORDER = 'hover:border-primary/40';
-export const EMPTY_STATE_HOVER_BG_SLOT = 'hover:bg-card/70';
-export const EMPTY_STATE_HOVER_BG_COMPACT = 'hover:bg-card/50';
-export const EMPTY_STATE_HOVER_BG_HERO = 'hover:bg-card/60';
-export const EMPTY_STATE_HOVER_BG_HERO_CLICKABLE = 'hover:bg-card/70';
-export const EMPTY_STATE_HOVER_ICON = 'group-hover:bg-primary/15 group-hover:text-primary';
-export const EMPTY_STATE_HOVER_TITLE = 'group-hover:text-foreground';
-export const EMPTY_STATE_HOVER_DESC = 'group-hover:text-muted-foreground';
-export const EMPTY_STATE_TRANSITION = 'transition-all duration-(--duration-fast) ease-standard';
-
 export interface EmptyStateCardProps {
   /**
    * Visual variant:
@@ -71,7 +60,7 @@ export function EmptyStateCard({
         type="button"
         aria-label={ariaLabel ?? title}
         onClick={onClick}
-        className={`group flex w-full items-center gap-2.5 rounded-sm border border-dashed border-border bg-card/40 p-2 text-left outline-none transition-all duration-(--duration-fast) ease-standard hover:border-primary/40 hover:bg-card/70 focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/50 cursor-pointer ${className}`.trim()}
+        className={`group flex w-full items-center gap-2.5 rounded-sm border border-dashed border-border bg-card/40 p-2 text-left outline-none interactive-card focus-visible:ring-1 focus-visible:ring-primary/50 cursor-pointer ${className}`.trim()}
       >
         {icon && (
           <div className="flex size-7 shrink-0 items-center justify-center rounded-compact-control bg-muted text-muted-foreground transition-colors duration-(--duration-fast) group-hover:bg-primary/15 group-hover:text-primary">
@@ -96,7 +85,7 @@ export function EmptyStateCard({
   if (variant === 'compact') {
     return (
       <div
-        className={`group flex w-full items-center gap-3 rounded-sm border border-dashed border-border bg-card/30 p-3 text-left transition-all duration-(--duration-fast) ease-standard hover:border-primary/40 hover:bg-card/50 ${className}`.trim()}
+        className={`group flex w-full items-center gap-3 rounded-sm border border-dashed border-border bg-card/30 p-3 text-left interactive-card ${className}`.trim()}
       >
         {icon && (
           <div className="flex size-8 shrink-0 items-center justify-center rounded-compact-control bg-muted text-muted-foreground transition-colors duration-(--duration-fast) group-hover:bg-primary/15 group-hover:text-primary">
@@ -123,7 +112,7 @@ export function EmptyStateCard({
   const content = (
     <>
       {icon && (
-        <div className="mb-4 flex size-12 items-center justify-center rounded-card border border-border/80 bg-muted text-muted-foreground shadow-inset-hairline transition-all duration-(--duration-fast) ease-standard group-hover:scale-105 group-hover:border-primary/30 group-hover:bg-primary/15 group-hover:text-primary">
+        <div className="mb-4 flex size-12 items-center justify-center rounded-card border border-border/80 bg-muted text-muted-foreground shadow-inset-hairline transition-colors duration-(--duration-fast) group-hover:border-primary/30 group-hover:bg-primary/15 group-hover:text-primary">
           {renderIcon(icon, 'md')}
         </div>
       )}
@@ -146,7 +135,7 @@ export function EmptyStateCard({
         type="button"
         aria-label={ariaLabel ?? title}
         onClick={onClick}
-        className={`group flex flex-col items-center justify-center rounded-card border border-dashed border-border bg-card/40 px-8 py-10 text-center shadow-panel outline-none transition-all duration-(--duration-fast) ease-standard hover:border-primary/40 hover:bg-card/70 focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/50 cursor-pointer ${className}`.trim()}
+        className={`group flex flex-col items-center justify-center rounded-card border border-dashed border-border bg-card/40 px-8 py-10 text-center shadow-panel outline-none interactive-card focus-visible:ring-1 focus-visible:ring-primary/50 cursor-pointer ${className}`.trim()}
       >
         {content}
       </button>
@@ -155,7 +144,7 @@ export function EmptyStateCard({
 
   return (
     <div
-      className={`group flex flex-col items-center justify-center rounded-card border border-dashed border-border bg-card/40 px-8 py-10 text-center shadow-panel transition-all duration-(--duration-fast) ease-standard hover:border-primary/40 hover:bg-card/60 ${className}`.trim()}
+      className={`group flex flex-col items-center justify-center rounded-card border border-dashed border-border bg-card/40 px-8 py-10 text-center shadow-panel interactive-card ${className}`.trim()}
     >
       {content}
     </div>

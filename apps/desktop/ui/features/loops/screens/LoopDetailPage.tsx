@@ -32,7 +32,7 @@ export function LoopDetailPage({
         <button
           type="button"
           onClick={onBack}
-          className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-[12px] font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
+          className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-[12px] font-medium text-muted-foreground outline-none transition-colors interactive-surface hover:text-foreground focus-visible:text-foreground"
         >
           <Icon icon={ChevronLeftGlyph} size="xsm" color="inherit" />
           <span>Loops</span>
@@ -58,7 +58,7 @@ export function LoopDetailPage({
               type="button"
               disabled={busy}
               onClick={onEdit}
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-sm border border-border bg-card px-3 text-[12px] font-medium text-foreground shadow-2xs transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-sm border border-border bg-card px-3 text-[12px] font-medium text-foreground shadow-2xs transition-colors interactive-surface hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
             >
               Edit
             </button>
@@ -66,7 +66,7 @@ export function LoopDetailPage({
           </div>
         </header>
 
-        {state.label === 'Needs you' && <p className="mb-3 text-[12px] text-muted-foreground">Open the latest Run to answer the agent or review what stopped it.{loop.latestRunId && <button type="button" onClick={() => onOpenRun?.(loop.latestRunId!)} className="ml-2 rounded-sm text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring">View Run</button>}</p>}
+        {state.label === 'Needs you' && <p className="mb-3 text-[12px] text-muted-foreground">Open the latest Run to answer the agent or review what stopped it.{loop.latestRunId && <button type="button" onClick={() => onOpenRun?.(loop.latestRunId!)} className="interactive-surface ml-2 rounded-sm text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring">View Run</button>}</p>}
         {startStatus && <p role="status" className="mb-3 text-[12px] text-muted-foreground">{startStatus}</p>}
         {startError && <p role="alert" className="mb-3 text-[12px] text-destructive">{startError}</p>}
         {/* Goal card */}

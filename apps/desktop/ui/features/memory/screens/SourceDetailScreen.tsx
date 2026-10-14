@@ -74,7 +74,7 @@ export function SourceDetailScreen({
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1.5 self-start type-button text-muted-foreground transition-colors hover:text-foreground"
+        className="flex items-center gap-1.5 self-start type-button text-muted-foreground transition-colors interactive-surface hover:text-foreground"
       >
         <Icon icon={BackGlyph} size="xsm" color="inherit" />
         Memory sources

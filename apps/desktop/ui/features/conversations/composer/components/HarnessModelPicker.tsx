@@ -71,7 +71,7 @@ export function HarnessModelPicker({
             }
             onPickerChange(picker === 'harness' ? null : 'harness');
           }}
-          className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+          className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface"
           aria-haspopup="listbox"
           aria-expanded={picker === 'harness'}
           aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}` : 'Choose coding agent'}
@@ -116,7 +116,7 @@ export function HarnessModelPicker({
               'flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) ' +
               (picker === 'model'
                 ? 'bg-muted text-foreground'
-                : 'text-foreground hover:bg-muted')
+                : 'text-foreground interactive-surface')
             }
             aria-haspopup="dialog"
             aria-expanded={picker === 'model'}
@@ -168,7 +168,7 @@ export function HarnessModelPicker({
           <button
             type="button"
             disabled
-            className="flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground opacity-80 cursor-default"
+            className="interactive-surface flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground opacity-80 cursor-default"
             aria-label="Terminal agent uses default model"
             title="Terminal agents manage their own model"
           >

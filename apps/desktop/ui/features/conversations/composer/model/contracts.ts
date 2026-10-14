@@ -17,6 +17,7 @@ import type { SessionTargetRequest } from '../../model/session-target.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { DocumentPromptTarget } from './document-target.js';
 import type { ComposerOperationStatus } from './operation-status.js';
+import type { ComposerDraftAck, ComposerDraftRequest } from './draft-request.js';
 
 export interface RepositoryOption {
   id: string;
@@ -40,6 +41,11 @@ export const WORK_MODES = [
 
 export interface HarnessComposerProps {
   documentTarget?: DocumentPromptTarget | null;
+  /** Identity of the chat or workspace draft when no document is scoped. */
+  draftContextId?: string | null;
+  /** One-shot prefill for this draft. It never submits a message. */
+  draftRequest?: ComposerDraftRequest | null;
+  onDraftRequestHandled?: (ack: ComposerDraftAck) => void;
   operationStatus?: ComposerOperationStatus | null;
   layout?: 'home' | 'docked';
   placeholder?: string;

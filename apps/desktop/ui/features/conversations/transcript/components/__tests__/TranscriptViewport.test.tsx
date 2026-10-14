@@ -100,13 +100,28 @@ test('keeps recovery, loading, working, and empty presentation distinct', async 
   expect(host.textContent).toContain('This chat is still available to read. Send a message to try again.');
 
   await render({ initialLoading: true });
-  expect(host.textContent).not.toContain('Send a task to start this coding conversation.');
+  expect(host.textContent).not.toContain('Ready when you are');
 
   await render({ isWorking: true });
   expect(host.textContent).toContain('Working');
 
   await render();
-  expect(host.textContent).toContain('Send a task to start this coding conversation.');
+  expect(host.textContent).toContain('Ready when you are');
+});
+
+test('the empty chat action focuses composition without creating another chat', async () => {
+  const onCompose = vi.fn();
+  await render({ onCompose, onStartNewChat: callbacks.onStartNewChat });
+  await act(async () => button('Explore this project')?.click());
+  expect(onCompose).toHaveBeenCalledOnce();
+  expect(callbacks.onStartNewChat).not.toHaveBeenCalled();
+
+  await render({ hasTranscriptContent: true, onCompose, transcriptContent: <p>First message</p> });
+  expect(host.textContent).not.toContain('Ready when you are');
+  expect(button('Explore this project')).toBeUndefined();
+
+  await render({ error: 'Could not load this conversation.', onCompose });
+  expect(host.textContent).not.toContain('Ready when you are');
 });
 
 test('renders turn-local persistence fault with reconnect action and omits start new chat', async () => {

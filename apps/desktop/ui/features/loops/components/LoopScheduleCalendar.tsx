@@ -58,7 +58,7 @@ export function LoopScheduleCalendar({
                 month: 'long',
                 day: 'numeric',
               })}${expected ? ', a Run is expected' : ', no Run'}`}
-              className={`mx-auto flex h-7 w-7 flex-col items-center justify-center gap-0.5 rounded-sm text-[11px] tabular-nums outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:ring-1 focus-visible:ring-border-strong ${
+              className={`mx-auto flex h-7 w-7 flex-col items-center justify-center gap-0.5 rounded-sm text-[11px] tabular-nums outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-1 focus-visible:ring-border-strong ${
                 expected && !past ? 'text-foreground' : 'text-muted-foreground'
               } ${outside ? 'opacity-40' : ''} ${isToday ? 'bg-accent' : ''}`}
               onClick={() => onToggleWeekday(weekdayIndex(day))}
@@ -94,7 +94,7 @@ function MonthStep({
     <button
       type="button"
       aria-label={label}
-      className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted"
+      className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground "
       onClick={onSelect}
     >
       <Icon icon={glyph} size="xsm" color="inherit" />

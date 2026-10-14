@@ -129,7 +129,7 @@ function WorkerDetailContent({
               onClick={onOpenParent}
               title={`Open parent ${context.parent.worker.title}`}
               aria-label={`Open parent ${context.parent.worker.title}`}
-              className="flex h-6 w-6 items-center justify-center rounded-sm border border-border/70 bg-muted/40 text-muted-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+              className="flex h-6 w-6 items-center justify-center rounded-sm border border-border/70 bg-muted/40 text-muted-foreground transition-colors duration-(--duration-fast) hover:border-border-strong interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
             >
               <Icon icon={RunGlyph} size="xsm" color="inherit" />
             </button>
@@ -226,7 +226,7 @@ function OrchestratorDetailContent({
               <div
                 key={child.worker.id}
                 onClick={() => onOpenWorker?.(child.worker)}
-                className="group flex flex-col gap-1 rounded-sm border border-border/50 bg-card/60 p-2 text-left transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-accent/40 cursor-pointer"
+                className="group flex flex-col gap-1 rounded-sm border border-border/50 bg-card/60 p-2 text-left transition-colors duration-(--duration-fast) hover:border-border-strong interactive-surface cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">

@@ -33,7 +33,7 @@ const KIND_LABEL: Record<SkillViewerTarget['kind'], string> = {
 function Header({ target, onBack, detail }: SkillViewerProps & { detail?: string }): React.JSX.Element {
   return (
     <>
-      <button type="button" onClick={onBack} className="-ml-1 flex items-center gap-1 rounded-sm px-1 py-0.5 type-hint normal-case tracking-normal text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <button type="button" onClick={onBack} className="-ml-1 flex items-center gap-1 rounded-sm px-1 py-0.5 type-hint normal-case tracking-normal text-muted-foreground outline-none transition-colors interactive-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <Icon icon={BackGlyph} size="xsm" color="inherit" />
         Skills
       </button>

@@ -28,12 +28,12 @@ export function VoiceErrorGate({
         >
           <span className="type-caption flex-1 text-danger">{errorMessage(error)}</span>
           {voiceUnavailable && (
-            <button type="button" className="type-button" onClick={onRetryVoice}>
+            <button type="button" className="interactive-surface type-button" onClick={onRetryVoice}>
               Try again
             </button>
           )}
           {error.fix_deeplink && (
-            <button type="button" className="type-button" onClick={onOpenSettings}>
+            <button type="button" className="interactive-surface type-button" onClick={onOpenSettings}>
               Open Settings
             </button>
           )}

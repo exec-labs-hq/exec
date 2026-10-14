@@ -98,7 +98,7 @@ export function WorkerDelegationPopover({
               onClose();
               onOpenWorker(worker);
             }}
-            className="group flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-accent/50 focus-visible:bg-accent/50"
+            className="group flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface "
           >
             <HarnessIcon harnessId={worker.harnessId} label="" size="sm" />
             <div className="min-w-0 flex-1">

@@ -27,9 +27,9 @@ export function DiffToolbar({ breadcrumb, content, mode, onModeChange, split, on
         {breadcrumb.fileType && <span aria-hidden="true" className="shrink-0 rounded-sm bg-primary px-1 py-0.5 text-[9px] font-semibold leading-none text-primary-foreground">{breadcrumb.fileType}</span>}
         <span className="min-w-0 truncate font-medium text-foreground">{breadcrumb.fileName}</span>
       </nav>
-      <button type="button" className="rounded-sm px-2 py-1 hover:bg-muted" onClick={() => onSplitChange(false)} aria-pressed={!split}>Inline</button>
-      <button type="button" className="rounded-sm px-2 py-1 hover:bg-muted" onClick={() => onSplitChange(true)} aria-pressed={split}>Split</button>
-      <button type="button" className="rounded-sm px-2 py-1 hover:bg-muted" onClick={() => void navigator.clipboard.writeText(content)}>Copy</button>
+      <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => onSplitChange(false)} aria-pressed={!split}>Inline</button>
+      <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => onSplitChange(true)} aria-pressed={split}>Split</button>
+      <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => void navigator.clipboard.writeText(content)}>Copy</button>
       <div className="flex overflow-hidden rounded-card border border-border">
         <button type="button" className={'px-2 py-1 ' + (mode === 'diff' ? 'bg-accent text-foreground' : '')} onClick={() => onModeChange('diff')}>Diff</button>
         <button type="button" className={'px-2 py-1 ' + (mode === 'edit' ? 'bg-accent text-foreground' : '')} onClick={() => onModeChange('edit')}>Edit</button>

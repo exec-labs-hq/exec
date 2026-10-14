@@ -25,7 +25,7 @@ export function WorkerTabParentLink({
         className={
           'flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none ' +
           'transition-[opacity,color,background] duration-(--duration-fast) ' +
-          'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 group-data-[active=true]/tab:opacity-100 hover:bg-accent ' +
+          'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 group-data-[active=true]/tab:opacity-100 interactive-surface ' +
           'hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none ' +
           (active ? 'opacity-100' : 'opacity-0')
         }

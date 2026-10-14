@@ -132,7 +132,7 @@ export function ProjectSwitcher({
             openMenu();
           }
         }}
-        className="flex h-9 min-w-0 max-w-56 items-center gap-2 rounded-sm bg-muted/50 px-3 type-caption font-medium text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex h-9 min-w-0 max-w-56 items-center gap-2 rounded-sm bg-muted/50 px-3 type-caption font-medium text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
       >
         <Icon icon={FolderGlyph} size="xsm" color="inherit" />
         <span className="max-w-36 truncate sm:max-w-48">{selectedLabel}</span>
@@ -178,7 +178,7 @@ export function ProjectSwitcher({
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => choose(option.value)}
                 title={option.value ?? undefined}
-                className={`flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1.5 type-caption text-foreground ${index === activeIndex ? 'bg-muted' : 'hover:bg-muted'}`}
+                className={`flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1.5 type-caption text-foreground ${index === activeIndex ? 'bg-muted' : 'interactive-surface'}`}
               >
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="shrink-0 truncate">{option.label}</span>
@@ -192,7 +192,7 @@ export function ProjectSwitcher({
           {error && (
             <div className="mt-1 flex items-center justify-between gap-2 border-t border-border px-2 pt-2">
               <span className="type-caption text-muted-foreground">Projects unavailable</span>
-              {onRetry && <button type="button" onClick={onRetry} className="rounded-sm px-2 py-1 type-caption font-medium text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Retry</button>}
+              {onRetry && <button type="button" onClick={onRetry} className="rounded-sm px-2 py-1 type-caption font-medium text-primary interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Retry</button>}
             </div>
           )}
         </div>

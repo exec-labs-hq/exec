@@ -37,7 +37,7 @@ export function ComposerContextChips({
           type="button"
           aria-label={`Remove ${contextItems[0].detail}`}
           onClick={() => onRemoveContextItem?.(contextItems[0]!.id)}
-          className="grid h-4 w-4 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+          className="grid h-4 w-4 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
         >
           <Icon icon={XGlyph} size="xsm" color="inherit" />
         </button>
@@ -57,7 +57,7 @@ export function ComposerContextChips({
           type="button"
           aria-label="Remove attached findings"
           onClick={() => onContextCleared?.()}
-          className="grid h-4 w-4 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+          className="grid h-4 w-4 shrink-0 place-items-center rounded-pill transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
         >
           <Icon icon={XGlyph} size="xsm" color="inherit" />
         </button>

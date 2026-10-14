@@ -11,10 +11,10 @@ export function DocumentComposerRecovery({ recovery }: {
     >
       <p className="min-w-0 flex-1 type-caption text-foreground">{recovery.message}</p>
       <div className="flex shrink-0 items-center gap-1.5">
-        <button type="button" onClick={recovery.onRetry} className="rounded-sm border border-border px-2 py-0.5 type-micro text-foreground transition-colors duration-(--duration-fast) hover:bg-muted">
+        <button type="button" onClick={recovery.onRetry} className="rounded-sm border border-border px-2 py-0.5 type-micro text-foreground transition-colors duration-(--duration-fast) interactive-surface">
           {recovery.retryLabel}
         </button>
-        {recovery.onKeepAgentText && <button type="button" onClick={recovery.onKeepAgentText} className="rounded-sm px-2 py-0.5 type-micro text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
+        {recovery.onKeepAgentText && <button type="button" onClick={recovery.onKeepAgentText} className="rounded-sm px-2 py-0.5 type-micro text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground">
           Keep the agent&apos;s version
         </button>}
       </div>

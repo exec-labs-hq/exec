@@ -77,13 +77,13 @@ export function ComposerStatusStrip({
                 Start a new chat with {pendingSwitch.label}?
               </p>
               <div className="flex shrink-0 items-center gap-1">
-                <button type="button" onClick={onContinueThisChat} className={stripAction + 'text-muted-foreground hover:bg-muted hover:text-foreground'}>
+                <button type="button" onClick={onContinueThisChat} className={stripAction + 'text-muted-foreground interactive-surface hover:text-foreground'}>
                   Continue this chat
                 </button>
                 <button
                   type="button"
                   onClick={() => onConfirmSwitch(pendingSwitch)}
-                  className={stripAction + 'border border-border-strong bg-muted text-foreground hover:border-border-strong hover:brightness-110'}
+                  className={stripAction + 'border border-border-strong bg-muted text-foreground interactive-surface hover:border-border-strong hover:brightness-110'}
                 >
                   New chat
                 </button>
@@ -94,7 +94,7 @@ export function ComposerStatusStrip({
               <p className="min-w-0 flex-1 truncate type-caption text-muted-foreground">
                 Next message starts a new chat with <span className="text-foreground">{armedSwitch.label}</span>.
               </p>
-              <button type="button" onClick={onKeepThisChat} className={stripAction + 'text-muted-foreground hover:bg-muted hover:text-foreground'}>
+              <button type="button" onClick={onKeepThisChat} className={stripAction + 'text-muted-foreground interactive-surface hover:text-foreground'}>
                 Undo
               </button>
             </>

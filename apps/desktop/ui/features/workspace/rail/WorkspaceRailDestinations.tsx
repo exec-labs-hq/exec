@@ -38,7 +38,7 @@ function TabBtn({ id, label, activeTab, onSelect }: {
         type="button"
         aria-label={label}
         onClick={() => onSelect(id)}
-        className={'relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ' + (activeTab === id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')}
+        className={'relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ' + (activeTab === id ? 'bg-accent text-foreground' : 'text-muted-foreground interactive-surface hover:text-foreground')}
       >
         <Icon icon={tabIcon(id)} size="xsm" color="inherit" />
       </button>

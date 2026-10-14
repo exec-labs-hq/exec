@@ -87,13 +87,13 @@ export function DocumentComposerHeader({
 
       {!working && busyElsewhere && <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
         <p className="min-w-0 truncate type-caption text-muted-foreground">An agent is editing another document.</p>
-        <button type="button" onClick={onOpenBusyDocument} className="shrink-0 rounded-sm border border-border px-2 py-0.5 type-micro text-foreground transition-colors duration-(--duration-fast) hover:bg-muted">Go to it</button>
+        <button type="button" onClick={onOpenBusyDocument} className="shrink-0 rounded-sm border border-border px-2 py-0.5 type-micro text-foreground transition-colors duration-(--duration-fast) interactive-surface">Go to it</button>
       </div>}
 
       {showNotice && <div className="ml-auto flex min-w-0 items-center gap-1.5 pl-2">
         <p className="min-w-0 truncate type-micro text-muted-foreground">{notice}</p>
-        {canRevert && <button type="button" onClick={onRevert} className="flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 type-micro text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"><Icon icon={UndoGlyph} size="xsm" color="inherit" />Revert</button>}
-        <button type="button" aria-label="Dismiss" onClick={onDismissNotice} className="shrink-0 rounded-sm px-1.5 py-0.5 type-micro text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">Dismiss</button>
+        {canRevert && <button type="button" onClick={onRevert} className="flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 type-micro text-foreground transition-colors duration-(--duration-fast) interactive-surface"><Icon icon={UndoGlyph} size="xsm" color="inherit" />Revert</button>}
+        <button type="button" aria-label="Dismiss" onClick={onDismissNotice} className="shrink-0 rounded-sm px-1.5 py-0.5 type-micro text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground">Dismiss</button>
       </div>}
 
       {pickerDestination && <div className={'flex min-w-0 items-center pl-2 ' + (showNotice ? '' : 'ml-auto')}>

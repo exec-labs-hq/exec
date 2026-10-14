@@ -4,7 +4,7 @@ import type { ComposerOperationStatus } from '../model/operation-status.js';
 const button = 'h-7 rounded-sm px-3 type-caption outline-none transition-colors duration-(--duration-fast) '
   + 'focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
 const primary = `${button} bg-primary text-primary-foreground hover:bg-primary/90`;
-const secondary = `${button} border border-border text-foreground hover:bg-muted`;
+const secondary = `${button} border border-border text-foreground interactive-surface`;
 
 /** One-tap answers. A failed send keeps the request on screen so the person can try again. */
 export function ComposerOperationDecision({ decision, onRespond }: Pick<ComposerOperationStatus, 'decision' | 'onRespond'>) {

@@ -47,7 +47,7 @@ function Thumbnail({ session, pageNumber, selected, onSelect }: {
     observer.observe(holder);
     return () => observer.disconnect();
   }, [paint]);
-  return <button ref={holderRef} id={`thumb-${pageNumber}`} data-thumb={pageNumber} role="option" aria-selected={selected} aria-label={`Page ${pageNumber}`} type="button" onClick={() => onSelect(pageNumber)} className="flex flex-col items-center gap-1 outline-none">
+  return <button ref={holderRef} id={`thumb-${pageNumber}`} data-thumb={pageNumber} role="option" aria-selected={selected} aria-label={`Page ${pageNumber}`} type="button" onClick={() => onSelect(pageNumber)} className="interactive-surface flex flex-col items-center gap-1 outline-none">
     <span className={'block overflow-hidden rounded-sm border bg-background transition-colors ' + (selected ? 'border-ring' : 'border-border')}><canvas ref={canvasRef} width={THUMBNAIL_WIDTH} className="block" /></span>
     <span className={'type-micro tabular-nums ' + (selected ? 'text-foreground' : 'text-muted-foreground')}>{pageNumber}</span>
   </button>;

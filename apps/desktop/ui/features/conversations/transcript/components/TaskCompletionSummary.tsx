@@ -49,7 +49,7 @@ export function TaskCompletionSummary({
           aria-expanded={isExpanded}
           aria-controls="workspace-changed-files"
           onClick={() => setIsExpanded((open) => !open)}
-          className="group/disclosure flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="interactive-surface group/disclosure flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span aria-hidden="true" className={`flex size-3.5 shrink-0 items-center justify-center text-muted-foreground transition-transform duration-(--duration-fast) group-hover/disclosure:text-foreground ${isExpanded ? 'rotate-0' : '-rotate-90'}`}>
             <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />

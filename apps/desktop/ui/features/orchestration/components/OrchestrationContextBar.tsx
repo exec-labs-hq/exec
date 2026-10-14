@@ -81,7 +81,7 @@ export function OrchestrationContextBar({
           onMouseLeave={handleMouseLeave}
           onClick={() => setDetailsOpen((prev) => !prev)}
           aria-label="Orchestration details"
-          className="group flex max-w-full items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-left transition-colors duration-(--duration-fast) hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="group flex max-w-full items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <span className="truncate text-[12px] font-medium text-foreground tracking-tight transition-colors group-hover:text-primary">
             {displaySentence}
@@ -111,7 +111,7 @@ export function OrchestrationContextBar({
               type="button"
               onClick={onOpenParent}
               aria-label={`Open parent ${context.parent.worker.title}`}
-              className="flex h-6 w-6 items-center justify-center rounded-sm border border-border/70 bg-muted/40 text-muted-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+              className="flex h-6 w-6 items-center justify-center rounded-sm border border-border/70 bg-muted/40 text-muted-foreground transition-colors duration-(--duration-fast) hover:border-border-strong interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
             >
               <Icon icon={RunGlyph} size="xsm" color="inherit" />
             </button>
@@ -135,7 +135,7 @@ export function OrchestrationContextBar({
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss context"
-            className="flex h-6 shrink-0 items-center gap-1 rounded-sm border border-border/70 bg-muted/40 px-2 text-[11.5px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+            className="flex h-6 shrink-0 items-center gap-1 rounded-sm border border-border/70 bg-muted/40 px-2 text-[11.5px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
           >
             <span>Dismiss</span>
           </button>

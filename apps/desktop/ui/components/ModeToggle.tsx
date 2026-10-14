@@ -77,7 +77,7 @@ export function ModeToggle<Value extends string>({
             className={`relative z-10 grid h-6 w-full min-w-0 place-items-center rounded-pill p-0 leading-none outline-none transition-colors duration-(--duration-segment) focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40 ${
               value === item.value
                 ? 'text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
+                : 'text-muted-foreground interactive-surface hover:text-foreground'
             }`}
           >
             <Icon icon={item.glyph} size="xsm" color="inherit" />

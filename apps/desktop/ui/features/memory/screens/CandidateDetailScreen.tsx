@@ -202,7 +202,7 @@ export function CandidateDetailScreen({
     return (
       <div className="py-8 text-center">
         <p className="type-caption text-danger">{error ?? 'Suggested lesson not found'}</p>
-        <button type="button" onClick={onBack} className="mt-4 type-button text-foreground">
+        <button type="button" onClick={onBack} className="interactive-surface mt-4 type-button text-foreground">
           Go back
         </button>
       </div>

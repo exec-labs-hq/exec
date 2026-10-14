@@ -48,7 +48,7 @@ export function CandidateReviewCard({
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors duration-(--duration-fast) hover:bg-muted/40 active:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+      className="group flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors duration-(--duration-fast) interactive-surface active:bg-muted/60 focus-visible:outline-none"
     >
       <div className="flex items-start justify-between gap-3">
         <h3 className="text-sm font-medium text-foreground tracking-tight group-hover:text-primary transition-colors line-clamp-1">

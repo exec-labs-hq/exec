@@ -24,7 +24,7 @@ export function Pill({
       tabIndex={role === 'radio' ? selected ? 0 : -1 : undefined}
       aria-selected={role === 'tab' ? selected : undefined}
       aria-checked={role === 'radio' ? selected : undefined}
-      className={`inline-flex h-7 items-center gap-1.5 rounded-sm px-2.5 text-[11.5px] outline-none transition-colors duration-(--duration-fast) focus-visible:bg-accent ${selected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-sm px-2.5 text-[11.5px] outline-none transition-colors duration-(--duration-fast) ${selected ? 'bg-accent text-foreground' : 'text-muted-foreground interactive-surface hover:text-foreground'}`}
       onClick={onSelect}
     >
       {glyph && <span className="flex shrink-0"><Icon icon={glyph} size="xsm" color="inherit" /></span>}

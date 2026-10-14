@@ -33,7 +33,7 @@ export function SidebarTaskArchiveButton({
         type="button"
         aria-label={`Archive ${title}`}
         disabled={busy}
-        className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        className="flex size-6 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         onClick={() => setConfirming(true)}
       >
         <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />

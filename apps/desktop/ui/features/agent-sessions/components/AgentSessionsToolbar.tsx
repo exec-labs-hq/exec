@@ -14,10 +14,10 @@ import {
 import { updatedLabel } from '../model/dates.js';
 
 const ICON_BUTTON =
-  'flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground disabled:pointer-events-none disabled:opacity-40';
+  'flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground disabled:pointer-events-none disabled:opacity-40';
 
 const TEXT_BUTTON =
-  'shrink-0 rounded-sm px-1.5 py-0.5 text-[12px] text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted';
+  'shrink-0 rounded-sm px-1.5 py-0.5 text-[12px] text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface';
 
 export interface AgentSessionsToolbarProps {
   repositoryId: string | null;
@@ -104,7 +104,7 @@ export function AgentSessionsToolbar({
             className={`flex-1 rounded-sm py-1 px-2 text-[11px] font-medium outline-none transition-all duration-(--duration-fast) ${
               scope === 'current'
                 ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
+                : 'text-muted-foreground interactive-surface hover:text-foreground'
             }`}
           >
             Current Project
@@ -117,7 +117,7 @@ export function AgentSessionsToolbar({
             className={`flex-1 rounded-sm py-1 px-2 text-[11px] font-medium outline-none transition-all duration-(--duration-fast) ${
               scope === 'all'
                 ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
+                : 'text-muted-foreground interactive-surface hover:text-foreground'
             }`}
           >
             All Projects

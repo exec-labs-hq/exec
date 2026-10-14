@@ -59,7 +59,7 @@ export function WorkspaceFileTree({
         onClick={onToggleRoot}
         onContextMenu={hasRootMenu ? onRootContextMenu : undefined}
         onKeyDown={hasRootMenu ? onRootKeyDown : undefined}
-        className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+        className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
         aria-expanded={!collapsed}
       >
         <span className="flex w-3 shrink-0 justify-center">
@@ -127,7 +127,7 @@ function WorkspaceFileTreeRows({
             onClick={() => onToggleFolder(node)}
             onContextMenu={(event) => onFileContextMenu(event, node)}
             onKeyDown={(event) => onFileKeyDown(event, node)}
-            className="flex w-full items-center gap-2 rounded-sm py-[5px] pr-2 text-left text-[13px] text-foreground hover:bg-muted"
+            className="flex w-full items-center gap-2 rounded-sm py-[5px] pr-2 text-left text-[13px] text-foreground interactive-surface"
             style={{ paddingLeft: 8 + depth * 14 }}
             aria-expanded={node.expanded}
           >
@@ -161,7 +161,7 @@ function WorkspaceFileTreeRows({
           onContextMenu={(event) => onFileContextMenu(event, node)}
           onKeyDown={(event) => onFileKeyDown(event, node)}
           className={'flex w-full items-center gap-2.5 rounded-sm py-[5px] pr-2 text-left text-[13px] text-foreground ' +
-            (activeFilePath === node.path ? 'bg-accent' : 'hover:bg-muted')}
+            (activeFilePath === node.path ? 'bg-accent' : 'interactive-surface')}
           style={{ paddingLeft: 23 + depth * 14 }}
         >
           <span className="flex w-4 justify-center">{renderFileIcon(node.name, node.badge)}</span>

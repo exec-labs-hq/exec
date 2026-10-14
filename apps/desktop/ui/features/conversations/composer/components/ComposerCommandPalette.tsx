@@ -51,7 +51,7 @@ export function ComposerCommandPalette({
               onClick={() => onSelectCommand(command)}
               className={
                 'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors duration-(--duration-fast) ' +
-                (index === commandIndex ? 'bg-muted' : 'hover:bg-muted')
+                (index === commandIndex ? 'bg-muted' : 'interactive-surface')
               }
             >
               <span className="font-mono text-[12px] text-foreground">{command.slash}</span>

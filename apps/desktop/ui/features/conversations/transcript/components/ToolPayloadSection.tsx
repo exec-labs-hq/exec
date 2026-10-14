@@ -27,7 +27,7 @@ export function ToolPayloadSection({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="group/payload flex h-5 w-full min-w-0 items-center gap-1.5 rounded-sm px-[3px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="interactive-surface group/payload flex h-5 w-full min-w-0 items-center gap-1.5 rounded-sm px-[3px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span
           aria-hidden="true"
@@ -64,7 +64,7 @@ export function ToolPayloadSection({
               <button
                 type="button"
                 onClick={() => onOpenOutput?.(block, presented.title)}
-                className="ml-4 mt-1 w-fit rounded-sm text-left type-hint normal-case tracking-normal text-muted-foreground underline decoration-transparent underline-offset-2 transition-colors duration-(--duration-fast) hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="ml-4 mt-1 w-fit rounded-sm text-left type-hint normal-case tracking-normal text-muted-foreground underline decoration-transparent underline-offset-2 transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {presented.truncated && !remote
                   ? `Show all ${presented.totalLines} lines`

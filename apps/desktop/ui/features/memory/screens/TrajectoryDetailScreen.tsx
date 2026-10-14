@@ -99,7 +99,7 @@ export function TrajectoryDetailScreen({
     return (
       <div className="py-8 text-center">
         <p className="type-caption text-danger">{error ?? 'Session not found'}</p>
-        <button type="button" onClick={onBack} className="mt-4 type-button text-foreground">
+        <button type="button" onClick={onBack} className="interactive-surface mt-4 type-button text-foreground">
           Go back
         </button>
       </div>
@@ -115,7 +115,7 @@ export function TrajectoryDetailScreen({
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1.5 self-start type-button text-muted-foreground transition-colors hover:text-foreground"
+        className="flex items-center gap-1.5 self-start type-button text-muted-foreground transition-colors interactive-surface hover:text-foreground"
       >
         <Icon icon={BackGlyph} size="xsm" color="inherit" />
         Trajectories

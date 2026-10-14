@@ -42,7 +42,7 @@ export function ThreadQuestionRequest({
                 role="radio"
                 aria-checked={chosen}
                 onClick={() => { setSelected(choice); setAnswer(''); }}
-                className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span aria-hidden="true" className={`flex size-4 shrink-0 items-center justify-center rounded-pill border border-border-strong ${chosen ? 'bg-primary text-primary-foreground' : 'text-transparent'}`}>
                   <span className={`size-1.5 rounded-pill bg-current transition-transform duration-(--duration-fast) ${chosen ? 'scale-100' : 'scale-0'}`} />

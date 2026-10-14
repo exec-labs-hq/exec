@@ -5,6 +5,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { ThreadTranscriptSkeleton } from '../../../../components/skeletons/index.js';
 import { ThreadLoadingIndicator } from './ThreadLoadingIndicator.js';
+import { ConversationWelcome } from './ConversationWelcome.js';
 
 interface TranscriptViewportProps {
   scrollRef: MutableRefObject<HTMLDivElement | null>;
@@ -12,6 +13,7 @@ interface TranscriptViewportProps {
   scrollPaddingBottom: number;
   resumeState?: 'resuming' | 'failed';
   onStartNewChat?: () => void;
+  onCompose?: (prompt: string) => void;
   error: string | null;
   initialLoading: boolean;
   hasTranscriptContent: boolean;
@@ -37,6 +39,7 @@ export function TranscriptViewport({
   scrollPaddingBottom,
   resumeState,
   onStartNewChat,
+  onCompose,
   error,
   initialLoading,
   hasTranscriptContent,
@@ -75,7 +78,7 @@ export function TranscriptViewport({
                 <button
                   type="button"
                   onClick={onStartNewChat}
-                  className="shrink-0 rounded-sm px-2 py-1 type-button text-foreground transition-colors duration-(--duration-fast) hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent"
+                  className="interactive-surface shrink-0 rounded-sm px-2 py-1 type-button text-foreground transition-colors duration-(--duration-fast) focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent"
                 >
                   Start new chat
                 </button>
@@ -94,9 +97,7 @@ export function TranscriptViewport({
                 <LoadingIndicator label="Working" className="type-caption text-muted-foreground" />
               </div>
             ) : (
-              <div className="my-auto flex flex-1 items-center justify-center py-12">
-                <p className="text-center type-caption text-muted-foreground">Send a task to start this coding conversation.</p>
-              </div>
+              <ConversationWelcome onCompose={onCompose} />
             )
           ) : (
             <div className="flex w-full min-w-0 flex-col gap-3 py-3">

@@ -48,13 +48,7 @@ export function WorkspaceScreen({
   const standardCanvas = activeTaskConversationId
     ? renderTaskChat(activeTaskConversationId)
     : !hasActiveThread
-      ? (
-          <div className="flex h-full items-center justify-center px-6 text-center">
-            <p className="text-[13px] text-muted-foreground">
-              Choose an agent below and send a task to begin.
-            </p>
-          </div>
-        )
+      ? renderEmptyWorkspace()
       : activeWorkspaceTabId !== null
         ? renderActiveWorkspaceTab()
         : renderEmptyWorkspace();

@@ -30,7 +30,7 @@ export function AddressSuggestions({ items, highlighted, onPick }: AddressSugges
             onPick(item.url);
           }}
           className={`flex min-w-0 cursor-default items-baseline gap-2 px-2.5 py-1 ${
-            index === highlighted ? 'bg-accent' : 'hover:bg-muted'
+            index === highlighted ? 'bg-accent' : 'interactive-surface'
           }`}
         >
           <span className="max-w-3/5 shrink-0 truncate text-foreground">{item.title || shortUrl(item.url)}</span>

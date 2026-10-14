@@ -72,7 +72,7 @@ export function LoopSchedulePicker({
                   className={`h-6 w-6 rounded-sm text-[11px] outline-none transition-colors duration-(--duration-fast) focus-visible:ring-1 focus-visible:ring-border-strong ${
                     on
                       ? 'bg-foreground text-background'
-                      : 'bg-muted text-muted-foreground hover:text-foreground'
+                      : 'bg-muted text-muted-foreground interactive-surface hover:text-foreground'
                   }`}
                   onClick={() => toggle(index)}
                 >

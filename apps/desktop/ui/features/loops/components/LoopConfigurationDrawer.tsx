@@ -53,7 +53,7 @@ export function LoopConfigurationDrawer(props: LoopConfigurationProps): React.JS
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
         }}
       >
-        <button type="button" aria-label="Close Loop configuration" className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted" onClick={finishClose}><Icon icon={XGlyph} size="xsm" color="inherit" /></button>
+        <button type="button" aria-label="Close Loop configuration" className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground" onClick={finishClose}><Icon icon={XGlyph} size="xsm" color="inherit" /></button>
         <LoopConfigurationForm {...props} presentation="drawer" onCancel={finishClose} />
       </aside>
     </div>

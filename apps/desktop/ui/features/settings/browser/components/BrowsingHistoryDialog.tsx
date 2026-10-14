@@ -86,7 +86,7 @@ export function BrowsingHistoryDialog({ open, onClose }: BrowsingHistoryDialogPr
                   type="button"
                   onClick={() => history.remove(entry)}
                   aria-label={`Remove ${entry.title || entry.url} from history`}
-                  className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors hover:bg-muted hover:text-danger"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors interactive-surface hover:text-danger"
                 >
                   <Icon icon={XGlyph} size="xsm" color="inherit" />
                 </button>

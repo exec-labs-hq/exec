@@ -77,7 +77,7 @@ export function MemoryTabBar({
                 className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-1 pb-3 pt-1 text-sm font-medium outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-ring ${
                   isSelected
                     ? 'border-primary text-foreground'
-                    : 'border-transparent text-muted-foreground hover:border-border-strong hover:text-foreground'
+                    : 'border-transparent text-muted-foreground interactive-surface hover:border-border-strong hover:text-foreground'
                 }`}
               >
                 <Icon icon={tab.icon} size="xsm" color="inherit" />

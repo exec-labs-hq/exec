@@ -85,7 +85,7 @@ export function SidebarAgentPopover({
                 onClose();
               }
             }}
-            className="group/worker flex w-full items-center justify-between gap-3 rounded-sm border border-border/40 bg-card p-1.5 text-left outline-none transition-colors duration-(--duration-fast) hover:border-border hover:bg-accent/30"
+            className="group/worker flex w-full items-center justify-between gap-3 rounded-sm border border-border/40 bg-card p-1.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-card"
           >
             <div className="flex min-w-0 items-center gap-2">
               <div className="flex size-3.5 shrink-0 items-center justify-center">

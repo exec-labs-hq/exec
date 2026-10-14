@@ -14,7 +14,7 @@ export function AuthProviderState({ state }: { state: 'loading' | 'error' }): Re
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="type-button flex h-9 items-center justify-center rounded-sm border border-border bg-card px-3.5 text-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-muted focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+                className="type-button flex h-9 items-center justify-center rounded-sm border border-border bg-card px-3.5 text-foreground transition-colors duration-(--duration-fast) hover:border-border-strong interactive-surface focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
               >Try again</button>
             </div>
           ) : <StartupStatus />}

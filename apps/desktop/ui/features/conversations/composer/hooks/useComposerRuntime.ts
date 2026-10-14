@@ -8,6 +8,8 @@ import {
   type WorkspaceComposerDestinationStatePort,
 } from '../workspace/useWorkspaceComposerDestination.js';
 import type { PromptPastedTextAttachment } from '../attachments/public.js';
+import { useComposerDraftRequestSlot, type ComposerDraftRequestSlot } from './useComposerDraftRequestSlot.js';
+import { resolveComposerDraftContext } from '../model/draft-request.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 type WorkspaceState = Omit<
@@ -29,13 +31,16 @@ export interface ComposerRuntimeHomePort {
 export interface UseComposerRuntimeOptions {
   home: ComposerRuntimeHomePort;
   workspace: WorkspaceState;
+  /** A new account or workspace releases pending prefill requests. */
+  lifetimeKey: string;
 }
 
 export interface UseComposerRuntimeActions {
   workspace: WorkspaceActions;
 }
 
-export interface ComposerRuntime extends WorkspaceComposerDestination {
+export interface ComposerRuntime extends WorkspaceComposerDestination, ComposerDraftRequestSlot {
+  draftContextId: string;
   contextItems: readonly ComposerContextItem[];
   focusRequest: number;
   initialPastedTextAttachments: readonly PromptPastedTextAttachment[];
@@ -60,7 +65,7 @@ export interface ComposerRuntime extends WorkspaceComposerDestination {
  * Workspace tab state. Context stays attached while a destination changes;
  * Home seeds are acknowledged only by the Composer that adopted them.
  */
-export function useComposerRuntime({ home, workspace }: UseComposerRuntimeOptions, {
+export function useComposerRuntime({ home, workspace, lifetimeKey }: UseComposerRuntimeOptions, {
   workspace: workspaceActions,
 }: UseComposerRuntimeActions): ComposerRuntime {
   const [pinnedPromptDocumentId, setPinnedPromptDocumentId] = useState<string | null>(null);
@@ -78,6 +83,14 @@ export function useComposerRuntime({ home, workspace }: UseComposerRuntimeOption
     setPinnedDocumentTabId: setPinnedPromptDocumentId,
     setPinnedTerminalTabId: setPinnedPromptTerminalTabId,
   });
+  const draftContextId = resolveComposerDraftContext({
+    taskConversationId: workspace.activeTaskConversationId,
+    hasActiveThread: workspace.hasActiveThread,
+    documentTabId: destination.promptDocument?.id ?? null,
+    canvasTabId: null,
+    ownerTabId: destination.composerOwnerTab?.id ?? null,
+  });
+  const draftSlot = useComposerDraftRequestSlot({ lifetimeKey, scopedTabId: draftContextId });
   const onContextCleared = useCallback(() => {
     setComposerContext([]);
   }, []);
@@ -93,6 +106,8 @@ export function useComposerRuntime({ home, workspace }: UseComposerRuntimeOption
 
   return {
     ...destination,
+    ...draftSlot,
+    draftContextId,
     contextItems: composerContext,
     focusRequest: workspaceComposerFocusRequest,
     initialPastedTextAttachments: home.pendingComposerPastedText,

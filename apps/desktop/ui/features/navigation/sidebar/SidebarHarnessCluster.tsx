@@ -35,7 +35,7 @@ export function SidebarHarnessCluster({
       className={`group/cluster flex h-5 items-center gap-1 rounded-sm border px-1.25 text-[10.5px] transition-colors duration-(--duration-fast) outline-none ${
         isOpen
           ? 'border-border-strong bg-accent text-foreground'
-          : 'border-border/50 bg-muted/30 text-muted-foreground hover:border-border hover:bg-accent/30 hover:text-foreground'
+          : 'border-border/50 bg-muted/30 text-muted-foreground hover:border-border interactive-surface hover:text-foreground'
       }`}
     >
       {/* Spaced harness vendor icons so each engine is distinct and recognizable */}

@@ -101,7 +101,7 @@ export function SettingsNavigation({
               + 'transition-colors duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '
               + (active
                 ? 'bg-accent text-foreground'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground')
+                : 'text-muted-foreground interactive-surface hover:text-foreground')
             }
           >
             <Icon icon={tab.icon} size="sm" color="inherit" />

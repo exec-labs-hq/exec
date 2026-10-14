@@ -42,7 +42,7 @@ export function TerminalArgumentChips({
                   aria-label={`Remove argument ${token}`}
                   disabled={disabled}
                   onClick={() => onChange(tokens.filter((_, position) => position !== index))}
-                  className="text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground"
+                  className="text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground"
                 >
                   ×
                 </button>

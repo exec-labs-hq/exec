@@ -52,6 +52,12 @@ export function useWorkspaceTabContentRenderer({
     const composerOwnsTab = conversation.composerOwnerTab?.id === tab.id;
     return (
       <WorkspaceTabContentAdapter
+        onCompose={(text) => {
+          conversation.promptDestination?.onSelectConversation();
+          conversation.activateWorkspaceTab(tab.id);
+          conversation.postComposerDraftRequest({ targetTabId: tab.id, text });
+          conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+        }}
         tab={tab}
         worktreePath={workspace.activeThread?.worktreePath ?? null}
         bottomInset={composerOwnsTab ? conversation.composerClearance.height + conversation.composerClearance.gap : 0}

@@ -9,6 +9,7 @@
 @import '@astryxdesign/core/astryx.css';
 @import '@astryxdesign/theme-neutral/theme.css';
 @import 'tailwindcss';
+@import './interaction.css';
 
 /**
  * index.css — the single source of truth for Exec desktop design values.
@@ -61,6 +62,18 @@
   --border-strong: rgb(255 255 255 / 12%);
   --input: var(--border-strong);
   --ring: var(--primary);
+
+  /* Shared interaction feedback. Alpha washes layer over each screen's surface. */
+  --interaction-wash: color-mix(in srgb, var(--primary) 10%, transparent);
+  --interaction-scrollbar: color-mix(in srgb, var(--primary) 42%, transparent);
+  --interaction-danger-wash: color-mix(in srgb, var(--destructive) 10%, transparent);
+  --interaction-border: color-mix(in srgb, var(--primary) 48%, var(--border));
+  --interaction-card-gradient: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--primary) 14%, transparent),
+    color-mix(in srgb, var(--primary) 3%, transparent) 70%,
+    transparent
+  );
 
   --sidebar: var(--secondary);
   --sidebar-foreground: var(--foreground);
@@ -403,7 +416,7 @@
   --color-on-accent: var(--primary-foreground);
   --color-neutral: var(--muted);
   --color-overlay: rgb(0 0 0 / 60%);
-  --color-overlay-hover: var(--muted);
+  --color-overlay-hover: var(--interaction-wash);
   --color-overlay-pressed: var(--accent);
 
   --color-text-primary: var(--foreground);
@@ -746,10 +759,21 @@
   color: var(--color-primary);
   text-decoration: none;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--motion-ease-standard);
 }
 
 .exec-doc a:hover {
   text-decoration: underline;
+}
+
+.exec-doc a:focus-visible {
+  background-color: var(--interaction-wash);
+}
+
+@media (hover: hover) {
+  .exec-doc a:hover {
+    background-color: var(--interaction-wash);
+  }
 }
 
 .exec-doc ul,
@@ -994,17 +1018,6 @@ button.text-muted-foreground svg,
 [role='button'].text-muted-foreground svg,
 a.text-muted-foreground svg {
   color: color-mix(in srgb, currentColor 80%, var(--foreground));
-}
-
-/* Interactive icon buttons pop cleanly to 100% foreground on hover/focus */
-button:hover svg.lucide,
-button:hover > svg,
-.group:hover svg.lucide,
-.group:hover > svg,
-[role='button']:hover svg.lucide,
-a:hover svg.lucide,
-a:hover > svg {
-  color: var(--foreground);
 }
 
 /* --- accessibility --------------------------------------------------------- */

@@ -59,7 +59,7 @@ export function TreeRow({
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={onKeyDown}
-      className={`${rowHeight} group/tree-row flex w-full min-w-0 items-center gap-1.5 pr-2 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-accent/20 focus-visible:bg-accent/20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 ${indent}`}
+      className={`${rowHeight} group/tree-row flex w-full min-w-0 items-center gap-1.5 pr-2 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 ${indent}`}
     >
       {hasChildren ? (
         <button
@@ -70,7 +70,7 @@ export function TreeRow({
             event.stopPropagation();
             onToggle?.();
           }}
-          className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-accent/20 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+          className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
         >
           <Icon icon={expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
         </button>

@@ -36,7 +36,7 @@ export function WorkspaceRailShell({ onResizeWidth, header, children }: Workspac
         aria-orientation="vertical"
         aria-label="Resize files panel"
         onPointerDown={startWidthDrag}
-        className="absolute -left-[3px] top-0 z-20 h-full w-1.5 cursor-col-resize after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30"
+        className="absolute -left-[3px] top-0 z-20 h-full w-1.5 cursor-col-resize after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-primary/40"
       />
       {header}
       {children}

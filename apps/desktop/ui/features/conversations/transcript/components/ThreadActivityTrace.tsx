@@ -21,7 +21,7 @@ export function ThreadActivityTrace({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
-        className="group flex items-center gap-2 rounded-sm px-1.5 py-1 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex items-center gap-2 rounded-sm px-1.5 py-1 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span aria-hidden="true" className={`size-1.5 rounded-pill ${status.tone}`} />
         <span className="type-button text-foreground">{working ? 'Working' : label}</span>

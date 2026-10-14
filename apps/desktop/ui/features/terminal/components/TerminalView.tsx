@@ -92,7 +92,7 @@ export function TerminalView({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 rounded-sm border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              className="mt-2 rounded-sm border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
             >
               Close Tab
             </button>
@@ -133,7 +133,7 @@ export function TerminalView({
             <button
               type="button"
               onClick={() => restartTerminalSession(threadId, slotId)}
-              className="shrink-0 rounded-sm px-2 py-1 text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+              className="shrink-0 rounded-sm px-2 py-1 text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface "
             >
               Restart
             </button>
@@ -142,7 +142,7 @@ export function TerminalView({
             <button
               type="button"
               onClick={onClose}
-              className="shrink-0 rounded-sm px-2 py-1 text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted"
+              className="shrink-0 rounded-sm px-2 py-1 text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground "
             >
               Close
             </button>

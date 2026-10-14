@@ -75,7 +75,7 @@ export function GenericContentBlocks({
         const presented = presentBlock(block);
         return (
           <details key={block.id} className="group border-l border-border py-0.5 pl-3">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <summary className="interactive-surface flex cursor-pointer list-none items-center gap-2 rounded-sm py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {/* The raw semantic type is support data, never user copy. */}
               <span className="type-caption font-medium text-foreground" title={presented.semanticType}>
                 {presented.title}

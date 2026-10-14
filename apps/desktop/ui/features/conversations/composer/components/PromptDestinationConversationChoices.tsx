@@ -39,7 +39,7 @@ export function PromptDestinationConversationChoices({
     {loading === 'first' ? <PickerMenuSkeleton count={3} /> : loadError && items.length === 0 ? (
       <div className="px-2 py-2" role="status">
         <p className="type-caption text-muted-foreground">Couldn&apos;t load conversations.</p>
-        <button type="button" onClick={retryFirstPage} className="mt-1 rounded-sm px-1 py-0.5 type-button text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted">Try again</button>
+        <button type="button" onClick={retryFirstPage} className="mt-1 rounded-sm px-1 py-0.5 type-button text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface ">Try again</button>
       </div>
     ) : items.length === 0 ? <p className="px-2 py-2 type-caption text-muted-foreground">No saved conversations yet</p> : items.map((item) => {
       const selected = conversationSelected && item.conversationId === activeConversationId;
@@ -55,8 +55,8 @@ export function PromptDestinationConversationChoices({
     {selectionError && <p className="px-2 py-1.5 type-caption text-danger" role="status">Couldn&apos;t open this conversation. Try again.</p>}
     {loadError && items.length > 0 && <button type="button" onClick={loadMore}
       disabled={loading !== 'idle' || !hasNextPage}
-      className="flex h-8 w-full items-center rounded-sm px-2 text-left type-button text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted disabled:cursor-wait disabled:opacity-60">Try again</button>}
+      className="flex h-8 w-full items-center rounded-sm px-2 text-left type-button text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface disabled:cursor-wait disabled:opacity-60">Try again</button>}
     {loading === 'more' && <LoadingIndicator label="Loading more conversations" className="px-2 py-1.5 type-caption text-muted-foreground" />}
-    {!loadError && loading !== 'more' && hasNextPage && <button type="button" onClick={loadMore} className="flex h-8 w-full items-center rounded-sm px-2 text-left type-button text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted">Load more conversations</button>}
+    {!loadError && loading !== 'more' && hasNextPage && <button type="button" onClick={loadMore} className="flex h-8 w-full items-center rounded-sm px-2 text-left type-button text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface ">Load more conversations</button>}
   </>;
 }

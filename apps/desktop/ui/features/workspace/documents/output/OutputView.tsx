@@ -119,7 +119,7 @@ export function OutputView({ tab, bottomInset }: OutputViewProps): React.JSX.Ele
           <button
             type="button"
             onClick={() => { void handleCopy(); }}
-            className="flex items-center gap-1 rounded-sm px-2 py-1 text-[11.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex items-center gap-1 rounded-sm px-2 py-1 text-[11.5px] text-muted-foreground transition-colors interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             title="Copy content to clipboard"
             aria-label="Copy content"
           >
@@ -156,7 +156,7 @@ export function OutputView({ tab, bottomInset }: OutputViewProps): React.JSX.Ele
         ) : lineCount <= 3000 ? (
           <div className="flex w-full min-w-0 flex-col font-mono text-[12.5px] leading-relaxed">
             {lines.map((line, idx) => (
-              <div key={idx} className="flex w-full min-w-0 group hover:bg-muted/20">
+              <div key={idx} className="flex w-full min-w-0 group interactive-surface ">
                 <span className="min-w-10 shrink-0 select-none pr-3 text-right text-muted-foreground/40 tabular-nums">
                   {idx + 1}
                 </span>

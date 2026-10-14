@@ -113,7 +113,7 @@ export function ModelEffortSelector({
       <button
         type="button"
         onClick={onOpenModels}
-        className="group flex w-full items-center justify-between rounded-sm px-1 py-1 text-left type-caption outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+        className="group flex w-full items-center justify-between rounded-sm px-1 py-1 text-left type-caption outline-none transition-colors duration-(--duration-fast) interactive-surface "
         title="Choose model"
       >
         <div className="flex min-w-0 items-center gap-1.5 truncate">

@@ -52,7 +52,7 @@ const shellBase =
 const controlBase =
   'relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-control text-control-foreground ' +
   'shadow-control outline-none transition-[background,color,border-color,transform,opacity] duration-(--duration-fast) ' +
-  'hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline focus-visible:outline-2 ' +
+  'interactive-surface hover:text-foreground active:scale-95 focus-visible:outline focus-visible:outline-2 ' +
   'focus-visible:outline-offset-2 focus-visible:outline-agent';
 
 export function VoiceCluster({

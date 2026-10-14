@@ -4,7 +4,7 @@ import { CheckGlyph, ImportGlyph, NewGlyph, RefreshGlyph } from '../../../../com
 import { ProfileAvatar } from '../../../../components/ProfileAvatar.js';
 import type { BrowserProfilesController } from '../runtime/useBrowserProfiles.js';
 
-const ITEM_CLASS = 'flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-muted disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent';
+const ITEM_CLASS = 'flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-foreground transition-colors interactive-surface disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent';
 
 interface BrowserProfileMenuSectionProps {
   controller: BrowserProfilesController;

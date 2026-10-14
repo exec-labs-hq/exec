@@ -73,7 +73,7 @@ export function ProgressModal({
         {transcript.length > 0 && <div className="mx-5 mt-3 max-h-28 overflow-y-auto rounded-sm border border-border bg-background px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground" aria-live="polite">{transcript.map((line, index) => <div key={`${index}:${line}`}>› {line}</div>)}</div>}
         <div className="flex items-center justify-between px-5 pb-5 pt-2">
           <span className="text-[11px] capitalize text-muted-foreground" aria-live="polite">{phase}</span>
-          <button type="button" disabled={cancelling} onClick={onCancel} className="rounded-sm px-2 py-1 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40">
+          <button type="button" disabled={cancelling} onClick={onCancel} className="rounded-sm px-2 py-1 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground disabled:pointer-events-none disabled:opacity-40">
             {cancelling ? 'Cancelling…' : 'Cancel'}
           </button>
         </div>
@@ -81,7 +81,7 @@ export function ProgressModal({
           <p className="text-[12px] font-medium text-foreground">Cancel this operation?</p>
           <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">{cancelCopy}</p>
           <div className="mt-3 flex items-center justify-end gap-2">
-            <button type="button" onClick={onDismissConfirm} className="rounded-sm px-3 py-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">Keep running</button>
+            <button type="button" onClick={onDismissConfirm} className="rounded-sm px-3 py-1.5 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground">Keep running</button>
             <button type="button" disabled={cancelling} onClick={onCancel} className="rounded-sm bg-destructive/10 px-3 py-1.5 text-[12px] font-medium text-destructive transition-colors duration-(--duration-fast) hover:bg-destructive/15 disabled:opacity-40">{cancelling ? 'Stopping…' : 'Stop and close'}</button>
           </div>
         </div>}

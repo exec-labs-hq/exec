@@ -37,11 +37,13 @@ export interface TaskComposerRuntimeProps {
   onOpenAgentSettings: () => void;
 }
 
-export interface TaskComposerProps extends TaskComposerRuntimeProps {
+export interface TaskComposerProps extends TaskComposerRuntimeProps,
+  Pick<HarnessComposerProps, 'draftContextId' | 'draftRequest' | 'onDraftRequestHandled'> {
   scopeId: string | null;
   layout: 'home' | 'docked';
   reuseActiveConversation: boolean;
   homeEntry?: TaskComposerHomeEntry;
+  focusRequest?: number;
 }
 
 /**
@@ -54,6 +56,10 @@ export function TaskComposer({
   layout,
   reuseActiveConversation,
   homeEntry,
+  focusRequest,
+  draftContextId,
+  draftRequest,
+  onDraftRequestHandled,
   activeTaskConversationId,
   activeTaskSnapshot,
   activeTaskReady,
@@ -101,7 +107,10 @@ export function TaskComposer({
       onInterrupt={onInterrupt}
       repositoryOptions={homeEntry?.options}
       selectedRepositoryId={homeEntry?.selectedRepositoryId ?? null}
-      focusRequest={homeEntry?.focusRequest}
+      focusRequest={homeEntry?.focusRequest ?? focusRequest}
+      draftContextId={draftContextId}
+      draftRequest={draftRequest}
+      onDraftRequestHandled={onDraftRequestHandled}
       onRepositoryChange={homeEntry?.onChange}
       onCapture={homeEntry?.onCapture}
       homeWorkMode={homeEntry?.workMode}

@@ -54,7 +54,7 @@ export function DocumentComposerInput({
       <div className={'absolute bottom-3 right-4 z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
         <div className="min-h-0 overflow-hidden">
           {canStop ? <Tooltip content="Stop and restore" hasHoverIndication={false}>
-            <button type="button" aria-label="Stop the agent" onClick={onStop} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) hover:bg-accent active:scale-95"><Icon icon={StopGlyph} size="sm" color="inherit" /></button>
+            <button type="button" aria-label="Stop the agent" onClick={onStop} className="flex h-8 items-center justify-center rounded-sm bg-muted px-2 type-button text-foreground transition-[opacity,transform] duration-(--duration-fast) interactive-surface active:scale-95"><Icon icon={StopGlyph} size="sm" color="inherit" /></button>
           </Tooltip> : <Tooltip content="Send to the agent" hasHoverIndication={false}>
             <button type="submit" aria-label="Send to the agent" disabled={!canSubmit} className="flex h-8 w-8 items-center justify-center rounded-sm bg-agent text-foreground shadow-control transition-[opacity,transform] duration-(--duration-fast) enabled:hover:brightness-110 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground"><Icon icon={SendGlyph} size="sm" color="inherit" /></button>
           </Tooltip>}

@@ -66,7 +66,7 @@ export function LargeFileView({ metadata }: LargeFileViewProps): React.JSX.Eleme
       {error && <div role="alert" className="border-b border-destructive/30 px-3 py-2 text-[12px]">{error}</div>}
       {matches.length > 0 && (
         <div className="max-h-36 overflow-auto border-b border-border" aria-label="Search results">
-          {matches.map((match) => <button key={match.offset} type="button" className="block w-full border-b border-border/50 px-3 py-1.5 text-left text-[11px] hover:bg-muted" onClick={() => load(match.offset, true)}><span className="mr-2 text-muted-foreground">{match.offset}</span>{match.preview}</button>)}
+          {matches.map((match) => <button key={match.offset} type="button" className="block w-full border-b border-border/50 px-3 py-1.5 text-left text-[11px] interactive-surface" onClick={() => load(match.offset, true)}><span className="mr-2 text-muted-foreground">{match.offset}</span>{match.preview}</button>)}
         </div>
       )}
       {chunk ? (

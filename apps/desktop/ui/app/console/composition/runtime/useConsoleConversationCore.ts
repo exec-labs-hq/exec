@@ -59,6 +59,7 @@ export function useConsoleConversationCore({ root, shell, workspace }: ConsoleCo
     root.setRouteDirect('live');
   };
   const composer = useComposerRuntime({
+    lifetimeKey: JSON.stringify([root.currentUser?.id ?? 'signed-out', workspace.activeThreadId]),
     home: {
       pendingComposerPastedText: root.homeDraft.pendingComposerPastedText,
       pendingComposerText: root.homeDraft.pendingComposerText,

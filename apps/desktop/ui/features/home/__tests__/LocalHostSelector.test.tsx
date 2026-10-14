@@ -19,6 +19,6 @@ test('LocalHostSelector renders popover with host name and connect host slot whe
   expect(markup).toContain('Abduls-MacBook-Pro.local');
   expect(markup).toContain('Connect new host');
   expect(markup).toContain('Coming soon');
-  expect(markup).toContain('hover:border-primary/40');
+  expect(markup).toContain('interactive-card');
 });
 

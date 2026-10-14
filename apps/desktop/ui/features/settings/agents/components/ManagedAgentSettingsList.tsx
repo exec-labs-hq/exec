@@ -46,7 +46,7 @@ export function ManagedAgentSettingsList({ state }: ManagedAgentSettingsListProp
             key={item.harnessId}
             type="button"
             onClick={() => selectAgent(item.harnessId)}
-            className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+            className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface "
           >
             <HarnessIcon harnessId={item.harnessId} label="" />
             <span className="min-w-0 flex-1">

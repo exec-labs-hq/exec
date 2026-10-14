@@ -48,7 +48,7 @@ export function WorkspaceChangesFileTreeRows({
                 type="button"
                 title={node.path}
                 onClick={() => onToggleFolder(node.path)}
-                className="flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[13px] font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:underline"
+                className="flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[13px] font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:underline"
                 style={{ paddingLeft: 8 + depth * 14 }}
                 aria-expanded={!collapsed}
               >
@@ -111,7 +111,7 @@ export function WorkspaceChangesFileRow({
   const effectiveDepth = depth ?? (folder === '.' ? 0 : 1);
   return (
     <div
-      className="group/change flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-[13px] text-foreground hover:bg-muted"
+      className="group/change flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-[13px] text-foreground interactive-surface has-[:focus-visible]:bg-overlay-hover"
       style={{ paddingLeft: 23 + effectiveDepth * 14 }}
     >
       <button
@@ -157,7 +157,7 @@ export function WorkspaceChangesFileGroup({
           type="button"
           title={folder}
           onClick={onToggle}
-          className="flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[13px] font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:underline"
+          className="flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 text-left text-[13px] font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:underline"
           style={{ paddingLeft: 24 }}
           aria-expanded={!collapsed}
         >

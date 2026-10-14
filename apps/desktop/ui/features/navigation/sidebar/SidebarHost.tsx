@@ -77,7 +77,7 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
           const delta = event.key === 'ArrowRight' ? 8 : -8;
           props.onResizeWidth(Math.min(420, Math.max(220, props.width + delta)));
         }}
-        className="absolute right-0 top-0 z-20 h-full w-1.5 cursor-col-resize outline-none after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-text-primary/30 focus-visible:after:bg-text-primary/40"
+        className="absolute right-0 top-0 z-20 h-full w-1.5 cursor-col-resize outline-none after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-primary/40 focus-visible:after:bg-primary/50"
       />
     </aside>
   );

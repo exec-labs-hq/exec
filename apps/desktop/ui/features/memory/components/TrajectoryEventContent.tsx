@@ -155,7 +155,7 @@ export function TrajectoryEventContent({
     <div
       className={
         'flex flex-col p-3 transition-colors border-b border-border/40 last:border-b-0 ' +
-        (isSelected ? 'bg-accent/20' : 'hover:bg-muted/30')
+        (isSelected ? 'bg-accent/20' : 'interactive-surface')
       }
     >
       <div

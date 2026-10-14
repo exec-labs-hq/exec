@@ -74,6 +74,11 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
         <EmptyWorkspaceWelcome
           repositoryName={workspace.activeRepository?.name ?? null}
           branch={workspace.activeThread?.branch ?? null}
+          onCompose={(text) => {
+            conversation.postComposerDraftRequest({ targetTabId: conversation.draftContextId, text });
+            conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+          }}
+          bottomInset={conversation.composerClearance.height + conversation.composerClearance.gap}
         />
       )}
       renderErrorBoundary={(resetKeys, content) => (

@@ -45,10 +45,10 @@ export function SidebarRepositoryGroup({
 
   return (
     <div className="mb-0.5">
-      <div className="group/repo flex items-center gap-1.5 rounded-sm pl-1.5 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
+      <div className="group/repo flex items-center gap-1.5 rounded-sm pl-1.5 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface has-[:focus-visible]:bg-overlay-hover hover:text-foreground">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-ring"
           aria-expanded={!collapsed}
           aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${repository.name}`}
           onClick={() => setCollapsed((value) => !value)}
@@ -64,7 +64,7 @@ export function SidebarRepositoryGroup({
           <Tooltip content="Delete" hasHoverIndication={false}>
             <button
               type="button"
-              className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-background hover:text-destructive"
+              className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-destructive"
               aria-label={`Delete ${repository.name}`}
               onClick={onDeleteRepository}
             >
@@ -74,7 +74,7 @@ export function SidebarRepositoryGroup({
           <Tooltip content="New workspace" hasHoverIndication={false}>
             <button
               type="button"
-              className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-background hover:text-foreground"
+              className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-foreground"
               aria-label={`New workspace in ${repository.name}`}
               onClick={onCreateThread}
             >

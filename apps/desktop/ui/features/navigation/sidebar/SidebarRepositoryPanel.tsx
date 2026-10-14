@@ -63,7 +63,7 @@ export function SidebarRepositoryPanel({
         <Tooltip content="Add Project" hasHoverIndication={false}>
           <button
             ref={repositoryMenuAnchor}
-            className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+            className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground"
             aria-label="Add Project"
             aria-haspopup="menu"
             aria-expanded={repositoryMenuOpen}

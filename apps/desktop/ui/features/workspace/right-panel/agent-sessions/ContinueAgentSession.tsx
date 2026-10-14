@@ -161,7 +161,7 @@ function DestinationGroup({
           key={destination.id}
           type="button"
           onClick={() => onPick(destination)}
-          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface "
         >
           <HarnessIcon harnessId={destination.icon} label="" />
           <span className="min-w-0 flex-1 truncate">{destination.name}</span>
@@ -172,7 +172,7 @@ function DestinationGroup({
 }
 
 const GHOST_BUTTON =
-  'rounded-sm px-2 py-1 text-[12px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted';
+  'rounded-sm px-2 py-1 text-[12px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ';
 
 const PRIMARY_BUTTON =
   'rounded-sm bg-primary px-2.5 py-1 text-[12px] text-primary-foreground outline-none transition-opacity duration-(--duration-fast) hover:opacity-90 focus-visible:opacity-90';

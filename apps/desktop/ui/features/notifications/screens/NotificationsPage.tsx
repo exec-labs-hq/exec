@@ -25,7 +25,7 @@ export function NotificationsPage({ onOpen, embedded = false }: { onOpen: (view:
       <Pill label="All" selected={filter.kind === 'all'} onSelect={() => setFilter({ kind: 'all' })} />
       <Pill label="Needs action" count={Object.values(summary?.openBySource ?? {}).reduce((total, count) => total + count, 0)} selected={filter.kind === 'needs_action'} onSelect={() => setFilter({ kind: 'needs_action' })} />
       {SOURCES.map((source) => <Pill key={source} label={sourceTitle(source)} count={summary?.openBySource?.[source] ?? 0} selected={filter.kind === 'source' && filter.source === source} onSelect={() => setFilter({ kind: 'source', source })} />)}
-      <span className="ml-auto"><button type="button" className="rounded-sm px-1 text-[12.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={markAllRead}>Mark all as read</button></span>
+      <span className="ml-auto"><button type="button" className="rounded-sm px-1 text-[12.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground" onClick={markAllRead}>Mark all as read</button></span>
     </Toolbar></div>
     {error && <p role="alert" className="mb-3 mt-4 rounded-card border border-border bg-card/40 px-3.5 py-2.5 text-[12.5px] text-muted-foreground">{error}</p>}
     {loading && rows.length === 0 ? <div className="mt-4" aria-busy="true"><NotificationListSkeleton count={5} /></div> : rows.length === 0 ? (
@@ -38,7 +38,7 @@ export function NotificationsPage({ onOpen, embedded = false }: { onOpen: (view:
       />
     ) : <div className="mt-4 flex flex-col gap-4">
       {groupByDay(rows).map(([band, items]) => <section key={band} aria-label={band}><h2 className="mb-1.5 text-[11.5px] font-medium text-muted-foreground">{band}</h2><ul className={`overflow-hidden rounded-card border border-border ${embedded ? 'bg-card/60 divide-y divide-border' : ''}`}>{items.map((view) => <NotificationRow key={view.id} view={view} onOpen={onOpen} onDismiss={dismiss} />)}</ul></section>)}
-      {hasMore && <button type="button" className="mx-auto rounded-sm px-2 py-1 text-[12px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={loadMore}>Show older</button>}
+      {hasMore && <button type="button" className="mx-auto rounded-sm px-2 py-1 text-[12px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground" onClick={loadMore}>Show older</button>}
     </div>}
   </div>;
   return embedded ? content : <LoopsScreen>{content}</LoopsScreen>;

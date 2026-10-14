@@ -11,6 +11,7 @@ export interface LiveTaskChatProps {
   onReviewChanges: () => void;
   onReconnect: () => Promise<void>;
   onStartNewChat: () => void;
+  onCompose?: (prompt: string) => void;
   onStateChange: (state: string) => void;
 }
 
@@ -25,6 +26,7 @@ export function LiveTaskChat({
   onReviewChanges,
   onReconnect,
   onStartNewChat,
+  onCompose,
   onStateChange,
 }: LiveTaskChatProps): React.JSX.Element {
   return (
@@ -39,6 +41,7 @@ export function LiveTaskChat({
       onReviewChanges={onReviewChanges}
       onReconnect={onReconnect}
       onStartNewChat={onStartNewChat}
+      onCompose={onCompose}
       onStateChange={onStateChange}
     />
   );

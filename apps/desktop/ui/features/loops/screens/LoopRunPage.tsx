@@ -20,7 +20,7 @@ export function LoopRunPage(props: LoopRunPageProps): React.JSX.Element {
   return (
     <LoopsScreen>
       <div className={`${COLUMN} space-y-4`}>
-        <button type="button" className="rounded-sm text-[12px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={props.onBack}>Back to Loop</button>
+        <button type="button" className="rounded-sm text-[12px] text-muted-foreground outline-none interactive-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={props.onBack}>Back to Loop</button>
         {snapshot ? <>
           <LoopsHeader eyebrow={<span>Loops / {snapshot.loop.name} / Run {snapshot.run.number}</span>} title={`Run ${snapshot.run.number}`} subtitle={<span>{snapshot.pause?.title ?? resultLabel(snapshot.run.outcome, snapshot.run.phase)} - {formatMoment(snapshot.run.endedAtMs ?? snapshot.run.startedAtMs)}</span>} />
           {error && <p role="alert" className="text-[12px] text-destructive">{error}</p>}

@@ -74,7 +74,7 @@ export function PlanModalNav({
             // boxing the whole tab.
             className={
               'group -mb-px flex shrink-0 cursor-pointer border-b-2 py-1 outline-none '
-              + (selected ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')
+              + (selected ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground interactive-surface hover:text-foreground')
             }
           >
             <span className="flex items-center gap-1.5 rounded-compact-control px-2 py-1 text-[12.5px] font-medium transition-colors duration-(--duration-fast) group-hover:bg-muted/60 group-focus-visible:bg-muted group-focus-visible:text-foreground">

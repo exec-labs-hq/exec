@@ -74,7 +74,7 @@ export function CandidateList({ candidates, agents, onAdd, onMove, onRemove, onP
                 }}
                 onPointerUp={(event) => completePointerDrag(event, index)}
                 onPointerCancel={resetDrag}
-                className="flex h-7 w-5 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground active:cursor-grabbing"
+                className="flex h-7 w-5 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground active:cursor-grabbing"
                 title="Drag to reorder"
               >
                 ⠿
@@ -100,14 +100,14 @@ export function CandidateList({ candidates, agents, onAdd, onMove, onRemove, onP
               <div className={'ml-auto shrink-0 ' + (terminalCandidate ? 'w-36' : 'w-52')}>
                 <ModelSelect harnessId={candidate.harnessId} value={candidate.modelId} effort={candidate.modelEffort} index={index} terminalOnly={terminalCandidate} onChange={onPatch.bind(null, index)} />
               </div>
-              <button type="button" aria-label={`Move agent ${index + 1} up`} onClick={() => onMove(index, -1)} disabled={index === 0} className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">↑</button>
-              <button type="button" aria-label={`Move agent ${index + 1} down`} onClick={() => onMove(index, 1)} disabled={index === candidates.length - 1} className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">↓</button>
+              <button type="button" aria-label={`Move agent ${index + 1} up`} onClick={() => onMove(index, -1)} disabled={index === 0} className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-foreground disabled:opacity-40">↑</button>
+              <button type="button" aria-label={`Move agent ${index + 1} down`} onClick={() => onMove(index, 1)} disabled={index === candidates.length - 1} className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-foreground disabled:opacity-40">↓</button>
               <button
                 type="button"
                 aria-label={`Remove agent ${index + 1}`}
                 onClick={() => onRemove(index)}
                 disabled={candidates.length <= 1}
-                className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-danger disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed"
+                className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-danger disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed"
               >
                 ✕
               </button>

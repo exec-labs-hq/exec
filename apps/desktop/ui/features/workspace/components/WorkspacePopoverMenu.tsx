@@ -155,7 +155,7 @@ export function WorkspaceMenuRow({
 }): React.JSX.Element {
   return <button ref={buttonRef} type="button" role="menuitem" aria-haspopup={ariaHasPopup} aria-expanded={ariaExpanded}
     onClick={onClick} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave} onKeyDown={onKeyDown}
-    className={'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption outline-none transition-colors duration-(--duration-fast) ' + (active ? 'bg-muted ' : 'hover:bg-muted focus-visible:bg-muted ') + (destructive ? 'text-danger' : 'text-foreground')}>
+    className={'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption outline-none transition-colors duration-(--duration-fast) ' + (active ? 'bg-muted ' : 'interactive-surface ') + (destructive ? 'text-danger' : 'text-foreground')}>
     <span className={destructive ? 'text-danger' : 'text-muted-foreground'}><Icon icon={icon} size="xsm" color="inherit" /></span>
     <span className="min-w-0 flex-1 truncate">{label}</span>
     {trailing && <span className="text-muted-foreground">{trailing}</span>}

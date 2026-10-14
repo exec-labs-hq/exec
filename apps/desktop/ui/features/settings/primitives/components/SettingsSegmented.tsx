@@ -30,7 +30,7 @@ export function SettingsSegmented<Value extends string>({
               + 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '
               + (active
                 ? 'border border-border-strong bg-card font-medium text-foreground shadow-xs'
-                : 'border border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground')
+                : 'border border-transparent text-muted-foreground interactive-surface hover:text-foreground')
             }
           >
             {option.label}

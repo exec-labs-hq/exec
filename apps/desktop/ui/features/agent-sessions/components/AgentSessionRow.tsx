@@ -73,7 +73,7 @@ export function AgentSessionRow({
         title={session.title}
         className={
           'relative flex h-7 w-full items-center gap-2 rounded-sm pl-2.5 pr-2 text-left outline-none transition-colors duration-(--duration-fast) ' +
-          (selected ? 'bg-accent ' : 'hover:bg-muted focus-visible:bg-muted ') +
+          (selected ? 'bg-accent ' : 'interactive-surface ') +
           (actionable ? '' : 'opacity-55')
         }
       >
@@ -116,7 +116,7 @@ export function AgentSessionRow({
         type="button"
         aria-label={`More actions for ${session.title}`}
         onClick={(event) => openMenu(event.currentTarget)}
-        className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:opacity-100"
+        className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 interactive-surface hover:text-foreground focus-visible:opacity-100"
       >
         <Icon icon={MoreGlyph} size="xsm" color="inherit" />
       </button>

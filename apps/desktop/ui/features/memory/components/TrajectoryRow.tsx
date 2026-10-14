@@ -75,7 +75,7 @@ export function TrajectoryRow({
     || activeLabel.toLowerCase() === 'error';
 
   return (
-    <div className="group relative flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors duration-(--duration-fast) hover:bg-muted/40 focus-within:bg-muted/40">
+    <div className="group relative flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors duration-(--duration-fast) interactive-surface has-[:focus-visible]:bg-overlay-hover">
       <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border/50 bg-muted/50">
         <HarnessIcon harnessId={trajectory.harness_id} label={agentName} size="md" />
       </div>
@@ -86,7 +86,7 @@ export function TrajectoryRow({
           type="button"
           onClick={onClick}
           title={`${title}\n${agentName} session ${trajectory.native_session_id}`}
-          className="block w-full truncate text-left text-sm font-medium tracking-tight text-foreground after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          className="block w-full truncate text-left text-sm font-medium tracking-tight text-foreground after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring forced-colors:focus-visible:after:outline"
         >
           {title}
         </button>

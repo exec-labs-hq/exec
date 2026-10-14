@@ -57,7 +57,7 @@ export function PasswordButton({ label, url, onManage }: PasswordButtonProps): R
           aria-label={pending ? 'Save password' : 'Saved passwords'}
           aria-expanded={open}
           className={`flex size-5 items-center justify-center rounded-sm transition-colors ${
-            pending ? 'text-primary' : 'text-icon-secondary hover:text-foreground'
+            pending ? 'text-primary' : 'text-icon-secondary interactive-surface hover:text-foreground'
           }`}
         >
           <Icon icon={KeyGlyph} size="xsm" color="inherit" />
@@ -91,7 +91,7 @@ export function PasswordButton({ label, url, onManage }: PasswordButtonProps): R
                     <button
                       type="button"
                       onClick={() => prompt.fill(login.id)}
-                      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-muted"
+                      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left interactive-surface"
                     >
                       <Icon icon={KeyGlyph} size="xsm" color="secondary" />
                       <span className="min-w-0 flex-1 truncate">{login.username || 'No username'}</span>
@@ -102,7 +102,7 @@ export function PasswordButton({ label, url, onManage }: PasswordButtonProps): R
               <button
                 type="button"
                 onClick={() => { close(); onManage(); }}
-                className="mt-1 w-full rounded-sm px-1 py-1 text-left text-[11px] text-muted-foreground hover:text-foreground"
+                className="mt-1 w-full rounded-sm px-1 py-1 text-left text-[11px] text-muted-foreground interactive-surface hover:text-foreground"
               >
                 Manage passwords
               </button>

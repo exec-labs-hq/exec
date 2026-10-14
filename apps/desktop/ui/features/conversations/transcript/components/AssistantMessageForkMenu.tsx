@@ -55,7 +55,7 @@ function AgentRow({
       tabIndex={-1}
       title={label}
       onClick={onSelect}
-      className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+      className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface "
     >
       <HarnessIcon harnessId={icon} label="" />
       <span className="min-w-0 flex-1 truncate">{label}</span>

@@ -41,7 +41,7 @@ export function ToolPayloadCodeBlock({ presented }: { presented: PresentedBlock 
           type="button"
           aria-label={`Copy ${presented.title.toLowerCase()}`}
           onClick={() => void copy()}
-          className={`shrink-0 rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${copied ? 'text-success' : 'text-muted-foreground'}`}
+          className={`shrink-0 rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${copied ? 'text-success' : 'text-muted-foreground'}`}
         >
           {copied ? 'Copied' : 'Copy'}
         </button>

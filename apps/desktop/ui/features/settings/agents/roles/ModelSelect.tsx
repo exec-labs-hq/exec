@@ -137,7 +137,7 @@ export function ModelSelect({
               setMenuOpen(true);
             }
           }}
-          className="flex h-7 w-full min-w-0 appearance-none items-center justify-between truncate rounded-sm bg-transparent px-2 pr-1.5 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted/40 disabled:cursor-default disabled:opacity-100"
+          className="flex h-7 w-full min-w-0 appearance-none items-center justify-between truncate rounded-sm bg-transparent px-2 pr-1.5 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface disabled:cursor-default disabled:opacity-100"
         >
           <div className="flex min-w-0 items-center gap-1.5 truncate">
             <span className="truncate font-medium">{displayName}</span>

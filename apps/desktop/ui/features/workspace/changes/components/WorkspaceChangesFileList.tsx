@@ -97,7 +97,7 @@ export function WorkspaceChangesFileList({
               onClick={onToggleSection}
               onContextMenu={onRootContextMenu}
               onKeyDown={onRootKeyDown}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px] font-medium text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
               aria-expanded={!sectionCollapsed}
             >
               <span className="flex w-3 shrink-0 justify-center">
@@ -111,7 +111,7 @@ export function WorkspaceChangesFileList({
                 type="button"
                 aria-label="Refresh working tree"
                 onClick={onRefresh}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground"
               >
                 {loading
                   ? <LoadingIndicator size="sm" label="Refreshing working tree" visuallyHidden />

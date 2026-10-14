@@ -80,7 +80,7 @@ export function StandaloneBrowserApp({
           <Tooltip content="Return to workspace" hasHoverIndication={false}>
             <button
               type="button"
-              className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
               aria-label="Return to workspace"
               onClick={handleReturnToWorkspace}
             >

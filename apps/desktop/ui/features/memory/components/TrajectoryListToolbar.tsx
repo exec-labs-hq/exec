@@ -43,7 +43,7 @@ export function TrajectoryListToolbar({
           value={agentFilter}
           onChange={(event) => onAgentFilterChange(event.target.value)}
           aria-label="Filter by agent"
-          className="h-9 cursor-pointer rounded-sm border border-border bg-card px-3 type-caption font-medium text-foreground shadow-panel outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 cursor-pointer rounded-sm border border-border bg-card px-3 type-caption font-medium text-foreground shadow-panel outline-none transition-colors interactive-surface focus-visible:ring-2 focus-visible:ring-ring"
         >
           {AGENTS.map((agent) => <option key={agent.value} value={agent.value}>{agent.label}</option>)}
         </select>
@@ -66,7 +66,7 @@ export function TrajectoryListToolbar({
             type="button"
             onClick={() => onQueryChange('')}
             aria-label="Clear search"
-            className="absolute right-2 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute right-2 rounded-sm p-1 text-muted-foreground interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Icon icon={XGlyph} size="xsm" color="inherit" />
           </button>

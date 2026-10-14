@@ -35,7 +35,7 @@ export function PromptAttachmentChips({
             key={attachment.id}
             role="listitem"
             title={attachment.kind === 'pasted-text' ? attachment.name : attachment.path}
-            className="group inline-flex h-[22px] max-w-[13rem] items-center gap-1.5 rounded-pill border border-border/60 bg-muted/40 pl-1.5 pr-1 text-[11.5px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-muted hover:text-foreground"
+            className="group inline-flex h-[22px] max-w-[13rem] items-center gap-1.5 rounded-pill border border-border/60 bg-muted/40 pl-1.5 pr-1 text-[11.5px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) interactive-card hover:text-foreground"
           >
             <span aria-hidden="true" className="grid h-3 w-3 shrink-0 place-items-center text-icon-secondary">
               <Icon icon={isImage(attachment.name) ? ImageFileGlyph : DocumentGlyph} size="xsm" color="inherit" />
@@ -49,7 +49,7 @@ export function PromptAttachmentChips({
                 type="button"
                 aria-label={`Remove ${attachment.name}`}
                 onClick={() => onRemove(attachment.id)}
-                className="grid h-4 w-4 shrink-0 place-items-center rounded-pill text-muted-foreground/40 transition-[color,background-color] duration-(--duration-fast) group-hover:text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                className="grid h-4 w-4 shrink-0 place-items-center rounded-pill text-muted-foreground/40 transition-[color,background-color] duration-(--duration-fast) group-hover:text-muted-foreground interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
               >
                 <span className="grid scale-90 place-items-center"><Icon icon={XGlyph} size="xsm" color="inherit" /></span>
               </button>

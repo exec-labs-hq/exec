@@ -58,7 +58,7 @@ export function ReviewAgentList({
                   'group flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--duration-fast) '
                   + (isSelected
                     ? 'bg-muted/70'
-                    : 'hover:bg-muted/40 focus-visible:bg-muted/50')
+                    : 'interactive-surface')
                 }
               >
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-muted text-foreground">

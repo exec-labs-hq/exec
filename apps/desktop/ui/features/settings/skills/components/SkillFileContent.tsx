@@ -12,7 +12,7 @@ function SkillMarkdownLink({ href, children }: { href: string; children: ReactNo
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-primary underline"
+      className="interactive-surface text-primary underline"
       onClick={(event) => {
         event.preventDefault();
         void openExternalUrl(href);

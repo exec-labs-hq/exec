@@ -105,7 +105,7 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
         {saveError && <span className="ml-auto text-danger" role="alert">{saveError}</span>}
         <button
           type="button"
-          className={(saving || saveError ? '' : 'ml-auto ') + 'rounded-sm px-2 py-1 hover:bg-muted hover:text-foreground'}
+          className={(saving || saveError ? '' : 'ml-auto ') + 'rounded-sm px-2 py-1 interactive-surface hover:text-foreground'}
           onClick={() => void navigator.clipboard.writeText(relativePath)}
         >
           Copy path

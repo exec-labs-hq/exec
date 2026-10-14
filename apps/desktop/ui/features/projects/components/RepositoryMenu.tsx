@@ -74,7 +74,7 @@ export function RepositoryMenu({ open, onClose, onSelect, anchorRef }: Repositor
           key={action.id}
           type="button"
           role="menuitem"
-          className="group flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-[13.5px] font-medium text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted cursor-pointer"
+          className="group flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-[13.5px] font-medium text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface cursor-pointer"
           onClick={() => onSelect(action.id)}
         >
           <span className="text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-primary"><Icon icon={action.icon} size="sm" color="inherit" /></span>

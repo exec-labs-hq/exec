@@ -41,7 +41,7 @@ export function PromptDestinationPicker({
     && state.items.some((item) => item.conversationId === activeConversationId);
 
   return <div className="relative min-w-0 shrink">
-    <button type="button" onClick={() => onOpenChange(!open)} className="flex h-6 min-w-0 max-w-[176px] items-center gap-1 rounded-sm px-1.5 text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted" aria-haspopup="listbox" aria-expanded={open} aria-label={`Send to ${selectedTitle}`} title={selectedTitle}>
+    <button type="button" onClick={() => onOpenChange(!open)} className="flex h-6 min-w-0 max-w-[176px] items-center gap-1 rounded-sm px-1.5 text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface " aria-haspopup="listbox" aria-expanded={open} aria-label={`Send to ${selectedTitle}`} title={selectedTitle}>
       <span className="shrink-0 text-muted-foreground">Send to</span>
       <span className="min-w-0 flex-1 truncate">{selectedTitle}</span>
       <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />

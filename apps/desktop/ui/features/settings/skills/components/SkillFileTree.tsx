@@ -43,7 +43,7 @@ function TreeNode({ node, depth, selectedPath, onSelect }: { node: SkillTreeNode
         title={node.path}
         onClick={() => onSelect(node.path)}
         style={{ ...indent, paddingLeft: 8 + depth * 14 + 14 }}
-        className={`${ROW} ${selected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+        className={`${ROW} ${selected ? 'bg-accent text-foreground' : 'text-muted-foreground interactive-surface hover:text-foreground'}`}
       >
         <Icon icon={skillFileKind(node.path) === 'markdown' ? DocumentGlyph : FileGlyph} size="xsm" color="inherit" />
         <span className="truncate">{node.name}</span>
@@ -58,7 +58,7 @@ function TreeNode({ node, depth, selectedPath, onSelect }: { node: SkillTreeNode
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         style={indent}
-        className={`${ROW} text-muted-foreground hover:bg-muted hover:text-foreground`}
+        className={`${ROW} text-muted-foreground interactive-surface hover:text-foreground`}
       >
         <Icon icon={open ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
         <Icon icon={open ? FolderOpenGlyph : FolderGlyph} size="xsm" color="inherit" />

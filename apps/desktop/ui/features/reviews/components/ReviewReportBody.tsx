@@ -86,7 +86,7 @@ function FindingRow({
       data-review-finding={finding.id}
       aria-label={`Open ${location}: ${finding.title}`}
       onClick={() => onOpenPath(path)}
-      className={`${rowClass} cursor-pointer transition-colors duration-(--duration-fast) hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70`}
+      className={`${rowClass} cursor-pointer transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70`}
     >
       {content}
     </button>

@@ -21,7 +21,7 @@ export function DocumentChromeButton({
       title={label}
       className={
         'grid size-6 shrink-0 place-items-center rounded-compact-control type-caption transition-colors ' +
-        'hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ' +
+        'interactive-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ' +
         (pressed ? 'bg-muted text-foreground' : 'text-muted-foreground')
       }
     >

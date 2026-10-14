@@ -12,7 +12,7 @@ export function LoopsNotice({
       <span>{text}</span>
       <button
         type="button"
-        className="ml-3 text-muted-foreground hover:text-foreground"
+        className="ml-3 text-muted-foreground interactive-surface hover:text-foreground"
         onClick={onDismiss}
       >
         Dismiss

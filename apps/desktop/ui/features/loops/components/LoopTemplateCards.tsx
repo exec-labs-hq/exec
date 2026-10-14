@@ -44,7 +44,7 @@ export function TemplateCard({
   return (
     <button
       type="button"
-      className="group flex min-h-[112px] flex-col rounded-card border border-border bg-card/40 p-3 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-card focus-visible:border-border-strong"
+      className="interactive-card group flex min-h-[112px] flex-col rounded-card border border-border bg-card/40 p-3 text-left outline-none transition-colors duration-(--duration-fast)"
       onClick={onSelect}
     >
       <span className="flex min-w-0 items-center gap-2">

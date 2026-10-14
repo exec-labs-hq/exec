@@ -124,14 +124,14 @@ export function MemoryPage({
                   <button
                     type="button"
                     onClick={() => onNavigate('memory:sources')}
-                    className="text-xs font-medium text-primary hover:underline"
+                    className="text-xs font-medium text-primary interactive-surface hover:underline"
                   >
                     View sources
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowFirstRunNotice(false)}
-                    className="text-xs text-muted-foreground hover:text-foreground p-1"
+                    className="text-xs text-muted-foreground interactive-surface hover:text-foreground p-1"
                     aria-label="Dismiss notice"
                   >
                     ✕

@@ -12,6 +12,7 @@ import { useComposerSubmission } from './useComposerSubmission.js';
 import { useComposerSubmissionState } from './useComposerSubmissionState.js';
 import { useComposerTarget } from './useComposerTarget.js';
 import { useInterruptIntent } from './useInterruptIntent.js';
+import { useComposerDraftRequest } from './useComposerDraftRequest.js';
 /** Composes the existing Composer state owners and exposes ready-to-render leaf props. */
 export function useHarnessComposerController(props: HarnessComposerProps) {
   const layout = props.layout ?? 'docked';
@@ -27,6 +28,10 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     initialText: props.initialText,
     onInitialPastedTextAttachmentsApplied: props.onInitialPastedTextAttachmentsApplied,
     onInitialTextApplied: props.onInitialTextApplied,
+  });
+  useComposerDraftRequest({
+    request: props.draftRequest, onHandled: props.onDraftRequestHandled,
+    scopedTabId: documentTarget?.tabId ?? props.draftContextId ?? null, text, setText,
   });
   const { sendError, setSendError, setSubmitting, submitting } = useComposerSubmissionState();
   const interrupt = useInterruptIntent({

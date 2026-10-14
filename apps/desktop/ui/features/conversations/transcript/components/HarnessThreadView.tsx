@@ -19,6 +19,7 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
       scrollPaddingBottom={surfaceBottomInset(props.bottomInset ?? 0)}
       resumeState={props.resumeState}
       onStartNewChat={props.onStartNewChat}
+      onCompose={props.onCompose}
       error={view.error}
       initialLoading={view.initialLoading}
       hasTranscriptContent={view.timeline.length > 0 || view.visibleTails.length > 0 || view.subagentTasks.length > 0}

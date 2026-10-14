@@ -63,7 +63,7 @@ export function WorkspaceFileSearchControls({
           aria-label={replaceOpen ? 'Collapse replace' : 'Expand replace'}
           aria-expanded={replaceOpen}
           onClick={onToggleReplaceOpen}
-          className="flex h-8 w-3 items-center justify-center text-muted-foreground opacity-75 transition-[color,opacity] duration-(--duration-fast) hover:text-foreground hover:opacity-100"
+          className="flex h-8 w-3 items-center justify-center text-muted-foreground opacity-75 transition-[color,opacity] duration-(--duration-fast) interactive-surface hover:text-foreground hover:opacity-100"
         >
           <Icon icon={replaceOpen ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
         </button>
@@ -86,7 +86,7 @@ export function WorkspaceFileSearchControls({
             aria-label="Toggle search details"
             aria-expanded={showFilters}
             onClick={onToggleShowFilters}
-            className="flex h-4 min-w-[18px] items-center justify-center px-0.5 text-[12px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground"
+            className="flex h-4 min-w-[18px] items-center justify-center px-0.5 text-[12px] leading-none text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
           >
             <span className="-translate-y-[3px] leading-none">...</span>
           </button>
@@ -98,7 +98,7 @@ export function WorkspaceFileSearchControls({
           <button
             type="button"
             onClick={onClearSearchScope}
-            className="shrink-0 rounded-sm px-1 text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+            className="shrink-0 rounded-sm px-1 text-foreground transition-colors duration-(--duration-fast) interactive-surface"
           >
             Clear
           </button>
@@ -151,7 +151,7 @@ function SearchToggle({
         onClick={onClick}
         className={
           'flex h-5 min-w-[22px] items-center justify-center rounded px-1 text-[11px] leading-none transition-colors duration-(--duration-fast) ' +
-          (active ? 'bg-act/25 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground') +
+          (active ? 'bg-act/25 text-foreground' : 'text-muted-foreground interactive-surface hover:text-foreground') +
           (underline ? ' [text-decoration:underline]' : '')
         }
       >

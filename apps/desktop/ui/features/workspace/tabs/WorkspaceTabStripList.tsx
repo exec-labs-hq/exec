@@ -100,7 +100,7 @@ export function WorkspaceTabStripList({
               onContextMenu={(event) => onOpenContextMenu(tab, event)}
               className={
                 'flex min-w-0 flex-1 select-none items-center py-0 pl-2 pr-1 text-left outline-none ' +
-                'hover:text-foreground focus:outline-none focus-visible:outline-none ' +
+                'interactive-surface hover:text-foreground focus:outline-none focus-visible:outline-none ' +
                 (editing ? 'pointer-events-none opacity-0' : '')
               }
             >
@@ -134,7 +134,7 @@ export function WorkspaceTabStripList({
                     className={
                       'flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none ' +
                       'transition-[opacity,color,background] duration-(--duration-fast) ' +
-                      'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 group-data-[active=true]/tab:opacity-100 hover:bg-accent ' +
+                      'group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 group-data-[active=true]/tab:opacity-100 interactive-surface ' +
                       'hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none ' +
                       (active ? 'opacity-100' : 'opacity-0')
                     }

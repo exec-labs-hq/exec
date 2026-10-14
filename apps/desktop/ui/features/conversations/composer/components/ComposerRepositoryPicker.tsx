@@ -30,7 +30,7 @@ export function ComposerRepositoryPicker({
       <button
         type="button"
         onClick={() => onOpenChange(!open)}
-        className="flex h-6 max-w-[168px] items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+        className="flex h-6 max-w-[168px] items-center gap-1 rounded-sm px-1.5 type-caption text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={selectedRepository ? `Selected Project: ${selectedRepository.name}` : 'Choose Project'}
@@ -67,7 +67,7 @@ export function ComposerRepositoryPicker({
                     onOpenChange(false);
                     onSearchChange('');
                   }}
-                  className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+                  className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) interactive-surface"
                 >
                   <Icon icon={FolderGlyph} size="xsm" color="secondary" />
                   <span className="min-w-0 flex-1 truncate">{repository.name}</span>
@@ -80,7 +80,7 @@ export function ComposerRepositoryPicker({
             <div className="mt-1 border-t border-border pt-1">
               <button
                 type="button"
-                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[12.5px] text-foreground transition-colors duration-(--duration-fast) interactive-surface"
                 onClick={() => {
                   onRepositoryChange?.(null);
                   onOpenChange(false);

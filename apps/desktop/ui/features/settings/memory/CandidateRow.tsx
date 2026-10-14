@@ -52,7 +52,7 @@ export function CandidateRow({
         aria-label={`Drag ${index === 0 ? 'primary' : 'fallback'} agent to reorder`}
         aria-grabbed={dragging}
         onPointerDown={(event) => onPointerDragStart(event, index)}
-        className="flex h-7 w-5 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground active:cursor-grabbing"
+        className="flex h-7 w-5 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground active:cursor-grabbing"
         title="Drag to reorder"
       >
         ⠿
@@ -117,7 +117,7 @@ export function CandidateRow({
         aria-label={`Move agent ${index + 1}`}
         onClick={() => onMove(index, -1)}
         disabled={index === 0}
-        className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+        className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-foreground disabled:opacity-40"
       >
         ↑
       </button>
@@ -126,7 +126,7 @@ export function CandidateRow({
         aria-label={`Move agent ${index + 1} down`}
         onClick={() => onMove(index, 1)}
         disabled={index === totalCandidates - 1}
-        className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+        className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-foreground disabled:opacity-40"
       >
         ↓
       </button>
@@ -135,7 +135,7 @@ export function CandidateRow({
         aria-label={`Remove agent ${index + 1}`}
         onClick={() => onRemove(index)}
         disabled={totalCandidates <= 1}
-        className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-danger disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed"
+        className="flex h-7 w-5 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-danger disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed"
       >
         ✕
       </button>

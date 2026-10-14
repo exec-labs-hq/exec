@@ -25,7 +25,7 @@ export function ThreadCodeArtifact({ filename, language, code }: ThreadCodeArtif
         <button
           type="button"
           onClick={() => void copy()}
-          className="rounded-sm px-2 py-1 type-button text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-sm px-2 py-1 type-button text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {copied ? 'Copied' : 'Copy'}
         </button>

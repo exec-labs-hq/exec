@@ -15,7 +15,7 @@ export function LoopRunHistoryRow({run,onOpenRun}:{run:LoopRun;onOpenRun?:(id:st
  const [expanded,setExpanded]=useState(false);
  const detailsId=`run-history-${run.id}`;
  return <li>
-  <button type="button" aria-expanded={expanded} aria-controls={detailsId} onClick={()=>setExpanded(!expanded)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-[12px] text-foreground hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+  <button type="button" aria-expanded={expanded} aria-controls={detailsId} onClick={()=>setExpanded(!expanded)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-[12px] text-foreground interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
    <span aria-hidden="true" className="text-muted-foreground">{expanded?'⌄':'›'}</span>
    <span className="shrink-0 font-medium">Run #{run.attemptNo}</span>
    <span className="min-w-0 flex-1 truncate">{run.summary??run.briefSnapshot}</span>
@@ -29,7 +29,7 @@ export function LoopRunHistoryRow({run,onOpenRun}:{run:LoopRun;onOpenRun?:(id:st
     <div><dt>Ended</dt><dd>{formatMoment(run.endedAtMs)}</dd></div>
     <div><dt>Time limit</dt><dd>{formatDuration(run.maxRunSeconds)}</dd></div>
    </dl>
-   {onOpenRun&&<button type="button" onClick={()=>onOpenRun(run.id)} className="rounded-sm text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring">Open Run</button>}
+   {onOpenRun&&<button type="button" onClick={()=>onOpenRun(run.id)} className="interactive-surface rounded-sm text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring">Open Run</button>}
   </div>}
  </li>;
 }

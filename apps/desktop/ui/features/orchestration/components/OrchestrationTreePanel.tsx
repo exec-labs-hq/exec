@@ -115,7 +115,7 @@ export function OrchestrationTreePanel({ run, anchor, onClose, onOpenNode }: Orc
             {workers.length} {workers.length === 1 ? 'worker' : 'workers'} · {needsAttention > 0 ? `${needsAttention} needs you` : 'calm'}
           </p>
         </div>
-        <button type="button" aria-label="Close orchestration tree" onClick={onClose} className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-muted text-icon-secondary transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70">
+        <button type="button" aria-label="Close orchestration tree" onClick={onClose} className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-muted text-icon-secondary transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70">
           <Icon icon={EndGlyph} size="xsm" color="inherit" />
         </button>
       </header>

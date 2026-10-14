@@ -27,7 +27,7 @@ function CopyButton({ text }: { text: string }): React.JSX.Element {
   };
 
   return (
-    <button type="button" onClick={handleCopy} aria-label={copied ? 'Copied' : 'Copy payload'} className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
+    <button type="button" onClick={handleCopy} aria-label={copied ? 'Copied' : 'Copy payload'} className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground interactive-surface hover:text-foreground transition-colors">
       <Icon icon={copied ? CheckGlyph : CopyGlyph} size="xsm" color="inherit" />
       <span>{copied ? 'Copied' : 'Copy'}</span>
     </button>

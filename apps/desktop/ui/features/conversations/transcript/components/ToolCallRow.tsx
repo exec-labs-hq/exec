@@ -71,7 +71,7 @@ export function ToolCallRow({
         aria-expanded={hasPayload ? open : undefined}
         disabled={!hasPayload}
         onClick={() => setOpen((current) => !current)}
-        className="group/row flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-[3px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+        className="interactive-surface group/row flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-[3px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
       >
         <span className="relative flex size-4 shrink-0 items-center justify-center text-icon-secondary transition-colors duration-(--duration-fast) group-hover/row:text-foreground">
           <span

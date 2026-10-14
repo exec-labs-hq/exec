@@ -23,7 +23,7 @@ export function PlanBoardLane({
       </header>
       <div className="kanban-scroller flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-3">
         {items.length === 0
-          ? <p className="m-0 flex-1 rounded-card border border-dashed border-border px-3 pt-5 text-center text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:border-primary/40 hover:bg-card/40">{meta.empty}</p>
+          ? <p className="interactive-card m-0 flex-1 rounded-card border border-dashed border-border px-3 pt-5 text-center text-[12px] text-muted-foreground transition-colors duration-(--duration-fast)">{meta.empty}</p>
           : (
             <div className="flex flex-col gap-2">
               {items.map((item) => <PlanBoardCard key={item.folder} item={item} laneTitle={meta.title} onOpen={onOpen} />)}

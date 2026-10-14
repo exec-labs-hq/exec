@@ -16,6 +16,10 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace 
   return (conversationId: string): React.JSX.Element => (
     <LiveTaskChat
       conversationId={conversationId}
+      onCompose={(text) => {
+        conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
+        conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+      }}
       initialSnapshot={conversation.activeTaskSnapshot}
       resumeState={root.conversationResumeStates[conversationId]}
       worktreePath={workspace.activeThread?.worktreePath ?? null}

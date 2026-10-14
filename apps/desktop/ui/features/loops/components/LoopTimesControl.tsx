@@ -3,7 +3,7 @@ import { addTime, removeTime, replaceTime } from '../model/schedule-times.js';
 import { LoopTimeControl } from './LoopTimeControl.js';
 
 const BUTTON =
-  'h-7 rounded-sm px-2 text-[11.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted disabled:opacity-40';
+  'h-7 rounded-sm px-2 text-[11.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground disabled:opacity-40';
 
 /** Up to six times a day, kept earliest first. */
 export function LoopTimesControl({

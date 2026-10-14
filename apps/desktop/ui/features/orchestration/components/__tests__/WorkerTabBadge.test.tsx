@@ -151,7 +151,7 @@ describe('WorkerTabBadge', () => {
     );
 
     expect(html).toContain('h-6 w-6');
-    expect(html).toContain('text-muted-foreground hover:bg-accent');
+    expect(html).toContain('text-muted-foreground interactive-surface');
     expect(html).toContain('aria-label="1 direct area, 1 working. Show workers"');
   });
 });

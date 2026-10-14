@@ -40,7 +40,7 @@ export function LoopConfigurationForm({
   return (
     <div className={`${NARROW_COLUMN} ${presentation === 'drawer' ? 'py-6' : ''}`}>
       <LoopsHeader
-        eyebrow={<><button type="button" className="rounded-sm outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground" onClick={onCancel}>Loops</button><span aria-hidden="true" className="text-muted-foreground/50">/</span><span>{heading}</span></>}
+        eyebrow={<><button type="button" className="rounded-sm outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground" onClick={onCancel}>Loops</button><span aria-hidden="true" className="text-muted-foreground/50">/</span><span>{heading}</span></>}
         title={heading}
         subtitle="Choose the goal, agent, plan, and limits."
       />

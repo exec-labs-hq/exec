@@ -48,4 +48,4 @@ export function AgentSessionsMenu({
 }
 
 const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] text-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-40';
+  'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface disabled:pointer-events-none disabled:opacity-40';

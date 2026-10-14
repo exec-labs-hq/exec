@@ -14,7 +14,7 @@ export function NotificationBell({ active, onOpen }: { active: boolean; onOpen: 
     <Tooltip content={label} hasHoverIndication={false}>
       <button
         type="button"
-        className={`relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${active ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+        className={`relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${active ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
         aria-label={label}
         aria-pressed={active}
         onClick={onOpen}

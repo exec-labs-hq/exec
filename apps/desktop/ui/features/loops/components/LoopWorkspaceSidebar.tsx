@@ -17,7 +17,7 @@ export function LoopWorkspacePausedAction({thread, onOpenLoopRun}: {thread: Loop
   const target = loopWorkspacePresentation(thread)?.pausedRun;
   if (!target || !onOpenLoopRun) return null;
   return <button type="button" aria-label={thread.loopName?.trim() ? `View paused Run for ${thread.loopName.trim()}` : 'View paused Loop Run'}
-    className="shrink-0 rounded-sm px-1.5 py-1 text-[11px] text-primary outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+    className="shrink-0 rounded-sm px-1.5 py-1 text-[11px] text-primary outline-none interactive-surface focus-visible:ring-2 focus-visible:ring-ring"
     onClick={(event) => {event.stopPropagation(); onOpenLoopRun(target.loopId, target.runId);}}>
     View Run
   </button>;

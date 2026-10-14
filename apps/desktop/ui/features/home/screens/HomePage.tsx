@@ -57,13 +57,13 @@ export function HomePage({
             type="button"
             key={action.title}
             onClick={action.action}
-            className={`group flex min-h-[96px] flex-col justify-between rounded-card border p-4 text-left shadow-inset-hairline transition-all duration-(--duration-fast) ease-standard hover:-translate-y-px hover:border-primary/40 hover:bg-home-card-hover hover:shadow-floating focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 cursor-pointer ${
+            className={`group flex min-h-[96px] flex-col justify-between rounded-card border p-4 text-left shadow-inset-hairline interactive-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 cursor-pointer ${
               action.primary
                 ? 'border-primary/30 bg-primary/[0.08] hover:border-primary/50 hover:bg-primary/[0.12]'
                 : 'border-border bg-home-card'
             }`}
           >
-            <div className="flex size-7 items-center justify-center rounded-compact-control bg-muted/60 text-muted-foreground transition-all duration-(--duration-fast) ease-standard group-hover:scale-105 group-hover:bg-primary/15 group-hover:text-primary">
+            <div className="flex size-7 items-center justify-center rounded-compact-control bg-muted/60 text-muted-foreground transition-colors duration-(--duration-fast) ease-standard group-hover:bg-primary/15 group-hover:text-primary">
               <Icon icon={action.icon} size="sm" color="inherit" />
             </div>
             <div>

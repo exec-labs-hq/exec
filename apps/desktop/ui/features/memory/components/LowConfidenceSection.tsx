@@ -26,7 +26,7 @@ export function LowConfidenceSection({ count, incomplete, children }: LowConfide
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpen((current) => !current)}
-          className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-(--duration-fast) hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="type-caption font-medium text-foreground">Low</span>

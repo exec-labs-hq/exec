@@ -44,7 +44,7 @@ interface BrowserChromeProps {
 
 const TOOL_BUTTON_CLASS =
   'flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary '
-  + 'transition-colors hover:bg-muted hover:text-foreground '
+  + 'transition-colors interactive-surface hover:text-foreground '
   + 'disabled:pointer-events-none disabled:opacity-35';
 
 function isSecure(url: string): boolean {
@@ -180,7 +180,7 @@ export function BrowserChrome({
             className={`flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors ${
               inspectorActive
                 ? 'border border-primary/50 bg-primary/20 text-primary'
-                : 'text-icon-secondary hover:bg-muted hover:text-foreground'
+                : 'text-icon-secondary interactive-surface hover:text-foreground'
             }`}
             aria-label="Grab page element"
             aria-pressed={inspectorActive}
@@ -194,7 +194,7 @@ export function BrowserChrome({
           <button
             type="button"
             onClick={onOpenDevTools}
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors hover:bg-muted hover:text-foreground"
+            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors interactive-surface hover:text-foreground"
             aria-label="Open Developer Tools"
           >
             <Icon icon={CodeGlyph} size="xsm" color="inherit" />
@@ -207,7 +207,7 @@ export function BrowserChrome({
             <button
               type="button"
               onClick={onOpenWindow}
-              className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors hover:bg-muted hover:text-foreground"
+              className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors interactive-surface hover:text-foreground"
               aria-label="Move to separate window"
             >
               <Icon icon={OpenRefGlyph} size="xsm" color="inherit" />
@@ -229,7 +229,7 @@ export function BrowserChrome({
             className={`flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors ${
               optionsMenuOpen
                 ? 'bg-muted text-foreground'
-                : 'text-icon-secondary hover:bg-muted hover:text-foreground'
+                : 'text-icon-secondary interactive-surface hover:text-foreground'
             }`}
             aria-label="Browser options menu"
             aria-haspopup="true"

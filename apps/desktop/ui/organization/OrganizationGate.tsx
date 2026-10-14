@@ -161,7 +161,7 @@ function ChooseWorkspace({ memberships }: { memberships: OrganizationSummary[] }
             <button
               type="button"
               onClick={() => { void activate(membership.id); }}
-              className="flex w-full items-center justify-between gap-3 border-b border-border py-2.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex w-full items-center justify-between gap-3 border-b border-border py-2.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="min-w-0 truncate type-caption font-medium text-foreground">{membership.name}</span>
               {/* Role is readable text, never a colour-only indicator. */}

@@ -29,7 +29,7 @@ export function BrowserInspectorBar({ onCancel }: BrowserInspectorBarProps): Rea
       <button
         type="button"
         onClick={onCancel}
-        className="flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        className="flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs text-muted-foreground transition-colors interactive-surface hover:text-foreground"
         aria-label="Cancel inspection"
       >
         <Icon icon={XGlyph} size="xsm" color="inherit" />

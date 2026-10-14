@@ -24,7 +24,7 @@ export function OverflowMenu({ label, items }: { label: string; items: MenuItem[
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex h-7 w-7 items-center justify-center rounded-sm border border-border text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:border-border-strong"
+        className="flex h-7 w-7 items-center justify-center rounded-sm border border-border text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:border-border-strong"
         onClick={() => setOpen((value) => !value)}
       >
         <Icon icon={MoreGlyph} size="xsm" color="inherit" />
@@ -78,7 +78,7 @@ function LoopMenu({ items, anchor, label, onClose }: {
           key={item.id}
           type="button"
           role="menuitem"
-          className={`flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted ${item.destructive ? 'text-destructive' : 'text-foreground'}`}
+          className={`flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface ${item.destructive ? 'text-destructive' : 'text-foreground'}`}
           onClick={() => {
             onClose();
             item.onSelect();

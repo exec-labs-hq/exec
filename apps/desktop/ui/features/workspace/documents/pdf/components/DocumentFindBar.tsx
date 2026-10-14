@@ -30,5 +30,5 @@ export function DocumentFindBar({
 }
 
 function FindButton({ label, onClick, disabled = false, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }): React.JSX.Element {
-  return <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} className="grid size-6 shrink-0 place-items-center rounded-compact-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">{children}</button>;
+  return <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} className="grid size-6 shrink-0 place-items-center rounded-compact-control text-muted-foreground transition-colors interactive-surface hover:text-foreground disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">{children}</button>;
 }

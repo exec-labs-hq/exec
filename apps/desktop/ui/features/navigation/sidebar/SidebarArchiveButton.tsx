@@ -21,7 +21,7 @@ export function SidebarArchiveButton({
         type="button"
         aria-label={`Archive ${name}`}
         title="Archive work tree"
-        className="flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setConfirming(true)}
       >
         <Icon icon={ArchiveGlyph} size="xsm" color="inherit" />

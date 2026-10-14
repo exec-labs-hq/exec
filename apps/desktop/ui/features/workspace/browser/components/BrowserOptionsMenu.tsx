@@ -74,7 +74,7 @@ export function BrowserOptionsMenu({
           aria-haspopup="true"
           aria-expanded={viewportSubmenuOpen}
           onClick={() => setViewportSubmenuOpen((v) => !v)}
-          className="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-muted"
+          className="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-foreground transition-colors interactive-surface"
         >
           <div className="flex items-center gap-2">
             <span className="text-icon-secondary">
@@ -101,7 +101,7 @@ export function BrowserOptionsMenu({
                     onClose();
                   }}
                   className={`flex w-full items-center justify-between rounded-sm px-2 py-1 text-left text-[11px] transition-colors ${
-                    isSelected ? 'font-semibold text-primary' : 'text-foreground hover:bg-muted'
+                    isSelected ? 'font-semibold text-primary' : 'text-foreground interactive-surface'
                   }`}
                 >
                   <span>{preset.label}</span>
@@ -127,7 +127,7 @@ export function BrowserOptionsMenu({
           onClose();
           onOpenSettings();
         }}
-        className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-muted"
+        className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-foreground transition-colors interactive-surface"
       >
         <span className="text-icon-secondary">
           <Icon icon={SettingsGlyph} size="xsm" color="inherit" />

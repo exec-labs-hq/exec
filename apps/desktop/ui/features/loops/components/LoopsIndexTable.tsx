@@ -53,7 +53,7 @@ function LoopRow({
         type="button"
         aria-label={`${loop.name}, ${state.label}`}
         onClick={() => onOpen(loop.id)}
-        className="group flex w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted/60 focus-visible:bg-muted/60"
+        className="group flex w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface "
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-muted/60 text-muted-foreground transition-colors group-hover:text-foreground">
           <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />

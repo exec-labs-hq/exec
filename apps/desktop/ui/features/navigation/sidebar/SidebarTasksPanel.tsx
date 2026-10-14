@@ -69,7 +69,7 @@ export function SidebarTasksPanel({
         <Tooltip content="New task" hasHoverIndication={false}>
           <button
             type="button"
-            className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+            className="ml-auto flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground"
             aria-label="New task"
             onClick={() => onNavigate('new')}
           >
@@ -107,7 +107,7 @@ export function SidebarTasksPanel({
                   key={task.conversationId}
                   className={
                     'group/task flex w-full items-center rounded-sm ' +
-                    (active ? 'bg-accent' : 'hover:bg-muted')
+                    (active ? 'bg-accent' : 'interactive-surface')
                   }
                 >
                   <button
@@ -149,7 +149,7 @@ export function SidebarTasksPanel({
             <button
               type="button"
               onClick={onLoadMoreTasks}
-              className="mt-1 rounded-sm px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              className="mt-1 rounded-sm px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
             >
               Load more tasks
             </button>

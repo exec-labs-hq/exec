@@ -17,7 +17,7 @@ export function LoopTimeControl({ value, onChange }: { value: string; onChange: 
 
   return (
     <>
-      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Time, currently ${value}`} className="flex h-7 items-center gap-2 rounded-sm border border-border bg-background px-2.5 text-[11.5px] tabular-nums text-foreground outline-none transition-colors duration-(--duration-fast) hover:border-border-strong focus-visible:border-border-strong" onClick={() => setOpen((current) => !current)}>
+      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Time, currently ${value}`} className="flex h-7 items-center gap-2 rounded-sm border border-border bg-background px-2.5 text-[11.5px] tabular-nums text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong focus-visible:border-border-strong" onClick={() => setOpen((current) => !current)}>
         <span>{formatLocalTime(parts.hours, parts.minutes)}</span>
         <span className="text-muted-foreground"><Icon icon={ChevronDownGlyph} size="xsm" color="inherit" /></span>
       </button>
@@ -29,7 +29,7 @@ export function LoopTimeControl({ value, onChange }: { value: string; onChange: 
         </div>
         <div className="flex items-center justify-between border-t border-border px-2.5 py-1.5">
           <span className="text-[11.5px] text-muted-foreground">24-hour</span>
-          <button type="button" className="rounded-sm px-1.5 py-0.5 text-[11.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted" onClick={() => setOpen(false)}>Done</button>
+          <button type="button" className="rounded-sm px-1.5 py-0.5 text-[11.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground" onClick={() => setOpen(false)}>Done</button>
         </div>
       </AnchoredPopover>
     </>
@@ -52,7 +52,7 @@ function TimeColumn({ label, values, selected, onSelect }: { label: string; valu
     <div ref={column} className="flex-1 overflow-y-auto p-1" role="listbox" aria-label={label}>
       {values.map((entry) => {
         const isSelected = entry === selected;
-        return <button key={entry} type="button" role="option" aria-selected={isSelected} className={`flex h-7 w-full items-center justify-center rounded-sm text-[12.5px] tabular-nums outline-none transition-colors duration-(--duration-fast) focus-visible:bg-muted ${isSelected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`} onClick={() => onSelect(entry)}>{String(entry).padStart(2, '0')}</button>;
+        return <button key={entry} type="button" role="option" aria-selected={isSelected} className={`flex h-7 w-full items-center justify-center rounded-sm text-[12.5px] tabular-nums outline-none transition-colors duration-(--duration-fast) ${isSelected ? 'bg-accent text-foreground' : 'text-muted-foreground interactive-surface hover:text-foreground'}`} onClick={() => onSelect(entry)}>{String(entry).padStart(2, '0')}</button>;
       })}
     </div>
   );

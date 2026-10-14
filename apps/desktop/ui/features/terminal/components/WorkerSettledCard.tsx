@@ -108,7 +108,7 @@ export function WorkerSettledCard({
             <button
               type="button"
               onClick={onRestart}
-              className="rounded-sm border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-ring"
             >
               Restart
             </button>

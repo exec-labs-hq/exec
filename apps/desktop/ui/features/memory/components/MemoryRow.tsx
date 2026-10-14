@@ -26,14 +26,14 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 const ICON_ACTION =
-  'shrink-0 rounded-sm p-1.5 text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40';
+  'shrink-0 rounded-sm p-1.5 text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40';
 
 export function MemoryRow({ memory, userImageUrl, onOpen, onArchive, onRestore, busyAction }: MemoryRowProps): React.JSX.Element {
   const archived = memory.status === 'archived';
   const showArchive = memory.status === 'active';
   const busy = busyAction !== null && busyAction !== undefined;
   return (
-    <div className="group flex w-full items-center gap-2 px-3.5 py-3 transition-colors duration-(--duration-fast) hover:bg-muted/30">
+    <div className="group flex w-full items-center gap-2 px-3.5 py-3 transition-colors duration-(--duration-fast) interactive-surface has-[:focus-visible]:bg-overlay-hover">
       <button
         type="button"
         onClick={onOpen}

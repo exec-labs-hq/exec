@@ -28,7 +28,7 @@ export function LeavePrompt({
             type="button"
             autoFocus
             onClick={() => onDecide(false)}
-            className="rounded-sm border border-border px-2.5 py-1 text-[12px] text-foreground transition-colors duration-(--duration-fast) hover:bg-muted"
+            className="rounded-sm border border-border px-2.5 py-1 text-[12px] text-foreground transition-colors duration-(--duration-fast) interactive-surface"
           >
             {copy.leave ? 'Stay' : 'Got it'}
           </button>
@@ -36,7 +36,7 @@ export function LeavePrompt({
             <button
               type="button"
               onClick={() => onDecide(true)}
-              className="rounded-sm px-2.5 py-1 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+              className="rounded-sm px-2.5 py-1 text-[12px] text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
             >
               {copy.leave}
             </button>

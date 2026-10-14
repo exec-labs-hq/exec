@@ -45,7 +45,7 @@ export function ComposerOperationRow({ status, step, open, canExpand, panelId, o
     <button ref={toggleRef} type="button" onClick={onToggle} disabled={!canExpand}
       aria-expanded={canExpand ? open : undefined} aria-controls={canExpand ? panelId : undefined}
       title={status.detail ?? undefined}
-      className="flex h-full min-w-0 flex-1 items-center gap-2 px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default">
+      className="interactive-surface flex h-full min-w-0 flex-1 items-center gap-2 px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default">
       <span className="flex min-w-0 flex-1 items-center gap-2" role="status" aria-live="polite">
         <Leading status={status} />
         <Summary status={status} step={step} />
@@ -53,7 +53,7 @@ export function ComposerOperationRow({ status, step, open, canExpand, panelId, o
     </button>
     <ComposerOperationActions actions={status.actions} always={status.state === 'failed'} />
     {canExpand && <button type="button" tabIndex={-1} aria-hidden="true" onClick={onToggle}
-      className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
+      className="interactive-surface flex size-6 shrink-0 items-center justify-center text-muted-foreground">
       <svg viewBox="0 0 16 16" className={'size-3 transition-transform motion-reduce:transition-none ' + (open ? '' : 'rotate-180')}
         fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg>
     </button>}

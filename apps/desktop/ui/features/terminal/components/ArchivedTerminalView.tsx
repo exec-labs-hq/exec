@@ -20,7 +20,7 @@ export function ArchivedTerminalView({
           <button
             type="button"
             onClick={onClose}
-            className="self-center rounded-sm px-3 py-1.5 type-hint text-muted-foreground hover:bg-muted focus-visible:bg-muted"
+            className="self-center rounded-sm px-3 py-1.5 type-hint text-muted-foreground interactive-surface "
           >
             Close tab
           </button>

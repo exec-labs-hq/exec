@@ -13,7 +13,7 @@ export function ComposerOperationActions({ actions, always }: { actions: readonl
     {actions.map(({ kind, label, onClick }) => {
       const Glyph = ICONS[kind];
       return <button key={kind} type="button" onClick={onClick} aria-label={label} title={label}
-        className="flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+        className="flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-ring">
         <Glyph aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
       </button>;
     })}

@@ -37,7 +37,7 @@ export function LoopPlanFact({loop, threads, onOpenPlan}: {
   if (policy === 'none' && !loop.planRef) return <span>No plan</span>;
   const label = plan ? `${plan.id} - ${plan.checklistDone} of ${plan.checklistTotal} done` : loop.planRef ?? 'Written on the first Run';
   return <span>
-    {plan && threadId && onOpenPlan ? <button type="button" className="rounded-sm text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => {
+    {plan && threadId && onOpenPlan ? <button type="button" className="rounded-sm text-primary underline-offset-2 interactive-surface hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => {
       void onOpenPlan({threadId, folder: plan.folder, file: 'plan.md'}).catch(() => setError("Couldn't open this plan. Its work tree may be archived."));
     }}>{label}</button> : label}
     {error && <span role="status" className="ml-2 text-[11px] text-muted-foreground">{error}</span>}

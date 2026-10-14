@@ -54,7 +54,7 @@ export function SavedPasswordsDialog({ open, onClose }: SavedPasswordsDialogProp
                 type="button"
                 onClick={() => remove(login)}
                 aria-label={`Delete password for ${login.username || hostOf(login.origin)}`}
-                className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors hover:bg-muted hover:text-danger"
+                className="flex size-6 shrink-0 items-center justify-center rounded-sm text-icon-secondary transition-colors interactive-surface hover:text-danger"
               >
                 <Icon icon={XGlyph} size="xsm" color="inherit" />
               </button>

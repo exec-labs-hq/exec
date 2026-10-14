@@ -78,8 +78,8 @@ export function WorkspaceTabStripMenus({
               'flex shrink-0 self-center items-center justify-center rounded-sm outline-none '
               + 'transition-colors duration-(--duration-fast) focus-visible:outline-none '
               + (empty
-                ? 'h-7 w-7 border border-border bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
-                : 'h-6 w-6 border border-border bg-muted/60 text-muted-foreground hover:bg-accent hover:text-foreground')
+                ? 'h-7 w-7 border border-border bg-muted text-muted-foreground interactive-surface hover:text-foreground'
+                : 'h-6 w-6 border border-border bg-muted/60 text-muted-foreground interactive-surface hover:text-foreground')
             }
           >
             <Icon icon={NewGlyph} size="sm" color="inherit" />

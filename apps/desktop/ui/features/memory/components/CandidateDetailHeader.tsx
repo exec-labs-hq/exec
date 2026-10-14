@@ -14,7 +14,7 @@ export function CandidateDetailHeader({ candidate, onBack }: {
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1.5 self-start rounded-sm type-button text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex items-center gap-1.5 self-start rounded-sm type-button text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Icon icon={BackGlyph} size="xsm" color="inherit" />
         Review

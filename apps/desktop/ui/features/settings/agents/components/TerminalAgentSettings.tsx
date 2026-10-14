@@ -25,7 +25,7 @@ function TerminalAgentBack({ onClick }: { onClick: () => void }): React.JSX.Elem
       type="button"
       aria-label="Back to terminal agents"
       onClick={onClick}
-      className="mb-2 flex items-center gap-1 type-hint normal-case tracking-normal text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:text-foreground"
+      className="mb-2 flex items-center gap-1 type-hint normal-case tracking-normal text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground"
     >
       <Icon icon={BackGlyph} size="xsm" color="inherit" />
       Terminal agents
@@ -126,7 +126,7 @@ export function TerminalAgentSettings({ filter, selectedId, onSelect }: Terminal
             type="button"
             onClick={() => onSelect(item.id)}
             aria-label={`${item.displayName}, Terminal agent, ${copy.label}`}
-            className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted"
+            className="group flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface "
           >
             <HarnessIcon harnessId={item.icon} label="" />
             <span className="min-w-0 flex-1">

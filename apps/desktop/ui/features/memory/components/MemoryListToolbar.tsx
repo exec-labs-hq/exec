@@ -45,7 +45,7 @@ export function MemoryListToolbar({
             type="button"
             aria-label="Clear search"
             onClick={() => onQueryChange('')}
-            className="absolute right-2 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute right-2 rounded-sm p-1 text-muted-foreground interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Icon icon={XGlyph} size="xsm" color="inherit" />
           </button>

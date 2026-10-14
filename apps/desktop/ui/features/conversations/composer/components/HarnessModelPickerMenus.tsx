@@ -60,7 +60,7 @@ export function HarnessPickerMenu({
               role="option"
               aria-selected={!terminalAgent && item.harnessId === harnessId}
               onClick={() => { onHarnessChange(item.harnessId); onPickerChange(null); }}
-              className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (!terminalAgent && item.harnessId === harnessId ? 'bg-muted text-foreground' : 'text-foreground')}
+              className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (!terminalAgent && item.harnessId === harnessId ? 'bg-muted text-foreground' : 'text-foreground')}
             >
               <HarnessIcon harnessId={item.harnessId} label="" />
               <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
@@ -75,7 +75,7 @@ export function HarnessPickerMenu({
               role="option"
               aria-selected={agent.id === terminalAgent?.id}
               onClick={() => { onTerminalAgentChange?.(agent); onPickerChange(null); }}
-              className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted ' + (agent.id === terminalAgent?.id ? 'bg-muted text-foreground' : 'text-foreground')}
+              className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (agent.id === terminalAgent?.id ? 'bg-muted text-foreground' : 'text-foreground')}
             >
               <HarnessIcon harnessId={agent.icon} label="" />
               <span className="min-w-0 flex-1 truncate">{agent.name}</span>
@@ -89,7 +89,7 @@ export function HarnessPickerMenu({
         <button
           type="button"
           onClick={() => { onPickerChange(null); onOpenAgentSettings(); }}
-          className="flex h-7 w-full items-center rounded-sm px-2 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+          className="flex h-7 w-full items-center rounded-sm px-2 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
         >
           Manage agents
         </button>
@@ -137,7 +137,7 @@ export function ModelPickerMenu({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
       {onBack && (
         <div className="flex items-center px-2 pt-1 pb-1.5 type-hint font-medium">
-          <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-sm text-primary hover:opacity-85">
+          <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-sm text-primary interactive-surface hover:opacity-85">
             <span>‹</span><span>Effort</span>
           </button>
         </div>
@@ -153,7 +153,7 @@ export function ModelPickerMenu({
             role="option"
             aria-selected={isSelected}
             onClick={() => { onModelChange(model.id); onPickerChange(null); }}
-            className={'group flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left type-caption transition-colors duration-(--duration-fast) ' + (isSelected ? 'bg-accent text-foreground' : 'text-foreground hover:bg-muted')}
+            className={'group flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left type-caption transition-colors duration-(--duration-fast) ' + (isSelected ? 'bg-accent text-foreground' : 'text-foreground interactive-surface')}
           >
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium leading-snug">
@@ -174,13 +174,13 @@ export function ModelPickerMenu({
       })}
       {modelsLoading && modelsForMenu.length === 0 && <PickerMenuSkeleton count={3} />}
       {!modelsLoading && modelsForMenu.length === 0 && onRetryModels && (
-        <button type="button" onClick={onRetryModels} className="flex h-8 w-full items-center rounded-sm px-2 text-left type-caption text-foreground transition-colors duration-(--duration-fast) hover:bg-muted">
+        <button type="button" onClick={onRetryModels} className="flex h-8 w-full items-center rounded-sm px-2 text-left type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface">
           Retry models
         </button>
       )}
       {modelsLoadFailed && modelsForMenu.length > 0 && onRetryModels && (
         <div className="mt-1 border-t border-border px-1 pt-1">
-          <button type="button" onClick={onRetryModels} className="flex w-full rounded-sm px-2 py-1.5 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground">
+          <button type="button" onClick={onRetryModels} className="flex w-full rounded-sm px-2 py-1.5 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground">
             Retry models
           </button>
         </div>

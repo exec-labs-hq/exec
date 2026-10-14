@@ -80,7 +80,7 @@ export function ConsoleTitleBar({
         <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} hasHoverIndication={false}>
           <button
             type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
             aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
             onClick={onToggleSidebar}
           >
@@ -91,7 +91,7 @@ export function ConsoleTitleBar({
         <Tooltip content="Back" hasHoverIndication={false}>
           <button
             type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
             aria-label="Back"
             disabled={!canBack}
             onClick={onBack}
@@ -102,7 +102,7 @@ export function ConsoleTitleBar({
         <Tooltip content="Forward" hasHoverIndication={false}>
           <button
             type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground disabled:opacity-25 disabled:hover:bg-transparent"
             aria-label="Forward"
             disabled={!canForward}
             onClick={onForward}
@@ -122,7 +122,7 @@ export function ConsoleTitleBar({
         {showFilesPanelToggle && (
           <Tooltip content="Toggle files panel" hasHoverIndication={false}>
             <button
-              className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${filesPanelOpen ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+              className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${filesPanelOpen ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
               aria-label="Toggle files panel"
               aria-pressed={filesPanelOpen}
               onClick={onToggleFilesPanel}
@@ -134,7 +134,7 @@ export function ConsoleTitleBar({
         <NotificationBell active={notificationsActive} onOpen={onOpenNotifications} />
         <Tooltip content={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} hasHoverIndication={false}>
           <button
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground"
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
             aria-label={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             onClick={onToggleTheme}
           >
@@ -143,7 +143,7 @@ export function ConsoleTitleBar({
         </Tooltip>
         <Tooltip content="Usage" hasHoverIndication={false}>
           <button
-            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${usageActive ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${usageActive ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
             aria-label="Usage"
             aria-pressed={usageActive}
             onClick={onOpenUsage}
@@ -156,7 +156,7 @@ export function ConsoleTitleBar({
             the page could only repeat this button and the title beside it. */}
         <Tooltip content={settingsActive ? 'Close settings (Esc)' : 'Settings'} hasHoverIndication={false}>
           <button
-            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground ${settingsActive ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${settingsActive ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
             aria-label={settingsActive ? 'Close settings' : 'Settings'}
             aria-pressed={settingsActive}
             onClick={onToggleSettings}

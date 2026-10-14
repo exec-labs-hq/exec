@@ -25,7 +25,7 @@ export function BrowserProfileBadge({ profile, expanded, onClick }: BrowserProfi
       <button
         type="button"
         onClick={onClick}
-        className={`flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors hover:bg-muted ${expanded ? 'bg-muted' : ''}`}
+        className={`flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors interactive-surface ${expanded ? 'bg-muted' : ''}`}
         aria-label={`Browser profile: ${who}`}
         aria-haspopup="menu"
         aria-expanded={expanded}

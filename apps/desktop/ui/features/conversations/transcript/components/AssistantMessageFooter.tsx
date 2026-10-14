@@ -102,7 +102,7 @@ export function AssistantMessageFooter({
           aria-label={copied ? 'Copied' : 'Copy message'}
           title={copied ? 'Copied' : 'Copy message'}
           onClick={() => { void handleCopy(); }}
-          className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground outline-none"
+          className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground outline-none"
         >
           <Icon icon={copied ? CheckGlyph : CopyGlyph} size="xsm" color="inherit" />
         </button>
@@ -119,7 +119,7 @@ export function AssistantMessageFooter({
           className={`flex h-6 w-6 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) outline-none ${
             menuOpen
               ? 'bg-muted text-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground'
+              : 'text-muted-foreground interactive-surface hover:text-foreground focus-visible:text-foreground'
           }`}
         >
           <Icon icon={ForkGlyph} size="xsm" color="inherit" />

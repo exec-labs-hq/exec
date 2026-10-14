@@ -148,7 +148,7 @@ export function SidebarDevWorkspace({
       {/* Fixed design by @abd (design owner). Please check with him before changing layout, alignment, or icons. */}
       {/* Active Worktree Card (Scaled subordinate to the project row) */}
       <div
-        className="group relative cursor-pointer rounded-sm border border-border/50 bg-card px-2 py-1.5 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border hover:bg-accent/20"
+        className="group relative cursor-pointer rounded-sm border border-border/50 bg-card px-2 py-1.5 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border interactive-surface"
         onClick={() => {
           if (activeThread) onNavigate(`thread:${activeThread.id}`);
         }}
@@ -249,7 +249,7 @@ export function SidebarDevWorkspace({
         <button
           type="button"
           aria-expanded={showAll}
-          className="w-full rounded-sm py-1 pl-2.5 text-left text-[11.5px] text-muted-foreground hover:bg-accent/20 hover:text-foreground"
+          className="w-full rounded-sm py-1 pl-2.5 text-left text-[11.5px] text-muted-foreground interactive-surface hover:text-foreground"
           onClick={() => setShowAll((current) => !current)}
         >
           {showAll ? 'Show less' : `Show more (${secondaryThreads.length - 4})`}
