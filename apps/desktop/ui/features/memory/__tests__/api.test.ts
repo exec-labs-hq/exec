@@ -32,6 +32,30 @@ describe('Memory API Client', () => {
     expect(mocks.invokeFinite).toHaveBeenCalledWith('memory_get', { memory_id: 'm1' });
   });
 
+  it('invokes memory_create', async () => {
+    mocks.invokeFinite.mockResolvedValueOnce({ id: 'm_new' });
+    await client.createMemory({
+      operation_id: 'op_1',
+      title: 'T',
+      body: 'B',
+      labels: ['pnpm'],
+      applies_when: 'Always',
+      refs: ['package.json'],
+      scope_kind: 'project',
+      scope_id: 'p1',
+    });
+    expect(mocks.invokeFinite).toHaveBeenCalledWith('memory_create', {
+      operation_id: 'op_1',
+      title: 'T',
+      body: 'B',
+      labels: ['pnpm'],
+      applies_when: 'Always',
+      refs: ['package.json'],
+      scope_kind: 'project',
+      scope_id: 'p1',
+    });
+  });
+
   it('invokes memory_update', async () => {
     mocks.invokeFinite.mockResolvedValueOnce({ id: 'm1' });
     await client.updateMemory({

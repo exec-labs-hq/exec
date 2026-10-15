@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemorySearchScreen } from '../screens/MemorySearchScreen.js';
 import type { MemoryRecord, ProjectSummary } from '../model/types.js';
 
-const api = vi.hoisted(() => ({ listMemories: vi.fn(), archiveMemory: vi.fn(), restoreMemory: vi.fn() }));
+const api = vi.hoisted(() => ({ listMemories: vi.fn(), createMemory: vi.fn(), archiveMemory: vi.fn(), restoreMemory: vi.fn() }));
 vi.mock('../api/client.js', () => api);
 const note = (id: string, scope: MemoryRecord['scope_kind']): MemoryRecord => ({
   id, scope_kind: scope, scope_id: scope === 'project' ? 'proj_qa' : null,

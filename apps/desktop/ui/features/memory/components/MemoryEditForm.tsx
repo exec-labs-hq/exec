@@ -1,4 +1,5 @@
-import type { MemoryScopeKind, ProjectSummary } from '../model/types.js';
+import { EDIT_MEMORY_SUBMIT_LABEL, type MemoryFormDraft } from '../model/draft.js';
+import type { ProjectSummary } from '../model/types.js';
 import { ProjectSwitcher } from './ProjectSwitcher.js';
 import {
   SettingsButton,
@@ -9,45 +10,27 @@ import {
 } from '../../settings/public.js';
 
 export interface MemoryEditFormProps {
-  titleDraft: string;
-  setTitleDraft: (val: string) => void;
-  bodyDraft: string;
-  setBodyDraft: (val: string) => void;
-  labelsDraft: string;
-  setLabelsDraft: (val: string) => void;
-  appliesWhenDraft: string;
-  setAppliesWhenDraft: (val: string) => void;
-  refsDraft: string;
-  setRefsDraft: (val: string) => void;
-  scopeDraft: MemoryScopeKind;
-  setScopeDraft: (val: MemoryScopeKind) => void;
-  projectId: string | null;
+  draft: MemoryFormDraft;
+  onChange: (patch: Partial<MemoryFormDraft>) => void;
+  activeProjectId?: string | null;
+  activeProjectName?: string | null;
   projects: readonly ProjectSummary[];
-  onProjectChange: (projectId: string | null) => void;
   isSaving: boolean;
   saveDisabled?: boolean;
+  submitLabel?: string;
   onCancel: () => void;
   onSave: () => void;
 }
 
 export function MemoryEditForm({
-  titleDraft,
-  setTitleDraft,
-  bodyDraft,
-  setBodyDraft,
-  labelsDraft,
-  setLabelsDraft,
-  appliesWhenDraft,
-  setAppliesWhenDraft,
-  refsDraft,
-  setRefsDraft,
-  scopeDraft,
-  setScopeDraft,
-  projectId,
+  draft,
+  onChange,
+  activeProjectId,
+  activeProjectName,
   projects,
-  onProjectChange,
   isSaving,
   saveDisabled,
+  submitLabel = EDIT_MEMORY_SUBMIT_LABEL,
   onCancel,
   onSave,
 }: MemoryEditFormProps): React.JSX.Element {
@@ -56,16 +39,16 @@ export function MemoryEditForm({
       <SettingsField id="edit-title" label="Title">
         <SettingsInput
           id="edit-title"
-          value={titleDraft}
-          onChange={setTitleDraft}
+          value={draft.title}
+          onChange={(title) => onChange({ title })}
         />
       </SettingsField>
 
       <SettingsField id="edit-body" label="Lesson">
         <textarea
           id="edit-body"
-          value={bodyDraft}
-          onChange={(e) => setBodyDraft(e.target.value)}
+          value={draft.body}
+          onChange={(e) => onChange({ body: e.target.value })}
           rows={4}
           className="w-full rounded-sm border border-border bg-card p-2 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus:border-border-strong"
         />
@@ -74,8 +57,8 @@ export function MemoryEditForm({
       <SettingsField id="edit-labels" label="Labels">
         <SettingsInput
           id="edit-labels"
-          value={labelsDraft}
-          onChange={setLabelsDraft}
+          value={draft.labels}
+          onChange={(labels) => onChange({ labels })}
           placeholder="pnpm install"
         />
       </SettingsField>
@@ -83,16 +66,16 @@ export function MemoryEditForm({
       <SettingsField id="edit-applies-when" label="Applies when">
         <SettingsInput
           id="edit-applies-when"
-          value={appliesWhenDraft}
-          onChange={setAppliesWhenDraft}
+          value={draft.appliesWhen}
+          onChange={(appliesWhen) => onChange({ appliesWhen })}
         />
       </SettingsField>
 
-      <SettingsField id="edit-refs" label="References">
+      <SettingsField id="edit-refs" label="References" hint="Separate with commas. Spaces are kept inside a reference.">
         <SettingsInput
           id="edit-refs"
-          value={refsDraft}
-          onChange={setRefsDraft}
+          value={draft.refs}
+          onChange={(refs) => onChange({ refs })}
           placeholder="package.json"
         />
       </SettingsField>
@@ -101,19 +84,28 @@ export function MemoryEditForm({
         title="Scope"
         control={
           <SettingsSegmented
-            value={scopeDraft}
+            value={draft.scopeKind}
             options={[
               { value: 'project', label: 'Project' },
               { value: 'user_global', label: 'Across projects' },
             ]}
-            onChange={setScopeDraft}
+            onChange={(scopeKind) => onChange({ scopeKind })}
             ariaLabel="Select memory scope"
           />
         }
       />
-      {scopeDraft === 'project' ? <SettingsRow
+      {draft.scopeKind === 'project' ? <SettingsRow
         title="Project"
-        control={<ProjectSwitcher projects={projects} projectId={projectId} allowAll={false} onChange={onProjectChange} />}
+        control={
+          <ProjectSwitcher
+            projects={projects}
+            projectId={draft.scopeId}
+            activeProjectId={activeProjectId}
+            activeProjectName={activeProjectName}
+            allowAll={false}
+            onChange={(scopeId) => onChange({ scopeId })}
+          />
+        }
       /> : null}
 
       <div className="mt-2 flex items-center justify-end gap-2">
@@ -124,7 +116,7 @@ export function MemoryEditForm({
           disabled={isSaving}
         />
         <SettingsButton
-          label="Save changes"
+          label={submitLabel}
           variant="primary"
           onClick={onSave}
           busy={isSaving}

@@ -6,12 +6,14 @@ import type { MemoryRecord } from '../model/types.js';
 
 const mocks = vi.hoisted(() => ({
   archiveMemory: vi.fn(),
+  createMemory: vi.fn(),
   listMemories: vi.fn(),
   restoreMemory: vi.fn(),
 }));
 
 vi.mock('../api/client.js', () => ({
   archiveMemory: mocks.archiveMemory,
+  createMemory: mocks.createMemory,
   listMemories: mocks.listMemories,
   restoreMemory: mocks.restoreMemory,
 }));

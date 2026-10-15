@@ -6,8 +6,16 @@ import { ArchivedNotice } from '../components/ArchivedNotice.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
 import { MemoryEditForm } from '../components/MemoryEditForm.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
+import {
+  buildMemoryDraftPayload,
+  createInitialMemoryDraft,
+  draftFromMemoryRecord,
+  formatMemoryWriteError,
+  validateMemoryDraft,
+  type MemoryFormDraft,
+} from '../model/draft.js';
 import { projectDisplayText } from '../model/project-labels.js';
-import type { MemoryDetail, MemoryRecord, MemoryScopeKind, ProjectSummary } from '../model/types.js';
+import type { MemoryDetail, MemoryRecord, ProjectSummary } from '../model/types.js';
 import { MemoryMarkdown } from '../components/MemoryMarkdown.js';
 import { MemoryConflictNotice } from '../components/MemoryConflictNotice.js';
 import { MemoryRecoveryPanel } from '../components/MemoryRecoveryPanel.js';
@@ -33,10 +41,6 @@ export interface MemoryDetailScreenProps {
   onScopeChanged?: (projectId: string | null) => void;
 }
 
-function splitValues(value: string): string[] {
-  return value.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
-}
-
 export function MemoryDetailScreen({
   memoryId,
   userImageUrl,
@@ -55,13 +59,7 @@ export function MemoryDetailScreen({
   const [showArchiveDialog, setShowArchiveDialog] = useState(false);
   const feedback = usePersonMemoryFeedback(memoryId, setError);
   const [isSaving, setIsSaving] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
-  const [bodyDraft, setBodyDraft] = useState('');
-  const [labelsDraft, setLabelsDraft] = useState('');
-  const [appliesWhenDraft, setAppliesWhenDraft] = useState('');
-  const [refsDraft, setRefsDraft] = useState('');
-  const [scopeDraft, setScopeDraft] = useState<MemoryScopeKind>('project');
-  const [scopeIdDraft, setScopeIdDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<MemoryFormDraft>(() => createInitialMemoryDraft(projectId));
   const recovery = useMemoryConflictRecovery(async () => {
     const response = await getMemory(memoryId, data?.memory.scope_id ?? projectId);
     setData(response);
@@ -80,13 +78,7 @@ export function MemoryDetailScreen({
       const response = await getMemory(memoryId, projectId);
       setData(response);
       feedback.setValue(response.person_feedback ?? null);
-      setTitleDraft(response.memory.title);
-      setBodyDraft(response.memory.body);
-      setLabelsDraft(response.memory.labels.join(' '));
-      setAppliesWhenDraft(response.memory.applies_when ?? '');
-      setRefsDraft(response.memory.refs.join(' '));
-      setScopeDraft(response.memory.scope_kind);
-      setScopeIdDraft(response.memory.scope_kind === 'project' ? response.memory.scope_id ?? null : projectId ?? null);
+      setDraft(draftFromMemoryRecord(response.memory, projectId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.');
     } finally {
@@ -114,8 +106,9 @@ export function MemoryDetailScreen({
 
   const handleSave = async () => {
     if (!data) return;
-    if (scopeDraft === 'project' && !scopeIdDraft) {
-      setError('Choose a project for this memory.');
+    const validationError = validateMemoryDraft(draft);
+    if (validationError) {
+      setError(validationError);
       return;
     }
     try {
@@ -124,13 +117,7 @@ export function MemoryDetailScreen({
       const payload = {
         memory_id: memoryId,
         ...(data.memory.read_ref ? { read_ref: data.memory.read_ref } : {}),
-        title: titleDraft.trim(),
-        body: bodyDraft.trim(),
-        labels: splitValues(labelsDraft),
-        applies_when: appliesWhenDraft.trim() || null,
-        refs: splitValues(refsDraft),
-        scope_kind: scopeDraft,
-        scope_id: scopeDraft === 'project' ? scopeIdDraft : null,
+        ...buildMemoryDraftPayload(draft),
       };
       const memory = await updateMemory({ ...payload, operation_id: operationId(payload) });
       setData((current) => current ? { ...current, memory } : current);
@@ -142,7 +129,7 @@ export function MemoryDetailScreen({
       }
     } catch (cause) {
       recovery.capture(cause);
-      setError(cause instanceof Error ? cause.message : 'Unable to save memory');
+      setError(formatMemoryWriteError(cause, 'Unable to save memory'));
     } finally {
       setIsSaving(false);
     }
@@ -192,24 +179,12 @@ export function MemoryDetailScreen({
       {archived && <ArchivedNotice disabled={writeDisabled} isRestoring={archive.busyAction === 'restore'} onRestore={() => void archive.restore()} />}
 
       {isEditing && recovery.hasRead && <SettingsGroup title="Latest memory - reconcile your draft before saving"><MemoryMarkdown className="px-4 py-3.5">{memory.body}</MemoryMarkdown></SettingsGroup>}
-      <SettingsGroup title="Memory">
+      <SettingsGroup title="Memory" overflowVisible={isEditing}>
         {isEditing ? (
           <MemoryEditForm
-            titleDraft={titleDraft}
-            setTitleDraft={setTitleDraft}
-            bodyDraft={bodyDraft}
-            setBodyDraft={setBodyDraft}
-            labelsDraft={labelsDraft}
-            setLabelsDraft={setLabelsDraft}
-            appliesWhenDraft={appliesWhenDraft}
-            setAppliesWhenDraft={setAppliesWhenDraft}
-            refsDraft={refsDraft}
-            setRefsDraft={setRefsDraft}
-            scopeDraft={scopeDraft}
-            setScopeDraft={setScopeDraft}
-            projectId={scopeIdDraft}
+            draft={draft}
+            onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
             projects={projects}
-            onProjectChange={setScopeIdDraft}
             isSaving={isSaving}
             saveDisabled={writeDisabled}
             onCancel={() => { setIsEditing(false); recovery.reset(); }}

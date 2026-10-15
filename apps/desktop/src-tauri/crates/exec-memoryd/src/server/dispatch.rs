@@ -23,7 +23,7 @@ use crate::curation::CurationGates;
 use crate::db::queries_events::list_events;
 use crate::db::queries_evidence::{list_evidence, EvidenceOwner};
 use crate::db::queries_feedback::{person_feedback, submit_feedback};
-use crate::db::queries_memory::{get_scoped, update_checked_operation};
+use crate::db::queries_memory::{create_operation, get_scoped, update_checked_operation};
 use crate::db::queries_overview::get_memory_overview;
 use crate::db::queries_settings::{get_settings, update_settings};
 use crate::db::DbHandle;
@@ -142,6 +142,26 @@ pub async fn dispatch_op_with_runtime_gates(
                 person_feedback,
                 recovery_conflicts,
             }))
+        }
+        MemoryOp::CreateMemory {
+            draft,
+            operation_id,
+        } => {
+            let draft = MemoryDraft::tidy(draft).map_err(MemoryProtocolError::InvalidRequest)?;
+            let mem = db
+                .with_write(move |conn| {
+                    create_operation(
+                        conn,
+                        &draft,
+                        &Actor::user(),
+                        Via::Ui,
+                        None,
+                        None,
+                        Some(operation_id.as_str()),
+                    )
+                })
+                .await?;
+            Ok(MemoryResult::CreateMemory(mem))
         }
         MemoryOp::UpdateMemory {
             memory_id,

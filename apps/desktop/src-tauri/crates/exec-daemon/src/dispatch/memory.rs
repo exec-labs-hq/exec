@@ -9,45 +9,47 @@ use super::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
+const OPS: &[&str] = &[
+    "memory_overview",
+    "memory_search",
+    "memory_project_list",
+    "memory_get",
+    "memory_create",
+    "memory_update",
+    "memory_archive",
+    "memory_restore",
+    "memory_conflict_resolve",
+    "memory_list",
+    "memory_settings_get",
+    "memory_settings_update",
+    "memory_processing_status",
+    "memory_processing_retry",
+    "memory_processing_dismiss",
+    "memory_trajectory_process",
+    "memory_feedback",
+    "memory_candidate_list",
+    "memory_candidate_get",
+    "memory_candidate_update",
+    "memory_candidate_approve",
+    "memory_candidate_dismiss",
+    "memory_trajectory_list",
+    "memory_trajectory_get",
+    "memory_source_list",
+    "memory_source_configure",
+    "memory_source_refresh",
+    "memory_source_data_delete",
+    "memory_source_mcp_configure",
+    "memory_sync_start",
+    "memory_sync_cancel",
+    "memory_sync_status",
+    "memory_import_start",
+    "memory_import_cancel",
+    "memory_import_status",
+    "memory_reindex_start",
+];
+
 pub(super) fn supports(name: &str) -> bool {
-    matches!(
-        name,
-        "memory_overview"
-            | "memory_search"
-            | "memory_project_list"
-            | "memory_get"
-            | "memory_update"
-            | "memory_archive"
-            | "memory_restore"
-            | "memory_conflict_resolve"
-            | "memory_list"
-            | "memory_settings_get"
-            | "memory_settings_update"
-            | "memory_processing_status"
-            | "memory_processing_retry"
-            | "memory_processing_dismiss"
-            | "memory_trajectory_process"
-            | "memory_feedback"
-            | "memory_candidate_list"
-            | "memory_candidate_get"
-            | "memory_candidate_update"
-            | "memory_candidate_approve"
-            | "memory_candidate_dismiss"
-            | "memory_trajectory_list"
-            | "memory_trajectory_get"
-            | "memory_source_list"
-            | "memory_source_configure"
-            | "memory_source_refresh"
-            | "memory_source_data_delete"
-            | "memory_source_mcp_configure"
-            | "memory_sync_start"
-            | "memory_sync_cancel"
-            | "memory_sync_status"
-            | "memory_import_start"
-            | "memory_import_cancel"
-            | "memory_import_status"
-            | "memory_reindex_start"
-    )
+    OPS.contains(&name)
 }
 
 pub(super) fn dispatch(
@@ -56,11 +58,15 @@ pub(super) fn dispatch(
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
-    let payload =
-        super::memory_scope::canonical_payload(services, &context.principal.user_id, payload)?;
     let mgr = services.memory.manager();
     let rt = &services.runtime;
 
+    if name == "memory_create" {
+        return super::memory_create::dispatch_create(services, context, mgr, rt, payload);
+    }
+
+    let payload =
+        super::memory_scope::canonical_payload(services, &context.principal.user_id, payload)?;
     if name.starts_with("memory_candidate_") {
         return super::memory_candidates::dispatch_candidate(mgr, rt, name, payload);
     }
@@ -74,13 +80,6 @@ pub(super) fn dispatch(
 
     match name {
         "memory_conflict_resolve" => {
-            #[derive(serde::Deserialize)]
-            #[serde(rename_all = "snake_case", deny_unknown_fields)]
-            struct ResolutionArgs {
-                operation_id: String,
-                resolution_token: String,
-                read_ref: NoteReadRef,
-            }
             let args: ResolutionArgs = decode(payload)?;
             match rt.block_on(mgr.query(MemoryOp::ResolveMemoryConflict {
                 operation_id: args.operation_id,

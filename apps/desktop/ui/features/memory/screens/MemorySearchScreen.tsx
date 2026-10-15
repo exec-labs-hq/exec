@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { SettingsButton, SettingsError, SettingsGroup } from '../../settings/public.js';
 import { MemoryGlyph, SearchGlyph } from '../../../components/icons/index.js';
+import { MemoryCreatePanel } from '../components/MemoryCreatePanel.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
 import { MemoryRow } from '../components/MemoryRow.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
@@ -10,6 +11,7 @@ import { memoryListEmptyCopy } from '../model/list-empty-state.js';
 import { groupByMemoryProject } from '../model/project-groups.js';
 import type { MemoryRecord, ProjectSummary } from '../model/types.js';
 import { useMemoryArchive } from '../runtime/useMemoryArchive.js';
+import { useMemoryCreate } from '../runtime/useMemoryCreate.js';
 import { useMemoryList } from '../runtime/useMemoryList.js';
 import { useMemoryConflictRecovery } from '../runtime/useMemoryConflictRecovery.js';
 
@@ -19,6 +21,8 @@ export interface MemorySearchScreenProps {
   activeProjectId?: string | null;
   activeProjectName?: string | null;
   projects?: readonly ProjectSummary[];
+  onSelectProject?: (projectId: string | null) => void;
+  onMemoryCreated?: (memory: MemoryRecord) => void;
   onOpenMemory: (memoryId: string, projectId: string | null) => void;
 }
 
@@ -28,9 +32,21 @@ export function MemorySearchScreen({
   activeProjectId,
   activeProjectName,
   projects = [],
+  onSelectProject,
+  onMemoryCreated,
   onOpenMemory,
 }: MemorySearchScreenProps): React.JSX.Element {
   const list = useMemoryList({ activeProjectId });
+  const create = useMemoryCreate({
+    activeProjectId,
+    status: list.status,
+    query: list.query,
+    setStatus: list.setStatus,
+    setQuery: list.setQuery,
+    refreshList: list.refresh,
+    onSelectProject,
+    onMemoryCreated,
+  });
   const [pendingArchive, setPendingArchive] = useState<MemoryRecord | null>(null);
   const recovery = useMemoryConflictRecovery(async () => { await list.refresh(); archive.clearError(); });
   const archive = useMemoryArchive({
@@ -67,7 +83,18 @@ export function MemorySearchScreen({
         status={list.status}
         counts={list.counts}
         onStatusChange={list.setStatus}
+        onCreateMemory={create.openCreate}
+        isCreating={create.isCreating}
       />
+      {create.isCreating && (
+        <MemoryCreatePanel
+          activeProjectId={activeProjectId}
+          activeProjectName={activeProjectName}
+          projects={projects}
+          onCancel={create.closeCreate}
+          onCreated={create.handleCreated}
+        />
+      )}
       {archive.error && !pendingArchive && <SettingsError message={archive.error} />}
       {recovery.needsRead && <SettingsButton label="Read latest memories" variant="secondary" busy={recovery.reading} onClick={() => void recovery.refresh()} />}
 

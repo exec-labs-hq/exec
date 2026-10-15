@@ -80,6 +80,10 @@ pub enum MemoryOp {
         memory_id: String,
         project_id: Option<String>,
     },
+    CreateMemory {
+        operation_id: String,
+        draft: RawDraft,
+    },
     UpdateMemory {
         #[serde(default)]
         read_ref: Option<NoteReadRef>,

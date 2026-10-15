@@ -235,6 +235,8 @@ export function MemoryPage({
                 activeProjectId={project.projectId}
                 projects={project.projects}
                 activeProjectName={selectedProjectName}
+                onSelectProject={project.selectProject}
+                onMemoryCreated={() => void project.refresh()}
                 onOpenMemory={(mid, projectId) => onNavigate(memoryRouteForDetail('memory', mid, projectId))}
               />
             )}

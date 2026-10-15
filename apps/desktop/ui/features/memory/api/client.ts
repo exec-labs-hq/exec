@@ -1,5 +1,5 @@
 /**
- * Typed Tauri IPC client wrappers for the 23 unary memory operations.
+ * Typed Tauri IPC client wrappers for the 24 unary memory operations.
  */
 
 import { invokeFinite } from '../../../platform/tauri/client.js';
@@ -50,6 +50,18 @@ export const getMemory = (memoryId: string, projectId?: string | null): Promise<
     'memory_get',
     projectId ? { memory_id: memoryId, project_id: projectId } : { memory_id: memoryId },
   );
+
+export const createMemory = (args: {
+  operation_id: string;
+  title: string;
+  body: string;
+  labels?: string[];
+  applies_when?: string | null;
+  refs?: string[];
+  scope_kind: MemoryScopeKind;
+  scope_id?: string | null;
+}): Promise<MemoryRecord> =>
+  checkedMemoryWrite<MemoryRecord>('memory_create', args);
 
 export const updateMemory = (args: {
   memory_id: string;

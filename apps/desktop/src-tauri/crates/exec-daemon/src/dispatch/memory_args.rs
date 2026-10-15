@@ -32,6 +32,14 @@ pub(super) struct ArchiveArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(super) struct ResolutionArgs {
+    pub operation_id: String,
+    pub resolution_token: String,
+    pub read_ref: NoteReadRef,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) struct ListArgs {
     pub status: Option<MemoryStatus>,
     pub query: Option<String>,
@@ -61,6 +69,37 @@ pub(super) struct TrajectoryEventsArgs {
     pub trajectory_id: String,
     pub limit: Option<usize>,
     pub cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(super) struct CreateArgs {
+    pub operation_id: String,
+    pub title: String,
+    pub body: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub applies_when: Option<String>,
+    #[serde(default)]
+    pub refs: Vec<String>,
+    pub scope_kind: MemoryScopeKind,
+    pub scope_id: Option<String>,
+}
+
+impl CreateArgs {
+    pub(super) fn into_draft(self) -> (RawDraft, String) {
+        let draft = RawDraft {
+            title: self.title,
+            lines: vec![self.body],
+            labels: self.labels,
+            applies_when: self.applies_when,
+            refs: self.refs,
+            scope_kind: self.scope_kind,
+            scope_id: self.scope_id,
+        };
+        (draft, self.operation_id)
+    }
 }
 
 #[derive(Deserialize)]

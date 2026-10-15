@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { SearchGlyph, XGlyph } from '../../../components/icons/index.js';
+import { NewGlyph, SearchGlyph, XGlyph } from '../../../components/icons/index.js';
+import { SettingsButton } from '../../settings/public.js';
 import type { MemoryListCounts, MemoryListStatus } from '../model/types.js';
 import { MemoryStatusFilter } from './MemoryStatusFilter.js';
 
@@ -11,6 +12,8 @@ export interface MemoryListToolbarProps {
   status: MemoryListStatus;
   counts?: MemoryListCounts | null;
   onStatusChange: (status: MemoryListStatus) => void;
+  onCreateMemory?: () => void;
+  isCreating?: boolean;
 }
 
 export function MemoryListToolbar({
@@ -20,12 +23,25 @@ export function MemoryListToolbar({
   status,
   counts,
   onStatusChange,
+  onCreateMemory,
+  isCreating = false,
 }: MemoryListToolbarProps): React.JSX.Element {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {projectSelector}
-        <MemoryStatusFilter value={status} counts={counts} onChange={onStatusChange} />
+        <div className="flex flex-wrap items-center gap-2">
+          <MemoryStatusFilter value={status} counts={counts} onChange={onStatusChange} />
+          {onCreateMemory && (
+            <SettingsButton
+              label="New memory"
+              icon={NewGlyph}
+              variant="primary"
+              onClick={onCreateMemory}
+              disabled={isCreating}
+            />
+          )}
+        </div>
       </div>
       <div className="relative flex min-w-0 flex-1 items-center">
         <span className="pointer-events-none absolute left-3 text-muted-foreground">

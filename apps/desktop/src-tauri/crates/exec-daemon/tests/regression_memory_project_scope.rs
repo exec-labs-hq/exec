@@ -118,6 +118,7 @@ fn native_ui_project_aliases_reach_the_same_notes_and_project_option() {
         },
         subscriber_id: "scope-test".into(),
         delegated_actor: None,
+        control: None,
     };
     let invoke = |name: &str, args: Value| dispatch_unary(&daemon.services, &context, name, args);
     assert_eq!(

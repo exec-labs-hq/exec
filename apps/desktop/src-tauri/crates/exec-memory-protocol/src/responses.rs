@@ -26,6 +26,7 @@ pub enum MemoryResult {
     NotesOverview(crate::NotesOverview),
     Search(MemorySearchPage),
     GetMemory(MemoryDetail),
+    CreateMemory(MemoryRecord),
     UpdateMemory(MemoryRecord),
     ArchiveMemory(MemoryRecord),
     RestoreMemory(MemoryRecord),

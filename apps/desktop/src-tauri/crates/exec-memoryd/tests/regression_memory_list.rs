@@ -150,3 +150,61 @@ fn list_memories_treats_search_wildcards_as_literal_text() {
         assert_eq!(page.memories[0].id, literal.id);
     }
 }
+
+#[tokio::test]
+async fn create_memory_dispatch_op_creates_note_and_lists_it() {
+    use exec_memory_protocol::{MemoryOp, MemoryResult, RawDraft};
+    use exec_memoryd::{db::DbHandle, health::HealthTracker, server::dispatch::dispatch_op};
+    use std::sync::Arc;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let config = memory_v2::daemon_config(temporary.path());
+    let db = Arc::new(DbHandle::open(&config.db_path).unwrap());
+    let fixture = temporary.path().to_path_buf();
+    let project = db
+        .with_write(move |conn| {
+            memory_v2::configure(conn, &fixture);
+            Ok(memory_v2::project(conn, "project-create"))
+        })
+        .await
+        .unwrap();
+    let health = Arc::new(HealthTracker::new());
+
+    let MemoryResult::CreateMemory(created) = dispatch_op(
+        &db,
+        &health,
+        MemoryOp::CreateMemory {
+            operation_id: "op-create-dispatch-1".into(),
+            draft: RawDraft {
+                title: "Always run cargo check".into(),
+                lines: vec!["Run cargo check before opening a PR.".into()],
+                labels: vec!["rust".into()],
+                applies_when: Some("When modifying Rust code".into()),
+                refs: vec!["Cargo.toml".into()],
+                scope_kind: MemoryScopeKind::Project,
+                scope_id: Some(project.project_id.clone()),
+            },
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("expected CreateMemory result");
+    };
+
+    let MemoryResult::ListMemories(page) = dispatch_op(
+        &db,
+        &health,
+        MemoryOp::ListMemories {
+            status: Some(MemoryStatus::Active),
+            query: None,
+            project_id: Some(project.project_id),
+            limit: Some(20),
+            cursor: None,
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("expected ListMemories result");
+    };
+    assert_eq!(page.memories, vec![created]);
+}

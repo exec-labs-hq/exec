@@ -35,6 +35,7 @@
 - A read issues a process-scoped token for one validated directory, note ID, revision and byte digest.
 - Existing-note mutations require that reference. A different UI union winner cannot redirect the write.
 - Agent calls also require their session's checkout to match the pinned project lane.
+- Direct Console creation (`memory_create` / `MemoryOp::CreateMemory`) requires a non-delegated caller, a required `operation_id` for idempotent write receipts, and verified ownership of the target project checkout (observing an unindexed workspace checkout on demand when needed).
 - The agent MCP surface is exactly `memory_overview`, `memory_retrieve` and `memory_remember`. Retrieve handles queries and exact reads; no compatibility tool aliases remain.
 - Private memory protocol version 13 adds deliberate conflict resolution. Version 12 removed agent-only feedback/outcome operations and paid-search continuations. Console person ratings and captured/imported session outcomes retain their existing owners.
 - Missing preconditions return decision-needed. Stale references preserve the draft and file.

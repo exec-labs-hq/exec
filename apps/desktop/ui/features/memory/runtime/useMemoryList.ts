@@ -21,7 +21,6 @@ export function useMemoryList({ activeProjectId }: UseMemoryListOptions = {}) {
   const [loadingMore, setLoadingMore] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSequence = useRef(0);
-
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {

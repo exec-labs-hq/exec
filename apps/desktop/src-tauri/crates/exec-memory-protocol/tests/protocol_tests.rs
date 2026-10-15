@@ -216,3 +216,73 @@ fn every_writer_unavailable_reason_round_trips_through_its_stored_code() {
         None
     );
 }
+
+#[test]
+fn create_memory_request_and_response_roundtrip() {
+    use exec_memory_protocol::{Actor, RawDraft};
+
+    let req = MemoryRequest {
+        version: MEMORY_PROTOCOL_VERSION,
+        request_id: "req-create-1".into(),
+        deadline_ms: DEFAULT_REQUEST_DEADLINE_MS,
+        op: MemoryOp::CreateMemory {
+            operation_id: "op-create-1".into(),
+            draft: RawDraft {
+                title: "Use pnpm".into(),
+                lines: vec!["Run pnpm install.".into()],
+                labels: vec!["pnpm".into()],
+                applies_when: Some("When installing dependencies".into()),
+                refs: vec!["package.json".into()],
+                scope_kind: MemoryScopeKind::Project,
+                scope_id: Some("proj_1234567890abcdef".into()),
+            },
+        },
+    };
+    let json = serde_json::to_string(&req).unwrap();
+    assert_eq!(serde_json::from_str::<MemoryRequest>(&json).unwrap(), req);
+
+    let missing_op_id = serde_json::json!({
+        "action": "create_memory",
+        "payload": {
+            "draft": {
+                "title": "Use pnpm",
+                "lines": ["Run pnpm install."],
+                "scope_kind": "user_global"
+            }
+        }
+    });
+    assert!(serde_json::from_value::<MemoryOp>(missing_op_id).is_err());
+
+    let record = MemoryRecord {
+        path: Some("/tmp/mem.md".into()),
+        read_ref: None,
+        id: "mem_123".into(),
+        scope_kind: MemoryScopeKind::Project,
+        scope_id: Some("proj_1234567890abcdef".into()),
+        title: "Use pnpm".into(),
+        body: "Run pnpm install.".into(),
+        labels: vec!["pnpm".into()],
+        applies_when: Some("When installing dependencies".into()),
+        refs: vec!["package.json".into()],
+        status: MemoryStatus::Active,
+        revision: 1,
+        confirmed_count: 0,
+        archived_at: None,
+        superseded_by: None,
+        created_by: Actor::user(),
+        helpful_count: 0,
+        harmful_count: 0,
+        created_at: 1720000000,
+        updated_at: 1720000000,
+        last_used_at: None,
+    };
+    let resp = MemoryResponse {
+        request_id: "req-create-1".into(),
+        result: Ok(MemoryResult::CreateMemory(record)),
+    };
+    let resp_json = serde_json::to_string(&resp).unwrap();
+    assert_eq!(
+        serde_json::from_str::<MemoryResponse>(&resp_json).unwrap(),
+        resp
+    );
+}

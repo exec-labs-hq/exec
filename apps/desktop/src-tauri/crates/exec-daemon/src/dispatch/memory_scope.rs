@@ -20,6 +20,14 @@ pub(super) fn canonical_payload(
     Ok(payload)
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct OwnedProject {
+    pub scope_id: String,
+    pub display_name: String,
+    pub legacy_id: Option<String>,
+    pub root_path: String,
+}
+
 fn canonical_scope(
     services: &Services,
     user: &str,
@@ -28,38 +36,92 @@ fn canonical_scope(
     if exec_memoryd::scope::is_opaque_project_scope(selected) {
         return Ok(selected.into());
     }
-    // Look up authority before inspecting Git. Renderer input cannot choose an arbitrary path.
-    let repository = services
-        .store
-        .repository(user, selected)
-        .map_err(db_error)?;
-    let repository = match repository {
-        Some(repository) => Some(repository),
-        None => services
+    resolve_owned_project_for_write(services, user, selected).map(|owned| owned.scope_id)
+}
+
+/// Resolve and verify user ownership of a project scope in a single pass.
+pub(super) fn resolve_owned_project_for_write(
+    services: &Services,
+    user: &str,
+    selected: &str,
+) -> Result<OwnedProject, ServiceError> {
+    if !exec_memoryd::scope::is_opaque_project_scope(selected) {
+        // Look up authority before inspecting Git. Renderer input cannot choose an arbitrary path.
+        let repository = services
             .store
-            .repository_by_path(user, selected)
-            .map_err(db_error)?,
-    };
-    let path = if let Some(repository) = repository {
-        repository.path
-    } else if services
-        .store
-        .registered_roots(user)
-        .map_err(db_error)?
-        .iter()
-        .any(|root| root == selected)
-    {
-        selected.to_owned()
-    } else {
+            .repository(user, selected)
+            .map_err(db_error)?;
+        let repository = match repository {
+            Some(repository) => Some(repository),
+            None => services
+                .store
+                .repository_by_path(user, selected)
+                .map_err(db_error)?,
+        };
+        if let Some(repository) = repository {
+            let scope_id =
+                exec_memoryd::scope::resolve_memory_scope(&repository.path).ok_or_else(|| {
+                    ServiceError::new("unavailable", "The project checkout is unavailable.", false)
+                })?;
+            return Ok(OwnedProject {
+                scope_id,
+                display_name: repository.name,
+                legacy_id: Some(repository.id),
+                root_path: repository.path,
+            });
+        }
+        if services
+            .store
+            .registered_roots(user)
+            .map_err(db_error)?
+            .iter()
+            .any(|root| root == selected)
+        {
+            let scope_id =
+                exec_memoryd::scope::resolve_memory_scope(selected).ok_or_else(|| {
+                    ServiceError::new("unavailable", "The project checkout is unavailable.", false)
+                })?;
+            return Ok(OwnedProject {
+                scope_id,
+                display_name: exec_memoryd::projects::display_name_from_workspace(Some(selected)),
+                legacy_id: None,
+                root_path: selected.to_owned(),
+            });
+        }
         return Err(ServiceError::new(
             "unauthorized",
             "Choose an available project.",
             false,
         ));
-    };
-    exec_memoryd::scope::resolve_memory_scope(&path).ok_or_else(|| {
-        ServiceError::new("unavailable", "The project checkout is unavailable.", false)
-    })
+    }
+
+    let workspace = services.store.load_workspace(user).map_err(db_error)?;
+    for repository in workspace.repositories {
+        if exec_memoryd::scope::resolve_memory_scope(&repository.path).as_deref() == Some(selected)
+        {
+            return Ok(OwnedProject {
+                scope_id: selected.to_owned(),
+                display_name: repository.name,
+                legacy_id: Some(repository.id),
+                root_path: repository.path,
+            });
+        }
+    }
+    for root in services.store.registered_roots(user).map_err(db_error)? {
+        if exec_memoryd::scope::resolve_memory_scope(&root).as_deref() == Some(selected) {
+            return Ok(OwnedProject {
+                scope_id: selected.to_owned(),
+                display_name: exec_memoryd::projects::display_name_from_workspace(Some(&root)),
+                legacy_id: None,
+                root_path: root,
+            });
+        }
+    }
+    Err(ServiceError::new(
+        "unauthorized",
+        "Choose an available project.",
+        false,
+    ))
 }
 
 /// UI-only aliases preserve the internal protocol and legacy MCP response shapes.
