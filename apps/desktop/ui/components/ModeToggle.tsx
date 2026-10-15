@@ -18,6 +18,7 @@ export function ModeToggle<Value extends string>({
   disabled = false,
   preserveFocus = false,
   className = '',
+  showLabels = false,
 }: {
   ariaLabel: string;
   value: Value;
@@ -26,10 +27,12 @@ export function ModeToggle<Value extends string>({
   disabled?: boolean;
   preserveFocus?: boolean;
   className?: string;
+  showLabels?: boolean;
 }): React.JSX.Element {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const selectedIndex = Math.max(0, items.findIndex((item) => item.value === value));
   const threeItems = items.length === 3;
+  const radius = showLabels ? 'rounded-compact-control' : 'rounded-pill';
   const thumbPosition = selectedIndex === 0
     ? ''
     : selectedIndex === 1
@@ -40,13 +43,13 @@ export function ModeToggle<Value extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={`relative grid h-7 shrink-0 place-items-center rounded-pill border border-border bg-muted/50 p-0.5 shadow-inset-hairline ${
+      className={`relative grid h-7 shrink-0 place-items-center ${radius} border border-border bg-muted/50 p-0.5 shadow-inset-hairline ${
         threeItems ? 'grid-cols-3' : 'grid-cols-2'
       } ${className}`}
     >
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-y-0.5 left-0.5 rounded-pill bg-accent shadow-inset-hairline ring-1 ring-inset ring-border-strong transition-transform duration-(--duration-dock) ease-emphasized ${
+        className={`pointer-events-none absolute inset-y-0.5 left-0.5 ${radius} bg-accent shadow-inset-hairline ring-1 ring-inset ring-border-strong transition-transform duration-(--duration-dock) ease-emphasized ${
           threeItems ? 'w-[calc((100%-4px)/3)]' : 'w-[calc((100%-4px)/2)]'
         } ${thumbPosition}`}
       />
@@ -74,13 +77,14 @@ export function ModeToggle<Value extends string>({
               onChange(next.value);
               buttons.current[nextIndex]?.focus();
             }}
-            className={`relative z-10 grid h-6 w-full min-w-0 place-items-center rounded-pill p-0 leading-none outline-none transition-colors duration-(--duration-segment) focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40 ${
+            className={`relative z-10 flex items-center justify-center gap-1 h-6 w-full min-w-0 place-items-center ${radius} p-0 leading-none outline-none transition-colors duration-(--duration-segment) focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40 ${
               value === item.value
                 ? 'text-foreground'
                 : 'text-muted-foreground interactive-surface hover:text-foreground'
             }`}
           >
             <Icon icon={item.glyph} size="xsm" color="inherit" />
+            {showLabels && <span className="type-button">{item.label}</span>}
           </button>
         </Tooltip>
       ))}

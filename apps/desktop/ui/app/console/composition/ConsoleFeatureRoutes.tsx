@@ -22,6 +22,8 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         draftProjectId: homeDraft.loopDraft?.projectId,
         draftNotice: homeDraft.loopDraft?.notice,
         onNavigate: shell.navigate,
+        onConfirmLeave: shell.confirmLeave,
+        onNavigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
         onOpenThread: (threadId) => shell.navigate(`thread:${threadId}`),
         onOpenWorkspace: ports.workspaceCommands.openThreadConversation,
       }}

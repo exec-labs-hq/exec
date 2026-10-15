@@ -1,18 +1,78 @@
 //! Desktop adapters for the portable authenticated cloud API.
 
 pub(crate) mod gateway;
+mod scoped;
+
+#[cfg(test)]
+mod scoped_gate_tests;
+#[cfg(test)]
+mod scoped_support;
+#[cfg(test)]
+mod scoped_tests;
+
+use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 pub use exec_domain::cloud_api::Request;
 
+use exec_domain::cloud_api::CloudApiClient;
 use gateway::DesktopCloudGateway;
+
+/// Registers the one shared cloud client every desktop cloud call reads from state (contracts 13.0).
+/// An invalid or insecure `EXEC_API_BASE_URL` leaves it unregistered, so calls fail with
+/// `cloud_unavailable` and no bearer token ever reaches an unvalidated host. Returns whether it is registered.
+pub(crate) fn register_client<R: tauri::Runtime>(app: &impl Manager<R>) -> bool {
+    match CloudApiClient::from_environment() {
+        Ok(client) => app.manage(Arc::new(client)),
+        Err(_) => false,
+    }
+}
 
 pub(crate) async fn send<T: DeserializeOwned>(
     app: &AppHandle,
     request: Request<'_>,
 ) -> Result<T, crate::reliability::ServiceError> {
     let gateway = DesktopCloudGateway::new(app.clone());
+    exec_domain::cloud_api::send(&gateway, request).await
+}
+
+/// Like `send`, but fails with `account_changed` unless the AuthService
+/// transition epoch still equals `expected_transition_epoch` after credential
+/// resolution, immediately before dispatch, and after the response. Pass
+/// `Grant.local_epoch`; the persisted `account_epoch` is a different value.
+/// The fresh catalog GET and ordinary scoped callers use no-op gates (contracts 13.6).
+pub(crate) async fn send_scoped<T: DeserializeOwned>(
+    app: &AppHandle,
+    expected_transition_epoch: u64,
+    request: Request<'_>,
+) -> Result<T, crate::reliability::ServiceError> {
+    send_scoped_gated(
+        app,
+        expected_transition_epoch,
+        || async { Ok(()) },
+        || Ok(()),
+        request,
+    )
+    .await
+}
+
+/// Scoped send with an async full-authority `gate` and a synchronous dispatch-time `local`
+/// check (contracts 13.6), run in that order after the bearer and before the send.
+pub(crate) async fn send_scoped_gated<T, G, GFut, L>(
+    app: &AppHandle,
+    expected_transition_epoch: u64,
+    gate: G,
+    local: L,
+    request: Request<'_>,
+) -> Result<T, crate::reliability::ServiceError>
+where
+    T: DeserializeOwned,
+    G: FnOnce() -> GFut + Send,
+    GFut: std::future::Future<Output = Result<(), crate::reliability::ServiceError>> + Send,
+    L: FnOnce() -> Result<(), crate::reliability::ServiceError> + Send,
+{
+    let gateway = scoped::ScopedGateway::new(app.clone(), expected_transition_epoch, gate, local);
     exec_domain::cloud_api::send(&gateway, request).await
 }

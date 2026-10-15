@@ -18,6 +18,14 @@ pub struct NativeSession {
     pub active_organization_role: Option<String>,
 }
 
+/// Acknowledges only the lifecycle values of one accepted native session commit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClerkSessionReceipt {
+    pub auth_epoch: u64,
+    pub became_signed_in: bool,
+}
+
 /// The active organization reported by the webview's refreshed Clerk session.
 ///
 /// This is presentation and routing context, not an authorization grant. The

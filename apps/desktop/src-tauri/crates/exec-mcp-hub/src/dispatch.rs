@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use exec_mcp_protocol::canvas::CANVAS_TOOLS;
 use exec_mcp_protocol::jsonrpc::{self, code};
 use exec_mcp_protocol::limits::MAX_IN_FLIGHT_PER_SESSION;
 use exec_mcp_protocol::tool::{
@@ -103,6 +104,10 @@ impl Calls {
                 .authority
                 .as_ref()
                 .is_some_and(|authority| authority.still_valid(scope)),
+            Principal::Canvas(scope) => self
+                .authority
+                .as_ref()
+                .is_some_and(|authority| authority.still_valid_canvas(scope)),
         }
     }
 
@@ -241,6 +246,9 @@ impl Calls {
 /// caller does not compile until this decides what it may reach.
 pub(crate) fn permits(principal: &Principal, tool: &ToolDescriptor) -> bool {
     match (principal, tool.scope) {
+        (Principal::Canvas(_), scope) => {
+            scope.is_none() && CANVAS_TOOLS.contains(&tool.name.as_str())
+        }
         (Principal::LocalUser, None) => true,
         (Principal::LocalUser, Some(_)) => false,
         (Principal::Conversation(_), None) => true,
@@ -250,7 +258,7 @@ pub(crate) fn permits(principal: &Principal, tool: &ToolDescriptor) -> bool {
 
 fn refused(code: ErrorCode) -> ToolError {
     let message = match code {
-        ErrorCode::Busy => "Exec is busy with other tool calls. Try again shortly.",
+        ErrorCode::Busy => "Exec is busy with other tool calls. Wait a few seconds, then call again. Do not send calls in parallel.",
         ErrorCode::NotAllowed => "This tool is not available to this session.",
         _ => "This tool call could not start.",
     };

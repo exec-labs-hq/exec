@@ -7,6 +7,9 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'agent_session_resume', area: 'agent_sessions', lane: 'unary' },
   { name: 'archive_task_conversation', area: 'tasks', lane: 'unary' },
   { name: 'authorize_document_path', area: 'filesystem', lane: 'unary' },
+  { name: 'authorize_studio_mcp', area: 'filesystem', lane: 'unary' },
+  { name: 'authorize_studio_worktree', area: 'filesystem', lane: 'unary' },
+  { name: 'authorize_studio_worktrees', area: 'filesystem', lane: 'unary' },
   { name: 'cancel_operation', area: 'operation', lane: 'unary' },
   { name: 'check_scaffold_requirements', area: 'repository_operations', lane: 'unary' },
   { name: 'coding_harness_usage_report', area: 'agent_sessions', lane: 'unary' },
@@ -76,6 +79,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'memory_candidate_list', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_update', area: 'memory', lane: 'unary' },
   { name: 'memory_conflict_resolve', area: 'memory', lane: 'unary' },
+  { name: 'memory_create', area: 'memory', lane: 'unary' },
   { name: 'memory_feedback', area: 'memory', lane: 'unary' },
   { name: 'memory_get', area: 'memory', lane: 'unary' },
   { name: 'memory_import_cancel', area: 'memory', lane: 'unary' },
@@ -190,6 +194,10 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'start_scaffold', area: 'repository_operations', lane: 'unary' },
   { name: 'storage_reclaim', area: 'storage', lane: 'unary' },
   { name: 'storage_usage', area: 'storage', lane: 'unary' },
+  { name: 'studio_canvas_harness_close', area: 'harness', lane: 'stream' },
+  { name: 'studio_canvas_harness_create', area: 'harness', lane: 'stream' },
+  { name: 'studio_canvas_harness_respond', area: 'harness', lane: 'stream' },
+  { name: 'studio_canvas_harness_send', area: 'harness', lane: 'stream' },
   { name: 'terminal_agent_catalog', area: 'terminal_agents', lane: 'unary' },
   { name: 'terminal_agent_refresh', area: 'terminal_agents', lane: 'unary' },
   { name: 'terminal_agent_remove', area: 'terminal_agents', lane: 'unary' },
@@ -209,6 +217,9 @@ export type CoreOperationName =
   | 'agent_session_resume'
   | 'archive_task_conversation'
   | 'authorize_document_path'
+  | 'authorize_studio_mcp'
+  | 'authorize_studio_worktree'
+  | 'authorize_studio_worktrees'
   | 'cancel_operation'
   | 'check_scaffold_requirements'
   | 'coding_harness_usage_report'
@@ -278,6 +289,7 @@ export type CoreOperationName =
   | 'memory_candidate_list'
   | 'memory_candidate_update'
   | 'memory_conflict_resolve'
+  | 'memory_create'
   | 'memory_feedback'
   | 'memory_get'
   | 'memory_import_cancel'
@@ -392,6 +404,10 @@ export type CoreOperationName =
   | 'start_scaffold'
   | 'storage_reclaim'
   | 'storage_usage'
+  | 'studio_canvas_harness_close'
+  | 'studio_canvas_harness_create'
+  | 'studio_canvas_harness_respond'
+  | 'studio_canvas_harness_send'
   | 'terminal_agent_catalog'
   | 'terminal_agent_refresh'
   | 'terminal_agent_remove'
@@ -411,6 +427,9 @@ export type UnaryOperationName =
   | 'agent_session_resume'
   | 'archive_task_conversation'
   | 'authorize_document_path'
+  | 'authorize_studio_mcp'
+  | 'authorize_studio_worktree'
+  | 'authorize_studio_worktrees'
   | 'cancel_operation'
   | 'check_scaffold_requirements'
   | 'coding_harness_usage_report'
@@ -469,6 +488,7 @@ export type UnaryOperationName =
   | 'memory_candidate_list'
   | 'memory_candidate_update'
   | 'memory_conflict_resolve'
+  | 'memory_create'
   | 'memory_feedback'
   | 'memory_get'
   | 'memory_import_cancel'
@@ -606,4 +626,8 @@ export type StreamOperationName =
   | 'pty_resize'
   | 'pty_write'
   | 'pty_write_agent_prompt'
+  | 'studio_canvas_harness_close'
+  | 'studio_canvas_harness_create'
+  | 'studio_canvas_harness_respond'
+  | 'studio_canvas_harness_send'
 ;

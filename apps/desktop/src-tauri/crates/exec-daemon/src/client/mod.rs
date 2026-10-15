@@ -83,6 +83,18 @@ pub trait ToolProvider: Send + Sync + 'static {
         timeout: std::time::Duration,
     ) -> ToolOutcome;
 
+    fn call_with_context(
+        &self,
+        session: &str,
+        context: Option<&crate::wire::WireToolContext>,
+        tool: &str,
+        arguments: serde_json::Value,
+        timeout: std::time::Duration,
+    ) -> ToolOutcome {
+        let _ = context;
+        self.call(session, tool, arguments, timeout)
+    }
+
     /// `session` ended. Runs on the socket reader, so it must return at once.
     fn session_ended(&self, _session: &str) {}
 

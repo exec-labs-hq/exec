@@ -7,7 +7,6 @@
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
-use std::{num::NonZeroI32, num::NonZeroU32};
 
 use exec_domain::common::bounded_command::run_bounded;
 
@@ -19,175 +18,10 @@ const PLACEMENT_DEADLINE: Duration = Duration::from_secs(5);
 const PLACEMENT_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_OUTPUT_BYTES: usize = 4_096;
 const WINDOW_INSET: f64 = 50.0;
-const PLACED: &str = "placed";
 
-/// A running process identified by its PID and LaunchServices launch time.
-///
-/// A PID alone can be recycled after a process exits. C0-targeted input must
-/// therefore revalidate this pair before it posts an event.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct TargetProcess {
-    pid: NonZeroI32,
-    launch_time_micros: u64,
-}
-
-impl TargetProcess {
-    fn new(pid: i32, launch_time_micros: u64) -> Option<Self> {
-        Some(Self {
-            pid: NonZeroI32::new(pid)?,
-            launch_time_micros: (launch_time_micros > 0).then_some(launch_time_micros)?,
-        })
-    }
-
-    pub(crate) fn pid(self) -> i32 {
-        self.pid.get()
-    }
-}
-
-/// One visible window owned by a particular running process.
-///
-/// The opaque fields prevent a caller from supplying a bare PID or WindowServer
-/// ID without first resolving and validating the process identity.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct TargetWindow {
-    process: TargetProcess,
-    window_id: NonZeroU32,
-}
-
-impl TargetWindow {
-    fn new(process: TargetProcess, window_id: u32) -> Option<Self> {
-        Some(Self {
-            process,
-            window_id: NonZeroU32::new(window_id)?,
-        })
-    }
-
-    pub(crate) fn pid(self) -> i32 {
-        self.process.pid()
-    }
-
-    pub(crate) fn window_id(self) -> u32 {
-        self.window_id.get()
-    }
-}
-
-#[cfg(target_os = "macos")]
-#[allow(dead_code)] // Called only by the opt-in C0 native probe.
-mod target {
-    use core_foundation::base::{CFType, TCFType, TCFTypeRef};
-    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
-    use core_foundation::number::CFNumber;
-    use core_foundation::string::CFString;
-    use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
-        kCGWindowOwnerPID,
-    };
-    use objc2_app_kit::NSRunningApplication;
-
-    use super::{TargetProcess, TargetWindow};
-
-    /// The launch time has microsecond resolution, which is sufficient to
-    /// distinguish an exited process from a later reuse of its PID.
-    fn launch_time_micros(pid: i32) -> Option<u64> {
-        let application = NSRunningApplication::runningApplicationWithProcessIdentifier(pid);
-        let seconds = application?.launchDate()?.timeIntervalSince1970();
-        (seconds.is_finite() && seconds > 0.0).then_some((seconds * 1_000_000.0) as u64)
-    }
-
-    fn process_for_pid(pid: i32) -> Option<TargetProcess> {
-        TargetProcess::new(pid, launch_time_micros(pid)?)
-    }
-
-    fn number(
-        dictionary: &CFDictionary<CFString, CFType>,
-        key: *const std::ffi::c_void,
-    ) -> Option<i64> {
-        // SAFETY: WindowServer owns immutable, process-lifetime CFString keys.
-        // The temporary wrapper retains the key and releases that retain on drop.
-        let key = unsafe { CFString::wrap_under_get_rule(key.cast()) };
-        dictionary.find(&key)?.downcast::<CFNumber>()?.to_i64()
-    }
-
-    fn matching_window_id(dictionary: &CFDictionary<CFString, CFType>, pid: i32) -> Option<u32> {
-        (number(dictionary, unsafe { kCGWindowOwnerPID }.cast()) == Some(i64::from(pid)))
-            .then(|| number(dictionary, unsafe { kCGWindowNumber }.cast()))
-            .flatten()
-            .and_then(|id| u32::try_from(id).ok())
-            .filter(|id| *id != 0)
-    }
-
-    fn on_screen_windows() -> Option<core_foundation::array::CFArray> {
-        copy_window_info(kCGWindowListOptionOnScreenOnly, kCGNullWindowID)
-    }
-
-    fn on_screen_window_for_pid(pid: i32) -> Option<u32> {
-        let windows = on_screen_windows()?;
-        windows.get_all_values().into_iter().find_map(|raw| {
-            // SAFETY: CGWindowListCopyWindowInfo returns a CFArray containing
-            // CFDictionary values. The array retains each dictionary for this scope.
-            let dictionary = unsafe {
-                CFDictionary::<CFString, CFType>::wrap_under_get_rule(
-                    CFDictionaryRef::from_void_ptr(raw),
-                )
-            };
-            matching_window_id(&dictionary, pid)
-        })
-    }
-
-    fn on_screen_window_is_owned_by(pid: i32, expected_window_id: u32) -> bool {
-        let Some(windows) = on_screen_windows() else {
-            return false;
-        };
-        windows.get_all_values().into_iter().any(|raw| {
-            // SAFETY: CGWindowListCopyWindowInfo returns a CFArray containing
-            // CFDictionary values. The array retains each dictionary for this scope.
-            let dictionary = unsafe {
-                CFDictionary::<CFString, CFType>::wrap_under_get_rule(
-                    CFDictionaryRef::from_void_ptr(raw),
-                )
-            };
-            matching_window_id(&dictionary, pid) == Some(expected_window_id)
-        })
-    }
-
-    pub(super) fn resolve(pid: i32) -> Option<TargetWindow> {
-        let process = process_for_pid(pid)?;
-        TargetWindow::new(process, on_screen_window_for_pid(process.pid())?)
-    }
-
-    pub(super) fn is_current(target: TargetWindow) -> bool {
-        process_for_pid(target.pid()) == Some(target.process)
-            && on_screen_window_is_owned_by(target.pid(), target.window_id())
-    }
-}
-
-/// Resolve a visible target for C0 directed-input experiments.
-///
-/// This is intentionally not connected to the production `computer_*` tools.
-/// C1 will own the session, app-profile, and action-lease checks that decide
-/// whether this target may receive an event.
-#[cfg(target_os = "macos")]
-#[allow(dead_code)] // Exposed for the opt-in C0 native probe only.
-pub(crate) fn resolve_target(pid: i32) -> Option<TargetWindow> {
-    target::resolve(pid)
-}
-
-/// Whether the target still names the same running process and visible window.
-#[cfg(target_os = "macos")]
-#[allow(dead_code)] // Exposed for the opt-in C0 native probe only.
-pub(crate) fn is_current_target(target: TargetWindow) -> bool {
-    target::is_current(target)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn resolve_target(_pid: i32) -> Option<TargetWindow> {
-    None
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn is_current_target(_target: TargetWindow) -> bool {
-    false
-}
+mod target;
+#[allow(unused_imports)]
+pub(crate) use target::{is_current_target, resolve_target, TargetProcess, TargetWindow};
 
 /// Where a target window sits on the agent display.
 pub fn sandbox_origin(geom: &DisplayGeometry) -> (i32, i32) {
@@ -209,44 +43,91 @@ pub fn launch(app_name: &str) -> bool {
 
 /// Move the front window once. True only when a window actually moved.
 pub fn move_front_window(app_name: &str, x: i32, y: i32) -> bool {
-    let Some(script) = placement_script(app_name, x, y) else {
+    move_with_readback(app_name, x, y, None, COMMAND_TIMEOUT)
+}
+
+pub fn move_onto_display(app_name: &str, geometry: &DisplayGeometry) -> bool {
+    if !geometry.is_virtual || !geometry.is_ready() {
+        return false;
+    }
+    let (x, y) = sandbox_origin(geometry);
+    move_with_readback(app_name, x, y, Some(geometry), COMMAND_TIMEOUT)
+}
+
+fn move_with_readback(
+    app_name: &str,
+    x: i32,
+    y: i32,
+    geometry: Option<&DisplayGeometry>,
+    timeout: Duration,
+) -> bool {
+    let Some(script) = placement_script(app_name, x, y, geometry) else {
         return false;
     };
     let mut command = Command::new("/usr/bin/osascript");
     command.arg("-e").arg(script);
-    run_bounded(command, COMMAND_TIMEOUT, MAX_OUTPUT_BYTES).is_ok_and(|output| {
-        output.is_success() && String::from_utf8_lossy(&output.stdout).trim() == PLACED
+    run_bounded(command, timeout, MAX_OUTPUT_BYTES).is_ok_and(|output| {
+        output.is_success()
+            && placement_confirmed(&String::from_utf8_lossy(&output.stdout), x, y, geometry)
     })
 }
 
-/// Retry placement until a just-launched app shows its first window.
-pub fn place_when_ready(app_name: &str, x: i32, y: i32) -> bool {
+/// The command and all retries share one deadline.
+pub fn place_when_ready(
+    app_name: &str,
+    geometry: &DisplayGeometry,
+    cancelled: impl Fn() -> bool,
+) -> bool {
+    if !geometry.is_virtual || !geometry.is_ready() {
+        return false;
+    }
+    let (x, y) = sandbox_origin(geometry);
     let deadline = Instant::now() + PLACEMENT_DEADLINE;
     loop {
-        if move_front_window(app_name, x, y) {
-            return true;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || cancelled() {
+            return false;
         }
-        if Instant::now() + PLACEMENT_INTERVAL >= deadline {
+        if move_with_readback(
+            app_name,
+            x,
+            y,
+            Some(geometry),
+            remaining.min(COMMAND_TIMEOUT),
+        ) {
+            return !cancelled();
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining <= PLACEMENT_INTERVAL {
             return false;
         }
         thread::sleep(PLACEMENT_INTERVAL);
     }
 }
 
-fn placement_script(app_name: &str, x: i32, y: i32) -> Option<String> {
-    is_safe_app_name(app_name).then(|| {
-        format!(
-            "tell application \"System Events\"\n\
-             tell process \"{app_name}\"\n\
-             if exists (window 1) then\n\
-             set position of window 1 to {{{x}, {y}}}\n\
-             return \"{PLACED}\"\n\
-             end if\n\
-             end tell\n\
-             end tell\n\
-             return \"missing\""
-        )
-    })
+fn placement_script(
+    app_name: &str,
+    x: i32,
+    y: i32,
+    geometry: Option<&DisplayGeometry>,
+) -> Option<String> {
+    let fit = geometry.map(|g| format!(
+        "set {{currentWidth, currentHeight}} to size of window 1\nif currentWidth > {width} or currentHeight > {height} then\nif currentWidth > {width} then set currentWidth to {width}\nif currentHeight > {height} then set currentHeight to {height}\nset size of window 1 to {{currentWidth, currentHeight}}\nend if",
+        width = (g.width - 2.0 * WINDOW_INSET).max(1.0) as i32,
+        height = (g.height - 2.0 * WINDOW_INSET).max(1.0) as i32,
+    )).unwrap_or_default();
+    is_safe_app_name(app_name).then(|| format!(r#"tell application "System Events"
+    tell process "{app_name}"
+        if exists (window 1) then
+            {fit}
+            set position of window 1 to {{{x}, {y}}}
+            set actualPosition to position of window 1
+            set actualSize to size of window 1
+            return (item 1 of actualPosition as text) & "," & (item 2 of actualPosition as text) & "," & (item 1 of actualSize as text) & "," & (item 2 of actualSize as text)
+        end if
+    end tell
+end tell
+return "missing""#))
 }
 
 #[cfg(test)]
@@ -274,17 +155,17 @@ mod tests {
     #[test]
     fn a_name_that_could_escape_the_script_is_never_placed_or_launched() {
         let hostile = "Notes\" to do shell script \"id";
-        assert!(placement_script(hostile, 0, 0).is_none());
+        assert!(placement_script(hostile, 0, 0, None).is_none());
         assert!(!launch(hostile));
         assert!(!move_front_window(hostile, 0, 0));
     }
 
     #[test]
     fn placement_reports_whether_a_window_moved() {
-        let script = placement_script("Calculator", 1562, 50).unwrap();
+        let script = placement_script("Calculator", 1562, 50, None).unwrap();
         assert!(script.contains("tell process \"Calculator\""));
         assert!(script.contains("set position of window 1 to {1562, 50}"));
-        assert!(script.contains("return \"placed\""));
+        assert!(script.contains("actualPosition"));
     }
 
     #[test]
@@ -295,5 +176,81 @@ mod tests {
             ..DisplayGeometry::default()
         };
         assert_eq!(sandbox_origin(&geom), (1562, 50));
+    }
+}
+
+fn placement_confirmed(output: &str, x: i32, y: i32, geometry: Option<&DisplayGeometry>) -> bool {
+    let values = output
+        .trim()
+        .split(',')
+        .map(|v| v.trim().parse::<i64>())
+        .collect::<Result<Vec<_>, _>>();
+    let Ok(values) = values else {
+        return false;
+    };
+    let [actual_x, actual_y, width, height] = values.as_slice() else {
+        return false;
+    };
+    if (geometry.is_none() && (*actual_x != i64::from(x) || *actual_y != i64::from(y)))
+        || *width <= 0
+        || *height <= 0
+    {
+        return false;
+    }
+    geometry.is_none_or(|g| {
+        g.is_virtual
+            && g.is_ready()
+            && (*actual_x as f64) >= g.offset_x
+            && (*actual_y as f64) >= g.offset_y
+            && (*actual_x as f64 + *width as f64) <= g.offset_x + g.width
+            && (*actual_y as f64 + *height as f64) <= g.offset_y + g.height
+    })
+}
+#[cfg(test)]
+mod readback_tests {
+    use super::*;
+    #[test]
+    fn command_acknowledgement_without_window_bounds_is_not_success() {
+        assert!(!placement_confirmed("placed", 1562, 50, None));
+    }
+    #[test]
+    fn readback_requires_actual_position_and_full_containment() {
+        let display = DisplayGeometry {
+            is_virtual: true,
+            offset_x: 1512.0,
+            width: 1920.0,
+            height: 1080.0,
+            ..DisplayGeometry::default()
+        };
+        assert!(placement_confirmed(
+            "1562,50,800,600",
+            1562,
+            50,
+            Some(&display)
+        ));
+        assert!(placement_confirmed(
+            "1580,60,800,600",
+            1562,
+            50,
+            Some(&display)
+        ));
+        assert!(!placement_confirmed(
+            "120,120,800,600",
+            1562,
+            50,
+            Some(&display)
+        ));
+        assert!(!placement_confirmed(
+            "1562,50,2000,600",
+            1562,
+            50,
+            Some(&display)
+        ));
+        assert!(!placement_confirmed(
+            "1562,50,0,600",
+            1562,
+            50,
+            Some(&display)
+        ));
     }
 }

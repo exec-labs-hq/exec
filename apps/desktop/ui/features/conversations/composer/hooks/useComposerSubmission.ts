@@ -91,6 +91,7 @@ export function useComposerSubmission({
   terminalRequiresRepository,
   text,
 }: UseComposerSubmissionOptions) {
+  const scopedTarget = documentTarget;
   const sendComposer = async (draft: string): Promise<void> => {
     const typed = draft.trim();
     const withCtx = withContext(contextItems, typed);
@@ -106,9 +107,9 @@ export function useComposerSubmission({
     setSendError(null);
     setSubmitting(true);
     try {
-      if (documentTarget) {
-        if (documentTarget.busy || !harnessId) return;
-        await documentTarget.onSubmit({
+      if (scopedTarget) {
+        if (scopedTarget.busy || !harnessId) return;
+        await scopedTarget.onSubmit({
           instruction: formatAttachmentsForSubmit(attachments, withCtx),
           harnessId, modelId: modelId ?? 'default', agentLabel: agentLabel ?? 'The agent',
           effort: selectedEffort,

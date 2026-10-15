@@ -1,0 +1,34 @@
+{
+  "name": "exec-studio",
+  "version": "0.0.1",
+  "private": true,
+  "execStudioRoot": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc -b tsconfig.build.json",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/studio.tsbuildinfo -p tsconfig.json",
+    "test": "node --expose-gc node_modules/vitest/vitest.mjs run",
+    "benchmark:save": "node --import tsx scripts/benchmark-save.mjs",
+    "host": "node packages/host/scripts/dev.mjs",
+    "bundle:host": "node packages/host/scripts/bundle.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.140.0",
+    "@types/node": "^25.9.9",
+    "ai": "^7.0.127",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.0",
+    "typescript": "^7.0.2",
+    "vite": "8.1.4",
+    "vitest": "^4.1.0"
+  },
+  "overrides": {
+    "image-size": "2.0.3"
+  }
+}

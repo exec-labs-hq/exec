@@ -14,6 +14,7 @@ export {
 } from './model/terminal-delivery.js';
 export {
   closeTerminalThread,
+  suspendTerminalThread,
   createTerminalSessionId,
 } from './runtime/terminalRuntime.js';
 export { sendTerminalContinuation, sendTerminalPrompt } from './runtime/terminalPromptDelivery.js';

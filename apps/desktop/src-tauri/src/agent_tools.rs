@@ -4,23 +4,30 @@
 use std::time::Duration;
 
 use exec_daemon::client::ToolProvider;
-use exec_mcp_protocol::tool::{ToolDescriptor, ToolOutcome};
+use exec_daemon::wire::WireToolContext;
+use exec_mcp_protocol::tool::{ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
 use serde_json::Value;
 use tauri::AppHandle;
 
 use crate::browser::mcp::BrowserTools;
 use crate::computer::tools::{self as computer, ComputerTools};
+use crate::studio::mcp::StudioTools;
+
+/// Canvas tools share one prefix and need the daemon-retained call context (contracts 12.1).
+const CANVAS_PREFIX: &str = "canvas_";
 
 pub struct AgentTools {
     browser: BrowserTools,
     computer: ComputerTools,
+    studio: StudioTools,
 }
 
 impl AgentTools {
     pub fn new(app: AppHandle) -> Self {
         Self {
             browser: BrowserTools::new(app.clone()),
-            computer: ComputerTools::new(app),
+            computer: ComputerTools::new(app.clone()),
+            studio: StudioTools::new(app),
         }
     }
 
@@ -37,26 +44,57 @@ impl ToolProvider for AgentTools {
     fn catalog(&self) -> Vec<ToolDescriptor> {
         let mut tools = self.browser.catalog();
         tools.extend(self.computer.catalog());
+        tools.extend(self.studio.catalog());
         tools
     }
 
     fn instructions(&self) -> Option<String> {
-        let parts = [self.browser.instructions(), self.computer.instructions()];
+        let parts = [
+            self.browser.instructions(),
+            self.computer.instructions(),
+            self.studio.instructions(),
+        ];
         let joined = parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         (!joined.is_empty()).then_some(joined)
     }
 
     fn call(&self, session: &str, tool: &str, arguments: Value, timeout: Duration) -> ToolOutcome {
+        if tool.starts_with(CANVAS_PREFIX) {
+            // The plain path carries no daemon context: a Canvas call without it is never served.
+            return Err(ToolError::new(
+                ErrorCode::NotAllowed,
+                "This session's access is not valid.",
+            ));
+        }
+        self.owner(tool).call(session, tool, arguments, timeout)
+    }
+
+    fn call_with_context(
+        &self,
+        session: &str,
+        context: Option<&WireToolContext>,
+        tool: &str,
+        arguments: Value,
+        timeout: Duration,
+    ) -> ToolOutcome {
+        if tool.starts_with(CANVAS_PREFIX) {
+            return self
+                .studio
+                .call_with_context(session, context, tool, arguments, timeout);
+        }
+        // Browser and computer providers ignore the context, exactly as before.
         self.owner(tool).call(session, tool, arguments, timeout)
     }
 
     fn session_ended(&self, session: &str) {
         self.browser.session_ended(session);
         self.computer.session_ended(session);
+        self.studio.session_ended(session);
     }
 
     fn connection_ended(&self) {
         self.browser.connection_ended();
         self.computer.connection_ended();
+        self.studio.connection_ended();
     }
 }

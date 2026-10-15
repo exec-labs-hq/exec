@@ -16,7 +16,7 @@ mod native {
     use core_foundation::dictionary::CFDictionary;
     use core_foundation::number::CFNumber;
     use core_foundation::string::{CFString, CFStringRef};
-    use core_graphics::display::CGRect;
+    use core_graphics::display::{CGDisplay, CGRect};
 
     use super::{DisplayGeometry, TargetWindow};
     use crate::computer::window;
@@ -33,7 +33,6 @@ mod native {
 
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
-        fn CGDisplayBounds(display: u32) -> CGRect;
         fn CGWindowListCreateImage(
             screen_bounds: CGRect,
             list_options: u32,
@@ -89,15 +88,14 @@ mod native {
     }
 
     pub fn capture(geometry: &DisplayGeometry) -> Option<Frame> {
-        // SAFETY: CGDisplayBounds accepts any display id and returns an empty
-        // rectangle for one that does not exist.
-        let mut bounds = unsafe { CGDisplayBounds(geometry.display_id) };
-        if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
-            bounds.origin.x = geometry.offset_x;
-            bounds.origin.y = geometry.offset_y;
-            bounds.size.width = geometry.width;
-            bounds.size.height = geometry.height;
+        if !geometry.is_virtual || !geometry.is_ready() {
+            return None;
         }
+        let display = CGDisplay::new(geometry.display_id);
+        if !display.is_active() || display.is_in_mirror_set() {
+            return None;
+        }
+        let bounds = capture_bounds(geometry, display.bounds())?;
         // SAFETY: plain value arguments; a null result is handled below.
         let image = unsafe {
             CGWindowListCreateImage(
@@ -108,6 +106,14 @@ mod native {
             )
         };
         (!image.is_null()).then_some(Frame(image))
+    }
+
+    fn capture_bounds(geometry: &DisplayGeometry, live: CGRect) -> Option<CGRect> {
+        (geometry.is_virtual
+            && geometry.is_ready()
+            && live.size.width > 0.0
+            && live.size.height > 0.0)
+            .then_some(live)
     }
 
     /// Capture exactly one revalidated target window for C0 experiments.
@@ -189,52 +195,7 @@ mod native {
     /// screen-capture service, which can stall a test under load; capture is
     /// covered end to end instead.
     #[cfg(test)]
-    mod tests {
-        use core_graphics::base::kCGImageAlphaPremultipliedLast;
-        use core_graphics::color_space::CGColorSpace;
-        use core_graphics::context::CGContext;
-        use core_graphics::display::{CGPoint, CGSize};
-        use foreign_types::ForeignType;
-
-        use super::*;
-
-        /// A detailed image drawn in memory: a grid of varied colors, so a
-        /// lower quality visibly shrinks it.
-        fn detailed_frame() -> Frame {
-            let context = CGContext::create_bitmap_context(
-                None,
-                256,
-                256,
-                8,
-                0,
-                &CGColorSpace::create_device_rgb(),
-                kCGImageAlphaPremultipliedLast,
-            );
-            for cell in 0..(64 * 64) {
-                let (x, y) = (f64::from(cell % 64), f64::from(cell / 64));
-                let shade = |seed: u32| f64::from((cell * seed + 17) % 251) / 251.0;
-                context.set_rgb_fill_color(shade(31), shade(57), shade(97), 1.0);
-                context.fill_rect(CGRect::new(
-                    &CGPoint::new(x * 4.0, y * 4.0),
-                    &CGSize::new(4.0, 4.0),
-                ));
-            }
-            let image = context.create_image().expect("an image from the context");
-            let raw = image.as_ptr().cast::<c_void>();
-            // The frame takes over the created reference and releases it.
-            std::mem::forget(image);
-            Frame(raw)
-        }
-
-        #[test]
-        fn a_frame_encodes_to_jpeg_and_quality_bounds_its_size() {
-            let frame = detailed_frame();
-            let best = frame.jpeg(1.0).expect("encodes at full quality");
-            let small = frame.jpeg(0.1).expect("encodes at low quality");
-            assert_eq!(&best[..2], &[0xFF, 0xD8], "a JPEG starts with SOI");
-            assert!(small.len() < best.len());
-        }
-    }
+    mod tests;
 }
 
 #[cfg(target_os = "macos")]

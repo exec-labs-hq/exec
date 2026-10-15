@@ -1,6 +1,7 @@
 import { ComposerAttachments } from './ComposerAttachments.js';
 import { ComposerCommandPalette } from './ComposerCommandPalette.js';
 import { ComposerDropOverlay } from './ComposerDropOverlay.js';
+import { ComposerMentionPalette } from './ComposerMentionPalette.js';
 import { ComposerInput } from './ComposerInput.js';
 import { ComposerSelectorRow } from './ComposerSelectorRow.js';
 import { ComposerStatusStrip } from './ComposerStatusStrip.js';
@@ -17,6 +18,7 @@ export function HarnessComposer(props: HarnessComposerProps): React.JSX.Element 
       <ComposerStatusStrip {...controller.statusStrip} />
       <form {...controller.form} aria-label="Prompt composer">
         {controller.commandPalette && <ComposerCommandPalette {...controller.commandPalette} />}
+        {controller.mentionPalette && <ComposerMentionPalette {...controller.mentionPalette} />}
         <ComposerSelectorRow {...controller.selector} />
         <ComposerDropOverlay {...controller.dropOverlay} />
         <ComposerAttachments {...controller.attachments} />

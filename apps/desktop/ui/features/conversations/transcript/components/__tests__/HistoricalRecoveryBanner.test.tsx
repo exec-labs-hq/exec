@@ -65,6 +65,17 @@ async function refresh(turns: HarnessLedgerTurn[]) {
   await act(async () => mocks.resync.mock.calls[0]?.[0]('qa'));
 }
 const reconnect = () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Reconnect and continue');
+it('connects an unavailable conversation to its owner close action', async () => {
+  mocks.page.mockRejectedValueOnce({ code: 'conversation_unavailable' });
+  const onClose = vi.fn();
+  await act(async () => root.render(<HarnessThreadView conversationId="qa"
+    initialSnapshot={current} onCloseConversation={onClose} />));
+  expect(host.textContent).toContain('This conversation is no longer available.');
+  const close = [...host.querySelectorAll('button')].find(button => button.textContent === 'Close tab');
+  expect(close).toBeDefined();
+  await act(async () => close?.click());
+  expect(onClose).toHaveBeenCalledOnce();
+});
 it('removes historical recovery below a newer completed turn while preserving both turn records', async () => {
   await render(); await fail('turn');
   expect(reconnect()).toBeDefined();

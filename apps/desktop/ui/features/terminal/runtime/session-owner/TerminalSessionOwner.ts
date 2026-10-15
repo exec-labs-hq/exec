@@ -11,6 +11,7 @@ import { TerminalSessionStore } from './session-store.js';
 export class TerminalSessionOwner {
   private readonly store: TerminalSessionStore;
   private readonly reconciler: TerminalSessionReconciler;
+  private readonly suspendedThreads = new Map<string, number>();
 
   constructor(
     runtime: TerminalRuntime,
@@ -19,7 +20,8 @@ export class TerminalSessionOwner {
     onSessionDropped: (threadId: string, slotId: string) => void = () => undefined,
   ) {
     this.store = new TerminalSessionStore(reportFault, onSessionDropped);
-    this.reconciler = new TerminalSessionReconciler(this.store, runtime, mintWireId, reportFault);
+    this.reconciler = new TerminalSessionReconciler(this.store, runtime, mintWireId, reportFault,
+      (threadId) => this.suspendedThreads.has(threadId));
   }
 
   get staleCallbackCount(): number {
@@ -48,6 +50,7 @@ export class TerminalSessionOwner {
   }
 
   reveal(threadId: string, slotId: string, cwd: string, launch: TerminalLaunch = SHELL_LAUNCH): Promise<void> {
+    if (this.suspendedThreads.has(threadId)) return Promise.resolve();
     const session = this.store.getOrCreate(threadId, slotId, cwd, launch);
     // Returning to an ended agent is a view action. Only explicit Restart may
     // replace its process; opening the view must not silently lose its history.
@@ -60,6 +63,7 @@ export class TerminalSessionOwner {
   }
 
   restart(threadId: string, slotId: string): Promise<void> {
+    if (this.suspendedThreads.has(threadId)) return Promise.resolve();
     const session = this.store.get(threadId, slotId);
     if (!session || session.state !== 'closed') return Promise.resolve();
     session.lastFailure = null;
@@ -90,9 +94,25 @@ export class TerminalSessionOwner {
     const slots = this.store.threadSessions(threadId);
     if (slots.length === 0) return;
     for (const session of slots) {
-      session.refs = 0;
+      if (!this.suspendedThreads.has(threadId)) session.refs = 0;
       session.startRequested = false;
     }
     await Promise.all(slots.map((session) => this.reconciler.reconcile(session)));
+  }
+
+  /** Fence process admission while a worktree is being removed. */
+  suspendThread(threadId: string): () => void {
+    this.suspendedThreads.set(threadId, (this.suspendedThreads.get(threadId) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = (this.suspendedThreads.get(threadId) ?? 1) - 1;
+      if (remaining > 0) this.suspendedThreads.set(threadId, remaining);
+      else {
+        this.suspendedThreads.delete(threadId);
+        for (const session of this.store.threadSessions(threadId)) void this.reconciler.reconcile(session);
+      }
+    };
   }
 }

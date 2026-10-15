@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -55,6 +55,12 @@ case "\${1:-}" in
     echo 'Desktop started'
     if [[ "\${TEST_DESKTOP_MODE:-exit}" == "fail" ]]; then
       echo 'password=desktop-secret'
+      exit 17
+    fi
+    if [[ "\${TEST_DESKTOP_MODE:-exit}" == "orphan" ]]; then
+      # Like tauri dev dying while its beforeDevCommand lives on: the child keeps the output pipes open.
+      sleep 60 &
+      echo "$!" > "\${TEST_ORPHAN_PID_FILE}"
       exit 17
     fi
     if [[ "\${TEST_DESKTOP_MODE:-exit}" == "hold" ]]; then
@@ -174,6 +180,33 @@ test('foreground development reports a redacted preflight failure', { timeout: T
     assert.ok(output.lines.some((line) => line.includes('FAILED during preflight')));
     assert.ok(output.lines.every((line) => !line.includes('super-secret')));
     assert.ok(output.lines.every((line) => !line.includes('super-secret-token')));
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+test('a Desktop that exits while a descendant holds its output open is reported and its group is reaped', { timeout: TEST_TIMEOUT_MS }, async () => {
+  const fixture = await createFixture();
+  const output = captureOutput();
+  const pidFile = path.join(fixture.root, 'orphan.pid');
+  try {
+    const code = await runForegroundDev({
+      root: fixture.root,
+      launcher: fixture.launcher,
+      apiPort: 18080,
+      env: { ...process.env, TEST_DESKTOP_MODE: 'orphan', TEST_ORPHAN_PID_FILE: pidFile },
+      write: output.write,
+      healthProbeFn: async () => true,
+    });
+
+    assert.equal(code, 17);
+    assert.ok(output.lines.some((line) => line.includes('FAILED during running: desktop')));
+    const orphan = Number((await readFile(pidFile, 'utf8')).trim());
+    await waitFor(() => !isAlive(orphan));
   } finally {
     await rm(fixture.root, { recursive: true, force: true });
   }

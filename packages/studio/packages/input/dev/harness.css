@@ -1,0 +1,9 @@
+html, body, main { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--background); color: var(--foreground); font-family: var(--font-sans, system-ui); }
+main { display: flex; flex-direction: column; }
+nav { display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--card); border-bottom: 1px solid var(--border); }
+button { color: var(--foreground); background: var(--secondary); border: 1px solid var(--border); border-radius: var(--radius-small); padding: 6px 10px; font: inherit; }
+button[aria-pressed='true'] { color: var(--primary-foreground); background: var(--primary); }
+output { color: var(--muted-foreground); margin-left: auto; }
+canvas { display: block; width: 100%; flex: 1; min-height: 0; outline: none; }
+textarea[aria-hidden='true'] { position: fixed; left: 0; top: 0; height: 1px; width: 1px; opacity: 0; pointer-events: none; }

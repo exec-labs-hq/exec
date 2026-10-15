@@ -5,8 +5,6 @@
 //! taken over, and every point must land on the agent display. Actions run
 //! one at a time, so two agents cannot interleave clicks and keystrokes.
 
-use std::sync::Mutex;
-
 use base64::Engine;
 use exec_mcp_protocol::limits::MAX_IMAGE_BYTES;
 use exec_mcp_protocol::tool::{ErrorCode, ToolError, ToolImage, ToolOutput};
@@ -22,33 +20,13 @@ const AGENT_NAME: &str = "Agent";
 /// Agent frames are re-encoded at the next quality until one fits a result.
 const FRAME_QUALITIES: [f64; 3] = [0.6, 0.4, 0.25];
 const STOP_INPUT: &str = "Send no more input, and tell the person in the chat.";
+const DISPLAY_UNAVAILABLE: &str =
+    "The agent display changed or is unavailable. Stop sending input.";
 const LOST_FOCUS: &str = "The application lost focus, so typing stopped before reaching another \
     window. Click inside it with computer_click, then type the rest.";
 
-/// Applications an agent must never operate: Exec itself, anything that runs
-/// commands, and anything that holds credentials or security settings.
-const REFUSED_APPS: &[&str] = &[
-    "exec",
-    "terminal",
-    "iterm",
-    "iterm2",
-    "warp",
-    "ghostty",
-    "alacritty",
-    "kitty",
-    "wezterm",
-    "hyper",
-    "script editor",
-    "automator",
-    "keychain access",
-    "passwords",
-    "1password",
-    "bitwarden",
-    "system settings",
-    "system preferences",
-];
-
-static ACTIONS: Mutex<()> = Mutex::new(());
+mod apps;
+use apps::is_refused_app;
 
 type Outcome = Result<ToolOutput, ToolError>;
 
@@ -75,18 +53,17 @@ fn state(app: &AppHandle) -> Result<tauri::State<'_, ComputerState>, ToolError> 
         .ok_or_else(|| ToolError::new(ErrorCode::ProviderUnavailable, "Computer use is not ready."))
 }
 
-/// Run one action alone. A poisoned lock only means an earlier action
-/// panicked; the lock guards no data, so the next action may proceed.
-fn exclusively<T>(action: impl FnOnce() -> T) -> T {
-    let _turn = ACTIONS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    action()
-}
-
-pub(super) fn is_refused_app(name: &str) -> bool {
-    let name = name.trim().trim_end_matches(".app").to_lowercase();
-    REFUSED_APPS.contains(&name.as_str())
+fn exclusively(app: &AppHandle, opening: bool, action: impl FnOnce(u64) -> Outcome) -> Outcome {
+    let state = state(app)?;
+    let revision = state.revision();
+    let _turn = super::actions::lock().map_err(|reason| ToolError::new(ErrorCode::Busy, reason))?;
+    if !state.is_current(revision) {
+        if opening && state.is_active() {
+            return Err(at_capacity());
+        }
+        return Err(refused("Computer use changed while waiting."));
+    }
+    action(revision)
 }
 
 /// Launch `target_app`, show the mirror, and move the app onto the agent display.
@@ -103,30 +80,37 @@ pub(super) fn open(app: &AppHandle, target_app: &str) -> Outcome {
             format!("Computer use cannot operate {target_app}."),
         ));
     }
-    exclusively(|| {
+    exclusively(app, true, |revision| {
         let state = state(app)?;
         if state.is_active() {
             return Err(at_capacity());
         }
-        if !window::launch(target_app) {
-            return Err(failed(format!("{target_app} could not be opened.")));
-        }
         let geometry = lifecycle::acquire_display(app)
             .ok_or_else(|| failed("The agent display is not ready. Try again."))?;
-        state.reset();
-        state.set_target_app(Some(target_app.to_owned()));
-        let _ = super::broadcast_open(
-            app,
-            Some(target_app.to_owned()),
-            Some(AGENT_NAME.to_owned()),
-        );
-        let (x, y) = window::sandbox_origin(&geometry);
-        if !window::place_when_ready(target_app, x, y) {
+        if !state.is_current(revision) {
+            lifecycle::release_display(app).map_err(failed)?;
+            return Err(refused("Computer use changed while opening."));
+        }
+        if !window::launch(target_app) {
+            let _ = lifecycle::release_display(app);
+            return Err(failed(format!("{target_app} could not be opened.")));
+        }
+        if !window::place_when_ready(target_app, &geometry, || !state.is_current(revision)) {
+            let _ = lifecycle::release_display(app);
             return Err(failed(format!(
                 "{target_app} opened, but its window could not be moved onto the agent display. \
                  {STOP_INPUT}"
             )));
         }
+        if let Err(reason) = state.start_session(revision, target_app.to_owned()) {
+            let _ = lifecycle::release_display(app);
+            return Err(refused(reason));
+        }
+        let _ = super::broadcast_open(
+            app,
+            Some(target_app.to_owned()),
+            Some(AGENT_NAME.to_owned()),
+        );
         Ok(json!({
             "opened": target_app,
             "width": geometry.width,
@@ -138,7 +122,8 @@ pub(super) fn open(app: &AppHandle, target_app: &str) -> Outcome {
 
 /// Click at `(x, y)` in agent display points; `(0, 0)` is its top-left corner.
 pub(super) fn click(app: &AppHandle, x: f64, y: f64) -> Outcome {
-    exclusively(|| {
+    exclusively(app, false, |revision| {
+        let state = state(app)?;
         let geometry = ready_for_input(app)?;
         if !(x.is_finite() && y.is_finite())
             || x < 0.0
@@ -155,7 +140,10 @@ pub(super) fn click(app: &AppHandle, x: f64, y: f64) -> Outcome {
             ));
         }
         announce(app, json!({ "type": "click", "x": x, "y": y }));
-        input::click(geometry.offset_x + x, geometry.offset_y + y).map_err(failed)?;
+        input::click(geometry.offset_x + x, geometry.offset_y + y, || {
+            input_stop(&state, revision, geometry)
+        })
+        .map_err(failed)?;
         Ok(json!({ "clicked": { "x": x, "y": y } }).into())
     })
 }
@@ -163,14 +151,13 @@ pub(super) fn click(app: &AppHandle, x: f64, y: f64) -> Outcome {
 /// Type `text` into the target application. Stops before the next character
 /// if the person takes over or the application loses focus.
 pub(super) fn type_text(app: &AppHandle, text: &str) -> Outcome {
-    exclusively(|| {
+    exclusively(app, false, |revision| {
         let state = state(app)?;
-        ready_for_input(app)?;
-        let target = focused_target(&state)?;
+        let geometry = ready_for_input(app)?;
+        let target = focused_target(&state, revision)?;
         announce(app, json!({ "type": "type", "text": text }));
         let stop = || {
-            state
-                .input_refusal()
+            input_stop(&state, revision, geometry)
                 .or_else(|| (!focus::is_frontmost(&target)).then_some(LOST_FOCUS))
         };
         input::type_text(text, stop).map_err(|reason| {
@@ -199,11 +186,16 @@ pub(super) fn press_key(app: &AppHandle, key: &str) -> Outcome {
             ),
         ));
     };
-    exclusively(|| {
-        ready_for_input(app)?;
-        focused_target(&*state(app)?)?;
+    exclusively(app, false, |revision| {
+        let state = state(app)?;
+        let geometry = ready_for_input(app)?;
+        let target = focused_target(&state, revision)?;
         announce(app, json!({ "type": "key", "key": key }));
-        input::press(code).map_err(failed)?;
+        input::press(code, || {
+            input_stop(&state, revision, geometry)
+                .or_else(|| (!focus::is_frontmost(&target)).then_some(LOST_FOCUS))
+        })
+        .map_err(failed)?;
         Ok(json!({ "pressed": key }).into())
     })
 }
@@ -217,6 +209,7 @@ pub(super) fn frame(app: &AppHandle) -> Outcome {
             "Computer use is not open. Call computer_open first.",
         ));
     }
+    let revision = state.revision();
     let geometry = state.display_geometry();
     let frame =
         capture::capture(&geometry).ok_or_else(|| failed("The screen could not be captured."))?;
@@ -226,6 +219,9 @@ pub(super) fn frame(app: &AppHandle) -> Outcome {
         .map(|jpeg| base64::engine::general_purpose::STANDARD.encode(jpeg))
         .find(|data| data.len() <= MAX_IMAGE_BYTES)
         .ok_or_else(|| failed("The screen could not be captured small enough to return."))?;
+    if super::frame::publish_current(&state, revision, geometry, ()).is_none() {
+        return Err(refused("Computer use changed while capturing."));
+    }
     Ok(ToolOutput {
         value: json!({
             "width": geometry.width,
@@ -250,18 +246,24 @@ fn ready_for_input(app: &AppHandle) -> Result<DisplayGeometry, ToolError> {
     }
     match state.input_refusal() {
         Some(reason) => Err(refused(reason)),
-        None => Ok(state.display_geometry()),
+        None => input_geometry(state.display_geometry()),
     }
 }
 
 /// The session's application, brought to the front so keystrokes reach it.
-fn focused_target(state: &ComputerState) -> Result<String, ToolError> {
+fn focused_target(state: &ComputerState, revision: u64) -> Result<String, ToolError> {
+    if let Some(reason) = state.input_refusal_for(revision) {
+        return Err(refused(reason));
+    }
     let target = state.target_app().unwrap_or_default();
     if target.is_empty() || !focus::bring_to_front(&target) {
         return Err(failed(format!(
             "{target} could not be brought to the front, so keystrokes could reach another \
              window. Click inside {target} with computer_click, then try again."
         )));
+    }
+    if let Some(reason) = state.input_refusal_for(revision) {
+        return Err(refused(reason));
     }
     Ok(target)
 }
@@ -276,45 +278,22 @@ fn announce(app: &AppHandle, mut action: Value) {
     let _ = super::broadcast_action(app, action);
 }
 
+fn input_geometry(geometry: DisplayGeometry) -> Result<DisplayGeometry, ToolError> {
+    if !geometry.is_virtual || !geometry.is_ready() {
+        return Err(failed(DISPLAY_UNAVAILABLE));
+    }
+    Ok(geometry)
+}
+
 #[cfg(test)]
-mod tests {
-    use exec_mcp_protocol::tool::ErrorCode;
-    use serde_json::json;
+mod tests;
 
-    use super::{at_capacity, is_refused_app};
-
-    #[test]
-    fn exec_terminals_and_credential_stores_are_refused() {
-        for name in [
-            "Exec",
-            "Terminal",
-            "iTerm.app",
-            " Keychain Access ",
-            "System Settings",
-        ] {
-            assert!(is_refused_app(name), "{name}");
-        }
-        for name in ["Calculator", "Notes", "Keynote", "Slack"] {
-            assert!(!is_refused_app(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_second_computer_open_gets_safe_capacity_recovery() {
-        let error = at_capacity();
-
-        assert_eq!(error.code, ErrorCode::Busy);
-        assert!(error.code.retryable());
-        assert_eq!(
-            error.details,
-            Some(json!({
-                "resource": "computer_surface",
-                "scope": "global",
-                "active": 1,
-                "limit": 1,
-                "recovery": "Ask the person to close the active Computer Use tab before retrying computer_open.",
-            }))
-        );
-        assert!(!error.message.contains("Calculator"));
-    }
+fn input_stop(
+    state: &ComputerState,
+    revision: u64,
+    geometry: DisplayGeometry,
+) -> Option<&'static str> {
+    state
+        .input_refusal_for(revision)
+        .or_else(|| (state.display_geometry() != geometry).then_some(DISPLAY_UNAVAILABLE))
 }

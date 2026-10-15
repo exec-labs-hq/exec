@@ -6,6 +6,7 @@ import (
 
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/media"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/organizations"
 	"github.com/go-chi/chi/v5"
@@ -20,6 +21,7 @@ type Dependencies struct {
 	OrganizationUsage *handlers.OrganizationUsage
 	Orchestration     *handlers.Orchestration
 	Inference         *handlers.Inference
+	Media             *media.Handler
 	// OrganizationMemberships authorizes routes that act on a user's own data
 	// inside an organization they belong to but may not have active.
 	OrganizationMemberships authmw.OrganizationMembership
@@ -38,6 +40,7 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 	}
 	r.Use(recoverPanics(diagnostics))
 	r.Get("/health", handlers.Health)
+	mountBrowserCompletion(r)
 	if len(o) == 0 {
 		return r
 	}
@@ -73,6 +76,10 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		// Chat is authenticated but outside finiteRequest: a model may take
 		// longer than 15s, so the handler owns its own deadlines.
 		r.With(d.Authenticate).Post("/v1/inference/chat", d.Inference.Chat)
+	}
+	if d.Media != nil {
+		r.With(d.Authenticate).Get("/v1/media/models", d.Media.Models)
+		r.With(d.Authenticate).Post("/v1/media/images", d.Media.Images)
 	}
 	return r
 }

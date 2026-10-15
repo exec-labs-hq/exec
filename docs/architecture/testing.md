@@ -6,6 +6,19 @@ Rules for verification gates, regression tests, and the definition of Done.
 
 Run every gate below through `bash scripts/agents/agent-verify` (parallel, mandatory; see `.agents/skills/fast-test-case-verify/SKILL.md`). Do not hand-run them in sequence.
 
+The default runner includes a `native-inputs` prerequisite gate that builds and
+stages the five host-architecture desktop executables through the existing
+sidecar builder. `tauri-rust`, `reliability-faults`, and focused `tauri-clippy`
+wait for that gate to pass; unrelated gates run concurrently. A failed staging
+gate blocks its consumers before Cargo can copy incomplete packaging inputs.
+The prerequisite participates whenever a native consumer is selected and cannot
+be skipped while that consumer runs. Use `--only native-inputs` to stage alone.
+The default run has 19 gates; `--with-build` adds the renderer bundle gate (20).
+The `qa-native` gate compiles the real macOS QA input code and checks pending
+AppKit registration and process-local activation suppression without changing
+the human's focus. It runs on macOS; visual click/type/scroll acceptance still
+requires the opted-in app and `scripts/qa/control.py`.
+
 A task is Done only when ALL of these pass:
 
 ```

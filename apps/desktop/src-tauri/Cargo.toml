@@ -9,6 +9,10 @@ version = "0.1.0"
 edition = "2021"
 description = "Resident voice-agent — Rust core + Tauri webview faces"
 
+[features]
+# Non-distributed optimized QA only; ordinary release never enables this feature.
+isolated-release-qa = []
+
 [workspace]
 members = [
     "crates/exec-agent-sources",
@@ -94,6 +98,9 @@ window-vibrancy = "0.6"
 # code points, so truncating on them can split a flag, a family emoji, or an
 # accented letter. Unicode grapheme segmentation is the only correct boundary.
 unicode-segmentation = "1.13"
+# Canvas watches owned project files and normalizes selected TTC/OTC font faces.
+notify = "8.2"
+ttf-parser = "0.25.1"
 exec-fatal-record = { path = "crates/exec-fatal-record" }
 exec-daemon = { path = "crates/exec-daemon" }
 exec-mcp-protocol = { path = "crates/exec-mcp-protocol" }
@@ -133,6 +140,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["NSA
 # configuration carrying the saved-password script in an isolated script world,
 # so page code can never see or call it. Same crate wry already links.
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentWorld", "WKFrameInfo", "WKHTTPCookieStore", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+
+# Retain the same SHA digests while using the upstream Apple ARM64 backend.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

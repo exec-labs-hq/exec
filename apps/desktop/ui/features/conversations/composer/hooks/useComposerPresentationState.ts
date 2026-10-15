@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useExpandableComposer } from './useExpandableComposer.js';
 
-type ComposerPicker = 'destination' | 'harness' | 'model' | 'repository' | null;
+type ComposerPicker = 'accessory' | 'destination' | 'harness' | 'model' | 'repository' | null;
 type HomeNotice = 'free-flow' | 'terminal-repository-required' | null;
 
 /** Owns picker, focus, and notice lifecycle around a rendered Composer. */

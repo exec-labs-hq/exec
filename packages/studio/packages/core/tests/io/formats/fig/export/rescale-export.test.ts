@@ -1,0 +1,96 @@
+import { expect, test } from 'bun:test'
+
+import { expectDefined } from '#core-tests/helpers/assert'
+import { CapturedFigRecords, readFixture } from '#core-tests/helpers/fig/fixtures'
+
+import { createEditor } from '@exec-studio/core/editor'
+import { FigmaAPI } from '@exec-studio/core/figma-api'
+import { exportFigFile } from '@exec-studio/core/io'
+import { initCodec } from '@exec-studio/core/kiwi'
+import { materializeDocument, parseFigBuffer } from '@exec-studio/fig'
+import { symbolDataOf } from '@exec-studio/fig/instance-overrides'
+import { setInstanceOverride } from '@exec-studio/scene-graph'
+
+const fixture = readFixture('nested-binding-ownership-records.json', CapturedFigRecords)
+
+for (const scale of [0.5, 2]) {
+  for (const literalClaim of [false, true]) {
+    test(`rescaling an imported owner by ${scale} exports current coordinates (literal claim: ${literalClaim})`, async () => {
+      const { graph, sources } = materializeDocument(
+        fixture.nodeChanges,
+        fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+        { derivedBounds: true }
+      )
+      const root = expectDefined(graph.getNode(expectDefined(sources.get('293733:8'))))
+      const nested = expectDefined(graph.getChildren(root.id)[0])
+      const api = new FigmaAPI(graph)
+      api.bindVariable(root.id, 'paddingRight', '293742:7')
+      api.bindVariable(nested.id, 'paddingRight', '293742:7')
+      if (literalClaim) {
+        createEditor({ graph }).updateNodeWithUndo(root.id, { paddingLeft: 12 })
+        setInstanceOverride(root.instanceOverrides, root.id, root.id, 'paddingLeft', 12)
+      }
+      expectDefined(api.getNodeById(root.id)).rescale(scale)
+      expect([
+        root.width,
+        root.height,
+        root.paddingRight,
+        nested.width,
+        nested.paddingLeft,
+        nested.paddingRight
+      ]).toEqual([
+        (literalClaim ? 35 : 33) * scale,
+        7 * scale,
+        6 * scale,
+        17 * scale,
+        6 * scale,
+        6 * scale
+      ])
+      graph.updateNode(root.id, { name: 'Rescaled owner' })
+      await initCodec()
+      const bytes = await exportFigFile(graph)
+      const parsed = parseFigBuffer(bytes.slice().buffer as ArrayBuffer)
+      const exported = expectDefined(
+        parsed.nodeChanges.find((node) => node.name === 'Rescaled owner')
+      )
+      const symbol = expectDefined(symbolDataOf(exported), 'exported symbol data')
+      const symbolID = expectDefined(symbol.symbolID)
+      expect(
+        symbol.symbolOverrides?.filter((entry) => entry.size).map((entry) => entry.guidPath?.guids)
+      ).toEqual([[symbolID]])
+      const reopened = materializeDocument(parsed.nodeChanges, parsed.blobs, {
+        derivedBounds: true
+      }).graph
+      const restored = expectDefined(
+        [...reopened.getAllNodes()].find((node) => node.name === 'Rescaled owner')
+      )
+      const child = expectDefined(reopened.getChildren(restored.id)[0])
+      expect([
+        restored.width,
+        restored.height,
+        restored.paddingRight,
+        child.width,
+        child.paddingLeft,
+        child.paddingRight
+      ]).toEqual([
+        (literalClaim ? 35 : 33) * scale,
+        7 * scale,
+        6 * scale,
+        17 * scale,
+        6 * scale,
+        6 * scale
+      ])
+      expect(restored.paddingLeft).toBe((literalClaim ? 12 : 10) * scale)
+      expect(restored.componentScale).toBe(scale * 0.5)
+      expect(child.variableBindingScales.paddingLeft).toBe(scale * 0.5)
+      const variable = expectDefined(reopened.variables.get(child.boundVariables.paddingLeft))
+      new FigmaAPI(reopened).setVariableValue(
+        variable.id,
+        reopened.getNodeVariableModeId(child.id, variable.collectionId),
+        16
+      )
+      expect(child.paddingLeft).toBe(8 * scale)
+      expect(restored.width).toBe((literalClaim ? 41 : 39) * scale)
+    })
+  }
+}

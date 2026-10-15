@@ -148,7 +148,7 @@ export function SidebarDevWorkspace({
       {/* Fixed design by @abd (design owner). Please check with him before changing layout, alignment, or icons. */}
       {/* Active Worktree Card (Scaled subordinate to the project row) */}
       <div
-        className="group relative cursor-pointer rounded-sm border border-border/50 bg-card px-2 py-1.5 transition-[border-color,background-color] duration-(--duration-fast) hover:border-border interactive-surface"
+        className="group relative cursor-pointer rounded-sm border border-border/50 bg-card px-2 py-1.5 interactive-card"
         onClick={() => {
           if (activeThread) onNavigate(`thread:${activeThread.id}`);
         }}

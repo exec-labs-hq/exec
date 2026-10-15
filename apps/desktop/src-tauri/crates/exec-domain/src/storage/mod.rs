@@ -17,8 +17,17 @@ impl StorageUsage {
     }
 }
 
-pub fn measured_storage_size(private_root: &Path, worktrees_root: &Path) -> Result<u64, String> {
-    Ok(directory_size(private_root)?.saturating_add(directory_size(worktrees_root)?))
+/// Everything Exec keeps on disk: private data, worktrees and unsaved canvas drafts.
+pub fn measured_storage_size(
+    private_root: &Path,
+    worktrees_root: &Path,
+    drafts_root: &Path,
+) -> Result<u64, String> {
+    [private_root, worktrees_root, drafts_root]
+        .into_iter()
+        .try_fold(0u64, |total, root| {
+            Ok(total.saturating_add(directory_size(root)?))
+        })
 }
 
 fn directory_size(root: &Path) -> Result<u64, String> {
@@ -72,6 +81,31 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink("/dev/null", root.join("external")).unwrap();
         assert_eq!(directory_size(&root).unwrap(), 5);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn usage_counts_private_data_worktrees_and_canvas_drafts_and_tolerates_missing_folders() {
+        let root =
+            std::env::temp_dir().join(format!("exec-storage-total-{}", uuid::Uuid::new_v4()));
+        let (private, worktrees, drafts) = (root.join("p"), root.join("w"), root.join("d"));
+        for (folder, bytes) in [
+            (&private, &b"1"[..]),
+            (&worktrees, &b"22"[..]),
+            (&drafts, &b"333"[..]),
+        ] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("file"), bytes).unwrap();
+        }
+        assert_eq!(
+            measured_storage_size(&private, &worktrees, &drafts).unwrap(),
+            6
+        );
+        let absent = root.join("absent");
+        assert_eq!(
+            measured_storage_size(&private, &worktrees, &absent).unwrap(),
+            3
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

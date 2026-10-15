@@ -7,6 +7,7 @@ fn owner() -> ScopedSessionOwnership {
         harness_id: "codex".into(),
         kind: ScopedSessionKind::Document,
         pending_decisions: HashMap::new(),
+        canvas: None,
     }
 }
 

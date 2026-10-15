@@ -21,7 +21,8 @@ interface ConsoleConversationLifecycleInput {
 export function useConsoleConversationLifecycle({ conversation, root, shell, workspace }: ConsoleConversationLifecycleInput) {
   const task = useTaskRuntime({
     navigation: {
-      navigate: shell.navigate,
+      confirmLeave: shell.confirmLeave,
+      navigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
       withLeaveGuard: shell.withLeaveGuard,
       setActiveThreadId: workspace.setActiveThreadId,
       setRouteDirect: root.setRouteDirect,

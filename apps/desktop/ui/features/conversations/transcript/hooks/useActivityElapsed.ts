@@ -5,15 +5,19 @@ function formatElapsed(seconds: number): string {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/** Tracks a visible running indicator and always releases its interval. */
-export function useActivityElapsed(running: boolean): string {
-  const [seconds, setSeconds] = useState(0);
+/**
+ * Elapsed time since `startedAt` (epoch ms), derived from the clock on every tick so a remount
+ * (tab or worktree switch) or a throttled background timer never resets or slows it. Without a
+ * known start it counts from mount. Always releases its interval.
+ */
+export function useActivityElapsed(startedAt: number | null): string {
+  const [mountedAt] = useState(Date.now);
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    if (!running) return undefined;
-    const interval = window.setInterval(() => setSeconds((current) => current + 1), 1000);
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
-  }, [running]);
+  }, []);
 
-  return formatElapsed(seconds);
+  return formatElapsed(Math.max(0, Math.floor((now - (startedAt ?? mountedAt)) / 1000)));
 }

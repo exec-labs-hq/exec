@@ -54,7 +54,7 @@ export function ConsoleComposerSurface({
       hasDocument={conversation.documentTarget != null}
       renderTaskSurface={() => (
         <>
-          {/* A running document request keeps its progress and decisions in every composer. */}
+          {/* A running document or Canvas request keeps its progress and decisions in every composer. */}
           <ComposerOperationStrip status={conversation.operationStatus ?? null} />
           <TaskComposer
             {...task.runtime}

@@ -1,13 +1,13 @@
-import type {
-  HarnessEventEnvelope,
-  MessageDeltaEvent,
-} from '../../../../../../../packages/core/src/harness-host/protocol.js';
+import type { HarnessEventEnvelope } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
+import { savedReasoningItemIds } from './reasoning.js';
 
 export interface TurnDeltaTail {
   conversationId: string;
   execTurnId: string;
   itemId: string;
+  /** Live reasoning ("thinking") rather than answer text; absent for answer text. */
+  reasoning?: true;
   baselineAssistantSequence: number;
   text: string;
   bytes: number;
@@ -46,13 +46,21 @@ export function createTurnDeltaTail(input: Omit<TurnDeltaTail, 'bytes'>): TurnDe
 export interface DeltaFragment {
   execTurnId: string;
   itemId: string;
+  /** Live reasoning rather than answer text; absent for answer text. */
+  reasoning?: true;
   text: string;
 }
 
-export function eventMessageDelta(event: HarnessEventEnvelope): DeltaFragment | null {
-  if (event.event.kind !== 'message_delta' || !event.execTurnId) return null;
-  const delta = event.event as MessageDeltaEvent;
-  return { execTurnId: event.execTurnId, itemId: delta.itemId, text: delta.text };
+/** One live text fragment, answer or reasoning, from a harness event. */
+export function eventDeltaFragment(event: HarnessEventEnvelope): DeltaFragment | null {
+  const delta = event.event;
+  if ((delta.kind !== 'message_delta' && delta.kind !== 'reasoning_delta') || !event.execTurnId) return null;
+  return {
+    execTurnId: event.execTurnId,
+    itemId: delta.itemId,
+    ...(delta.kind === 'reasoning_delta' ? { reasoning: true as const } : {}),
+    text: delta.text,
+  };
 }
 
 export function applyDeltaFragments(
@@ -66,7 +74,8 @@ export function applyDeltaFragments(
     const index = next.findIndex(
       (tail) => tail.conversationId === conversationId
         && tail.execTurnId === fragment.execTurnId
-        && tail.itemId === fragment.itemId,
+        && tail.itemId === fragment.itemId
+        && tail.reasoning === fragment.reasoning,
     );
     if (index >= 0) {
       next[index] = appendTurnDeltaTail(next[index]!, fragment.text);
@@ -76,6 +85,7 @@ export function applyDeltaFragments(
       conversationId,
       execTurnId: fragment.execTurnId,
       itemId: fragment.itemId,
+      ...(fragment.reasoning ? { reasoning: true as const } : {}),
       baselineAssistantSequence: baselineFor(fragment),
       text: fragment.text,
     }));
@@ -104,8 +114,17 @@ export function visibleDeltaTails(
   conversationId: string,
 ): TurnDeltaTail[] {
   const saved = savedAssistantItemIds(items);
+  // Only needed while reasoning is live, and it reads every activity item.
+  const reasoned = tails.some((tail) => tail.reasoning)
+    ? savedReasoningItemIds(items)
+    : new Set<string>();
   return tails.filter((tail) => {
     if (tail.conversationId !== conversationId) return false;
+    // Live reasoning ends when its own saved text arrives, or once the turn's answer is saved.
+    if (tail.reasoning) {
+      return !reasoned.has(tail.itemId)
+        && newestAssistantSequence(items, tail.execTurnId) <= tail.baselineAssistantSequence;
+    }
     if (saved.has(tail.itemId)) return false;
     if (saved.size > 0) return true;
     return newestAssistantSequence(items, tail.execTurnId) <= tail.baselineAssistantSequence;

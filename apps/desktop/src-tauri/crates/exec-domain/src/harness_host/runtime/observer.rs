@@ -1,5 +1,6 @@
 //! Native event observation and durable transcript projection.
 
+use super::canvas_admission::flip_canvas_closing;
 use super::*;
 use crate::store::ledger::QuarantineDiagnostic;
 
@@ -18,6 +19,7 @@ pub(crate) struct RuntimeEventObserver {
     pub(super) retired_scoped_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(super) background_liveness: Arc<BackgroundLiveness>,
     pub(super) worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
+    pub(super) canvas_mcp: Arc<dyn CanvasMcpCapabilityPort>,
 }
 
 impl RuntimeEventObserver {
@@ -90,10 +92,24 @@ impl EventObserver for RuntimeEventObserver {
                 .get_mut(conversation_id)
                 .filter(|owner| owner.user_id == self.user_id);
             let is_scoped_session = owner.is_some();
+            // A turn that ended or a session error ends a Canvas grant. The flip happens inside this
+            // existing lock section; the revoke runs after the lock is released.
+            let ends_canvas_grant = matches!(
+                &envelope.event,
+                protocol::HarnessEvent::SessionErrorEvent(_)
+            ) || matches!(&envelope.event,
+                protocol::HarnessEvent::TurnEvent(turn) if turn.status != protocol::TurnEventStatus::Started);
+            let mut revoked = None;
             let invalid_decision = owner.is_some_and(|owner| {
-                document_decisions::record_document_event(owner, &envelope.event).is_err()
+                if ends_canvas_grant {
+                    revoked = flip_canvas_closing(owner, conversation_id);
+                }
+                document_decisions::record_decision_event(owner, &envelope.event).is_err()
             });
             drop(sessions);
+            if revoked.is_some() {
+                self.canvas_mcp.revoke_session(conversation_id);
+            }
             if is_scoped_session {
                 if invalid_decision {
                     envelope.event = serde_json::from_value(serde_json::json!({

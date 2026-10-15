@@ -261,6 +261,7 @@ pub(crate) fn dispatch_verified_delegated_file(
         // subscriber id is only a bounded event-routing fallback.
         subscriber_id: format!("file-worker:{}", actor.worker_id),
         delegated_actor: Some(actor.clone()),
+        control: None,
     };
     let result = dispatch_unary(services, &context, name, payload)?;
     Ok(if filter_status_to_worker {
@@ -286,6 +287,7 @@ fn dispatch(
         principal,
         subscriber_id: job.subscriber_id.clone(),
         delegated_actor: delegated.map(|(actor, _)| actor.clone()),
+        control: None,
     };
     match dispatch_unary(services, &context, &name, payload) {
         Ok(result) => success(
@@ -306,9 +308,7 @@ fn stream_response(
     request: &exec_protocol::generated::StreamRequest,
     stream_requests: &StreamRequests,
 ) -> Option<serde_json::Value> {
-    if !stream_requests.begin(&request.request_id) {
-        return None;
-    }
+    let cancelled = stream_requests.begin(&request.request_id)?;
     let request_id = request.request_id.clone();
     let outcome = if job.remote_test {
         Err(policy::local_only_error())
@@ -329,9 +329,17 @@ fn stream_response(
                             principal,
                             subscriber_id: job.subscriber_id.clone(),
                             delegated_actor: None,
+                            control: Some(crate::dispatch::RequestControl {
+                                cancelled,
+                                received_at: job.received_at,
+                            }),
                         };
                         if crate::dispatch::pty::supports(&name) {
                             crate::dispatch::pty::dispatch_stream(
+                                services, &context, &name, payload,
+                            )
+                        } else if crate::dispatch::canvas_stream::supports(&name) {
+                            crate::dispatch::canvas_stream::dispatch_canvas_stream(
                                 services, &context, &name, payload,
                             )
                         } else if crate::dispatch::harness_stream::supports(&name) {

@@ -87,3 +87,32 @@ test('a running document request is cancelled from the prompt box, with or witho
     expect(cancel()).toBeNull();
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
+
+test('a focused Canvas keeps the ordinary draft-bearing composer and sends to the chat', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const ensure = vi.fn(async () => ({ binding: { sessionId: 'chat' }, models: [], commands: [] }));
+  const chatSend = vi.fn();
+  const props = {
+    active: true, dockRef: createRef(), dockInsets: { left: 0, right: 0 },
+    sidebarOpen: false, showRight: false, voiceMode: false, hasTaskConversation: false, hasActiveThread: true,
+    task: { scopeId: null, runtime: {} }, voice: {},
+    conversation: {
+      activeHarnessId: 'codex', activeModelId: 'gpt-6.1-sol', activeConversationId: 'chat',
+      isWorking: false, isUnavailable: false, onLoadModels: async () => [], onEnsureSession: ensure,
+      onSubmitText: chatSend, onInvokeCommand: vi.fn(), onInterrupt: vi.fn(), onOpenAgentSettings: vi.fn(),
+      initialText: 'Design a pricing page.',
+      canvasContextTabId: 'canvas',
+    },
+  } as unknown as ConsoleComposerSurfaceProps;
+  try {
+    await act(async () => root.render(<ConsoleComposerSurface {...props} />));
+    const input = host.querySelector('textarea');
+    expect(input?.placeholder ?? '').not.toContain('Pricing');
+    await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(ensure).toHaveBeenCalledOnce();
+    expect(chatSend.mock.calls[0]?.[0]).toBe('Design a pricing page.');
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});

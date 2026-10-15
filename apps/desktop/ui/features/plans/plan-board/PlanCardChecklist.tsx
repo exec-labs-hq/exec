@@ -51,7 +51,7 @@ export function PlanCardChecklist({
                 aria-expanded={expanded}
                 aria-controls={itemsId}
                 onClick={() => toggle(file.name)}
-                className="interactive-surface flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 pl-3 text-left text-[12px] leading-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 pl-3 text-left text-[12px] leading-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
               >
                 <span aria-hidden="true" className={`flex shrink-0 text-muted-foreground transition-transform duration-(--duration-fast) ${expanded ? 'rotate-90' : ''}`}>
                   <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
@@ -66,7 +66,7 @@ export function PlanCardChecklist({
                 aria-label={`Open ${title}`}
                 title={`Open ${title}`}
                 onClick={() => onOpenFile(file.name)}
-                className="ml-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-compact-control text-muted-foreground opacity-0 transition-opacity duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 group-hover/row:opacity-100"
+                className="ml-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-compact-control text-muted-foreground opacity-0 transition-opacity duration-(--duration-fast) hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 group-hover/row:opacity-100"
               >
                 <Icon icon={OpenRefGlyph} size="xsm" color="inherit" />
               </button>

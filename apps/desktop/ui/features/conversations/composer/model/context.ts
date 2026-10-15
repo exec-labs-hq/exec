@@ -51,6 +51,10 @@ export interface ComposerSendFailure {
 /** Shown when a failure carries no message a person could act on. */
 export const SEND_FAILURE_FALLBACK = 'Try sending it again.';
 
+/** Icon family of a chip; a chip with a glyph is shown on its own, never folded into "N findings". */
+export type ComposerContextGlyph =
+  | 'document' | 'frame' | 'image' | 'shape' | 'group' | 'text' | 'mention' | 'more' | 'here';
+
 export interface ComposerContextItem {
   /** Stable per source item, so attaching the same item twice is one chip. */
   id: string;
@@ -58,13 +62,14 @@ export interface ComposerContextItem {
   label: string;
   /** The full label on hover, for when the chip had to truncate. */
   detail: string;
-  /** What is actually sent, ahead of the person's own words. */
+  /** What is actually sent, ahead of the person's own words. Empty means the chip only labels structure. */
   text: string;
+  glyph?: ComposerContextGlyph;
 }
 
 /** The message a submit actually carries: attachments first, then the ask. */
 export function withContext(items: readonly ComposerContextItem[], typed: string): string {
-  if (items.length === 0) return typed;
-  const attached = items.map((item) => item.text).join("\n\n---\n\n");
+  const attached = items.map((item) => item.text).filter((text) => text !== '').join("\n\n---\n\n");
+  if (attached === '') return typed;
   return typed ? `${attached}\n\n---\n\n${typed}` : attached;
 }

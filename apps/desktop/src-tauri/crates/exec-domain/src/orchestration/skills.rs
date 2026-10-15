@@ -4,6 +4,7 @@
 //! catalog so filesystem ownership rules stay narrow and auditable.
 
 mod browse;
+mod canvas_guide;
 mod catalog;
 mod computer_use;
 mod discovery;

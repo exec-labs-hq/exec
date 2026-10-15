@@ -1,0 +1,65 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { AliasOptions, Plugin } from 'vite';
+
+const PACKAGES = [
+  'scene-graph', 'core', 'kiwi', 'fig', 'pen',
+  'design-jsx', 'dom-css', 'emit', 'input', 'sync',
+] as const;
+const FONTS = [
+  'Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf',
+  'Inter-Bold.ttf', 'Inter-ExtraBold.ttf', 'NotoNaskhArabic-Regular.ttf',
+] as const;
+
+/** Resolve the copied browser packages without importing privileged hosts. */
+export function studioAliases(repositoryRoot: string): AliasOptions {
+  const source = (name: string, file: string) =>
+    path.join(repositoryRoot, 'packages/studio/packages', name, 'src', file);
+  return [
+    { find: /^@exec-studio\/dom-css\/jsx-runtime$/, replacement: source('dom-css', 'import/jsx/runtime.ts') },
+    { find: /^@exec-studio\/dom-css\/jsx-dev-runtime$/, replacement: source('dom-css', 'import/jsx/dev-runtime.ts') },
+    { find: /^@exec-studio\/sync\/layer-tree$/, replacement: source('sync', 'tree/layer-tree.ts') },
+    { find: /^@exec-studio\/sync\/tree\/(.+)$/, replacement: source('sync', 'shared-tree/$1') },
+    ...PACKAGES.flatMap(name => [
+      { find: new RegExp(`^#${name}/(.+)$`), replacement: source(name, '$1') },
+      { find: new RegExp(`^@exec-studio/${name}$`), replacement: source(name, 'index.ts') },
+      { find: new RegExp(`^@exec-studio/${name}/(.+)$`), replacement: source(name, '$1') },
+    ]),
+  ];
+}
+
+/** Fixed URLs retain copied FontManager paths and the single local WASM owner. */
+export function studioAssets(repositoryRoot: string): Plugin {
+  const studio = path.join(repositoryRoot, 'packages/studio');
+  const wasm = path.join(studio, 'node_modules/canvaskit-wasm/bin/canvaskit.wasm');
+  const assets = new Map<string, { filename: string; source: string; mime: string }>();
+  assets.set('/studio/canvaskit.wasm', {
+    filename: 'studio/canvaskit.wasm', source: wasm, mime: 'application/wasm',
+  });
+  for (const face of FONTS) {
+    const source = path.join(studio, 'packages/core/assets', face);
+    assets.set(`/studio/fonts/${face}`, { filename: `studio/fonts/${face}`, source, mime: 'font/ttf' });
+    assets.set(`/${face}`, { filename: face, source, mime: 'font/ttf' });
+  }
+  return {
+    name: 'studio-browser-assets',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return next();
+        const asset = assets.get(request.url?.split('?')[0] ?? '');
+        if (!asset) return next();
+        void readFile(asset.source).then(bytes => {
+          response.setHeader('Content-Type', asset.mime);
+          response.setHeader('Content-Length', bytes.byteLength);
+          response.setHeader('Cache-Control', 'max-age=31536000, immutable');
+          response.end(request.method === 'HEAD' ? undefined : bytes);
+        }, next);
+      });
+    },
+    async generateBundle() {
+      for (const asset of assets.values()) {
+        this.emitFile({ type: 'asset', fileName: asset.filename, source: await readFile(asset.source) });
+      }
+    },
+  };
+}

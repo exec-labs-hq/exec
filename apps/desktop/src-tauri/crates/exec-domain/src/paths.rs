@@ -9,6 +9,8 @@ pub struct VisibleRoots {
     pub root: PathBuf,
     pub repositories: PathBuf,
     pub worktrees: PathBuf,
+    /// Unsaved canvases, grouped by repository and worktree. Outside every git checkout.
+    pub drafts: PathBuf,
     pub memory: PathBuf,
 }
 
@@ -38,6 +40,7 @@ impl VisibleRoots {
         Self {
             repositories: root.join("repositories"),
             worktrees: root.join("worktrees"),
+            drafts: root.join("drafts"),
             memory: root.join("memory"),
             root,
         }
@@ -83,6 +86,24 @@ pub fn allocate_worktree_path(
         .join(safe_path_component(thread_id))
 }
 
+/// The worktree's drafts folder: `<root>/drafts/<repository>/<thread>`, outside
+/// `<root>/worktrees/<repository>/<thread>` (see `allocate_worktree_path`). `None` for a path Exec did not
+/// allocate, so a draft can never land beside an arbitrary folder.
+pub fn drafts_path_for_worktree(worktree: &Path) -> Option<PathBuf> {
+    let repository = worktree.parent()?;
+    let worktrees = repository.parent()?;
+    if worktrees.file_name()? != "worktrees" {
+        return None;
+    }
+    Some(
+        worktrees
+            .parent()?
+            .join("drafts")
+            .join(repository.file_name()?)
+            .join(worktree.file_name()?),
+    )
+}
+
 pub fn allocate_archive_receipt_path(
     roots: &PrivateRoots,
     repository_name: &str,
@@ -121,6 +142,35 @@ fn repository_directory_name(repository_name: &str, repository_id: &str) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allocated_worktrees_have_separate_drafts_folders_beside_the_worktrees() {
+        let roots = VisibleRoots::from_home(Path::new("/Users/example"));
+        let worktree = allocate_worktree_path(&roots, "My App", "abc123", "thread-1");
+        let expected = roots.drafts.join("My App-abc123/thread-1");
+        assert_eq!(drafts_path_for_worktree(&worktree), Some(expected));
+        let sibling = allocate_worktree_path(&roots, "My App", "abc123", "thread-2");
+        assert_ne!(
+            drafts_path_for_worktree(&sibling),
+            drafts_path_for_worktree(&worktree)
+        );
+        assert_eq!(
+            drafts_path_for_worktree(&sibling),
+            Some(roots.drafts.join("My App-abc123/thread-2"))
+        );
+    }
+
+    #[test]
+    fn a_path_exec_did_not_allocate_has_no_drafts_folder() {
+        for path in [
+            "/",
+            "/Users/example",
+            "/Users/example/project",
+            "/tmp/a/b/c",
+        ] {
+            assert_eq!(drafts_path_for_worktree(Path::new(path)), None, "{path}");
+        }
+    }
 
     #[test]
     fn private_roots_never_resolve_below_the_visible_root() {

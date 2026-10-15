@@ -31,6 +31,12 @@ Use `interactive-card` for bordered cards and empty-state surfaces. Its gradient
 underlay fades over the existing background without changing layout or elevation.
 Keep each control's visible keyboard focus ring and its existing selected state.
 
+Keep reading surfaces quiet: tool-call, Input/Output, Thought, Result and detail
+disclosure headers, section labels, and read-only output lines have no hover wash.
+Preserve their disclosure controls and visible keyboard focus. Reserve hover
+surfaces for actionable buttons, menus and navigation rows, and keep a card's
+highlight on its outer surface rather than adding washes to nested content.
+
 Both utilities live in `interaction.css` and use the `--interaction-*` tokens
 from `index.css`. They exclude disabled and semantically selected controls, gate
 pointer feedback on hover-capable input, and honor reduced motion. Destructive

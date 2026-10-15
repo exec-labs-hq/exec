@@ -1,3 +1,5 @@
+import { ErrorNotice, type ErrorNoticeAction } from '../../../../components/ErrorNotice.js';
+
 /** One setting: explanatory copy on the left and its control on the right. */
 export function SettingsRow({
   title,
@@ -68,6 +70,11 @@ export function SettingsEmpty({
 }
 
 /** A failure the user can act on. Always announced, never only coloured. */
-export function SettingsError({ message }: { message: string }): React.JSX.Element {
-  return <p role="alert" className="mt-3 type-caption text-danger">{message}</p>;
+export function SettingsError({ message, title = 'Settings need attention', action, onDismiss }: {
+  message: string;
+  title?: string;
+  action?: ErrorNoticeAction;
+  onDismiss?: () => void;
+}): React.JSX.Element {
+  return <ErrorNotice title={title} description={message} action={action} onDismiss={onDismiss} className="mt-3" />;
 }

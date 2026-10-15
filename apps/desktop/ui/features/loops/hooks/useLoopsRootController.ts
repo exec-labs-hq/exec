@@ -24,8 +24,12 @@ export function useLoopsRootController({
   draftProjectId,
   draftNotice,
   onNavigate,
+  onConfirmLeave,
+  onNavigateAfterLeaveConfirmed,
 }: LoopsRootProps) {
   const mounted = useRef(true);
+  const routeRef = useRef(route);
+  routeRef.current = route;
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
   const { loops, refresh } = useLoops();
   const [busy, setBusy] = useState(false);
@@ -51,11 +55,11 @@ export function useLoopsRootController({
     if (route.kind === 'new' && draftNotice) setNotice(draftNotice);
   }, [draftNotice, route.kind]);
 
-  const run = useCallback(async (work: () => Promise<void>, success?: string): Promise<void> => {
+  const run = useCallback(async (work: () => Promise<void | false>, success?: string): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
-      await work();
+      if (await work() === false) return;
       if (!mounted.current) return;
       await refresh();
       if (success) setNotice(success);
@@ -93,11 +97,15 @@ export function useLoopsRootController({
     setConfirmDelete(null);
     if (!target) return;
     void run(async () => {
+      if (!(await onConfirmLeave()) || !mounted.current) return false;
       await loopArchive(target.id, target.version);
       if (!mounted.current) return;
-      onNavigate('loops');
+      const currentRoute = routeRef.current;
+      if (currentRoute.kind === 'loop' && currentRoute.loopId === target.id) {
+        onNavigateAfterLeaveConfirmed('loops');
+      }
     }, 'Loop deleted');
-  }, [confirmDelete, onNavigate, run]);
+  }, [confirmDelete, onConfirmLeave, onNavigateAfterLeaveConfirmed, run]);
 
   const dismiss = useCallback(() => {
     setError(null);

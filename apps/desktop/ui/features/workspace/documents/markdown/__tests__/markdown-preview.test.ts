@@ -137,18 +137,28 @@ test('a heading is addressed the same way in the rendered document as in the edi
     '',
   ].join('\n');
 
-  const state = EditorState.create({
+  let state = EditorState.create({
     doc: plan,
     extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })],
   });
   // An editor keeps parsing in the background, but this state has no view. The
   // parser stops at a wall-clock budget, so on a busy machine the tree can be cut
   // short. Finish the parse so the test depends on the document, not on timing.
-  ensureSyntaxTree(state, state.doc.length, 10_000);
+  assert.ok(ensureSyntaxTree(state, state.doc.length, 10_000));
+  // Completing the mutable parse context does not replace the old state tree.
+  state = state.update({}).state;
   const editor = deriveStructure(state);
   const html = render(plan);
 
   const addresses = [...html.matchAll(/data-address="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(addresses, editor.headings.map((heading) => heading.address));
   assert.deepEqual(addresses, ['s1', 's1/s1', 's1/s2', 's1/s2/s1']);
+});
+
+test('a headless outline includes headings beyond the editor initial parse viewport', async () => {
+  const { markdownStructure } = await import('../model/markdown.js');
+  const content = '# Intro\n\n' + 'Long paragraph content. '.repeat(1_000)
+    + '\n\n## Details\n\n## Verification\n\n### Recovery\n';
+  assert.deepEqual(markdownStructure(content).headings.map((heading) => heading.address),
+    ['s1', 's1/s1', 's1/s2', 's1/s2/s1']);
 });

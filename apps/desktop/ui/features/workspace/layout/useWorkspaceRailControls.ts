@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import {
   isWorkspaceRightPanelVisible,
@@ -38,10 +38,13 @@ export function useWorkspaceRailControls({
     setWorkspaceRailVisibility,
   } = port;
 
+  const previousHasSplitRef = useRef(hasWorkspaceSplit);
+
   useLayoutEffect(() => {
-    if (!hasWorkspaceSplit) return;
+    const previous = previousHasSplitRef.current;
+    previousHasSplitRef.current = hasWorkspaceSplit;
     setWorkspaceRailVisibility((current) => (
-      reconcileWorkspaceRailVisibility(current, hasWorkspaceSplit)
+      reconcileWorkspaceRailVisibility(current, hasWorkspaceSplit, previous)
     ));
   }, [hasWorkspaceSplit, setWorkspaceRailVisibility, visibility]);
 

@@ -18,6 +18,8 @@ const API_POLL_INTERVAL_MS = 250;
 const API_REQUEST_TIMEOUT_MS = 2_000;
 const TERM_GRACE_MS = 5_000;
 const KILL_GRACE_MS = 2_000;
+/** How long a service's last output may take to arrive once its process has exited. */
+const EXIT_OUTPUT_GRACE_MS = 500;
 const OUTPUT_LINE_LIMIT = 512;
 const OUTPUT_TAIL_LIMIT = 64;
 const OUTPUT_PENDING_LIMIT = 8 * 1024;
@@ -169,14 +171,24 @@ function startService({ label, args, cwd, env, write, spawnProcess = spawn }) {
   child.stdout?.on('data', (chunk) => multiplexer.append(chunk));
   child.stderr?.on('data', (chunk) => multiplexer.append(chunk));
   service.completion = new Promise((resolve) => {
+    let exitTimer = null;
     const settle = (result) => {
       if (service.result) return;
+      clearTimeout(exitTimer);
       multiplexer.flush();
       service.result = result;
       resolve(result);
     };
     child.once('error', (error) => settle({ code: null, signal: null, error: redactDevelopmentOutput(error.message) }));
     child.once('close', (code, signal) => settle({ code, signal, error: null }));
+    // `close` waits for every holder of the output pipes, and a descendant that outlives the service
+    // leader (tauri dev dying while its beforeDevCommand lives on) holds them forever. The leader's exit
+    // is what ends the service: its group is stopped with it, and `close` only gets a moment to deliver
+    // the last output.
+    child.once('exit', (code, signal) => {
+      signalService(service, 'SIGTERM', write);
+      exitTimer = setTimeout(() => settle({ code, signal, error: null }), EXIT_OUTPUT_GRACE_MS);
+    });
   });
   return service;
 }

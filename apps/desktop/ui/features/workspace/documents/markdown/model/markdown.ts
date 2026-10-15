@@ -1,6 +1,5 @@
 import { GFM, parser } from '@lezer/markdown';
 import { EditorState } from '@codemirror/state';
-import { markdown as markdownLanguage, markdownLanguage as markdownBase } from '@codemirror/lang-markdown';
 
 import {
   deriveStructure,
@@ -28,10 +27,7 @@ export const MARKS = new Set([
 /** Derives editor-compatible outline addresses without mounting an editor. */
 export function markdownStructure(content: string): CanvasStructure {
   if (content.length === 0) return EMPTY_STRUCTURE;
-  return deriveStructure(EditorState.create({
-    doc: content,
-    extensions: [markdownLanguage({ base: markdownBase, extensions: [GFM] })],
-  }));
+  return deriveStructure(EditorState.create({ doc: content }), markdown.parse(content));
 }
 
 export function markdownTree(content: string) {

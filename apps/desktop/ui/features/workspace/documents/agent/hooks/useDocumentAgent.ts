@@ -36,7 +36,10 @@ export function useDocumentAgent(io: DocumentAgentIO): DocumentAgent {
   }, [run, runtime]);
   const stop = useCallback((): void => {
     const current = runtime.stateRef.current.run;
-    if (!current || !canStopDocumentRun(current.phase)) return;
+    if (!current) return;
+    // A close click retries the held recovery; the tab still owns any live writer.
+    if (current.phase === 'blocked') { current.recovery?.onRetry(); return; }
+    if (!canStopDocumentRun(current.phase)) return;
     runtime.stoppedRef.current = true;
     const handle = runtime.handleRef.current;
     if (!handle) {

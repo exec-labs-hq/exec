@@ -1,11 +1,12 @@
+import type { OpenOutputBlock } from '../model/output-open.js';
 import { useEffect, useState, type JSX } from 'react';
 
-import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
 import type { WorkspaceFileLinkPort } from '../model/thread-primitives.js';
 import {
   formatTurnOutcome,
+  parseHarnessActivity,
   turnOutcome,
   type HarnessTranscriptTurn,
 } from '../model/harness-transcript/public.js';
@@ -14,11 +15,15 @@ import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
 import type { WorktreeCompletionSummary } from '../model/completion-summary.js';
 import type { TaskMarker } from '../model/task-markers.js';
-import { toolChipText } from '../model/tool-presentation.js';
+import { toolIoSections, toolChipText } from '../model/tool-presentation.js';
 import { TaskDelimiter } from './TaskDelimiter.js';
 import { TaskCompletionSummary } from './TaskCompletionSummary.js';
 import { TranscriptItem } from './TranscriptItem.js';
 import { ToolCallRow } from './ToolCallRow.js';
+import { ToolDisclosureScope } from './ToolDisclosureScope.js';
+import { ThreadReasoning } from './ThreadReasoning.js';
+import { reasoningText } from '../model/reasoning.js';
+import { serializeTurnResponse } from '../model/turn-response-copy.js';
 
 const FINALIZING_WATCHDOG_MS = 4000;
 
@@ -38,7 +43,7 @@ interface TranscriptTurnProps {
     attachmentIndex: number,
   ) => Promise<void>;
   onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
-  onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
+  onOpenOutput?: OpenOutputBlock;
   onViewChanges?: () => void;
   onReviewChanges?: () => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
@@ -137,50 +142,85 @@ export function TranscriptTurn({
       />
     );
   };
+  const hasToolDetails = turn.rows.some((row) => {
+    const items = row.kind === 'activity_run' ? row.items
+      : row.kind === 'item' && parseHarnessActivity(row.item) ? [row.item] : [];
+    return items.some((item) => toolIoSections(item.contentBlocks).length > 0);
+  });
+  const hasCopyableResponse = turn.rows.some((row) => {
+    if (row.kind === 'activity_run') return true;
+    if (row.kind === 'item') {
+      return (
+        row.item.kind === 'assistant_message' ||
+        row.item.kind === 'error' ||
+        Boolean(parseHarnessActivity(row.item))
+      );
+    }
+    return false;
+  });
+  const handleCopyAllResponse = async (): Promise<void> => {
+    const text = serializeTurnResponse(turn);
+    if (!text || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Ignore clipboard write failures gracefully
+    }
+  };
   const content = (
     <section className="flex w-full min-w-0 flex-col gap-2" aria-label="Coding task">
       {turn.userItem && renderItem(turn.userItem)}
-      {turn.rows.map((row) => row.kind === 'item' ? renderItem(row.item) : (
-        <div key={`activity:${row.items[0]?.id ?? turn.id}`} className="flex w-full min-w-0 flex-col gap-1">
-          {row.activities.map((activity, index) => {
-            // Activities and their items are built in step, so the payload for
-            // one call is the item at the same index.
-            const source = row.items[index] ?? row.items[0];
-            const blocks = source?.contentBlocks ?? [];
-            return (
-              <ToolCallRow
-                key={activity.id}
-                label={activity.label}
-                chip={toolChipText(activity.detail, blocks)}
-                status={activity.status}
-                blocks={blocks}
-                {...(onOpenOutput ? { onOpenOutput } : {})}
-              />
-            );
-          })}
-        </div>
-      ))}
-      {isSaving && (
-        <LoadingIndicator
-          label="Saving the latest response"
-          className="type-hint normal-case tracking-normal text-muted-foreground"
-        />
-      )}
-      {materializedOutcome && !isSaving && (
-        showsChangeSummary ? (
-          <TaskCompletionSummary summary={summaryForTurn} onViewChanges={onViewChanges} onReviewChanges={onReviewChanges} />
-        ) : (
-          <div className={`type-hint normal-case tracking-normal ${materializedOutcome.tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}>
-            <p>{materializedOutcome.primary}</p>
-            {materializedOutcome.secondary && <p>{materializedOutcome.secondary}</p>}
+      <ToolDisclosureScope
+        key={`${conversationId}:${turn.id}`}
+        hasToolDetails={hasToolDetails}
+        onCopyAllResponse={hasCopyableResponse ? handleCopyAllResponse : undefined}
+      >
+        {turn.rows.map((row) => row.kind === 'item' ? renderItem(row.item)
+          : row.kind === 'reasoning' ? <ThreadReasoning key={row.item.id} text={reasoningText(row.item)} /> : (
+          <div key={`activity:${row.items[0]?.id ?? turn.id}`} className="flex w-full min-w-0 flex-col gap-1">
+            {row.activities.map((activity, index) => {
+              // Activities and their items are built in step, so the payload for
+              // one call is the item at the same index.
+              const source = row.items[index] ?? row.items[0];
+              const blocks = source?.contentBlocks ?? [];
+              return (
+                <ToolCallRow
+                  key={activity.id}
+                  label={activity.label}
+                  chip={toolChipText(activity.detail, blocks)}
+                  status={activity.status}
+                  blocks={blocks}
+                  timeline={row.activities.length > 1
+                    ? (index < row.activities.length - 1 ? 'continue' : 'end')
+                    : undefined}
+                  {...(onOpenOutput ? { onOpenOutput } : {})}
+                />
+              );
+            })}
           </div>
-        )
-      )}
-      {legacyOutcome && !isSaving && (
-        <p className={`type-hint normal-case tracking-normal ${turn.status === 'completed' ? 'text-muted-foreground' : 'text-danger'}`}>
-          {legacyOutcome}
-        </p>
-      )}
+        ))}
+        {isSaving && (
+          <LoadingIndicator
+            label="Saving the latest response"
+            className="type-hint normal-case tracking-normal text-muted-foreground"
+          />
+        )}
+        {materializedOutcome && !isSaving && (
+          showsChangeSummary ? (
+            <TaskCompletionSummary summary={summaryForTurn} onViewChanges={onViewChanges} onReviewChanges={onReviewChanges} />
+          ) : (
+            <div className={`type-hint normal-case tracking-normal ${materializedOutcome.tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}>
+              <p>{materializedOutcome.primary}</p>
+              {materializedOutcome.secondary && <p>{materializedOutcome.secondary}</p>}
+            </div>
+          )
+        )}
+        {legacyOutcome && !isSaving && (
+          <p className={`type-hint normal-case tracking-normal ${turn.status === 'completed' ? 'text-muted-foreground' : 'text-danger'}`}>
+            {legacyOutcome}
+          </p>
+        )}
+      </ToolDisclosureScope>
     </section>
   );
   if (!trailingMarkers?.length) return content;

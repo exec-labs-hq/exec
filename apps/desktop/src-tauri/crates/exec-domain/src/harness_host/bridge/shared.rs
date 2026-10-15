@@ -14,6 +14,8 @@ pub(super) struct Shared {
     pub(super) shutting_down: Mutex<bool>,
     pub(super) terminal: AtomicBool,
     pub(super) reader_finished: (Mutex<bool>, Condvar),
+    /// Physical stop facts of this epoch; independent of `Shared`, retained by Canvas slots.
+    pub(super) stop: Arc<StopWitness>,
     pub(super) next_request_id: Mutex<u64>,
     pub(super) quarantined_sessions: Mutex<HashSet<String>>,
     pub(super) active_turns: Mutex<HashMap<String, String>>,

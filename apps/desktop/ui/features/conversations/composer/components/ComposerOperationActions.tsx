@@ -1,8 +1,8 @@
-import { ArrowUpRight, FileCheck, RotateCcw, Settings, X, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, FileCheck, RotateCcw, Settings, Undo2, X, type LucideIcon } from 'lucide-react';
 import type { OperationAction, OperationActionKind } from '../model/operation-status.js';
 
 const ICONS: Record<OperationActionKind, LucideIcon> = {
-  open: ArrowUpRight, close: X, retry: RotateCcw, settings: Settings, keep: FileCheck,
+  open: ArrowUpRight, close: X, retry: RotateCcw, settings: Settings, keep: FileCheck, undo: Undo2,
 };
 
 /** Icon-only actions at the end of the row. They appear on hover or focus unless `always` is set. */

@@ -108,6 +108,16 @@
   --overlay-background: #0a0a0a;
   --overlay-border: #262626;
 
+  /* Canvas workspace presentation; artwork colors remain document data. */
+  --canvas-floor: #121316;
+  --canvas-selection: var(--primary);
+  --canvas-selection-wash: color-mix(in srgb, var(--primary) 14%, transparent);
+  --canvas-component: #9747ff;
+  --canvas-frame-label: var(--muted-foreground);
+  --canvas-placeholder-edge: color-mix(in srgb, var(--primary) 70%, transparent);
+  --canvas-panel: var(--floating-panel);
+  --canvas-panel-shadow: var(--floating-shadow);
+
   /* Coding harness & chart series tokens. Apple-inspired harmonic semantic pigments
      calibrated for dark surface contrast, avoiding harsh primary neon glare. */
   --chart-harness-claude: #d97938;
@@ -148,6 +158,7 @@
   --duration-wake: 220ms;
   --duration-segment: 260ms;
   --duration-dock: 320ms;
+  --duration-sweep: 2600ms;
 
   /*
    * The transcript sits beside a 12.5px sidebar, so a 14px caption made every
@@ -263,6 +274,9 @@
   --overlay-background: #ffffff;
   --overlay-border: rgb(0 0 0 / 14%);
 
+  --canvas-floor: #ececea;
+  --canvas-panel-shadow: 0 0 0 1px rgb(32 32 45 / 4%), 0 2px 8px rgb(32 32 45 / 10%);
+
   /* Apple-inspired refined editorial pigments on light card surface. */
   --chart-harness-claude: #b85d24;
   --chart-harness-codex: #4a58cb;
@@ -322,6 +336,13 @@
   --color-control: var(--control);
   --color-control-foreground: var(--control-foreground);
   --color-floating-panel: var(--floating-panel);
+  --color-canvas-floor: var(--canvas-floor);
+  --color-canvas-selection: var(--canvas-selection);
+  --color-canvas-selection-wash: var(--canvas-selection-wash);
+  --color-canvas-component: var(--canvas-component);
+  --color-canvas-frame-label: var(--canvas-frame-label);
+  --color-canvas-placeholder-edge: var(--canvas-placeholder-edge);
+  --color-canvas-panel: var(--canvas-panel);
   --color-aura-background: var(--aura-background);
   --color-user-message: var(--user-message);
   --color-brand-tile: var(--brand-tile);
@@ -373,6 +394,7 @@
   --shadow-panel: var(--panel-shadow);
   --shadow-control: var(--control-shadow);
   --shadow-floating: var(--floating-shadow);
+  --shadow-canvas-panel: var(--canvas-panel-shadow);
   --shadow-inset-hairline: var(--inset-hairline-shadow);
   --shadow-home-composer: var(--home-composer-shadow);
   --shadow-home-composer-focus: var(--home-composer-focus-shadow);
@@ -994,7 +1016,7 @@ svg[class*="lucide"] {
 
 /* Micro icons (12px-14px) need slightly extra stroke compensation */
 .size-3 svg.lucide,
-.size-3.5 svg.lucide,
+.size-3\.5 svg.lucide,
 [data-astryx-size='xsm'] svg.lucide,
 svg.size-3,
 svg.size-3\.5 {
@@ -1028,6 +1050,7 @@ a.text-muted-foreground svg {
     --duration-wake: 0ms;
     --duration-segment: 0ms;
     --duration-dock: 0ms;
+    --duration-sweep: 0ms;
   }
 
   *,

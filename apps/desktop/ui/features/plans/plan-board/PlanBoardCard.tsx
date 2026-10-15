@@ -48,7 +48,7 @@ export function PlanBoardCard({
         data-plan-open
         aria-label={`Open ${item.id} ${item.title}`}
         onClick={() => onOpen({ folder: item.folder, tab: 'overview' })}
-        className="interactive-surface flex w-full cursor-pointer flex-col gap-1 px-3.5 pb-3 pt-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        className="flex w-full cursor-pointer flex-col gap-1 px-3.5 pb-3 pt-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
         <span className="flex w-full items-center gap-1.5 text-[11.5px] leading-4 text-muted-foreground">
           {item.authorHarnessId !== null && (
@@ -99,7 +99,7 @@ export function PlanBoardCard({
             aria-controls={panelId}
             aria-label={`${expanded ? 'Hide' : 'Show'} checklist, ${progress} done`}
             onClick={() => setExpanded((value) => !value)}
-            className="interactive-surface group/toggle flex w-full cursor-pointer items-center gap-2.5 px-3.5 pb-3 text-[11.5px] leading-4 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            className="group/toggle flex w-full cursor-pointer items-center gap-2.5 px-3.5 pb-3 text-[11.5px] leading-4 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
           >
             <span aria-hidden="true" data-plan-progress-icon className="flex shrink-0 group-hover/toggle:text-foreground">
               <Icon icon={TaskListGlyph} size="xsm" color="inherit" />

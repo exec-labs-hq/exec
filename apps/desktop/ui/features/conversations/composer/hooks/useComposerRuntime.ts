@@ -1,4 +1,4 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 import type { ComposerContextItem, ComposerSendFailure, ComposerSubmitRequest } from '../model/contracts.js';
 import {
@@ -14,11 +14,11 @@ import { resolveComposerDraftContext } from '../model/draft-request.js';
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 type WorkspaceState = Omit<
   WorkspaceComposerDestinationStatePort,
-  'pinnedDocumentTabId' | 'pinnedTerminalTabId'
+  'pinnedDocumentTabId' | 'pinnedTerminalTabId' | 'pinnedCanvasTabId' | 'isCanvasFocused'
 >;
 type WorkspaceActions = Omit<
   WorkspaceComposerDestinationActionsPort,
-  'setPinnedDocumentTabId' | 'setPinnedTerminalTabId'
+  'setPinnedDocumentTabId' | 'setPinnedTerminalTabId' | 'setPinnedCanvasTabId'
 >;
 
 export interface ComposerRuntimeHomePort {
@@ -31,7 +31,7 @@ export interface ComposerRuntimeHomePort {
 export interface UseComposerRuntimeOptions {
   home: ComposerRuntimeHomePort;
   workspace: WorkspaceState;
-  /** A new account or workspace releases pending prefill requests. */
+  /** Opaque existing account/thread composition lifetime; a change releases a pending draft request. */
   lifetimeKey: string;
 }
 
@@ -70,6 +70,23 @@ export function useComposerRuntime({ home, workspace, lifetimeKey }: UseComposer
 }: UseComposerRuntimeActions): ComposerRuntime {
   const [pinnedPromptDocumentId, setPinnedPromptDocumentId] = useState<string | null>(null);
   const [pinnedPromptTerminalTabId, setPinnedPromptTerminalTabId] = useState<string | null>(null);
+  const [pinnedCanvasTabId, setPinnedCanvasState] = useState<string | null>(null);
+  const canvasPin = useRef<string | null>(null);
+  const latestWorkspace = useRef(workspace);
+  latestWorkspace.current = workspace;
+  const setPinnedCanvasTabId = useCallback((tabId: string | null): void => {
+    canvasPin.current = tabId;
+    setPinnedCanvasState(tabId);
+  }, []);
+  const isCanvasFocused = useCallback((tabId: string): boolean => {
+    const current = latestWorkspace.current;
+    return canvasPin.current === tabId && current.workspaceTabs.tabs.some((tab) =>
+      tab.kind === 'canvas' && tab.id === tabId && tab.threadId === current.activeThreadId);
+  }, []);
+  useEffect(() => () => setPinnedCanvasTabId(null), [workspace.activeThreadId, setPinnedCanvasTabId]);
+  useEffect(() => {
+    if (pinnedCanvasTabId && !isCanvasFocused(pinnedCanvasTabId)) setPinnedCanvasTabId(null);
+  }, [pinnedCanvasTabId, isCanvasFocused, setPinnedCanvasTabId, workspace.workspaceTabs]);
   const [workspaceComposerFocusRequest, setWorkspaceComposerFocusRequest] = useState(0);
   const [composerContext, setComposerContext] = useState<ComposerContextItem[]>([]);
   const [composerSubmitRequest, setComposerSubmitRequest] = useState<ComposerSubmitRequest | null>(null);
@@ -78,16 +95,19 @@ export function useComposerRuntime({ home, workspace, lifetimeKey }: UseComposer
     ...workspace,
     pinnedDocumentTabId: pinnedPromptDocumentId,
     pinnedTerminalTabId: pinnedPromptTerminalTabId,
+    pinnedCanvasTabId,
+    isCanvasFocused,
   }, {
     ...workspaceActions,
     setPinnedDocumentTabId: setPinnedPromptDocumentId,
     setPinnedTerminalTabId: setPinnedPromptTerminalTabId,
+    setPinnedCanvasTabId,
   });
   const draftContextId = resolveComposerDraftContext({
     taskConversationId: workspace.activeTaskConversationId,
     hasActiveThread: workspace.hasActiveThread,
     documentTabId: destination.promptDocument?.id ?? null,
-    canvasTabId: null,
+    canvasTabId: destination.promptCanvas?.id ?? null,
     ownerTabId: destination.composerOwnerTab?.id ?? null,
   });
   const draftSlot = useComposerDraftRequestSlot({ lifetimeKey, scopedTabId: draftContextId });

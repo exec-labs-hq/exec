@@ -173,7 +173,7 @@ func (g *Gateway) DecideOnce(ctx context.Context, owner Owner, key string, reque
 // when the call was provably never bought, and otherwise keeps it as
 // outcome-unknown. It detaches from the call's deadline so a slow call cannot
 // strand the claim.
-func (g *Gateway) settleClaim(ctx context.Context, owner Owner, key, token string, response DecisionResponse, callErr error) {
+func (g *Gateway) settleClaim(ctx context.Context, owner Owner, key, token string, response any, callErr error) {
 	ctx = context.WithoutCancel(ctx)
 	if callErr != nil {
 		if AsError(callErr).Kind.provablyNotPurchased() {

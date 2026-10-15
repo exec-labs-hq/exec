@@ -27,18 +27,19 @@
  * approval without the user.
  */
 
-import { AdapterError } from '../../adapter.js';
+import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type { HarnessRuntimeEventDraft } from '../../runtimeEvent.js';
 import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import {
   execMcpChildEnvironment,
-  execMcpFromEnv,
+  type ExecMcpServer,
   browserPromptPreamble,
   browserToolDeveloperInstructions,
   codexMcpArgs,
 } from '../../mcp/execMcpServer.js';
+import { execMcpForSession } from '../../mcp/execMcpForSession.js';
 import type {
   AdapterEvent,
   AdapterEventSink,
@@ -85,6 +86,9 @@ import {
   type CodexTurnResult,
 } from './protocol.js';
 import { CODEX_CAPABILITIES, mapItemStatus, mapItemToActivity } from './capabilities.js';
+import { deliveryClassForEvent } from '../../rateTrace.js';
+import { reasoningUpsert } from '../../reasoning.js';
+import { CODEX_REASONING_SUMMARY, codexReasoningDelta, codexReasoningText } from './reasoning.js';
 import {
   CODEX_APP_SERVER_ARGS,
   CODEX_PROMPT_DELIVERY,
@@ -151,6 +155,7 @@ export interface CodexAdapterOptions {
 
 /** One live Codex conversation. */
 export interface CodexSession extends AdapterSession {
+  readonly execMcp: ExecMcpServer | null | undefined;
   nativeSessionId: string | null;
   readonly client: JsonRpcClient;
   readonly channel: JsonRpcChannel;
@@ -270,8 +275,14 @@ export class CodexAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     resumeThreadId: string | null,
   ): Promise<AdapterSessionReady> {
-    const channel = this.openChannel(request);
+    const execMcp = execMcpForSession(request, CODEX_HARNESS_ID);
+    const canvas = execMcp?.canvasOnly === true;
+    if (canvas && this.sessions.has(request.sessionId)) {
+      throw new AdapterError('invalid_request', 'This coding conversation is already connecting.', true);
+    }
+    const channel = this.openChannel(request, execMcp);
     const session: CodexSession = {
+      execMcp,
       sessionId: request.sessionId,
       bindingGeneration: request.bindingGeneration,
       nativeSessionId: resumeThreadId,
@@ -298,6 +309,8 @@ export class CodexAdapter implements HarnessAdapter {
       onClose: (reason) => this.onClose(session, reason),
     });
     Object.assign(session, { client });
+    // Canvas reserves its provisional owner before asynchronous startup.
+    if (canvas) this.sessions.set(request.sessionId, session);
 
     try {
       await client.request(CODEX_METHOD.initialize, {
@@ -307,7 +320,7 @@ export class CodexAdapter implements HarnessAdapter {
       // acknowledgement that the handshake is complete. Source: ClientNotification.
       client.notify(CODEX_NOTIFY.initialized);
 
-      const thread = await this.startThread(client, request, resumeThreadId);
+      const thread = await this.startThread(client, request, resumeThreadId, execMcp);
       const threadId = thread.thread?.id;
       if (typeof threadId !== 'string' || threadId === '') {
         throw new AdapterError('native_protocol_error', 'Codex did not return a usable session.');
@@ -318,7 +331,7 @@ export class CodexAdapter implements HarnessAdapter {
       const resolvedModel = typeof thread.model === 'string' ? thread.model : request.modelId ?? null;
       Object.assign(session, { modelId: resolvedModel });
 
-      const models = await this.listModels(client);
+      const models = await this.listModels(client, execMcp);
       this.sessions.set(request.sessionId, session);
 
       return {
@@ -331,19 +344,29 @@ export class CodexAdapter implements HarnessAdapter {
       };
     } catch (error) {
       client.close('the Codex session could not be started');
-      await this.closeChannel(channel);
-      throw this.toAdapterError(error, 'Exec could not start a Codex session in this worktree.');
+      if (canvas) {
+        session.closed = true;
+        const cleanupAttempt = this.closeChannel(channel);
+        try {
+          await cleanupAttempt;
+        } catch {
+          throw new AdapterStartupCleanupError(
+            'Exec could not finish closing this Codex conversation.', session, cleanupAttempt,
+          );
+        }
+        if (this.sessions.get(request.sessionId) === session) this.sessions.delete(request.sessionId);
+      } else {
+        await this.closeChannel(channel);
+      }
+      throw this.toAdapterError(error, 'Exec could not start a Codex session in this worktree.', execMcp);
     }
   }
 
-  private openChannel(request: CreateSessionRequest): JsonRpcChannel {
+  private openChannel(
+    request: CreateSessionRequest,
+    execMcp: ExecMcpServer | null | undefined,
+  ): JsonRpcChannel {
     if (this.options.channelFactory) return this.options.channelFactory(request);
-    // A lesson writer gets no Exec tools: nothing it reads may reach one.
-    const execMcp = request.sessionMode === 'tool_free_output' ? null : execMcpFromEnv(process.env, {
-      workspacePath: request.worktreePath,
-      harnessId: CODEX_HARNESS_ID,
-      token: request.mcpToken,
-    });
     return new ChildProcessChannel({
       command: this.options.executablePath ?? 'codex',
       args: [...CODEX_APP_SERVER_ARGS, ...codexMcpArgs(execMcp)],
@@ -358,6 +381,7 @@ export class CodexAdapter implements HarnessAdapter {
       },
       logTag: CODEX_HARNESS_ID,
       spawnFn: this.options.spawnFn,
+      ...(execMcp?.canvasOnly === true ? { exitRequired: true as const } : {}),
     });
   }
 
@@ -365,11 +389,12 @@ export class CodexAdapter implements HarnessAdapter {
     client: JsonRpcClient,
     request: CreateSessionRequest,
     resumeThreadId: string | null,
+    execMcp: ExecMcpServer | null | undefined,
   ): Promise<CodexThreadResult> {
     const toolFree = request.sessionMode === 'tool_free_output';
     const developerInstructions = toolFree ? '' : [
       managedDelegationInstructions(request.delegationEnvironment),
-      browserToolDeveloperInstructions(),
+      browserToolDeveloperInstructions(execMcp),
     ]
       .filter((part): part is string => Boolean(part))
       .join('\n\n');
@@ -412,7 +437,9 @@ export class CodexAdapter implements HarnessAdapter {
    * usable, and refusing to open one because a list call failed would be a
    * worse outcome than an empty model selector.
    */
-  private async listModels(client: JsonRpcClient): Promise<HarnessModel[]> {
+  private async listModels(
+    client: JsonRpcClient, execMcp: ExecMcpServer | null | undefined,
+  ): Promise<HarnessModel[]> {
     try {
       const result = (await client.request(CODEX_METHOD.modelList, {})) as unknown as CodexModelListResult;
       return (result.data ?? [])
@@ -442,7 +469,8 @@ export class CodexAdapter implements HarnessAdapter {
           };
         });
     } catch (error) {
-      this.log(`model/list failed: ${describe(error)}`);
+      this.log(execMcp?.canvasOnly ? 'Canvas model catalog could not be read.'
+        : `model/list failed: ${describe(error)}`);
       return [];
     }
   }
@@ -458,7 +486,7 @@ export class CodexAdapter implements HarnessAdapter {
     try {
       const text = bound.toolFree
         ? exactText
-        : browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
+        : browserPromptPreamble(exactText, bound.execMcp, bound.steered);
       bound.steered = true;
       const result = (await bound.client.request(CODEX_METHOD.turnStart, {
         threadId: this.requireThreadId(bound),
@@ -469,6 +497,10 @@ export class CodexAdapter implements HarnessAdapter {
         // this turn and subsequent turns". Omitted entirely when nothing was
         // chosen, so the thread keeps whatever effort it already had.
         ...(context?.effort ? { effort: context.effort } : {}),
+        // `TurnStartParams.json` -> `summary`. Without it Codex falls back to the model's own
+        // default, which is `none` for many models, and then sends no reasoning at all. Measured
+        // against codex-cli 0.162.1: no summary means zero summaryTextDelta, `auto` streams them.
+        summary: CODEX_REASONING_SUMMARY,
       })) as unknown as CodexTurnResult;
       const turnId = result.turn?.id;
       if (typeof turnId === 'string') {
@@ -477,7 +509,7 @@ export class CodexAdapter implements HarnessAdapter {
       }
     } catch (error) {
       bound.activeExecTurnId = null;
-      throw this.toAdapterError(error, 'Codex could not start that task.');
+      throw this.toAdapterError(error, 'Codex could not start that task.', bound.execMcp);
     }
   }
 
@@ -569,18 +601,28 @@ export class CodexAdapter implements HarnessAdapter {
           bound.activeExecTurnId = null;
           return;
         }
-        this.log(`interrupt was refused (${error.message})`);
+        this.log(bound.execMcp?.canvasOnly ? 'Canvas task stop could not be confirmed.'
+          : `interrupt was refused (${error.message})`);
       }
-      throw this.toAdapterError(error, 'Codex could not confirm that the task stopped.');
+      throw this.toAdapterError(error, 'Codex could not confirm that the task stopped.', bound.execMcp);
     }
   }
 
   /** Release the child process. Safe to call twice. */
   async close(session: AdapterSession): Promise<void> {
     const bound = this.sessions.get(session.sessionId);
-    if (!bound || bound.closed) return;
+    if (!bound) return;
+    // A Canvas owner stays mapped until its channel confirms physical exit, so a
+    // manual retry reaches this same object even when `closed` is already set. Only
+    // that object may close it, and a stale Canvas handle must not release an ordinary
+    // successor with the same id. Between ordinary conversations the id is enough, as
+    // it always was.
+    const canvas = bound.execMcp?.canvasOnly === true;
+    const canvasHandle = (session as Partial<CodexSession>).execMcp?.canvasOnly === true;
+    if ((canvas || canvasHandle) && bound !== session) return;
+    if (bound.closed && !canvas) return;
     bound.closed = true;
-    this.sessions.delete(session.sessionId);
+    if (!canvas) this.sessions.delete(session.sessionId);
 
     // Release everything Codex is still blocked on, so its process can exit rather
     // than sit waiting for an answer that will never come. `cancel` rather than
@@ -591,7 +633,18 @@ export class CodexAdapter implements HarnessAdapter {
     }
     bound.pendingApprovals.clear();
     bound.client.close('the Codex session was closed');
-    await this.closeChannel(bound.channel);
+    if (!canvas) {
+      await this.closeChannel(bound.channel);
+      return;
+    }
+    try {
+      await this.closeChannel(bound.channel);
+    } catch {
+      throw new AdapterError(
+        'native_protocol_error', 'Exec could not finish closing this Codex conversation.', true,
+      );
+    }
+    if (this.sessions.get(session.sessionId) === bound) this.sessions.delete(session.sessionId);
   }
 
   async reconcile(
@@ -716,6 +769,19 @@ export class CodexAdapter implements HarnessAdapter {
         return;
       }
 
+      case CODEX_EVENT.reasoningSummaryTextDelta:
+      case CODEX_EVENT.reasoningSummaryPartAdded: {
+        const reasoning = codexReasoningDelta(method, params);
+        if (!reasoning) return;
+        this.eventCounter += 1;
+        this.emitTransient(
+          session,
+          `reasoning:${reasoning.itemId}:${session.eventEpoch}:${this.eventCounter}`,
+          reasoning,
+        );
+        return;
+      }
+
       case CODEX_EVENT.itemStarted:
       case CODEX_EVENT.itemCompleted: {
         const notification = params as unknown as CodexItemNotification;
@@ -752,6 +818,15 @@ export class CodexAdapter implements HarnessAdapter {
               });
             }
           }
+          return;
+        }
+
+        // Saved reasoning supersedes its live summary. Only a v2 transcript has a durable item.
+        if (item.type === 'reasoning') {
+          if (!completed || session.transcriptProtocol !== 'v2') return;
+          const canonicalKey = codexCanonicalKey(notification.turnId, item.id);
+          const upsert = reasoningUpsert({ canonicalKey, nativeItemId: item.id, text: codexReasoningText(item) });
+          if (upsert) await this.emitDurable(session, `upsert:${canonicalKey}:1`, upsert);
           return;
         }
 
@@ -797,7 +872,9 @@ export class CodexAdapter implements HarnessAdapter {
             code: 'native_protocol_error',
             // Codex's own words when it gave them, so the user sees what their
             // agent actually said rather than a generic substitute.
-            message: message ?? 'Codex reported a problem with this task.',
+            message: session.execMcp?.canvasOnly
+              ? 'Codex reported a problem with this Canvas task.'
+              : message ?? 'Codex reported a problem with this task.',
             retryable: true,
           },
         });
@@ -876,8 +953,10 @@ export class CodexAdapter implements HarnessAdapter {
     session.activeExecTurnId = null;
     if (session.closed) return;
     session.closed = true;
-    this.sessions.delete(session.sessionId);
-    this.log(`session ${session.sessionId} ended: ${reason}`);
+    // A logical process end keeps a Canvas owner available for physical cleanup.
+    if (session.execMcp?.canvasOnly !== true) this.sessions.delete(session.sessionId);
+    this.log(session.execMcp?.canvasOnly ? 'Canvas coding agent stopped.'
+      : `session ${session.sessionId} ended: ${reason}`);
     if (abandonedTurnId !== null) {
       // Terminal turn before the phase, mirroring the order the other packs use,
       // so the host settles the turn before the UI is told the session failed.
@@ -965,7 +1044,7 @@ export class CodexAdapter implements HarnessAdapter {
       this.options.emit(session.sessionId, adapterEvent);
       return;
     }
-    if (event.kind === 'message_delta') this.transcript.transient(session, adapterEvent);
+    if (deliveryClassForEvent(event) === 'transient') this.transcript.transient(session, adapterEvent);
     else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
       this.transcript.coalesced(session, adapterEvent);
     } else {
@@ -1042,7 +1121,18 @@ export class CodexAdapter implements HarnessAdapter {
    * A JSON-RPC error message comes from Codex and is shown; anything else is
    * replaced, because an internal message can carry a path or a token.
    */
-  private toAdapterError(error: unknown, fallback: string): AdapterError {
+  private toAdapterError(
+    error: unknown, fallback: string, execMcp?: ExecMcpServer | null,
+  ): AdapterError {
+    if (execMcp?.canvasOnly) {
+      const code = error instanceof AdapterError ? error.code
+        : error instanceof JsonRpcError ? 'native_protocol_error'
+        : error instanceof JsonRpcTransportError
+          ? error.kind === 'timeout' ? 'timeout' : 'native_protocol_error'
+          : 'internal_error';
+      return new AdapterError(code, fallback,
+        error instanceof AdapterError ? error.retryable : true);
+    }
     if (error instanceof AdapterError) return error;
     if (error instanceof JsonRpcError) {
       return new AdapterError('native_protocol_error', error.message || fallback, true);

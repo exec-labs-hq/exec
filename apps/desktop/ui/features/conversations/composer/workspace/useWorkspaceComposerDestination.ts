@@ -1,72 +1,30 @@
-import { useMemo, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useMemo } from 'react';
 
-import type { ConversationListItem } from '../../../../entities/harness/model/conversation.js';
-import type { WorkspaceTab, WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
-import type { MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import {
   launchableTerminalAgents,
   type TerminalPromptAgent,
   useTerminalAgentCatalog,
 } from '../../../terminal/public.js';
-import { type WorkspaceRailVisibility } from '../../../workspace/layout/public.js';
 import { useWorkspaceTabNavigation } from '../../../workspace/tabs/public.js';
-import { useComposerClearance, type ComposerClearance } from '../hooks/useComposerClearance.js';
+import { useComposerClearance } from '../hooks/useComposerClearance.js';
 import { usePromptDestination } from '../hooks/usePromptDestination.js';
 import {
   openPromptDocuments,
   resolvePromptDocument,
-  type PromptDestinationOptions,
   visiblePromptDocuments,
 } from '../model/prompt-destination.js';
 import {
   isComposerEligibleTabKind,
   resolveWorkspaceComposerOwner,
   workspaceComposerDockInsets,
-  type WorkspaceComposerDockInsets,
 } from './model/workspace-composer-layout.js';
 import { useMultipleConversationTargets } from './useMultipleConversationTargets.js';
 
-export interface WorkspaceComposerDestinationStatePort {
-  activeTaskConversationId: string | null;
-  activeThreadId: string | null;
-  activeWorkspaceTab: WorkspaceTab | null;
-  conversationsVersion: number;
-  hasActiveThread: boolean;
-  hasWorkspaceSplit: boolean;
-  isLive: boolean;
-  physicalLeftWorkspaceTab: WorkspaceTab | null;
-  pinnedDocumentTabId: string | null;
-  pinnedTerminalTabId: string | null;
-  primaryWorkspaceTab: WorkspaceTab | null;
-  split: { side: 'left' | 'right' } | null;
-  splitWorkspaceTab: WorkspaceTab | null;
-  splitContainerWidth: number;
-  splitLeftWidth: number | null;
-  untitledConversationTitle: string;
-  workspaceTabs: WorkspaceTabsState;
-}
-
-export interface WorkspaceComposerDestinationActionsPort {
-  createConversation: () => void;
-  openSavedConversation: (item: ConversationListItem) => Promise<boolean>;
-  setActiveThreadId: Dispatch<SetStateAction<string | null>>;
-  setPinnedDocumentTabId: (tabId: string | null) => void;
-  setPinnedTerminalTabId: (tabId: string | null) => void;
-  setWorkspaceRailVisibility: Dispatch<SetStateAction<WorkspaceRailVisibility>>;
-  setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
-}
-
-export interface WorkspaceComposerDestination {
-  activateWorkspaceTab: (id: string) => void;
-  activeFilePath: string | undefined;
-  composerClearance: ComposerClearance;
-  composerDockInsets: WorkspaceComposerDockInsets | null;
-  composerDockRef: React.RefObject<HTMLDivElement | null>;
-  composerOwnerTab: WorkspaceTab | null;
-  promptDestination: PromptDestinationOptions | undefined;
-  promptDocument: MarkdownWorkspaceTab | null;
-  promptTerminalAgents: readonly TerminalPromptAgent[];
-}
+export type { WorkspaceComposerDestination, WorkspaceComposerDestinationStatePort,
+  WorkspaceComposerDestinationActionsPort } from './model/destination-ports.js';
+import type { WorkspaceComposerDestination, WorkspaceComposerDestinationStatePort,
+  WorkspaceComposerDestinationActionsPort } from './model/destination-ports.js';
+import { useCanvasPromptDestination } from './useCanvasPromptDestination.js';
 
 /**
  * Owns the workspace-facing routing inputs for the one persistent Composer.
@@ -82,11 +40,12 @@ export function useWorkspaceComposerDestination(
       ? [state.splitWorkspaceTab, state.primaryWorkspaceTab]
       : [state.primaryWorkspaceTab, state.splitWorkspaceTab]
     : state.activeWorkspaceTab ? [state.activeWorkspaceTab] : [];
+  const canvas = useCanvasPromptDestination(state, actions, centreWorkspaceTabs);
   const visibleWorkspaceDocuments = visiblePromptDocuments(centreWorkspaceTabs);
   const composerFocusCandidate = isComposerEligibleTabKind(state.activeWorkspaceTab?.kind)
     ? state.activeWorkspaceTab
     : centreWorkspaceTabs.find((tab) => isComposerEligibleTabKind(tab?.kind)) ?? null;
-  const promptDocument = resolvePromptDocument({
+  const promptDocument = canvas.promptCanvas ? null : resolvePromptDocument({
     pinnedTabId: state.pinnedDocumentTabId,
     documents: openPromptDocuments(state.workspaceTabs.tabs, state.activeThreadId),
     focusedTab: composerFocusCandidate,
@@ -146,10 +105,17 @@ export function useWorkspaceComposerDestination(
     pinnedTerminalTabId: state.pinnedTerminalTabId,
     setPinnedDocumentTabId: actions.setPinnedDocumentTabId,
     setPinnedTerminalTabId: actions.setPinnedTerminalTabId,
+    releaseCanvasPin: canvas.releaseCanvasPin,
     openSavedConversation: actions.openSavedConversation,
     createConversation: actions.createConversation,
     tabNavigation,
   });
+  const activateWorkspaceTab = useCallback((id: string): void => {
+    const tab = state.workspaceTabs.tabs.find((item) => item.id === id);
+    if (tab?.kind === 'canvas') canvas.pinCanvas(id);
+    else if (isComposerEligibleTabKind(tab?.kind)) canvas.releaseCanvasPin();
+    tabNavigation.activateWorkspaceTab(id);
+  }, [canvas.pinCanvas, canvas.releaseCanvasPin, state.workspaceTabs, tabNavigation.activateWorkspaceTab]);
   const activeFilePath = state.activeWorkspaceTab?.kind === 'edit'
     || state.activeWorkspaceTab?.kind === 'diff'
     || state.activeWorkspaceTab?.kind === 'markdown'
@@ -157,7 +123,7 @@ export function useWorkspaceComposerDestination(
     : undefined;
 
   return {
-    activateWorkspaceTab: tabNavigation.activateWorkspaceTab,
+    activateWorkspaceTab,
     activeFilePath,
     composerClearance,
     composerDockInsets,
@@ -165,6 +131,10 @@ export function useWorkspaceComposerDestination(
     composerOwnerTab,
     promptDestination,
     promptDocument,
+    promptCanvas: canvas.promptCanvas,
+    pinCanvas: canvas.pinCanvas,
+    releaseCanvasPin: canvas.releaseCanvasPin,
+    isCanvasFocused: state.isCanvasFocused,
     promptTerminalAgents,
   };
 }

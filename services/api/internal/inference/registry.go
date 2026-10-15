@@ -10,10 +10,12 @@ import (
 // in cmd/api, so what a provider supports is visible at the wiring site rather
 // than discovered through reflection or init-time self-registration.
 type Provider struct {
-	Name    string
-	Chat    Chatter
-	Decide  Decider
-	Catalog Catalog
+	Name         string
+	Chat         Chatter
+	Decide       Decider
+	Catalog      Catalog
+	Images       ImageGenerator
+	ImageCatalog ImageCatalog
 }
 
 // Registry is the immutable set of configured providers.
@@ -32,7 +34,7 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 		if _, duplicate := registry.providers[provider.Name]; duplicate {
 			return nil, fmt.Errorf("provider %q is registered twice", provider.Name)
 		}
-		if provider.Chat == nil && provider.Decide == nil && provider.Catalog == nil {
+		if provider.Chat == nil && provider.Decide == nil && provider.Catalog == nil && provider.Images == nil && provider.ImageCatalog == nil {
 			return nil, fmt.Errorf("provider %q offers no capability", provider.Name)
 		}
 		registry.providers[provider.Name] = provider

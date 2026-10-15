@@ -1,8 +1,9 @@
+import type { OutputContentPart } from '../../../../entities/workspace-tab/model/output-content.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import { getHarnessConversationPageBefore } from '../../../../platform/tauri/harness/snapshots.js';
-import { mergeHarnessLedgerItems, mergeHarnessLedgerTurns } from '../model/ledger.js';
+import { latestTurnStartedAt, mergeHarnessLedgerItems, mergeHarnessLedgerTurns } from '../model/ledger.js';
 import {
   optimisticSettledDecision,
   pendingHarnessDecisions,
@@ -101,6 +102,11 @@ export function useHarnessThreadView({
     () => buildHarnessTranscript(sync.items, sync.turns),
     [sync.items, sync.turns],
   );
+  // A person scrolled away from the latest keeps new items pending, so the turn's item may be there.
+  const workingSince = useMemo(
+    () => latestTurnStartedAt(sync.turns, sync.items) ?? latestTurnStartedAt(sync.turns, sync.pendingItems),
+    [sync.items, sync.pendingItems, sync.turns],
+  );
   const lastTranscriptEntry = timeline.at(-1);
   const markers = useTaskMarkers({
     conversationId,
@@ -108,15 +114,17 @@ export function useHarnessThreadView({
     lastEntryKey: lastTranscriptEntry ? transcriptEntryKey(lastTranscriptEntry) : null,
   });
   const openOutputBlock = onOpenOutput
-    ? (block: HarnessContentBlock, title: string): void => {
+    ? (block: HarnessContentBlock, title: string, body?: string | null,
+      parts?: readonly OutputContentPart[]): void => {
       const presented = presentBlock(block);
       onOpenOutput({
         blockId: block.id,
         title,
-        body: presented.body,
-        artifactId: presented.artifactId,
-        mediaType: block.mediaType,
-        byteCount: block.byteCount,
+        body: body === undefined ? presented.body : body,
+        artifactId: parts ? null : presented.artifactId,
+        mediaType: parts ? 'text/plain' : block.mediaType,
+        byteCount: parts ? null : block.byteCount,
+        ...(parts ? { parts } : {}),
       });
     }
     : undefined;
@@ -163,6 +171,7 @@ export function useHarnessThreadView({
     openOutputBlock,
     timeline,
     visibleTails,
+    workingSince,
     jumpToLatest,
     loadOlder,
     ...sync,

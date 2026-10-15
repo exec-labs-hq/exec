@@ -1,22 +1,27 @@
 //! One agent session: handshake, then MCP until the peer leaves.
+//!
+//! Composed overlay: hub-scope-stage/after/session.rs (Hello helpers moved to
+//! session_hello.rs, Welcome proof, principal-specific initialize) plus exactly
+//! two admission-teardown-stage hunks (AdmissionGuard creation and the explicit
+//! drop before cancel_all). The loop, routing and framing are copied unchanged.
 
-use std::io::{self, BufReader, ErrorKind, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
 
 use exec_mcp_protocol::framing::{write_line, Line, LineReader};
-use exec_mcp_protocol::hello::{HelloFrame, HELLO_VERSION};
+use exec_mcp_protocol::hello::HelloFrame;
 use exec_mcp_protocol::jsonrpc::{self, code, Incoming, Invalid};
-use exec_mcp_protocol::limits::HELLO_TIMEOUT;
 use exec_mcp_protocol::tool::ErrorCode;
-use exec_mcp_protocol::{version, SERVER_NAME};
 use serde_json::{json, Value};
 
-use crate::authority::CapabilityAuthority;
+use crate::admission::AdmissionGuard;
+use crate::authority::CanvasSessionGuard;
 use crate::dispatch::Calls;
 use crate::outbox::{Closer, Outbox};
 use crate::provider::Principal;
+use crate::session_hello::{identify, is_poll_timeout, read_hello, reject, welcome};
+use crate::session_initialize::initialize_result;
 use crate::Hub;
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -41,11 +46,16 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         Ok(principal) => principal,
         Err(rejection) => return reject(&mut writer, rejection),
     };
+    let _canvas_grant = CanvasSessionGuard::new(&principal, authority.as_ref());
     let Some(_seat) = hub.take_seat() else {
         let message = "Exec is serving too many agent sessions. Try again shortly.";
         return reject(&mut writer, (ErrorCode::Busy, message));
     };
-    write_line(&mut writer, &HelloFrame::Welcome { v: HELLO_VERSION })?;
+    let proof = match welcome(&principal, authority.as_deref()) {
+        Ok(frame) => frame,
+        Err(rejection) => return reject(&mut writer, rejection),
+    };
+    write_line(&mut writer, &proof)?;
 
     let outbox = Outbox::start(writer, close)?;
     hub.registry.watch(&outbox);
@@ -71,12 +81,16 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         ),
         _ => (None, None, None),
     };
+    // Teardown hunk 1: the guard exists before session_started, so every unwind
+    // or early return after admission retires the exact metadata.
+    let admission = AdmissionGuard::new(hub.registry.clone(), session.clone());
     hub.registry
         .session_started(&session, project_id, workspace_path, harness_id);
     let result = run(hub, &mut input, &mut lines, &calls, stopping);
+    // Teardown hunk 2: retire admission before provider cancel callbacks run.
+    drop(admission);
     calls.cancel_all();
     outbox.close();
-    hub.registry.session_ended(&calls.session);
     result
 }
 
@@ -114,7 +128,10 @@ fn handle(hub: &Hub, calls: &Arc<Calls>, bytes: &[u8]) {
     match jsonrpc::parse(bytes) {
         Ok(Incoming::Request { id, method, params }) => match method.as_str() {
             "initialize" => {
-                outbox.send(jsonrpc::success(&id, initialize_result(hub, &params)));
+                outbox.send(jsonrpc::success(
+                    &id,
+                    initialize_result(hub, &params, &calls.principal),
+                ));
                 outbox.mark_ready();
             }
             "ping" => {
@@ -150,85 +167,4 @@ fn handle(hub: &Hub, calls: &Arc<Calls>, bytes: &[u8]) {
             outbox.send(jsonrpc::failure(&id, code::INVALID_REQUEST, message));
         }
     }
-}
-
-fn initialize_result(hub: &Hub, params: &Value) -> Value {
-    let requested = params.get("protocolVersion").and_then(Value::as_str);
-    let mut result = json!({
-        "protocolVersion": version::negotiate(requested),
-        "capabilities": { "tools": { "listChanged": true } },
-        "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-    });
-    let instructions = hub.registry.instructions();
-    if !instructions.is_empty() {
-        result["instructions"] = json!(instructions.join("\n\n"));
-    }
-    result
-}
-
-type Rejection = (ErrorCode, &'static str);
-
-fn read_hello(
-    input: &mut impl io::BufRead,
-    lines: &mut LineReader,
-    stopping: &dyn Fn() -> bool,
-) -> Result<HelloFrame, Rejection> {
-    const MALFORMED: Rejection = (ErrorCode::InvalidArguments, "Expected a hello.");
-    let started = Instant::now();
-    let bytes = loop {
-        if stopping() || started.elapsed() > HELLO_TIMEOUT {
-            return Err((ErrorCode::Timeout, "No hello arrived in time."));
-        }
-        match lines.read(input) {
-            Ok(Line::Message(bytes)) => break bytes,
-            Ok(Line::TooLarge | Line::Eof) => return Err(MALFORMED),
-            Err(error) if is_poll_timeout(&error) => {}
-            Err(_) => return Err(MALFORMED),
-        }
-    };
-    match serde_json::from_slice::<HelloFrame>(&bytes) {
-        Ok(HelloFrame::Hello { v, .. }) if v != HELLO_VERSION => Err((
-            ErrorCode::InvalidArguments,
-            "This Exec speaks a different version. Restart the agent.",
-        )),
-        Ok(hello @ HelloFrame::Hello { .. }) => Ok(hello),
-        _ => Err(MALFORMED),
-    }
-}
-
-/// The caller's identity: the listener's, unless the hello proves a conversation.
-///
-/// A token this hub cannot verify is refused rather than ignored, so an agent
-/// never silently falls back to fewer tools than it was started with.
-fn identify(
-    hello: &HelloFrame,
-    authority: Option<&dyn CapabilityAuthority>,
-    listener: Principal,
-) -> Result<Principal, Rejection> {
-    let HelloFrame::Hello {
-        token: Some(token), ..
-    } = hello
-    else {
-        return Ok(listener);
-    };
-    const REFUSED: Rejection = (
-        ErrorCode::NotAllowed,
-        "This session's access is not valid. Restart the agent from Exec.",
-    );
-    let scope = authority
-        .and_then(|authority| authority.verify(token))
-        .ok_or(REFUSED)?;
-    Ok(Principal::Conversation(scope))
-}
-
-fn reject(writer: &mut impl Write, (code, message): Rejection) -> io::Result<()> {
-    let rejected = HelloFrame::Rejected {
-        code,
-        message: message.to_owned(),
-    };
-    write_line(writer, &rejected)
-}
-
-fn is_poll_timeout(error: &io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
 }

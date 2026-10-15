@@ -8,6 +8,15 @@ mod admission;
 mod archive;
 pub mod artifact_support;
 mod background_liveness;
+mod canvas_admission;
+mod canvas_binding;
+mod canvas_cleanup;
+mod canvas_control;
+mod canvas_live;
+mod canvas_lookup;
+mod canvas_open;
+mod canvas_slots;
+mod canvas_types;
 mod common;
 mod configuration;
 mod content_abort;
@@ -46,6 +55,14 @@ use session_support::*;
 use settlement::*;
 
 pub use archive::{close_conversation_for_archive, close_thread_sessions_for_archive};
+pub use canvas_binding::{CanvasBinding, CleanupLedger, CloseClaim};
+pub use canvas_control::close_canvas_session;
+pub use canvas_live::{respond_canvas_session, send_canvas_session_text};
+pub use canvas_open::{open_canvas_session, CanvasOpenRequest};
+pub use canvas_types::{
+    canvas_harness_verified, CanvasEffectGate, CanvasMcpCapabilityPort, CanvasMcpGrantRequest,
+    CanvasPhase, CanvasRetained, CanvasStartControl, NoCanvasMcp, CANVAS_HARNESS_SUPPORT,
+};
 pub use conversation_create::{
     create_thread_conversation_with_capability, create_thread_conversation_with_id,
     send_conversation_text, send_conversation_text_with_recovery_delegation,
@@ -127,6 +144,8 @@ pub struct HarnessRuntimeCapabilities {
     pub secrets: Arc<dyn HarnessSecrets>,
     pub request_diagnostics: Arc<dyn HarnessRequestDiagnostics>,
     pub worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
+    /// Canvas grant issue/revoke. `NoCanvasMcp` refuses to issue.
+    pub canvas_mcp: Arc<dyn CanvasMcpCapabilityPort>,
 }
 
 impl HarnessRuntimeCapabilities {
@@ -136,6 +155,7 @@ impl HarnessRuntimeCapabilities {
             secrets: Arc::new(NoHarnessSecrets),
             request_diagnostics: Arc::new(NoHarnessRequestDiagnostics),
             worker_capability_revoker: Arc::new(NoWorkerCapabilityRevoker),
+            canvas_mcp: Arc::new(NoCanvasMcp),
         }
     }
 }
@@ -168,6 +188,8 @@ impl WorkerCapabilityRevoker for NoWorkerCapabilityRevoker {
     fn revoke_conversation(&self, _: &str) {}
 }
 
+#[cfg(test)]
+mod canvas_tests;
 #[cfg(test)]
 mod plan_mode_session_tests;
 #[cfg(test)]

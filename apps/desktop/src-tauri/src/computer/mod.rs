@@ -1,6 +1,7 @@
 //! Computer use: one desktop application on a separate agent display, driven
 //! by agent tools (`tools.rs`) and mirrored live in the Console (`frame.rs`).
 
+mod actions;
 mod agent;
 pub mod capture;
 pub mod display;
@@ -49,41 +50,29 @@ fn is_safe_app_name(name: &str) -> bool {
 /// Ends the session first, so agent input and frames are refused from this
 /// point on, then removes the agent display. macOS moves the app's windows back
 /// to the person's screens. The app keeps running: it may hold their work.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn computer_close(app: AppHandle, state: State<'_, ComputerState>) -> Result<(), String> {
     if crate::qa::isolated() {
         return Err("QA display must remain attached.".into());
     }
     state.end_session();
-    lifecycle::release_display(&app)?;
+    let _turn = actions::drain()?;
+    if !state.is_active() {
+        lifecycle::release_display(&app)?;
+    }
     eprintln!("[computer-use] Session closed by the person.");
     Ok(())
 }
 
 /// Tauri command invoked when the human clicks "Take Over" in the Console UI.
 /// Moves the application window from the virtual display to the primary screen.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn computer_take_over(app: AppHandle, state: State<'_, ComputerState>) -> Result<(), String> {
     if crate::qa::isolated() {
         return Err("QA app cannot take over the primary desktop.".into());
     }
-    state.take_over();
+    let revision = state.take_over();
     let target_app = state.target_app();
-
-    if let Some(ref app_name) = target_app {
-        if is_safe_app_name(app_name) {
-            let script = format!(
-                "tell application \"{app_name}\" to activate\n\
-                 tell application \"System Events\" to tell process \"{app_name}\"\n\
-                 if exists (window 1) then set position of window 1 to {{120, 120}}\n\
-                 end tell"
-            );
-            let _ = std::process::Command::new("/usr/bin/osascript")
-                .arg("-e")
-                .arg(script)
-                .output();
-        }
-    }
 
     let _ = app.emit(
         "computer://taken-over",
@@ -93,13 +82,25 @@ pub fn computer_take_over(app: AppHandle, state: State<'_, ComputerState>) -> Re
             "controller": "You"
         }),
     );
+    let _turn = actions::drain()?;
+    if !state.is_current(revision) {
+        return Err("Computer use changed while taking control.".into());
+    }
+    if let Some(ref app_name) = target_app {
+        if is_safe_app_name(app_name) {
+            if !window::move_front_window(app_name, 120, 120) || !focus::bring_to_front(app_name) {
+                return Err("The application could not be moved to your desktop.".into());
+            }
+        }
+    }
+
     eprintln!("[computer-use] Human took over control of the computer.");
     Ok(())
 }
 
 /// Tauri command invoked when the human returns control back to the agent sandbox.
 /// Relocates the application window back to the isolated virtual display.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn computer_return_to_sandbox(
     app: AppHandle,
     state: State<'_, ComputerState>,
@@ -107,19 +108,24 @@ pub fn computer_return_to_sandbox(
     if crate::qa::isolated() {
         return Err("QA app remains on its isolated display.".into());
     }
+    let revision = state.revision();
+    let _turn = actions::drain()?;
+    if !state.is_current(revision) {
+        return Err("Computer use changed while returning control.".into());
+    }
     let target_app = state.target_app();
-    let (ox, oy) = window::sandbox_origin(&state.display_geometry());
+    let geometry = state.display_geometry();
+    sandbox_coordinates(&geometry)?;
 
-    if let Some(ref app_name) = target_app {
-        window::move_front_window(app_name, ox, oy);
+    let app_name = target_app.as_deref().ok_or("Computer use is not open.")?;
+    if !window::move_onto_display(app_name, &geometry) {
+        return Err("The application could not be returned to the agent display.".into());
+    }
+    if state.target_app() != target_app || state.display_geometry() != geometry {
+        return Err("Computer use changed while returning control.".into());
     }
 
-    let _ = std::process::Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg("tell application \"Exec\" to activate")
-        .output();
-
-    state.reset();
+    state.resume(revision)?;
     let _ = app.emit(
         "computer://taken-over",
         json!({
@@ -129,6 +135,31 @@ pub fn computer_return_to_sandbox(
     );
     eprintln!("[computer-use] Returned target application to sandbox display.");
     Ok(())
+}
+
+fn sandbox_coordinates(geometry: &DisplayGeometry) -> Result<(i32, i32), String> {
+    if !geometry.is_virtual || !geometry.is_ready() {
+        return Err("The agent display is unavailable. Control remains with you.".into());
+    }
+    Ok(window::sandbox_origin(geometry))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returning_control_refuses_primary_or_unready_displays() {
+        let primary = DisplayGeometry::default();
+        assert!(sandbox_coordinates(&primary).is_err());
+        assert!(sandbox_coordinates(&DisplayGeometry {
+            is_virtual: true,
+            width: 0.0,
+            height: 0.0,
+            ..primary
+        })
+        .is_err());
+    }
 }
 
 /// Broadcast an open request to open the 60% split mirror tab in the Console.

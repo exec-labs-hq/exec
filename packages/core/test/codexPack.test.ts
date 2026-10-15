@@ -520,6 +520,21 @@ test('the user text reaches turn/start byte for byte', async () => {
   assert.deepEqual(params.input, [{ type: 'text', text: exact }]);
 });
 
+/**
+ * Without `summary`, Codex falls back to the model's own default, which is `none` for many models,
+ * and sends no reasoning at all. Measured against codex-cli 0.162.1: no `summary` produced zero
+ * `item/reasoning/summaryTextDelta`; `auto` streamed them.
+ */
+test('every turn asks Codex for reasoning summaries so the model default cannot hide them', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  await harness.adapter.send(ready.session, 'Think about this.');
+
+  const params = harness.channel.requestsFor('turn/start')[0]?.params as { summary?: string };
+  assert.equal(params.summary, 'auto');
+});
+
 test('browser MCP steering preamble is prepended on the first turn when the exec MCP server is attached', async () => {
   const harness = setup();
   const ready = await open(harness);
@@ -1699,6 +1714,16 @@ test('close is idempotent and a closed session refuses further work', async () =
 
   await assert.rejects(() => harness.adapter.send(ready.session, 'hello'), /no longer connected/);
   await assert.rejects(() => harness.adapter.interrupt(ready.session), /no longer connected/);
+});
+
+test('close releases the conversation for an equivalent handle, not only the object create returned', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+
+  // The host and the real-binary integration test close by session id with a handle of their own.
+  await harness.adapter.close({ ...ready.session });
+
+  await assert.rejects(() => harness.adapter.send(ready.session, 'hello'), /no longer connected/);
 });
 
 test('two conversations get independent Codex processes and event streams', async () => {

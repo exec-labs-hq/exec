@@ -61,6 +61,9 @@ mod wire;
 
 pub use discovery::resolve_core_root;
 pub use lifecycle::HarnessHostBridge;
+#[cfg(test)]
+pub(crate) use termination::StopFacts;
+pub(crate) use termination::{StopProof, StopWitness};
 #[allow(unused_imports)]
 pub use types::{
     BridgeCounters, EventObserver, HarnessHostLaunchConfig, HostReady, NoCoalescing, ObserveError,

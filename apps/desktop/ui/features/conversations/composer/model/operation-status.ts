@@ -2,7 +2,7 @@ import type { TurnDecision } from '../../transcript/model/agent-turn.js';
 import type { TurnActivityLog } from '../../transcript/model/turn-activity.js';
 
 /** What an action does, so the surface can pick its icon without parsing a label. */
-export type OperationActionKind = 'open' | 'close' | 'retry' | 'settings' | 'keep';
+export type OperationActionKind = 'open' | 'close' | 'retry' | 'settings' | 'keep' | 'undo';
 
 export interface OperationAction {
   kind: OperationActionKind;
@@ -12,6 +12,9 @@ export interface OperationAction {
 }
 
 export interface ComposerOperationStatus {
+  summaryMode?: 'activity' | 'phase';
+  progressLabel?: string;
+  thumbnails?: readonly { src: string; alt: string }[];
   documentTitle: string;
   label: string;
   detail: string | null;

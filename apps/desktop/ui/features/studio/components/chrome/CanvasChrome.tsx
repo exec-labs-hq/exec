@@ -1,0 +1,159 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { ExternalLink, SlidersHorizontal } from "lucide-react";
+import type { CanvasChromeProps } from "../../model/chrome.js";
+import { visiblePanels } from "../../runtime/canvas-panels.js";
+import { useCanEdit } from "../../runtime/useLiveSession.js";
+import { useEditorRevision } from "../../runtime/useEditorRevision.js";
+import { LayersPanel } from "../panels/LayersPanel.js";
+import { CanvasInspector } from "../panels/CanvasInspector.js";
+import { CanvasToolbar } from "./CanvasToolbar.js";
+import { CanvasZoom } from "./CanvasZoom.js";
+import { CanvasPresets } from "./CanvasPresets.js";
+import { CanvasPaneStatus } from "./CanvasPaneStatus.js";
+import { CanvasTitle } from "./CanvasTitle.js";
+import { CanvasContextMenu } from "./CanvasContextMenu.js";
+import { CanvasFileStatus } from "./CanvasFileStatus.js";
+import { ExportScope } from "../../runtime/export-scope.js";
+import { ChromeButton } from "./ChromeButton.js";
+import { CHROME_BAR } from "./chrome-bar.js";
+/** One native file-action owner per canvas: the inspector, the menus and the title all start through it. */
+export function CanvasChrome(props: CanvasChromeProps) {
+  const projectId = String(props.view.project?.meta.get("id") ?? "");
+  return (
+    <ExportScope projectId={projectId}>
+      <CanvasChromeBody {...props} />
+    </ExportScope>
+  );
+}
+function CanvasChromeBody(props: CanvasChromeProps) {
+  const root = useRef<HTMLDivElement>(null);
+  const getCanEdit = useCanEdit(props.tab); // render-only lookup, read at call time
+  useEditorRevision(props.view.editor);
+  const [width, setWidth] = useState(960);
+  // The preference lives in the window-wide store (default: hidden); the pane width decides what actually fits.
+  const shown = visiblePanels(props.panels, width);
+  const report = useRef(props.onObstaclesChange);
+  report.current = props.onObstaclesChange;
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const measure = () => {
+      const pane = node.getBoundingClientRect();
+      if (pane.width) setWidth(pane.width);
+      report.current(
+        props.hidden
+          ? []
+          : [...node.querySelectorAll<HTMLElement>("[data-canvas-obstacle]")]
+              .filter((item) => item.getBoundingClientRect().width > 0)
+              .map((item) => {
+                const rect = item.getBoundingClientRect();
+                return {
+                  x: rect.left - pane.left,
+                  y: rect.top - pane.top,
+                  width: rect.width,
+                  height: rect.height,
+                };
+              }),
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    for (const item of node.querySelectorAll("[data-canvas-obstacle]"))
+      observer.observe(item);
+    measure();
+    return () => {
+      observer.disconnect();
+      report.current([]);
+    };
+  }, [props.hidden, shown.left, shown.inspector, width, props.view.editor]);
+  const editor = props.view.editor;
+  return (
+    <div
+      ref={root}
+      className="pointer-events-none absolute inset-0 text-foreground"
+      aria-label="Canvas chrome"
+    >
+      <CanvasPaneStatus {...props} />
+      {!props.hidden && (
+        <>
+          <div
+            data-canvas-obstacle
+            className="pointer-events-auto absolute left-3 top-3"
+          >
+            <CanvasTitle {...props} />
+          </div>
+          <div
+            data-canvas-obstacle
+            className={`pointer-events-auto absolute right-3 top-3 ${CHROME_BAR}`}
+          >
+            {props.onOpenWindow && (
+              <ChromeButton
+                size="barIcon"
+                aria-label="Open in new window"
+                tooltip="Pop out"
+                onClick={props.onOpenWindow}
+              >
+                <ExternalLink size={16} />
+              </ChromeButton>
+            )}
+            <ChromeButton
+              size="barIcon"
+              aria-label="Inspector panel"
+              aria-pressed={props.panels.inspector}
+              tooltip="Inspector"
+              tone={props.panels.inspector ? "pressed" : "quiet"}
+              onClick={() => props.onTogglePanel("inspector")}
+            >
+              <SlidersHorizontal size={16} />
+            </ChromeButton>
+          </div>
+          {editor && shown.left && (
+            <div
+              data-canvas-obstacle
+              className="pointer-events-auto absolute left-3 top-13 flex w-60 flex-col overflow-hidden rounded-card border border-border bg-canvas-panel shadow-canvas-panel"
+              style={{ maxHeight: `calc(100% - ${props.bottomInset + 124}px)` }}
+            >
+              <LayersPanel editor={editor} getCanEdit={getCanEdit} />
+            </div>
+          )}
+          {editor && shown.inspector && (
+            <div
+              data-canvas-obstacle
+              className="pointer-events-auto absolute right-3 top-13 flex w-66 flex-col"
+              style={{ maxHeight: `calc(100% - ${props.bottomInset + 124}px)` }}
+            >
+              <CanvasInspector {...props} />
+            </div>
+          )}
+          <div
+            data-canvas-obstacle
+            className="pointer-events-auto absolute left-1/2 -translate-x-1/2"
+            style={{ bottom: props.bottomInset + 12 }}
+          >
+            <CanvasToolbar {...props} getCanEdit={getCanEdit} />
+          </div>
+          <div
+            data-canvas-obstacle
+            className="pointer-events-auto absolute right-3"
+            style={{ bottom: props.bottomInset + 12 }}
+          >
+            <CanvasZoom {...props} />
+          </div>
+          <div className="pointer-events-auto">
+            <CanvasPresets {...props} getCanEdit={getCanEdit} />
+            <CanvasContextMenu {...props} getCanEdit={getCanEdit} />
+          </div>
+        </>
+      )}
+      <CanvasFileStatus />
+      {props.view.saveError && (
+        <p
+          role="alert"
+          className="pointer-events-auto absolute left-1/2 top-13 -translate-x-1/2 rounded-card border border-border bg-canvas-panel p-2 type-caption text-destructive shadow-canvas-panel"
+        >
+          This canvas could not be saved. Try again.
+        </p>
+      )}
+    </div>
+  );
+}

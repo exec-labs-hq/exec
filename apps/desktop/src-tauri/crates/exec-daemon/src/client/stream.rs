@@ -78,6 +78,39 @@ fn validate_operation(operation: &str) -> Result<(), DaemonClientError> {
 mod tests {
     use super::validate_operation;
 
+    /// The authored contract is the single source of truth. A stream operation declared there but
+    /// missing from the generated vocabulary is refused by the client before it reaches the daemon
+    /// ("unknown stream operation"), which is how the Canvas agent once failed to start.
+    #[test]
+    fn accepts_every_stream_operation_the_contract_declares() {
+        let contract: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../../packages/core/src/exec-protocol/operations.contract.json"
+        ))
+        .expect("the operations contract is valid JSON");
+        let operations = contract["operations"].as_array().expect("operations list");
+        let mut checked = 0;
+        for operation in operations.iter().filter(|op| op["lane"] == "stream") {
+            let name = operation["name"].as_str().expect("operation name");
+            assert!(
+                validate_operation(name).is_ok(),
+                "{name} is declared in the contract but the client refuses it"
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 15,
+            "expected the stream operations, found {checked}"
+        );
+        for name in [
+            "studio_canvas_harness_create",
+            "studio_canvas_harness_send",
+            "studio_canvas_harness_respond",
+            "studio_canvas_harness_close",
+        ] {
+            assert!(validate_operation(name).is_ok(), "{name}");
+        }
+    }
+
     #[test]
     fn accepts_only_generated_lane_b_operations() {
         assert!(validate_operation("pty_create").is_ok());

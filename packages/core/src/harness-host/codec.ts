@@ -82,6 +82,7 @@ const EVENT_KINDS = [
   'commands_changed',
   'models_changed',
   'inventory_changed',
+  'reasoning_delta',
 ] as const;
 
 export const HARNESS_REQUEST_OPS: readonly string[] = REQUEST_OPS;
@@ -264,6 +265,7 @@ function validateRequestShape(op: string, payload: Record<string, unknown>): str
     case 'session.create':
       return requireStrings(payload, ['sessionId', 'threadId', 'harnessId', 'worktreePath'])
         ?? (payload.sessionMode === undefined || payload.sessionMode === 'tool_free_output'
+          || payload.sessionMode === 'canvas_scoped'
           ? null : 'session.create.sessionMode is invalid');
     case 'session.resume':
       return requireStrings(payload, [
@@ -272,7 +274,8 @@ function validateRequestShape(op: string, payload: Record<string, unknown>): str
         'harnessId',
         'worktreePath',
         'nativeSessionId',
-      ]) ?? (payload.sessionMode === undefined ? null : 'session.resume.sessionMode is invalid');
+      ]) ?? (payload.sessionMode === undefined ? null : 'session.resume.sessionMode is invalid')
+        ?? (payload.mcpToken === undefined ? null : 'session.resume.mcpToken is invalid');
     case 'session.send':
       // Empty text is refused: an empty task is never something the user meant.
       return requireStrings(payload, ['sessionId', 'execTurnId', 'text']);

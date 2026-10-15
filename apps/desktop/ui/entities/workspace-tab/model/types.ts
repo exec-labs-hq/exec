@@ -1,3 +1,4 @@
+import type { OutputContentPart } from './output-content.js';
 import type { FileMetadata } from '../../workspace/model/file-metadata.js';
 
 interface WorkspaceTabBase<Kind extends string> {
@@ -201,6 +202,18 @@ export interface BrowserWorkspaceTab extends WorkspaceTabBase<'browser'> {
  * Ephemeral (excluded from serialization): connects to the local macOS screen
  * stream and renders agent cursor actions in real-time.
  */
+/** Durable project identity only; native owns filesystem and authentication. */
+export interface CanvasWorkspaceTab extends WorkspaceTabBase<'canvas'> {
+  projectId: string;
+  slug: string;
+  /** Unsaved: the folder lives in the drafts cache, never in the worktree, until the person saves (contracts 11.11). Absent means saved. */
+  draft?: boolean;
+  threadId: string;
+  pageId: string | null;
+  /** True while the canvas is open in its own window; the tab keeps its place. Never persisted. */
+  detached?: boolean;
+}
+
 export interface ComputerWorkspaceTab extends WorkspaceTabBase<'computer'> {
   /** Target application being operated, if scoped. */
   targetApp?: string;
@@ -211,6 +224,7 @@ export interface ComputerWorkspaceTab extends WorkspaceTabBase<'computer'> {
 }
 
 export interface OutputWorkspaceTab extends WorkspaceTabBase<'output'> {
+  parts?: readonly OutputContentPart[];
   /** Stable identity of the source block: one tab per block, forever. */
   blockId: string;
   conversationId: string;

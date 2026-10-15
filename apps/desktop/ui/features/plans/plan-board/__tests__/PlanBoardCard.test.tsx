@@ -89,6 +89,25 @@ test('the card body opens the overview', async () => {
   expect(onOpen).toHaveBeenCalledWith({ folder: 'EXE-42-port-config', tab: 'overview' });
 });
 
+test('collapsed and expanded controls share the card hover without a separate surface wash', async () => {
+  await render(withChecklists);
+  const card = host.querySelector<HTMLElement>('[data-plan-card]')!;
+  expect(card.classList.contains('interactive-card')).toBe(true);
+  expect(card.querySelectorAll('.interactive-surface')).toHaveLength(0);
+
+  await click('[data-plan-toggle]');
+  expect(card.querySelectorAll('[data-plan-checklist-group]')).toHaveLength(2);
+  expect(card.querySelectorAll('.interactive-surface')).toHaveLength(0);
+  for (const button of card.querySelectorAll('button')) {
+    expect(button.classList.contains('focus-visible:ring-2')).toBe(true);
+  }
+
+  await click('[data-plan-checklist-group]');
+  await click('[data-plan-toggle]');
+  expect(card.querySelector('[data-plan-checklist]')).toBeNull();
+  expect(card.querySelectorAll('.interactive-surface')).toHaveLength(0);
+});
+
 test('the progress row toggles the checklist without opening the modal', async () => {
   await render(withChecklists);
   const toggle = host.querySelector<HTMLButtonElement>('[data-plan-toggle]')!;

@@ -177,8 +177,13 @@ run_desktop() {
   echo "[dev] waiting for API at $(api_ready_url)"
   wait_for_api
   echo "[dev] API ready"
-  echo "[dev] starting desktop"
   cd "$DESKTOP_DIR"
+  # `tauri dev` stops waiting for the frontend server after 180 seconds, and its beforeDevCommand starts that
+  # server only after staging. Staging takes minutes on cold caches (`make prune` clears them on every exit),
+  # so it runs here without a deadline. tauri's own run of it then finds everything built.
+  echo "[dev] preparing desktop runtime"
+  npm run prepare-execd-bundle
+  echo "[dev] starting desktop"
   exec npm run tauri dev
 }
 

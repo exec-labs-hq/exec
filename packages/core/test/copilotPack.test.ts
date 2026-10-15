@@ -350,3 +350,25 @@ test('GitHub Copilot steers browser tool on first prompt only when the exec MCP 
     else delete process.env.EXEC_MCP_SOCKET;
   }
 });
+
+test('GitHub Copilot saves the thinking of a failed turn into that turn, not the next one', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-v2', bindingGeneration: 1, threadId: 'thread-1',
+    worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
+  });
+  harness.adapter.bound(ready.session);
+  await harness.adapter.send(ready.session, 'First.', { execTurnId: 'exec-turn-1' });
+  await harness.callbacks().onSessionUpdate({
+    sessionId: 'copilot-native-1',
+    update: { sessionUpdate: 'agent_thought_chunk', messageId: 'message-1', content: { type: 'text', text: 'Weighing options' } },
+  });
+  harness.turn.reject(new Error('the agent crashed'));
+  for (let attempt = 0; attempt < 20; attempt += 1) await new Promise((resolve) => setImmediate(resolve));
+
+  const kinds = harness.events.map((entry) => entry.event);
+  const saved = kinds.findIndex((event) => event.kind === 'item_upsert' && event.semanticType === 'assistant.reasoning');
+  const failed = kinds.findIndex((event) => event.kind === 'turn' && event.status === 'failed');
+  assert.ok(saved >= 0, 'the thought is saved when the turn fails');
+  assert.ok(saved < failed, 'and it lands before the turn closes');
+});

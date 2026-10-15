@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "declaration": true,
+    "declarationDir": "./dist",
+    "outDir": "./dist",
+    "rootDir": ".",
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@exec-studio/dom-css",
+    "types": ["bun"],
+    "paths": {
+      "#dom-css/*": ["./src/*"],
+      "@exec-studio/dom-css": ["./src/index.ts"],
+      "@exec-studio/dom-css/browser": ["./src/browser.ts"],
+      "@exec-studio/dom-css/export": ["./src/export/index.ts"],
+      "@exec-studio/dom-css/jsx-runtime": ["./src/import/jsx/runtime.ts"],
+      "@exec-studio/dom-css/jsx-dev-runtime": ["./src/import/jsx/dev-runtime.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}

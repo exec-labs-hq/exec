@@ -297,8 +297,8 @@ export interface SessionCreateRequest {
   modelId?: string;
   /** Persisted per conversation. V2 is selected only by an independent release gate. */
   transcriptProtocol?: 'v1' | 'v2';
-  /** A short-lived writer with no model tools; final text is read by the host. */
-  sessionMode?: 'tool_free_output';
+  /** `tool_free_output`: a short-lived writer with no model tools. `canvas_scoped`: a Canvas turn with only that canvas's tools. Create only. */
+  sessionMode?: 'tool_free_output' | 'canvas_scoped';
   /** Fixed, daemon-issued controls for this child process only. */
   delegationEnvironment?: WorkerDelegationEnvironment;
   /** The plan folder of a Plan-mode chat, validated again before use. */
@@ -707,6 +707,18 @@ export interface MessageDeltaEvent {
   text: string;
 }
 
+/**
+ * Incremental reasoning ("thinking") text, appended in `sequence` order. Transient: the
+ * durable `item_upsert` with semantic type `assistant.reasoning` and the same `itemId` as its
+ * `nativeItemId` is authoritative. Never assistant answer text.
+ */
+export interface ReasoningDeltaEvent {
+  kind: 'reasoning_delta';
+  /** Native item id, so deltas of concurrent items never interleave wrongly. */
+  itemId: string;
+  text: string;
+}
+
 /** A completed assistant message. Authoritative over any accumulated deltas. */
 export interface MessageCompletedEvent {
   kind: 'message_completed';
@@ -896,7 +908,10 @@ export type HarnessEvent =
   | TurnEvent
   | CommandsChangedEvent
   | ModelsChangedEvent
-  | InventoryChangedEvent;
+  | InventoryChangedEvent
+  // Last on purpose: Rust decodes this union untagged, first match wins, and this has the shape
+  // of MessageDeltaEvent. Earlier, it would capture every message delta.
+  | ReasoningDeltaEvent;
 
 export type HarnessHostToHost =
   | HarnessReadyMsg

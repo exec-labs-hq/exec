@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
 import { SettingsOverlay, routeForSettingsTab, settingsTabForRoute } from '../../../features/settings/public.js';
@@ -11,6 +12,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
   const { route, routeState, health, voice } = root;
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
   const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigate);
+  const openVoiceSettings = useCallback(() => shell.navigate('perms'), [shell.navigate]);
   return (
     <>
       <SettingsOverlay
@@ -26,7 +28,6 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         <CoreRecoveryOverlay
           state={coreRecovering ? 'recovering' : coreIncompatible ? 'incompatible' : 'unavailable'}
           message={errorMessage(health.core, 'Exec is preparing.')}
-          onRetry={root.restartedCore}
           onRestart={restartExec}
           onQuit={shell.confirmQuit}
         />
@@ -35,8 +36,8 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         sessionState={voice.status.sessionState}
         error={voice.status.error}
         voiceUnavailable={voice.status.unavailable}
-        onRetryVoice={() => void voice.actions.retry()}
-        onOpenSettings={() => shell.navigate('perms')}
+        onRetryVoice={voice.actions.retry}
+        onOpenSettings={openVoiceSettings}
       />
     </>
   );

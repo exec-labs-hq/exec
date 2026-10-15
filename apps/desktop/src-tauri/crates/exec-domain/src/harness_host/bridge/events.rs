@@ -254,7 +254,9 @@ impl Shared {
             .collect();
         self.observer.epoch_failed(active_turns, category);
         if let Some(mut child) = self.child.lock().unwrap().take() {
-            kill_tree(&mut child);
+            if kill_tree(&mut child) {
+                self.stop.mark_process_reaped();
+            }
         }
         false
     }

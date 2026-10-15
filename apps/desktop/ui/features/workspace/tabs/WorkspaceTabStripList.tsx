@@ -68,6 +68,8 @@ export function WorkspaceTabStripList({
             ? 'diff'
           : tab.kind === 'terminal'
             ? 'terminal'
+          : tab.kind === 'canvas'
+            ? 'canvas'
           : tab.kind === 'markdown'
             ? 'markdown document'
             : 'file';
@@ -100,7 +102,7 @@ export function WorkspaceTabStripList({
               onContextMenu={(event) => onOpenContextMenu(tab, event)}
               className={
                 'flex min-w-0 flex-1 select-none items-center py-0 pl-2 pr-1 text-left outline-none ' +
-                'interactive-surface hover:text-foreground focus:outline-none focus-visible:outline-none ' +
+                'focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 ' +
                 (editing ? 'pointer-events-none opacity-0' : '')
               }
             >

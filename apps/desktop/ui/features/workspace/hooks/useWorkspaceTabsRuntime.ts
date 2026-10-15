@@ -6,7 +6,8 @@ import {
   saveStoredWorkspaceTabs,
 } from '../../../entities/workspace-tab/model/browser-storage.js';
 import { MAX_WORKSPACE_TABS, pruneWorkspaceTabs } from '../../../entities/workspace-tab/model/limits.js';
-import { emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { closeTab, emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { Workspace } from '../../../entities/workspace/model/workspace.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
@@ -30,6 +31,7 @@ export interface WorkspaceTabsRuntime {
     fresh?: boolean,
     boundSession?: BoundHarnessSession,
   ) => void;
+  reconcileCanvasTabClose: (threadId: string | null, tab: CanvasWorkspaceTab) => boolean;
   setActiveThreadId: Setter<string | null>;
   setWorkspaceTabs: Setter<WorkspaceTabsState>;
   workspaceTabs: WorkspaceTabsState;
@@ -95,14 +97,34 @@ export function useWorkspaceTabsRuntime({
         harnessId: boundSession.harnessId,
         selectedModelId: boundSession.modelId,
       });
+    // Async completions must see the destination owner before React flushes this switch.
+    activeThreadIdRef.current = threadId;
+    workspaceTabsRef.current = openedTabs;
     setWorkspaceTabs(openedTabs);
     setRouteDirect('live');
   }, [setActiveTaskConversationId, setRouteDirect]);
+
+  const reconcileCanvasTabClose = useCallback((threadId: string | null, tab: CanvasWorkspaceTab): boolean => {
+    if (!threadId) return false;
+    const active = activeThreadIdRef.current === threadId;
+    const current = active ? workspaceTabsRef.current : workspaceTabsByThreadRef.current[threadId];
+    if (!current?.tabs.some(candidate => candidate.id === tab.id && candidate.kind === 'canvas'
+      && candidate.threadId === tab.threadId && candidate.projectId === tab.projectId && !candidate.detached)) return false;
+    const closed = closeTab(current, tab.id);
+    workspaceTabsByThreadRef.current[threadId] = closed;
+    saveStoredWorkspaceTabs(threadId, closed);
+    if (active) {
+      workspaceTabsRef.current = closed;
+      setWorkspaceTabs(closed);
+    }
+    return true;
+  }, []);
 
   return {
     activeThreadId,
     activeThreadIdRef,
     openThreadWorkspace,
+    reconcileCanvasTabClose,
     setActiveThreadId,
     setWorkspaceTabs,
     workspaceTabs,

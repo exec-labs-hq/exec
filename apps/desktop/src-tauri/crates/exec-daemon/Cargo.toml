@@ -32,6 +32,7 @@ serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 base64 = "0.22"
 sha2 = "0.10"
+getrandom = "0.2"
 zeroize = "1"
 uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }

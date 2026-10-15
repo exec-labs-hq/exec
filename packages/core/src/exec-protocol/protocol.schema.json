@@ -498,7 +498,11 @@
         "pty_create_agent_session",
         "pty_resize",
         "pty_write",
-        "pty_write_agent_prompt"
+        "pty_write_agent_prompt",
+        "studio_canvas_harness_close",
+        "studio_canvas_harness_create",
+        "studio_canvas_harness_respond",
+        "studio_canvas_harness_send"
       ],
       "type": "string"
     },
@@ -798,6 +802,9 @@
         "agent_session_resume",
         "archive_task_conversation",
         "authorize_document_path",
+        "authorize_studio_mcp",
+        "authorize_studio_worktree",
+        "authorize_studio_worktrees",
         "cancel_operation",
         "check_scaffold_requirements",
         "coding_harness_usage_report",
@@ -856,6 +863,7 @@
         "memory_candidate_list",
         "memory_candidate_update",
         "memory_conflict_resolve",
+        "memory_create",
         "memory_feedback",
         "memory_get",
         "memory_import_cancel",
@@ -1086,6 +1094,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "f4226228b9f2be65e576ee3b97e3665db0e537816866c1bd1c5c61d60de89557",
-  "x-protocol-version": 4095894056
+  "x-protocol-hash": "6c1590938db63c46800402d17689180015b865993461fdef076c0c1d76457be6",
+  "x-protocol-version": 1813352595
 }

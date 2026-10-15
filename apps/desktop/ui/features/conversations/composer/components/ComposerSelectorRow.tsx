@@ -7,10 +7,12 @@ import { PromptDestinationPicker } from './PromptDestinationPicker.js';
 import type { PromptDestinationOptions } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { HomeWorkMode, RepositoryOption } from '../model/contracts.js';
+import { useCompactRow } from '../hooks/useCompactRow.js';
+import type { ComposerSelectorAccessory } from '../model/composer-ports.js';
 import { LocalHostSelector } from '../../../home/public.js';
 import { ComposerRepositoryPicker } from './ComposerRepositoryPicker.js';
 
-type ComposerPicker = 'destination' | 'harness' | 'model' | 'repository' | null;
+type ComposerPicker = 'accessory' | 'destination' | 'harness' | 'model' | 'repository' | null;
 
 interface ComposerContextItem {
   id: string;
@@ -43,6 +45,7 @@ interface ComposerSelectorRowProps {
   repositoryOptions: readonly RepositoryOption[];
   repositorySearch: string;
   selectedModel: string | null;
+  selectorAccessory?: ComposerSelectorAccessory | null;
   selectedRepository: RepositoryOption | null;
   selectedRepositoryId: string | null;
   selectorRef: RefObject<HTMLDivElement | null>;
@@ -78,6 +81,7 @@ export function ComposerSelectorRow({
   repositoryOptions,
   repositorySearch,
   selectedModel,
+  selectorAccessory,
   selectedRepository,
   selectedRepositoryId,
   selectorRef,
@@ -86,10 +90,11 @@ export function ComposerSelectorRow({
   terminalAgents,
   workModes,
 }: ComposerSelectorRowProps) {
+  const compact = useCompactRow(selectorRef);
   return (
     <div
       ref={selectorRef}
-      className={'flex w-full h-9 shrink-0 items-center gap-1.5 min-w-0 ' + (layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3')}
+      className={`flex w-full h-9 shrink-0 items-center min-w-0 ${compact ? 'gap-0.5' : 'gap-1.5'} ${layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3'}`}
     >
       {layout === 'home' && <LocalHostSelector />}
       {showRepositorySelector && (
@@ -121,7 +126,9 @@ export function ComposerSelectorRow({
         onModelChange={onModelChange}
         onRetryModels={onRetryModels}
         onOpenAgentSettings={onOpenAgentSettings}
+        compact={compact}
       />
+      {selectorAccessory?.({ open: picker === 'accessory', onOpenChange: (open) => onPickerChange(open ? 'accessory' : null), compact })}
       {destination && (
         <div className="ml-auto flex min-w-0 shrink items-center gap-1 flex-wrap sm:flex-nowrap">
           <PromptDestinationPicker

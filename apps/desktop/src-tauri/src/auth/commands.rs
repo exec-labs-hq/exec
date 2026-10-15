@@ -45,7 +45,7 @@ pub async fn sync_clerk_session(
     service: tauri::State<'_, Arc<AuthService>>,
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
     session: ClerkSessionSync,
-) -> Result<(), crate::reliability::ServiceError> {
+) -> Result<ClerkSessionReceipt, crate::reliability::ServiceError> {
     let service = service.inner().clone();
     let bridge_slot = bridge_slot.inner().clone();
     let initiator = window.label().to_string();
@@ -67,29 +67,64 @@ pub async fn sync_clerk_session(
                 }
             },
             |outcome| {
-                if outcome.became_signed_in {
-                    // Each window runs its own Clerk instance over one shared native client.
-                    // The other windows reload to reflect this session, so the Console renders
-                    // Home instead of the signed-out placeholder. The initiating window already
-                    // shows it, and reloading it would restart a visible loading screen.
-                    for label in other_windows(&initiator) {
-                        let _ = app.emit_to(label, crate::ipc::EV_AUTH_SESSION_CHANGED, ());
+                let notification = session_notification(&outcome);
+                match notification {
+                    SessionNotification::OtherWindows => {
+                        // Each window runs its own Clerk instance over one shared native client.
+                        // The other windows reload to reflect this session, so the Console renders
+                        // Home instead of the signed-out placeholder. The initiating window already
+                        // shows it, and reloading it would restart a visible loading screen.
+                        for label in other_windows(&initiator) {
+                            let _ = app.emit_to(label, crate::ipc::EV_AUTH_SESSION_CHANGED, ());
+                        }
                     }
+                    SessionNotification::AllWindows => {
+                        // The initiating window also owns state from the previous account.
+                        let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
+                    }
+                    SessionNotification::Workspace => {
+                        // The bearer changed its Workspace claim. Every Console must re-run its
+                        // gate before it can issue a workspace-scoped command.
+                        let _ = app.emit(crate::ipc::EV_AUTH_WORKSPACE_CHANGED, ());
+                    }
+                    SessionNotification::None => {}
+                }
+                if notification.opens_console() {
                     crate::show_exec_console_window(&app, None, true);
                     if let Some(auth) = app.get_webview_window("auth") {
                         let _ = auth.hide();
                     }
-                } else if outcome.previous_user_id.as_deref() == Some(outcome.user_id.as_str())
-                    && outcome.previous_organization_id != outcome.active_organization_id
-                {
-                    // The bearer changed its Workspace claim. Every Console must re-run its
-                    // gate before it can issue a workspace-scoped command.
-                    let _ = app.emit(crate::ipc::EV_AUTH_WORKSPACE_CHANGED, ());
                 }
             },
         )
     })
     .await
+}
+
+#[derive(Debug, PartialEq)]
+enum SessionNotification {
+    OtherWindows,
+    AllWindows,
+    Workspace,
+    None,
+}
+
+impl SessionNotification {
+    fn opens_console(&self) -> bool {
+        matches!(self, Self::OtherWindows | Self::AllWindows)
+    }
+}
+
+fn session_notification(outcome: &session_sync::CommitOutcome) -> SessionNotification {
+    if outcome.became_signed_in {
+        SessionNotification::OtherWindows
+    } else if outcome.previous_user_id.as_deref() != Some(outcome.user_id.as_str()) {
+        SessionNotification::AllWindows
+    } else if outcome.previous_organization_id != outcome.active_organization_id {
+        SessionNotification::Workspace
+    } else {
+        SessionNotification::None
+    }
 }
 
 /// Windows that must reload when `initiator` signs in.
@@ -101,11 +136,59 @@ fn other_windows(initiator: &str) -> impl Iterator<Item = &'static str> + '_ {
 
 #[cfg(test)]
 mod tests {
-    use super::other_windows;
+    use super::*;
 
     #[test]
     fn sign_in_never_reloads_the_window_that_initiated_it() {
         assert_eq!(other_windows("console").collect::<Vec<_>>(), ["auth"]);
         assert_eq!(other_windows("auth").collect::<Vec<_>>(), ["console"]);
+    }
+
+    #[test]
+    fn account_switch_reloads_all_windows_including_the_initiator() {
+        let outcome = session_sync::CommitOutcome {
+            generation: 2,
+            became_signed_in: false,
+            token: String::new(),
+            expires_at: 0,
+            user_id: "user_2".into(),
+            previous_user_id: Some("user_1".into()),
+            previous_organization_id: Some("org_1".into()),
+            active_organization_id: Some("org_1".into()),
+        };
+        assert_eq!(
+            session_notification(&outcome),
+            SessionNotification::AllWindows
+        );
+        assert!(session_notification(&outcome).opens_console());
+    }
+
+    #[test]
+    fn sign_in_workspace_changes_and_refreshes_keep_their_existing_notification_policy() {
+        let mut outcome = session_sync::CommitOutcome {
+            generation: 1,
+            became_signed_in: true,
+            token: String::new(),
+            expires_at: 0,
+            user_id: "user_1".into(),
+            previous_user_id: None,
+            previous_organization_id: None,
+            active_organization_id: Some("org_1".into()),
+        };
+        assert_eq!(
+            session_notification(&outcome),
+            SessionNotification::OtherWindows
+        );
+        assert!(session_notification(&outcome).opens_console());
+        outcome.became_signed_in = false;
+        outcome.previous_user_id = Some("user_1".into());
+        assert_eq!(
+            session_notification(&outcome),
+            SessionNotification::Workspace
+        );
+        assert!(!session_notification(&outcome).opens_console());
+        outcome.previous_organization_id = Some("org_1".into());
+        assert_eq!(session_notification(&outcome), SessionNotification::None);
+        assert!(!session_notification(&outcome).opens_console());
     }
 }

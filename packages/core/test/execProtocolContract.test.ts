@@ -28,16 +28,33 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 278);
-  assert.equal(inventory.core_command_count, 199);
-  assert.equal(inventory.shell_command_count, 79);
+  assert.equal(inventory.command_count, 325);
+  assert.equal(inventory.core_command_count, 207);
+  assert.equal(inventory.shell_command_count, 118);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 199);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 207);
+  assert.deepEqual(inventory.commands.find((command) => command.name === 'authorize_studio_worktree'), {
+    name: 'authorize_studio_worktree', scope: 'core', lane: 'unary', area: 'filesystem',
+  });
+  for (const name of ['authorize_studio_mcp', 'authorize_studio_worktrees']) {
+    assert.deepEqual(inventory.commands.find((command) => command.name === name), {
+      name, scope: 'core', lane: 'unary', area: 'filesystem',
+    });
+  }
   assert.deepEqual(inventory.commands.find((command) => command.name === 'memory_conflict_resolve'), {
     name: 'memory_conflict_resolve', scope: 'core', lane: 'unary', area: 'memory',
   });
-  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 19);
-  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 30);
+  const studio = inventory.commands.filter((command) => command.area === 'studio');
+  assert.equal(studio.length, 35);
+  assert.ok(studio.every((command) => command.scope === 'shell' && command.lane === 'shell'));
+  for (const name of [
+    'studio_project_create', 'studio_project_open', 'studio_file_operation_cancel', 'studio_font_bytes',
+    'studio_popout_open', 'studio_popout_request_return', 'studio_popout_return',
+  ]) {
+    assert.ok(studio.some((command) => command.name === name), `${name} requires native shell ownership`);
+  }
+  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 23);
+  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 38);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'document_harness_session_respond'), {
     name: 'document_harness_session_respond', scope: 'core', lane: 'stream', area: 'harness',
   });
@@ -108,7 +125,7 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
     new Set(expectedUnaryNames),
     'every unary operation in operations.contract.json must appear once in schema UnaryOperationName, and no extra schema operation may exist',
   );
-  assert.equal(schema.definitions.StreamOperationName.enum.length, 19);
+  assert.equal(schema.definitions.StreamOperationName.enum.length, 23);
   const missingIdempotencyKey = structuredClone(schema);
   delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;
   assert.throws(

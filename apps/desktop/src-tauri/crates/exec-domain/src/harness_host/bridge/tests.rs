@@ -9,6 +9,9 @@ mod epoch_recovery_tests;
 #[path = "content_epoch_tests.rs"]
 mod content_epoch_tests;
 
+#[path = "stop_witness_tests.rs"]
+mod stop_witness_tests;
+
 #[test]
 fn ordinary_host_diagnostics_are_not_labelled_as_errors() {
     assert_eq!(
@@ -191,6 +194,7 @@ fn shared_with_writer(observer: Arc<RecordingObserver>, writer: Arc<HostWriter>)
         shutting_down: Mutex::new(false),
         terminal: AtomicBool::new(false),
         reader_finished: (Mutex::new(true), Condvar::new()),
+        stop: StopWitness::new(),
         next_request_id: Mutex::new(0),
         quarantined_sessions: Mutex::new(HashSet::new()),
         active_turns: Mutex::new(HashMap::new()),

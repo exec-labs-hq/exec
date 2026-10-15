@@ -24,6 +24,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Explain a command failure using recorded exit metadata, never output text guesses. */
+export function toolFailureNote(blocks: readonly HarnessContentBlock[]): string | null {
+  for (const block of blocks) {
+    if (block.semanticType !== 'tool.exit' || !block.complete || block.storage.kind !== 'inline_json') continue;
+    const value = block.storage.value;
+    if (!isRecord(value)) continue;
+    const exitCode = value.exitCode;
+    if (typeof exitCode === 'number' && Number.isSafeInteger(exitCode) && exitCode !== 0) {
+      return `Exit code ${exitCode}`;
+    }
+  }
+  return null;
+}
+
 /** The one-line summary shown on a collapsed row. */
 export function toolChipText(
   detail: string | undefined,

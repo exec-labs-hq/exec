@@ -1,0 +1,181 @@
+//! Native owns the fresh stage and lease; the host never owns cleanup authority.
+use std::fs::DirBuilder;
+use std::path::{Path, PathBuf};
+
+use exec_domain::reliability::ServiceError;
+
+use super::{
+    authority::Grant,
+    checked_file::{CheckedFile, DirectoryChain, Identity},
+    exchange_file::OwnedFile,
+    file_io, files,
+    host::errors,
+    no_replace,
+};
+
+const LEASE: &str = ".studio-duplicate-lease";
+mod wiring;
+use wiring::WiringStage;
+
+pub(crate) struct DuplicateStage {
+    directory: PathBuf,
+    parent: PathBuf,
+    parent_chain: DirectoryChain,
+    identity: Identity,
+    lease: CheckedFile,
+    wiring: WiringStage,
+    pub(crate) token: String,
+}
+
+impl DuplicateStage {
+    pub(crate) fn create(grant: &Grant) -> Result<Self, ServiceError> {
+        let parent = files::root(grant, files::Root::Saved, true)?;
+        let parent_chain = DirectoryChain::capture(&parent)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let directory = parent.join(format!(".studio-duplicate-{token}"));
+        let mut builder = DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        parent_chain.verify()?;
+        builder
+            .create(&directory)
+            .map_err(|_| errors::unavailable())?;
+        let metadata = directory
+            .symlink_metadata()
+            .map_err(|_| errors::invalid())?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(errors::invalid());
+        }
+        let identity = Identity::of(&metadata)?;
+        let result = (|| {
+            parent_chain.verify()?;
+            set_private_directory(&directory, identity)?;
+            file_io::directory(&directory, false)?;
+            OwnedFile::create(&directory, Path::new(LEASE), token.as_bytes())?.verify()?;
+            let lease = CheckedFile::open(&directory, Path::new(LEASE), 36, Some(36))?;
+            if lease.read(36)? != token.as_bytes() {
+                return Err(errors::invalid());
+            }
+            Ok((lease, WiringStage::create(grant, &token)?))
+        })();
+        match result {
+            Ok((lease, wiring)) => Ok(Self {
+                directory,
+                parent,
+                parent_chain,
+                identity,
+                lease,
+                wiring,
+                token,
+            }),
+            Err(error) => {
+                if parent_chain.verify().is_ok() && same_directory(&directory, identity) {
+                    let _ = std::fs::remove_dir_all(&directory);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    pub(crate) fn wiring_directory(&self) -> &Path {
+        &self.wiring.directory
+    }
+
+    pub(crate) fn verify(&self) -> Result<(), ServiceError> {
+        self.parent_chain.verify()?;
+        if !same_directory(&self.directory, self.identity) {
+            return Err(errors::invalid());
+        }
+        Ok(())
+    }
+
+    /// Cancellation revokes only the exact marker; the stage still retains its owner.
+    pub(crate) fn revoke(&self) -> Result<(), ServiceError> {
+        self.verify()?;
+        match self.lease.path.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(errors::invalid()),
+            Ok(_) => self.lease.remove_owned(),
+        }
+    }
+
+    /// Caller has confirmed completion/exit and repeated account/client/token/deadline checks.
+    pub(crate) fn publish(&self, slug: &str) -> Result<PathBuf, ServiceError> {
+        files::slug(slug)?;
+        self.verify()?;
+        if self.lease.read(36)? != self.token.as_bytes() {
+            return Err(errors::invalid());
+        }
+        let destination = self.parent.join(slug);
+        self.lease.remove_owned()?;
+        self.verify()?;
+        no_replace::publish(&self.directory, &destination)?;
+        self.parent_chain.verify()?;
+        if !same_directory(&destination, self.identity) {
+            return Err(errors::invalid());
+        }
+        exec_domain::fs::sync_parent_directory(&self.parent);
+        self.wiring.publish(slug);
+        Ok(destination)
+    }
+
+    /// Never call while a host request has an unconfirmed outcome.
+    pub(crate) fn cleanup_after_settlement(&self) -> Result<(), ServiceError> {
+        let content = self.verify().and_then(|_| {
+            std::fs::remove_dir_all(&self.directory).map_err(|_| errors::unavailable())
+        });
+        // Content and wiring have independent ownership; a changed content path grants no exemption.
+        let wiring = self.wiring.cleanup();
+        content.and(wiring)
+    }
+}
+
+fn same_directory(path: &Path, identity: Identity) -> bool {
+    path.symlink_metadata().is_ok_and(|metadata| {
+        metadata.is_dir()
+            && !metadata.file_type().is_symlink()
+            && Identity::of(&metadata).is_ok_and(|current| current == identity)
+    })
+}
+
+fn set_private_directory(path: &Path, identity: Identity) -> Result<(), ServiceError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let handle = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)
+            .map_err(|_| errors::invalid())?;
+        let opened = handle.metadata().map_err(|_| errors::invalid())?;
+        if !opened.is_dir() || Identity::of(&opened)? != identity {
+            return Err(errors::invalid());
+        }
+        handle
+            .set_permissions(std::fs::Permissions::from_mode(0o700))
+            .map_err(|_| errors::invalid())?;
+        if !same_directory(path, identity) {
+            return Err(errors::invalid());
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, identity);
+        Err(errors::unavailable())
+    }
+}
+
+#[cfg(test)]
+mod fixture;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod wiring_tests;

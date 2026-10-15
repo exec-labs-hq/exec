@@ -11,6 +11,12 @@ export interface PresentedLine {
   readonly tone: PresentedTone;
 }
 
+export interface InlinePreview {
+  readonly text: string;
+  readonly totalLines: number;
+  readonly truncated: boolean;
+}
+
 export interface PresentedBlock {
   /** Human label. Never a semantic type, never a vendor identifier. */
   readonly title: string;

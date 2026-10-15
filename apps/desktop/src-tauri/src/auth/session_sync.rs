@@ -5,7 +5,9 @@
 //! sign-out interleaved, commits the candidate to in-memory state, and updates
 //! the bridge before emitting UI events.
 
-use crate::auth::{ActiveOrganization, AuthService, ClerkSessionSync, PublicUser};
+use crate::auth::{
+    ActiveOrganization, AuthService, ClerkSessionReceipt, ClerkSessionSync, PublicUser,
+};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -47,7 +49,7 @@ pub fn sync_session_with<B, P, E>(
     session: ClerkSessionSync,
     publish: P,
     emit: E,
-) -> Result<(), String>
+) -> Result<ClerkSessionReceipt, String>
 where
     B: SessionAuthBridge + ?Sized,
     P: FnOnce(Option<exec_daemon::wire::WirePrincipal>) -> Result<(), String>,
@@ -77,6 +79,10 @@ where
 
     // 2. Commit candidate under transition lock, guarding against interleaved sign-out.
     let outcome = service.commit_candidate_locked(candidate)?;
+    let receipt = ClerkSessionReceipt {
+        auth_epoch: service.transition_epoch(),
+        became_signed_in: outcome.became_signed_in,
+    };
 
     // 3. Update bridge with new token.
     bridge.update_auth(
@@ -87,7 +93,7 @@ where
 
     // 4. Emit events.
     emit(outcome);
-    Ok(())
+    Ok(receipt)
 }
 
 #[cfg(test)]

@@ -102,6 +102,7 @@ pub(super) fn start_background_loops(
                             principal,
                             subscriber_id: "daemon-queue-worker".to_string(),
                             delegated_actor: None,
+                            control: None,
                         };
                         crate::dispatch::orchestration::delegation::pump_queue(
                             &queue_services,

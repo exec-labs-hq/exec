@@ -22,6 +22,7 @@ pub(super) const EVENT_KINDS: &[&str] = &[
     "commands_changed",
     "models_changed",
     "inventory_changed",
+    "reasoning_delta",
 ];
 pub(super) const RESPONSE_OPS: &[&str] = &[
     "inventory.refresh",

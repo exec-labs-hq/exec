@@ -12,8 +12,8 @@ use std::thread;
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Wry};
 
-use super::capture;
 use super::state::ComputerState;
+use super::{capture, display::DisplayGeometry};
 
 pub const SCHEME: &str = "exec-computer";
 /// The mirror's frame address, as the macOS webview names a custom scheme.
@@ -63,7 +63,10 @@ fn current_frame(app: &AppHandle) -> Option<Vec<u8>> {
     let state = app
         .try_state::<ComputerState>()
         .filter(|state| state.is_active())?;
-    capture::capture(&state.display_geometry())?.jpeg(MIRROR_QUALITY)
+    let revision = state.revision();
+    let geometry = state.display_geometry();
+    let jpeg = capture::capture(&geometry)?.jpeg(MIRROR_QUALITY)?;
+    publish_current(&state, revision, geometry, jpeg)
 }
 
 fn jpeg_response(jpeg: Vec<u8>) -> Response<Vec<u8>> {
@@ -79,4 +82,44 @@ fn status(code: StatusCode) -> Response<Vec<u8>> {
     let mut response = Response::new(Vec::new());
     *response.status_mut() = code;
     response
+}
+
+/// A capture must still belong to the same session and display when published.
+pub(super) fn publish_current<T>(
+    state: &ComputerState,
+    revision: u64,
+    geometry: DisplayGeometry,
+    value: T,
+) -> Option<T> {
+    (state.is_current(revision) && state.is_active() && state.display_geometry() == geometry)
+        .then_some(value)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn close_during_capture_discards_the_old_frame_even_after_reopen() {
+        let state = ComputerState::default();
+        state.set_target_app(Some("Calculator".into()));
+        let revision = state.revision();
+        let geometry = state.display_geometry();
+        let captured = vec![1, 2, 3];
+        state.end_session();
+        state.set_target_app(Some("Calculator".into()));
+        assert!(publish_current(&state, revision, geometry, captured).is_none());
+    }
+    #[test]
+    fn unchanged_session_can_publish_its_frame() {
+        let state = ComputerState::default();
+        state.set_target_app(Some("Calculator".into()));
+        assert_eq!(
+            publish_current(
+                &state,
+                state.revision(),
+                state.display_geometry(),
+                vec![1, 2, 3]
+            ),
+            Some(vec![1, 2, 3])
+        );
+    }
 }

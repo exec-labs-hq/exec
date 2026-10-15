@@ -8,8 +8,10 @@ import { useRememberedHarnessModels } from '../runtime/harness-model-cache.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
 import { defaultModelEffort, modelEffortLabel } from '../model/model-effort.js';
 import { type HarnessModelPickerProps, agentButtonLabel } from '../model/harness-model-picker.js';
+import { CompactTooltip } from './CompactTooltip.js';
 import { ModelEffortSelector } from './ModelEffortSelector.js';
 import { HarnessPickerMenu, ModelPickerMenu } from './HarnessModelPickerMenus.js';
+import { ModelTriggerContent } from './ModelTriggerContent.js';
 
 /** The one coding-agent and model selector used by every prompt surface. */
 export function HarnessModelPicker({
@@ -29,6 +31,7 @@ export function HarnessModelPicker({
   onModelChange,
   onRetryModels,
   onOpenAgentSettings,
+  compact = false,
 }: HarnessModelPickerProps): React.JSX.Element {
   const [modelSubview, setModelSubview] = useState<'effort' | 'models'>('effort');
   const harness = terminalAgent ? null : inventory.find((item) => item.harnessId === harnessId) ?? null;
@@ -57,35 +60,38 @@ export function HarnessModelPicker({
   );
   const currentEffortRung = efforts.find((r) => r.id === effort) ?? efforts[0];
   const currentEffortLabel = efforts.length > 0 && currentEffortRung ? modelEffortLabel(currentEffortRung.id) : null;
+  const modelTip = `${selectedModelLabel}${currentEffortLabel ? `, ${currentEffortLabel} effort` : ''}`;
 
   return (
-    <div className="flex items-center gap-1 min-w-0 shrink-0">
+    <div className={`flex items-center ${compact ? 'gap-0.5' : 'gap-1'} min-w-0 shrink-0`}>
       <div className="relative min-w-0">
-        <button
-          type="button"
-          onClick={() => {
-            if (inventoryLoading && nothingToOffer) return;
-            if (nothingToOffer) {
-              onOpenAgentSettings();
-              return;
-            }
-            onPickerChange(picker === 'harness' ? null : 'harness');
-          }}
-          className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface"
-          aria-haspopup="listbox"
-          aria-expanded={picker === 'harness'}
-          aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}` : 'Choose coding agent'}
-          title={selectedAgentLabel ?? 'Choose coding agent'}
-        >
-          {terminalAgent
-            ? <><HarnessIcon harnessId={terminalAgent.icon} label="" /><span className="truncate">{terminalAgent.name}</span></>
-            : harness
-              ? <><HarnessIcon harnessId={harness.harnessId} label="" /><span className="truncate">{harness.displayName}</span></>
-              : inventoryLoading
-                ? <LoadingIndicator label="Loading agents" labelClassName="truncate" />
-                : <span className="truncate">{agentButtonLabel(inventory.length + terminalAgents.length)}</span>}
-          <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
-        </button>
+        <CompactTooltip compact={compact} suppressed={picker === 'harness'} content={selectedAgentLabel ?? 'Choose coding agent'}>
+          <button
+            type="button"
+            onClick={() => {
+              if (inventoryLoading && nothingToOffer) return;
+              if (nothingToOffer) {
+                onOpenAgentSettings();
+                return;
+              }
+              onPickerChange(picker === 'harness' ? null : 'harness');
+            }}
+            className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface"
+            aria-haspopup="listbox"
+            aria-expanded={picker === 'harness'}
+            aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}` : 'Choose coding agent'}
+            title={compact ? undefined : selectedAgentLabel ?? 'Choose coding agent'}
+          >
+            {terminalAgent
+              ? <><HarnessIcon harnessId={terminalAgent.icon} label="" />{!compact && <span className="truncate">{terminalAgent.name}</span>}</>
+              : harness
+                ? <><HarnessIcon harnessId={harness.harnessId} label="" />{!compact && <span className="truncate">{harness.displayName}</span>}</>
+                : inventoryLoading
+                  ? <LoadingIndicator label="Loading agents" labelClassName="truncate" />
+                  : <span className="truncate">{agentButtonLabel(inventory.length + terminalAgents.length)}</span>}
+            <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+          </button>
+        </CompactTooltip>
         {picker === 'harness' && (
           <HarnessPickerMenu
             harnessId={harnessId}
@@ -102,38 +108,34 @@ export function HarnessModelPicker({
       </div>
       {modelSelectionAvailable ? (
         <div className="relative min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (picker === 'model') {
-                onPickerChange(null);
-              } else {
-                setModelSubview(efforts.length > 0 ? 'effort' : 'models');
-                onPickerChange('model');
+          <CompactTooltip compact={compact} suppressed={picker === 'model'} content={modelTip}>
+            <button
+              type="button"
+              onClick={() => {
+                if (picker === 'model') {
+                  onPickerChange(null);
+                } else {
+                  setModelSubview(efforts.length > 0 ? 'effort' : 'models');
+                  onPickerChange('model');
+                }
+              }}
+              className={
+                'flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) ' +
+                (picker === 'model'
+                  ? 'bg-muted text-foreground'
+                  : 'text-foreground interactive-surface')
               }
-            }}
-            className={
-              'flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) ' +
-              (picker === 'model'
-                ? 'bg-muted text-foreground'
-                : 'text-foreground interactive-surface')
-            }
-            aria-haspopup="dialog"
-            aria-expanded={picker === 'model'}
-            aria-label={`Selected model: ${selectedModelLabel}${currentEffortLabel ? `, effort: ${currentEffortLabel}` : ''}`}
-          >
-            {modelButtonLoading ? (
-              <LoadingIndicator size="sm" label="Loading models" labelClassName="truncate" />
-            ) : (
-              <>
-                <span className="truncate font-medium text-foreground">{selectedModelLabel}</span>
-                {currentEffortLabel && (
-                  <span className="hidden sm:inline truncate text-muted-foreground">{currentEffortLabel}</span>
-                )}
-                <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
-              </>
-            )}
-          </button>
+              aria-haspopup="dialog"
+              aria-expanded={picker === 'model'}
+              aria-label={`Selected model: ${selectedModelLabel}${currentEffortLabel ? `, effort: ${currentEffortLabel}` : ''}`}
+            >
+              {modelButtonLoading ? (
+                <LoadingIndicator size="sm" label="Loading models" labelClassName="truncate" />
+              ) : (
+                <ModelTriggerContent compact={compact} label={selectedModelLabel} effortLabel={currentEffortLabel} efforts={efforts} effort={effort} />
+              )}
+            </button>
+          </CompactTooltip>
           {picker === 'model' && (
             modelSubview === 'effort' && efforts.length > 0 ? (
               <ModelEffortSelector

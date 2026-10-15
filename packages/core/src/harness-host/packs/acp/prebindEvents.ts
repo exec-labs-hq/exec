@@ -22,6 +22,7 @@ export function queuePendingPrebindEvent(
   if (pending.length >= MAX_PENDING_PREBIND_EVENTS) {
     const disposable = pending.findIndex(({ event: queued }) =>
       queued.kind === 'message_delta'
+      || queued.kind === 'reasoning_delta'
       || queued.kind === 'phase_changed'
       || queued.kind === 'commands_changed'
       || queued.kind === 'models_changed'

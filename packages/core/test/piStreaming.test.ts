@@ -290,3 +290,44 @@ test('no assistant item stays open once the task settles', async () => {
   );
   assert.ok(settled > lastDelta, 'the task settles after its last visible text, never before');
 });
+
+/** The thinking Pi committed, per recorded assistant message that has any. */
+function committedThinking(recording: Array<Record<string, unknown>>): string[] {
+  return recording.flatMap((frame) => {
+    const message = frame.type === 'message_end'
+      ? frame.message as { role?: string; content?: Array<{ type?: string; thinking?: string }> }
+      : undefined;
+    if (message?.role !== 'assistant' || !Array.isArray(message.content)) return [];
+    return message.content.flatMap((part) => part.type === 'thinking' && part.thinking ? [part.thinking] : []);
+  });
+}
+
+test('reasoning streams live and is saved under the id its live text used', async () => {
+  for (const recording of [STREAM, TOOL_STREAM]) {
+    const { emitted } = await replay(recording);
+    const live = new Map<string, string>();
+    for (const entry of emitted) {
+      if (entry.event.kind !== 'reasoning_delta') continue;
+      assert.equal(entry.deliveryClass, 'transient', 'live reasoning is transient');
+      live.set(entry.event.itemId, `${live.get(entry.event.itemId) ?? ''}${entry.event.text}`);
+    }
+    const saved = new Map(emitted.flatMap((entry) =>
+      entry.event.kind === 'item_upsert' && entry.event.semanticType === 'assistant.reasoning'
+        ? [[entry.event.nativeItemId, entry.event.blocks[0]?.storage]]
+        : []));
+
+    const committed = committedThinking(recording);
+    assert.ok(committed.length > 0, 'the recording exercises reasoning');
+    assert.deepEqual([...live.values()], committed, 'live reasoning is exactly what Pi committed');
+    for (const [itemId, text] of live) {
+      assert.deepEqual(saved.get(itemId), { kind: 'inline_text', text: text.trim() }, `saved ${itemId}`);
+    }
+  }
+});
+
+test('the V1 transcript path streams reasoning but saves none', async () => {
+  const { emitted } = await replay(STREAM, 'v1');
+  assert.ok(emitted.some((entry) => entry.event.kind === 'reasoning_delta'));
+  assert.ok(!emitted.some((entry) =>
+    entry.event.kind === 'item_upsert' && entry.event.semanticType === 'assistant.reasoning'));
+});

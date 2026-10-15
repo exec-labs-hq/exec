@@ -6,6 +6,7 @@ import { updateEditTab } from '../../../../entities/workspace-tab/model/file-tab
 import { updateMarkdownTab } from '../../../../entities/workspace-tab/model/markdown-tabs.js';
 import { openOutputTab } from '../../../../entities/workspace-tab/model/output-tabs.js';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
+import type { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
 import type { useConsoleComposerRuntime } from '../runtime/useConsoleComposerRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
@@ -17,6 +18,7 @@ import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceR
 import { useForkContinuation } from '../../../../features/conversations/public.js';
 
 interface WorkspaceTabContentRendererInput {
+  canvasComposer: ReturnType<typeof useConsoleCanvasComposer>;
   composer: ReturnType<typeof useConsoleComposerRuntime>;
   conversation: ReturnType<typeof useConsoleConversationCore>;
   document: ReturnType<typeof useConsoleDocumentRuntime>;
@@ -29,6 +31,7 @@ interface WorkspaceTabContentRendererInput {
 
 /** Renders the active workspace tab through the final tab-content adapter. */
 export function useWorkspaceTabContentRenderer({
+  canvasComposer,
   composer,
   conversation,
   document,
@@ -51,6 +54,10 @@ export function useWorkspaceTabContentRenderer({
   return (tab: WorkspaceTab): React.JSX.Element => {
     const composerOwnsTab = conversation.composerOwnerTab?.id === tab.id;
     return (
+      <div className="h-full min-h-0" onPointerDownCapture={() => {
+        if (tab.kind === 'canvas') conversation.pinCanvas(tab.id);
+        else if (!['terminal', 'browser', 'computer', 'output'].includes(tab.kind)) conversation.releaseCanvasPin();
+      }}>
       <WorkspaceTabContentAdapter
         onCompose={(text) => {
           conversation.promptDestination?.onSelectConversation();
@@ -59,12 +66,14 @@ export function useWorkspaceTabContentRenderer({
           conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
         }}
         tab={tab}
+        isVisible={root.routeState.isLive}
         worktreePath={workspace.activeThread?.worktreePath ?? null}
         bottomInset={composerOwnsTab ? conversation.composerClearance.height + conversation.composerClearance.gap : 0}
         snapshots={root.restoredConversationSnapshots}
         resumeState={tab.kind === 'chat' && tab.sessionId ? root.conversationResumeStates[tab.sessionId] : undefined}
         onReconnect={async (conversationId) => { await conversation.resumeManagedConversation(conversationId); }}
         onStartNewChat={workspaceCommands.startNewHarnessChat}
+        onCloseConversation={document.closeWorkspaceTab}
         onOpenOutput={(conversationId, output) => workspace.setWorkspaceTabs((current) => openOutputTab(current, {
           ...output,
           conversationId,
@@ -126,6 +135,16 @@ export function useWorkspaceTabContentRenderer({
           root.setChangesVersion((version) => version + 1);
         }}
         onCloseTerminal={document.closeWorkspaceTab}
+        onOpenCanvas={workspaceCommands.openCanvasTab}
+        onActivateCanvas={(id) => {
+          conversation.pinCanvas(id);
+          conversation.activateWorkspaceTab(id);
+        }}
+        onCloseCanvas={document.closeWorkspaceTab}
+        onPopOutCanvas={document.popOutWorkspaceTab}
+        onReturnCanvas={workspaceCommands.returnCanvasTab}
+        onIsCanvasFocused={conversation.isCanvasFocused}
+        onCanvasFocusPrompt={tab.kind === 'canvas' ? (intent) => canvasComposer.focusPrompt(tab, intent) : undefined}
         onNavigate={shell.navigate}
         onBrowserPageChange={(tabId, page) => workspace.setWorkspaceTabs((current) => updateBrowserTabPage(current, tabId, page))}
         onForkToManaged={(harnessId, displayName) => {
@@ -135,6 +154,7 @@ export function useWorkspaceTabContentRenderer({
           void forkToTerminal(agent, tab);
         }}
       />
+      </div>
     );
   };
 }

@@ -111,10 +111,22 @@ acquire_lock() {
   echo "$$" >"$LOCK_DIR/pid"; HAVE_LOCK=1
 }
 
+selected() {
+  local name="$1"
+  if [ "$name" = native-inputs ]; then
+    # Prerequisites cannot be skipped while a dependent gate participates.
+    if [[ "$ONLY" == *",native-inputs,"* ]] && [[ "$SKIP" != *",native-inputs,"* ]]; then return 0; fi
+    selected tauri-rust || selected reliability-faults ||
+      { [[ "$ONLY" == *",tauri-clippy,"* ]] && selected tauri-clippy; }
+    return
+  fi
+  if [ -n "$ONLY" ] && [[ "$ONLY" != *",$name,"* ]]; then return 1; fi
+  [[ "$SKIP" != *",$name,"* ]]
+}
+
 gate() {
   local name="$1"; shift
-  if [ -n "$ONLY" ] && [[ "$ONLY" != *",$name,"* ]]; then return; fi
-  if [[ "$SKIP" == *",$name,"* ]]; then return; fi
+  selected "$name" || return
   GATES+=("$name")
   (
     set +m # no nested process groups: every command in a gate stays in the gate's group
@@ -127,26 +139,43 @@ gate() {
 
 in_dir() { local dir="$1"; shift; ( cd "$dir" && eval "$@" ); }
 
+with_native_inputs() {
+  local rc secs
+  # This is a shared prerequisite, bounded by the same run deadline and reaped
+  # with each dependent gate's process group. Never stage in two Cargo gates.
+  while [ ! -e "$LOG_DIR/native-inputs.rc" ]; do sleep 0.1; done
+  read -r rc secs <"$LOG_DIR/native-inputs.rc"
+  if [ "$rc" != 0 ]; then
+    echo 'Native packaging inputs could not be prepared; see native-inputs.' >&2
+    return 1
+  fi
+  "$@"
+}
+
 acquire_lock
 
+gate native-inputs      node scripts/build/build-execd-sidecars.mjs --host
 gate line-budget        node scripts/agents/check-line-counts.mjs
 gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs
 gate memory-reset-test  env PYTHONDONTWRITEBYTECODE=1 python3 scripts/dev/repair-memory-reset-tags.test.py
 gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
+gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs
+gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/qa/start-release-qa.test.mjs
+gate studio             in_dir packages/studio 'npm run typecheck && npm test'
 gate core-typecheck     npm --prefix packages/core run typecheck
 gate core-lint          npm --prefix packages/core run lint
 gate core-protocol      in_dir packages/core 'npm run protocol:check && npm run exec-protocol:check'
 gate core-test          npm --prefix packages/core test
 gate desktop-typecheck  npm --prefix apps/desktop run typecheck
 gate desktop-ui         npm --prefix apps/desktop run test:ui
-gate reliability-faults node scripts/ci/reliability-faults.mjs
+gate reliability-faults with_native_inputs node scripts/ci/reliability-faults.mjs
 gate go                 in_dir services/api 'go vet ./... && go test ./...'
 gate engine-rust        in_dir packages/engine 'cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings'
-gate tauri-rust         in_dir apps/desktop/src-tauri 'cargo fmt --all --check && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'
+gate tauri-rust         with_native_inputs in_dir apps/desktop/src-tauri 'cargo fmt --all --check && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'
 # Focused follow-up after the workspace test phase has already passed.
 if [[ "$ONLY" == *",tauri-clippy,"* ]]; then
-  gate tauri-clippy     in_dir apps/desktop/src-tauri 'cargo clippy --workspace --all-targets -- -D warnings'
+  gate tauri-clippy     with_native_inputs in_dir apps/desktop/src-tauri 'cargo clippy --workspace --all-targets -- -D warnings'
 fi
 # Opt-in (release bundling check, ~35s): writes to the log dir, never to apps/desktop/dist which Tauri compiles against.
 if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",desktop-build,"* ]]; then

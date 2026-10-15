@@ -81,26 +81,51 @@ impl ChildProcessRegistry {
     /// KILL within `grace` wall-clock and returns how many groups it signalled.
     /// Reaping is left to the OS because the desktop process exits immediately.
     pub fn terminate_all(&self, grace: Duration) -> usize {
+        self.terminate_all_with(grace, terminate_group, group_is_alive)
+    }
+
+    fn terminate_all_with<S, A>(&self, grace: Duration, signal: S, alive: A) -> usize
+    where
+        S: Fn(u32, bool),
+        A: Fn(u32) -> bool,
+    {
         let groups = self.snapshot();
         if groups.is_empty() {
             return 0;
         }
         for process_id in &groups {
-            terminate_group(*process_id, false);
+            self.signal_if_tracked(*process_id, false, &signal);
         }
         let deadline = std::time::Instant::now() + grace;
         while std::time::Instant::now() < deadline {
-            if groups.iter().all(|process_id| !group_is_alive(*process_id)) {
+            if groups.iter().all(|process_id| !alive(*process_id)) {
                 return groups.len();
             }
             std::thread::sleep(EXIT_POLL_INTERVAL);
         }
         for process_id in &groups {
-            if group_is_alive(*process_id) {
-                terminate_group(*process_id, true);
+            if alive(*process_id) {
+                self.signal_if_tracked(*process_id, true, &signal);
             }
         }
         groups.len()
+    }
+
+    fn signal_if_tracked<S>(&self, process_id: u32, force: bool, signal: &S) -> bool
+    where
+        S: Fn(u32, bool),
+    {
+        let groups = self
+            .groups
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if !groups.contains(&process_id) {
+            return false;
+        }
+        // Untrack must take this same lock before the owner reaps its child.
+        // The nonblocking signal therefore runs while numeric identity is pinned.
+        signal(process_id, force);
+        true
     }
 
     #[cfg(test)]
@@ -120,3 +145,6 @@ impl Drop for TrackedChildGroup {
         self.registry.forget(self.process_id);
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;

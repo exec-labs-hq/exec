@@ -33,9 +33,11 @@ export function resolveWorkspaceComposerOwner<T extends ComposerEligibleTab>(
   const eligible = visibleTabs.filter(
     (tab): tab is T => tab !== null && isComposerEligibleTabKind(tab.kind),
   );
-  if (preferredTab && eligible.some((tab) => tab.id === preferredTab.id)) return preferredTab;
-  if (activeTab && eligible.some((tab) => tab.id === activeTab.id)) return activeTab;
-  return eligible[0] ?? null;
+  const preferredOwners = eligible.filter((tab) => tab.kind !== 'canvas');
+  const owners = preferredOwners.length > 0 ? preferredOwners : eligible;
+  if (preferredTab && owners.some((tab) => tab.id === preferredTab.id)) return preferredTab;
+  if (activeTab && owners.some((tab) => tab.id === activeTab.id)) return activeTab;
+  return owners[0] ?? null;
 }
 
 /** Returns null until split geometry and an eligible owner are both available. */

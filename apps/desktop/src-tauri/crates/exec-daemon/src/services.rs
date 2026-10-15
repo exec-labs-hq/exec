@@ -56,6 +56,8 @@ pub struct Services {
     pub mcp: Arc<exec_mcp_hub::Hub>,
     /// The Exec app's tools, attached by its native connection.
     pub app_tools: Arc<crate::mcp::AppTools>,
+    /// Ephemeral Canvas capability registry. The runtime owns it; `effect_ready` is the Canvas effect gate.
+    pub canvas_grants: Arc<crate::mcp::CanvasGrants>,
     pub memory: Arc<crate::memory::MemorySupervisor>,
     pub private_roots: PrivateRoots,
     pub visible_roots: VisibleRoots,

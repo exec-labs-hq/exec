@@ -1,0 +1,100 @@
+import type { VectorRegion, VectorVertex } from '@exec-studio/scene-graph'
+import type { Color, Rect, Vector } from '@exec-studio/scene-graph/primitives'
+import type { SnapGuide } from '@exec-studio/scene-graph/snap'
+
+import type { GuideOverlayState } from '#core/canvas/guides/types'
+import type { DesignIssueOverlay } from '#core/canvas/issues/types'
+import type { GradientEdit } from '#core/editor/types'
+import type { RotationPreview } from '#core/geometry'
+import type { TextEditor } from '#core/text/editor'
+
+export interface RulerTheme {
+  background: Color
+  tick: Color
+  text: Color
+  label: Color
+}
+
+export type MeasurementMode = 'off' | 'shallow' | 'deep'
+
+/** Where a collaborator or an agent is working, in world coordinates. */
+export interface PresenceCursor {
+  /** Who it is, kept between updates; editors use it to glide a cursor rather than jump it. */
+  id?: string
+  kind: 'person' | 'agent'
+  name: string
+  /** A person's color, or the color of the person who runs the agent. */
+  color: Color
+  x: number
+  y: number
+  selection?: string[]
+  /** Outlines in world coordinates of what is not a layer yet, such as streamed JSX. */
+  outline?: Rect[]
+}
+
+export interface RenderOverlays {
+  /** Whether the canvas previews: it draws the design without labels or editing outlines. */
+  playing?: boolean
+  /** Nodes a previewing canvas draws from its preview session instead of the document. */
+  /** Layers a previewing canvas leaves to its live islands. */
+  playIslands?: ReadonlySet<string>
+  hoveredNodeId?: string | null
+  /** Draw the pixel grid when zoomed in far enough. */
+  showPixelGrid?: boolean
+  /** The gradient whose handles to draw in place of the selection. */
+  gradientEdit?: GradientEdit | null
+  transforming?: boolean
+  measurementMode?: MeasurementMode
+  enteredContainerId?: string | null
+  editingTextId?: string | null
+  textEditor?: TextEditor | null
+  marquee?: Rect | null
+  snapGuides?: SnapGuide[]
+  guides?: GuideOverlayState
+  rotationPreview?: RotationPreview | null
+  dropTargetId?: string | null
+  layoutInsertIndicator?: {
+    x: number
+    y: number
+    length: number
+    direction: 'HORIZONTAL' | 'VERTICAL'
+  } | null
+  autoLayoutHover?: {
+    nodeId: string
+    kind: 'frame' | 'children' | 'spacing' | 'spacing-value' | 'padding' | 'padding-value'
+    index?: number
+    side?: 'top' | 'right' | 'bottom' | 'left'
+  } | null
+  penState?: {
+    vertices: Vector[]
+    segments: Array<{
+      start: number
+      end: number
+      tangentStart: Vector
+      tangentEnd: Vector
+    }>
+    dragTangent: Vector | null
+    oppositeDragTangent?: Vector | null
+    closingToFirst: boolean
+    pendingClose?: boolean
+    cursorX?: number
+    cursorY?: number
+  } | null
+  nodeEditState?: {
+    nodeId: string
+    vertices: VectorVertex[]
+    segments: Array<{
+      start: number
+      end: number
+      tangentStart: Vector
+      tangentEnd: Vector
+    }>
+    regions: VectorRegion[]
+    selectedVertexIndices: Set<number>
+    selectedHandles?: Set<number>
+    hoveredHandleInfo?: { segmentIndex: number; tangentField: 'tangentStart' | 'tangentEnd' } | null
+  } | null
+  presenceCursors?: PresenceCursor[]
+  designIssues?: DesignIssueOverlay | null
+  codeFocusNodeId?: string | null
+}

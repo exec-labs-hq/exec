@@ -1,6 +1,6 @@
 import type { FileNode } from '../../../../entities/workspace/model/files.js';
 
-export type ThreadActivityStatus = 'working' | 'completed' | 'waiting' | 'failed' | 'needs_attention';
+export type ThreadActivityStatus = 'working' | 'completed' | 'waiting' | 'failed' | 'cancelled' | 'needs_attention';
 
 export interface ThreadActivityEntry {
   id: string;
@@ -57,10 +57,12 @@ export interface ThreadQuestionRequestProps {
   onSubmit: (answer: string) => void | Promise<void>;
 }
 
-export const THREAD_ACTIVITY_STATUS: Record<ThreadActivityStatus, { label: string; tone: string }> = {
-  working: { label: 'Working', tone: 'bg-act' },
+/** Activity color signals failure only; text carries progress and stopped states. */
+export const THREAD_ACTIVITY_STATUS: Readonly<Record<ThreadActivityStatus, { label: string; tone: string }>> = {
+  working: { label: 'Working', tone: 'bg-primary' },
   completed: { label: 'Completed', tone: 'bg-primary' },
-  waiting: { label: 'Waiting', tone: 'bg-muted-foreground' },
-  failed: { label: 'Could not finish', tone: 'bg-destructive' },
-  needs_attention: { label: 'Needs you', tone: 'bg-destructive' },
+  waiting: { label: 'Waiting', tone: 'bg-primary' },
+  failed: { label: 'Failed', tone: 'bg-destructive' },
+  cancelled: { label: 'Stopped', tone: 'bg-primary' },
+  needs_attention: { label: 'Needs you', tone: 'bg-primary' },
 };

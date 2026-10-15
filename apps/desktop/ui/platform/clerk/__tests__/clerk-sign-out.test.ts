@@ -42,7 +42,7 @@ test('failed local cleanup never starts provider revocation', async () => {
   expect(mocks.finishClerkSignOut).not.toHaveBeenCalled();
 });
 
-test('delayed provider completion finalizes its originating logout rather than a newer one', async () => {
+test('overlapping signout callers share one revocation and retain its credential', async () => {
   mocks.getClerkClientToken.mockResolvedValue('restore-token');
   mocks.signOutClerk.mockResolvedValueOnce(7).mockResolvedValueOnce(8);
   let release: (() => void) | undefined;
@@ -50,10 +50,98 @@ test('delayed provider completion finalizes its originating logout rather than a
   const providerStarted = new Promise<void>((resolve) => { started = resolve; });
   const delayed = new Promise<void>((resolve) => { release = resolve; });
   const { signOutDesktopClerk } = await import('../clerk-sign-out.js');
+  const { clerkLogoutCredential } = await import('../clerk-sign-out.js');
+  const { authLogoutPending } = await import('../clerk-storage-state.js');
   const first = signOutDesktopClerk(async () => { started?.(); await delayed; });
   await providerStarted;
-  await signOutDesktopClerk(async () => undefined);
+  const secondProvider = vi.fn(async () => undefined);
+  const second = signOutDesktopClerk(secondProvider);
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const credential = clerkLogoutCredential('DELETE', new URL('https://clerk.example/v1/client'));
+  expect(authLogoutPending()).toBe(true);
+  release?.();
+  await Promise.all([first, second]);
+  expect(authLogoutPending()).toBe(false);
+  expect(credential).toBe('restore-token');
+  expect(secondProvider).not.toHaveBeenCalled();
+  expect(mocks.getClerkClientToken).toHaveBeenCalledOnce();
+  expect(mocks.signOutClerk).toHaveBeenCalledOnce();
+  expect(mocks.finishClerkSignOut.mock.calls).toEqual([[7]]);
+});
+
+test('logout pauses authenticated work before credential lookup until native finalization completes', async () => {
+  const { authLogoutPending } = await import('../clerk-storage-state.js');
+  const { signOutDesktopClerk } = await import('../clerk-sign-out.js');
+  let release: (() => void) | undefined;
+  mocks.getClerkClientToken.mockImplementation(async () => {
+    expect(authLogoutPending()).toBe(true);
+    return 'restore-token';
+  });
+  mocks.signOutClerk.mockResolvedValue(9);
+  mocks.finishClerkSignOut.mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
+  const completion = signOutDesktopClerk(async () => { expect(authLogoutPending()).toBe(true); });
+  expect(authLogoutPending()).toBe(true);
+  await vi.waitFor(() => expect(release).toBeDefined());
+  expect(authLogoutPending()).toBe(true);
+  release?.();
+  await completion;
+  expect(authLogoutPending()).toBe(false);
+});
+
+test('delayed revocation still finalizes its own epoch when explicit reset starts a newer logout', async () => {
+  mocks.getClerkClientToken.mockResolvedValue('restore-token');
+  mocks.signOutClerk.mockResolvedValueOnce(7).mockResolvedValueOnce(8);
+  let release: (() => void) | undefined;
+  let started: (() => void) | undefined;
+  const providerStarted = new Promise<void>((resolve) => { started = resolve; });
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const { signOutDesktopClerk } = await import('../clerk-sign-out.js');
+  const { resetClerkDesktopClient } = await import('../clerk-desktop-bridge.js');
+  const first = signOutDesktopClerk(async () => { started?.(); await delayed; });
+  await providerStarted;
+  await resetClerkDesktopClient();
   release?.();
   await first;
   expect(mocks.finishClerkSignOut.mock.calls).toEqual([[8], [7]]);
+});
+
+test('a new signout can retry after a previous cleanup attempt fails', async () => {
+  mocks.getClerkClientToken.mockResolvedValue(null);
+  mocks.signOutClerk.mockRejectedValueOnce({ code: 'auth_storage_delete' }).mockResolvedValueOnce(11);
+  const { signOutDesktopClerk } = await import('../clerk-sign-out.js');
+  const provider = vi.fn(async () => undefined);
+  await expect(signOutDesktopClerk(provider)).rejects.toMatchObject({ code: 'auth_storage_delete' });
+  await signOutDesktopClerk(provider);
+  expect(mocks.signOutClerk).toHaveBeenCalledTimes(2);
+  expect(provider).toHaveBeenCalledOnce();
+  expect(mocks.finishClerkSignOut.mock.calls).toEqual([[11]]);
+});
+
+test('failed local cleanup releases local intent while native logout recovery remains fenced', async () => {
+  const { authLogoutPending, captureAuthStorageFailure, clearAuthStorageFailure } = await import('../clerk-storage-state.js');
+  const { signOutDesktopClerk } = await import('../clerk-sign-out.js');
+  mocks.getClerkClientToken.mockResolvedValue(null);
+  mocks.signOutClerk.mockImplementation(async () => {
+    captureAuthStorageFailure({ code: 'auth_logout_pending' });
+    throw { code: 'auth_storage_delete' };
+  });
+  await expect(signOutDesktopClerk(vi.fn())).rejects.toMatchObject({ code: 'auth_storage_delete' });
+  expect(authLogoutPending()).toBe(true);
+  clearAuthStorageFailure();
+  expect(authLogoutPending()).toBe(false);
+});
+
+test('a failed durable cleanup stays fenced without waiting for a subsequent auth request', async () => {
+  const { authLogoutPending, captureAuthStorageFailure, clearAuthStorageFailure } = await import('../clerk-storage-state.js');
+  const { signOutDesktopClerk } = await import('../clerk-sign-out.js');
+  mocks.getClerkClientToken.mockResolvedValue(null);
+  mocks.signOutClerk.mockResolvedValue(10);
+  mocks.finishClerkSignOut.mockImplementation(async () => {
+    captureAuthStorageFailure({ code: 'auth_storage_delete' });
+    throw { code: 'auth_storage_delete' };
+  });
+  await expect(signOutDesktopClerk(vi.fn(async () => undefined))).rejects.toMatchObject({ code: 'auth_storage_delete' });
+  expect(authLogoutPending()).toBe(true);
+  clearAuthStorageFailure();
+  expect(authLogoutPending()).toBe(false);
 });

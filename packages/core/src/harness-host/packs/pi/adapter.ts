@@ -61,6 +61,9 @@ import {
   type ArtifactContentClient,
   TranscriptEmitter,
 } from '../../transcriptV2.js';
+import { deliveryClassForEvent } from '../../rateTrace.js';
+import { reasoningUpsert } from '../../reasoning.js';
+import { piReasoningDelta, piReasoningParts } from './reasoning.js';
 
 export const PI_HARNESS_ID = 'pi';
 export const PI_ADAPTER_VERSION = PI_ADAPTER_PROTOCOL_VERSION;
@@ -596,6 +599,11 @@ export class PiAdapter implements HarnessAdapter {
    */
   private onMessageUpdate(session: PiSession, event: JsonlObject): void {
     const update = asObject(event.assistantMessageEvent) as PiAssistantMessageEvent | null;
+    const reasoning = piReasoningDelta(session.activeMessageId, update);
+    if (reasoning) {
+      this.emit(session, this.nextEventId(session, `reasoning:${reasoning.itemId}`), reasoning);
+      return;
+    }
     if (update?.type !== 'text_delta' || typeof update.delta !== 'string') return;
     if (update.delta === '') return;
     const itemId = session.activeMessageId;
@@ -623,6 +631,15 @@ export class PiAdapter implements HarnessAdapter {
     // The open item wins over anything derivable from this frame, so the stored
     // message always lands on the id the live text was shown under.
     const itemId = session.activeMessageId ?? this.messageId(session, message);
+    // Saved thinking supersedes its live deltas, and comes first: a message with
+    // thinking and a tool call has no text and returns below.
+    if (session.transcriptProtocol === 'v2') {
+      for (const part of piReasoningParts(itemId, message.content)) {
+        const canonicalKey = `reasoning/${part.itemId}`;
+        const upsert = reasoningUpsert({ canonicalKey, nativeItemId: part.itemId, text: part.text });
+        if (upsert) await this.emitDurable(session, `upsert:${canonicalKey}:1`, upsert);
+      }
+    }
     const text = assistantText(message);
     if (text === null) {
       if (usage) this.emit(session, this.nextEventId(session, 'usage'), usage);
@@ -848,7 +865,7 @@ export class PiAdapter implements HarnessAdapter {
       this.options.emit(session.sessionId, adapterEvent);
       return;
     }
-    if (event.kind === 'message_delta') this.transcript.transient(session, adapterEvent);
+    if (deliveryClassForEvent(event) === 'transient') this.transcript.transient(session, adapterEvent);
     else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
       this.transcript.coalesced(session, adapterEvent);
     } else {

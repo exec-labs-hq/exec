@@ -1,23 +1,24 @@
 //! Virtual and secondary display management for isolated computer use.
 //!
 //! Allocates and manages a headless virtual display (`CGVirtualDisplay`)
-//! on macOS so automated agent tasks run on an isolated screen without
-//! stealing focus, covering Exec Console, or hijacking the user's mouse.
+//! on macOS. Callers own input routing and application focus policy.
 
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
 #[cfg(target_os = "macos")]
-use core_foundation::base::TCFType;
+use core_graphics::display::{CGDisplay, CGRect};
 #[cfg(target_os = "macos")]
-use core_foundation::string::CFString;
+use objc2::{msg_send, runtime::AnyObject};
 #[cfg(target_os = "macos")]
-use core_graphics::display::CGRect;
+mod virtual_display;
 #[cfg(target_os = "macos")]
-use objc2::{
-    msg_send,
-    runtime::{AnyClass, AnyObject},
-};
+pub(crate) use virtual_display::extend_display;
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn extend_display(_display_id: u32) -> Result<(), i32> {
+    Err(-1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,12 +32,12 @@ pub struct DisplayGeometry {
 }
 
 impl DisplayGeometry {
-    /// macOS configures a new display asynchronously; until then it has no size.
+    /// A virtual display has size only while it is active and independent.
     pub fn is_ready(&self) -> bool {
         self.width > 0.0 && self.height > 0.0
     }
 
-    /// This geometry with the bounds macOS reports now, when it reports any.
+    /// Refresh live bounds; unavailable virtual displays lose their ready size.
     fn with_live_bounds(self, live: Option<(f64, f64, f64, f64)>) -> Self {
         match live {
             Some((x, y, width, height)) if self.is_virtual && width > 0.0 && height > 0.0 => Self {
@@ -44,6 +45,11 @@ impl DisplayGeometry {
                 offset_y: y,
                 width,
                 height,
+                ..self
+            },
+            _ if self.is_virtual => Self {
+                width: 0.0,
+                height: 0.0,
                 ..self
             },
             _ => self,
@@ -65,31 +71,10 @@ impl Default for DisplayGeometry {
 }
 
 #[cfg(target_os = "macos")]
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CGSize {
-    pub width: f64,
-    pub height: f64,
-}
-
-#[cfg(target_os = "macos")]
-unsafe impl objc2::Encode for CGSize {
-    const ENCODING: objc2::Encoding = objc2::Encoding::Struct(
-        "CGSize",
-        &[objc2::Encoding::Double, objc2::Encoding::Double],
-    );
-}
-
-#[cfg(target_os = "macos")]
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGMainDisplayID() -> u32;
     fn CGDisplayBounds(display: u32) -> CGRect;
-}
-
-#[cfg(target_os = "macos")]
-extern "C" {
-    static _dispatch_main_q: std::ffi::c_void;
 }
 
 #[cfg(target_os = "macos")]
@@ -150,7 +135,11 @@ impl ComputerDisplayManager {
 
     #[cfg(target_os = "macos")]
     fn live_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
-        let bounds = unsafe { CGDisplayBounds(display_id) };
+        let display = CGDisplay::new(display_id);
+        if !display.is_active() || display.is_in_mirror_set() {
+            return None;
+        }
+        let bounds = display.bounds();
         Some((
             bounds.origin.x,
             bounds.origin.y,
@@ -177,7 +166,7 @@ impl ComputerDisplayManager {
     pub fn acquire(&self) -> DisplayGeometry {
         if let Ok(mut display) = self.virtual_display.lock() {
             if display.is_none() {
-                if let Some((disp_ptr, geom)) = Self::try_create_virtual_display() {
+                if let Some((disp_ptr, geom)) = virtual_display::create() {
                     eprintln!(
                         "[computer-use] Created isolated virtual display ID={} at offset=({}, {}) size={}x{}",
                         geom.display_id, geom.offset_x, geom.offset_y, geom.width, geom.height
@@ -233,77 +222,6 @@ impl ComputerDisplayManager {
     fn fallback_geometry() -> DisplayGeometry {
         DisplayGeometry::default()
     }
-
-    #[cfg(target_os = "macos")]
-    fn try_create_virtual_display() -> Option<(*mut AnyObject, DisplayGeometry)> {
-        unsafe {
-            let desc_cls = AnyClass::get(c"CGVirtualDisplayDescriptor")?;
-            let disp_cls = AnyClass::get(c"CGVirtualDisplay")?;
-            let mode_cls = AnyClass::get(c"CGVirtualDisplayMode")?;
-            let settings_cls = AnyClass::get(c"CGVirtualDisplaySettings")?;
-            let nsarray_cls = AnyClass::get(c"NSArray")?;
-
-            let desc: *mut AnyObject = msg_send![desc_cls, new];
-            if desc.is_null() {
-                return None;
-            }
-
-            let queue_ptr = std::ptr::addr_of!(_dispatch_main_q) as *mut std::ffi::c_void;
-            let _: () = msg_send![desc, setDispatchQueue: queue_ptr];
-
-            let name = CFString::new("Exec Agent Display");
-            let name_ptr = name.as_concrete_TypeRef() as *mut AnyObject;
-            let _: () = msg_send![desc, setName: name_ptr];
-            let _: () = msg_send![desc, setMaxPixelsWide: 1920u32];
-            let _: () = msg_send![desc, setMaxPixelsHigh: 1080u32];
-            let size = CGSize {
-                width: 400.0,
-                height: 250.0,
-            };
-            let _: () = msg_send![desc, setSizeInMillimeters: size];
-            let _: () = msg_send![desc, setProductID: 0x1234u32];
-            let _: () = msg_send![desc, setVendorID: 0x3456u32];
-            let _: () = msg_send![desc, setSerialNum: 0x0001u32];
-
-            let disp_alloc: *mut AnyObject = msg_send![disp_cls, alloc];
-            let disp: *mut AnyObject = msg_send![disp_alloc, initWithDescriptor: desc];
-            let _: () = msg_send![desc, release];
-
-            if disp.is_null() {
-                return None;
-            }
-
-            let display_id: u32 = msg_send![disp, displayID];
-
-            let mode_alloc: *mut AnyObject = msg_send![mode_cls, alloc];
-            let mode: *mut AnyObject = msg_send![
-                mode_alloc,
-                initWithWidth: 1920usize,
-                height: 1080usize,
-                refreshRate: 60.0f64
-            ];
-
-            let settings: *mut AnyObject = msg_send![settings_cls, new];
-            let modes_arr: *mut AnyObject = msg_send![nsarray_cls, arrayWithObject: mode];
-            let _: () = msg_send![settings, setModes: modes_arr];
-            let _: () = msg_send![mode, release];
-
-            let _: bool = msg_send![disp, applySettings: settings];
-            let _: () = msg_send![settings, release];
-
-            let bounds = CGDisplayBounds(display_id);
-            let geom = DisplayGeometry {
-                display_id,
-                is_virtual: true,
-                offset_x: bounds.origin.x,
-                offset_y: bounds.origin.y,
-                width: bounds.size.width,
-                height: bounds.size.height,
-            };
-
-            Some((disp, geom))
-        }
-    }
 }
 
 #[cfg(test)]
@@ -331,12 +249,14 @@ mod tests {
     }
 
     #[test]
-    fn a_display_that_has_not_appeared_yet_keeps_its_stored_bounds() {
+    fn an_unavailable_virtual_display_is_not_ready_but_primary_geometry_is_unchanged() {
         let stored = DisplayGeometry {
             is_virtual: true,
             ..DisplayGeometry::default()
         };
-        assert_eq!(stored.with_live_bounds(Some((0.0, 0.0, 0.0, 0.0))), stored);
+        assert!(!stored
+            .with_live_bounds(Some((0.0, 0.0, 0.0, 0.0)))
+            .is_ready());
         let main = DisplayGeometry::default();
         assert_eq!(
             main.with_live_bounds(Some((5.0, 5.0, 10.0, 10.0))),
@@ -353,5 +273,17 @@ mod tests {
         assert!(geom.width > 0.0);
         assert!(geom.height > 0.0);
         assert!(geom.display_id > 0);
+    }
+
+    #[test]
+    fn a_virtual_display_without_live_bounds_cannot_keep_ready_geometry() {
+        let stored = DisplayGeometry {
+            display_id: 113,
+            is_virtual: true,
+            width: 1512.0,
+            height: 982.0,
+            ..DisplayGeometry::default()
+        };
+        assert!(!stored.with_live_bounds(None).is_ready());
     }
 }

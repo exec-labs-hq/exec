@@ -24,7 +24,8 @@ const concurrencyRetryAfter = 5 * time.Second
 // Only gateway calls count: realtime rows are reported by the desktop after
 // the fact and are never in flight here. Spend counts reported costs; a call
 // whose cost is unknown is bounded instead by the concurrency, rate, and
-// output-token limits, because pricing it would mean inventing a number.
+// output-token limits. Pending images also reserve source-backed estimates;
+// those estimates never replace actual provider charges.
 func admit(ctx context.Context, tx pgx.Tx, entry inference.LedgerEntry) error {
 	if err := lockInferenceUser(ctx, tx, entry.Owner.UserID); err != nil {
 		return err
@@ -40,22 +41,22 @@ func admit(ctx context.Context, tx pgx.Tx, entry inference.LedgerEntry) error {
 	if limits == (inference.Limits{}) {
 		return nil
 	}
-	var budget *string
-	if limits.DailyBudgetUSD != "" {
-		budget = &limits.DailyBudgetUSD
-	}
 	var inFlight, lastMinute int
 	var oldestInMinute *time.Time
-	var overBudget bool
+	var exposure string
 	if err := tx.QueryRow(ctx, `
 		SELECT count(*) FILTER (WHERE status = 'pending'),
 			count(*) FILTER (WHERE created_at > $2::timestamptz - interval '1 minute'),
 			min(created_at) FILTER (WHERE created_at > $2::timestamptz - interval '1 minute'),
-			COALESCE(COALESCE(sum(cost_usd), 0) >= $3::numeric, false)
+			COALESCE(sum(CASE WHEN status = 'pending' THEN COALESCE(reserved_cost_usd, 0) ELSE COALESCE(cost_usd, 0) END), 0)::text
 		FROM inference_requests
-		WHERE user_id = $1 AND capability IN ('completion', 'decision')
+		WHERE user_id = $1 AND capability IN ('completion', 'decision', 'image')
 			AND created_at > $2::timestamptz - interval '24 hours'`,
-		entry.Owner.UserID, now, budget).Scan(&inFlight, &lastMinute, &oldestInMinute, &overBudget); err != nil {
+		entry.Owner.UserID, now).Scan(&inFlight, &lastMinute, &oldestInMinute, &exposure); err != nil {
+		return err
+	}
+	overBudget, err := budgetExceeded(exposure, entry.EstimatedCostUSD, limits.DailyBudgetUSD)
+	if err != nil {
 		return err
 	}
 	switch {

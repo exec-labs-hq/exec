@@ -1,0 +1,14 @@
+{
+  "identifier": "canvas-popout",
+  "description": "A canvas moved to its own window: event bus, title-bar drag, maximize, and file dialogs.",
+  "windows": ["canvas-popout-*"],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "dialog:default"
+  ]
+}

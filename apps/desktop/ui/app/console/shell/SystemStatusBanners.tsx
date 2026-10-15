@@ -1,5 +1,4 @@
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 
 import type { HarnessStorageHealthState } from '../../../entities/harness/model/lifecycle.js';
 import type { ServiceHealthPayload } from '../../../platform/tauri/event-contract.js';
@@ -24,22 +23,21 @@ export function SystemStatusBanners({
   return (
     <>
       {storageHealth !== 'healthy' && (
-        <Banner
+        <ErrorNotice
           status="warning"
           title="Saving is taking longer than usual."
           description={storageHealth === 'stalled'
             ? 'Your work remains visible. New tasks will be available after local saving resumes.'
             : 'Your work remains visible while Exec waits for local storage.'}
-          container="section"
         />
       )}
       {audioHealth?.state === 'unavailable' && coreHealth?.state === 'healthy' && (
-        <Banner
+        <ErrorNotice
           status="warning"
-          title={audioHealth.message}
+          title="Voice is unavailable."
           description="You can continue using text while voice is unavailable."
-          container="section"
-          endContent={<Button label="Try again" size="sm" variant="secondary" clickAction={onRetryAudio} />}
+          action={{ label: 'Try again', onClick: onRetryAudio,
+            failureMessage: "Voice couldn't reconnect. You can continue using text and try again." }}
         />
       )}
     </>

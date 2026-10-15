@@ -20,7 +20,7 @@ export const paths = {
   operationManifest: join(contractRoot, 'operation-manifest.generated.ts'),
   eventManifest: join(contractRoot, 'event-manifest.generated.ts'),
   // Implementation checked against the contract.
-  shellHandler: join(nativeSourceRoot, 'main.rs'),
+  shellHandler: join(nativeSourceRoot, 'composition/invoke.rs'),
 };
 
 /** Rust source trees that may emit protocol events. The events checker proves

@@ -3,17 +3,18 @@ import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession, invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 import { documentComposerStatus, visibleWorkspaceTabIds } from './model/document-composer-status.js';
+import { canvasComposerStatus } from './model/canvas-composer-status.js';
+import { selectOperationStatus } from './model/canvas-composer-target.js';
 
 /** Supplies the one persistent dock from final runtime ports. */
 export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
-  const { composer, conversation, document, root, shell, workspace, workspaceCommands } = ports;
+  const { canvasComposer, composer, conversation, document, root, shell, workspace, workspaceCommands } = ports;
   const promptDocument = conversation.promptDocument;
   const composerOwnerTab = conversation.composerOwnerTab;
-  const operationStatus = documentComposerStatus({
-    agent: document.documentAgent,
+  const promptCanvas = conversation.promptCanvas;
+  const statusInput = {
     tabs: workspace.workspaceTabs.tabs,
     threadId: workspace.activeThread?.id ?? null,
-    targetTabId: promptDocument?.id ?? null,
     visibleTabIds: visibleWorkspaceTabIds({
       hasWorkspaceSplit: workspace.hasWorkspaceSplit,
       primaryWorkspaceTab: workspace.primaryWorkspaceTab,
@@ -22,7 +23,13 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
     }),
     onOpen: conversation.activateWorkspaceTab,
     onOpenAgentSettings: () => shell.navigate('settings:agents'),
-    onRestorePrompt: (instruction) => root.homeDraft.seedPendingComposerDraft(instruction, []),
+    onRestorePrompt: (instruction: string) => root.homeDraft.seedPendingComposerDraft(instruction, []),
+  };
+  const operationStatus = selectOperationStatus({
+    canvas: canvasComposerStatus({ ...statusInput, agent: document.canvasAgent, targetTabId: promptCanvas?.id ?? null }),
+    document: documentComposerStatus({ ...statusInput, agent: document.documentAgent, targetTabId: promptDocument?.id ?? null }),
+    canvasRunning: document.canvasAgent.state.run !== null,
+    documentRunning: document.documentAgent.state.run !== null,
   });
   return (
     <ConsoleComposerSurface
@@ -61,6 +68,9 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
             }
           },
         } : null,
+        canvasContextTabId: canvasComposer.canvasContextTabId,
+        selectorAccessory: canvasComposer.selectorAccessory,
+        mentionSource: canvasComposer.mentionSource,
         operationStatus,
         activeHarnessId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.harnessId : null,
         activeModelId: composerOwnerTab?.kind === 'chat' ? composerOwnerTab.selectedModelId : null,
@@ -74,7 +84,10 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
           return (await getHarnessModels(workspace.activeThread.id, harnessId)).models;
         },
         onEnsureSession: composer.ensureHarnessSession,
-        onSubmitText: composer.submitHarnessText,
+        onSubmitText: async (...args) => {
+          await canvasComposer.saveBeforeSend();
+          return composer.submitHarnessText(...args);
+        },
         onModelChange: (newModelId) => {
           if (!promptDocument && composerOwnerTab?.kind === 'chat' && composerOwnerTab.id) {
             workspace.setWorkspaceTabs((current) => ({
@@ -95,10 +108,10 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         sendFailure: conversation.sendFailure,
         onSendFailureHandled: conversation.onSendFailureHandled,
         onSubmitRequestHandled: conversation.onSubmitRequestHandled,
-        contextItems: conversation.contextItems,
-        onRemoveContextItem: conversation.onRemoveContextItem,
+        contextItems: canvasComposer.contextItems,
+        onRemoveContextItem: canvasComposer.onRemoveContextItem,
         onContextCleared: conversation.onContextCleared,
-        onContextConsumed: conversation.onContextConsumed,
+        onContextConsumed: canvasComposer.onContextConsumed,
         onInitialTextApplied: conversation.onInitialTextApplied,
         onInitialPastedTextAttachmentsApplied: conversation.onInitialPastedTextAttachmentsApplied,
         onInvokeCommand: async (conversationId, commandId, commandSlash, argumentText) => {

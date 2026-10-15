@@ -11,6 +11,7 @@ import {
 import { getRepositoryDefaults } from '../../../platform/tauri/projects/workspace.js';
 import { errorMessage, type OperationSnapshot } from '../../../platform/tauri/operations.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
+import { useRepositoryFlowFeedback } from './useRepositoryFlowFeedback.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 
@@ -34,6 +35,8 @@ export interface RepositoryFlow {
   repositoryDefaultsRoot: string;
   repositoryFlowBusy: boolean;
   repositoryFlowError: string | null;
+  repositoryFlowRetry: (() => Promise<void>) | null;
+  setRepositoryFlowFailure: (message: string, retry: () => Promise<void>) => void;
   setRepositoryAction: Setter<RepositoryAction | null>;
   setRepositoryFlowBusy: Setter<boolean>;
   setRepositoryFlowError: Setter<string | null>;
@@ -52,7 +55,8 @@ export interface RepositoryFlow {
 export function useRepositoryFlow(options: UseRepositoryFlowOptions): RepositoryFlow {
   const [repositoryAction, setRepositoryAction] = useState<RepositoryAction | null>(null);
   const [repositoryDefaultsRoot, setRepositoryDefaultsRoot] = useState('');
-  const [repositoryFlowError, setRepositoryFlowError] = useState<string | null>(null);
+  const feedback = useRepositoryFlowFeedback();
+  const { repositoryFlowError, setRepositoryFlowError } = feedback;
   const [repositoryFlowBusy, setRepositoryFlowBusy] = useState(false);
 
   const retryRepositoryDefaults = useCallback(async (): Promise<void> => {
@@ -146,6 +150,8 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
     repositoryDefaultsRoot,
     repositoryFlowBusy,
     repositoryFlowError,
+    repositoryFlowRetry: feedback.repositoryFlowRetry,
+    setRepositoryFlowFailure: feedback.setRepositoryFlowFailure,
     setRepositoryAction,
     setRepositoryFlowBusy,
     setRepositoryFlowError,

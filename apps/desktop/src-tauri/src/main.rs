@@ -47,6 +47,7 @@ mod auth;
 mod browser;
 // Computer Use mirror surface, screen capture, and telemetry.
 mod cloud_api;
+mod composition;
 mod computer;
 mod context;
 mod daemon_supervisor;
@@ -56,6 +57,8 @@ mod event_sink;
 mod execution_context;
 mod fs;
 mod notification_activation;
+#[allow(dead_code)]
+mod studio;
 // Modifier-only summon source: macOS right Option key.
 mod harness_host;
 mod hotkey;
@@ -372,194 +375,7 @@ fn recover_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
 // --- entry point ----------------------------------------------------------------
 
 fn main() {
-    // Install fatal evidence before constructing Tauri. This path intentionally
-    // has no Tauri, SQLite, or async-runtime dependency because a main-thread
-    // panic may abort while those subsystems are unavailable.
-    let (run_sentinel, sentinel_context, fatal_recorder) = install_fatal_panic_hook();
-    maybe_trigger_fatal_test();
-    sentinel_context.publish("desktop.started");
-    let sentinel_context_for_setup = sentinel_context.clone();
-
-    // Minted before the builder so the protocol handler and the commands share
-    // one registry. Two registries would mean a capability that exists for the
-    // command layer and does not exist for the reader.
-    let document_registry = doc::DocumentRegistry::new();
-    let registry_for_protocol = document_registry.clone();
-
-    let builder = tauri::Builder::default()
-        .manage(document_registry)
-        // Per-tab navigation state for the built-in browser, shared by every
-        // browser_* command. See src/browser/mod.rs.
-        .manage(browser::BrowserState::default())
-        .manage(computer::ComputerState::default())
-        // Serves document bytes from an open descriptor, addressed only by an
-        // opaque capability. See src/doc/protocol.rs.
-        .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
-            doc::protocol::handle(&registry_for_protocol, &request)
-        })
-        // The Computer use mirror's live frame, for the Console webview only.
-        // See src/computer/frame.rs.
-        .register_asynchronous_uri_scheme_protocol(computer::frame::SCHEME, computer::frame::handle)
-        // Autostart via launch agent; actual enable/disable is a console setting later.
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
-        .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .menu(build_app_menu)
-        .on_menu_event(handle_app_menu_event);
-
-    let legacy_invoke_handler: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
-        Box::new(tauri::generate_handler![
-            wake,
-            send,
-            cancel,
-            set_voice_muted,
-            retry_voice,
-            lock_handsfree,
-            end_session,
-            snooze,
-            open_exec_console,
-            expand_session,
-            collapse_to_pill,
-            bind_voice_conversation,
-            unbind_voice_conversation,
-            release_voice_input,
-            permission_status,
-            request_permission_setup,
-            get_state,
-            get_service_health,
-            restart_core_service,
-            restart_exec,
-            quit_exec,
-            cancel_console_close,
-            reveal_auth_window,
-            auth::sync_clerk_session,
-            auth::session_clear::clear_clerk_session,
-            notification_activation::take_notification_activation,
-            auth::get_clerk_client_token,
-            auth::save_clerk_client_token,
-            auth::clear_clerk_client_token,
-            auth::get_clerk_auth_epoch,
-            auth::session_clear::sign_out_clerk,
-            auth::session_clear::finish_clerk_sign_out,
-            auth::clerk_oauth_callback_url,
-            auth::take_clerk_oauth_callback,
-            auth::clerk_fapi_request,
-            doc::open_document,
-            doc::close_document,
-            fs::commands::dialog::pick_folder,
-            browser::browser_create,
-            browser::browser_navigate,
-            browser::browser_back,
-            browser::browser_forward,
-            browser::browser_reload,
-            browser::browser_set_bounds,
-            browser::browser_set_visible,
-            browser::browser_snapshot,
-            browser::browser_set_frozen,
-            browser::browser_close,
-            browser::browser_release,
-            browser::browser_eval,
-            browser::browser_open_devtools,
-            browser::browser_detach,
-            browser::browser_reattach,
-            browser::browser_clear_data,
-            browser::browser_history_list,
-            browser::browser_history_suggest,
-            browser::browser_history_delete,
-            browser::browser_history_clear,
-            browser::browser_history_icons,
-            browser::browser_passwords_list,
-            browser::browser_passwords_for_tab,
-            browser::browser_password_fill,
-            browser::browser_password_answer,
-            browser::browser_password_delete,
-            browser::browser_import_sources,
-            browser::browser_import,
-            browser::browser_profiles,
-            browser::browser_profile_switch,
-            browser::browser_profile_create,
-            browser::browser_profile_sync,
-            browser::browser_profile_delete,
-            browser::mcp::browser_mcp_status,
-            browser::mcp::browser_agent_tabs,
-            browser::mcp::browser_agent_capacity,
-            computer::computer_take_over,
-            computer::computer_return_to_sandbox,
-            computer::computer_close,
-            computer::computer_agent_capacity,
-            system::get_local_hostname,
-        ]);
-
-    builder
-        .invoke_handler(move |invoke| {
-            if daemon_supervisor::harness::handles_harness_stream(invoke.message.command()) {
-                daemon_supervisor::harness::route_harness_stream_invoke(invoke)
-            } else if daemon_supervisor::pty::handles_pty_stream(invoke.message.command()) {
-                daemon_supervisor::pty::route_pty_stream_invoke(invoke)
-            } else if daemon_supervisor::handles_core_unary(invoke.message.command()) {
-                daemon_supervisor::route_core_invoke(invoke)
-            } else {
-                legacy_invoke_handler(invoke)
-            }
-        })
-        .on_window_event(handle_window_event)
-        // A Console UI load (launch or Reload) starts with no browser tabs, so
-        // any native browser pages left from the previous load have no owner.
-        .on_page_load(|webview, payload| {
-            if webview.label() == "console"
-                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
-            {
-                browser::release_all_tabs(webview.app_handle());
-            }
-        })
-        .setup(move |app| {
-            app.manage(fatal_recorder.clone());
-            app.manage(sentinel_context_for_setup.clone());
-            qa::validate_profile(app.handle()).map_err(std::io::Error::other)?;
-            if qa::enabled() {
-                std::fs::create_dir_all(qa::home_root(app.handle())?)?;
-            }
-            if let (Ok(visible), Ok(private)) = (
-                workspace_paths::visible_roots(app.handle()),
-                workspace_paths::private_roots(app.handle()),
-            ) {
-                fatal_recorder.set_workspace_roots([visible.root, private.root]);
-            }
-            setup_app(app)
-        })
-        // build+run (instead of the one-shot run) so the exit event is
-        // observable: the Voice Input Host child MUST be stopped and reaped on quit or
-        // a headless node process outlives the app.
-        .build(tauri::generate_context!())
-        .expect("error while building tauri application")
-        .run(move |app_handle, event| {
-            if let tauri::RunEvent::Exit = event {
-                if let Some(supervisor) =
-                    app_handle.try_state::<Arc<daemon_supervisor::DaemonSupervisor>>()
-                {
-                    supervisor.shutdown();
-                }
-                // Quit while Voice Input Host is still booting leaves the slot empty;
-                // the child (if one was spawned) still dies promptly on
-                // its own via stdin EOF when our pipes close with the process.
-                if let Some(slot) = app_handle.try_state::<Arc<BridgeSlot>>() {
-                    if let Some(bridge) = slot.get("exit shutdown") {
-                        // Blocks ≤2 s (bridge shutdown grace) — exit path only.
-                        bridge.shutdown();
-                    }
-                }
-                sentinel_context.publish("desktop.shutdown");
-                if sentinel_context.shutdown() {
-                    run_sentinel.mark_graceful();
-                } else {
-                    run_sentinel.record_shutdown_timeout();
-                }
-            }
-        });
+    composition::run();
 }
 
 /// Local packaged-build proof hook.
@@ -695,56 +511,6 @@ fn install_termination_marker(sentinel: &RunSentinel) {
 }
 
 // --- boot wiring (runs once, before the event loop) -----------------------------
-
-/// Build every long-lived object and connect the seams. Order matters and is
-/// commented inline; anything that can fail loudly should fail here, at boot,
-/// not mid-conversation.
-fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // Start as accessory only for the short setup interval before the real
-    // desktop window is shown. Showing that window switches
-    // the app back to Regular so the Dock icon and native menu appear.
-    #[cfg(target_os = "macos")]
-    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-
-    // 1. The bridge SLOT — managed empty, filled by the boot task in step 6.
-    //    Every intent surface (tray, hotkey, the 13 webview commands, window
-    //    events) reaches Voice Input Host through it and drops intents (with a log)
-    //    while boot is still running. Blocking setup on the boot itself would
-    //    freeze the app UI-less — no tray, no hotkey — for up to the 15 s
-    //    Voice Input Host handshake timeout on a slow launch.
-    let slot = Arc::new(BridgeSlot::new());
-    app.manage(slot.clone());
-
-    // 1b. The initial-state notebook: a webview that mounts after a broadcast
-    //     pulls the current picture from here (get_state). Managed before the
-    //     boot task so a fast boot FAILURE has somewhere to record its error.
-    let status = Arc::new(AppStatus::default());
-    app.manage(status.clone());
-
-    // The desktop takes a lightweight GUI-instance lock only. `execd` owns the
-    // data-root lock, migrations, Store, durable services, and background work.
-    let data_root = app.path().app_data_dir()?;
-    app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
-    // Browser profiles: history, saved passwords, sign-ins. Opened after the
-    // instance lock so only one Exec ever writes their files; never fails setup.
-    app.manage(browser::BrowserProfile::open(&data_root));
-    browser::resume_removals(app.handle().clone());
-
-    // Clerk remains in the desktop because it owns the webview session. The
-    // client presents its public principal to execd and answers short-lived
-    // credential requests on the authenticated reverse channel.
-    let auth_service = auth::AuthService::with_storage(&data_root);
-    if !app.manage(auth_service.clone()) {
-        return Err("authentication state was already initialized".into());
-    }
-    let supervisor =
-        daemon_supervisor::DaemonSupervisor::new(app.handle().clone(), auth_service)
-            .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
-    app.manage(supervisor.clone());
-    supervisor.start_in_background();
-
-    finish_application_setup(app.handle(), slot)
-}
 
 /// Complete ordinary application wiring only after local storage is current.
 /// Hidden webviews are created here, so none can issue a database command while
@@ -1481,6 +1247,9 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
             // A browser popout's ✕ means "put this page back": its webview returns
             // to its workspace pane and the popout is destroyed. The move blocks on
             // main-thread round trips, so it runs off this callback.
+            if studio::popout::handle_close_requested(window.app_handle(), window.label()) {
+                return;
+            }
             if let Some(label) = browser::popout_tab_label(window.label()) {
                 let app = window.app_handle().clone();
                 let label = label.to_owned();

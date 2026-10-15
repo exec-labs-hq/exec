@@ -11,7 +11,7 @@ import {
   type ReviewReport,
 } from '../model/review-report.js';
 
-const ROW = 'flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-compact-control px-1.5 py-1 text-left text-[11.5px] leading-4 text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70';
+const ROW = 'flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-compact-control px-1.5 py-1 text-left text-[11.5px] leading-4 text-muted-foreground transition-colors duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70';
 
 /** The note that says the newest 20 are all that is listed. Null below the cap. */
 export function ReportCapNote({ total }: { total: number }): React.JSX.Element | null {
@@ -64,7 +64,7 @@ export function EarlierReviews({
                     title={line}
                     aria-label={`Open review ${line}`}
                     onClick={() => onOpenReport(report)}
-                    className={ROW}
+                    className={`${ROW} interactive-surface hover:text-foreground`}
                   >
                     <span className="min-w-0 flex-1 truncate">{line}</span>
                   </button>

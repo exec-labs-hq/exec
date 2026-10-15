@@ -7,17 +7,21 @@
  * its devUrl at http://localhost:5173 and each window at /<page>/.
  */
 import { defineConfig, type Plugin } from 'vite';
+import { canvasQaBuildOptions } from './config/vite/canvas-performance-qa.js';
 import react from '@vitejs/plugin-react';
+import { devDependencyRevalidation } from './config/vite/dev-dependency-cache.js';
+import { studioLayoutInitialization } from './config/vite/studio-layout.js';
 import tailwindcss from '@tailwindcss/vite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { studioAliases, studioAssets } from './config/vite/studio.js';
 
 // Material Icon Theme ships ~1250 tiny SVGs. Rather than feeding them all
 // through Rollup (an asset per file), we serve them verbatim under
 // /material-icons/ — from node_modules in dev, and copied into dist at build.
 // The UI fetches only the icons it actually renders (see ui/features/workspace/files/model/material-icons).
-function materialIcons(): Plugin {
+function materialIcons(outputRoot: string): Plugin {
   const iconsDir = fileURLToPath(new URL('node_modules/material-icon-theme/icons', import.meta.url));
   const prefix = '/material-icons/';
   return {
@@ -36,7 +40,7 @@ function materialIcons(): Plugin {
       });
     },
     closeBundle() {
-      const out = fileURLToPath(new URL('dist/material-icons', import.meta.url));
+      const out = path.join(outputRoot, 'material-icons');
       fs.cpSync(iconsDir, out, { recursive: true });
     },
   };
@@ -54,7 +58,7 @@ function materialIcons(): Plugin {
  * Copied verbatim rather than bundled: they are thousands of small binary
  * lookup tables that Rollup would turn into thousands of emitted assets.
  */
-function pdfjsAssets(): Plugin {
+function pdfjsAssets(outputRoot: string): Plugin {
   const packageDir = fileURLToPath(new URL('node_modules/pdfjs-dist', import.meta.url));
   const directories = ['cmaps', 'standard_fonts'] as const;
   const prefix = '/pdfjs/';
@@ -79,7 +83,7 @@ function pdfjsAssets(): Plugin {
       for (const directory of directories) {
         fs.cpSync(
           path.join(packageDir, directory),
-          fileURLToPath(new URL(`dist/pdfjs/${directory}`, import.meta.url)),
+          path.join(outputRoot, 'pdfjs', directory),
           { recursive: true },
         );
       }
@@ -88,7 +92,7 @@ function pdfjsAssets(): Plugin {
 }
 
 /** Serves the official local harness browser icons in development and bundles them for Tauri. */
-function harnessAssets(): Plugin {
+function harnessAssets(outputRoot: string): Plugin {
   const assetsDir = path.join(repoRoot, 'assets', 'harnesses');
   const prefix = '/harness-assets/';
   return {
@@ -112,7 +116,7 @@ function harnessAssets(): Plugin {
       });
     },
     closeBundle() {
-      const output = fileURLToPath(new URL('dist/harness-assets', import.meta.url));
+      const output = path.join(outputRoot, 'harness-assets');
       fs.cpSync(assetsDir, output, { recursive: true });
     },
   };
@@ -131,15 +135,20 @@ const host = process.env.TAURI_DEV_HOST;
 // to the relative paths in the built dist/, so Tauri's
 // window URLs never change between dev and release. outDir is ../dist relative
 // to that root, i.e. apps/desktop/dist at the repo level.
-export default defineConfig({
+export default defineConfig(({ command }) => {
+  const qa = canvasQaBuildOptions(process.env, command);
+  const outputRoot = qa.frontendOutDir ?? fileURLToPath(new URL('dist', import.meta.url));
+  return {
   root: 'ui',
+  define: { __EXEC_CANVAS_PERFORMANCE_QA__: JSON.stringify(qa.enabled) },
   // Load the repo-root .env. The root file is the single local-development env
   // source for the local hosts, desktop UI, and OAuth starter config. Only
   // VITE_-prefixed keys reach the browser bundle (envPrefix below).
   envDir: repoRoot,
   // tailwindcss(): Tailwind v4 has no config file — the Vite plugin scans the
   // pages and compiles ui/styles/index.css, our single token/@theme source.
-  plugins: [react(), tailwindcss(), materialIcons(), harnessAssets(), pdfjsAssets()],
+  plugins: [react(), tailwindcss(), materialIcons(outputRoot), harnessAssets(outputRoot), pdfjsAssets(outputRoot), studioAssets(repoRoot), studioLayoutInitialization(process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13'), devDependencyRevalidation()],
+  resolve: { alias: studioAliases(repoRoot), dedupe: ['yjs', 'lib0'] },
   // Tauri prints its own build output; don't wipe it from the terminal.
   clearScreen: false,
   server: {
@@ -164,7 +173,7 @@ export default defineConfig({
     // Debug builds: readable output + sourcemaps; release: minified.
     minify: process.env.TAURI_ENV_DEBUG ? false : 'esbuild',
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
-    outDir: '../dist',
+    outDir: qa.frontendOutDir ?? '../dist',
     emptyOutDir: true,
     rollupOptions: {
       input: {
@@ -175,6 +184,7 @@ export default defineConfig({
         // Four pages would otherwise each bundle their own React copy (~45 kB gzip ×4).
         // One shared vendor chunk keeps it a single cached download.
         manualChunks: {
+          'studio-engine': ['@exec-studio/input', '@exec-studio/sync'],
           // react-dom/client listed explicitly so the client-renderer internals land in
           // this chunk (not an unintuitively-named sibling split off a hook module).
           'react-vendor': ['react', 'react-dom', 'react-dom/client'],
@@ -182,4 +192,5 @@ export default defineConfig({
       },
     },
   },
+  };
 });

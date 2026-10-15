@@ -4,8 +4,8 @@ import { Button } from '@astryxdesign/core/Button';
 
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { ThreadTranscriptSkeleton } from '../../../../components/skeletons/index.js';
-import { ThreadLoadingIndicator } from './ThreadLoadingIndicator.js';
 import { ConversationWelcome } from './ConversationWelcome.js';
+import { ThreadLoadingIndicator } from './ThreadLoadingIndicator.js';
 
 interface TranscriptViewportProps {
   scrollRef: MutableRefObject<HTMLDivElement | null>;
@@ -15,13 +15,19 @@ interface TranscriptViewportProps {
   onStartNewChat?: () => void;
   onCompose?: (prompt: string) => void;
   error: string | null;
+  conversationUnavailable?: boolean;
+  onRetryLoad?: () => void;
+  onCloseConversation?: () => void;
   initialLoading: boolean;
   hasTranscriptContent: boolean;
   isWorking: boolean;
+  /** Epoch ms when the running turn began, so the elapsed time survives remounts. */
+  workingSince?: number | null;
   hasOlder: boolean;
   loadingOlder: boolean;
   onLoadOlder: () => void;
   pendingItemCount: number;
+  hasLiveTailAway?: boolean;
   onJumpToLatest: () => void;
   transcriptContent: ReactNode;
   liveTailContent: ReactNode;
@@ -41,13 +47,18 @@ export function TranscriptViewport({
   onStartNewChat,
   onCompose,
   error,
+  conversationUnavailable = false,
+  onRetryLoad,
+  onCloseConversation,
   initialLoading,
   hasTranscriptContent,
   isWorking,
+  workingSince = null,
   hasOlder,
   loadingOlder,
   onLoadOlder,
   pendingItemCount,
+  hasLiveTailAway = false,
   onJumpToLatest,
   transcriptContent,
   liveTailContent,
@@ -67,6 +78,13 @@ export function TranscriptViewport({
         aria-live="polite"
         onScroll={onScroll}
       >
+        {!error && !initialLoading && hasTranscriptContent && (pendingItemCount > 0 || hasLiveTailAway) && (
+          <div className="sticky top-2 z-10 flex h-0 items-start justify-center">
+            <div className="rounded-sm bg-background shadow-floating">
+              <Button label={pendingItemCount > 0 ? `Jump to latest (${pendingItemCount})` : 'Jump to latest'} size="sm" onClick={onJumpToLatest} />
+            </div>
+          </div>
+        )}
         <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[820px] flex-col px-6 pt-3">
           {resumeState === 'resuming' && (
             <span className="sr-only" role="status">Preparing this coding conversation</span>
@@ -86,8 +104,13 @@ export function TranscriptViewport({
             </div>
           )}
           {error ? (
-            <div className="my-auto flex flex-1 items-center justify-center py-12">
+            <div className="my-auto flex flex-1 flex-col items-center justify-center gap-3 py-12">
               <p className="text-center type-caption text-danger" role="alert">{error}</p>
+              {conversationUnavailable
+                ? onCloseConversation && <Button label="Close tab" variant="secondary" size="sm" onClick={onCloseConversation} />
+                : onRetryLoad && <Button label="Try again" variant="secondary" size="sm" onClick={onRetryLoad} />}
+              {conversationUnavailable && !onCloseConversation && onStartNewChat
+                && <Button label="Start new chat" variant="secondary" size="sm" onClick={onStartNewChat} />}
             </div>
           ) : initialLoading ? (
             <ThreadTranscriptSkeleton />
@@ -111,11 +134,6 @@ export function TranscriptViewport({
                     isDisabled={loadingOlder}
                     onClick={onLoadOlder}
                   />
-                </div>
-              )}
-              {pendingItemCount > 0 && (
-                <div className="sticky top-2 z-10 flex justify-center">
-                  <Button label={`Jump to latest (${pendingItemCount})`} size="sm" onClick={onJumpToLatest} />
                 </div>
               )}
               {transcriptContent}
@@ -157,7 +175,7 @@ export function TranscriptViewport({
                 />
               )}
               {decisionError && <p className="type-caption text-danger" role="alert">{decisionError}</p>}
-              {isWorking && <ThreadLoadingIndicator label="Working" />}
+              {isWorking && <ThreadLoadingIndicator label="Working" startedAt={workingSince} />}
             </div>
           )}
         </div>

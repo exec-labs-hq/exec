@@ -1,0 +1,279 @@
+import * as v from "valibot";
+import {
+  actor,
+  bytes,
+  dimension,
+  edit,
+  ext,
+  finite,
+  generationRequest,
+  hash,
+  id,
+  origin,
+  point,
+  rect,
+  text,
+} from "./schema";
+import { HostError } from "./errors";
+import { fontSet } from "./font-schema";
+const object = v.record(v.string(), v.unknown());
+const path = v.pipe(v.string(), v.minLength(1), v.maxLength(4096));
+const projectId = id,
+  clientId = id,
+  runId = id,
+  generationId = id;
+const base = { projectId };
+const b64 = v.pipe(
+  v.string(),
+  v.maxLength(180 * 1024 * 1024),
+  v.check((value) => value.length % 4 === 0),
+  v.regex(/^[A-Za-z0-9+/]*={0,2}$/),
+);
+const args = {
+  "project.create": v.strictObject({ projectDir: path, title: text }),
+  "project.duplicate": v.strictObject({
+    projectId,
+    clientId,
+    projectDir: path,
+    wiringDir: path,
+    title: text,
+    slug: v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.maxLength(256),
+      v.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    ),
+    stageLease: v.strictObject({ token: v.pipe(v.string(), v.uuid()) }),
+  }),
+  "project.open": v.strictObject({
+    projectDir: path,
+    wiringDir: path,
+    blobDir: path,
+    clientId,
+    actor,
+    stateVector: v.optional(b64),
+  }),
+  "project.close": v.strictObject({ ...base, clientId }),
+  "project.unload": v.strictObject({ ...base, discard: v.optional(v.boolean(), false), projectDir: v.optional(path) }),
+  "project.list": v.strictObject({
+    dirs: v.pipe(v.array(path), v.maxLength(1000)),
+  }),
+  "project.edit": v.strictObject({
+    ...base,
+    clientId,
+    edit,
+    stateVector: v.optional(b64),
+  }),
+  "sync.push": v.strictObject({ ...base, clientId, update: b64, origin }),
+  "sync.stateVector": v.strictObject(base),
+  "viewport.report": v.strictObject({
+    ...base, clientId, pageId: id, rect,
+    obstacles: v.optional(v.pipe(v.array(rect), v.maxLength(16)), []),
+  }),
+  "selection.report": v.strictObject({
+    ...base,
+    clientId,
+    nodeIds: v.pipe(v.array(id), v.maxLength(1000)),
+  }),
+  "run.begin": v.strictObject({
+    ...base,
+    runId,
+    actor,
+    pageId: v.optional(id),
+  }),
+  "run.end": v.strictObject({
+    ...base,
+    runId,
+    outcome: v.picklist(["completed", "failed", "stopped"]),
+  }),
+  "run.undo": v.strictObject({ ...base, runId }),
+  "undo.person": v.strictObject({
+    ...base,
+    clientId,
+    stateVector: v.optional(b64),
+  }),
+  "redo.person": v.strictObject({
+    ...base,
+    clientId,
+    stateVector: v.optional(b64),
+  }),
+  "tool.call": v.strictObject({
+    ...base,
+    tool: text,
+    args: object,
+    actor,
+    runId: v.optional(id),
+    // The door the agent came through: a read-only door refuses a tool that writes, and the reverse.
+    expect: v.optional(v.picklist(["read", "write"])),
+  }),
+  "tool.discover": v.strictObject({
+    tool: v.picklist(["tool_catalog", "tool_schema"]),
+    args: object,
+  }),
+  "tool.batch": v.strictObject({
+    ...base,
+    calls: v.pipe(
+      v.array(v.strictObject({ tool: text, args: object })),
+      v.minLength(1),
+      v.maxLength(100),
+    ),
+    actor,
+    runId: v.optional(id),
+  }),
+  "media.register": v.strictObject({
+    ...base,
+    hash,
+    ext,
+    mime: text,
+    bytes,
+    width: dimension,
+    height: dimension,
+    source: v.picklist(["imported", "generated"]),
+  }),
+  "media.place": v.strictObject({
+    ...base,
+    clientId,
+    hashes: v.pipe(v.array(hash), v.minLength(1), v.maxLength(100)),
+    at: v.optional(point),
+    actor,
+  }),
+  "media.replace": v.strictObject({
+    ...base,
+    clientId,
+    actor,
+    nodeId: id,
+    fillIndex: v.pipe(finite, v.integer(), v.minValue(0), v.maxValue(99999)),
+    expectedHash: hash,
+    hash,
+  }),
+  "media.missing": v.strictObject(base),
+  "clipboard.copy": v.strictObject({
+    ...base,
+    clientId,
+    nodeIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(1000)),
+  }),
+  "clipboard.prepare": v.strictObject({
+    ...base,
+    clientId,
+    html: v.pipe(v.string(), v.minLength(1), v.maxLength(134217728)),
+    at: v.optional(point),
+  }),
+  "clipboard.commit": v.strictObject({
+    ...base,
+    clientId,
+    actor,
+    stateVector: v.optional(b64),
+    update: b64,
+    nodeIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(10000)),
+  }),
+  "generation.begin": v.strictObject({
+    ...base,
+    generationId,
+    request: v.optional(generationRequest),
+    retryOf: v.optional(generationId),
+    actor,
+    clientId: v.optional(clientId),
+    runId: v.optional(runId),
+  }),
+  "generation.complete": v.strictObject({
+    ...base,
+    generationId,
+    outputs: v.pipe(
+      v.array(
+        v.strictObject({ hash, ext, width: dimension, height: dimension }),
+      ),
+      v.minLength(1),
+      v.maxLength(4),
+    ),
+    costUsd: v.optional(v.pipe(v.string(), v.regex(/^\d+(?:\.\d+)?$/))),
+    partial: v.optional(v.literal(true)),
+  }),
+  "generation.fail": v.strictObject({
+    ...base,
+    generationId,
+    code: text,
+    message: text,
+    costUsd: v.optional(v.pipe(v.string(), v.regex(/^\d+(?:\.\d+)?$/))),
+  }),
+  "generation.progress": v.strictObject({
+    ...base,
+    generationId,
+    done: v.pipe(finite, v.integer(), v.minValue(0), v.maxValue(4)),
+  }),
+  "generation.status": v.strictObject({ ...base, generationId }),
+  "generation.settings": v.strictObject(base),
+  "generation.retry_source": v.strictObject({ ...base, generationId }),
+  "files.changed": v.strictObject({
+    ...base,
+    paths: v.pipe(v.array(text), v.maxLength(1000)),
+  }),
+  "files.resolve": v.strictObject({
+    ...base,
+    choice: v.picklist(["keep_mine", "load_disk"]),
+  }),
+  screenshot: v.strictObject({
+    ...base,
+    nodeId: v.optional(id),
+    pageId: v.optional(id),
+    maxSide: v.pipe(finite, v.integer(), v.minValue(1), v.maxValue(2048)),
+  }),
+  "preview.render": v.strictObject(base),
+  "export.png": v.strictObject({
+    ...base,
+    nodeId: id,
+    scale: v.pipe(finite, v.minValue(0.0001), v.maxValue(4)),
+  }),
+  "export.code": v.strictObject({
+    ...base,
+    nodeId: v.optional(id),
+    nodeIds: v.optional(v.pipe(v.array(id), v.minLength(1), v.maxLength(1000))),
+    format: v.picklist(["jsx", "tailwind"]),
+    // `files`: images carry the path of their canvas file, and the reply lists them. Default: inlined.
+    assets: v.optional(v.picklist(["inline", "files"])),
+  }),
+  "export.fig": v.strictObject({
+    ...base,
+    nodeIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(1000)),
+  }),
+  "import.fig": v.strictObject({ ...base, fig: b64 }),
+  "fonts.set": fontSet,
+} as const;
+export type Op = keyof typeof args;
+export function parseArgs(op: string, value: unknown): Record<string, unknown> {
+  if (!Object.hasOwn(args, op))
+    throw new HostError("invalid_arguments", "Unknown canvas operation.");
+  const result = v.safeParse(args[op as Op], value);
+  if (!result.success)
+    throw new HostError("invalid_arguments", "Canvas arguments are invalid.");
+  const output: Record<string, unknown> = result.output;
+  if (op === "project.unload" && output.discard === true && typeof output.projectDir !== "string")
+    throw new HostError("invalid_arguments", "Canvas arguments are invalid.");
+  return output;
+}
+const nonce = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(0),
+  v.maxValue(Number.MAX_SAFE_INTEGER),
+);
+const envelope = v.variant("t", [
+  v.strictObject({
+    t: v.literal("req"),
+    id: nonce,
+    op: text,
+    args: object,
+    deadlineMs: v.optional(
+      v.pipe(finite, v.integer(), v.minValue(1), v.maxValue(30000)),
+      30000,
+    ),
+  }),
+  v.strictObject({ t: v.literal("ping"), n: nonce }),
+  v.strictObject({ t: v.literal("shutdown") }),
+]);
+export function parseEnvelope(value: unknown) {
+  const result = v.safeParse(envelope, value);
+  if (!result.success)
+    throw new HostError("invalid_arguments", "Canvas request is invalid.");
+  return result.output;
+}
+export const MAX_LINE_BYTES = 4 * 1024 * 1024;

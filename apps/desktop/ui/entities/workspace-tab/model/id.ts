@@ -6,6 +6,7 @@ type WorkspaceTabIdPrefix =
   | 'markdown'
   | 'output'
   | 'browser'
+  | 'canvas'
   | 'computer';
 
 let fallbackId = 0;

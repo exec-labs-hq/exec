@@ -28,6 +28,7 @@ fn a_real_codex_loop_launches_reports_and_settles() {
         },
         subscriber_id: "real-agent-test".into(),
         delegated_actor: None,
+        control: None,
     };
     let receipt = dispatch_unary(
         services,

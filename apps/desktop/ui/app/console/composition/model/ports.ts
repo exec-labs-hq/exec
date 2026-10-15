@@ -1,3 +1,4 @@
+import type { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
 import type { useConsoleComposerRuntime } from '../runtime/useConsoleComposerRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleConversationLifecycle } from '../runtime/useConsoleConversationLifecycle.js';
@@ -16,6 +17,7 @@ import type { useWorkspaceTabStripRenderer } from '../render/useWorkspaceTabStri
 
 /** Explicit feature ports assembled by the final Console composition only. */
 export interface ConsoleCompositionPorts {
+  canvasComposer: ReturnType<typeof useConsoleCanvasComposer>;
   composer: ReturnType<typeof useConsoleComposerRuntime>;
   conversation: ReturnType<typeof useConsoleConversationCore>;
   document: ReturnType<typeof useConsoleDocumentRuntime>;

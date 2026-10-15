@@ -1,0 +1,103 @@
+//! Scope, revocation and discovery cases for the Canvas authorization tests (a child of `studio_tests`).
+use exec_mcp_hub::{CanvasScope, ConversationScope, Principal};
+use serde_json::json;
+
+use super::support::{lab, open_create, NATIVE};
+
+#[test]
+fn an_ended_hub_session_or_a_changed_account_revokes_a_still_pending_call() {
+    let mut lab = lab();
+    let _a = open_create(&lab, "a");
+    let _b = open_create(&lab, "b");
+    lab.daemon.services.accounts.attest_fixture(Some("user-2"));
+    assert_eq!(
+        lab.authorize(NATIVE, json!({"call_id": "a", "worktree": lab.worktree})),
+        Err("signed_out".into())
+    );
+    lab.daemon.services.accounts.attest_fixture(Some("user-1"));
+    drop(lab.session.take()); // real hub teardown removes the admitted metadata before provider callbacks
+    assert_eq!(
+        lab.authorize(NATIVE, json!({"call_id": "b", "worktree": lab.worktree})),
+        Err("not_allowed".into())
+    );
+}
+
+#[test]
+fn a_forged_scoped_principal_without_a_live_capability_is_refused() {
+    let lab = lab();
+    let canvas = Principal::Canvas(CanvasScope {
+        user_id: "user-1".into(),
+        account_epoch: 1,
+        thread_id: "thread-1".into(),
+        project_id: "cp_test".into(),
+        run_id: "run-1".into(),
+        harness_session_id: "hs-1".into(),
+        capability_id: "synthetic".into(),
+    });
+    let conversation = Principal::Conversation(ConversationScope {
+        user_id: "user-1".into(),
+        thread_id: "thread-1".into(),
+        conversation_id: "conv-1".into(),
+        run_id: None,
+        capability_id: "synthetic".into(),
+    });
+    let _c = lab.hold(
+        "canvas",
+        "canvas_read",
+        canvas,
+        json!({"canvas": "cp_test"}),
+    );
+    let _v = lab.hold(
+        "conv",
+        "canvas_read",
+        conversation,
+        json!({"canvas": "cp_test"}),
+    );
+    for call in ["canvas", "conv"] {
+        let payload = json!({"call_id": call, "canvas": "cp_test", "worktree": lab.worktree});
+        assert_eq!(
+            lab.authorize(NATIVE, payload),
+            Err("not_allowed".into()),
+            "{call}: no grant/capability is live"
+        );
+    }
+}
+
+#[test]
+fn worktree_discovery_lists_only_owned_checkouts_and_refuses_untargeted_or_unknown_calls() {
+    let lab = lab();
+    let _list = lab.hold("list", "canvas_list", Principal::LocalUser, json!({}));
+    let value = lab.worktrees("list").unwrap();
+    assert_eq!(
+        value["worktrees"],
+        json!([{"thread_id": "thread-1", "worktree_path": lab.worktree, "roots": [lab.worktree]}])
+    );
+    assert_eq!(value["account_epoch"], 1);
+    let _noisy = lab.hold(
+        "noisy",
+        "canvas_list",
+        Principal::LocalUser,
+        json!({"x": 1}),
+    );
+    let _models = lab.hold("models", "canvas_models", Principal::LocalUser, json!({}));
+    let _tools = lab.hold("tools", "canvas_tools", Principal::LocalUser, json!({}));
+    let _schema = lab.hold(
+        "schema",
+        "canvas_tool_schema",
+        Principal::LocalUser,
+        json!({"name": "set_blend"}),
+    );
+    let _browser = lab.hold("browser", "browser_read", Principal::LocalUser, json!({}));
+    assert!(
+        lab.worktrees("noisy").is_err(),
+        "canvas_list must carry no arguments"
+    );
+    assert_eq!(lab.worktrees("models").unwrap()["worktrees"], json!([]));
+    assert_eq!(lab.worktrees("tools").unwrap()["worktrees"], json!([]));
+    assert_eq!(lab.worktrees("schema").unwrap()["worktrees"], json!([]));
+    assert!(
+        lab.worktrees("browser").is_err(),
+        "ordinary tools never use either operation"
+    );
+    assert!(lab.worktrees("missing").is_err());
+}

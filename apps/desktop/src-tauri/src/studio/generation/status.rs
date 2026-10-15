@@ -1,0 +1,92 @@
+//! Generation status for the MCP `canvas_generation_status` tool (contracts 13.2). It is an
+//! immediate Host read; with `wait_s` it waits at most 25 seconds on the registry's change
+//! notification. The status is read BEFORE sleeping and again after each wake-up, the
+//! notification is only a hint, and no wait ever happens inside the Host's serialized queue.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use exec_domain::reliability::ServiceError;
+use serde_json::{json, Value};
+
+use crate::studio::{
+    deadline::Deadline,
+    host::errors,
+    state::{Project, StudioState},
+    validation,
+};
+
+pub(crate) const MAX_WAIT: Duration = Duration::from_secs(25);
+
+pub(crate) fn is_terminal(status: &Value) -> bool {
+    matches!(
+        status.get("state").and_then(Value::as_str),
+        Some("done" | "failed" | "cancelled")
+    )
+}
+
+/// Bounded status; a partial failure must identify exactly its retained delivered nodes.
+pub(crate) fn valid(status: &Value) -> bool {
+    let number = |key: &str| status.get(key).and_then(Value::as_u64);
+    let state = status.get("state").and_then(Value::as_str);
+    let (Some(done), Some(total)) = (number("done"), number("total")) else {
+        return false;
+    };
+    let valid_partial = status.get("partial").is_none_or(|partial| {
+        partial.as_bool() == Some(true)
+            && state == Some("failed")
+            && done > 0
+            && done < total
+            && status
+                .get("nodeIds")
+                .and_then(Value::as_array)
+                .is_some_and(|ids| ids.len() as u64 == done && ids.iter().all(Value::is_string))
+    });
+    matches!(
+        state,
+        Some("pending" | "running" | "done" | "failed" | "cancelled")
+    ) && (1..=4).contains(&total)
+        && done <= total
+        && valid_partial
+        && (state != Some("done") || done == total)
+        && status
+            .get("nodeIds")
+            .is_none_or(|ids| ids.as_array().is_some_and(|ids| ids.len() <= 4))
+}
+
+/// `deadline` must cover the requested wait plus one Host read; the caller owns it.
+pub(crate) async fn wait(
+    state: &Arc<StudioState>,
+    project: &Arc<Project>,
+    generation_id: &str,
+    wait_s: Option<u64>,
+    deadline: Deadline,
+) -> Result<Value, ServiceError> {
+    validation::id(generation_id)?;
+    let until = Instant::now() + Duration::from_secs(wait_s.unwrap_or(0)).min(MAX_WAIT);
+    loop {
+        // Enable the wake-up BEFORE reading so a change between read and sleep is not missed.
+        let changed = state.generations.changed.notified();
+        tokio::pin!(changed);
+        changed.as_mut().enable();
+        let status = crate::studio::commands::call(
+            state,
+            project,
+            "generation.status",
+            json!({"projectId":project.id,"generationId":generation_id}),
+            deadline,
+        )
+        .await?;
+        if !valid(&status) {
+            return Err(errors::unavailable());
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if is_terminal(&status) || left.is_zero() {
+            return Ok(status);
+        }
+        tokio::select! {
+            _ = &mut changed => {}
+            _ = tokio::time::sleep(left) => {}
+        }
+    }
+}

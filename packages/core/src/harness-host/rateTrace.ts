@@ -83,6 +83,7 @@ export function pruneExpiredHarnessRateTraces(
 export function deliveryClassForEvent(event: HarnessEvent): HarnessDeliveryClass {
   switch (event.kind) {
     case 'message_delta':
+    case 'reasoning_delta':
       return 'transient';
     case 'phase_changed':
     case 'commands_changed':

@@ -13,7 +13,7 @@ export function pruneWorkspaceTabs(
 
   const isProtected = (tab: WorkspaceTab): boolean => {
     if (tab.id === state.activeId) return true;
-    if (tab.pinned) return true;
+    if (tab.pinned || tab.kind === 'canvas') return true;
     if (tab.kind === 'terminal' && tab.launch.kind !== 'shell') return true;
     if (tab.kind === 'edit' && tab.dirty) return true;
     if (tab.kind === 'markdown' && tab.content !== tab.savedContent) return true;

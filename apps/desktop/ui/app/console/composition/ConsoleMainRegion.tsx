@@ -15,7 +15,7 @@ export function ConsoleMainRegion({ ports }: { ports: ConsoleCompositionPorts })
         storageHealth={ports.root.storageHealth}
         audioHealth={ports.root.health.audio}
         coreHealth={ports.root.health.core}
-        onRetryAudio={ports.root.restartedCore}
+        onRetryAudio={ports.root.voice.actions.retry}
       />
       <ConsoleWorkspaceChromeRegion ports={ports} />
       <ConsoleHomeRegion ports={ports} />

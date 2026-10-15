@@ -67,10 +67,23 @@ impl ToolRunner {
             tool,
             arguments,
             timeout_ms,
+            context,
         }) = serde_json::from_value(frame)
         else {
             return;
         };
+        if context
+            .as_ref()
+            .is_some_and(|context| !context.valid_for(&call_id))
+        {
+            return self.reply(
+                call_id,
+                Err(ToolError::new(
+                    ErrorCode::NotAllowed,
+                    "This session's access is not valid.",
+                )),
+            );
+        }
         let admitted = self
             .running
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |running| {
@@ -86,7 +99,13 @@ impl ToolRunner {
         let worker = Box::new(move || {
             let timeout = Duration::from_millis(timeout_ms);
             let outcome = catch_unwind(AssertUnwindSafe(|| {
-                runner.provider.call(&session, &tool, arguments, timeout)
+                runner.provider.call_with_context(
+                    &session,
+                    context.as_deref(),
+                    &tool,
+                    arguments,
+                    timeout,
+                )
             }))
             .unwrap_or_else(|_| {
                 Err(ToolError::new(

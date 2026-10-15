@@ -11,6 +11,10 @@ pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct CloudApiClient {
     pub(super) base_url: reqwest::Url,
     pub(super) http: reqwest::Client,
+    /// Image POSTs only: same connect limit, no redirects (a redirect could
+    /// resend a purchase) and no client-wide timeout. Each request carries its
+    /// own remaining deadline from its `ImageProfile`.
+    pub(super) image_http: reqwest::Client,
 }
 
 impl CloudApiClient {
@@ -44,7 +48,18 @@ impl CloudApiClient {
             .pool_max_idle_per_host(4)
             .build()
             .map_err(|_| "cloud_api_unavailable".to_string())?;
-        Ok(Self { base_url, http })
+        let image_http = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_idle_timeout(Duration::from_secs(90))
+            .pool_max_idle_per_host(4)
+            .build()
+            .map_err(|_| "cloud_api_unavailable".to_string())?;
+        Ok(Self {
+            base_url,
+            http,
+            image_http,
+        })
     }
 
     /// Resolve a path against the validated base URL.

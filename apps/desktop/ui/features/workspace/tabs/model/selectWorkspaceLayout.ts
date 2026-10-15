@@ -1,5 +1,7 @@
 import type { WorkspaceTab, WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 
+export type WorkspaceSplitGroup = 'browser' | 'canvas';
+
 export interface WorkspaceSplit {
   /** The tab shown in the split pane. */
   tabId: string;
@@ -9,7 +11,33 @@ export interface WorkspaceSplit {
    * every browser tab lives in the split pane's strip, like a browser window
    * beside the work, and closing the shown one falls back to another.
    */
-  group?: 'browser';
+  group?: WorkspaceSplitGroup;
+  /** Explicit tab ids retained in the split pane when another tab joins it. */
+  tabIds?: readonly string[];
+}
+
+export function mergeWorkspaceSplit(
+  current: WorkspaceSplit | null,
+  next: WorkspaceSplit | null,
+  preserveSide = true,
+): WorkspaceSplit | null {
+  if (!next) return null;
+  if (!current) return next;
+  const side = preserveSide ? current.side : next.side;
+  const group = next.group ?? current.group;
+  if (current.group && current.group === next.group && !current.tabIds && !next.tabIds) {
+    return { tabId: next.tabId, side, group };
+  }
+  const tabIds = [...new Set([
+    ...(current.tabIds ?? [current.tabId]),
+    ...(next.tabIds ?? [next.tabId]),
+  ])];
+  return {
+    tabId: next.tabId,
+    side,
+    ...(group ? { group } : {}),
+    tabIds,
+  };
 }
 
 export interface WorkspaceSplitBounds {
@@ -36,6 +64,7 @@ export const WORKSPACE_SPLIT_LAYOUTS = {
   browser: { defaultLeftRatio: 0.4, status: 'implemented' },
   // Computer use mirror opens on the right and owns 60%; the left pane keeps 40%.
   computer: { defaultLeftRatio: 0.4, status: 'implemented' },
+  canvas: { defaultLeftRatio: 0.38, status: 'implemented' },
 } as const satisfies Record<WorkspaceSplitContentKind, WorkspaceSplitLayout>;
 
 export const DEFAULT_WORKSPACE_SPLIT_LEFT_RATIO = 0.5;
@@ -70,11 +99,20 @@ export function selectWorkspaceLayout(
   const shownSplitTab = workspaceSplit
     ? workspaceTabs.tabs.find((tab) => tab.id === workspaceSplit.tabId) ?? null
     : null;
-  const browserGroup = workspaceSplit !== null
-    && (shownSplitTab?.kind === 'browser' || (shownSplitTab === null && workspaceSplit.group === 'browser'));
-  const splitWorkspaceTabs = browserGroup
-    ? workspaceTabs.tabs.filter((tab) => tab.kind === 'browser')
-    : shownSplitTab ? [shownSplitTab] : [];
+  const isGroupedSplit = workspaceSplit !== null && (
+    shownSplitTab?.kind === 'browser'
+    || shownSplitTab?.kind === 'canvas'
+    || workspaceSplit.group === 'browser'
+    || workspaceSplit.group === 'canvas'
+  );
+  const splitTabIds = new Set<string>(workspaceSplit?.tabIds);
+  if (shownSplitTab) splitTabIds.add(shownSplitTab.id);
+  const splitWorkspaceTabs = workspaceSplit
+    ? workspaceTabs.tabs.filter(
+      (tab) => (isGroupedSplit && (tab.kind === 'browser' || tab.kind === 'canvas'))
+        || splitTabIds.has(tab.id),
+    )
+    : [];
   // The shown tab closed: the neighbour the person saw last takes its place.
   const splitWorkspaceTab = shownSplitTab ?? splitWorkspaceTabs[splitWorkspaceTabs.length - 1] ?? null;
   const primaryWorkspaceTabs = splitWorkspaceTabs.length > 0
@@ -100,7 +138,9 @@ export function selectWorkspaceLayout(
     // A browser or computer mirror split pins the ratio so the right pane owns
     // its layout (60% for browser or computer) regardless of what tab
     // sits in the left pane; other splits let the left pane's own kind decide.
-    workspaceSplitDefaultRatio: splitWorkspaceTab?.kind === 'computer'
+    workspaceSplitDefaultRatio: splitWorkspaceTab?.kind === 'canvas'
+      ? WORKSPACE_SPLIT_LAYOUTS.canvas.defaultLeftRatio
+      : splitWorkspaceTab?.kind === 'computer'
       ? WORKSPACE_SPLIT_LAYOUTS.computer.defaultLeftRatio
       : splitWorkspaceTab?.kind === 'browser'
         ? WORKSPACE_SPLIT_LAYOUTS.browser.defaultLeftRatio

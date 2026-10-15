@@ -1,12 +1,8 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 
 import { createUntitledChat } from '../../../entities/workspace-tab/model/chat-tabs.js';
+import { mergeWorkspaceSplit, type WorkspaceSplit } from './model/selectWorkspaceLayout.js';
 import { activateTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
-
-type WorkspaceSplit = {
-  tabId: string;
-  side: 'left' | 'right';
-};
 
 type WorkspaceRailVisibility = {
   sidebarOpen: boolean;
@@ -49,7 +45,19 @@ export function useWorkspaceSplitCommands({
       const fallback = withPrimary.tabs.find((tab) => tab.id !== id);
       return fallback ? activateTab(withPrimary, fallback.id) : withPrimary;
     });
-    setWorkspaceSplit({ tabId: id, side });
+    setWorkspaceSplit((current) => mergeWorkspaceSplit(
+      current,
+      {
+        tabId: id,
+        side,
+        ...(movingTab.kind === 'canvas'
+          ? { group: 'canvas' as const }
+          : movingTab.kind === 'browser'
+            ? { group: 'browser' as const }
+            : {}),
+      },
+      false,
+    ));
     // Split mode starts with the navigation available and the files rail out
     // of the way. The toolbar can still switch between either rail afterward.
     setWorkspaceRailVisibility({

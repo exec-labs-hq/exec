@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { BrowserChrome } from './components/BrowserChrome.js';
-import { BrowserDetachedPane } from './components/BrowserDetachedPane.js';
+import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
 import { BrowserInspectorBar } from './components/BrowserInspectorBar.js';
 import { BrowserStartPage } from './components/BrowserStartPage.js';
 import { PasswordButton } from './components/PasswordButton.js';
@@ -42,8 +42,8 @@ export function BrowserView(props: BrowserViewProps): React.JSX.Element {
 /** The pane of a tab whose page is in its own window. */
 function DetachedBrowserView({ tab }: { tab: BrowserWorkspaceTab }): React.JSX.Element {
   return (
-    <BrowserDetachedPane
-      url={tab.url}
+    <DetachedWindowPane
+      detail={tab.url}
       onReturn={() => {
         void browserReattach(tab.webviewLabel).catch((err) => {
           console.error('[browser] failed to bring the browser back:', err);

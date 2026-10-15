@@ -14,7 +14,7 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
       containerRef: workspace.containerRef,
       gridTemplateColumns: workspace.effectiveLeftWidth === null
         ? null
-        : `minmax(${workspace.bounds.min}px, ${workspace.effectiveLeftWidth}px) 1px minmax(${workspace.bounds.min}px, 1fr)`,
+        : `minmax(${workspace.bounds.min}px, ${workspace.effectiveLeftWidth}px) 1px minmax(0, 1fr)`,
       primary: {
         id: workspace.primaryWorkspaceTab.id,
         renderTabStrip: () => ports.render.renderWorkspaceTabStrip(
@@ -29,7 +29,12 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
           workspace.splitWorkspaceTabs,
           workspace.splitWorkspaceTab!.id,
           false,
-          (id) => workspace.setWorkspaceSplit((current) => (current ? { ...current, tabId: id } : current)),
+          (id) => {
+            const selected = workspace.workspaceTabs.tabs.find((tab) => tab.id === id);
+            if (selected?.kind === 'canvas') conversation.pinCanvas(id);
+            else if (selected && !['terminal', 'browser', 'computer', 'output'].includes(selected.kind)) conversation.releaseCanvasPin();
+            workspace.setWorkspaceSplit((current) => (current ? { ...current, tabId: id } : current));
+          },
         ),
         renderContent: () => ports.render.renderWorkspaceTabContent(workspace.splitWorkspaceTab!),
       },
@@ -49,7 +54,7 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
               }}
         />
       ),
-      renderDivider: () => workspace.effectiveLeftWidth === null
+      renderDivider: () => workspace.effectiveLeftWidth === null || !workspace.isResizable
         ? <div aria-hidden="true" className="bg-border" />
         : <WorkspaceSplitResizeHandle
             width={workspace.effectiveLeftWidth}
@@ -75,7 +80,9 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
           repositoryName={workspace.activeRepository?.name ?? null}
           branch={workspace.activeThread?.branch ?? null}
           onCompose={(text) => {
-            conversation.postComposerDraftRequest({ targetTabId: conversation.draftContextId, text });
+            conversation.postComposerDraftRequest({
+              targetTabId: conversation.draftContextId, text,
+            });
             conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
           }}
           bottomInset={conversation.composerClearance.height + conversation.composerClearance.gap}

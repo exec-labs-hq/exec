@@ -1,38 +1,51 @@
-//! Same-login QA mode. Only present in debug macOS builds.
+//! Same-login QA. Debug macOS or explicit non-distributed optimized QA builds only.
 
-#[cfg(all(target_os = "macos", debug_assertions))]
+#[cfg(all(
+    target_os = "macos",
+    any(debug_assertions, feature = "isolated-release-qa")
+))]
 mod native;
-#[cfg(all(target_os = "macos", debug_assertions))]
+#[cfg(all(
+    target_os = "macos",
+    any(debug_assertions, feature = "isolated-release-qa")
+))]
 mod server;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(all(target_os = "macos", debug_assertions))]
-use std::time::{Duration, Instant};
-
 use tauri::{AppHandle, Manager};
-
-#[cfg(all(target_os = "macos", debug_assertions))]
-use crate::computer::ComputerState;
 
 const QA_IDENTIFIER: &str = "com.exec.app.qa";
 const DEV_IDENTIFIER: &str = "com.exec.app";
 static WINDOWS_READY: AtomicBool = AtomicBool::new(false);
-#[cfg(all(target_os = "macos", debug_assertions))]
-const READY_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) fn enabled() -> bool {
-    cfg!(all(target_os = "macos", debug_assertions))
-        && std::env::var("EXEC_ISOLATED_QA").as_deref() == Ok("1")
+    cfg!(all(
+        target_os = "macos",
+        any(debug_assertions, feature = "isolated-release-qa")
+    )) && std::env::var("EXEC_ISOLATED_QA").as_deref() == Ok("1")
 }
 
 pub(crate) fn dev_attach_enabled() -> bool {
-    cfg!(all(target_os = "macos", debug_assertions))
-        && std::env::var("EXEC_DEV_QA_ATTACH").as_deref() == Ok("1")
+    cfg!(all(
+        target_os = "macos",
+        any(debug_assertions, feature = "isolated-release-qa")
+    )) && std::env::var("EXEC_DEV_QA_ATTACH").as_deref() == Ok("1")
 }
 
 pub(crate) fn isolated() -> bool {
     enabled() || dev_attach_enabled()
+}
+
+pub(crate) fn prepare_application() -> Result<(), String> {
+    #[cfg(all(
+        target_os = "macos",
+        any(debug_assertions, feature = "isolated-release-qa")
+    ))]
+    if isolated() {
+        native::disable_activation()?;
+    }
+    Ok(())
 }
 
 pub(crate) fn windows_ready() -> bool {
@@ -44,7 +57,7 @@ fn validate_mode(qa: bool, attach: bool, identifier: &str, supported: bool) -> R
         return Err("Choose one isolated desktop mode".into());
     }
     if (qa || attach) && !supported {
-        return Err("Isolated desktop requires a macOS debug build".into());
+        return Err("Isolated desktop requires a macOS QA-enabled build".into());
     }
     if qa != (identifier == QA_IDENTIFIER) {
         return Err("QA mode and app identifier must match".into());
@@ -60,7 +73,10 @@ pub(crate) fn validate_profile(app: &AppHandle) -> Result<(), String> {
         std::env::var("EXEC_ISOLATED_QA").as_deref() == Ok("1"),
         std::env::var("EXEC_DEV_QA_ATTACH").as_deref() == Ok("1"),
         &app.config().identifier,
-        cfg!(all(target_os = "macos", debug_assertions)),
+        cfg!(all(
+            target_os = "macos",
+            any(debug_assertions, feature = "isolated-release-qa")
+        )),
     )
 }
 
@@ -72,35 +88,24 @@ pub(crate) fn home_root(app: &AppHandle) -> tauri::Result<PathBuf> {
     }
 }
 
-#[cfg(all(target_os = "macos", debug_assertions))]
+#[cfg(all(
+    target_os = "macos",
+    any(debug_assertions, feature = "isolated-release-qa")
+))]
 pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
-    let state = app
-        .try_state::<ComputerState>()
-        .ok_or("QA display manager unavailable")?;
-    let geometry = state.acquire_display();
-    if !geometry.is_virtual {
-        return Err("QA virtual display unavailable; refusing primary display".into());
+    // Tauri's show() makes a key window on macOS even without set_focus().
+    // Auth refreshes may show either window after isolated startup finishes.
+    for label in ["console", "auth"] {
+        let window = app.get_webview_window(label).ok_or("QA window missing")?;
+        window
+            .set_focusable(false)
+            .map_err(|error| error.to_string())?;
     }
     let handle = app.clone();
     std::thread::spawn(move || {
         let result = (|| {
-            let deadline = Instant::now() + READY_TIMEOUT;
-            let display = loop {
-                let state = handle
-                    .try_state::<ComputerState>()
-                    .ok_or("QA display manager unavailable")?;
-                let current = state.display_geometry();
-                if current.is_virtual
-                    && current.display_id == geometry.display_id
-                    && current.is_ready()
-                {
-                    break current;
-                }
-                if Instant::now() >= deadline {
-                    return Err("QA virtual display did not become ready".to_owned());
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            };
+            let display = crate::computer::lifecycle::acquire_display(&handle)
+                .ok_or("QA virtual display did not become ready")?;
             native::place(&handle, "console", display.display_id, false)?;
             native::place(&handle, "auth", display.display_id, false)?;
             WINDOWS_READY.store(true, Ordering::Release);
@@ -137,9 +142,12 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(all(target_os = "macos", debug_assertions)))]
+#[cfg(not(all(
+    target_os = "macos",
+    any(debug_assertions, feature = "isolated-release-qa")
+)))]
 pub(crate) fn start(_app: &AppHandle) -> Result<(), String> {
-    Err("QA mode requires a macOS debug build".into())
+    Err("QA mode requires a macOS QA-enabled build".into())
 }
 
 #[cfg(test)]
@@ -147,11 +155,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dev_attachment_requires_debug_regular_app() {
+    fn dev_attachment_requires_opted_in_regular_app() {
         assert!(validate_mode(false, true, DEV_IDENTIFIER, true).is_ok());
         assert!(validate_mode(false, true, QA_IDENTIFIER, true).is_err());
         assert!(validate_mode(false, true, DEV_IDENTIFIER, false).is_err());
         assert!(validate_mode(true, true, DEV_IDENTIFIER, true).is_err());
         assert!(validate_mode(false, false, DEV_IDENTIFIER, true).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod release_policy_tests {
+    use super::*;
+    #[test]
+    fn compiled_availability_preserves_default_release_and_explicit_qa() {
+        let supported = cfg!(all(
+            target_os = "macos",
+            any(debug_assertions, feature = "isolated-release-qa")
+        ));
+        assert_eq!(
+            validate_mode(false, true, DEV_IDENTIFIER, supported).is_ok(),
+            supported
+        );
+        assert_eq!(
+            validate_mode(true, false, QA_IDENTIFIER, supported).is_ok(),
+            supported
+        );
+        assert!(validate_mode(true, true, DEV_IDENTIFIER, supported).is_err());
+        assert!(validate_mode(false, true, QA_IDENTIFIER, supported).is_err());
+        assert!(validate_mode(true, false, DEV_IDENTIFIER, supported).is_err());
+        assert!(validate_mode(false, false, DEV_IDENTIFIER, supported).is_ok());
     }
 }

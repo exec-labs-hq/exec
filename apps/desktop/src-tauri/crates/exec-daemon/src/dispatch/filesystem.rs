@@ -21,6 +21,9 @@ use super::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
+mod studio;
+mod studio_mcp;
+
 pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
@@ -32,6 +35,9 @@ pub(super) fn supports(name: &str) -> bool {
             | "read_dir"
             | "resolve_workspace_file_link"
             | "authorize_document_path"
+            | "authorize_studio_worktree"
+            | "authorize_studio_mcp"
+            | "authorize_studio_worktrees"
             | "create_workspace_entry"
             | "rename_workspace_entry"
             | "create_markdown_file"
@@ -49,6 +55,9 @@ pub(super) fn dispatch(
     let principal = &context.principal;
     let user_id = &principal.user_id;
     match name {
+        "authorize_studio_worktree" => studio::authorize(services, context, payload),
+        "authorize_studio_mcp" => studio_mcp::authorize_mcp(services, context, payload),
+        "authorize_studio_worktrees" => studio_mcp::authorize_worktrees(services, context, payload),
         "get_file_metadata" => {
             let args: PathArgs = decode(payload)?;
             let path = registered_path(services, user_id, &args.path)?;

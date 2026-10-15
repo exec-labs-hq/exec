@@ -1,0 +1,54 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, test, vi } from 'vitest';
+
+const seen = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
+vi.mock('../../../../features/workspace/public.js', () => ({
+  WorkspaceTabContentAdapter: (props: Record<string, unknown>) => { seen.props = props; return null; },
+}));
+vi.mock('../../../../features/conversations/public.js', () => ({
+  useForkContinuation: () => ({ forkToManaged: vi.fn(), forkToTerminal: vi.fn() }),
+}));
+import { useWorkspaceTabContentRenderer } from '../render/useWorkspaceTabContentRenderer.js';
+
+const canvas = { id: 'canvas-a', kind: 'canvas', threadId: 't', projectId: 'cp_1', slug: 'a', title: 'A', pageId: null };
+const chat = { id: 'chat', kind: 'chat', threadId: 't', sessionId: null, harnessId: null, selectedModelId: null, title: 'Chat' };
+
+function Probe({ tab, focusPrompt }: { tab: unknown; focusPrompt: ReturnType<typeof vi.fn> }) {
+  const render = useWorkspaceTabContentRenderer({
+    canvasComposer: { focusPrompt } as never,
+    composer: {} as never,
+    conversation: {
+      composerOwnerTab: null, composerClearance: { height: 0, gap: 0 }, pinCanvas: vi.fn(), releaseCanvasPin: vi.fn(),
+      activateWorkspaceTab: vi.fn(), isCanvasFocused: vi.fn(),
+      setComposerContext: vi.fn(), setWorkspaceComposerFocusRequest: vi.fn(), resumeManagedConversation: vi.fn(),
+    } as never,
+    document: { documentAgent: { state: { run: null, results: {} } }, closeWorkspaceTab: vi.fn() } as never,
+    root: { restoredConversationSnapshots: {}, conversationResumeStates: {}, routeState: { isLive: true } } as never,
+    review: {} as never,
+    shell: { navigate: vi.fn(), setRepositoryFlowError: vi.fn() } as never,
+    workspace: { activeThread: null, activeRepository: null } as never,
+    workspaceCommands: {} as never,
+  });
+  return <>{render(tab as never)}</>;
+}
+
+async function mount(tab: unknown) {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const focusPrompt = vi.fn(() => 'queued');
+  const root = createRoot(document.createElement('div'));
+  await act(async () => root.render(<Probe tab={tab} focusPrompt={focusPrompt} />));
+  await act(async () => root.unmount());
+  return { props: seen.props!, focusPrompt };
+}
+
+test('a Canvas tab gets the prompt intent bound to that tab', async () => {
+  const { props, focusPrompt } = await mount(canvas);
+  (props.onCanvasFocusPrompt as (intent: unknown) => void)({ kind: 'selection' });
+  expect(focusPrompt).toHaveBeenCalledExactlyOnceWith(canvas, { kind: 'selection' });
+});
+
+test('a tab that is not a Canvas gets no prompt intent', async () => {
+  const { props } = await mount(chat);
+  expect(props.onCanvasFocusPrompt).toBeUndefined();
+});

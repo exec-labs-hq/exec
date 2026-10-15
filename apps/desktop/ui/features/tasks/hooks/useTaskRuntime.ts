@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
 import { MAX_WORKSPACE_TABS, pruneWorkspaceTabs } from '../../../entities/workspace-tab/model/limits.js';
@@ -10,7 +10,8 @@ import { errorMessage } from '../../../platform/tauri/operations.js';
 import type { TaskState } from '../model/task-state.js';
 
 export interface TaskRuntimeNavigationPort {
-  navigate: (route: string) => void;
+  confirmLeave: () => Promise<boolean>;
+  navigateAfterLeaveConfirmed: (route: string) => void;
   withLeaveGuard: (action: () => void) => void;
   setActiveThreadId: Dispatch<SetStateAction<string | null>>;
   setRouteDirect: (route: string) => void;
@@ -50,7 +51,12 @@ export function useTaskRuntime({
   archiveTask: (conversationId: string) => Promise<void>;
   openTaskConversation: (conversationId: string) => void;
 } {
+  const archivingTasks = useRef(new Set<string>());
+  const taskStateRef = useRef(task.taskState);
+  taskStateRef.current = task.taskState;
   const openTaskConversationNow = useCallback((conversationId: string): void => {
+    if (archivingTasks.current.has(conversationId)
+      || !taskStateRef.current.tasks.some(item => item.conversationId === conversationId)) return;
     task.activeTaskConversationRef.current = conversationId;
     const currentThreadId = workspace.activeThreadIdRef.current;
     if (currentThreadId) {
@@ -78,26 +84,37 @@ export function useTaskRuntime({
   }, [navigation, task, warmManagedConversationWhenIdle, workspace]);
 
   const openTaskConversation = useCallback((conversationId: string): void => {
+    if (archivingTasks.current.has(conversationId)) return;
     navigation.withLeaveGuard(() => openTaskConversationNow(conversationId));
   }, [navigation, openTaskConversationNow]);
 
   const archiveTask = useCallback(async (conversationId: string): Promise<void> => {
-    const taskSummary = task.taskState.tasks.find((item) => item.conversationId === conversationId);
-    if (!taskSummary) return;
+    if (archivingTasks.current.has(conversationId)
+      || !taskStateRef.current.tasks.some(item => item.conversationId === conversationId)) return;
+    archivingTasks.current.add(conversationId);
 
     try {
+      let leaveConfirmed = false;
+      if (task.activeTaskConversationRef.current === conversationId) {
+        if (!(await navigation.confirmLeave())) return;
+        leaveConfirmed = true;
+      }
       await archiveTaskConversation(conversationId);
-      task.setTaskState((current) => ({
+      const removeArchivedTask = (current: TaskState): TaskState => ({
         ...current,
         tasks: current.tasks.filter((item) => item.conversationId !== conversationId),
-      }));
-      if (task.activeTaskConversationId === conversationId) {
+      });
+      taskStateRef.current = removeArchivedTask(taskStateRef.current);
+      task.setTaskState(removeArchivedTask);
+      if (leaveConfirmed && task.activeTaskConversationRef.current === conversationId) {
         task.setActiveTaskConversationId(null);
         task.activeTaskConversationRef.current = null;
-        navigation.navigate('home');
+        navigation.navigateAfterLeaveConfirmed('home');
       }
     } catch (error) {
       task.setTaskWorkspaceError(errorMessage(error));
+    } finally {
+      archivingTasks.current.delete(conversationId);
     }
   }, [navigation, task]);
 

@@ -65,6 +65,7 @@ pub async fn open_scoped_session(
                 harness_id: harness_id.clone(),
                 kind,
                 pending_decisions: HashMap::new(),
+                canvas: None,
             },
         );
     }
@@ -82,7 +83,7 @@ pub async fn open_scoped_session(
                 worktree_path: working_directory,
                 transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V1),
                 session_mode: (kind == ScopedSessionKind::MemoryLesson)
-                    .then(|| "tool_free_output".into()),
+                    .then_some(protocol::SessionCreateRequestSessionMode::ToolFreeOutput),
                 delegation_environment: None,
                 planning_environment: None,
                 mcp_token: None,

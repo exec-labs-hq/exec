@@ -15,6 +15,7 @@ export interface HarnessThreadViewProps {
   bottomInset?: number;
   onStartNewChat?: () => void;
   onCompose?: (prompt: string) => void;
+  onCloseConversation?: () => void;
   onReconnect?: () => Promise<void>;
   onStateChange?: (state: string) => void;
   /** The plan task the agent declared. Used only to mark where its work begins. */

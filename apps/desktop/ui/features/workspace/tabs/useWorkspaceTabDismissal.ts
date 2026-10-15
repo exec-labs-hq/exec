@@ -35,17 +35,21 @@ export function useWorkspaceTabDismissal({ workspaceTabs }: UseWorkspaceTabDismi
         return false;
       }
     }
-    if (idSet.has(workspaceTabs.activeId)) void releaseVoiceInput();
     for (const tab of tabs) {
       if (tab.kind === 'computer') {
         // The mirror is the only surface for the agent session; closing it ends the session.
-        void computerClose().catch(() => {});
+        try {
+          await computerClose();
+        } catch {
+          return false; // Keep its close control as the recovery owner.
+        }
         continue;
       }
       if (tab.kind !== 'chat' || !tab.sessionId) continue;
       const dismissal = chatTabDismissal(tab);
       if (dismissal.unbindVoice) void unbindVoiceConversation(tab.sessionId);
     }
+    if (idSet.has(workspaceTabs.activeId)) void releaseVoiceInput();
     return true;
   }, [workspaceTabs]);
 

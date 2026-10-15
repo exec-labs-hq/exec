@@ -4,6 +4,9 @@ use exec_domain::VerifiedPrincipal;
 
 use crate::dispatch::RequestContext;
 
+#[path = "filesystem/studio_tests.rs"]
+mod studio;
+
 fn context(user: &str) -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
@@ -13,6 +16,7 @@ fn context(user: &str) -> RequestContext {
         },
         subscriber_id: "test-subscriber".to_string(),
         delegated_actor: None,
+        control: None,
     }
 }
 

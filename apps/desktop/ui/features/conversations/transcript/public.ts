@@ -32,3 +32,5 @@ export type {
 } from './model/agent-turn.js';
 export { startAgentTurn, runAgentTurn } from './runtime/agent-turn.js';
 export { decodeBase64Text, formatByteCount } from './model/tool-presentation.js';
+
+export { useOutputCopy } from './runtime/useOutputCopy.js';

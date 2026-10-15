@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
-import { ChevronDownGlyph } from '../../../../components/icons/index.js';
+import { ChevronDownGlyph, FileGlyph, ReviewGlyph } from '../../../../components/icons/index.js';
 import type { ChangeEntry } from '../../../../entities/workspace/model/files.js';
 import type { WorkspaceChangeSummary } from '../model/completion-summary.js';
 
@@ -43,29 +43,53 @@ export function TaskCompletionSummary({
 
   return (
     <section className="w-full min-w-0 max-w-full rounded-card border border-border bg-card px-3 py-2.5" aria-label="Changes in this worktree">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
           aria-expanded={isExpanded}
           aria-controls="workspace-changed-files"
           onClick={() => setIsExpanded((open) => !open)}
-          className="interactive-surface group/disclosure flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span aria-hidden="true" className={`flex size-3.5 shrink-0 items-center justify-center text-muted-foreground transition-transform duration-(--duration-fast) group-hover/disclosure:text-foreground ${isExpanded ? 'rotate-0' : '-rotate-90'}`}>
+          <span aria-hidden="true" className={`flex size-3.5 shrink-0 items-center justify-center text-muted-foreground transition-transform duration-(--duration-fast) ${isExpanded ? 'rotate-0' : '-rotate-90'}`}>
             <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
           </span>
-          <span className="type-caption font-medium text-foreground">Changes in this worktree</span>
-          <span className="type-hint normal-case tracking-normal text-muted-foreground">{countLabel(summary.filesChanged, 'file')} changed</span>
-          {(summary.additions > 0 || summary.removals > 0) && (
-            <span className="flex items-center gap-1.5 type-hint tabular-nums normal-case tracking-normal">
-              {summary.additions > 0 && <span className="text-success">+{summary.additions}</span>}
-              {summary.removals > 0 && <span className="text-danger">−{summary.removals}</span>}
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate type-caption font-medium text-foreground">Changes in this worktree</span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 type-hint normal-case tracking-normal">
+              <span className="whitespace-nowrap text-muted-foreground">{countLabel(summary.filesChanged, 'file')} changed</span>
+              {(summary.additions > 0 || summary.removals > 0) && (
+                <span className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+                  {summary.additions > 0 && <span className="text-success">+{summary.additions}</span>}
+                  {summary.removals > 0 && <span className="text-danger">−{summary.removals}</span>}
+                </span>
+              )}
             </span>
-          )}
+          </span>
         </button>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Button label="View Changes" size="sm" onClick={onViewChanges} />
-          {onReviewChanges && <Button label="Review" size="sm" variant="secondary" onClick={onReviewChanges} />}
+          <Button
+            label="View Changes"
+            tooltip="View Changes"
+            size="sm"
+            variant="secondary"
+            className="rounded-sm"
+            isIconOnly
+            icon={<Icon icon={FileGlyph} size="xsm" color="inherit" />}
+            onClick={onViewChanges}
+          />
+          {onReviewChanges && (
+            <Button
+              label="Review"
+              tooltip="Review"
+              size="sm"
+              variant="secondary"
+              className="rounded-sm"
+              isIconOnly
+              icon={<Icon icon={ReviewGlyph} size="xsm" color="inherit" />}
+              onClick={onReviewChanges}
+            />
+          )}
         </div>
       </div>
       <div

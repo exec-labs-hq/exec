@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use exec_daemon::client::{connect_with, ConnectionOptions, DaemonClientError};
 use exec_daemon::transport::token::ChannelToken;
 use exec_protocol::TerminalErrorCode;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 use super::{
     effects, engine_unavailable, incompatible_engine, DaemonSupervisor, NativeCredentials,
@@ -30,6 +30,8 @@ impl DaemonSupervisor {
     ) -> Result<(), exec_domain::reliability::ServiceError> {
         if super::service::managed_background() {
             super::service::ensure(self)?;
+        } else {
+            super::foreign_peer::evict_foreign_engine(&self.data_root.join("execd.sock"))?;
         }
         match self.connect_live() {
             Ok(()) => return Ok(()),
@@ -150,6 +152,17 @@ impl DaemonSupervisor {
             // app-level emit is therefore correct - each window ignores events
             // that are not its own - and matches the pre-daemon behavior.
             while let Ok(event) = events.recv() {
+                // Native-only: consumed here, never forwarded to a webview. Strict six-key decode; a
+                // malformed payload or an unknown state is dropped.
+                if event.name == crate::studio::canvas_cleanup::CANVAS_CLEANUP_EVENT {
+                    if let (Some(cleanup), Some(state)) = (
+                        crate::studio::canvas_cleanup::CanvasHarnessCleanup::decode(event.payload),
+                        app.try_state::<Arc<crate::studio::state::StudioState>>(),
+                    ) {
+                        state.inner().apply_canvas_cleanup(cleanup);
+                    }
+                    continue;
+                }
                 let _ = app.emit(&event.name, event.payload);
             }
         });

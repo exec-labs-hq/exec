@@ -1,11 +1,12 @@
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 
 export interface VoiceErrorGateProps {
   sessionState: SessionState;
   error: ErrorPayload | null;
   voiceUnavailable: boolean;
-  onRetryVoice: () => void;
+  onRetryVoice: () => void | Promise<void>;
   onOpenSettings: () => void;
 }
 
@@ -22,22 +23,14 @@ export function VoiceErrorGate({
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-30 px-8">
       <div className="pointer-events-auto mx-auto w-full max-w-[720px]">
-        <div
-          className="error-banner my-2 flex items-center gap-2.5 rounded-card border border-danger/45 bg-card px-2.5 py-2"
-          role="alert"
-        >
-          <span className="type-caption flex-1 text-danger">{errorMessage(error)}</span>
-          {voiceUnavailable && (
-            <button type="button" className="interactive-surface type-button" onClick={onRetryVoice}>
-              Try again
-            </button>
-          )}
-          {error.fix_deeplink && (
-            <button type="button" className="interactive-surface type-button" onClick={onOpenSettings}>
-              Open Settings
-            </button>
-          )}
-        </div>
+        <ErrorNotice
+          title="Voice needs attention"
+          description={errorMessage(error)}
+          className="my-2 shadow-panel"
+          action={voiceUnavailable ? { label: 'Try again', onClick: onRetryVoice,
+            failureMessage: "Voice couldn't reconnect. You can continue using text and try again." } : undefined}
+          secondaryAction={error.fix_deeplink ? { label: 'Open Settings', onClick: onOpenSettings } : undefined}
+        />
       </div>
     </div>
   );

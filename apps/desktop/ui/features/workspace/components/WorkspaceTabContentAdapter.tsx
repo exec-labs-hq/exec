@@ -1,3 +1,4 @@
+import type { OutputOpenRequest } from '../../../entities/workspace-tab/model/output-content.js';
 /**
  * One authoritative renderer for a workspace tab.
  *
@@ -6,6 +7,7 @@
  */
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
 import { ConversationWelcome, HarnessThreadView, type WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
+import { surfaceBottomInset } from '../../conversations/public.js';
 import { LargeFileView } from '../documents/large-file/public.js';
 import { MarkdownDocumentView } from '../documents/markdown/public.js';
 import { CodeEditor } from '../documents/code/public.js';
@@ -15,33 +17,29 @@ import { DiffView } from '../diffs/public.js';
 import { TerminalView, type TerminalPromptAgent } from '../../terminal/public.js';
 import { BrowserView } from '../browser/public.js';
 import { ComputerView } from '../computer/public.js';
+import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
+import { CanvasView, type CanvasViewProps } from '../../studio/public.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
   MarkdownWorkspaceTab,
 } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
-import { surfaceBottomInset } from '../../conversations/public.js';
 
-export interface WorkspaceOutputOpen {
-  blockId: string;
-  title: string;
-  body: string | null;
-  artifactId: string | null;
-  mediaType: string | null;
-  byteCount: number | null;
-}
+export type WorkspaceOutputOpen = OutputOpenRequest;
 
 export interface WorkspaceTabContentAdapterProps {
   documentResult?: import('../documents/agent/model/contracts.js').DocumentAgentResult;
   tab: WorkspaceTab;
+  isVisible?: boolean;
   worktreePath: string | null;
   bottomInset: number;
   snapshots: Record<string, HarnessConversationSnapshot>;
   resumeState: 'resuming' | 'failed' | undefined;
-  onCompose?: (prompt: string) => void;
   onReconnect: (conversationId: string) => Promise<void>;
   onStartNewChat: (harnessId: string, modelId: string | null) => void;
+  onCloseConversation?: (tabId: string) => void;
+  onCompose?: (prompt: string) => void;
   onOpenOutput: (conversationId: string, output: WorkspaceOutputOpen) => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
   onConversationStateChange: (conversationId: string, state: string) => void;
@@ -60,6 +58,13 @@ export interface WorkspaceTabContentAdapterProps {
   onDiffSave: (tab: DiffWorkspaceTab) => Promise<void>;
   /** Close a terminal tab. The right-rail strip it used to minimise into is gone. */
   onCloseTerminal: (tabId: string) => void;
+  onActivateCanvas?: (tabId: string) => void;
+  onCloseCanvas?: (tabId: string) => void;
+  onPopOutCanvas?: (tabId: string) => void;
+  onReturnCanvas?: (tabId: string) => void;
+  onIsCanvasFocused?: (tabId: string) => boolean;
+  onCanvasFocusPrompt?: CanvasViewProps['onFocusPrompt'];
+  onOpenCanvas?: CanvasViewProps['onOpenCanvas'];
   onNavigate: (target: string) => void;
   onBrowserPageChange?: (tabId: string, page: { url: string; title: string }) => void;
   onOpenBrowserUrl?: (url: string) => void;
@@ -69,12 +74,14 @@ export interface WorkspaceTabContentAdapterProps {
 
 export function WorkspaceTabContentAdapter({
   tab,
+  isVisible = true,
   worktreePath,
   bottomInset,
   snapshots,
   resumeState,
   onReconnect,
   onStartNewChat,
+  onCloseConversation,
   onCompose,
   onOpenOutput,
   workspaceFileLinks,
@@ -92,6 +99,13 @@ export function WorkspaceTabContentAdapter({
   onDiffChange,
   onDiffSave,
   onCloseTerminal,
+  onActivateCanvas,
+  onCloseCanvas,
+  onPopOutCanvas,
+  onReturnCanvas,
+  onIsCanvasFocused,
+  onCanvasFocusPrompt,
+  onOpenCanvas,
   onSnapshotLoaded,
   onNavigate,
   onBrowserPageChange,
@@ -116,6 +130,7 @@ export function WorkspaceTabContentAdapter({
         onReviewChanges={onReviewChanges}
         onReconnect={() => onReconnect(tab.sessionId!)}
         onStartNewChat={() => { if (tab.harnessId) onStartNewChat(tab.harnessId, tab.selectedModelId); }}
+        onCloseConversation={onCloseConversation ? () => onCloseConversation(tab.id) : undefined}
         onOpenOutput={(output) => onOpenOutput(tab.sessionId!, output)}
         workspaceFileLinks={workspaceFileLinks}
         onStateChange={(state) => onConversationStateChange(tab.sessionId!, state)}
@@ -155,6 +170,15 @@ export function WorkspaceTabContentAdapter({
         onPageChange={(page) => onBrowserPageChange?.(tab.id, page)}
       />
     );
+  }
+  if (tab.kind === 'canvas') {
+    if (!onActivateCanvas || !onCloseCanvas || !onIsCanvasFocused) {
+      return <div role="alert" className="flex h-full items-center justify-center type-caption text-muted-foreground">Canvas could not be opened.</div>;
+    }
+    if (tab.detached) {
+      return <DetachedWindowPane detail={tab.title} onReturn={() => onReturnCanvas?.(tab.id)} />;
+    }
+    return <CanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />;
   }
   if (tab.kind === 'computer') return <ComputerView key={tab.id} tab={tab} />;
   if (tab.kind === 'terminal') {

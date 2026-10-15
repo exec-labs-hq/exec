@@ -3,12 +3,23 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use exec_domain::auth_session::{AccountError, AccountLease, AuthSessionPort};
 use exec_mcp_hub::{Hub, Principal, Provider, ToolCall};
 use exec_mcp_protocol::tool::{Effect, ErrorCode, ToolDescriptor, ToolOutcome};
 use serde_json::json;
 
 use super::{AppChannel, AppTools};
 use crate::wire::ServerTransportFrame;
+
+/// [S9 provider] `AppTools::new` now receives the existing account authority (contracts 12.1). These ordinary-provider
+/// tests have no signed-in account, which is exactly the legacy/unknown-session case they already exercise.
+struct Accounts;
+
+impl AuthSessionPort for Accounts {
+    fn current_account(&self) -> Result<Option<AccountLease>, AccountError> {
+        Ok(None)
+    }
+}
 
 #[derive(Default)]
 struct Channel {
@@ -65,7 +76,7 @@ fn catalog() -> Vec<ToolDescriptor> {
 
 fn attached(connection_id: &str) -> (Arc<Hub>, Arc<AppTools>, Arc<Channel>) {
     let hub = Hub::new();
-    let tools = AppTools::new(hub.clone());
+    let tools = AppTools::new(hub.clone(), Arc::new(Accounts));
     let channel = Arc::new(Channel::default());
     tools.attach(
         connection_id,
@@ -176,7 +187,7 @@ fn a_terminal_session_end_is_not_dropped_by_a_full_ordinary_app_queue() {
 #[test]
 fn an_oversized_catalog_is_refused() {
     let hub = Hub::new();
-    let tools = AppTools::new(hub.clone());
+    let tools = AppTools::new(hub.clone(), Arc::new(Accounts));
     let many = (0..200)
         .map(|index| ToolDescriptor {
             name: format!("tool_{index}"),

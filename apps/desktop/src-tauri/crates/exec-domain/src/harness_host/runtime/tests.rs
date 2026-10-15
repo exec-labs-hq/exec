@@ -319,6 +319,7 @@ fn scoped_session_registry_enforces_owner_and_user_ownership() {
             harness_id: "codex".into(),
             kind: ScopedSessionKind::Document,
             pending_decisions: HashMap::new(),
+            canvas: None,
         },
     );
 

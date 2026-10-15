@@ -1,0 +1,55 @@
+import { invokeFinite } from '../client.js';
+import { isBrowserPreview } from '../runtime.js';
+
+/** The strict request of section 3 (`canvas_generate_image` without identity fields). */
+export interface StudioImageRequest {
+  prompt: string;
+  count?: number;
+  model?: string;
+  params?: { resolution?: string; aspect_ratio?: string; quality?: string; seed?: number };
+  refs?: string[];
+  mode?: 'create' | 'edit';
+  target?: string;
+  near?: string;
+  group?: string;
+  /** Exact placement (contracts 13.9 P1): a finite document point, exclusive with target, near and group. */
+  at?: { x: number; y: number };
+}
+
+export interface StudioGenerationStart {
+  generationId: string;
+  placeholders: string[];
+}
+
+const UNAVAILABLE = 'Canvases are unavailable in the browser preview.';
+
+function parseStart(value: unknown): StudioGenerationStart {
+  const record = value as { generationId?: unknown; placeholders?: unknown } | null;
+  const ids = record?.placeholders;
+  if (
+    typeof record?.generationId !== 'string' || !record.generationId ||
+    !Array.isArray(ids) || ids.length < 1 || ids.length > 4 ||
+    ids.some(id => typeof id !== 'string' || !id)
+  ) throw new Error('The image request could not start.');
+  return { generationId: record.generationId, placeholders: ids as string[] };
+}
+
+/** Exactly one of a new `request` or `retry_of`, a failed generation id (contracts 13.9). */
+export type StudioGenerateArgs = { project_id: string; client_id: string } & (
+  | { request: StudioImageRequest; retry_of?: undefined }
+  | { retry_of: string; request?: undefined }
+);
+
+function assertArgs(args: StudioGenerateArgs): void {
+  const retrying = typeof args.retry_of === 'string' && args.retry_of.length > 0;
+  if (retrying === (args.request !== undefined)) throw new Error('The image request could not start.');
+  const at = args.request?.at;
+  if (at && (!Number.isFinite(at.x) || !Number.isFinite(at.y))) throw new Error('The image request could not start.');
+}
+
+/** Starts one image generation. A retry is a new explicit call, never automatic. */
+export async function studioGenerateImage(args: StudioGenerateArgs): Promise<StudioGenerationStart> {
+  if (isBrowserPreview) throw new Error(UNAVAILABLE);
+  assertArgs(args);
+  return parseStart(await invokeFinite<unknown>('studio_generate_image', args));
+}

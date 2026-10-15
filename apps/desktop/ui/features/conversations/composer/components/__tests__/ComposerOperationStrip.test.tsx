@@ -187,3 +187,40 @@ test('a very large command stays one clipped chip on the row', async () => {
     expect(status(host).textContent).toContain('…');
   } finally { await cleanup(); }
 });
+
+test('a phase summary keeps the native-derived label as the row and Canvas names its own progress group', async () => {
+  const { host, cleanup } = await mount({ ...base, label: 'Designing', summaryMode: 'phase', progressLabel: 'Canvas progress',
+    activities: log(['a', "Ran /bin/zsh -lc 'ls'", 'working']) });
+  try {
+    expect(host.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Canvas progress');
+    expect(status(host).textContent).toContain('Designing');
+    expect(status(host).textContent).not.toContain('ls');
+  } finally { await cleanup(); }
+  const document = await mount(base);
+  try { expect(document.host.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Document progress'); }
+  finally { await document.cleanup(); }
+});
+
+test('the undo action is an icon-only labelled button that calls its handler', async () => {
+  const onClick = vi.fn();
+  const { host, cleanup } = await mount({ ...base, state: 'completed', label: 'Completed',
+    actions: [{ kind: 'undo', label: 'Undo run', onClick }] });
+  try {
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="Undo run"]')!;
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(button.textContent).toBe('');
+    await act(async () => button.click());
+    expect(onClick).toHaveBeenCalledOnce();
+  } finally { await cleanup(); }
+});
+
+test('at most three Canvas thumbnails render with the small radius', async () => {
+  const thumbnails = ['a', 'b', 'c', 'd'].map((hash) => ({ src: `exec-studio://cp_1/${hash}`, alt: `Image ${hash}` }));
+  const { host, cleanup } = await mount({ ...base, state: 'completed', label: 'Completed', thumbnails });
+  try {
+    const images = [...host.querySelectorAll('img')];
+    expect(images.map((image) => image.getAttribute('src'))).toEqual(thumbnails.slice(0, 3).map((item) => item.src));
+    expect(images.every((image) => image.className.includes('rounded-sm'))).toBe(true);
+    expect(images[0]?.getAttribute('alt')).toBe('Image a');
+  } finally { await cleanup(); }
+});

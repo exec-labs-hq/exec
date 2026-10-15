@@ -24,6 +24,7 @@ export interface ComputerSurface {
   cursor: ComputerCursorState;
   display: ComputerDisplayMetrics;
   takenOver: boolean;
+  controlError: string | null;
   takeOver: () => void;
   returnToSandbox: () => void;
   targetApp?: string;
@@ -40,6 +41,8 @@ export function useComputerSurface({
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [displayMetrics] = useState<ComputerDisplayMetrics>(DEFAULT_DISPLAY_METRICS);
   const [takenOver, setTakenOver] = useState(false);
+  const takenOverRef = useRef(false);
+  const [controlError, setControlError] = useState<string | null>(null);
   const [cursor, setCursor] = useState<ComputerCursorState>({
     x: 0,
     y: 0,
@@ -100,6 +103,8 @@ export function useComputerSurface({
 
     void onComputerTakenOver((payload) => {
       if (!mounted) return;
+      setControlError(null);
+      takenOverRef.current = payload.takenOver;
       setTakenOver(payload.takenOver);
       if (payload.takenOver) {
         setCursor((c) => ({ ...c, active: false }));
@@ -121,10 +126,7 @@ export function useComputerSurface({
     let unlisten: (() => void) | undefined;
 
     void onComputerAction((action: ComputerActionPayload) => {
-      if (!mounted) return;
-
-      // Reset takeover if a new action arrives from an agent
-      setTakenOver(false);
+      if (!mounted || takenOverRef.current) return;
 
       // Refresh frame immediately on agent action
       refreshFrame();
@@ -163,14 +165,21 @@ export function useComputerSurface({
   }, [displayMetrics, refreshFrame]);
 
   const takeOver = useCallback(() => {
+    takenOverRef.current = true;
     setTakenOver(true);
     setCursor((c) => ({ ...c, active: false }));
-    void computerTakeOver().catch(() => {});
+    setControlError(null);
+    void computerTakeOver().catch(() => {
+      setControlError("Couldn’t move the app to your screen. Try taking control again.");
+    });
   }, []);
 
   const returnToSandbox = useCallback(() => {
-    setTakenOver(false);
-    void computerReturnToSandbox().catch(() => {});
+    // Native confirmation is the authority; a failed move keeps human control.
+    setControlError(null);
+    void computerReturnToSandbox().catch(() => {
+      setControlError("Couldn’t return the app to the agent display. Try again.");
+    });
   }, []);
 
   return {
@@ -179,6 +188,7 @@ export function useComputerSurface({
     cursor,
     display: displayMetrics,
     takenOver,
+    controlError,
     takeOver,
     returnToSandbox,
     targetApp,

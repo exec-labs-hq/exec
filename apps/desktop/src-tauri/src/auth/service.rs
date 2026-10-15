@@ -120,6 +120,10 @@ impl AuthService {
             .map(|session| session.user.clone())
     }
 
+    pub(crate) fn subscribe_session_changes(&self) -> watch::Receiver<()> {
+        self.session_changed.subscribe()
+    }
+
     pub fn transition_epoch(&self) -> u64 {
         self.transition_generation.load(Ordering::Acquire)
     }

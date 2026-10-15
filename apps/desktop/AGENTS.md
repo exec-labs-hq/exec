@@ -18,6 +18,7 @@ Shared procedural skill: [`.agents/skills/desktop-architecture/SKILL.md`](../../
 - **Supervised TypeScript Hosts:**
   - `harness_host`: Supervised coding harness runtime host and event normalizer.
   - `voice_input`: Supervised voice input runtime host, microphone capture, and `exec-audiod` bridge.
+  - Studio host (`packages/studio/packages/host`): Headless Canvas document authority, Yjs sync, per-actor undo and screenshots; supervised by `src-tauri/src/studio/`. React retains a replica, never document or filesystem authority.
 
 ---
 
@@ -51,16 +52,17 @@ ui/
 │   │   ├── harness/      # Harness IPC (conversations, artifacts, plans, sessions, tasks)
 │   │   ├── files/        # File operations (entries.ts, content.ts, preview.ts, system.ts)
 │   │   ├── git/          # Git workspace operations and contracts
+│   │   ├── studio/       # Canvas projects, drafts, sync, media, generations, runs, fonts and file operations
 │   │   └── client.ts     # Canonical invokeFinite wrapper
 │   └── clerk/            # Native desktop Clerk auth bridges, sessions, appearances, and transports
 │
 ├── entities/             # Cross-feature shared domain entities and state models
-│   ├── workspace-tab/    # Tab data model, serialization (v1), limits, diff/chat/file tabs
+│   ├── workspace-tab/    # Tab data model, serialization (v1), limits, diff/chat/file/canvas tabs
 │   ├── workspace/        # Workspace state, artifacts, documents, files, scaffold, storage
 │   ├── agent-session/    # Shared agent session contracts and models
 │   └── harness/          # Harness inventory, transcript integrity, ledger, lifecycle
 │
-├── features/             # 19 Domain-scoped feature modules (see section 2.2)
+├── features/             # 20 Domain-scoped feature modules (see section 2.2)
 │
 ├── components/           # Shared presentation primitives, skeletons, icons, and generic UI hooks
 │   ├── skeletons/        # Skeleton loading placeholders (primitives for plans, loops, settings)
@@ -83,13 +85,13 @@ ui/
 | **`ui/auth/`** | Standalone OAuth secondary sign-in window | `< 200 lines` | Separate HTML entry (`auth.html`). Never mix into main console tree. |
 | **`ui/components/`** | Shared dumb presentational widgets, icons, skeletons | `< 150 lines` | PURE presentation. Zero domain models, zero feature imports. |
 | **`ui/entities/`** | Cross-feature business models, schemas, and reducers | `< 100 lines` | PURE domain logic. Never import React or UI components here. |
-| **`ui/features/`** | 19 domain-scoped user features (see 2.2) | `< 200 lines` | Must use `public.ts` barrel. Never deep-import another feature's internals. |
+| **`ui/features/`** | 20 domain-scoped user features (see 2.2) | `< 200 lines` | Must use `public.ts` barrel. Never deep-import another feature's internals. |
 | **`ui/platform/`** | Host abstraction (Tauri typed IPC & Clerk auth) | `< 200 lines` | All Tauri IPC must use `invokeFinite` (45s watchdog). Never call raw `invoke()`. |
 | **`ui/styles/`** | Astryx design tokens and window geometry CSS | N/A | Single source of truth. Never hardcode hex, raw `rgba()`, or arbitrary radii. |
 
 ### 2.2 Feature Modules (`apps/desktop/ui/features/`)
 
-All 18 feature folders adhere to a strict internal structure:
+All 20 feature folders adhere to a strict internal structure:
 - `public.ts`: Mandatory external barrel export (public API boundary). External modules MUST ONLY import through `public.ts`.
 - `model/`: Pure domain logic, types, contracts, state reducers (NO UI/React imports).
 - `api/` (or `api.ts`): Typed calls using `platform/tauri` clients.
@@ -99,14 +101,21 @@ All 18 feature folders adhere to a strict internal structure:
 - `workspace/`: Embedded workspace panels, rails, or strips (if applicable).
 - `__tests__/`: Collocated Vitest unit tests (`*.test.ts`, `*.test.tsx`).
 
-Feature list: `agent-sessions`, `agents`, `conversations`, `home`, `loops`, `navigation`, `notifications`, `orchestration`, `organizations`, `plans`, `projects`, `reviews`, `settings`, `tasks`, `terminal`, `usage`, `voice`, `workspace`.
+Feature list: `agent-sessions`, `agents`, `conversations`, `home`, `loops`, `memory`, `navigation`, `notifications`, `orchestration`, `organizations`, `plans`, `projects`, `reviews`, `settings`, `studio`, `tasks`, `terminal`, `usage`, `voice`, `workspace`.
+
+Exec Canvas belongs to `ui/features/studio/`. Canvas tabs open in the right split; its chrome contains Layers, the Design Inspector and Inspector export. Pages, Code mode, Send code to chat and a separate Open canvas menu were removed by the approved chrome revision. A person-created canvas stays in `<exec>/drafts/<repository>/<thread>/canvases/<slug>/` until Save publishes it to `canvases/<slug>/` (wiring in `.exec/design/<slug>/`: committed `generations/`, ignored `local/`); an agent-created canvas is saved from creation. Use native project operations for publish/discard, never renderer paths. See [Canvas contracts, sections 11.11 and 11.12](../../planning/technical-prds/2026-10-06-exec-canvas/contracts.md#1111-unsaved-canvases-and-save-2026-10-11).
+
+New canvas opens a draft immediately. The centered empty-canvas card offers Open Canvas beside Choose a preset; its finite saved-canvas picker uses the current project/worktree and preserves the original draft when it opens or reuses a saved tab on the right. The selected project identity and exact picker lifetime are rechecked before placement. Do not add a pre-create chooser, New-menu Open row, Files action or agent-event listener. See [Canvas contracts, section 11.13](../../planning/technical-prds/2026-10-06-exec-canvas/contracts.md#1113-open-saved-canvases-from-the-empty-draft-card-2026-10-11).
+
+Canvas agent eligibility is owned by the native `CANVAS_HARNESS_SUPPORT` table: Claude Code, Codex, Copilot, Kimi Code, Grok Build, OpenCode, Command Code and Antigravity CLI. Installed/enabled agent and model checks still apply. Pi remains available for ordinary chat and is unavailable for Canvas; UI filtering never replaces native admission or the per-session MCP capability. See [Canvas contracts, section 12.5](../../planning/technical-prds/2026-10-06-exec-canvas/contracts.md#125-canvas-agent-availability-and-capability-privacy-s12).
 
 ### 2.3 Privileged Rust Host (`apps/desktop/src-tauri/`)
 
 ```text
 src-tauri/
 ├── src/                  # Tauri host source and command handlers
-│   ├── main.rs           # Composition root, window bootstrapping, command registration
+│   ├── main.rs           # Entrypoint and existing window/voice helpers
+│   ├── composition/      # Startup wiring and sole generated shell command handler
 │   ├── daemon_supervisor/# Supervises background child daemons (pty, process, harness)
 │   ├── operation/        # Async operation tracking, cancellation tokens, progress
 │   ├── context/          # Active OS context detection (focused app, sensitive field guard)
@@ -115,6 +124,7 @@ src-tauri/
 │   ├── cloud_api/        # Secure HTTP gateway client communicating with backend
 │   ├── harness_host/     # Supervised coding harness runtime host and protocol translator
 │   ├── voice_input/      # Supervised voice input host, audio capture, exec-audiod bridge
+│   ├── studio/           # Exec Canvas: Studio host supervision, project files, media, canvas_* MCP
 │   ├── diagnostics/      # System health, telemetry, crash capture
 │   ├── store.rs          # Embedded SQLite pool and migrations
 │   ├── state.rs          # Shared Tauri managed state (Arc<RwLock<...>>)
@@ -163,7 +173,7 @@ Follow this routing tree when creating new files:
    - Always call `invokeFinite()` from `ui/platform/tauri/client.ts`.
 6. **Rust Tauri Command (Backend):**
    - Implementation: `src-tauri/src/<domain>/`
-   - Registration: Register in `src-tauri/src/main.rs` via `tauri::generate_handler![...]`.
+   - Registration: Register in `src-tauri/src/composition/invoke.rs` via `tauri::generate_handler![...]`.
    - Protocol types: `src-tauri/crates/exec-protocol/`
 7. **Tests:**
    - UI unit/component tests: `ui/**/__tests__/<name>.test.tsx` (runs with `npm run test:ui`).

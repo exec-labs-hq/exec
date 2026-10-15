@@ -41,14 +41,14 @@ export const DEFAULT_PANELS: SidebarPanels = { repositoriesCollapsed: true, task
 export const ACTION_ROW =
   'flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-left ' +
   'text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) ' +
-  'hover:bg-muted hover:text-foreground';
+  'interactive-surface hover:text-foreground';
 
 export const PANEL_SECTION =
   'grid overflow-hidden transition-[grid-template-rows,flex-grow,flex-basis,max-height,min-height,opacity] duration-(--duration-wake) ease-(--motion-ease-standard)';
 
 export const PANEL_HEADER =
   'flex h-6 min-w-0 items-center gap-1.5 rounded-sm pl-0 pr-1.5 text-left text-[12px] font-semibold ' +
-  'text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground ' +
+  'text-muted-foreground outline-none transition-colors duration-(--duration-fast) ' +
   'focus-visible:ring-2 focus-visible:ring-ring/70';
 
 export const COLLAPSED_COUNT =

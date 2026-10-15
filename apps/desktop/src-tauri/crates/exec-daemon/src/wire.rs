@@ -13,6 +13,12 @@ use exec_mcp_protocol::tool::{ToolDescriptor, WireOutcome};
 use exec_protocol::TerminalError;
 use serde::{Deserialize, Serialize};
 
+// [S9 provider] contracts 12.1: verified agent identity carried only over the authenticated native channel.
+// Root's byte-copied tool_context.rs (WireToolPrincipal, WireToolAccount, WireToolContext).
+#[path = "tool_context.rs"]
+mod tool_context;
+pub use tool_context::{WireToolAccount, WireToolContext, WireToolPrincipal};
+
 /// A principal descriptor as it crosses the local channel.
 ///
 /// A trusted native client owns identity verification and sends the result.
@@ -167,6 +173,10 @@ pub enum ServerTransportFrame {
         tool: String,
         arguments: serde_json::Value,
         timeout_ms: u64,
+        /// Verified call context; absent for legacy/unknown sessions (old frames still parse).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        // Boxed: the context is large and most frames in this enum are small.
+        context: Option<Box<WireToolContext>>,
     },
     /// An agent session ended, so the shell may release what it kept for it.
     ToolSessionEnded {

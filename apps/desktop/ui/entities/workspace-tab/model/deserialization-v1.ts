@@ -1,3 +1,4 @@
+import { deserializeCanvasTab } from './canvas-tabs.js';
 import type { WorkspaceTabsState } from './state.js';
 import type { TerminalLaunch, TerminalWorkerOutcome } from './types.js';
 import type { SerializedWorkspaceTabsState } from './serialization-types.js';
@@ -45,6 +46,11 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
     for (const item of parsed.tabs) {
       if (!item.id || !item.kind || !item.title) continue;
       switch (item.kind) {
+        case 'canvas': {
+          const canvas = deserializeCanvasTab(item);
+          if (canvas) tabs.push(canvas);
+          break;
+        }
         case 'chat': {
           const delegation = deserializeDelegation(item.delegation);
           tabs.push({

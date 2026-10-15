@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use super::ImageProfile;
 use crate::reliability::ServiceError;
 
 /// One outgoing cloud request.
@@ -9,6 +10,8 @@ pub struct Request<'a> {
     pub query: &'a [(&'a str, String)],
     pub headers: &'a [(&'a str, String)],
     pub body: Option<serde_json::Value>,
+    /// Private: only `with_image_profile` sets it; every ordinary constructor is None.
+    pub(super) profile: Option<ImageProfile>,
 }
 
 impl<'a> Request<'a> {
@@ -19,6 +22,7 @@ impl<'a> Request<'a> {
             query: &[],
             headers: &[],
             body: None,
+            profile: None,
         }
     }
 
@@ -35,6 +39,23 @@ impl<'a> Request<'a> {
         self
     }
 
+    /// Apply the trusted image profile. Accepted only for a body-bearing POST to
+    /// exactly `v1/media/images`, so it can never widen another call.
+    pub fn with_image_profile(mut self, profile: ImageProfile) -> Result<Self, ServiceError> {
+        if self.method != reqwest::Method::POST
+            || self.body.is_none()
+            || self.segments != ["v1", "media", "images"]
+        {
+            return Err(ServiceError::new(
+                "invalid_request",
+                "That request cannot use the image profile.",
+                false,
+            ));
+        }
+        self.profile = Some(profile);
+        Ok(self)
+    }
+
     pub fn post(segments: &'a [&'a str], body: impl Serialize) -> Result<Self, ServiceError> {
         Ok(Self {
             method: reqwest::Method::POST,
@@ -42,6 +63,7 @@ impl<'a> Request<'a> {
             query: &[],
             headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
+            profile: None,
         })
     }
 
@@ -57,6 +79,7 @@ impl<'a> Request<'a> {
             query: &[],
             headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
+            profile: None,
         })
     }
 
@@ -67,6 +90,7 @@ impl<'a> Request<'a> {
             query: &[],
             headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
+            profile: None,
         })
     }
 
@@ -77,6 +101,7 @@ impl<'a> Request<'a> {
             query: &[],
             headers: &[],
             body: None,
+            profile: None,
         }
     }
 }

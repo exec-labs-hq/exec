@@ -1,7 +1,15 @@
 //! Conformance: a real session over a socket pair, driven like an agent would.
 
+mod authorizes;
+#[path = "canvas_scope_authority.rs"]
+mod canvas_authority;
+mod canvas_priority;
+mod canvas_scope;
+#[path = "canvas_scope_support.rs"]
+mod canvas_support;
 mod identity;
 mod support;
+mod teardown_tests;
 
 use std::io::Write;
 use std::sync::Arc;

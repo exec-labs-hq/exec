@@ -1,6 +1,6 @@
+import type { OpenOutputBlock } from '../model/output-open.js';
 import type { JSX } from 'react';
 
-import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
 import type { WorkspaceFileLinkPort } from '../model/thread-primitives.js';
@@ -33,7 +33,7 @@ interface TranscriptItemProps {
     attachmentIndex: number,
   ) => Promise<void>;
   onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
-  onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
+  onOpenOutput?: OpenOutputBlock;
   workspaceFileLinks?: WorkspaceFileLinkPort;
   onForkToManaged?: (harnessId: string, displayName: string) => void;
   onForkToTerminal?: (agent: TerminalPromptAgent) => void;

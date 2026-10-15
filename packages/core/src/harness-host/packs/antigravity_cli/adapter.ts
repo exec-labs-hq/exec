@@ -28,7 +28,10 @@ import type {
   HarnessEvent,
   HarnessInventoryItem,
 } from '../../protocol.js';
-import { runBatchProcess, type BatchProcessRunner } from '../../transport/batch.js';
+import { runBatchProcess, type BatchProcessRequest, type BatchProcessRunner } from '../../transport/batch.js';
+import type { ChildExitOwner } from '../../transport/childExitOwner.js';
+import type { SpawnFn } from '../../transport/childProcessChannel.js';
+import { canvasBatchInstructions, canvasBatchServer, runCanvasBatch } from '../../mcp/canvasBatchSession.js';
 import type { ArtifactContentClient } from '../../transcriptV2.js';
 import {
   ProcessBatchTranscriptMapper,
@@ -38,6 +41,7 @@ import {
   execMcpChildEnvironment,
   execMcpFromEnv,
   browserToolDeveloperInstructions,
+  type ExecMcpServer,
 } from '../../mcp/execMcpServer.js';
 import { ANTIGRAVITY_CLI_CAPABILITIES } from './capabilities.js';
 import {
@@ -72,6 +76,9 @@ interface AntigravityCliSession extends AdapterSession {
   activeExecTurnId: string | null;
   readonly transcriptProtocol: 'v1' | 'v2';
   closed: boolean;
+  /** Canvas only: the scoped descriptor and the physical owner of the current task child. */
+  readonly canvas: ExecMcpServer | null;
+  childOwner: ChildExitOwner | null;
 }
 
 export interface AntigravityCliAdapterOptions {
@@ -81,6 +88,8 @@ export interface AntigravityCliAdapterOptions {
   readonly executablePath?: string;
   readonly detectFn?: (request: DetectRequest) => Promise<AntigravityCliDetection>;
   readonly runBatch?: BatchProcessRunner;
+  /** Canvas task children only; tests inject a fake so no process starts. */
+  readonly spawnFn?: SpawnFn;
 }
 
 export class AntigravityCliAdapter implements HarnessAdapter {
@@ -136,6 +145,8 @@ export class AntigravityCliAdapter implements HarnessAdapter {
   }
 
   async create(request: CreateSessionRequest): Promise<AdapterSessionReady> {
+    // A Canvas grant is validated here, before any process; the token lives only in the child environment.
+    const canvas = canvasBatchServer(request, ANTIGRAVITY_CLI_HARNESS_ID);
     if (request.modelId) {
       throw new AdapterError('unsupported_capability', 'Antigravity chooses its native configuration for this task.');
     }
@@ -152,6 +163,8 @@ export class AntigravityCliAdapter implements HarnessAdapter {
       activeExecTurnId: null,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       closed: false,
+      canvas,
+      childOwner: null,
     };
     this.sessions.set(session.sessionId, session);
     return { session, capabilities: ANTIGRAVITY_CLI_CAPABILITIES, models: [], commands: [] };
@@ -219,11 +232,15 @@ export class AntigravityCliAdapter implements HarnessAdapter {
 
   async close(session: AdapterSession): Promise<void> {
     const bound = this.sessions.get(session.sessionId);
-    if (!bound || bound.closed) return;
-    bound.closed = true;
+    if (!bound) return;
+    if (!bound.closed) {
+      bound.closed = true;
+      bound.abort?.abort();
+      await bound.activeRun;
+    }
+    // Canvas: only the observed child exit releases the session; a failure keeps it for retry.
+    await bound.childOwner?.close();
     this.sessions.delete(bound.sessionId);
-    bound.abort?.abort();
-    await bound.activeRun;
   }
 
   async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
@@ -241,14 +258,14 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     transcriptTurn: ProcessBatchTurn | null,
   ): Promise<void> {
     let result: ProcessResult | undefined;
-    const execMcp = execMcpFromEnv(process.env, {
+    const execMcp = session.canvas ?? execMcpFromEnv(process.env, {
       workspacePath: session.worktreePath,
       harnessId: ANTIGRAVITY_CLI_HARNESS_ID,
     });
-    const preamble = browserToolDeveloperInstructions(execMcp);
+    const preamble = session.canvas ? canvasBatchInstructions(session.canvas) : browserToolDeveloperInstructions(execMcp);
     const promptText = preamble ? `${preamble}\n\n---\n\n${exactText}` : exactText;
     try {
-      result = await (this.options.runBatch ?? runBatchProcess)({
+      const batch: BatchProcessRequest = {
         command: this.options.executablePath ?? 'agy',
         args: [ANTIGRAVITY_CLI_PROMPT_FLAG, promptText],
         cwd: session.worktreePath,
@@ -259,7 +276,10 @@ export class AntigravityCliAdapter implements HarnessAdapter {
           onStdout: transcriptTurn.stdout,
           onStderr: transcriptTurn.stderr,
         } : {}),
-      });
+      };
+      result = session.canvas
+        ? await runCanvasBatch(batch, (owner) => { session.childOwner = owner; }, this.options.spawnFn)
+        : await (this.options.runBatch ?? runBatchProcess)(batch);
       if (transcriptTurn) await this.transcript.finish(session, transcriptTurn, result);
       else this.finishRun(session, turnId, result);
     } catch {

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../../entities/harness/model/ledger.js';
+import type { HarnessContentBlock } from '../../../../../entities/harness/model/content.js';
 import type { HarnessTranscriptTurn } from '../../model/harness-transcript/public.js';
 import { TranscriptTurn } from '../TranscriptTurn.js';
 
@@ -89,6 +90,29 @@ test('preserves user, row, activity, and task-delimiter order', () => {
   expect(markup.indexOf('I will inspect it.')).toBeLessThan(markup.indexOf('Read'));
   expect(markup.indexOf('Read')).toBeLessThan(markup.indexOf('Start of task_1 Inspect code'));
   expect(markup).toContain('aria-label="Coding task"');
+});
+
+test('places the bulk icon after the user prompt and before the first assistant message', () => {
+  const block: HarnessContentBlock = {
+    id: 'output', blockKey: 'output', ordinal: 0, contentModelVersion: 1,
+    semanticType: 'tool.output', relation: 'result', label: null, mediaType: 'text/plain',
+    revision: 1, storage: { kind: 'inline_text', text: 'Saved output' }, metadata: null,
+    complete: true, contentSha256: null, byteCount: 12,
+  };
+  const markup = render({ kind: 'turn', id: 'turn_1',
+    userItem: item({ kind: 'user_message', source: 'user', textContent: 'Inspect this' }),
+    rows: [
+      { kind: 'item', item: item({ textContent: 'I will inspect it.' }) },
+      { kind: 'activity_run', items: [item({ kind: 'activity', contentBlocks: [block] })],
+        activities: [{ id: 'tool', label: 'Read', status: 'completed' }] },
+    ],
+  });
+  expect(markup.indexOf('Inspect this')).toBeLessThan(markup.indexOf('Copy all response'));
+  expect(markup.indexOf('Copy all response')).toBeLessThan(markup.indexOf('Expand all tool calls'));
+  expect(markup.indexOf('Expand all tool calls')).toBeLessThan(markup.indexOf('I will inspect it.'));
+  expect(markup.match(/aria-label="Copy all response"/g)).toHaveLength(1);
+  expect(markup.match(/aria-label="Expand all tool calls"/g)).toHaveLength(1);
+  expect(markup).not.toContain('Development');
 });
 
 test('keeps lifecycle, materialized, and legacy outcome copy distinct', () => {

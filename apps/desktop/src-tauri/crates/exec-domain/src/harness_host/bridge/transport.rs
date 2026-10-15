@@ -94,6 +94,7 @@ pub(super) fn spawn_reader(shared: Arc<Shared>, reader: BufReader<ChildStdout>) 
             });
             shared.content_worker.drain();
             shared.observer.disconnected();
+            shared.stop.mark_reader_cleaned();
             *shared.reader_finished.0.lock().unwrap() = true;
             shared.reader_finished.1.notify_all();
         })
@@ -122,7 +123,9 @@ pub(super) fn spawn_writer_watchdog(shared: &Arc<Shared>) {
                 "[harness-host] writer made no progress for {WRITER_STALL_TIMEOUT:?}; terminating"
             );
             if let Some(mut child) = shared.child.lock().unwrap().take() {
-                kill_tree(&mut child);
+                if kill_tree(&mut child) {
+                    shared.stop.mark_process_reaped();
+                }
             }
             return;
         })
@@ -155,11 +158,14 @@ pub(super) fn harness_host_diagnostic(line: &str) -> String {
 /// A negative pid means "the group led by |pid|", so one syscall fells `tsx`, the
 /// `node` it wraps, and every vendor CLI beneath. Killing only the wrapper would
 /// leave a headless agent running against the user's worktree.
-pub(super) fn kill_tree(child: &mut Child) {
+///
+/// Returns whether `child.wait()` reaped the group LEADER. Signal and kill errors stay ignored exactly as
+/// before; an `Err` from `wait` (for example `ECHILD`) is reported as `false` and is never proof of reaping.
+pub(super) fn kill_tree(child: &mut Child) -> bool {
     #[cfg(unix)]
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
     }
     let _ = child.kill();
-    let _ = child.wait();
+    child.wait().is_ok()
 }

@@ -130,7 +130,11 @@ impl HarnessHostRuntime {
             .lock()
             .map_err(|_| ServiceError::internal())?
             .get(session_id)
-            .filter(|owner| owner.user_id == user_id && owner.owner_id == owner_id)
+            .filter(|owner| {
+                owner.user_id == user_id
+                    && owner.owner_id == owner_id
+                    && owner.kind != ScopedSessionKind::Canvas
+            })
             .cloned()
             .ok_or_else(|| {
                 ServiceError::new(
@@ -154,7 +158,10 @@ impl HarnessHostRuntime {
         let Some(owner) = sessions.get(session_id) else {
             return Ok(false);
         };
-        if owner.user_id != user_id || owner.owner_id != owner_id {
+        if owner.user_id != user_id
+            || owner.owner_id != owner_id
+            || owner.kind == ScopedSessionKind::Canvas
+        {
             return Err(ServiceError::new(
                 "scoped_session_unavailable",
                 "This scoped session is no longer available.",

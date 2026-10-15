@@ -4,15 +4,18 @@
 //! and native-only effects. SQLite, background work, and all core commands are
 //! exclusively owned by `execd`.
 
+mod canvas;
 mod children;
 mod credentials;
 mod effects;
+mod foreign_peer;
 pub(crate) mod harness;
 mod process;
 pub(crate) mod pty;
 mod routing;
 mod service;
 mod session;
+mod studio;
 
 use std::path::PathBuf;
 use std::process::Child;

@@ -53,12 +53,32 @@ For a bug fix, follow the repository rule: prove the regression test fails befor
 
 ## Exec repository conventions
 
-- Run ESM and TypeScript probes from `packages/core` or `apps/desktop`, whichever owns the module.
+- Run ESM and TypeScript probes from `packages/core`, `packages/studio/packages/*`, or `apps/desktop`, whichever owns the module.
 - Respect each package's `package.json` and Node engine requirement.
 - Use `node --import tsx` for direct TypeScript imports when `tsx` is already installed.
 - Do not use a REPL probe in place of desktop native QA, Rust tests, process-level harness tests, SQLite evidence, or reliability fault injection.
-- When investigation requires clicking through the real Exec app, use [isolated-desktop-qa](../isolated-desktop-qa/SKILL.md) after its same-login QA runtime passes the input-isolation gate. Keep pure Node probes local and disposable.
+- When investigation requires clicking through the real Exec app, use [isolated-desktop-qa](../isolated-desktop-qa/SKILL.md) after its same-login QA runtime passes the input-isolation gate.
+- Keep pure Node probes local and disposable.
 - Run the gates in `docs/architecture/testing.md` after converting a finding into a code change.
+
+## Hybrid two-stage workflow (`node-repl-testing` + `isolated-desktop-qa`)
+
+When a task spans both deterministic logic (tool adapters, schemas, parsers, error classifiers, concurrency gates, build bundles) and live desktop behavior (Tauri IPC events, WebKit layout, split views, real coding agents), combine both skills in two ordered phases instead of forcing everything through slow GUI clicks or trusting REPL probes for UI truth:
+
+1. **Phase 1 - Fast programmatic sweep (`node-repl-testing` + single-file unit tests):**
+   - Probe pure TypeScript modules, tool tables, valibot schemas, QuickJS sandboxes, and argument translators directly via `node --import tsx` in milliseconds.
+   - Verify combinatorial input matrices (e.g., 20+ tools with valid/invalid payloads, boundary limits, truncation flags, XPath quote escaping) without booting the desktop UI or spending LLM tokens.
+   - Pair with single-file Rust or Vitest tests (`cargo test -p <crate> <test_name>` or `npm --prefix apps/desktop exec vitest -- run <file>`) for native admission semaphores, wire routing, and instruction drift.
+   - Promote every proven bug into a deterministic fail-before-fix regression test before starting visual QA.
+2. **Phase 2 - Live desktop & E2E verification (`isolated-desktop-qa`):**
+   - Once deterministic contracts, bundles, and error shapes are green in Phase 1, drive the real macOS app on the virtual display via `scripts/qa/control.py` (`--dev` for signed-in project/agent/generation flows, or `make qa-dev` for signed-out bridge smoke tests).
+   - Use `isolated-desktop-qa` (and its diagnostic overlay in `references/overlay.md` when tracing WebKit events or Tauri `studio://*` subscriptions) exclusively for what Node probes cannot prove: auto-opening split tabs, live Yjs/event hydration, placeholder-to-image transitions, focus/pointer invariants, and pixel layout review.
+
+| Verification target | Primary skill | Why |
+|---|---|---|
+| Tool schemas, argument adapters, error reasons (`reason`, `field`), truncation, quote escaping | `node-repl-testing` | Tests 20+ permutations in <2s with 100% determinism. |
+| Native semaphores, wire routing, catalog parity, prompt/instruction drift | Single-file `cargo test` / `vitest` | Direct boundary control (e.g., holding 16 permits simultaneously). |
+| Real agent E2E run, Tauri events (`studio://agent-opened`, `studio://sync`), split panes, pixel QA | `isolated-desktop-qa` | Proves real WebKit rendering, Tauri IPC wiring, and visual truth via screenshots. |
 
 ## Handoff format
 

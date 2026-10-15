@@ -2,6 +2,9 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Manager, Url};
 
+use super::browser_assets::{
+    CONTINUATION_HTML, CONTINUATION_SCRIPT, CONTINUATION_STYLES, FAILURE_HTML, WORDMARK_PNG,
+};
 use super::AuthService;
 
 const DEVELOPMENT_CALLBACK_URL: &str = "http://127.0.0.1:47821/auth/callback";
@@ -10,172 +13,6 @@ const CONTINUATION_PATH: &str = "/auth/continue";
 const CONTINUATION_STYLES_PATH: &str = "/auth/exec.css";
 const CONTINUATION_SCRIPT_PATH: &str = "/auth/continue.js";
 const WORDMARK_PATH: &str = "/auth/exec-wordmark.png";
-const WORDMARK_PNG: &[u8] =
-    include_bytes!("../../icons/text-only-white/exec-text-only-white-128x128.png");
-
-// This standalone browser document cannot consume the WebView's compiled Tailwind bundle.
-// Keep this deliberately small token subset identical to ui/styles/index.css.
-const CONTINUATION_STYLES: &str = r#":root {
-  color-scheme: dark;
-  --background: #0a0a0b;
-  --foreground: #ededed;
-  --card: #151517;
-  --muted: rgb(255 255 255 / 5%);
-  --muted-foreground: rgb(237 237 237 / 46%);
-  --border: rgb(255 255 255 / 7%);
-  --border-strong: rgb(255 255 255 / 12%);
-  --ring: #7b87f5;
-  --radius-card: 12px;
-  --radius-control: 6px;
-  --duration-fast: 120ms;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable", sans-serif;
-}
-* { box-sizing: border-box; }
-body {
-  min-height: 100vh;
-  margin: 0;
-  display: grid;
-  place-items: center;
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
-main {
-  width: min(42rem, calc(100% - 3rem));
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-}
-.wordmark {
-  position: relative;
-  width: 5rem;
-  height: 1.75rem;
-  margin-bottom: 1.25rem;
-  overflow: hidden;
-}
-.wordmark img {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 5rem;
-  height: 5rem;
-  object-fit: contain;
-  transform: translateY(-50%);
-}
-.copy { margin-bottom: 1rem; }
-h1 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.375rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-p {
-  max-width: 28rem;
-  margin: 0.5rem 0 0;
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
-  line-height: 1.45;
-}
-button {
-  height: 2rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  padding: 0 0.875rem;
-  background: var(--foreground);
-  color: var(--background);
-  font: 500 0.8125rem/1 var(--font-sans);
-  cursor: pointer;
-  transition: opacity var(--duration-fast) ease;
-}
-button:hover { opacity: 0.9; }
-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 3px;
-}
-button:disabled { cursor: wait; opacity: 0.6; }
-"#;
-
-const CONTINUATION_SCRIPT: &str = r#"const button = document.getElementById('open');
-const status = document.getElementById('status');
-const completed = document.body.dataset.result === 'success';
-
-window.name = 'exec_auth_continuation';
-if (window.history && window.history.replaceState) {
-  window.history.replaceState({}, document.title, '/auth/continue');
-}
-
-button.addEventListener('click', async () => {
-  button.disabled = true;
-  button.textContent = 'Opening Exec…';
-  try {
-    await fetch('/auth/continue', {
-      cache: 'no-store',
-      headers: { 'X-Exec-Action': 'open' }
-    });
-    window.close();
-    setTimeout(() => {
-      status.textContent = completed
-        ? 'Exec is open. You can safely close this tab.'
-        : 'Exec is open. Start a new sign-in attempt there.';
-      button.textContent = 'Open Exec';
-      button.disabled = false;
-    }, 500);
-  } catch {
-    status.textContent = 'Exec could not be opened. Return to the app and try again.';
-    button.textContent = 'Try again';
-    button.disabled = false;
-  }
-});"#;
-
-const CONTINUATION_HTML: &str = r#"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Continue to Exec</title>
-<link rel="stylesheet" href="/auth/exec.css">
-<script src="/auth/continue.js" defer></script>
-</head>
-<body data-result="success">
-<main>
-<div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
-<div class="copy">
-  <h1>You're signed in</h1>
-  <p id="status">Exec is ready. You can safely close this tab.</p>
-</div>
-<button id="open" type="button">Open Exec</button>
-</main>
-</body>
-</html>"#;
-
-const FAILURE_HTML: &str = r#"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Sign-in needs another try</title>
-<link rel="stylesheet" href="/auth/exec.css">
-<script src="/auth/continue.js" defer></script>
-</head>
-<body data-result="failure">
-<main>
-<div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
-<div class="copy">
-  <h1>Let's try that again</h1>
-  <p id="status">That sign-in attempt did not finish. Open Exec to start a fresh attempt.</p>
-</div>
-<button id="open" type="button">Open Exec</button>
-</main>
-</body>
-</html>"#;
-
 enum LoopbackRequest {
     Callback(Url),
     Continue,
@@ -352,7 +189,7 @@ fn foreground_auth_window(app: &AppHandle) {
 /// system browser via "Open Exec". After a completed sign-in the Console is the
 /// live window and the auth window is hidden, so foregrounding auth would strand
 /// the user behind a second, empty window. Follow the session instead.
-fn foreground_active_window(app: &AppHandle) {
+pub(super) fn foreground_active_window(app: &AppHandle) {
     if crate::qa::isolated() {
         return;
     }
@@ -366,7 +203,7 @@ fn foreground_active_window(app: &AppHandle) {
     }
 }
 
-fn validate_callback(url: &Url) -> Result<(), String> {
+pub(super) fn validate_callback(url: &Url) -> Result<(), String> {
     let is_development = url.scheme() == "http"
         && url.host_str() == Some("127.0.0.1")
         && url.port() == Some(47821)
@@ -391,90 +228,5 @@ fn validate_callback(url: &Url) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{loopback_request, request_target, validate_callback, LoopbackRequest};
-    use tauri::Url;
-
-    #[test]
-    fn accepts_only_exact_clerk_browser_callback_routes() {
-        for valid in [
-            "http://127.0.0.1:47821/auth/callback?__clerk_status=verified",
-            "exec://auth/callback?__clerk_status=verified",
-        ] {
-            assert!(validate_callback(&Url::parse(valid).unwrap()).is_ok());
-        }
-        for invalid in [
-            "https://127.0.0.1:47821/auth/callback?state=x",
-            "http://localhost:47821/auth/callback?state=x",
-            "http://127.0.0.1:47822/auth/callback?state=x",
-            "http://127.0.0.1:47821/wrong?state=x",
-            "exec://attacker/callback?state=x",
-            "exec://auth/callback",
-            "exec://auth/callback?state=x#fragment",
-        ] {
-            assert!(
-                validate_callback(&Url::parse(invalid).unwrap()).is_err(),
-                "accepted {invalid}"
-            );
-        }
-    }
-
-    #[test]
-    fn loopback_listener_accepts_only_bounded_get_targets() {
-        assert_eq!(
-            request_target("GET /auth/callback?state=x HTTP/1.1"),
-            Some("/auth/callback?state=x")
-        );
-        assert!(request_target("POST /auth/callback?state=x HTTP/1.1").is_none());
-        assert!(request_target("GET https://attacker.example/?state=x HTTP/1.1").is_none());
-        assert!(matches!(
-            loopback_request("/auth/callback?state=x"),
-            Some(LoopbackRequest::Callback(_))
-        ));
-        assert!(matches!(
-            loopback_request("/auth/callback"),
-            Some(LoopbackRequest::Callback(_))
-        ));
-        assert!(matches!(
-            loopback_request("/auth/continue"),
-            Some(LoopbackRequest::Continue)
-        ));
-        assert!(matches!(
-            loopback_request("/auth/exec.css"),
-            Some(LoopbackRequest::Styles)
-        ));
-        assert!(matches!(
-            loopback_request("/auth/continue.js"),
-            Some(LoopbackRequest::Script)
-        ));
-        assert!(matches!(
-            loopback_request("/auth/exec-wordmark.png"),
-            Some(LoopbackRequest::Wordmark)
-        ));
-        assert!(loopback_request("/auth/continue?state=x").is_none());
-        assert!(loopback_request("/auth/exec.css?state=x").is_none());
-        assert!(loopback_request("/wrong?state=x").is_none());
-        assert_eq!(
-            validate_callback(&Url::parse("http://127.0.0.1:47821/auth/callback").unwrap()),
-            Err("callback_query_missing".to_string())
-        );
-    }
-
-    #[test]
-    fn browser_continuation_uses_exec_design_and_never_replays_the_oauth_callback() {
-        assert!(super::CONTINUATION_HTML.contains("Open Exec"));
-        assert!(super::CONTINUATION_HTML.contains("/auth/exec-wordmark.png"));
-        assert!(super::CONTINUATION_HTML.contains("/auth/exec.css"));
-        assert!(super::CONTINUATION_HTML.contains("/auth/continue.js"));
-        assert!(super::CONTINUATION_SCRIPT.contains("fetch('/auth/continue'"));
-        assert!(super::CONTINUATION_SCRIPT.contains("Start a new sign-in attempt there."));
-        assert!(super::CONTINUATION_SCRIPT.contains("replaceState"));
-        assert!(super::CONTINUATION_SCRIPT.contains("exec_auth_continuation"));
-        assert!(!super::CONTINUATION_HTML.contains("/auth/callback"));
-        assert!(super::CONTINUATION_STYLES.contains("--background: #0a0a0b"));
-        assert!(super::CONTINUATION_STYLES.contains("--radius-control: 6px;"));
-        assert!(super::CONTINUATION_STYLES.contains("height: 2rem;"));
-        assert!(super::CONTINUATION_STYLES.contains("align-items: flex-start"));
-        assert_eq!(&super::WORDMARK_PNG[..8], b"\x89PNG\r\n\x1a\n");
-    }
-}
+#[path = "browser_tests.rs"]
+mod tests;

@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "types": ["node", "vite/client"] },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "dev/**/*.ts", "../core/src/global.d.ts", "../dom-css/src/cssom.d.ts"]
+}

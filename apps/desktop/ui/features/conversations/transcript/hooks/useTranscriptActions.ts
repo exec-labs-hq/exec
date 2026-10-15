@@ -1,3 +1,4 @@
+import type { OutputOpenRequest } from '../../../../entities/workspace-tab/model/output-content.js';
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
@@ -12,14 +13,7 @@ export interface TranscriptAttachment {
   isPastedText: boolean;
 }
 
-export interface TranscriptOutput {
-  blockId: string;
-  title: string;
-  body: string | null;
-  artifactId: string | null;
-  mediaType: string | null;
-  byteCount: number | null;
-}
+export type TranscriptOutput = OutputOpenRequest;
 
 interface TranscriptActionsOptions {
   conversationId: string;

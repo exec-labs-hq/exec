@@ -1,0 +1,56 @@
+//! Failure mapping for the one paid POST (contracts 13.9, provider error mapping). The six API
+//! codes get fixed user-safe copy and never the server's text; any other failure after the
+//! request was dispatched is an unknown outcome that must never be retried automatically.
+
+use exec_domain::reliability::ServiceError;
+
+const UNKNOWN_OUTCOME: &str = "idempotency_outcome_unknown";
+
+/// `(code, copy, retryable)` for each code the API reports before any image is made.
+const API_CODES: [(&str, &str, bool); 6] = [
+    (
+        "invalid_request",
+        "That image request isn't valid. Change it and try again.",
+        false,
+    ),
+    (
+        "model_not_allowed",
+        "That image model isn't available to you. Choose another model.",
+        false,
+    ),
+    (
+        "budget_exceeded",
+        "Your image budget is used up for now.",
+        false,
+    ),
+    (
+        "concurrency_limited",
+        "Too many images are being made right now. Try again in a moment.",
+        true,
+    ),
+    (
+        "provider_unavailable",
+        "The image service is busy. Try again in a moment.",
+        true,
+    ),
+    (
+        "provider_rejected",
+        "The image service couldn't make that image. Change your prompt and try again.",
+        false,
+    ),
+];
+
+/// `dispatched` is true once the request passed its last fence and was sent.
+pub(super) fn post_failure(error: ServiceError, dispatched: bool) -> ServiceError {
+    if let Some((code, copy, retryable)) = API_CODES.iter().find(|row| row.0 == error.code) {
+        return ServiceError::new(*code, *copy, *retryable);
+    }
+    if !dispatched {
+        return error;
+    }
+    ServiceError::new(
+        UNKNOWN_OUTCOME,
+        "Check the canvas before trying again.",
+        false,
+    )
+}

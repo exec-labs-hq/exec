@@ -23,7 +23,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-use crate::dispatch::{harness_stream, is_supported, pty};
+use crate::dispatch::{canvas_stream, harness_stream, is_supported, pty};
 
 /// The top level of `command-inventory.generated.json`.
 #[derive(Debug, Deserialize)]
@@ -167,13 +167,19 @@ fn every_core_stream_operation_has_one_daemon_stream_router() {
 
     assert_eq!(
         core_stream.len(),
-        19,
+        23,
         "stream inventory changed; audit its router coverage"
     );
     for name in core_stream {
-        assert!(
-            pty::supports(name) || harness_stream::supports(name),
-            "core stream operation '{name}' has no daemon stream router"
+        let routers = [
+            pty::supports(name),
+            harness_stream::supports(name),
+            canvas_stream::supports(name),
+        ];
+        assert_eq!(
+            routers.into_iter().filter(|served| *served).count(),
+            1,
+            "core stream operation '{name}' must have exactly one daemon stream router"
         );
     }
 }

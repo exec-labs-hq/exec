@@ -207,6 +207,10 @@ export const createTerminalSessionId = (): string =>
 
 export const terminalOwner = new TerminalSessionOwner(runtime, createTerminalSessionId, () => undefined, disposeTerminalView);
 
+export function suspendTerminalThread(threadId: string): () => void {
+  return terminalOwner.suspendThread(threadId);
+}
+
 export async function closeTerminalThread(threadId: string): Promise<void> {
   await terminalOwner.closeThread(threadId);
   await ptyCloseThread(threadId);

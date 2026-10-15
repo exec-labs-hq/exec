@@ -9,6 +9,13 @@ import type {
 } from '../../adapter.js';
 import type { HarnessEvent } from '../../protocol.js';
 import {
+  appendThought,
+  createAcpThoughtState,
+  takeThoughtUpserts,
+  thoughtItemId,
+  type AcpThoughtState,
+} from './thoughts.js';
+import {
   inlinePreparedBlocks,
   itemUpsert,
   persistPreparedArtifacts,
@@ -59,13 +66,13 @@ interface ToolSnapshot {
   }>;
 }
 
-export interface AcpTranscriptState {
+export interface AcpTranscriptState extends AcpThoughtState {
   readonly messages: Map<string, MessageSnapshot>;
   readonly tools: Map<string, ToolSnapshot>;
 }
 
 export function createAcpTranscriptState(): AcpTranscriptState {
-  return { messages: new Map(), tools: new Map() };
+  return { messages: new Map(), tools: new Map(), ...createAcpThoughtState() };
 }
 
 /**
@@ -106,6 +113,17 @@ export class AcpTranscriptMapper {
       state.messages.set(itemId, snapshot);
       return true;
     }
+    if (update.sessionUpdate === 'agent_thought_chunk') {
+      if (update.content.type !== 'text' || update.content.text === '') return true;
+      const itemId = thoughtItemId(state, update.messageId, session.activeExecTurnId);
+      appendThought(state, itemId, update.content.text);
+      this.transient(session, nextEventId(`reasoning:${itemId}`), {
+        kind: 'reasoning_delta',
+        itemId,
+        text: update.content.text,
+      });
+      return true;
+    }
     if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       await this.upsertTool(session, state, update);
       return true;
@@ -128,6 +146,7 @@ export class AcpTranscriptMapper {
     session: AcpTranscriptSession,
     state: AcpTranscriptState,
   ): Promise<void> {
+    await this.completeThoughts(session, state);
     for (const [itemId, snapshot] of state.messages) {
       const prepared = prepareMessageBlocks(snapshot);
       await this.durable(session, `upsert:message/${itemId}:1`, itemUpsert({
@@ -154,6 +173,8 @@ export class AcpTranscriptMapper {
     state: AcpTranscriptState,
     update: ToolUpdate,
   ): Promise<void> {
+    // Reasoning that led to this tool is saved ahead of it, keeping the turn in order.
+    await this.completeThoughts(session, state);
     const existing = state.tools.get(update.toolCallId);
     const snapshot: ToolSnapshot = existing ?? {
       toolCallId: update.toolCallId,
@@ -211,6 +232,13 @@ export class AcpTranscriptMapper {
     markArtifactsPersisted(snapshot, artifactsToPersist);
     if (normalizedStatus === 'succeeded' || normalizedStatus === 'failed') {
       state.tools.delete(snapshot.toolCallId);
+    }
+  }
+
+  /** Save pending reasoning, superseding its live deltas, and start a new reasoning run. */
+  private async completeThoughts(session: AcpTranscriptSession, state: AcpTranscriptState): Promise<void> {
+    for (const upsert of takeThoughtUpserts(state)) {
+      if (upsert.kind === 'item_upsert') await this.durable(session, `upsert:${upsert.canonicalKey}:1`, upsert);
     }
   }
 

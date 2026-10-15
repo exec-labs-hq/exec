@@ -384,14 +384,16 @@ test('Pi V2 maps recorded output to stable current-state items', async () => {
   const upserts = events
     .map((entry) => entry.event)
     .filter((event) => event.kind === 'item_upsert');
-  // Ordering follows the recording: the first message is stored before the tool
-  // it asked for runs, and the tool is opened at revision 0 and completed at 1.
+  // Ordering follows the recording: the first message's thinking and then the
+  // message are stored before the tool it asked for runs, and the tool is opened
+  // at revision 0 and completed at 1.
   assert.deepEqual(
     upserts.map((event) => [
       event.kind === 'item_upsert' ? event.semanticType : '',
       event.revision,
     ]),
     [
+      ['assistant.reasoning', 1],
       ['assistant.message', 1],
       ['tool.call', 0],
       ['tool.call', 1],

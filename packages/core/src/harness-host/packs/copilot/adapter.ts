@@ -8,12 +8,13 @@
 
 import * as acp from '@agentclientprotocol/sdk';
 
-import { AdapterError } from '../../adapter.js';
+import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
 import {
-  execMcpFromEnv,
+  type ExecMcpServer,
   acpMcpServers,
   browserPromptPreamble,
 } from '../../mcp/execMcpServer.js';
+import { execMcpForSession } from '../../mcp/execMcpForSession.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import type {
@@ -34,7 +35,12 @@ import type {
   HarnessEvent,
   HarnessInventoryItem,
 } from '../../protocol.js';
-import { AcpChildProcess, AcpClient, AcpTransportError } from '../../transport/acp.js';
+import {
+  AcpChildProcess,
+  AcpClient,
+  AcpStartupCleanupError,
+  AcpTransportError,
+} from '../../transport/acp.js';
 import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import {
@@ -43,6 +49,7 @@ import {
   type AcpTranscriptState,
 } from '../acp/transcriptMapper.js';
 import { queuePendingPrebindEvent, type PendingPrebindEvent } from '../acp/prebindEvents.js';
+import { closeCanvasOwner, ignoreCanvasCloseFailure, isCanvasSession } from '../acp/canvasClosure.js';
 import { COPILOT_CAPABILITIES } from './capabilities.js';
 import { COPILOT_ADAPTER_VERSION, COPILOT_ACP_COMMAND, COPILOT_HARNESS_ID } from './protocol.js';
 import { copilotConfigurationTargets, detectCopilot, type CopilotDetection } from './settings.js';
@@ -54,9 +61,12 @@ interface CopilotConnection {
 }
 
 interface CopilotSession extends AdapterSession {
+  readonly execMcp: ExecMcpServer | null | undefined;
   nativeSessionId: string | null;
   modelId: string | null;
   connection: CopilotConnection | null;
+  /** Canvas only: startup lost its client but still owns an unconfirmed physical close. */
+  retainedClose?: () => Promise<void>;
   readonly commands: Map<string, HarnessCommand>;
   readonly assistantText: Map<string, string>;
   readonly toolLabels: Map<string, string>;
@@ -149,6 +159,7 @@ export class CopilotAdapter implements HarnessAdapter {
       throw new AdapterError('unsupported_capability', 'GitHub Copilot chooses its native model for this conversation.');
     }
     const session: CopilotSession = {
+      execMcp: execMcpForSession(request, COPILOT_HARNESS_ID),
       sessionId: request.sessionId,
       bindingGeneration: request.bindingGeneration,
       nativeSessionId,
@@ -171,19 +182,21 @@ export class CopilotAdapter implements HarnessAdapter {
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
     };
+    // Canvas keeps its provisional owner in the adapter map until physical close succeeds.
+    const canvas = isCanvasSession(session);
+    if (canvas && this.sessions.has(request.sessionId)) {
+      throw new AdapterError('invalid_request', 'This coding conversation is already connecting.', true);
+    }
+    if (canvas) this.sessions.set(session.sessionId, session);
     const callbacks: CopilotConnectionCallbacks = {
       onSessionUpdate: (update) => this.onSessionUpdate(session, update),
       onPermissionRequest: (permission) => this.onPermissionRequest(session, permission),
       onClosed: () => this.onClosed(session),
     };
     try {
-      const connection = await this.openConnection(request, callbacks);
+      const connection = await this.openConnection(request, callbacks, canvas);
       session.connection = connection;
-      const execMcp = execMcpFromEnv(process.env, {
-        workspacePath: request.worktreePath,
-        harnessId: COPILOT_HARNESS_ID,
-        token: request.mcpToken,
-      });
+      const execMcp = session.execMcp;
       if (nativeSessionId === null) {
         const result = await connection.client.newSession({
           cwd: request.worktreePath,
@@ -203,7 +216,23 @@ export class CopilotAdapter implements HarnessAdapter {
       this.sessions.set(session.sessionId, session);
       return { session, capabilities: COPILOT_CAPABILITIES, models: [], commands: [] };
     } catch (error) {
-      await this.closeUnregistered(session);
+      if (canvas) {
+        session.closed = true;
+        if (error instanceof AcpStartupCleanupError) session.retainedClose = error.cleanupClose;
+        const cleanup = error instanceof AcpStartupCleanupError
+          ? error.cleanupAttempt
+          : closeCanvasOwner(session, 'GitHub Copilot');
+        try {
+          await cleanup;
+        } catch {
+          throw new AdapterStartupCleanupError(
+            'Exec could not finish closing this GitHub Copilot conversation.', session, cleanup,
+          );
+        }
+        if (this.sessions.get(session.sessionId) === session) this.sessions.delete(session.sessionId);
+      } else {
+        await this.closeUnregistered(session);
+      }
       throw this.toAdapterError(error, 'Exec could not start a GitHub Copilot conversation.');
     }
   }
@@ -262,14 +291,23 @@ export class CopilotAdapter implements HarnessAdapter {
 
   async close(session: AdapterSession): Promise<void> {
     const bound = this.sessions.get(session.sessionId);
-    if (!bound || bound.closed) return;
+    if (!bound || bound !== session) return;
+    // A Canvas owner stays mapped until physical close succeeds, so a manual retry
+    // reaches this same object even when `closed` is already set.
+    const canvas = isCanvasSession(bound);
+    if (bound.closed && !canvas) return;
     bound.closed = true;
     bound.prompting = false;
     bound.activeTurnId = null;
     bound.activeExecTurnId = null;
-    this.sessions.delete(bound.sessionId);
+    if (!canvas) this.sessions.delete(bound.sessionId);
     this.resolvePendingPermissions(bound);
-    await this.closeUnregistered(bound);
+    if (!canvas) {
+      await this.closeUnregistered(bound);
+      return;
+    }
+    await closeCanvasOwner(bound, 'GitHub Copilot');
+    if (this.sessions.get(bound.sessionId) === bound) this.sessions.delete(bound.sessionId);
   }
 
   async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
@@ -279,7 +317,11 @@ export class CopilotAdapter implements HarnessAdapter {
     return target;
   }
 
-  private async openConnection(request: CreateSessionRequest, callbacks: CopilotConnectionCallbacks): Promise<CopilotConnection> {
+  private async openConnection(
+    request: CreateSessionRequest,
+    callbacks: CopilotConnectionCallbacks,
+    exitRequired: boolean,
+  ): Promise<CopilotConnection> {
     if (this.options.connectionFactory) return this.options.connectionFactory(request, callbacks);
     const process = new AcpChildProcess({
       command: this.options.executablePath ?? 'copilot',
@@ -290,6 +332,7 @@ export class CopilotAdapter implements HarnessAdapter {
         globalThis.process.env.PATH,
       ),
       logTag: COPILOT_HARNESS_ID,
+      ...(exitRequired ? { exitRequired: true as const } : {}),
     });
     try {
       const client = await AcpClient.connect({
@@ -301,7 +344,18 @@ export class CopilotAdapter implements HarnessAdapter {
       });
       return { client, close: async () => { client.close(); await process.close(); } };
     } catch (error) {
-      await process.close();
+      if (!exitRequired) {
+        await process.close();
+        throw error;
+      }
+      const attempt = process.close();
+      try {
+        await attempt;
+      } catch {
+        throw new AcpStartupCleanupError(
+          'Exec could not finish closing this coding conversation.', () => process.close(), attempt,
+        );
+      }
       throw error;
     }
   }
@@ -328,7 +382,7 @@ export class CopilotAdapter implements HarnessAdapter {
       throw error;
     }
     this.emit(session, this.nextEventId(session, 'phase-working'), { kind: 'phase_changed', phase: 'working' });
-    const text = browserPromptPreamble(exactText, execMcpFromEnv(), session.steered);
+    const text = browserPromptPreamble(exactText, session.execMcp, session.steered);
     session.steered = true;
     void session.connection.client.prompt({
       sessionId: session.nativeSessionId,
@@ -336,7 +390,7 @@ export class CopilotAdapter implements HarnessAdapter {
     })
       .then((result) => this.finishPrompt(session, result.stopReason))
       .catch((error: unknown) => this.failPrompt(session, error))
-      .catch(() => this.close(session));
+      .catch(() => this.close(session).catch(ignoreCanvasCloseFailure(session)));
   }
 
   private async finishPrompt(session: CopilotSession, stopReason: string): Promise<void> {
@@ -362,6 +416,11 @@ export class CopilotAdapter implements HarnessAdapter {
     session.prompting = false;
     const failure = this.toAdapterError(error, 'GitHub Copilot could not complete that task.');
     const turnId = session.activeTurnId ?? this.nextEventId(session, 'turn');
+    // What the agent already said and thought belongs to this turn. Left buffered, it would be
+    // saved into the next turn instead.
+    if (session.transcriptProtocol === 'v2') {
+      await this.transcriptMapper.completeMessages(session, session.transcriptState).catch(() => undefined);
+    }
     await this.emitDurable(session, `${turnId}:failed`, {
       kind: 'turn', nativeTurnId: turnId, status: 'failed',
     });
@@ -485,7 +544,8 @@ export class CopilotAdapter implements HarnessAdapter {
     session.closed = true;
     session.prompting = false;
     session.activeExecTurnId = null;
-    this.sessions.delete(session.sessionId);
+    // A logical connection end keeps a Canvas owner available for physical cleanup.
+    if (!isCanvasSession(session)) this.sessions.delete(session.sessionId);
     this.resolvePendingPermissions(session);
     this.emit(session, this.nextEventId(session, 'error'), {
       kind: 'error', failure: { code: 'native_protocol_error', message: 'GitHub Copilot stopped unexpectedly. Send your task again to restart it.', retryable: true },
@@ -537,7 +597,8 @@ export class CopilotAdapter implements HarnessAdapter {
     else if (['phase_changed', 'commands_changed', 'models_changed', 'usage'].includes(event.kind)) {
       this.transcript.coalesced(session, adapterEvent);
     } else {
-      void this.transcript.durable(session, adapterEvent).catch(() => this.close(session));
+      void this.transcript.durable(session, adapterEvent)
+        .catch(() => this.close(session).catch(ignoreCanvasCloseFailure(session)));
     }
   }
 

@@ -7,6 +7,9 @@ export interface SerializedWorkspaceTab {
   title: string;
   pinned?: boolean;
   unpinnedIndex?: number;
+  projectId?: string;
+  slug?: string;
+  pageId?: string | null;
   sessionId?: string | null;
   threadId?: string | null;
   harnessId?: string | null;

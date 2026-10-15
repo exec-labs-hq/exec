@@ -1,0 +1,17 @@
+{
+  "name": "@exec-studio/project",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./files": "./src/files.ts"
+  },
+  "dependencies": {
+    "@exec-studio/scene-graph": "*",
+    "@exec-studio/sync": "*",
+    "es-toolkit": "^1.52.0",
+    "valibot": "^1.5.0",
+    "yjs": "^13.6.32"
+  }
+}

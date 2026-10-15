@@ -37,16 +37,18 @@ import type {
   AdapterEvent,
   AdapterEventSink,
   AdapterSession,
+  CreateSessionRequest,
   FlowControlledAdapterEventSink,
   HarnessAdapter,
 } from './adapter.js';
-import { AdapterError } from './adapter.js';
+import { AdapterError, AdapterStartupCleanupError } from './adapter.js';
 import type {
   HarnessSessionOperationInput,
   HarnessSessionOperationRecorder,
 } from '../diagnostics/recorder.js';
 import { deliveryClassForEvent, type HarnessRateTraceSink } from './rateTrace.js';
 import { BoundedBindingGenerations } from './bindingGenerations.js';
+import { PendingStartup, PendingStartups } from './pendingStartups.js';
 import {
   abandonedTurnSettlement,
   beginTurnState,
@@ -135,6 +137,10 @@ interface BoundSession {
    * settlement call sites. */
   readonly externalSessionId: string;
   readonly restrictedOutput: RestrictedOutput | null;
+  /** Captured once at bind from the trusted create request; never from adapter or event data. */
+  readonly canvasScoped: boolean;
+  /** Set by Canvas quarantine only; denies live use, never denies session.close. */
+  quarantined: boolean;
 }
 
 interface DurableDeliveryLane {
@@ -192,6 +198,7 @@ export interface HarnessHostOptions {
 export class HarnessHost {
   private readonly adapters = new Map<string, HarnessAdapter>();
   private readonly sessions = new Map<string, BoundSession>();
+  private readonly pendingStartups = new PendingStartups();
   private readonly bindingGenerations = new BoundedBindingGenerations();
   /** Next sequence per scope. `null` key is the host scope. */
   private readonly sequences = new Map<string | null, number>();
@@ -336,10 +343,25 @@ export class HarnessHost {
   }
 
   private scheduleRequest(id: string, request: HarnessRequest): Promise<void> {
+    let startup: PendingStartup | undefined;
+    try {
+      if (!this.shuttingDown && (request.op === 'session.create' || request.op === 'session.resume')) {
+        // Live reuse/refusal needs no adapter work or physical reservation.
+        if (this.sessions.has(request.sessionId)) return this.handleRequest(id, request);
+        this.requireSessionCapacity();
+        startup = this.pendingStartups.reserve(request.sessionId);
+      }
+    } catch (error) {
+      return this.fail(id, toFailure(error));
+    }
+    const execute = () => this.handleRequest(id, request, startup).finally(() => {
+      startup?.finish();
+      if (startup && !startup.ready) this.pendingStartups.release(startup);
+    });
     const key = requestChainKey(request);
-    if (key === null) return this.handleRequest(id, request);
+    if (key === null) return execute();
     const previous = this.requestChains.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(() => this.handleRequest(id, request));
+    const next = previous.catch(() => undefined).then(execute);
     this.requestChains.set(key, next);
     void next.finally(() => {
       if (this.requestChains.get(key) === next) this.requestChains.delete(key);
@@ -375,7 +397,7 @@ export class HarnessHost {
    * Delivery itself is a transport concern. If the pipe is gone the frame cannot
    * arrive, and the desktop settles every pending caller as disconnected on EOF.
    */
-  private async handleRequest(id: string, request: HarnessRequest): Promise<void> {
+  private async handleRequest(id: string, request: HarnessRequest, startup?: PendingStartup): Promise<void> {
     if (this.shuttingDown) {
       await this.fail(id, {
         code: 'internal_error',
@@ -389,7 +411,7 @@ export class HarnessHost {
     const startedAt = operation ? this.now() : 0;
     let operationRecorded = false;
     try {
-      const payload = await this.dispatch(request);
+      const payload = await this.dispatch(request, startup);
       if (operation) {
         this.recordSessionOperation(
           id,
@@ -419,7 +441,7 @@ export class HarnessHost {
     }
   }
 
-  private async dispatch(request: HarnessRequest): Promise<HarnessResponse> {
+  private async dispatch(request: HarnessRequest, startup?: PendingStartup): Promise<HarnessResponse> {
     switch (request.op) {
       case 'inventory.refresh':
         return { op: 'inventory.refresh', items: await this.detect(request.harnessId) };
@@ -458,7 +480,8 @@ export class HarnessHost {
 
       case 'session.create': {
         this.requireNoLiveBindingForCreate(request);
-        this.requireSessionCapacity();
+        if (!startup) throw new AdapterError('internal_error', 'Exec could not safely connect this coding conversation.', true);
+        startup.started();
         if (request.sessionMode === 'tool_free_output'
           && (request.delegationEnvironment !== undefined
             || request.planningEnvironment !== undefined
@@ -484,8 +507,18 @@ export class HarnessHost {
           planningEnvironment: request.planningEnvironment,
           ...(request.mcpToken === undefined ? {} : { mcpToken: request.mcpToken }),
           sessionMode: request.sessionMode,
+        }).catch((error: unknown) => {
+          if (error instanceof AdapterStartupCleanupError) {
+            startup.attachReady(adapter, error.cleanupSession, error.cleanupAttempt);
+          }
+          throw error;
         });
-        return await this.bind(
+        startup.attachReady(adapter, ready.session);
+        if (startup.canceled || this.shuttingDown) {
+          await startup.closeReady();
+          throw new AdapterError('invalid_request', 'This coding conversation was closed before it connected.', true);
+        }
+        const result = this.bind(
           adapter,
           request.sessionId,
           request.threadId,
@@ -493,7 +526,9 @@ export class HarnessHost {
           ready,
           identityFromCreate(request, ready.session.nativeSessionId),
           request.sessionMode,
+          startup,
         );
+        return result;
       }
 
       case 'session.resume': {
@@ -506,7 +541,8 @@ export class HarnessHost {
           );
         }
 
-        this.requireSessionCapacity();
+        if (!startup) throw new AdapterError('internal_error', 'Exec could not safely connect this coding conversation.', true);
+        startup.started();
         const adapter = this.requireAdapter(request.harnessId);
         this.requireTranscriptProtocol(adapter, request.transcriptProtocol);
         const generation = this.nextBindingGeneration(request.sessionId);
@@ -521,15 +557,28 @@ export class HarnessHost {
           delegationEnvironment: request.delegationEnvironment,
           planningEnvironment: request.planningEnvironment,
         };
-        const ready = await adapter.resume(resume);
-        return await this.bind(
+        const ready = await adapter.resume(resume).catch((error: unknown) => {
+          if (error instanceof AdapterStartupCleanupError) {
+            startup.attachReady(adapter, error.cleanupSession, error.cleanupAttempt);
+          }
+          throw error;
+        });
+        startup.attachReady(adapter, ready.session);
+        if (startup.canceled || this.shuttingDown) {
+          await startup.closeReady();
+          throw new AdapterError('invalid_request', 'This coding conversation was closed before it connected.', true);
+        }
+        const result = this.bind(
           adapter,
           request.sessionId,
           request.threadId,
           generation,
           ready,
           identityFromResume(request),
+          undefined,
+          startup,
         );
+        return result;
       }
 
       case 'session.send': {
@@ -639,6 +688,13 @@ export class HarnessHost {
       }
 
       case 'session.close': {
+        const pending = this.pendingStartups.get(request.sessionId);
+        if (pending) {
+          await pending.cancel();
+          this.pendingStartups.release(pending);
+          this.forgetSessionDelivery(request.sessionId);
+          return { op: 'acknowledged', sessionId: request.sessionId };
+        }
         // Closing an unknown session is a success, not a failure: after a restart
         // the host may legitimately close something this process never opened.
         const bound = this.sessions.get(request.sessionId);
@@ -714,7 +770,8 @@ export class HarnessHost {
     bindingGeneration: number,
     ready: Awaited<ReturnType<HarnessAdapter['create']>>,
     requestedIdentity: LiveBindingIdentity,
-    sessionMode?: 'tool_free_output',
+    sessionMode?: CreateSessionRequest['sessionMode'],
+    startup?: PendingStartup,
   ): Promise<Extract<HarnessResponse, { op: 'session.ready' }>> {
     if (this.sessions.has(externalSessionId)) {
       // Callers must admit before creating a native session. Keep this assertion
@@ -751,8 +808,12 @@ export class HarnessHost {
       reconcileTurnId: null,
       externalSessionId,
       restrictedOutput: sessionMode === 'tool_free_output' ? new RestrictedOutput() : null,
+      canvasScoped: sessionMode === 'canvas_scoped',
+      quarantined: false,
     };
     this.sessions.set(externalSessionId, bound);
+    // Transfer before callbacks or await: close sees exactly the committed owner.
+    if (startup) this.pendingStartups.release(startup);
     adapter.bound?.(ready.session);
     return this.readyFrom(bound, externalSessionId, false);
   }
@@ -766,6 +827,13 @@ export class HarnessHost {
   private admitResume(request: Extract<HarnessRequest, { op: 'session.resume' }>): ResumeAdmission {
     const live = this.sessions.get(request.sessionId);
     if (!live) return { kind: 'resume_native' };
+    if (live.quarantined) {
+      throw new AdapterError(
+        'invalid_request',
+        'This coding conversation is closing. Close it and try again.',
+        true,
+      );
+    }
     if (!sameResumeIdentity(live, request)) return { kind: 'conflict' };
     return { kind: 'existing', ready: this.readyFrom(live, request.sessionId, true) };
   }
@@ -1000,6 +1068,7 @@ export class HarnessHost {
     if (this.shuttingDown) return 0;
     let settled = 0;
     for (const bound of this.sessions.values()) {
+      if (bound.quarantined) continue;
       const active = bound.activeTurn;
       if (!active || !watchdogExpired(active, now, this.turnWatchdogPolicy)) continue;
       const settlement = this.settleActiveTurn(bound, 'failed', 'watchdog_expired');
@@ -1033,7 +1102,7 @@ export class HarnessHost {
   }
 
   private requireSessionCapacity(): void {
-    if (this.sessions.size >= MAX_ACTIVE_HARNESS_SESSIONS) {
+    if (this.sessions.size + this.pendingStartups.size >= MAX_ACTIVE_HARNESS_SESSIONS) {
       throw new AdapterError(
         'invalid_request',
         'Exec already has the maximum number of coding conversations connected.',
@@ -1072,6 +1141,11 @@ export class HarnessHost {
 
   private async quarantineBinding(sessionId: string, bound: BoundSession): Promise<void> {
     if (this.sessions.get(sessionId) !== bound) return;
+    // Canvas keeps this same owner in the Host map until its adapter close succeeds.
+    if (bound.canvasScoped) {
+      if (bound.quarantined) return;
+      bound.quarantined = true;
+    }
     const settlement = this.settleActiveTurn(bound, 'failed', 'binding_quarantined');
     if (settlement) {
       try {
@@ -1081,8 +1155,10 @@ export class HarnessHost {
       }
     }
     await this.drainDurableSession(sessionId);
-    this.sessions.delete(sessionId);
-    this.forgetSessionDelivery(sessionId);
+    if (!bound.canvasScoped) {
+      this.sessions.delete(sessionId);
+      this.forgetSessionDelivery(sessionId);
+    }
     try {
       await bound.adapter.interrupt(bound.session);
     } catch {
@@ -1090,7 +1166,12 @@ export class HarnessHost {
     }
     try {
       await bound.adapter.close(bound.session);
+      if (bound.canvasScoped && this.sessions.get(sessionId) === bound) {
+        this.sessions.delete(sessionId);
+        this.forgetSessionDelivery(sessionId);
+      }
     } catch (error) {
+      // A failed Canvas close keeps its quarantined owner for a manual session.close.
       this.diagnose(`close failed for ${bound.adapter.harnessId}: ${describeError(error)}`);
     }
   }
@@ -1206,7 +1287,10 @@ export class HarnessHost {
     createFrame: (sequence: number) => HarnessHostToHost;
     createLine: SequencedFrameFactory;
   } | null {
-    const bound = sessionId === null ? undefined : this.sessions.get(sessionId);
+    const found = sessionId === null ? undefined : this.sessions.get(sessionId);
+    // A quarantined Canvas owner resolves like an unknown session, except for the Host's
+    // own settlement, so a dying child cannot publish into it.
+    const bound = found?.quarantined === true && adapterEvent.hostSettlement !== true ? undefined : found;
     if (sessionId !== null && !bound) {
       if (strict) {
         throw new AdapterError('unknown_session', 'This coding conversation is no longer connected.', true);
@@ -1436,8 +1520,16 @@ export class HarnessHost {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
     const bound = [...this.sessions.values()];
+    const pending = [...this.pendingStartups.values()];
     await Promise.all(
-      bound.map(async (entry) => {
+      [...pending.map(async (entry) => {
+        try {
+          await entry.cancel();
+          this.pendingStartups.release(entry);
+        } catch (error) {
+          this.diagnose(`close failed for pending coding conversation: ${describeError(error)}`);
+        }
+      }), ...bound.map(async (entry) => {
         const settlement = this.settleActiveTurn(entry, 'interrupted', 'host_shutdown');
         try {
           await entry.adapter.close(entry.session);
@@ -1461,7 +1553,7 @@ export class HarnessHost {
             this.forgetSessionDelivery(entry.externalSessionId);
           }
         }
-      }),
+      })],
     );
     this.sequences.clear();
     this.bindingGenerations.clear();
@@ -1481,7 +1573,7 @@ export class HarnessHost {
 
   private requireSession(sessionId: string): BoundSession {
     const bound = this.sessions.get(sessionId);
-    if (!bound) {
+    if (!bound || bound.quarantined) {
       throw new AdapterError(
         'unknown_session',
         'That conversation is no longer connected to its coding agent.',
@@ -1672,6 +1764,7 @@ function eventOwnsTurn(event: HarnessEvent): boolean {
 function isTurnProgressEvent(event: HarnessEvent): boolean {
   switch (event.kind) {
     case 'message_delta':
+    case 'reasoning_delta':
     case 'message_completed':
     case 'item_upsert':
     case 'activity':

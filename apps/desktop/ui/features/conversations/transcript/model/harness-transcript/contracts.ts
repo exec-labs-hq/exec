@@ -11,7 +11,9 @@ export interface FormattedTurnOutcome {
 
 export type HarnessTranscriptRow =
   | { kind: 'item'; item: HarnessLedgerItem }
-  | { kind: 'activity_run'; items: HarnessLedgerItem[]; activities: ThreadActivityEntry[] };
+  | { kind: 'activity_run'; items: HarnessLedgerItem[]; activities: ThreadActivityEntry[] }
+  /** The agent's saved reasoning ("thinking"), shown apart from its answer and its tools. */
+  | { kind: 'reasoning'; item: HarnessLedgerItem };
 
 export interface HarnessTranscriptTurn {
   kind: 'turn';

@@ -46,7 +46,7 @@ export const CODEX_NOTIFY = {
  * Server -> client notifications Exec maps to UI events.
  * Source: `ServerNotification.json`.
  *
- * The other 62 are ignored on purpose. Ignoring is not a gap: an unmapped
+ * The rest are ignored on purpose. Ignoring is not a gap: an unmapped
  * notification is one Exec has no honest way to render, and inventing a
  * rendering for it is exactly the false-fidelity the plan forbids.
  */
@@ -57,6 +57,8 @@ export const CODEX_EVENT = {
   itemStarted: 'item/started',
   itemCompleted: 'item/completed',
   agentMessageDelta: 'item/agentMessage/delta',
+  reasoningSummaryTextDelta: 'item/reasoning/summaryTextDelta',
+  reasoningSummaryPartAdded: 'item/reasoning/summaryPartAdded',
   tokenUsageUpdated: 'thread/tokenUsage/updated',
   error: 'error',
 } as const;
@@ -192,6 +194,10 @@ export interface CodexThreadItem {
   query?: string;
   path?: string;
   aggregatedOutput?: string;
+  /** `reasoning` items: the user-facing summary sections. */
+  summary?: string[];
+  /** `reasoning` items: raw reasoning text, often empty for hosted models. */
+  content?: string[];
 }
 
 /** `item/started` and `item/completed` params. */
@@ -207,6 +213,19 @@ export interface CodexAgentMessageDelta {
   turnId: string;
   itemId: string;
   delta: string;
+}
+
+/**
+ * `item/reasoning/summaryTextDelta` and `item/reasoning/summaryPartAdded` params.
+ * Source: `ReasoningSummaryTextDeltaNotification.json`, `ReasoningSummaryPartAddedNotification.json`.
+ */
+export interface CodexReasoningSummaryNotification {
+  threadId: string;
+  turnId: string;
+  itemId: string;
+  summaryIndex: number;
+  /** Present on text deltas only. */
+  delta?: string;
 }
 
 /** `turn/started` and `turn/completed` params. */

@@ -9,6 +9,7 @@
 //! accepted the session. It opens no socket and knows no domain, so the same
 //! engine serves any listener and any provider.
 
+mod admission;
 mod authority;
 mod dispatch;
 mod limits;
@@ -16,6 +17,8 @@ mod outbox;
 mod provider;
 mod registry;
 mod session;
+mod session_hello;
+mod session_initialize;
 
 #[cfg(test)]
 mod tests;
@@ -26,9 +29,9 @@ use std::sync::{Arc, RwLock};
 
 use exec_mcp_protocol::limits::MAX_SESSIONS;
 
-pub use authority::{CapabilityAuthority, ConversationScope};
+pub use authority::{CanvasScope, CapabilityAuthority, ConversationScope};
 pub use provider::{Principal, Provider, ToolCall};
-pub use registry::Registry;
+pub use registry::{Registry, SessionMetadata};
 
 pub struct Hub {
     registry: Arc<Registry>,
@@ -61,6 +64,24 @@ impl Hub {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// Whether `principal` is still authorized by this hub's current authority.
+    ///
+    /// Repeats the check `Calls::still_authorized` makes for each call, so a
+    /// retained native call can be rechecked without exposing the authority
+    /// handle. LocalUser needs none; a scoped principal fails closed when no
+    /// authority is installed.
+    pub fn authorizes(&self, principal: &Principal) -> bool {
+        match principal {
+            Principal::LocalUser => true,
+            Principal::Conversation(scope) => self
+                .authority()
+                .is_some_and(|authority| authority.still_valid(scope)),
+            Principal::Canvas(scope) => self
+                .authority()
+                .is_some_and(|authority| authority.still_valid_canvas(scope)),
+        }
     }
 
     pub fn registry(&self) -> &Arc<Registry> {

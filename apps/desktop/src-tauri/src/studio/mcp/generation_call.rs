@@ -1,0 +1,236 @@
+//! `canvas_models`, `canvas_generate_image` and `canvas_generation_status` (contracts 3 and 13).
+//! Authority is the same prefix as every canvas tool (`host_call::open_canvas`); the paid work is
+//! the shared `generation::begin_and_spawn` owner, which outlives this call, so a caller timeout
+//! never releases accepted physical work. Failures publish only through `host_call::finalize`.
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use exec_daemon::wire::WireToolContext;
+use exec_domain::reliability::ServiceError;
+use exec_mcp_protocol::tool::{ToolOutcome, ToolOutput};
+use serde_json::{json, Map, Value};
+
+use super::authority_call::Recheck;
+use super::host_call::{finalize, open_canvas, sign_in, verify_run, Failure};
+use super::identity::hidden_client_id;
+use crate::studio::{
+    deadline::Deadline,
+    generation::{
+        begin_and_spawn, canvas_default, catalog_for_picker, saved_settings, wait_status,
+        BeginInput, Capability, Start,
+    },
+    host::errors as host_errors,
+    state::StudioState,
+};
+
+const REQUEST_KEYS: [&str; 10] = [
+    "prompt", "count", "model", "params", "refs", "mode", "target", "near", "group", "at",
+];
+
+pub(super) async fn run(
+    state: &Arc<StudioState>,
+    session: &str,
+    context: &WireToolContext,
+    tool: &str,
+    args: Map<String, Value>,
+    deadline: Deadline,
+) -> ToolOutcome {
+    let epoch = state.auth.transition_epoch();
+    let mut recheck: Option<Recheck> = None;
+    let result = execute(
+        state,
+        session,
+        context,
+        tool,
+        &args,
+        deadline,
+        epoch,
+        &mut recheck,
+    )
+    .await;
+    finalize(result, deadline, recheck).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute(
+    state: &Arc<StudioState>,
+    session: &str,
+    context: &WireToolContext,
+    tool: &str,
+    args: &Map<String, Value>,
+    deadline: Deadline,
+    epoch: u64,
+    slot: &mut Option<Recheck>,
+) -> Result<ToolOutput, Failure> {
+    sign_in(state, epoch).await?;
+    match tool {
+        "canvas_models" => models(state, session, context, args, deadline, epoch, slot).await,
+        "canvas_generate_image" => {
+            generate(state, session, context, args, deadline, epoch, slot).await
+        }
+        "canvas_generation_status" => {
+            status(state, session, context, args, deadline, epoch, slot).await
+        }
+        _ => Err(host_errors::invalid().into()),
+    }
+}
+
+async fn models(
+    state: &Arc<StudioState>,
+    session: &str,
+    context: &WireToolContext,
+    args: &Map<String, Value>,
+    deadline: Deadline,
+    epoch: u64,
+    slot: &mut Option<Recheck>,
+) -> Result<ToolOutput, Failure> {
+    if args.get("kind").is_some_and(|kind| kind != "image") {
+        return Err(host_errors::invalid().into());
+    }
+    // The canvas default is computed only for an explicit, authorized canvas; otherwise null.
+    let saved = if args.contains_key("canvas") {
+        let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
+        Some(saved_settings(state, &opened.project, deadline).await?)
+    } else {
+        None
+    };
+    let catalog = catalog_for_picker(state, epoch, deadline).await?;
+    let default = saved.map_or(Value::Null, |saved| canvas_default(&catalog, &saved));
+    Ok(ToolOutput::from(public_models(catalog, default)?))
+}
+
+pub(super) fn public_models(mut catalog: Value, default: Value) -> Result<Value, ServiceError> {
+    let object = catalog
+        .as_object_mut()
+        .ok_or_else(host_errors::unavailable)?;
+    if let Some(models) = object.get_mut("models").and_then(Value::as_array_mut) {
+        let has_priced = models.iter().any(|model| {
+            model
+                .get("price")
+                .and_then(|price| price.get("estimate"))
+                .and_then(Value::as_str)
+                .is_some_and(|estimate| estimate != "unavailable")
+        });
+        let mut seen = std::collections::BTreeSet::new();
+        models.retain(|model| {
+            let Some(reference) = model.get("ref").and_then(Value::as_str) else {
+                return false;
+            };
+            let unavailable = has_priced
+                && model
+                    .get("price")
+                    .and_then(|price| price.get("estimate"))
+                    .and_then(Value::as_str)
+                    == Some("unavailable");
+            !unavailable && seen.insert(reference.to_owned())
+        });
+    }
+    object.insert("canvasDefault".into(), default);
+    Ok(catalog)
+}
+
+pub(super) fn public_begin(reply: &Value) -> Value {
+    json!({
+        "generation": reply["generationId"],
+        "placeholders": reply["placeholders"],
+        "filled": reply.get("filled").cloned().unwrap_or_else(|| json!([])),
+    })
+}
+
+/// The wire request exactly as declared by the descriptor; native validation owns the bounds.
+pub(super) fn request_from(args: &Map<String, Value>) -> Value {
+    Value::Object(
+        REQUEST_KEYS
+            .iter()
+            .filter_map(|key| {
+                args.get(*key)
+                    .map(|value| ((*key).to_owned(), value.clone()))
+            })
+            .collect(),
+    )
+}
+
+async fn generate(
+    state: &Arc<StudioState>,
+    session: &str,
+    context: &WireToolContext,
+    args: &Map<String, Value>,
+    deadline: Deadline,
+    epoch: u64,
+    slot: &mut Option<Recheck>,
+) -> Result<ToolOutput, Failure> {
+    let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
+    let capability = match opened.authority.run_id.clone() {
+        Some(run_id) => {
+            verify_run(&opened.project, &run_id, &opened.authority)?;
+            Capability::Run { run_id }
+        }
+        None => Capability::Person {
+            client_id: hidden_client_id(session),
+        },
+    };
+    let reply = begin_and_spawn(
+        state,
+        BeginInput {
+            project: opened.project,
+            grant: opened.grant,
+            capability,
+            start: Start::Fresh(request_from(args)),
+            recheck: Some(opened.recheck),
+            deadline,
+        },
+    )
+    .await?;
+    Ok(ToolOutput::from(public_begin(&reply)))
+}
+
+/// The longest wait that still leaves the call a second to read and answer.
+pub(super) fn wait_seconds(args: &Map<String, Value>, deadline: Deadline, now: Instant) -> u64 {
+    let asked = args.get("wait_s").and_then(Value::as_f64).unwrap_or(0.0);
+    let room = deadline
+        .0
+        .saturating_duration_since(now)
+        .saturating_sub(Duration::from_secs(1))
+        .as_secs();
+    (asked.clamp(0.0, 25.0) as u64).min(room)
+}
+
+/// Host status as public status, preserving partial-result evidence and snake-case node ids.
+pub(super) fn public_status(status: Value) -> Value {
+    let mut out = Map::new();
+    for key in ["state", "done", "total", "error", "partial"] {
+        if let Some(value) = status.get(key) {
+            out.insert(key.to_owned(), value.clone());
+        }
+    }
+    if let Some(ids) = status.get("nodeIds") {
+        out.insert("node_ids".into(), ids.clone());
+    }
+    Value::Object(out)
+}
+
+async fn status(
+    state: &Arc<StudioState>,
+    session: &str,
+    context: &WireToolContext,
+    args: &Map<String, Value>,
+    deadline: Deadline,
+    epoch: u64,
+    slot: &mut Option<Recheck>,
+) -> Result<ToolOutput, Failure> {
+    let id = args
+        .get("generation")
+        .and_then(Value::as_str)
+        .ok_or_else(host_errors::invalid)?;
+    let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
+    let wait = wait_seconds(args, deadline, Instant::now());
+    let status = wait_status(state, &opened.project, id, Some(wait), deadline).await?;
+    Ok(ToolOutput::from(public_status(status)))
+}
+
+#[cfg(test)]
+#[path = "generation_done_tests.rs"]
+mod done_tests;
+#[cfg(test)]
+#[path = "generation_call_tests.rs"]
+mod tests;

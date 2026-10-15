@@ -29,3 +29,30 @@ test('workspace rail controls keep split rails exclusive', () => {
   assert.equal(isWorkspaceRightPanelVisible(bothOpen, true, true), true);
   assert.equal(isWorkspaceRightPanelVisible(bothOpen, false, true), false);
 });
+
+test('both rails can stay open without a split', () => {
+  const bothOpen = { sidebarOpen: true, filesPanelOpen: true };
+  assert.deepEqual(nextWorkspaceRailVisibility(bothOpen, 'left', true, false), bothOpen);
+  assert.deepEqual(nextWorkspaceRailVisibility(bothOpen, 'right', true, false), bothOpen);
+  assert.equal(reconcileWorkspaceRailVisibility(bothOpen, false), bothOpen);
+});
+
+test('closing the split screen automatically opens both the left and right rails', () => {
+  const leftOnly = { sidebarOpen: true, filesPanelOpen: false };
+  assert.deepEqual(
+    reconcileWorkspaceRailVisibility(leftOnly, false, true),
+    { sidebarOpen: true, filesPanelOpen: true },
+  );
+
+  const rightOnly = { sidebarOpen: false, filesPanelOpen: true };
+  assert.deepEqual(
+    reconcileWorkspaceRailVisibility(rightOnly, false, true),
+    { sidebarOpen: true, filesPanelOpen: true },
+  );
+
+  const neitherOpen = { sidebarOpen: false, filesPanelOpen: false };
+  assert.deepEqual(
+    reconcileWorkspaceRailVisibility(neitherOpen, false, true),
+    { sidebarOpen: true, filesPanelOpen: true },
+  );
+});

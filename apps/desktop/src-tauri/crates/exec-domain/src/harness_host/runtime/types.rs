@@ -122,6 +122,8 @@ pub enum ScopedSessionKind {
     Document,
     /// A short-lived, private writer run for a background memory lesson.
     MemoryLesson,
+    /// One native Canvas agent run. A project has at most one slot in ANY phase (contracts 12.4.2).
+    Canvas,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +133,8 @@ pub struct ScopedSessionOwnership {
     pub harness_id: String,
     pub kind: ScopedSessionKind,
     pub pending_decisions: HashMap<String, super::PendingDocumentDecision>,
+    /// Present exactly for `ScopedSessionKind::Canvas`.
+    pub canvas: Option<super::canvas_binding::CanvasBinding>,
 }
 
 /// One lazily-started host process for this desktop lifetime.
@@ -169,6 +173,7 @@ pub struct HarnessHostRuntime {
     /// a close.
     pub retired_scoped_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(crate) background_liveness: Arc<BackgroundLiveness>,
+    pub(crate) canvas_mcp: Arc<dyn super::canvas_types::CanvasMcpCapabilityPort>,
 }
 
 /// How many closed review sessions stay recognizable.

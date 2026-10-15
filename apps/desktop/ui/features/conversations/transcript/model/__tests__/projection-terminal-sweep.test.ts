@@ -48,7 +48,7 @@ describe('a terminal turn never renders a working activity', () => {
     expect(firstActivityStatus(entry)).toBe('failed');
   });
 
-  it('coerces a stuck activity to failed when the turn was interrupted', () => {
+  it('stops a stuck activity without marking it failed when the turn was interrupted', () => {
     const turnTerminal = item({
       id: 't1',
       sequence: 3,
@@ -57,7 +57,7 @@ describe('a terminal turn never renders a working activity', () => {
     });
     const [entry] = buildHarnessTranscript([working, turnTerminal]);
     if (!entry) throw new Error('expected entry');
-    expect(firstActivityStatus(entry)).toBe('failed');
+    expect(firstActivityStatus(entry)).toBe('cancelled');
   });
 
   it('leaves a working activity untouched while the turn is still open', () => {

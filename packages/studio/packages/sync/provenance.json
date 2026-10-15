@@ -1,0 +1,37 @@
+{
+  "commit": "1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c",
+  "files": [
+    {
+      "source": "src/app/collab/node-codec.ts",
+      "sha256": "eab7aef75d3b7dd14378ef60625ccb661e6f35a39f3bed41c78f254089a3abf1"
+    },
+    {
+      "source": "src/app/collab/yjs-sync.ts",
+      "sha256": "e807a218cac686d2f06bef2fb35e3bb015a42a5b3454e0af2806b99ebdd76700"
+    },
+    {
+      "source": "src/app/collab/types.ts",
+      "sha256": "5beaba5b1cb6d67eecffa5b62e48f740d5d8e10588dfeaf84a477760c6a082b7"
+    },
+    {
+      "source": "src/app/collab/tree/layer-tree.ts",
+      "sha256": "0ea5f083068cec74eef4027920e06b8d6fab8e36c2e4a4b48065bed3ccdb6544"
+    },
+    {
+      "source": "src/app/collab/tree/entries.ts",
+      "sha256": "96dc6b1686b6c3a31d1edb1d0d3b07de1dc23fcbdfdd05d5e5460c1fb28a2aa8"
+    },
+    {
+      "source": "src/app/collab/shared-tree/fields.ts",
+      "sha256": "5f8e0405dede870dd1c6638baa3540e59a00f507fb5697a412456c9f1f540d1d"
+    },
+    {
+      "source": "src/app/collab/shared-tree/migration.ts",
+      "sha256": "25181a9550ca8c5a9db9088105f61f6df92764277ea59d4cd5b25209a96e5f49"
+    },
+    {
+      "source": "src/app/collab/shared-tree/sync.ts",
+      "sha256": "d690160a07f5f28a656ce152e00bf60641aeb1bde25458e1212841ceeaf6cb0b"
+    }
+  ]
+}

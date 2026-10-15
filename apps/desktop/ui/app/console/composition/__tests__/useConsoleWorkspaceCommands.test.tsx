@@ -12,6 +12,7 @@ const { mocks, stubs } = vi.hoisted(() => ({
 vi.mock('../../../../features/conversations/public.js', () =>
   stubs(['useHarnessRecoveryCommands', 'useThreadConversationNavigation']));
 vi.mock('../../../../features/orchestration/public.js', () => stubs(['useDelegatedWorkerTabs']));
+vi.mock('../../../../features/studio/public.js', () => stubs(['useCanvasTabCommands']));
 vi.mock('../../../../features/reviews/public.js', () =>
   stubs(['useOpenReviewFinding', 'useReviewFindingComposerAction']));
 vi.mock('../../../../features/terminal/public.js', () => ({

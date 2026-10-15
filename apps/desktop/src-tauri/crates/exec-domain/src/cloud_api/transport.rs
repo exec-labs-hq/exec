@@ -4,6 +4,7 @@ use std::pin::Pin;
 use serde::de::DeserializeOwned;
 
 use super::errors::{cloud_unavailable, server_error};
+use super::profile::IMAGE_ERROR_MAX_BYTES;
 use super::{CloudApiClient, Request};
 use crate::reliability::{ServiceError, SuggestedActionKind};
 
@@ -51,28 +52,60 @@ pub async fn send_authorized(
     bearer_token: &str,
     request: Request<'_>,
 ) -> Result<Vec<u8>, ServiceError> {
+    send_authorized_checked(client, bearer_token, request, || Ok(())).await
+}
+
+/// `send_authorized` with a hook that runs after the request is fully built and
+/// immediately before it is sent. An `Err` means nothing was sent.
+///
+/// A request with an image profile uses the no-redirect image client, its own
+/// remaining deadline, and the profile's response caps. It is sent exactly once.
+pub async fn send_authorized_checked<F>(
+    client: &CloudApiClient,
+    bearer_token: &str,
+    request: Request<'_>,
+    before_dispatch: F,
+) -> Result<Vec<u8>, ServiceError>
+where
+    F: FnOnce() -> Result<(), ServiceError>,
+{
     let url = client.url(request.segments, request.query)?;
-    let mut outgoing = client
-        .http
-        .request(request.method, url)
-        .bearer_auth(bearer_token);
+    let profile = request.profile;
+    let http = if profile.is_some() {
+        &client.image_http
+    } else {
+        &client.http
+    };
+    let mut outgoing = http.request(request.method, url).bearer_auth(bearer_token);
+    if let Some(profile) = profile {
+        outgoing = outgoing.timeout(profile.deadline());
+    }
     for (name, value) in request.headers {
         outgoing = outgoing.header(*name, value);
     }
     if let Some(body) = request.body {
         outgoing = outgoing.json(&body);
     }
+    before_dispatch()?;
     let mut response = outgoing.send().await.map_err(|_| cloud_unavailable())?;
     let status = response.status();
+    let limit = match profile {
+        Some(profile) if status.is_success() => profile.success_max_bytes(),
+        Some(_) => IMAGE_ERROR_MAX_BYTES,
+        None => MAX_RESPONSE_BYTES,
+    };
+    if profile.is_some()
+        && response
+            .content_length()
+            .is_some_and(|declared| declared > limit as u64)
+    {
+        return Err(too_large());
+    }
 
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| cloud_unavailable())? {
-        if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
-            return Err(ServiceError::new(
-                "cloud_response_too_large",
-                "Couldn't load your workspace. Try again.",
-                false,
-            ));
+        if body.len().saturating_add(chunk.len()) > limit {
+            return Err(too_large());
         }
         body.extend_from_slice(&chunk);
     }
@@ -80,4 +113,12 @@ pub async fn send_authorized(
         return Ok(body);
     }
     Err(server_error(status, &body))
+}
+
+fn too_large() -> ServiceError {
+    ServiceError::new(
+        "cloud_response_too_large",
+        "Couldn't load your workspace. Try again.",
+        false,
+    )
 }

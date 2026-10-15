@@ -14,6 +14,8 @@ const callbacks = {
   onJumpToLatest: vi.fn(),
   onStartNewChat: vi.fn(),
   onRetryPersistence: vi.fn(),
+  onRetryLoad: vi.fn(),
+  onCloseConversation: vi.fn(),
 };
 
 async function render(overrides: Partial<ComponentProps<typeof TranscriptViewport>> = {}): Promise<void> {
@@ -104,6 +106,7 @@ test('keeps recovery, loading, working, and empty presentation distinct', async 
 
   await render({ isWorking: true });
   expect(host.textContent).toContain('Working');
+  expect(host.textContent).not.toContain('Ready when you are');
 
   await render();
   expect(host.textContent).toContain('Ready when you are');
@@ -143,4 +146,37 @@ test('renders turn-local persistence fault with reconnect action and omits start
   });
   expect(callbacks.onRetryPersistence).toHaveBeenCalledTimes(1);
   expect(callbacks.onStartNewChat).not.toHaveBeenCalled();
+});
+
+test('an unavailable conversation offers closure instead of a futile load retry', async () => {
+  await render({ error: 'This conversation is no longer available.', conversationUnavailable: true,
+    onRetryLoad: callbacks.onRetryLoad, onCloseConversation: callbacks.onCloseConversation });
+  expect(button('Close tab')).toBeDefined();
+  expect(button('Try again')).toBeUndefined();
+  await act(async () => button('Close tab')?.click());
+  expect(callbacks.onCloseConversation).toHaveBeenCalledOnce();
+});
+
+test('a temporary load failure offers a retry without dismissing the tab', async () => {
+  await render({ error: 'Could not load this coding conversation. Try again.',
+    onRetryLoad: callbacks.onRetryLoad, onCloseConversation: callbacks.onCloseConversation });
+  expect(button('Try again')).toBeDefined();
+  expect(button('Close tab')).toBeUndefined();
+  await act(async () => button('Try again')?.click());
+  expect(callbacks.onRetryLoad).toHaveBeenCalledOnce();
+  expect(callbacks.onCloseConversation).not.toHaveBeenCalled();
+});
+
+test('offers an uncounted jump while reading away from an active response', async () => {
+  const liveResponse = { hasLiveTailAway: true };
+  await render({ hasTranscriptContent: true, ...liveResponse });
+  expect(button('Jump to latest')?.textContent).toBe('Jump to latest');
+  await act(async () => button('Jump to latest')?.click());
+  expect(callbacks.onJumpToLatest).toHaveBeenCalledOnce();
+
+  await render({ hasTranscriptContent: true, pendingItemCount: 2, ...liveResponse });
+  expect(button('Jump to latest')?.textContent).toBe('Jump to latest (2)');
+
+  await render({ hasTranscriptContent: true });
+  expect(button('Jump to latest')).toBeUndefined();
 });

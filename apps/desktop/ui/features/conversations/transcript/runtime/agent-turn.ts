@@ -24,12 +24,13 @@ export async function startAgentTurn(
   let settleEnd: (end: TurnEnd) => void = () => undefined;
   const ended = new Promise<TurnEnd>((resolve) => { settleEnd = resolve; });
   const failed = (message: string): TurnEnd => ({ kind: 'failed', message });
+  let stopping = false;
   const abandonSession = async (error: unknown): Promise<never> => {
     await scope.close(sessionId).catch(() => undefined);
     throw error instanceof Error ? error : new Error("The agent couldn't start. Try again.");
   };
   const stream = await listenForAgentTurn(sessionId, settleEnd, failed, onProgress,
-    scope.respond ? onDecision : undefined).catch(abandonSession);
+    scope.respond ? onDecision : undefined, () => stopping).catch(abandonSession);
 
   let closed: Promise<void> | null = null;
   let isClosed = false;
@@ -72,6 +73,7 @@ export async function startAgentTurn(
       await scope.respond(sessionId, requestId, response);
     },
     stop: async () => {
+      stopping = true;
       try {
         await close();
       } catch {

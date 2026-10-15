@@ -2,6 +2,7 @@ import {
   useHarnessRecoveryCommands,
   useThreadConversationNavigation,
 } from '../../../../features/conversations/public.js';
+import { useCanvasTabCommands } from '../../../../features/studio/public.js';
 import { useDelegatedWorkerTabs } from '../../../../features/orchestration/public.js';
 import {
   useBrowserTabCommands,
@@ -81,6 +82,17 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     workspaceTabsRef: workspace.workspaceTabsRef,
   });
+  const canvas = useCanvasTabCommands({
+    activeThreadId: workspace.activeThreadId,
+    setRouteDirect: root.setRouteDirect,
+    setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,
+    setWorkspaceSplit: workspace.setWorkspaceSplit,
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    pinCanvas: conversation.pinCanvas,
+    releaseCanvasPin: conversation.releaseCanvasPin,
+    onError: shell.setRepositoryFlowError,
+  });
   const { createMarkdownTab } = useMarkdownTabCommands({
     activeThread: workspace.activeThread,
     setRouteDirect: root.setRouteDirect,
@@ -155,6 +167,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
   });
 
   return {
+    ...canvas,
     ...agentSessions,
     ...terminalDelivery,
     createBrowserTab,

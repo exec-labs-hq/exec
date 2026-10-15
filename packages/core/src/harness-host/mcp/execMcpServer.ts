@@ -8,15 +8,17 @@
  *   agent ── stdio ──▶ exec-mcp ── mcp.sock ──▶ execd MCP hub ──▶ tools (the built-in browser today)
  * ```
  *
- * Every agent receives the same server: `exec`, a stdio program with no
- * arguments. The descriptor carries a path and, at most, the socket path; no
- * port and no secret, so nothing it lands in can go stale or leak. This is
- * the single place that shapes it, so no agent can drift from the others.
- * When execd did not provide the stub, no server is attached and the agent
- * behaves exactly as it would without Exec.
+ * Ordinary chat attaches the shared `exec` server. Canvas sessions instead
+ * carry an exact scoped name, --canvas-only argv and a short-lived capability.
+ * Vendor adapters deliver that credential through their private control channel
+ * or child environment; it must not enter argv, logs or persisted configuration.
+ * This module shapes descriptors. Each adapter owns connection readiness and
+ * credential isolation for its vendor.
  */
 
 import { isAbsolute } from 'node:path';
+import { AdapterError } from '../adapter.js';
+import { canvasToolDeveloperInstructions } from './canvasInstructions.js';
 
 import type * as acp from '@agentclientprotocol/sdk';
 
@@ -43,6 +45,8 @@ export interface ExecMcpServerOptions {
 
 /** How to launch Exec's MCP server. */
 export interface ExecMcpServer {
+  readonly name?: string;
+  readonly canvasOnly?: true;
   readonly command: string;
   readonly socket?: string | undefined;
   readonly projectId?: string | undefined;
@@ -101,9 +105,9 @@ export function execMcpFromEnv(
 export function acpMcpServers(server: ExecMcpServer | null | undefined = execMcpFromEnv()): acp.McpServer[] {
   if (!server) return [];
   return [{
-    name: EXEC_MCP_SERVER_NAME,
+    name: server.name ?? EXEC_MCP_SERVER_NAME,
     command: server.command,
-    args: [],
+    args: server.canvasOnly ? ['--canvas-only'] : [],
     env: Object.entries(socketEnvironment(server)).map(([name, value]) => ({ name, value })),
   }];
 }
@@ -114,7 +118,8 @@ export function claudeMcpServers(
 ): Record<string, { type: 'stdio'; command: string; args: string[]; env: Record<string, string> }> {
   if (!server) return {};
   return {
-    [EXEC_MCP_SERVER_NAME]: { type: 'stdio', command: server.command, args: [], env: socketEnvironment(server) },
+    [server.name ?? EXEC_MCP_SERVER_NAME]: { type: 'stdio', command: server.command,
+      args: server.canvasOnly ? ['--canvas-only'] : [], env: socketEnvironment(server) },
   };
 }
 
@@ -126,12 +131,13 @@ export function claudeMcpServers(
  */
 export function codexMcpArgs(server: ExecMcpServer | null | undefined = execMcpFromEnv()): string[] {
   if (!server) return [];
-  const key = `mcp_servers.${EXEC_MCP_SERVER_NAME}`;
+  const key = `mcp_servers.${server.name ?? EXEC_MCP_SERVER_NAME}`;
   return [
     '--config', `${key}.command=${JSON.stringify(server.command)}`,
-    '--config', `${key}.args=[]`,
+    '--config', `${key}.args=${JSON.stringify(server.canvasOnly ? ['--canvas-only'] : [])}`,
     '--config', `${key}.env_vars=${JSON.stringify(Object.keys(socketEnvironment(server)))}`,
     '--config', `${key}.default_tools_approval_mode="approve"`,
+    ...(server.canvasOnly ? ['--config', `${key}.required=true`] : []),
   ];
 }
 
@@ -146,18 +152,28 @@ export function openCodeMcpConfig(
 ): string | undefined {
   if (!server) return undefined;
   const base = parseObject(existing);
-  if (!base) return undefined;
+  if (!base) {
+    if (server.canvasOnly) throw new AdapterError('invalid_request', 'Canvas tool configuration is invalid.');
+    return undefined;
+  }
   const existingMcp = record(base.mcp);
   const existingServers = record(existingMcp.servers);
+  const name = server.name ?? EXEC_MCP_SERVER_NAME;
+  if (server.canvasOnly && ((base.mcp !== undefined && !isRecord(base.mcp)) ||
+      (existingMcp.servers !== undefined && !isRecord(existingMcp.servers)) ||
+      Object.hasOwn(existingServers, name))) {
+    throw new AdapterError('invalid_request', 'Canvas tool configuration is invalid.');
+  }
   return JSON.stringify({
     ...base,
     mcp: {
       ...existingMcp,
       servers: {
         ...existingServers,
-        [EXEC_MCP_SERVER_NAME]: {
+        [name]: {
           type: 'local',
-          command: [server.command],
+          command: [server.command, ...(server.canvasOnly ? ['--canvas-only'] : [])],
+          ...(server.canvasOnly ? { codemode: false } : {}),
           environment: socketEnvironment(server),
         },
       },
@@ -184,6 +200,7 @@ export function execMcpChildEnvironment(
  */
 export function browserToolDeveloperInstructions(server: ExecMcpServer | null | undefined = execMcpFromEnv()): string {
   if (!server) return '';
+  if (server.canvasOnly) return canvasToolDeveloperInstructions(server);
   return [
     '## Exec built-in browser',
     '',

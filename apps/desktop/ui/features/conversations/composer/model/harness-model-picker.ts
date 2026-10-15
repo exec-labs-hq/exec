@@ -24,6 +24,8 @@ export interface HarnessModelPickerProps {
   onModelChange: (modelId: string) => void;
   onRetryModels?: () => void;
   onOpenAgentSettings: () => void;
+  /** Icon-only triggers; the full text moves into a tooltip (contracts 4.7). */
+  compact?: boolean;
 }
 
 /** A setup prompt is accurate only after the agent catalog has settled. */

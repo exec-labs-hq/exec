@@ -32,11 +32,11 @@ export function ComposerOperationStrip({ status, layout = 'docked' }: {
   // While working, the latest step is the row itself, so the drawer holds only the steps before it.
   const items = status.activities.items;
   const latest = items.at(-1);
-  const asStep = status.state === 'working' && !status.decision && latest !== undefined;
+  const asStep = status.summaryMode !== 'phase' && status.state === 'working' && !status.decision && latest !== undefined;
   const log = asStep ? { ...status.activities, items: items.slice(0, -1) } : status.activities;
   const canExpand = !status.decision && (log.items.length > 0 || log.omitted > 0);
   const expanded = open && canExpand;
-  return <div ref={root} role="group" aria-label="Document progress"
+  return <div ref={root} role="group" aria-label={status.progressLabel ?? 'Document progress'}
     onKeyDown={(event) => {
       if (event.key !== 'Escape' || !expanded) return;
       event.stopPropagation();

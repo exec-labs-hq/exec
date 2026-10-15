@@ -6,7 +6,7 @@ import {
   workspaceComposerDockInsets,
 } from '../workspace-composer-layout.js';
 
-type Tab = { id: string; kind: 'chat' | 'terminal' | 'edit' | 'markdown' | 'browser' | 'computer' | 'output' };
+type Tab = { id: string; kind: 'chat' | 'terminal' | 'edit' | 'markdown' | 'browser' | 'computer' | 'output' | 'canvas' };
 
 const chat: Tab = { id: 'chat', kind: 'chat' };
 const terminal: Tab = { id: 'terminal', kind: 'terminal' };
@@ -48,4 +48,12 @@ test('the composer dock occupies only its owning split pane', () => {
   assert.deepEqual(workspaceComposerDockInsets('terminal', 'chat', 1000, 420), { left: 421, right: 0 });
   assert.equal(workspaceComposerDockInsets(null, 'chat', 1000, 420), null);
   assert.equal(workspaceComposerDockInsets('chat', 'chat', 0, null), null);
+});
+
+const canvas: Tab = { id: 'canvas', kind: 'canvas' };
+test('another visible eligible tab owns the dock before a focused or preferred canvas', () => {
+  assert.equal(resolveWorkspaceComposerOwner([chat, canvas], canvas, canvas), chat);
+  assert.equal(resolveWorkspaceComposerOwner([canvas, document], canvas, null), document);
+  assert.equal(resolveWorkspaceComposerOwner([terminal, canvas], terminal, null), canvas);
+  assert.equal(resolveWorkspaceComposerOwner([canvas], canvas, null), canvas);
 });

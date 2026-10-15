@@ -31,8 +31,8 @@ export function DiffToolbar({ breadcrumb, content, mode, onModeChange, split, on
       <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => onSplitChange(true)} aria-pressed={split}>Split</button>
       <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => void navigator.clipboard.writeText(content)}>Copy</button>
       <div className="flex overflow-hidden rounded-card border border-border">
-        <button type="button" className={'px-2 py-1 ' + (mode === 'diff' ? 'bg-accent text-foreground' : '')} onClick={() => onModeChange('diff')}>Diff</button>
-        <button type="button" className={'px-2 py-1 ' + (mode === 'edit' ? 'bg-accent text-foreground' : '')} onClick={() => onModeChange('edit')}>Edit</button>
+        <button type="button" className={'px-2 py-1 ' + (mode === 'diff' ? 'bg-accent text-foreground' : 'interactive-surface')} onClick={() => onModeChange('diff')}>Diff</button>
+        <button type="button" className={'px-2 py-1 ' + (mode === 'edit' ? 'bg-accent text-foreground' : 'interactive-surface')} onClick={() => onModeChange('edit')}>Edit</button>
       </div>
     </div>
   );

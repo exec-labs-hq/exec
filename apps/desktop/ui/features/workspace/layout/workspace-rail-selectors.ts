@@ -21,19 +21,23 @@ export function nextWorkspaceRailVisibility(
   return side === 'left'
     ? {
         sidebarOpen: open,
-        filesPanelOpen: hasWorkspaceSplit && open ? false : current.filesPanelOpen,
+        filesPanelOpen: open && hasWorkspaceSplit ? false : current.filesPanelOpen,
       }
     : {
-        sidebarOpen: hasWorkspaceSplit && open ? false : current.sidebarOpen,
+        sidebarOpen: open && hasWorkspaceSplit ? false : current.sidebarOpen,
         filesPanelOpen: open,
       };
 }
 
-/** A split never renders both outer rails, including after a live refresh. */
+/** Only a visible split limits the workspace to one outer rail. Closing the split restores both rails. */
 export function reconcileWorkspaceRailVisibility(
   current: WorkspaceRailVisibility,
   hasWorkspaceSplit: boolean,
+  previousHasWorkspaceSplit?: boolean,
 ): WorkspaceRailVisibility {
+  if (previousHasWorkspaceSplit && !hasWorkspaceSplit) {
+    return { sidebarOpen: true, filesPanelOpen: true };
+  }
   return hasWorkspaceSplit && current.sidebarOpen && current.filesPanelOpen
     ? { sidebarOpen: true, filesPanelOpen: false }
     : current;

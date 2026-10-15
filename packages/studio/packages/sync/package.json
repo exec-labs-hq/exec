@@ -1,0 +1,20 @@
+{
+  "name": "@exec-studio/sync",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./codec": "./src/codec.ts",
+    "./layer-tree": "./src/tree/layer-tree.ts",
+    "./tree/*": "./src/shared-tree/*.ts"
+  },
+  "dependencies": {
+    "@exec-studio/core": "*",
+    "@exec-studio/scene-graph": "*",
+    "es-toolkit": "^1.52.0",
+    "valibot": "^1.5.0",
+    "yjs": "^13.6.32"
+  }
+}

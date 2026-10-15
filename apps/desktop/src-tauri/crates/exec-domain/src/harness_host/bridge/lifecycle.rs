@@ -71,7 +71,7 @@ impl HarnessHostBridge {
             .write_all(hello.as_bytes())
             .and_then(|()| stdin.flush())
         {
-            kill_tree(&mut child);
+            let _ = kill_tree(&mut child);
             return Err(format!("failed to greet the coding agent host: {error}"));
         }
 
@@ -91,15 +91,15 @@ impl HarnessHostBridge {
         let (ready, reader) = match handshake_receiver.recv_timeout(HANDSHAKE_TIMEOUT) {
             Ok((Ok(ready), reader)) => (ready, reader),
             Ok((Err(error), _reader)) => {
-                kill_tree(&mut child);
+                let _ = kill_tree(&mut child);
                 return Err(error);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                kill_tree(&mut child);
+                let _ = kill_tree(&mut child);
                 return Err("the coding agent host did not start in time".into());
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                kill_tree(&mut child);
+                let _ = kill_tree(&mut child);
                 return Err("the coding agent host stopped before it was ready".into());
             }
         };
@@ -118,6 +118,7 @@ impl HarnessHostBridge {
             shutting_down: Mutex::new(false),
             terminal: AtomicBool::new(false),
             reader_finished: (Mutex::new(true), Condvar::new()),
+            stop: StopWitness::new(),
             next_request_id: Mutex::new(0),
             quarantined_sessions: Mutex::new(HashSet::new()),
             active_turns: Mutex::new(HashMap::new()),

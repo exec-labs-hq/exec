@@ -43,7 +43,7 @@ function ToolbarButton({
         tabIndex={tabIndex}
         onMouseDown={(event) => event.preventDefault()}
         onClick={onClick}
-        className={`grid h-7 w-7 shrink-0 place-items-center rounded-compact-control text-muted-foreground outline-none transition-colors duration-(--duration-fast) enabled:hover:bg-muted enabled:hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent disabled:opacity-40 ${className}`}
+        className={`grid h-7 w-7 shrink-0 place-items-center rounded-compact-control text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface enabled:hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-agent disabled:opacity-40 ${className}`}
       >
         <Icon icon={control.glyph} size="xsm" color="inherit" strokeWidth={2.25} />
       </button>

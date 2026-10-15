@@ -15,6 +15,13 @@ apps/desktop/src-tauri/binaries/
 apps/desktop/src-tauri/resources/exec-harness/
 # TS incremental compile cache (restore: `make typecheck`).
 *.tsbuildinfo
+# Studio declarations are emitted to dist/declarations by tsconfig.build.json.
+# Preserve the handwritten DOM ambient declaration alongside its sources.
+packages/studio/packages/scene-graph/src/**/*.d.ts
+packages/studio/packages/scene-graph/src/**/*.d.ts.map
+packages/studio/packages/dom-css/src/**/*.d.ts
+packages/studio/packages/dom-css/src/**/*.d.ts.map
+!packages/studio/packages/dom-css/src/cssom.d.ts
 # Tauri-generated JSON schemas (restore: regenerated on `tauri build`/`dev`).
 apps/desktop/src-tauri/gen/schemas/
 
@@ -58,3 +65,4 @@ Thumbs.db
 !.exec/memory/
 .exec/memory/*
 !.exec/memory/*.md
+temp/

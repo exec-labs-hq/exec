@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use exec_mcp_protocol::framing::{write_line, Line, LineReader};
-use exec_mcp_protocol::hello::{HelloFrame, HELLO_VERSION};
 use exec_mcp_protocol::jsonrpc::{self, Incoming};
-use exec_mcp_protocol::limits::{HELLO_TIMEOUT, WRITE_TIMEOUT};
 use exec_mcp_protocol::tool::ToolError;
 use serde_json::Value;
 
+use crate::handshake::handshake;
+use crate::mode::RelayMode;
 use crate::offline;
 use crate::output::Output;
 
@@ -44,11 +44,17 @@ struct State {
 }
 
 impl Link {
-    pub(crate) fn open(path: &Path, output: &Output) -> Result<Self, Refusal> {
+    pub(crate) fn open(path: &Path, output: &Output, mode: &RelayMode) -> Result<Self, Refusal> {
+        mode.validate().map_err(|message| {
+            Refusal::Rejected(ToolError::new(
+                exec_mcp_protocol::tool::ErrorCode::NotAllowed,
+                message,
+            ))
+        })?;
         let stream = UnixStream::connect(path).map_err(|_| Refusal::Unreachable)?;
         let mut input = BufReader::new(stream.try_clone().map_err(|_| Refusal::Unreachable)?);
         let mut lines = LineReader::default();
-        handshake(&stream, &mut input, &mut lines)?;
+        handshake(&stream, &mut input, &mut lines, mode)?;
         stream
             .set_read_timeout(None)
             .map_err(|_| Refusal::Unreachable)?;
@@ -110,57 +116,6 @@ impl Drop for Link {
     }
 }
 
-/// The hello this process sends, from its environment.
-///
-/// The token is the conversation capability Exec started this agent with. It
-/// is read here and sent once, in the hello, and nowhere else.
-fn hello_from(
-    env: &dyn Fn(&str) -> Option<String>,
-    cwd: impl Fn() -> Option<String>,
-) -> HelloFrame {
-    let set = |name: &str| env(name).filter(|value| !value.trim().is_empty());
-    HelloFrame::Hello {
-        v: HELLO_VERSION,
-        token: set("EXEC_MCP_TOKEN"),
-        client: Some(concat!("exec-mcp/", env!("CARGO_PKG_VERSION")).to_owned()),
-        project_id: set("EXEC_PROJECT_ID").or_else(|| set("EXEC_MCP_PROJECT_ID")),
-        workspace_path: set("EXEC_WORKSPACE_PATH")
-            .or_else(|| set("EXEC_MCP_WORKSPACE_PATH"))
-            .or_else(cwd),
-        harness_id: set("EXEC_HARNESS_ID"),
-    }
-}
-
-fn handshake(
-    stream: &UnixStream,
-    input: &mut BufReader<UnixStream>,
-    lines: &mut LineReader,
-) -> Result<(), Refusal> {
-    let unreachable = |_| Refusal::Unreachable;
-    stream
-        .set_write_timeout(Some(WRITE_TIMEOUT))
-        .map_err(unreachable)?;
-    stream
-        .set_read_timeout(Some(HELLO_TIMEOUT))
-        .map_err(unreachable)?;
-    let hello = hello_from(&|name| std::env::var(name).ok(), || {
-        std::env::current_dir()
-            .ok()
-            .and_then(|path| path.to_str().map(String::from))
-    });
-    write_line(&mut &*stream, &hello).map_err(unreachable)?;
-    let Line::Message(reply) = lines.read(input).map_err(unreachable)? else {
-        return Err(Refusal::Unreachable);
-    };
-    match serde_json::from_slice::<HelloFrame>(&reply) {
-        Ok(HelloFrame::Welcome { v: HELLO_VERSION }) => Ok(()),
-        Ok(HelloFrame::Rejected { code, message }) => {
-            Err(Refusal::Rejected(ToolError::new(code, message)))
-        }
-        _ => Err(Refusal::Unreachable),
-    }
-}
-
 /// Deliver the hub's replies and notifications to the agent until the link
 /// closes, then answer everything still pending so no request is left hanging.
 fn read_replies(
@@ -201,31 +156,4 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-#[cfg(test)]
-mod hello_tests {
-    use super::{hello_from, HelloFrame};
-
-    fn token_of(hello: HelloFrame) -> Option<String> {
-        match hello {
-            HelloFrame::Hello { token, .. } => token,
-            _ => unreachable!(),
-        }
-    }
-
-    #[test]
-    fn the_capability_in_the_environment_is_sent_in_the_hello() {
-        let env = |name: &str| (name == "EXEC_MCP_TOKEN").then(|| "secret".to_string());
-        assert_eq!(
-            token_of(hello_from(&env, || None)).as_deref(),
-            Some("secret")
-        );
-    }
-
-    #[test]
-    fn no_capability_or_a_blank_one_sends_no_token() {
-        assert_eq!(token_of(hello_from(&|_| None, || None)), None);
-        assert_eq!(token_of(hello_from(&|_| Some("  ".into()), || None)), None);
-    }
 }

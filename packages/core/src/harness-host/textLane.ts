@@ -2,7 +2,7 @@ import type { AdapterEvent } from './adapter.js';
 import type { HarnessEvent } from './protocol.js';
 
 /**
- * Visible assistant text, delivered without gaps and without stalling anyone.
+ * Visible assistant text and reasoning, delivered without gaps and without stalling anyone.
  *
  * The outbound pipe admits one frame at a time and serves transient frames last,
  * so a delta offered while anything else is queued is refused. Those refusals
@@ -28,7 +28,7 @@ import type { HarnessEvent } from './protocol.js';
 export const MAX_PENDING_TEXT_BYTES = 256 * 1024;
 export const MAX_PENDING_TEXT_SEGMENTS = 64;
 
-type MessageDelta = Extract<HarnessEvent, { kind: 'message_delta' }>;
+type TextDelta = Extract<HarnessEvent, { kind: 'message_delta' | 'reasoning_delta' }>;
 
 /** One contiguous run of text for one message, in one turn, of one generation. */
 interface PendingSegment {
@@ -41,6 +41,8 @@ interface PendingSegment {
   eventId: string;
   readonly bindingGeneration: number;
   readonly execTurnId: string | undefined;
+  /** Answer text and reasoning are distinct streams and never merge. */
+  readonly kind: TextDelta['kind'];
   readonly itemId: string;
   text: string;
 }
@@ -67,8 +69,8 @@ export interface TextLaneObserver {
   overflowed(sessionId: string, itemId: string, bytes: number, segments: number): void;
 }
 
-function isMessageDelta(event: HarnessEvent): event is MessageDelta {
-  return event.kind === 'message_delta';
+function isTextDelta(event: HarnessEvent): event is TextDelta {
+  return event.kind === 'message_delta' || event.kind === 'reasoning_delta';
 }
 
 export class HarnessTextLane {
@@ -86,7 +88,7 @@ export class HarnessTextLane {
    * every later fragment joins the queue rather than overtaking it.
    */
   deliver(sessionId: string | null, event: AdapterEvent): void {
-    if (sessionId === null || !isMessageDelta(event.event)) {
+    if (sessionId === null || !isTextDelta(event.event)) {
       this.transport.tryEmit(sessionId, event);
       return;
     }
@@ -130,7 +132,7 @@ export class HarnessTextLane {
     return this.buffers.get(sessionId)?.bytes ?? 0;
   }
 
-  private hold(sessionId: string, event: AdapterEvent, delta: MessageDelta): void {
+  private hold(sessionId: string, event: AdapterEvent, delta: TextDelta): void {
     const buffer = this.buffers.get(sessionId)
       ?? { segments: [], bytes: 0, abandonedItemId: null, flushing: false, drained: [] };
     this.buffers.set(sessionId, buffer);
@@ -146,6 +148,7 @@ export class HarnessTextLane {
     // generation belongs to a session that no longer exists.
     if (
       last
+      && last.kind === delta.kind
       && last.itemId === delta.itemId
       && last.execTurnId === event.execTurnId
       && last.bindingGeneration === event.bindingGeneration
@@ -156,6 +159,7 @@ export class HarnessTextLane {
         eventId: event.eventId,
         bindingGeneration: event.bindingGeneration,
         execTurnId: event.execTurnId,
+        kind: delta.kind,
         itemId: delta.itemId,
         text: delta.text,
       });
@@ -204,7 +208,7 @@ export class HarnessTextLane {
           eventId: segment.eventId,
           bindingGeneration: segment.bindingGeneration,
           ...(segment.execTurnId === undefined ? {} : { execTurnId: segment.execTurnId }),
-          event: { kind: 'message_delta', itemId: segment.itemId, text: segment.text },
+          event: { kind: segment.kind, itemId: segment.itemId, text: segment.text },
         });
         if (!accepted) {
           // Refused while the pipe reported itself idle: it is closed or has

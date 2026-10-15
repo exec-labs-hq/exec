@@ -142,3 +142,24 @@ See `apps/desktop/src-tauri/src/fs.rs`.
 No path outside a registered root may be read or written by the app.
 
 Atomic saves must preserve destination file permissions.
+
+## 9. Canvas JSX execution
+
+Agent-supplied JSX executes in a fresh QuickJS WebAssembly interpreter inside a
+disposable Worker. The renderer and its helpers live in that interpreter; only
+serialized input and output cross into the Node host. No Node objects, host
+callbacks, module loader, network API or timers are installed in the guest.
+Dynamic expressions, helper functions and loops remain supported.
+
+The interpreter bounds guest allocations to 256 MiB and stack to 512 KiB.
+Execution has a five-second interrupt deadline and finite
+instruction checks and Promise-job budgets; the host terminates the Worker
+after six seconds. Existing input/output and graph-count limits still apply.
+Node VM contexts and Worker heap limits alone are not an execution security
+boundary, especially for external typed-array allocations.
+
+The packaged host embeds the interpreter Worker and WASM bytes, so execution
+does not fetch code or depend on a development compiler at runtime. Keep
+interpreter dependencies pinned and review security updates. This boundary
+reduces exposure to the Node host; it does not claim immunity to defects in the
+interpreter, WebAssembly runtime or trusted renderer.

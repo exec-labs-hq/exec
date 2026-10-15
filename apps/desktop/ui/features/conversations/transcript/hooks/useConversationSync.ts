@@ -22,14 +22,14 @@ import {
 } from '../model/ledger.js';
 import {
   applyDeltaFragments,
-  eventMessageDelta,
+  eventDeltaFragment,
   newestAssistantSequence,
   type DeltaFragment,
   type TurnDeltaTail,
 } from '../model/stream.js';
 import { snapshotForConversationCache } from '../model/snapshot.js';
 import { retainPersistenceFault, type PersistenceFault } from '../model/current-recovery.js';
-
+import { useFinalizingConversationRefresh } from './useFinalizingConversationRefresh.js';
 
 interface ConversationSyncOptions {
   conversationId: string;
@@ -58,6 +58,8 @@ export function useConversationSync({
   const [harnessId, setHarnessId] = useState<string | null>(() => seed?.binding.harnessId ?? null);
   const [initialLoading, setInitialLoading] = useState(() => !seed && Boolean(conversationId));
   const [error, setError] = useState<string | null>(null);
+  const [conversationUnavailable, setConversationUnavailable] = useState(false);
+  const retryLoadRef = useRef<() => void>(() => {});
   const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>([]);
   const pendingDeltasRef = useRef<DeltaFragment[]>([]);
   const [incompleteTurns, setIncompleteTurns] = useState<Set<string>>(() => new Set());
@@ -91,6 +93,7 @@ export function useConversationSync({
     notifyStateChange(nextState);
     setInitialLoading(!initial && Boolean(conversationId));
     setError(null);
+    setConversationUnavailable(false);
     setDeltaTails([]);
     setIncompleteTurns(new Set());
     setPersistenceFailure(null);
@@ -113,6 +116,7 @@ export function useConversationSync({
           setState(snapshot.binding.state);
           notifyStateChange(snapshot.binding.state);
           setInitialLoading(false);
+          setError(null);
           onSnapshotLoaded?.(snapshot);
           onInitialSnapshotLoaded?.();
           return;
@@ -151,9 +155,16 @@ export function useConversationSync({
             setTurns((current) => mergeHarnessLedgerTurns(current, tail.turns));
           }
           setSubagentTasks(tail.tasks ?? []);
+          setError(null);
         }
-      } catch {
-        if (!cancelled) setError('Could not load this coding conversation. Try opening it again.');
+      } catch (reason) {
+        if (cancelled) return;
+        const unavailable = typeof reason === 'object' && reason !== null
+          && 'code' in reason && reason.code === 'conversation_unavailable';
+        setConversationUnavailable(unavailable);
+        setInitialLoading(false);
+        setError(unavailable ? 'This conversation is no longer available.'
+          : 'Could not load this coding conversation. Try again.');
       }
     };
     const scheduleRefresh = (): void => {
@@ -170,6 +181,7 @@ export function useConversationSync({
         }
       });
     };
+    retryLoadRef.current = scheduleRefresh;
     scheduleRefresh();
     const commitDeltas = (): void => {
       deltaCommitHandle = null;
@@ -197,7 +209,7 @@ export function useConversationSync({
     let unlistenPersistenceFailure: (() => void) | undefined;
     void onHarnessEvent((event) => {
       if (event.sessionId !== conversationId) return;
-      const delta = eventMessageDelta(event);
+      const delta = eventDeltaFragment(event);
       if (delta) {
         pendingDeltasRef.current.push(delta);
         scheduleDeltaCommit();
@@ -230,6 +242,7 @@ export function useConversationSync({
     });
     return () => {
       cancelled = true;
+      retryLoadRef.current = () => {};
       if (deltaCommitHandle !== null) window.cancelAnimationFrame(deltaCommitHandle);
       pendingDeltasRef.current = [];
       unlisten?.();
@@ -249,20 +262,10 @@ export function useConversationSync({
     };
   }, [conversationId]);
 
-  useEffect(() => {
-    const hasFinalizing = turns.some((turn) => turn.lifecycleState === 'finalizing');
-    if (!hasFinalizing || !conversationId) return;
-    const timer = window.setTimeout(async () => {
-      try {
-        const tail = await getHarnessConversationPageBefore(conversationId, null);
-        setItems((current) => mergeHarnessLedgerItems(current, tail.items));
-        setTurns((current) => mergeHarnessLedgerTurns(current, tail.turns));
-      } catch {
-        // Ignored; UI watchdog handles fallback
-      }
-    }, 1500);
-    return () => window.clearTimeout(timer);
-  }, [turns, conversationId]);
+  useFinalizingConversationRefresh(conversationId, turns, (nextItems, nextTurns) => {
+    setItems(current => mergeHarnessLedgerItems(current, nextItems));
+    setTurns(current => mergeHarnessLedgerTurns(current, nextTurns));
+  });
 
   return {
     items,
@@ -277,6 +280,8 @@ export function useConversationSync({
     initialLoading,
     error,
     setError,
+    conversationUnavailable: error !== null && conversationUnavailable,
+    retryLoad: () => retryLoadRef.current(),
     deltaTails,
     setDeltaTails,
     incompleteTurns,

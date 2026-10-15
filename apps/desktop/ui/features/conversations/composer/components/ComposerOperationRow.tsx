@@ -49,6 +49,9 @@ export function ComposerOperationRow({ status, step, open, canExpand, panelId, o
       <span className="flex min-w-0 flex-1 items-center gap-2" role="status" aria-live="polite">
         <Leading status={status} />
         <Summary status={status} step={step} />
+        {status.thumbnails?.slice(0, 3).map((thumbnail, index) =>
+          <img key={index} src={thumbnail.src} alt={thumbnail.alt}
+            className="size-5 shrink-0 rounded-sm bg-muted object-cover" />)}
       </span>
     </button>
     <ComposerOperationActions actions={status.actions} always={status.state === 'failed'} />

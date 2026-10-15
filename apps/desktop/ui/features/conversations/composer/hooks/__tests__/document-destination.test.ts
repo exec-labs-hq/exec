@@ -17,6 +17,7 @@ test('aiming at an off-screen document keeps the current chat visible and pins i
   const options = {
     activeThreadId: 'thread', composerOwnerTab: chat, untitledConversationTitle: 'New chat',
     hasMultipleConversations: false, openDocuments: [doc], selectedDocumentTabId: null,
+    releaseCanvasPin: vi.fn(),
     visibleDocuments: [], centreWorkspaceTabs: [chat], workspaceTabs: [chat, doc], pinnedTerminalTabId: null,
     setPinnedDocumentTabId: pin, setPinnedTerminalTabId: vi.fn(),
     openSavedConversation: vi.fn(), createConversation: vi.fn(),

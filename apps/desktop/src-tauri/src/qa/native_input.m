@@ -3,6 +3,29 @@
 #import <WebKit/WebKit.h>
 #import <math.h>
 #import <unistd.h>
+#import <objc/runtime.h>
+
+static void qa_no_legacy_activation(id app, SEL selector, BOOL ignore) {
+  (void)app; (void)selector; (void)ignore;
+}
+static void qa_no_activation(id app, SEL selector) {
+  (void)app; (void)selector;
+}
+
+// Installed only by opted-in QA, before Tauri constructs its event loop.
+// Tao requests activation at launch even when every window is hidden. Block
+// those public application requests within this process, preserving the
+// foreground application rather than activating and restoring it afterward.
+int qa_native_disable_activation(void) {
+  if (!NSThread.isMainThread) return -1;
+  Method legacy = class_getInstanceMethod(NSApplication.class, @selector(activateIgnoringOtherApps:));
+  Method modern = class_getInstanceMethod(NSApplication.class, @selector(activate));
+  if (!legacy) return -1;
+  method_setImplementation(legacy, (IMP)qa_no_legacy_activation);
+  // activate was added in macOS 14; older systems have only the legacy method.
+  if (modern) method_setImplementation(modern, (IMP)qa_no_activation);
+  return 0;
+}
 
 typedef struct {
   long long window_number;
@@ -43,7 +66,9 @@ int qa_native_place(void *raw_window, unsigned int display_id, int show) {
       NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
       if (number.unsignedIntValue == display_id) target = screen;
     }
-    if (!target) return -1;
+    // CoreGraphics can return bounds before AppKit registers the new screen.
+    // The startup worker retries this condition without blocking the event loop.
+    if (!target) return -4;
     NSRect frame = window.frame;
     NSRect screen_frame = target.frame;
     if (frame.size.width > screen_frame.size.width - 100 ||

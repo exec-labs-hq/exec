@@ -848,6 +848,9 @@
         },
         {
           "$ref": "#/definitions/InventoryChangedEvent"
+        },
+        {
+          "$ref": "#/definitions/ReasoningDeltaEvent"
         }
       ]
     },
@@ -1886,6 +1889,29 @@
       ],
       "type": "object"
     },
+    "ReasoningDeltaEvent": {
+      "additionalProperties": false,
+      "description": "Incremental reasoning (\"thinking\") text, appended in `sequence` order. Transient: the durable `item_upsert` with semantic type `assistant.reasoning` and the same `itemId` as its `nativeItemId` is authoritative. Never assistant answer text.",
+      "properties": {
+        "itemId": {
+          "description": "Native item id, so deltas of concurrent items never interleave wrongly.",
+          "type": "string"
+        },
+        "kind": {
+          "const": "reasoning_delta",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "itemId",
+        "text"
+      ],
+      "type": "object"
+    },
     "SessionCloseRequest": {
       "additionalProperties": false,
       "description": "Close the native session. Idempotent.",
@@ -1934,8 +1960,11 @@
           "type": "string"
         },
         "sessionMode": {
-          "const": "tool_free_output",
-          "description": "A short-lived writer with no model tools; final text is read by the host.",
+          "description": "`tool_free_output`: a short-lived writer with no model tools. `canvas_scoped`: a Canvas turn with only that canvas's tools. Create only.",
+          "enum": [
+            "tool_free_output",
+            "canvas_scoped"
+          ],
           "type": "string"
         },
         "threadId": {
@@ -2464,6 +2493,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "0d4b3f12b1f8d26fc1971e3f4dfec49d75085ff1ac154e46260252d070c11a85",
-  "x-protocol-version": 223035154
+  "x-protocol-hash": "eaad26f5e7a4ad048efc36cfb0327a771a5d9ba6417aa766422e8e49aa9a404d",
+  "x-protocol-version": 3937216245
 }

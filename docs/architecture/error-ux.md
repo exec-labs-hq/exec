@@ -75,11 +75,10 @@ Try opening it again.
 Exec needs to restart.
 
 Restart Exec to continue.
-Your projects and files are safe.
 
 [Restart Exec]  [Quit Exec]
 ```
-- Full-area overlay (z-40, `bg-background/90`).
+- Opaque full-window overlay (`z-[100]`, `bg-background`), above Settings and action notices.
 - Shown only after bounded internal recovery has been exhausted.
 - No "Dismiss" button - the session is unrecoverable without a restart.
 
@@ -127,29 +126,42 @@ This is acceptable because it is small, secondary, and technical context that de
 
 ## Error Banners
 
-Use the Astryx `Banner` component from `@astryxdesign/core/Banner`.
-Do not build custom error divs with raw Tailwind classes for user-visible errors.
+Use `ErrorNotice` from `ui/components/ErrorNotice.tsx`. It wraps the Astryx
+`Banner` in an opaque token-based surface and owns action progress, caught action
+failures, and an accessible close control. Do not build custom error divs.
 
 ```tsx
-<Banner
-  status="error"
+<ErrorNotice
   title="Couldn't complete that action"
   description={specificMessage}
-  container="card"
-  isDismissable
   onDismiss={() => clearError()}
 />
 ```
 
 For recoverable errors where a retry is available, add an action:
 ```tsx
-<Banner
-  status="error"
+<ErrorNotice
   title="Couldn't open this conversation"
   description="Try opening it again."
-  endContent={<Button label="Try again" onClick={retry} />}
+  action={{ label: 'Try again', onClick: retry }}
 />
 ```
+
+Return the recovery promise so the action can show progress and handle failure.
+Retries must target the failed feature, account, and resource. Keep message and
+recovery together; replacing or dismissing a message clears its old recovery.
+A late completion must not alter a replacement notice or another workspace.
+Keep recovery callbacks stable for the same target. A different callback target
+starts a fresh notice lifetime, even when its message is identical.
+Dismissal removes only the notice, never unsaved data or a running operation.
+Do not expose raw exceptions or promise that unsaved work survived a fatal error.
+Incompatible versions need update guidance and Quit Exec, rather than a restart
+that would launch the same incompatible version.
+
+Unsaved canvas close offers Save, Ignore, and Cancel. Save flushes and publishes
+the draft. Ignore waits for work already running, releases clients and listeners,
+then removes the draft without starting a save or replaying failed edits. Cancel
+leaves it open. Use distinct Saving and Closing progress copy.
 
 ## Health Banner Copy
 

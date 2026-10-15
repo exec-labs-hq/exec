@@ -1,5 +1,5 @@
 export {
-  AgentSettingsGlyph, BackGlyph, ChevronDownGlyph, ChevronLeftGlyph, ChevronRightGlyph,
+  AgentSettingsGlyph, BackGlyph, ChevronDownGlyph, ChevronLeftGlyph, ChevronRightGlyph, ChevronsDownGlyph, ChevronsUpGlyph,
   CollapseGlyph, CopyGlyph, DarkModeGlyph, DatabaseGlyph, EditGlyph, ForgetGlyph, ForkGlyph, ForwardGlyph,
   HelpGlyph, InfoGlyph, LightModeGlyph, MemoryGlyph, MemoryStickGlyph, NotificationGlyph, OpenRefGlyph, OrchestrationGlyph,
   PanelToggleGlyph, PinGlyph, PriorityUrgentGlyph, ProfileGlyph, SearchGlyph,
@@ -7,11 +7,11 @@ export {
   UsageGlyph, WarningGlyph, WorkspacesRowGlyph,
 } from './navigation.js';
 export {
-  AddRepositoryGlyph, AgentGlyph, ArchiveGlyph, AttachGlyph, BrowserGlyph, CheckGlyph,
+  AddRepositoryGlyph, AgentGlyph, ArchiveGlyph, AttachGlyph, BrowserGlyph, CanvasGlyph, CheckGlyph,
   CodeGlyph, CollapseComposerGlyph, ComputerGlyph, ContextGlyph, ConversationsGlyph, CreatePullRequestGlyph,
   DescribeGlyph, DocumentGlyph, EndGlyph, EventTriggerGlyph, ExpandComposerGlyph, FastForwardGlyph,
   FastGlyph, FeedbackGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph,
-  HarnessGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LaptopGlyph, LockGlyph, LoopGlyph, MicGlyph, ModelGlyph,
+  HarnessGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LaptopGlyph, LockGlyph, LoopGlyph, MicGlyph,
   MoreGlyph, MuteGlyph, NewGlyph, PlanGlyph, ReasoningGlyph, RecentsGlyph, RecoveryGlyph, RefreshGlyph,
   RepositoriesGlyph, RepoGlyph, RunGlyph, ScaffoldGlyph, ScheduleTriggerGlyph, TakeOverGlyph, TargetGlyph,
   TaskConversationGlyph, TasksGlyph, TemplateGlyph, TextModeGlyph, ThreadsGlyph, ToolGlyph,

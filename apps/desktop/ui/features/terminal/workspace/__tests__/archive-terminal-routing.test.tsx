@@ -34,6 +34,7 @@ test('archived terminal tabs are absent from agent lookup and composer destinati
     hasMultipleConversations: false,
     openDocuments: [],
     selectedDocumentTabId: null,
+    releaseCanvasPin: vi.fn(),
     visibleDocuments: [],
     centreWorkspaceTabs: [archived],
     workspaceTabs: [archived, active],

@@ -166,6 +166,7 @@ fn boot_configured(
     // Without this the Harness Host records nothing: execd's stderr is not kept,
     // so a vendor process that exits during startup would leave no evidence.
     let channel = diagnostic_channel();
+    let canvas_grants = crate::mcp::CanvasGrants::new(accounts.clone(), clock.clone());
     let harness = Arc::new(HarnessHostRuntime::with_capabilities(
         store.clone(),
         artifact_root,
@@ -180,8 +181,11 @@ fn boot_configured(
             },
             request_diagnostics: Arc::new(DaemonRequestDiagnostics),
             worker_capability_revoker: delegations.clone(),
+            canvas_mcp: canvas_grants.clone(),
         },
     ));
+    // The runtime owns the registry strongly; the registry holds the runtime weakly (no cycle).
+    let _ = canvas_grants.bind_runtime(Arc::downgrade(&harness));
 
     if let Err(error) = std::fs::create_dir_all(home) {
         eprintln!("[execd] skill publication home skipped: {error}");
@@ -218,10 +222,9 @@ fn boot_configured(
         Some(judge_executor.clone()),
     );
     mcp.registry().register(memory_provider).map_err(boxed)?;
-    mcp.set_authority(crate::mcp::StoreAuthority::with_accounts(
-        store.clone(),
-        clock.clone(),
-        accounts.clone(),
+    mcp.set_authority(crate::mcp::ComposedAuthority::new(
+        crate::mcp::StoreAuthority::with_accounts(store.clone(), clock.clone(), accounts.clone()),
+        canvas_grants.clone(),
     ));
     mcp.registry()
         .register(crate::mcp::LoopsProvider::new(
@@ -242,10 +245,12 @@ fn boot_configured(
         operations,
         loop_runtime: loop_schedule_runtime.clone(),
         session: session.clone(),
-        accounts,
+        accounts: accounts.clone(),
         cloud: cloud.clone(),
         delegations,
-        app_tools: crate::mcp::AppTools::new(mcp.clone()),
+        // [S9 provider] contracts 12.1: AppTools receives the existing account authority, never a rebuilt one.
+        app_tools: crate::mcp::AppTools::new(mcp.clone(), accounts),
+        canvas_grants,
         mcp,
         memory,
         private_roots: private.clone(),

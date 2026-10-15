@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
 
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { useWorkspaceRailControls } from '../layout/useWorkspaceRailControls.js';
@@ -7,7 +7,7 @@ import {
   type WorkspaceRailSide,
   type WorkspaceRailVisibility,
 } from '../layout/workspace-rail-selectors.js';
-import type { WorkspaceSplit } from '../tabs/model/selectWorkspaceLayout.js';
+import { mergeWorkspaceSplit, type WorkspaceSplit } from '../tabs/model/selectWorkspaceLayout.js';
 import { useWorkspaceSplit, type WorkspaceSplitRuntime } from '../tabs/runtime/useWorkspaceSplit.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
@@ -45,7 +45,14 @@ export function useWorkspaceLayout({
   isLive,
   workspaceTabs,
 }: UseWorkspaceLayoutOptions): WorkspaceLayoutRuntime {
-  const [workspaceSplit, setWorkspaceSplit] = useState<WorkspaceSplit | null>(null);
+  const [workspaceSplit, setRawWorkspaceSplit] = useState<WorkspaceSplit | null>(null);
+  const setWorkspaceSplit = useCallback<Setter<WorkspaceSplit | null>>((update) => {
+    setRawWorkspaceSplit((current) => (
+      typeof update === 'function'
+        ? update(current)
+        : mergeWorkspaceSplit(current, update)
+    ));
+  }, []);
   const [pendingWorkspaceSplitFile, setPendingWorkspaceSplitFile] =
     useState<PendingWorkspaceSplitFile | null>(null);
   const [workspaceSplitLeftRatio, setWorkspaceSplitLeftRatio] = useState<number | null>(null);
@@ -57,12 +64,13 @@ export function useWorkspaceLayout({
   const [gitChangesRequest, setGitChangesRequest] = useState(0);
   const [rightWidth, setRightWidth] = useState(300);
   const [sidebarWidth, setSidebarWidth] = useState(260);
+  const { sidebarOpen, rightPanel } = selectWorkspaceRailVisibility(workspaceRailVisibility);
 
   const split = useWorkspaceSplit({
     actions: {
       setContainerWidth: setWorkspaceSplitContainerWidth,
       setLeftRatio: setWorkspaceSplitLeftRatio,
-      setSplit: setWorkspaceSplit,
+      setSplit: setRawWorkspaceSplit,
     },
     state: {
       containerWidth: workspaceSplitContainerWidth,
@@ -71,10 +79,9 @@ export function useWorkspaceLayout({
       tabs: workspaceTabs,
     },
   });
-  const { sidebarOpen, rightPanel } = selectWorkspaceRailVisibility(workspaceRailVisibility);
   const rails = useWorkspaceRailControls({
     hasActiveThread,
-    hasWorkspaceSplit: split.hasWorkspaceSplit,
+    hasWorkspaceSplit: isLive && split.hasWorkspaceSplit,
     isLive,
     port: {
       setGitChangesRequest,

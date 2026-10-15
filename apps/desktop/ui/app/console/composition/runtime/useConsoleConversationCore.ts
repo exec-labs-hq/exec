@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useLoopsRouteContext } from '../../../../features/loops/public.js';
 import {
   useConversationListRefresh,
@@ -89,9 +90,12 @@ export function useConsoleConversationCore({ root, shell, workspace }: ConsoleCo
       openSavedConversation,
       setActiveThreadId: workspace.setActiveThreadId,
       setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,
+      setWorkspaceSplit: workspace.setWorkspaceSplit,
       setWorkspaceTabs: workspace.setWorkspaceTabs,
     },
   });
+
+  useEffect(() => () => composer.releaseCanvasPin(), [root.currentUser?.id, composer.releaseCanvasPin]);
 
   return {
     ...activeTask,

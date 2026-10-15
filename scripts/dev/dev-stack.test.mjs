@@ -104,6 +104,21 @@ test('Desktop mode waits for API readiness and inherits development diagnostics'
   }
 });
 
+// `tauri dev` gives up waiting for the frontend server after 180 seconds, and beforeDevCommand starts it
+// only after the runtime is staged. A cold build takes longer, so staging must finish before tauri starts.
+test('Desktop mode stages the runtime before tauri starts its dev-server wait', async () => {
+  const fixture = await createFixture();
+  try {
+    const { stdout } = await runFixture(fixture, 'desktop', { CURL_EXIT_CODE: '0' });
+    const staged = stdout.indexOf('args=run prepare-execd-bundle');
+    const started = stdout.indexOf('args=run tauri dev');
+    assert.ok(staged !== -1, 'the runtime is never staged');
+    assert.ok(staged < started, 'tauri dev starts before the runtime is staged');
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
 test('normal mode delegates to the foreground supervisor without tmux', async () => {
   const fixture = await createFixture();
   try {

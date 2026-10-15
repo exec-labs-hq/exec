@@ -83,18 +83,28 @@ export function unwrapPayload(value: unknown): string {
 /** Find the message a failed tool is trying to report. */
 export function extractFailureText(value: unknown): string {
   const core = peel(value);
-  const named = failureFromKeys(core, 0);
+  const named = findFailureText(value);
   if (named) return named;
   return (typeof core === 'string' ? core : stringify(core)).trim();
 }
 
-function failureFromKeys(value: unknown, depth: number): string | null {
-  if (depth >= MAX_UNWRAP_DEPTH || !isRecord(value)) return null;
+/** Preserve named errors before a vendor envelope discards sibling fields. */
+export function findFailureText(value: unknown, depth = 0): string | null {
+  if (depth >= MAX_UNWRAP_DEPTH) return null;
+  if (typeof value === 'string') {
+    const structured = parseStructured(value);
+    return structured === undefined ? null : findFailureText(structured, depth + 1);
+  }
+  if (!isRecord(value)) {
+    const inner = envelopeText(value);
+    return inner === undefined ? null : findFailureText(inner, depth + 1);
+  }
   for (const key of ['error', 'stderr', 'message', 'detail']) {
     const candidate = value[key];
     if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
-    const nested = failureFromKeys(peel(candidate), depth + 1);
+    const nested = findFailureText(candidate, depth + 1);
     if (nested) return nested;
   }
-  return null;
+  const inner = envelopeText(value);
+  return inner === undefined ? null : findFailureText(inner, depth + 1);
 }

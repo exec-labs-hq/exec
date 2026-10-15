@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ClerkSessionBridge } from '../ClerkSessionBridge.js';
-import { captureAuthStorageFailure, clearAuthStorageFailure } from '../../../platform/clerk/clerk-storage-state.js';
+import { beginAuthSignOut, captureAuthStorageFailure, clearAuthStorageFailure } from '../../../platform/clerk/clerk-storage-state.js';
 
 const mocks = vi.hoisted(() => ({
   publish: vi.fn(), getToken: vi.fn(), session: {}, user: { id: 'user_1' },
@@ -63,4 +63,17 @@ test('pending logout observed by native FAPI still pauses when Clerk wraps its e
   await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
   await act(async () => mocks.handlers.get('auth:refresh-required')?.());
   expect(mocks.publish).toHaveBeenCalledOnce();
+});
+
+test('an aborted signout restarts refresh even when its scheduled timer elapsed while pending', async () => {
+  mocks.publish.mockResolvedValue({
+    token: 'session-token', expiresAt: Math.floor(Date.now() / 1_000) + 600, organizationId: null,
+  });
+  await act(async () => root.render(<ClerkSessionBridge continuous />));
+  let finish: () => void = () => undefined;
+  await act(async () => { finish = beginAuthSignOut(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+  expect(mocks.publish).toHaveBeenCalledOnce();
+  await act(async () => finish());
+  expect(mocks.publish).toHaveBeenCalledTimes(2);
 });

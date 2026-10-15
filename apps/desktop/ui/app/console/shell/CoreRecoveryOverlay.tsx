@@ -3,7 +3,6 @@ import { ExecRecovery } from './ExecRecovery.js';
 export interface CoreRecoveryOverlayProps {
   state: 'recovering' | 'unavailable' | 'incompatible';
   message: string;
-  onRetry: () => Promise<void>;
   onRestart: () => Promise<void>;
   onQuit: () => Promise<void>;
 }
@@ -12,16 +11,14 @@ export interface CoreRecoveryOverlayProps {
 export function CoreRecoveryOverlay({
   state,
   message,
-  onRetry,
   onRestart,
   onQuit,
 }: CoreRecoveryOverlayProps): React.JSX.Element {
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/90 px-6" role="alert">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background px-6">
       <ExecRecovery
         state={state}
         message={message}
-        onRetry={onRetry}
         onRestart={onRestart}
         onQuit={onQuit}
       />

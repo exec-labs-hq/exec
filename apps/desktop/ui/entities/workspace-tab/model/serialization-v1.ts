@@ -36,6 +36,15 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
         unpinnedIndex: tab.unpinnedIndex,
       };
       switch (tab.kind) {
+        case 'canvas':
+          return {
+            ...base,
+            projectId: tab.projectId,
+            slug: tab.slug,
+            threadId: tab.threadId,
+            pageId: tab.pageId,
+            ...(tab.draft ? { draft: true } : {}),
+          };
         case 'chat':
           return {
             ...base,

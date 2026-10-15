@@ -20,6 +20,7 @@ export async function listenForAgentTurn(
   failed: (message: string) => TurnEnd,
   onProgress?: (progress: TurnProgress) => void,
   onDecision?: (decision: TurnDecision) => void,
+  isStopping: () => boolean = () => false,
 ): Promise<AgentTurnStream> {
   const completedMessages = new Map<string, string>();
   const messageDeltas = new Map<string, string>();
@@ -50,6 +51,7 @@ export async function listenForAgentTurn(
     }
     if (envelope.event.kind === 'turn' && envelope.event.status !== 'started') {
       if (envelope.event.status === 'completed') settleEnd({ kind: 'completed' });
+      else if (envelope.event.status === 'interrupted' && isStopping()) settleEnd({ kind: 'stopped' });
       else settleEnd(failed("The agent couldn't finish. Try again."));
     }
   });

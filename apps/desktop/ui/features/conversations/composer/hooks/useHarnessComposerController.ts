@@ -4,15 +4,17 @@ import { showsPromptDestinationPicker } from '../model/prompt-destination.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
 import { WORK_MODES, type HarnessComposerProps, type HomeWorkMode } from '../model/contracts.js';
 import { useComposerAttachmentInput } from './useComposerAttachmentInput.js';
+import { composerFormClassName, composerNotice, composerPlaceholder } from '../model/form-class.js';
 import { useComposerCommands } from './useComposerCommands.js';
 import { useComposerDraftState } from './useComposerDraftState.js';
+import { useComposerMentions } from './useComposerMentions.js';
+import { useComposerDraftRequest } from './useComposerDraftRequest.js';
 import { useComposerExternalRequests } from './useComposerExternalRequests.js';
 import { useComposerPresentationState } from './useComposerPresentationState.js';
 import { useComposerSubmission } from './useComposerSubmission.js';
 import { useComposerSubmissionState } from './useComposerSubmissionState.js';
 import { useComposerTarget } from './useComposerTarget.js';
 import { useInterruptIntent } from './useInterruptIntent.js';
-import { useComposerDraftRequest } from './useComposerDraftRequest.js';
 /** Composes the existing Composer state owners and exposes ready-to-render leaf props. */
 export function useHarnessComposerController(props: HarnessComposerProps) {
   const layout = props.layout ?? 'docked';
@@ -22,7 +24,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   const contextItems = props.contextItems ?? [];
   const terminalAgents = props.terminalAgents ?? [];
   const captureMode = props.onCapture !== undefined && selectedRepositoryId !== null;
-  const documentTarget = props.documentTarget ?? null;
+  const scopedTarget = props.documentTarget;
   const { attachments, clearDraft, setAttachments, setText, text } = useComposerDraftState({
     initialPastedTextAttachments: props.initialPastedTextAttachments ?? [],
     initialText: props.initialText,
@@ -31,7 +33,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   });
   useComposerDraftRequest({
     request: props.draftRequest, onHandled: props.onDraftRequestHandled,
-    scopedTabId: documentTarget?.tabId ?? props.draftContextId ?? null, text, setText,
+    scopedTabId: scopedTarget?.tabId ?? props.canvasContextTabId ?? props.draftContextId ?? null, text, setText,
   });
   const { sendError, setSendError, setSubmitting, submitting } = useComposerSubmissionState();
   const interrupt = useInterruptIntent({
@@ -45,7 +47,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     activeConversationId: props.activeConversationId,
     activeHarnessId: props.activeHarnessId,
     activeModelId: props.activeModelId,
-    documentTarget: documentTarget !== null,
+    documentTarget: props.documentTarget != null,
     destination: props.destination,
     dismissPicker: () => presentation.setPicker(null),
     layout,
@@ -60,7 +62,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   });
   const commands = useComposerCommands({
     activeConversationId: props.activeConversationId,
-    captureMode: captureMode || documentTarget !== null,
+    captureMode: captureMode || scopedTarget != null,
     harness: target.harness,
     harnessId: target.harnessId,
     isUnavailable: props.isUnavailable,
@@ -91,7 +93,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
   const disabled = props.isSubmitDisabled === true || submitting || commands.preparing || presentation.conversationOpening
     || (props.isUnavailable && !target.terminalDestination)
-    || documentTarget?.busy === true
+    || scopedTarget?.busy === true
     || (!target.harnessId && !target.terminalAgent && !target.terminalDestination);
   const selectedRepository = repositories.find((repository) => repository.id === selectedRepositoryId) ?? null;
   const filteredRepositories = repositories.filter((repository) => repository.name.toLowerCase().includes(presentation.repositorySearch.trim().toLowerCase()));
@@ -107,7 +109,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     contextItems,
     ensureSession: commands.ensureSession,
     harnessId: target.harnessId,
-    documentTarget,
+    documentTarget: props.documentTarget,
     modelId: target.selectedModel,
     modelLabel: target.models.find((model) => model.id === target.selectedModel)?.displayName,
     agentLabel: target.harness?.displayName,
@@ -146,8 +148,12 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     setText,
     submitRequest: props.submitRequest ?? null,
   });
+  const mentions = useComposerMentions({
+    source: props.mentionSource, enabled: !target.terminalAgent && !commands.showCommandPalette,
+    text, setText, inputRef: presentation.inputRef,
+  });
   const handleInputKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (commands.handleCommandKeyDown(event)) return;
+    if (commands.handleCommandKeyDown(event) || mentions.handleKeyDown(event)) return;
     if (event.key === 'Escape' && commands.showCommandPalette) {
       event.preventDefault();
       setText('');
@@ -158,13 +164,6 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       event.currentTarget.form?.requestSubmit();
     }
   };
-  const formClassName = 'relative flex w-full min-w-0 flex-col overflow-visible transition-[border-color,box-shadow,padding] duration-(--duration-medium) ease-emphasized ' +
-    (presentation.controlsExpanded ? '' : 'pb-4 ') +
-    (attachmentInput.dragOver ? 'ring-1 ring-primary/20 ' : '') +
-    (layout === 'home'
-      ? 'rounded-card border bg-card pl-4 pr-1 shadow-home-composer focus-within:shadow-home-composer-focus ' + (presentation.focusCallout || attachmentInput.dragOver ? 'border-primary' : 'border-border-strong focus-within:border-border-strong')
-      : 'rounded-t-dock border border-b-0 border-border-strong bg-card/90 shadow-inset-hairline backdrop-blur-xl focus-within:border-border-strong');
-
   return {
     attachments: {
       attachments,
@@ -185,8 +184,11 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       visibleCommands: commands.visibleCommands,
     } : null,
     dropOverlay: { active: attachmentInput.dragOver },
+    mentionPalette: mentions.palette,
     form: {
-      className: formClassName,
+      className: composerFormClassName({
+        layout, expanded: presentation.controlsExpanded, dragOver: attachmentInput.dragOver, focusCallout: presentation.focusCallout,
+      }),
       onBlur: presentation.onBlur,
       onDragLeave: attachmentInput.handleDragLeave,
       onDragOver: attachmentInput.handleDragOver,
@@ -205,26 +207,22 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       harnessName: target.harness?.displayName ?? null,
       inputRef: presentation.inputRef,
       isStopping: interrupt.isStopping,
-      isWorking: props.isWorking || documentTarget?.onStop !== undefined,
+      isWorking: props.isWorking || scopedTarget?.onStop !== undefined,
       layout,
       onEnterVoice: props.onEnterVoice,
       onInterrupt: interrupt.requestInterrupt,
-      ...(documentTarget?.onStop ? { onStopDocument: documentTarget.onStop } : {}),
+      ...(scopedTarget?.onStop ? { onStopDocument: scopedTarget.onStop } : {}),
       onKeyDown: handleInputKeyDown,
       onPaste: attachmentInput.handlePaste,
       onTextChange: attachmentInput.handleTextChange,
-      placeholder: documentTarget ? `Ask an agent to edit ${documentTarget.title}...` : props.placeholder,
+      placeholder: composerPlaceholder(props.documentTarget, props.placeholder),
       preparing: commands.preparing,
       submitting,
       terminalAgentName: target.terminalAgent?.name ?? null,
       terminalDestinationTitle: target.terminalDestination?.title ?? null,
       text,
     },
-    notice: presentation.homeNotice === 'free-flow'
-      ? 'Free-flow starts work immediately. Plan mode asks your selected agent for a short plan first.'
-      : presentation.homeNotice
-        ? `Choose a repository for ${target.terminalAgent?.name ?? 'this agent'} to work in.`
-        : null,
+    notice: composerNotice(presentation.homeNotice, target.terminalAgent?.name),
     selector: {
       aimedTerminalAgent: target.aimedTerminalAgent,
       destination: pickerDestination,
@@ -250,16 +248,17 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       repositoryOptions: filteredRepositories,
       repositorySearch: presentation.repositorySearch,
       selectedModel: target.selectedModel,
+      selectorAccessory: props.selectorAccessory,
       selectedRepository,
       selectedRepositoryId,
       selectorRef: presentation.selectorRef,
       showRepositorySelector: layout === 'home' && !!props.onRepositoryChange,
       showWorkModeSelector: showWorkModeSelector && selectedRepositoryId !== null,
-      terminalAgents: documentTarget ? [] : target.offeredTerminalAgents,
+      terminalAgents: scopedTarget ? [] : target.offeredTerminalAgents,
       workModes: WORK_MODES,
     },
     statusStrip: {
-      armedSwitch: documentTarget ? null : target.armedSwitch,
+      armedSwitch: scopedTarget ? null : target.armedSwitch,
       layout,
       onConfirmSwitch: target.confirmSwitch,
       onContinueThisChat: target.continueThisChat,
@@ -269,7 +268,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       },
       onKeepThisChat: target.keepThisChat,
       onRetry: sendComposer,
-      pendingSwitch: documentTarget ? null : target.pendingSwitch,
+      pendingSwitch: scopedTarget ? null : target.pendingSwitch,
       sendError: interrupt.failure
         ? { message: interrupt.failure, text: '', title: 'Could not stop the task' }
         : sendError,

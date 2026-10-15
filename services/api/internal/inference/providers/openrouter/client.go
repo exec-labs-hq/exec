@@ -66,6 +66,7 @@ type Client struct {
 	baseURL   string
 	readRetry retry.Config
 	catalog   *catalog
+	images    *cachedCatalog[inference.ImageModel]
 }
 
 var (
@@ -94,7 +95,7 @@ func New(config Config) (*Client, error) {
 	options := []sdk.SDKOption{
 		sdk.WithSecurity(config.APIKey),
 		sdk.WithServerURL(base + "/api/v1"),
-		sdk.WithClient(metaDoer{next: httpClient, referer: config.AppURL, title: config.AppTitle}),
+		sdk.WithClient(metaDoer{next: boundedImageDoer{next: httpClient}, referer: config.AppURL, title: config.AppTitle}),
 		sdk.WithRetryConfig(sendOnce),
 	}
 	reads := readRetry
@@ -107,10 +108,11 @@ func New(config Config) (*Client, error) {
 	}
 	client := &Client{sdk: sdk.New(options...), baseURL: base, readRetry: reads}
 	client.catalog = newCatalog(client.fetchModels, ttl)
+	client.images = newCachedCatalog(client.fetchImageModels, ttl)
 	return client, nil
 }
 
 // Provider describes what this adapter offers, for the inference registry.
 func (c *Client) Provider() inference.Provider {
-	return inference.Provider{Name: Name, Chat: c, Decide: c, Catalog: c}
+	return inference.Provider{Name: Name, Chat: c, Decide: c, Catalog: c, Images: c, ImageCatalog: c}
 }

@@ -1,0 +1,62 @@
+use serde_json::json;
+
+use super::descriptors;
+
+#[test]
+fn layout_catalog_accepts_either_layout_or_child_fields() {
+    let descriptor = descriptors()
+        .into_iter()
+        .find(|tool| tool.name == "canvas_set_layout")
+        .unwrap();
+    let schema = descriptor.input_schema;
+    let required = schema["required"].as_array().unwrap();
+    for request in [
+        json!({"canvas":"cp_one","id":"1:2","layout":{"direction":"HORIZONTAL"}}),
+        json!({"canvas":"cp_one","id":"1:2","child":{"grow":1}}),
+    ] {
+        assert!(
+            required
+                .iter()
+                .all(|field| request.get(field.as_str().unwrap()).is_some()),
+            "a valid layout variant must satisfy the catalog's required fields: {request}"
+        );
+    }
+    assert_eq!(schema["additionalProperties"], json!(false));
+    assert_eq!(schema["properties"]["layout"]["type"], json!("object"));
+    assert_eq!(schema["properties"]["child"]["type"], json!("object"));
+    assert_eq!(
+        schema["anyOf"],
+        json!([
+            {"properties":{"layout":{"minProperties":1}},"required":["layout"]},
+            {"properties":{"child":{"minProperties":1}},"required":["child"]}
+        ])
+    );
+}
+
+#[test]
+fn generate_image_declares_exact_placement_as_a_strict_point() {
+    let descriptor = descriptors()
+        .into_iter()
+        .find(|tool| tool.name == "canvas_generate_image")
+        .unwrap();
+    let at = &descriptor.input_schema["properties"]["at"];
+    assert_eq!(at["type"], json!("object"));
+    assert_eq!(at["required"], json!(["x", "y"]));
+    assert_eq!(at["additionalProperties"], json!(false));
+    assert_eq!(at["properties"]["x"]["type"], json!("number"));
+    assert_eq!(at["properties"]["y"]["type"], json!("number"));
+}
+
+#[test]
+fn static_discovery_tools_do_not_require_a_canvas_id() {
+    let tools = descriptors()
+        .into_iter()
+        .find(|tool| tool.name == "canvas_tools")
+        .unwrap();
+    assert_eq!(tools.input_schema["required"], json!([]));
+    let schema = descriptors()
+        .into_iter()
+        .find(|tool| tool.name == "canvas_tool_schema")
+        .unwrap();
+    assert_eq!(schema.input_schema["required"], json!(["name"]));
+}

@@ -76,6 +76,22 @@ mod tests {
         assert!(handles_harness_stream("harness_session_create"));
         assert!(handles_harness_stream("document_harness_session_close"));
         assert!(!handles_harness_stream("plan_harness_session_send"));
+        for name in [
+            "studio_canvas_harness_create",
+            "studio_canvas_harness_send",
+            "studio_canvas_harness_respond",
+            "studio_canvas_harness_close",
+            "canvas_harness_session_create",
+            "canvas_harness_session_send",
+            "canvas_harness_session_respond",
+            "canvas_harness_session_close",
+        ] {
+            assert!(
+                !handles_harness_stream(name),
+                "{name} is native-only and never generically forwarded"
+            );
+            assert!(!crate::daemon_supervisor::handles_core_unary(name));
+        }
         assert!(!handles_harness_stream("harness_inventory"));
         assert!(!handles_harness_stream("pty_create"));
     }

@@ -7,6 +7,7 @@
  */
 
 import type { HarnessEvent } from './protocol.js';
+import { REASONING_SEMANTIC_TYPE } from './reasoning.js';
 
 export const RUNTIME_RAW_METADATA_LIMIT = 24;
 export const RUNTIME_RAW_VALUE_BYTES = 256;
@@ -163,6 +164,12 @@ export function runtimeEventDraftFromLegacy(event: HarnessEvent): HarnessRuntime
       };
     case 'message_delta':
       return { type: 'content.delta', itemId: event.itemId, payload: { deltaLength: event.text.length } };
+    case 'reasoning_delta':
+      return {
+        type: 'content.delta',
+        itemId: event.itemId,
+        payload: { deltaLength: event.text.length, semanticType: REASONING_SEMANTIC_TYPE },
+      };
     case 'message_completed':
       return {
         type: 'content.delta',

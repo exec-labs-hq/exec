@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile as execFileCallback } from 'node:child_process';
+import { stageStudioRuntime, studioRuntimeBuildPlan } from './stage-studio-runtime.mjs';
 
 const execFile = promisify(execFileCallback);
 
@@ -170,14 +171,17 @@ export async function stageHarnessRuntime(target, {
   assertNativeRuntimeTarget(target);
   const paths = harnessRuntimePaths(root);
   const audioEngine = audioEngineBuildPlan(root, target);
+  const studio = studioRuntimeBuildPlan(root);
   const resolvedRuntime = await realpath(runtimePath);
   await assertExecutable(resolvedRuntime);
   await acquireStageLock(paths);
   try {
     await runCommand(audioEngine.command, audioEngine.args, root);
     await runCommand('npm', ['--prefix', paths.core, 'run', 'build'], root);
+    await runCommand(studio.command, studio.args, root);
     await rm(paths.temporary, REMOVE_OPTIONS);
     await copyRuntimeFiles(paths, resolvedRuntime, audioEngine.source);
+    await stageStudioRuntime(root, paths.temporary);
     await replaceRuntimeDirectory(paths);
   } catch (error) {
     await rm(paths.temporary, REMOVE_OPTIONS);
@@ -191,7 +195,7 @@ export async function stageHarnessRuntime(target, {
 async function main() {
   const target = parseTarget(process.argv.slice(2));
   const destination = await stageHarnessRuntime(target);
-  console.log(`Staged Core and exec-audiod runtime for ${target}: ${destination}`);
+  console.log(`Staged Core, Studio and exec-audiod runtime for ${target}: ${destination}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

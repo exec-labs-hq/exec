@@ -32,6 +32,7 @@ fn usage(services: &Services) -> Result<StorageUsage, ServiceError> {
     exec_domain::storage::measured_storage_size(
         &services.private_roots.root,
         &services.visible_roots.worktrees,
+        &services.visible_roots.drafts,
     )
     .map(StorageUsage::new)
     .map_err(|_| unavailable())

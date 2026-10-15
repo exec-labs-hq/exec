@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use exec_mcp_protocol::tool::{ToolDescriptor, ToolOutcome};
 
-use crate::authority::ConversationScope;
+use crate::authority::{CanvasScope, ConversationScope};
 use serde_json::Value;
 
 /// Who is calling. The listener that accepted the session decides this.
@@ -18,6 +18,8 @@ pub enum Principal {
     LocalUser,
     /// One conversation, proven by the capability its process was started with.
     Conversation(ConversationScope),
+    /// One fixed Canvas turn; it can use only the curated Canvas tools.
+    Canvas(CanvasScope),
 }
 
 /// One routed tool call.

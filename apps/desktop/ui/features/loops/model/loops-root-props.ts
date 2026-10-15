@@ -15,6 +15,8 @@ export interface LoopsRootProps {
   /** Something Home could not carry across, said once when the form opens. */
   draftNotice?: string;
   onNavigate: (route: string) => void;
+  onConfirmLeave: () => Promise<boolean>;
+  onNavigateAfterLeaveConfirmed: (route: string) => void;
   onOpenThread: (threadId: string) => void;
   onOpenWorkspace?: (threadId: string, conversationId: string) => void;
 }

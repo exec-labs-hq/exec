@@ -1,0 +1,28 @@
+import { expect, test } from 'bun:test'
+
+import { exportFigFile, parseFigFile } from '@exec-studio/core/io'
+import { initCodec } from '@exec-studio/core/kiwi'
+import { resolveGeometryPaths } from '@exec-studio/fig/node-change'
+import { SceneGraph } from '@exec-studio/scene-graph'
+
+test('decodes Kiwi ODD geometry as scene even-odd', () => {
+  const paths = resolveGeometryPaths(
+    [{ windingRule: 'ODD', commandsBlob: 0 }],
+    [new Uint8Array([0])]
+  )
+  expect(paths[0].windingRule).toBe('EVENODD')
+})
+
+test('encodes scene even-odd geometry using the Kiwi enum', async () => {
+  await initCodec()
+  const graph = new SceneGraph()
+  graph.createNode('VECTOR', graph.getPages()[0].id, {
+    fillGeometry: [{ windingRule: 'EVENODD', commandsBlob: new Uint8Array([0]) }],
+    strokeGeometry: [{ windingRule: 'NONZERO', commandsBlob: new Uint8Array([0]) }]
+  })
+  const bytes = await exportFigFile(graph)
+  const restored = await parseFigFile(bytes.buffer as ArrayBuffer)
+  const vector = [...restored.getAllNodes()].find((node) => node.type === 'VECTOR')
+  expect(vector?.fillGeometry[0]?.windingRule).toBe('EVENODD')
+  expect(vector?.strokeGeometry[0]?.windingRule).toBe('NONZERO')
+})

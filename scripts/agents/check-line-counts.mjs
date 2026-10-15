@@ -16,6 +16,24 @@ const ROOT = join(__dirname, '../..');
 
 const LINE_LIMIT = 300;
 
+// Only files copied from the pinned engine are exempt. New Studio code retains
+// the normal budget, including new files inside an upstream package.
+function upstreamFiles() {
+  const manifest = join(ROOT, 'packages/studio/fork-files.json');
+  if (!existsSync(manifest)) return new Set();
+  const provenance = JSON.parse(readFileSync(manifest, 'utf8'));
+  if (provenance.upstreamCommit !== '1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c'
+      || !Array.isArray(provenance.files)) {
+    throw new Error('Invalid Studio upstream provenance');
+  }
+  const allowed = /^packages\/(scene-graph|core|kiwi|fig|pen|design-jsx|dom-css|emit)\//;
+  return new Set(provenance.files.filter((file) =>
+    typeof file === 'string' && allowed.test(file)
+    && !file.split('/').some((segment) => segment === '..' || segment === '.')
+  ).map((file) => `packages/studio/${file}`));
+}
+const copiedFiles = upstreamFiles();
+
 function getTrackedFiles() {
   const gitFiles = (args) => execFileSync('git', args, { encoding: 'utf8', cwd: ROOT })
     .split('\0').filter(Boolean);
@@ -25,6 +43,7 @@ function getTrackedFiles() {
   ]);
   return [...paths]
     .filter((file) => /\.(ts|tsx|js|jsx|rs|go)$/.test(file))
+    .filter((file) => !copiedFiles.has(file))
     .filter((file) => !file.includes('node_modules') && !file.includes('target'))
     .map((file) => join(ROOT, file))
     .filter(existsSync);

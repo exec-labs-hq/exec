@@ -11,6 +11,8 @@ mod reconciliation;
 mod repository_observation;
 pub(super) mod rows;
 mod thread_lifecycle;
+// [S9 provider] bounded owned worktree enumeration (contracts 12.4); body is root's byte-copied studio_worktrees.rs.
+mod threads;
 pub(super) mod usage_types;
 mod users;
 mod workspace_loop_info;

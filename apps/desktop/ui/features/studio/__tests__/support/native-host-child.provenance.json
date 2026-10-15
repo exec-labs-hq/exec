@@ -1,0 +1,38 @@
+{
+  "note": "Supervisor measured actual SHA256. The adapted Desktop copy equals the verified upstream plus the declared hunks; no byte-parity-after-edit claim.",
+  "upstream": {
+    "path": "packages/studio/packages/host/tests/child.ts",
+    "sha256": "b565f70be6d2376138b12fc8af296576a21933b3e886b331733d90657e294147",
+    "snapshot": "before/apps/desktop/ui/features/studio/__tests__/support/native-host-child.ts",
+    "snapshotSha256Expected": "b565f70be6d2376138b12fc8af296576a21933b3e886b331733d90657e294147",
+    "snapshotSha256Actual": "b565f70be6d2376138b12fc8af296576a21933b3e886b331733d90657e294147"
+  },
+  "adapted": {
+    "path": "apps/desktop/ui/features/studio/__tests__/support/native-host-child.ts",
+    "sha256": "d49399df6f6b52c0d344938634496afe8994e478b4eb504e46fd25b4c1e54dea",
+    "unifiedDiff": "native-host-child-adaptation.diff"
+  },
+  "hunks": [
+    "H11 LAZY_STUDIO_ROOT",
+    "H12 BUNDLE_CWD",
+    "H13 EXPLICIT_DIRECTORY",
+    "H14 SPAWN_CWD",
+    "H1 CHILD_FAIL_HELPER",
+    "H3 RECORD_BYTE_GUARD",
+    "H4 LINE_ACCEPT",
+    "H5 EVENTS_CAP",
+    "H6 CATCH_AND_TRACK",
+    "H7 SPAWN_ERROR_GUARD",
+    "H8 SETTLED",
+    "H9 MESSAGE_ADMISSION",
+    "H10 EXPOSE"
+  ],
+  "vmSafePathAdaptation": "H11-H14 (contracts 11.10.1): lazy Studio-relative URL only for the unused default/bundleHost path; explicit startChild(blobDir, studioHostDir) validates an absolute directory and uses it as cwd; two-argument port, resource environment and executable unchanged; no URL global replacement.",
+  "hunkConformance": "native-host-child-conformance.test.ts",
+  "hunkConformanceProof": {
+    "log": "proof-logs/native-host-child-ast-conformance.log",
+    "result": "18/18 GREEN",
+    "wallSeconds": 2.083
+  },
+  "decoderLedgerNote": "StringDecoder and finite flush are represented in existing declared H6 CATCH_AND_TRACK adaptation, not a separate H16 ledger item."
+}

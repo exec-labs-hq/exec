@@ -11,6 +11,12 @@ use super::DaemonSupervisor;
 use crate::auth::AuthService;
 
 pub(crate) fn handles_core_unary(name: &str) -> bool {
+    if matches!(
+        name,
+        "authorize_studio_worktree" | "authorize_studio_mcp" | "authorize_studio_worktrees"
+    ) {
+        return false;
+    }
     serde_json::from_value::<UnaryOperationName>(serde_json::Value::String(name.to_owned())).is_ok()
 }
 
@@ -179,6 +185,15 @@ mod tests {
         assert!(handles_core_unary("harness_start_sign_in"));
         assert!(!handles_core_unary("pick_folder"));
         assert!(!handles_core_unary("harness_session_create"));
+    }
+
+    #[test]
+    fn native_studio_authorization_is_not_forwarded_from_a_webview() {
+        assert!(!handles_core_unary("authorize_studio_worktree"));
+        // Canonical 12.4: the two retained-call operations are native-only too, even though they are
+        // generated core operations; a webview must never reach them with a UI-supplied call id.
+        assert!(!handles_core_unary("authorize_studio_mcp"));
+        assert!(!handles_core_unary("authorize_studio_worktrees"));
     }
 
     #[test]

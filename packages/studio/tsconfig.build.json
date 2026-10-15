@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "composite": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "outDir": "dist/declarations",
+    "rootDir": "packages",
+    "tsBuildInfoFile": "dist/declarations/.tsbuildinfo"
+  },
+  "include": [
+    "packages/scene-graph/src/**/*",
+    "packages/core/src/**/*",
+    "packages/kiwi/src/**/*",
+    "packages/fig/src/**/*",
+    "packages/pen/src/**/*",
+    "packages/design-jsx/src/**/*",
+    "packages/dom-css/src/**/*",
+    "packages/emit/src/**/*",
+    "packages/input/src/**/*",
+    "packages/sync/src/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
+}

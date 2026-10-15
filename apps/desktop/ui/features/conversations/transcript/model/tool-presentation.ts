@@ -20,4 +20,7 @@ export {
   presentBlock,
 } from './tool-presentation/blocks.js';
 export { extractFailureText, unwrapPayload } from './tool-presentation/payload.js';
-export { decodeBase64Text, formatByteCount, toolChipText } from './tool-presentation/format.js';
+export { isToolInput, presentToolBlock, toolIoSections } from './tool-presentation/io.js';
+export { presentToolSection } from './tool-presentation/section.js';
+export type { ToolIoSection } from './tool-presentation/io.js';
+export { decodeBase64Text, formatByteCount, toolChipText, toolFailureNote } from './tool-presentation/format.js';

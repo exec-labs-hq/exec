@@ -1,0 +1,427 @@
+{
+  "upstreamCommit": "1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c",
+  "files": [
+    {
+      "source": "packages/vue/src/canvas/context/index.ts",
+      "destination": null,
+      "sha256": "a3d9e2b3a0d4cc48660cbd9ffeb8f20b75242fd471dc7ace2a38a1943030ec84",
+      "disposition": "Vue injection context replaced by explicit factory arguments"
+    },
+    {
+      "source": "packages/vue/src/canvas/drop/use.ts",
+      "destination": "src/drop/use.ts",
+      "sha256": "5dd012366ee37c3849c2e843fd1f6d8fbedf29ae8c246c0a1caa5e8faecb37ad"
+    },
+    {
+      "source": "packages/vue/src/canvas/guides/input.ts",
+      "destination": "src/guides/input.ts",
+      "sha256": "01a5cbecc7e9d79c4fb0920261d5573dab052d2e8d25c356432a03c3b0dde093"
+    },
+    {
+      "source": "packages/vue/src/canvas/index.ts",
+      "destination": "src/index.ts",
+      "sha256": "6b83a89e4cb68d9ef646951437a118211ac4610aea32b8e18881d5bfa14bf61b"
+    },
+    {
+      "source": "packages/vue/src/canvas/labels/edit.ts",
+      "destination": "src/labels/edit.ts",
+      "sha256": "4b5e0870ca9ca2b2d3aadd1c04086ad83ec2318b6dc3c4e416d1331562d35290"
+    },
+    {
+      "source": "packages/vue/src/canvas/pen/drag.ts",
+      "destination": "src/pen/drag.ts",
+      "sha256": "eec7ef305686995695319b30d20d11cd78fceaab57412df41aac6c83f28f7cbf"
+    },
+    {
+      "source": "packages/vue/src/canvas/pen/input.ts",
+      "destination": "src/pen/input.ts",
+      "sha256": "7eed9d6d3e83173a7f4418293b8b7161949f499e622b81e754dc2b9953133474"
+    },
+    {
+      "source": "packages/vue/src/canvas/pointer/use.ts",
+      "destination": "src/pointer.ts",
+      "sha256": "3427a08d4f00899d079a7876f72776f59953756a52f7ccd68794cc0546856746"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/color-space.ts",
+      "destination": "src/surface/color-space.ts",
+      "sha256": "59f8c301af2487e517bbc2acdf2e107e8d9b45c45201eb07247df805b3c119ba"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/gl-surface.ts",
+      "destination": "src/surface/gl-surface.ts",
+      "sha256": "079d78ae337a30528beaa0d4cfd31be16f9121206996ab2a039be4c24831b3e7"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/image-preview.ts",
+      "destination": "src/surface/image-preview.ts",
+      "sha256": "4490d24e7d75f8ea0da0ed00ae89fe0941a17ed90e41c72883863e90ad7580dd"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/kit-loader.ts",
+      "destination": "src/surface/kit-loader.ts",
+      "sha256": "8b9efd6bef8684243579c8b9cedcf36bb17e1de06f0b49daec92cfc6892acacb"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/lifecycle.ts",
+      "destination": "src/surface/lifecycle.ts",
+      "sha256": "aa140e1539fb5463398c36a84b6662a8db5ee3f07af554fd96ef76eab45fcd6e"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/overlays.ts",
+      "destination": "src/surface/overlays.ts",
+      "sha256": "83f1028d3bcb9d61da1adfe5f4962a169defe9a9b70d4cf1ca14ef173d0d355c"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/render-loop.ts",
+      "destination": "src/surface/render-loop.ts",
+      "sha256": "94e8bdf1b41161c0bcffb22de9b9754225fe2f52705bdb962f7738f3f9becfdc"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/resize-observer.ts",
+      "destination": "src/surface/resize-observer.ts",
+      "sha256": "f1d6661956468a6d1f877f7e3f49c4aa46e8eba7ad772360ba36514dfd6dccd8"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/types.ts",
+      "destination": "src/surface/types.ts",
+      "sha256": "4dc382bf73d04f08a7fdb3ae037fa520898f1aeb5c3ffba386692b8395ad6c5d"
+    },
+    {
+      "source": "packages/vue/src/canvas/surface/use.ts",
+      "destination": "src/surface/use.ts",
+      "sha256": "6c4a557a5f29d7e7c293721954954b5929d4daadcbe2bd07cb7e286bea6b2f1f"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/clipboard.ts",
+      "destination": "src/text-edit/clipboard.ts",
+      "sha256": "19ef8fde4009926d8a174489eacf6919bc03e8f0aa5c64f15434929c31b1f448"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/editing.ts",
+      "destination": "src/text-edit/editing.ts",
+      "sha256": "5135aa4ff608ceaf9c1b9e1d27b2d55a7037c594430bcf2568bdf3610cede798"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/formatting.ts",
+      "destination": "src/text-edit/formatting.ts",
+      "sha256": "37f0d1587c5a06851fadd9770f00f69f4d26157ab23d066d69df3310ffef2ec5"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/input.ts",
+      "destination": "src/text-edit/input.ts",
+      "sha256": "bfd7adeb4f33d863eada46eb8845bd3ccb94d0736fa8ceb88694bda00eabf853"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/keyboard.ts",
+      "destination": "src/text-edit/keyboard.ts",
+      "sha256": "149e611eb3ac09d5c2e115af497e1a2fa123821f0c73217d3313178e413f99b8"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/navigation.ts",
+      "destination": "src/text-edit/navigation.ts",
+      "sha256": "f7f33a7642493f27b6d9a1ab8d79aa85b6254e0424843b3ba0281989800ce881"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/textarea.ts",
+      "destination": "src/text-edit/textarea.ts",
+      "sha256": "26128245d499585b5a515f312123024339bf552418bfa5b6b73bbe70134c2222"
+    },
+    {
+      "source": "packages/vue/src/canvas/text-edit/use.ts",
+      "destination": "src/text-edit/use.ts",
+      "sha256": "bb100925a320240ca47d91d95db47f1ca8c8acd7269b7cda20b03f3d53ab14e9"
+    },
+    {
+      "source": "packages/vue/src/canvas/tools/input.ts",
+      "destination": "src/tools/input.ts",
+      "sha256": "93434a025fa663ba968de8fdfc8045c164200523e5b2fb5c8dadb91f58b54659"
+    },
+    {
+      "source": "packages/vue/src/canvas/transform/actions.ts",
+      "destination": "src/transform/actions.ts",
+      "sha256": "fc2cf8759b78e846266c1b96caa67a188669aae77bc6a1a78ad775be63b49ef2"
+    },
+    {
+      "source": "packages/vue/src/canvas/transform/input.ts",
+      "destination": "src/transform/input.ts",
+      "sha256": "fa84e7eeea08e2b27a79716d445f941846e4408bd639f73659e7f73d834a75c7"
+    },
+    {
+      "source": "packages/vue/src/canvas/transform/marquee.ts",
+      "destination": "src/transform/marquee.ts",
+      "sha256": "3730654cda4919a383468a6276593c3aaec2373fb9947c0af9522469c95e59af"
+    },
+    {
+      "source": "packages/vue/src/canvas/transform/pan.ts",
+      "destination": "src/transform/pan.ts",
+      "sha256": "64fd96d12ab5d45b124d6cb89d580a6006bac3aead9a060fa89d3a462ab4fb10"
+    },
+    {
+      "source": "packages/vue/src/canvas/transform/rotation.ts",
+      "destination": "src/transform/rotation.ts",
+      "sha256": "c11c94278cbb9d74591e980c736b4b335b7059c80115b2e7d0616f9e99969361"
+    },
+    {
+      "source": "packages/vue/src/canvas/transform/text-selection.ts",
+      "destination": "src/transform/text-selection.ts",
+      "sha256": "88267efcabceebafcef56e9b551eaf4d153a475fa29c2a2cd532d8ed88f9f058"
+    },
+    {
+      "source": "packages/vue/src/canvas/useCanvasInput.ts",
+      "destination": "src/controller.ts",
+      "sha256": "8f65ea67999f4612461513dbce0a50263804507abeb278476de69caf41a86e74",
+      "destinations": [
+        "src/controller.ts",
+        "src/controller/session.ts",
+        "src/controller/events.ts",
+        "src/controller/measurement.ts",
+        "src/controller/padding.ts",
+        "src/controller/pointer-flow.ts"
+      ]
+    },
+    {
+      "source": "packages/vue/src/canvas/vector-input/bend.ts",
+      "destination": "src/vector/bend.ts",
+      "sha256": "6c4954b1cae019281c2280080bd3b5e8b54b2935d0ae7f3847531c544c4053b0"
+    },
+    {
+      "source": "packages/vue/src/canvas/vector-input/input.ts",
+      "destination": "src/vector/input.ts",
+      "sha256": "e5001f143a67f78076b57b94c5b11922dca58b0812087bd6710b5ea7890ebc87"
+    },
+    {
+      "source": "packages/vue/src/editor/tool-cursor/index.ts",
+      "destination": "src/cursor.ts",
+      "sha256": "d7208299c92d6e622395aa7df7753dbfe29136e2a75cf1f9886e1c77671fdcb0"
+    },
+    {
+      "source": "packages/vue/src/global.d.ts",
+      "destination": "src/global.d.ts",
+      "sha256": "cfaec92835a38c00302e51706f5264a22d8f3170b894204f5ca25b12786d8ebd"
+    },
+    {
+      "source": "packages/vue/src/shared/assets/resize-cursor.svg",
+      "destination": "src/assets/resize-cursor.svg",
+      "sha256": "66b844804f02b4ad761f56fccb14fd4f9d0facb24f7b21148fa12ff0fae5bd57"
+    },
+    {
+      "source": "packages/vue/src/shared/assets/rotate-cursor.svg",
+      "destination": "src/assets/rotate-cursor.svg",
+      "sha256": "c63e5271016224ad6ebacf9f6378b3a543e1cdc8c3430216e16d9a202f673e21"
+    },
+    {
+      "source": "packages/vue/src/shared/dom-events.ts",
+      "destination": "src/dom-events.ts",
+      "sha256": "5da639abb9ba7b529942994079a23e5658baacc51c04c5d320c671c59cab3958"
+    },
+    {
+      "source": "packages/vue/src/shared/input/auto-layout-hover.ts",
+      "destination": "src/gestures/auto-layout-hover.ts",
+      "sha256": "369a75080c37afb7607d1c177efaee08b463a48b337b8f280bb861ea3989b505"
+    },
+    {
+      "source": "packages/vue/src/shared/input/auto-layout.ts",
+      "destination": "src/gestures/auto-layout.ts",
+      "sha256": "351947504f27c623899c9e66896064e5d337f7d8e14d818003d9ebcc55f7469e"
+    },
+    {
+      "source": "packages/vue/src/shared/input/click-count.ts",
+      "destination": "src/gestures/click-count.ts",
+      "sha256": "c9f9d08a68e02ddc0567ef85bd4f5a34b77d9320cc5736b90bddca008e940bd8"
+    },
+    {
+      "source": "packages/vue/src/shared/input/drag-original.ts",
+      "destination": "src/gestures/drag-original.ts",
+      "sha256": "5d9dc925cf5240059c2e0c65b25ac2c129fd099893df450d15728efc1d006e73"
+    },
+    {
+      "source": "packages/vue/src/shared/input/drag-threshold.ts",
+      "destination": "src/gestures/drag-threshold.ts",
+      "sha256": "f2e9a5a8eec960b60306e7fbbeaa31acdd0d893c42650ffeb3c053f0fc88172e"
+    },
+    {
+      "source": "packages/vue/src/shared/input/draw.ts",
+      "destination": "src/gestures/draw.ts",
+      "sha256": "6398ab41a44903deb9ac21619eafe2099bfe18cf94d373f4afae28b02a430cf8"
+    },
+    {
+      "source": "packages/vue/src/shared/input/drop-target.ts",
+      "destination": "src/gestures/drop-target.ts",
+      "sha256": "ef792438afb6b366e5319fa67d011a173de0f004347175d72365a68f66e21477"
+    },
+    {
+      "source": "packages/vue/src/shared/input/duplicate-drag.ts",
+      "destination": "src/gestures/duplicate-drag.ts",
+      "sha256": "8c49dca7dddf0753753b154c9d6d619659da9a0ef66627c131ecaac7d462f0dd"
+    },
+    {
+      "source": "packages/vue/src/shared/input/explicit-snap-targets.ts",
+      "destination": "src/gestures/explicit-snap-targets.ts",
+      "sha256": "ab7b4f1b71902677db7348bfbb41d80ab599cb2a2a6df04fda14648f4e50c7d7"
+    },
+    {
+      "source": "packages/vue/src/shared/input/geometry.ts",
+      "destination": "src/gestures/geometry.ts",
+      "sha256": "df814725934b7cd3a6507ed24b144dba224541c7259417e4b31298b3152b8b76",
+      "destinations": [
+        "src/gestures/geometry.ts",
+        "src/gestures/cursors.ts"
+      ]
+    },
+    {
+      "source": "packages/vue/src/shared/input/gesture.ts",
+      "destination": "src/gestures/gesture.ts",
+      "sha256": "bb85b88778b30f5ba6ec887b348dff7d67b483614cd68fabeeb6f940098097b0"
+    },
+    {
+      "source": "packages/vue/src/shared/input/gradient.ts",
+      "destination": "src/gestures/gradient.ts",
+      "sha256": "ca44f14f817e97f18ab8043f566a10f4586b70ce0ad01eeb39addb8985644582"
+    },
+    {
+      "source": "packages/vue/src/shared/input/move-snap.ts",
+      "destination": "src/gestures/move-snap.ts",
+      "sha256": "c93ca2d5759bc4e54354f492944a550fbcc30bcde63514a90c48948daec2d940"
+    },
+    {
+      "source": "packages/vue/src/shared/input/move.ts",
+      "destination": "src/gestures/move.ts",
+      "sha256": "3b8dcffd378bb386f295505726466bf74c8386ad8ec7d7b69181e6979684ff21",
+      "destinations": [
+        "src/gestures/move.ts",
+        "src/gestures/move/commit.ts"
+      ]
+    },
+    {
+      "source": "packages/vue/src/shared/input/pan-zoom.ts",
+      "destination": "src/gestures/pan-zoom.ts",
+      "sha256": "556586cd50e642747a435c970c0273f113e89be2eed7d7bfeab69c5c795edfeb"
+    },
+    {
+      "source": "packages/vue/src/shared/input/pan.ts",
+      "destination": "src/gestures/pan.ts",
+      "sha256": "e2f9b9aa9414fdec972b7aa268107d11a27461bf8ac24b14944bd753846ab6fd"
+    },
+    {
+      "source": "packages/vue/src/shared/input/raf-scheduler.ts",
+      "destination": "src/gestures/raf-scheduler.ts",
+      "sha256": "f158a05f49730a14eebd9a853393e820708c279e695574cfc6af5e16c4eb745d"
+    },
+    {
+      "source": "packages/vue/src/shared/input/resize/rect.ts",
+      "destination": "src/gestures/resize/rect.ts",
+      "sha256": "6eb220d2d754ec5556a2badbec81557b5c8da198d6b8b009025a9f42faa05c4c"
+    },
+    {
+      "source": "packages/vue/src/shared/input/resize/snap.ts",
+      "destination": "src/gestures/resize/snap.ts",
+      "sha256": "c4660926c32329a190ebfc4386e21260ea85d4a407052b67f0c5b27918684d20"
+    },
+    {
+      "source": "packages/vue/src/shared/input/resize/start.ts",
+      "destination": "src/gestures/resize/start.ts",
+      "sha256": "5a51f5a6814a242bbbcc8ada6adca67f769db5aa736a5b049d596060b0fddec9"
+    },
+    {
+      "source": "packages/vue/src/shared/input/resize.ts",
+      "destination": "src/gestures/resize.ts",
+      "sha256": "bdb19a8eb11750a3286116bba9e0b169d403dac459298fd70dcf4736d9b8f2b8",
+      "destinations": [
+        "src/gestures/resize.ts",
+        "src/gestures/resize/commit.ts",
+        "src/gestures/resize/cancel.ts"
+      ]
+    },
+    {
+      "source": "packages/vue/src/shared/input/select/hit.ts",
+      "destination": "src/gestures/select/hit.ts",
+      "sha256": "b2cad09baa097408f0782c923b9743a67a90de292852c52a7ee7db9dd67590fe"
+    },
+    {
+      "source": "packages/vue/src/shared/input/select/hover.ts",
+      "destination": "src/gestures/select/hover.ts",
+      "sha256": "badf55e64fc8cca5de04970a8687d9a1db6cfa7f3ee609d31a1664fa1e2a9f22"
+    },
+    {
+      "source": "packages/vue/src/shared/input/select/move.ts",
+      "destination": "src/gestures/select/move.ts",
+      "sha256": "892be469d400aa943413b75eee523bd437ba1fc16378e692446d9e2b6e571dbc"
+    },
+    {
+      "source": "packages/vue/src/shared/input/select.ts",
+      "destination": "src/gestures/select.ts",
+      "sha256": "be2cf1020241b942ffc8d5767316316731f44cafbbace0a841556673af8fa5d0"
+    },
+    {
+      "source": "packages/vue/src/shared/input/snap.ts",
+      "destination": "src/gestures/snap.ts",
+      "sha256": "329145ca2a6ada105405feebeedc14446025c3d723f7b3aa2281fa5385c05000"
+    },
+    {
+      "source": "packages/vue/src/shared/input/space-key.ts",
+      "destination": "src/gestures/space-key.ts",
+      "sha256": "abe288b5369f38e037c691c6b962a036b89777c58459ec08cc32b7adc112d38b"
+    },
+    {
+      "source": "packages/vue/src/shared/input/types.ts",
+      "destination": "src/gestures/types.ts",
+      "sha256": "b003c326260eb4fc3bfed9bf5cd5a3e7e5ae9dd64358fc59f625a308448d46c7"
+    },
+    {
+      "source": "packages/vue/src/shared/input/vector/hit-test.ts",
+      "destination": "src/gestures/vector/hit-test.ts",
+      "sha256": "3b5261df0b6444c74e6d7446953f4e4376a8d2fd75fa15791dce59bec978fe48"
+    },
+    {
+      "source": "packages/vue/src/shared/input/vector/index.ts",
+      "destination": "src/gestures/vector/index.ts",
+      "sha256": "163f2f0da077c9766c4ea5870114c6382de31384677f5165ef284bfe00a10230"
+    },
+    {
+      "source": "packages/vue/src/shared/input/vector/snap.ts",
+      "destination": "src/gestures/vector/snap.ts",
+      "sha256": "86f025ac8992648aa678471e274c0aed25583f62027fd14a7af8078c6ba62f5a"
+    },
+    {
+      "source": "packages/vue/src/shared/input/wheel.ts",
+      "destination": "src/gestures/wheel.ts",
+      "sha256": "1be1ba6abb3dfd7c8feccc0e8d369b24c2e2c5403166b55b77a987791b4789b9"
+    },
+    {
+      "source": "packages/vue/tests/canvas/transform/marquee.test.ts",
+      "destination": "tests/transform/marquee.test.ts",
+      "sha256": "a8dc02b7cd38cce4fa65007f7e961b54d2d4d7f33faa4ac9f4596c3b464c7eb9"
+    },
+    {
+      "source": "packages/vue/tests/shared/input/draw-parent.test.ts",
+      "destination": "tests/gestures/draw-parent.test.ts",
+      "sha256": "015ec3138e65dfe27a6131efce51e6d98f6d13d6fce2a86818884ee0dd6f6657"
+    },
+    {
+      "source": "packages/vue/tests/shared/input/move/containers.test.ts",
+      "destination": "tests/gestures/move/containers.test.ts",
+      "sha256": "7deaa5e51ca63aa8ab1c01361aa4b6a555aae7beb11b5bcd4212a16fbe88fc53"
+    },
+    {
+      "source": "packages/vue/tests/shared/input/move/drop.test.ts",
+      "destination": "tests/gestures/move/drop.test.ts",
+      "sha256": "bc3b578f8d86a8275f1d9932d972c3ff4a1006970400a4acde01846dc29c478c"
+    },
+    {
+      "source": "packages/vue/tests/shared/input/move/harness.ts",
+      "destination": "tests/gestures/move/harness.ts",
+      "sha256": "8212399f7f2e5f1067c81b847b9016a2c61d9044014067f55e681856e411f27f"
+    },
+    {
+      "source": "packages/vue/tests/shared/input/section-resize.test.ts",
+      "destination": "tests/gestures/section-resize.test.ts",
+      "sha256": "e45443038cff39986d126614cdf20661de59e392d1e206d1e983b51096eea93c"
+    },
+    {
+      "source": "packages/vue/tests/shared/input/select/hit.test.ts",
+      "destination": "tests/gestures/select/hit.test.ts",
+      "sha256": "b819483e8c72f1b5f8cb5925eb96a3d9c32d74e2af2039baee40d4b1cc817863"
+    }
+  ]
+}

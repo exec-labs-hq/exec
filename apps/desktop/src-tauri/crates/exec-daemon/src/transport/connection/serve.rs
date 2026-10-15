@@ -147,6 +147,8 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
         terminal_delivery_failed.as_ref(),
     );
 
+    // Connection teardown: running requests see their flag set and queued ones never start.
+    stream_requests.cancel_all();
     drop(jobs);
     if is_native_shell {
         services.session.unbind(&connection_id);

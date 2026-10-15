@@ -38,6 +38,7 @@ fn context() -> RequestContext {
         },
         subscriber_id: "test-subscriber".to_string(),
         delegated_actor: None,
+        control: None,
     }
 }
 

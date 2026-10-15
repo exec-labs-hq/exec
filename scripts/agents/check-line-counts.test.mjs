@@ -27,3 +27,50 @@ test('checks a source file nested in an untracked directory', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('exempts only enumerated pinned upstream files, still checks new Studio code', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-line-budget-fork-'));
+  try {
+    const copiedChecker = join(root, 'scripts/agents/check-line-counts.mjs');
+    const studio = join(root, 'packages/studio');
+    mkdirSync(dirname(copiedChecker), { recursive: true });
+    mkdirSync(join(studio, 'packages/core/src'), { recursive: true });
+    copyFileSync(checker, copiedChecker);
+    writeFileSync(join(studio, 'packages/core/src/upstream.ts'), 'export const a = 1;\n'.repeat(301));
+    writeFileSync(join(studio, 'fork-files.json'), JSON.stringify({
+      upstreamCommit: '1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c',
+      files: ['packages/core/src/upstream.ts'],
+    }));
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+    const run = () => spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
+    const allowed = run();
+    assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+    writeFileSync(join(studio, 'packages/core/src/new.ts'), 'export const b = 2;\n'.repeat(301));
+    const denied = run();
+    assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+    assert.match(denied.stderr, /new\.ts has 301 lines/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a provenance entry cannot exempt files outside forked packages', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-line-budget-boundary-'));
+  try {
+    const copiedChecker = join(root, 'scripts/agents/check-line-counts.mjs');
+    const studio = join(root, 'packages/studio');
+    mkdirSync(dirname(copiedChecker), { recursive: true });
+    mkdirSync(join(studio, 'packages/host/src'), { recursive: true });
+    copyFileSync(checker, copiedChecker);
+    writeFileSync(join(studio, 'packages/host/src/new.ts'), 'export const b = 2;\n'.repeat(301));
+    writeFileSync(join(studio, 'fork-files.json'), JSON.stringify({
+      upstreamCommit: '1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c',
+      files: ['packages/host/src/new.ts', '../../src/elsewhere.ts'],
+    }));
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+    const result = spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

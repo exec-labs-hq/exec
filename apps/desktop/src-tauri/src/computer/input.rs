@@ -3,6 +3,8 @@
 //! Callers pass global display points. Every function blocks for a short,
 //! bounded time and never runs on the main thread.
 
+mod sequence;
+
 use std::thread;
 use std::time::Duration;
 
@@ -46,7 +48,7 @@ mod native {
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
 
-    use super::{thread, KEY_STEP, MOUSE_STEP};
+    use super::{sequence, thread, KEY_STEP, MOUSE_STEP};
     use crate::computer::window::{self, TargetWindow};
 
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -68,24 +70,30 @@ mod native {
         CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|()| NOT_POSTED)
     }
 
-    pub fn click(x: f64, y: f64) -> Result<(), &'static str> {
+    pub fn click(
+        x: f64,
+        y: f64,
+        stop: impl Fn() -> Option<&'static str>,
+    ) -> Result<(), &'static str> {
         let source = source()?;
         let point = CGPoint::new(x, y);
-        for kind in [
-            CGEventType::MouseMoved,
-            CGEventType::LeftMouseDown,
-            CGEventType::LeftMouseUp,
-        ] {
+        let event = |kind| {
             CGEvent::new_mouse_event(source.clone(), kind, point, CGMouseButton::Left)
-                .map_err(|()| NOT_POSTED)?
-                .post(CGEventTapLocation::HID);
-            thread::sleep(MOUSE_STEP);
-        }
-        Ok(())
+                .map_err(|()| NOT_POSTED)
+        };
+        // Allocate the release before posting the press.
+        sequence::click(
+            event(CGEventType::MouseMoved)?,
+            event(CGEventType::LeftMouseDown)?,
+            event(CGEventType::LeftMouseUp)?,
+            stop,
+            |event| {
+                event.post(CGEventTapLocation::HID);
+                thread::sleep(MOUSE_STEP);
+            },
+        )
     }
 
-    /// Type `text` one character at a time. Stops before the next character
-    /// once `stop` returns a reason, and returns that reason.
     pub fn type_text(
         text: &str,
         stop: impl Fn() -> Option<&'static str>,
@@ -93,30 +101,29 @@ mod native {
         let source = source()?;
         let mut buffer = [0_u8; 4];
         for character in text.chars() {
-            if let Some(reason) = stop() {
-                return Err(reason);
-            }
             let character: &str = character.encode_utf8(&mut buffer);
-            for down in [true, false] {
-                let event = CGEvent::new_keyboard_event(source.clone(), 0, down)
-                    .map_err(|()| NOT_POSTED)?;
-                event.set_string(character);
-                event.post(CGEventTapLocation::HID);
-                thread::sleep(KEY_STEP);
-            }
+            let down =
+                CGEvent::new_keyboard_event(source.clone(), 0, true).map_err(|()| NOT_POSTED)?;
+            let up =
+                CGEvent::new_keyboard_event(source.clone(), 0, false).map_err(|()| NOT_POSTED)?;
+            down.set_string(character);
+            up.set_string(character);
+            sequence::pair(down, up, &stop, post_key)?;
         }
-        Ok(())
+        stop().map_or(Ok(()), Err)
     }
 
-    pub fn press(code: u16) -> Result<(), &'static str> {
+    fn post_key(event: CGEvent) {
+        event.post(CGEventTapLocation::HID);
+        thread::sleep(KEY_STEP);
+    }
+
+    pub fn press(code: u16, stop: impl Fn() -> Option<&'static str>) -> Result<(), &'static str> {
         let source = source()?;
-        for down in [true, false] {
-            CGEvent::new_keyboard_event(source.clone(), code, down)
-                .map_err(|()| NOT_POSTED)?
-                .post(CGEventTapLocation::HID);
-            thread::sleep(KEY_STEP);
-        }
-        Ok(())
+        let down =
+            CGEvent::new_keyboard_event(source.clone(), code, true).map_err(|()| NOT_POSTED)?;
+        let up = CGEvent::new_keyboard_event(source, code, false).map_err(|()| NOT_POSTED)?;
+        sequence::pair(down, up, stop, post_key)
     }
 
     #[allow(dead_code)] // Called only by the opt-in C0 directed-input helpers.
@@ -201,7 +208,11 @@ pub use native::{click, click_target, press, press_target, type_text, type_text_
 const UNSUPPORTED: &str = "Computer use is available on macOS only.";
 
 #[cfg(not(target_os = "macos"))]
-pub fn click(_x: f64, _y: f64) -> Result<(), &'static str> {
+pub fn click(
+    _x: f64,
+    _y: f64,
+    _stop: impl Fn() -> Option<&'static str>,
+) -> Result<(), &'static str> {
     Err(UNSUPPORTED)
 }
 
@@ -214,7 +225,7 @@ pub fn type_text(
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn press(_code: u16) -> Result<(), &'static str> {
+pub fn press(_code: u16, _stop: impl Fn() -> Option<&'static str>) -> Result<(), &'static str> {
     Err(UNSUPPORTED)
 }
 

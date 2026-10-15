@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, CloudCheck, FileUp, Layers, Save } from "lucide-react";
+import type { CanvasChromeProps } from "../../model/chrome.js";
+import { PopoverMenu, PopoverMenuRow } from "../../../../components/menu/PopoverMenu.js";
+import { CopyGlyph, EditGlyph, FolderGlyph, XGlyph } from "../../../../components/icons/index.js";
+import { useStudioWorkspace } from "../../runtime/workspace-context.js";
+import { useRenameDraft } from "../../runtime/useRenameDraft.js";
+import { useCanEdit } from "../../runtime/useLiveSession.js";
+import { useCanvasTitleActions } from "../../runtime/useCanvasTitleActions.js";
+import { useExportScope } from "../../runtime/export-scope.js";
+import { importFig } from "../../api/files.js";
+import { ChromeButton } from "./ChromeButton.js";
+import { CanvasNameHint } from "./CanvasNameHint.js";
+import { CHROME_BAR } from "./chrome-bar.js";
+
+export function CanvasTitle(
+  props: Pick<CanvasChromeProps, "tab" | "view" | "onClose" | "onSettle" | "panels" | "onTogglePanel">,
+) {
+  const owner = useStudioWorkspace();
+  const scope = useExportScope();
+  const getCanEdit = useCanEdit(props.tab);
+  const [target, setTarget] = useState<{ x: number; y: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // An unsaved canvas lives in the drafts cache until saved, so its folder actions have no folder to act on yet.
+  const draft = props.tab.draft === true;
+  const actions = useCanvasTitleActions(props.tab, props.view.clientId, props.onSettle, () => owner.publishNamed(props.tab.id));
+  // Escape cancels; the blur that follows cannot commit (shared rename draft).
+  const rename = useRenameDraft((_id, value) => {
+    const title = value.trim();
+    if (!title || title === props.tab.title || !getCanEdit()) return;
+    setError(null);
+    owner.renameTab(props.tab.id, title).catch(() => setError("This canvas could not be renamed. Try again."));
+  });
+  // A save that needs a name asks here: edit the title in place, selected, with a hint underneath.
+  const request = useSyncExternalStore(owner.nameRequests.subscribe, () => owner.nameRequests.get(props.tab.id));
+  const { begin, cancel } = rename;
+  useEffect(() => {
+    if (request && getCanEdit()) begin(props.tab.id, props.tab.title);
+    // Only a new request starts editing; typing or a title change must not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request?.nonce]);
+  const previousTitle = useRef(props.tab.title);
+  useEffect(() => {
+    if (previousTitle.current === props.tab.title) return;
+    previousTitle.current = props.tab.title;
+    owner.nameRequests.clear(props.tab.id);
+  }, [owner, props.tab.id, props.tab.title]);
+  /** Input settles first; the dialog, the file and the placement are native. A failure reaches the chrome status. */
+  const importFigFile = () => {
+    const projectId = scope?.projectId;
+    if (!scope || !projectId || !getCanEdit()) return;
+    void props.onSettle()
+      .then(() => scope.start("import_fig", () => importFig({ project_id: projectId, client_id: props.view.clientId })))
+      .catch(() => undefined);
+  };
+  return (
+    <div className={`relative ${CHROME_BAR} text-foreground`}>
+      <ChromeButton
+        size="barIcon"
+        aria-label="Layers panel"
+        aria-pressed={props.panels.left}
+        tooltip="Layers"
+        tone={props.panels.left ? "pressed" : "quiet"}
+        onClick={() => props.onTogglePanel("left")}
+      >
+        <Layers size={16} />
+      </ChromeButton>
+      <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+      {rename.target === props.tab.id ? (
+        <input aria-label="Canvas title" {...rename.inputProps()} className={`h-7 w-36 rounded-sm bg-muted px-2 type-button outline-none ${request ? "ring-1 ring-ring" : ""}`} />
+      ) : (
+        <ChromeButton size="barText" tooltip="Rename" onClick={() => getCanEdit() && rename.begin(props.tab.id, props.tab.title)}>{props.tab.title}</ChromeButton>
+      )}
+      <ChromeButton
+        ref={trigger}
+        size="barIcon"
+        aria-label="Canvas actions"
+        tooltip="Menu"
+        aria-haspopup="menu"
+        aria-expanded={!!target}
+        // The menu ignores presses on its own trigger, so the trigger is what closes it again.
+        onClick={() => {
+          const rect = trigger.current!.getBoundingClientRect();
+          setTarget((open) => (open ? null : { x: rect.left, y: rect.bottom + 6 }));
+        }}
+      >
+        <ChevronDown size={14} />
+      </ChromeButton>
+      {draft ? (
+        <ChromeButton size="barIcon" aria-label="Save canvas" tooltip="Save" onClick={() => void actions.save()}>
+          <Save size={14} />
+        </ChromeButton>
+      ) : (
+        <ChromeButton size="barIcon" aria-label="Canvas saved" tooltip="Already saved" disabled>
+          <CloudCheck size={14} />
+        </ChromeButton>
+      )}
+      <PopoverMenu target={target} width={224} ariaLabel="Canvas actions" trigger={() => trigger.current} onDismiss={() => setTarget(null)}>
+        <div data-canvas-theme-scope>
+          <PopoverMenuRow
+            label="Rename"
+            icon={EditGlyph}
+            density="compact"
+            disabled={!props.view.canEdit}
+            onClick={() => {
+              setTarget(null);
+              if (getCanEdit()) rename.begin(props.tab.id, props.tab.title);
+            }}
+          />
+          <PopoverMenuRow label="Import Figma file" icon={FileUp} density="compact" disabled={!scope || !props.view.canEdit}
+            onClick={() => { setTarget(null); importFigFile(); }} />
+          <PopoverMenuRow label="Duplicate canvas" icon={CopyGlyph} density="compact" disabled={draft || !props.view.canEdit}
+            onClick={() => { setTarget(null); void actions.duplicate(); }} />
+          <PopoverMenuRow label="Show in Finder" icon={FolderGlyph} density="compact" disabled={draft}
+            onClick={() => { setTarget(null); void actions.reveal(); }} />
+          <PopoverMenuRow label="Copy path" icon={CopyGlyph} density="compact" disabled={draft}
+            onClick={() => { setTarget(null); void actions.copyPath(); }} />
+          <PopoverMenuRow label="Close tab" icon={XGlyph} density="compact" onClick={() => { setTarget(null); props.onClose(); }} />
+        </div>
+      </PopoverMenu>
+      {request && (
+        <CanvasNameHint request={request} title={props.tab.title} onDismiss={() => { cancel(); owner.nameRequests.clear(props.tab.id); }} onUse={(name) => {
+          cancel();
+          owner.renameTab(props.tab.id, name).catch(() => setError("This canvas could not be renamed. Try again."));
+        }} />
+      )}
+      {actions.notice && (
+        <p role={actions.notice.tone === "error" ? "alert" : "status"}
+          className={`absolute left-0 top-full mt-2 w-60 rounded-card bg-canvas-panel p-2 type-caption shadow-canvas-panel ${actions.notice.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}>
+          {actions.notice.text}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="absolute left-0 top-full mt-2 w-60 rounded-card bg-canvas-panel p-2 type-caption text-destructive shadow-canvas-panel">{error}</p>
+      )}
+    </div>
+  );
+}

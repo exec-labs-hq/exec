@@ -1,4 +1,5 @@
 import type { PublicUser } from './event-contract.js';
+import type { NativeSessionReceipt } from '../clerk/clerk-native-session.js';
 import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
 import { authStorageRevision, captureAuthStorageFailure, clearAuthStorageFailure, recoverAuthStorageFailure } from '../clerk/clerk-storage-state.js';
@@ -33,9 +34,9 @@ export const syncClerkSession = ({ token, expiresAt, user, authEpoch }: {
   expiresAt: number;
   user: PublicUser;
   authEpoch: number;
-}): Promise<void> => isBrowserPreview
+}): Promise<void | NativeSessionReceipt> => isBrowserPreview
   ? Promise.resolve()
-  : authCall('sync_clerk_session', {
+  : authCall<NativeSessionReceipt>('sync_clerk_session', {
     session: { token, expires_at: expiresAt, user, auth_epoch: authEpoch },
   });
 

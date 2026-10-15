@@ -80,7 +80,12 @@ pub fn bring_to_front(_app_name: &str) -> bool {
 }
 
 fn same_app(running: &str, requested: &str) -> bool {
-    let bare = |name: &str| name.trim().trim_end_matches(".app").to_lowercase();
+    let bare = |name: &str| {
+        name.trim()
+            .to_lowercase()
+            .trim_end_matches(".app")
+            .to_owned()
+    };
     bare(running) == bare(requested)
 }
 
@@ -92,6 +97,7 @@ mod tests {
     fn names_match_with_or_without_the_bundle_suffix() {
         assert!(same_app("Calculator.app", "Calculator"));
         assert!(same_app("Calculator", "calculator.app"));
+        assert!(same_app("Calculator.APP", "calculator"));
         assert!(!same_app("Google Chrome", "Calculator"));
     }
 }

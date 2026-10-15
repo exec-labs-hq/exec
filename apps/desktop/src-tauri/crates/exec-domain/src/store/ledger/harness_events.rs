@@ -7,14 +7,22 @@ impl Store {
     /// id. Ownership is still resolved from SQLite here rather than trusting the
     /// process or renderer to provide a user id. Streaming deltas deliberately
     /// remain transient: the completed message is the durable record, which
-    /// avoids storing an arbitrary number of partial rows for one response.
+    /// avoids storing an arbitrary number of partial rows for one response. Reasoning deltas are
+    /// transient for the same reason; the durable reasoning item is an item upsert.
     pub fn append_harness_event(
         &self,
         conversation_id: &str,
         envelope: &HarnessEventEnvelope,
         now: i64,
     ) -> Result<(), LedgerError> {
-        if matches!(envelope.event, HarnessEvent::MessageDeltaEvent(_)) {
+        // Live text is never persisted. The generated enum is untagged and `kind` is a plain string,
+        // so a wire `reasoning_delta` has the same shape as `message_delta` and decodes as
+        // `MessageDeltaEvent` (the first variant that fits). Both arms are listed so this stays
+        // correct if the generator ever orders them differently.
+        if matches!(
+            envelope.event,
+            HarnessEvent::MessageDeltaEvent(_) | HarnessEvent::ReasoningDeltaEvent(_)
+        ) {
             return Ok(());
         }
         if let HarnessEvent::ItemUpsertEvent(event) = &envelope.event {
@@ -201,7 +209,9 @@ impl Store {
             | HarnessEvent::InventoryChangedEvent(_) => {
                 (ItemKind::State, None, ContentOrigin::SystemGenerated, None)
             }
-            HarnessEvent::MessageDeltaEvent(_) => unreachable!("deltas return above"),
+            HarnessEvent::MessageDeltaEvent(_) | HarnessEvent::ReasoningDeltaEvent(_) => {
+                unreachable!("deltas return above")
+            }
             HarnessEvent::ItemUpsertEvent(_) => unreachable!("item upserts return above"),
         };
         let outcome = append_item_in_transaction(

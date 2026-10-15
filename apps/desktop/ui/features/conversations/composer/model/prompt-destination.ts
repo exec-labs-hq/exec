@@ -5,7 +5,7 @@
  * and rendered documents, neither of which the Composer can discover itself.
  */
 import type { ConversationListItem } from '../../../../entities/harness/model/conversation.js';
-import type { MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
+import type { CanvasWorkspaceTab, MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 
 /** One Markdown document the prompt can be aimed at. */
@@ -90,4 +90,14 @@ export function resolvePromptDocument({
   const pinned = pinnedTabId ? documents.find((document) => document.id === pinnedTabId) : undefined;
   if (pinned) return pinned;
   return documents.find((document) => document.id === focusedTab?.id) ?? null;
+}
+
+export function openPromptCanvases(tabs: readonly WorkspaceTab[], threadId: string | null): CanvasWorkspaceTab[] {
+  return tabs.filter((tab): tab is CanvasWorkspaceTab => tab.kind === 'canvas' && tab.threadId === threadId);
+}
+
+export function resolvePromptCanvas({ pinnedTabId, canvases }: {
+  pinnedTabId: string | null; canvases: readonly CanvasWorkspaceTab[];
+}): CanvasWorkspaceTab | null {
+  return canvases.find((canvas) => canvas.id === pinnedTabId) ?? null;
 }

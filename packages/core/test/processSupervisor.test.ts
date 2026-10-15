@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import { PassThrough } from 'node:stream';
+import test, { type TestContext } from 'node:test';
 import { runProcess } from '../src/reliability/processSupervisor.js';
 
 const cwd = process.cwd();
@@ -12,6 +15,13 @@ const quickPolicy = {
   cancelGraceMs: 50,
   reapTimeoutMs: 500,
   outputLimitBytes: 1024,
+};
+const timerPolicy = {
+  inactivityTimeoutMs: 300,
+  hardTimeoutMs: 800,
+  cancelGraceMs: 25,
+  reapTimeoutMs: 250,
+  outputLimitBytes: 128,
 };
 
 test('captures success and nonzero exit as one terminal result', async () => {
@@ -47,24 +57,67 @@ test('drains unlimited producer output while retaining only bounded tails', asyn
   assert.equal(result.stdoutTruncated, true);
 });
 
-test('meaningful output refreshes inactivity but hard deadline remains authoritative', async () => {
-  const result = await runProcess({
+function timerProcess(t: TestContext) {
+  const child = new childProcess.ChildProcess();
+  // No numeric PID or OS signal; real child/group cleanup is covered below.
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const spawn = t.mock.method(childProcess, 'spawn', () => child);
+  syncBuiltinESMExports();
+  t.after(() => { spawn.mock.restore(); syncBuiltinESMExports(); });
+  return child;
+}
+
+test('meaningful output refreshes inactivity but hard deadline remains authoritative', async (t) => {
+  const child = timerProcess(t);
+  const pending = runProcess({
     program: process.execPath,
-    // Write immediately so process startup cannot consume the complete
-    // inactivity budget on a loaded machine. The larger gap also keeps this
-    // contract test about timer semantics rather than event-loop scheduling.
-    args: ['-e', 'process.stdout.write("."); setInterval(() => process.stdout.write("."), 25)'],
     cwd,
-    policy: {
-      inactivityTimeoutMs: 300,
-      hardTimeoutMs: 800,
-      cancelGraceMs: 25,
-      reapTimeoutMs: 250,
-      outputLimitBytes: 128,
-    },
+    policy: timerPolicy,
   });
+  child.stdout!.emit('data', Buffer.from('.'));
+  t.mock.timers.tick(250);
+  child.stdout!.emit('data', Buffer.from('.'));
+  t.mock.timers.tick(250);
+  child.stderr!.emit('data', Buffer.from('.'));
+  t.mock.timers.tick(250);
+  child.stdout!.emit('data', Buffer.from('.'));
+  t.mock.timers.tick(50);
+  child.emit('close', null, 'SIGTERM');
+  const result = await pending;
   assert.equal(result.terminalState, 'timed_out');
   assert.equal(result.timedOutBy, 'hard');
+  assert.equal(result.durationMs, 800);
+  assert.equal(result.stdout, '...');
+  assert.equal(result.stderr, '.');
+});
+
+test('first output after 300 ms legitimately reaches inactivity before the hard deadline', async (t) => {
+  const child = timerProcess(t);
+  const pending = runProcess({ program: process.execPath, cwd, policy: timerPolicy });
+  t.mock.timers.tick(301);
+  child.stdout!.emit('data', Buffer.from('.'));
+  child.emit('close', null, 'SIGTERM');
+  const result = await pending;
+  assert.equal(result.terminalState, 'timed_out');
+  assert.equal(result.timedOutBy, 'inactivity');
+  assert.equal(result.durationMs, 301);
+});
+
+test('empty output does not refresh inactivity', async (t) => {
+  const child = timerProcess(t);
+  const pending = runProcess({ program: process.execPath, cwd, policy: timerPolicy });
+  t.mock.timers.tick(200);
+  child.stdout!.emit('data', Buffer.alloc(0));
+  child.stderr!.emit('data', Buffer.alloc(0));
+  t.mock.timers.tick(100);
+  child.emit('close', null, 'SIGTERM');
+  const result = await pending;
+  assert.equal(result.timedOutBy, 'inactivity');
+  assert.equal(result.durationMs, 300);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
 });
 
 test('silent process reaches inactivity timeout and is reaped', async () => {

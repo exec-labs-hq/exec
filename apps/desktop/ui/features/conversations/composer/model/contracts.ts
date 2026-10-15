@@ -18,6 +18,7 @@ import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { DocumentPromptTarget } from './document-target.js';
 import type { ComposerOperationStatus } from './operation-status.js';
 import type { ComposerDraftAck, ComposerDraftRequest } from './draft-request.js';
+import type { ComposerMentionSource, ComposerSelectorAccessory } from './composer-ports.js';
 
 export interface RepositoryOption {
   id: string;
@@ -41,9 +42,15 @@ export const WORK_MODES = [
 
 export interface HarnessComposerProps {
   documentTarget?: DocumentPromptTarget | null;
-  /** Identity of the chat or workspace draft when no document is scoped. */
+  /** The Canvas in focus. It routes nothing: a message always goes to the chat. Only prefill requests aimed at it are applied. */
+  canvasContextTabId?: string | null;
+  /** Identity of the chat or workspace draft when no document or Canvas is scoped. */
   draftContextId?: string | null;
-  /** One-shot prefill for this draft. It never submits a message. */
+  /** Neutral extra picker rendered after the agent and model picker. */
+  selectorAccessory?: ComposerSelectorAccessory | null;
+  /** Enables the `@` palette; absent, `@` stays literal text. */
+  mentionSource?: ComposerMentionSource | null;
+  /** One-shot prefill for the scoped target's draft; answered once through `onDraftRequestHandled`. */
   draftRequest?: ComposerDraftRequest | null;
   onDraftRequestHandled?: (ack: ComposerDraftAck) => void;
   operationStatus?: ComposerOperationStatus | null;

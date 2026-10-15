@@ -1,4 +1,5 @@
 pub mod browser;
+mod browser_assets;
 mod callback_dispatch;
 mod clear_policy;
 mod client_cache;
@@ -18,6 +19,8 @@ mod lifecycle_tests;
 mod logout_pending_tests;
 mod logout_request;
 mod models;
+#[cfg(test)]
+mod receipt_tests;
 mod refresh;
 mod service;
 pub mod session_clear;
@@ -32,7 +35,7 @@ pub use client_commands::*;
 pub use commands::*;
 pub use fapi::*;
 use models::ClerkSession;
-pub use models::{ActiveOrganization, NativeSession, PublicUser};
+pub use models::{ActiveOrganization, ClerkSessionReceipt, NativeSession, PublicUser};
 pub use refresh::ensure_or_request_refresh;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

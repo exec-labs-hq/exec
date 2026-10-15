@@ -1,0 +1,20 @@
+{
+  "name": "@exec-studio/input",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "imports": {
+    "#input/*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@exec-studio/core": "*",
+    "@exec-studio/scene-graph": "*"
+  },
+  "devDependencies": {
+    "playwright": "1.64.0"
+  }
+}

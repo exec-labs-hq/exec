@@ -5,6 +5,7 @@ import {
   type PresentedBlock,
   type PresentedLine,
   type PresentedTone,
+  type InlinePreview,
 } from './contracts.js';
 import { extractFailureText, unwrapPayload } from './payload.js';
 
@@ -102,16 +103,16 @@ function blockBody(block: HarnessContentBlock, failed: boolean): string | null {
 }
 
 /** Project one block into everything the renderer needs. */
-export function presentBlock(block: HarnessContentBlock, failed = false): PresentedBlock {
+export function presentBlock(block: HarnessContentBlock, failed = false, preview?: InlinePreview): PresentedBlock {
   const body = blockBody(block, failed);
-  const allLines = body === null ? [] : toLines(body, failed);
+  const allLines = body === null ? [] : toLines(preview?.text ?? body, failed);
   const shortEnough = allLines.length <= FULL_INLINE_LINE_LIMIT;
   const budget = shortEnough ? allLines.length : INLINE_LINE_BUDGET;
   return {
     title: blockTitle(block),
     lines: allLines.slice(0, budget),
-    totalLines: allLines.length,
-    truncated: allLines.length > budget,
+    totalLines: preview?.totalLines ?? allLines.length,
+    truncated: preview?.truncated ?? allLines.length > budget,
     body,
     artifactId: block.storage.kind === 'artifact' ? block.storage.artifactId : null,
     monospace: isMonospace(block, block.semanticType),

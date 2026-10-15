@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Exec Canvas input harness</title></head>
+  <body>
+    <main>
+      <nav aria-label="Canvas tools">
+        <button data-tool="SELECT">Select (V)</button><button data-tool="HAND">Pan (H)</button>
+        <button data-tool="FRAME">Frame (F)</button><button data-tool="RECTANGLE">Rectangle (R)</button>
+        <button data-tool="TEXT">Text (T)</button><button data-tool="PEN">Pen (P)</button>
+        <button id="benchmark">Measure pan performance</button><output id="status" aria-live="polite">Loading engine...</output>
+      </nav>
+      <canvas id="canvas" tabindex="0" aria-label="Exec Canvas interaction harness"></canvas>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

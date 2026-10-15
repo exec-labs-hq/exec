@@ -9,10 +9,15 @@
 
 mod app;
 mod authority;
+mod canvas_grants;
+mod canvas_grants_authority;
+mod composed_authority;
 mod listener;
 mod loops;
 mod peer;
 
+#[cfg(test)]
+mod canvas_tests;
 #[cfg(test)]
 mod e2e_tests;
 #[cfg(test)]
@@ -20,9 +25,11 @@ mod loops_tests;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use app::AppChannel;
 pub use app::AppTools;
+pub(crate) use app::{AppChannel, TrustedToolCall};
 pub(crate) use authority::StoreAuthority;
+pub use canvas_grants::CanvasGrants;
+pub(crate) use composed_authority::ComposedAuthority;
 pub(crate) use listener::spawn;
 pub(crate) use loops::LoopsProvider;
 

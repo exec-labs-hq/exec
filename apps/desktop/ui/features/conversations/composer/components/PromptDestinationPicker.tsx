@@ -33,7 +33,7 @@ export function PromptDestinationPicker({
   const selectedDocument = documents.find((document) => document.tabId === selectedDocumentTabId) ?? null;
   const selectedTerminal = terminalTabs.find((terminal) => terminal.tabId === selectedTerminalTabId) ?? null;
   const conversationSelected = selectedDocument === null && selectedTerminal === null;
-  const selectedTitle = selectedDocument?.title ?? selectedTerminal?.title ?? activeConversationTitle;
+  const selectedTitle = selectedTerminal?.title ?? selectedDocument?.title ?? activeConversationTitle;
   const newConversationTitle = conversationSelected && activeConversationId === null
     ? activeConversationTitle
     : 'New conversation';
@@ -44,7 +44,7 @@ export function PromptDestinationPicker({
     <button type="button" onClick={() => onOpenChange(!open)} className="flex h-6 min-w-0 max-w-[176px] items-center gap-1 rounded-sm px-1.5 text-left type-caption text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface " aria-haspopup="listbox" aria-expanded={open} aria-label={`Send to ${selectedTitle}`} title={selectedTitle}>
       <span className="shrink-0 text-muted-foreground">Send to</span>
       <span className="min-w-0 flex-1 truncate">{selectedTitle}</span>
-      <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
+      <span className="shrink-0"><Icon icon={ChevronDownGlyph} size="xsm" color="secondary" /></span>
     </button>
     {open && <PromptDestinationMenu options={options} conversationSelected={conversationSelected}
       newConversationTitle={newConversationTitle} activeIsLoaded={activeIsLoaded} onOpenChange={onOpenChange} {...state} />}

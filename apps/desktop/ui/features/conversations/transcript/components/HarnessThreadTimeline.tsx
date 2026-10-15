@@ -1,4 +1,4 @@
-import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
+import type { OpenOutputBlock } from '../model/output-open.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
 import type { WorktreeCompletionSummary } from '../model/completion-summary.js';
@@ -13,6 +13,7 @@ import type { TaskMarker } from '../model/task-markers.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import { TaskDelimiter } from './TaskDelimiter.js';
 import { ThreadAssistantMessage } from './ThreadAssistantMessage.js';
+import { ThreadReasoning } from './ThreadReasoning.js';
 import { TranscriptItem } from './TranscriptItem.js';
 import { TranscriptTurn } from './TranscriptTurn.js';
 
@@ -29,7 +30,7 @@ interface HarnessThreadTimelineProps {
   settledByItemId: ReadonlyMap<string, SettledHarnessDecision>;
   onOpenAttachment: (item: HarnessLedgerItem, attachments: readonly TranscriptAttachment[], attachmentIndex: number) => Promise<void>;
   onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
-  onOpenOutput?: (block: HarnessContentBlock, title: string) => void;
+  onOpenOutput?: OpenOutputBlock;
   onViewChanges?: () => void;
   onReviewChanges?: () => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
@@ -120,20 +121,21 @@ export function HarnessThreadTimeline({
 }
 
 export function HarnessThreadLiveTail({
-  isAtLatest,
   tails,
   workspaceFileLinks,
 }: {
-  isAtLatest: boolean;
   tails: readonly TurnDeltaTail[];
   workspaceFileLinks?: WorkspaceFileLinkPort;
 }): React.JSX.Element | null {
-  if (!isAtLatest || tails.length === 0) return null;
+  // Reader position controls following, never the lifetime of streaming Markdown.
+  if (tails.length === 0) return null;
   return (
     <>
       {tails.map((tail) => (
-        <div key={tail.itemId} className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
-          <ThreadAssistantMessage content={tail.text} streaming workspaceFileLinks={workspaceFileLinks} />
+        <div key={`${tail.reasoning ? 'reasoning' : 'message'}:${tail.itemId}`} className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
+          {tail.reasoning
+            ? <ThreadReasoning text={tail.text} streaming />
+            : <ThreadAssistantMessage content={tail.text} streaming workspaceFileLinks={workspaceFileLinks} />}
         </div>
       ))}
     </>

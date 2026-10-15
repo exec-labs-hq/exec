@@ -47,6 +47,7 @@ impl HarnessHostRuntime {
             scoped_session_watchers: Arc::new(Mutex::new(HashMap::new())),
             retired_scoped_sessions: Arc::new(Mutex::new(VecDeque::new())),
             background_liveness: Arc::new(BackgroundLiveness::default()),
+            canvas_mcp: capabilities.canvas_mcp,
         }
     }
 
@@ -112,9 +113,7 @@ impl HarnessHostRuntime {
                 self.started.notify_all();
                 return Err(error);
             }
-            if let Ok(mut sessions) = self.scoped_sessions.lock() {
-                sessions.clear();
-            }
+            self.clear_scoped_sessions();
             self.background_liveness.clear();
         }
 
@@ -146,6 +145,7 @@ impl HarnessHostRuntime {
                 retired_scoped_sessions: self.retired_scoped_sessions.clone(),
                 background_liveness: self.background_liveness.clone(),
                 worker_capability_revoker: self.worker_capability_revoker.clone(),
+                canvas_mcp: self.canvas_mcp.clone(),
             });
             HarnessHostBridge::spawn(
                 &core_root,
@@ -293,9 +293,7 @@ impl HarnessHostRuntime {
         if let Some(bridge) = bridge {
             bridge.shutdown();
         }
-        if let Ok(mut sessions) = self.scoped_sessions.lock() {
-            sessions.clear();
-        }
+        self.clear_scoped_sessions();
         self.background_liveness.clear();
     }
 

@@ -1,11 +1,16 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { useDestructiveWorkspaceActions } from '../../../../features/projects/public.js';
 import {
   useDocumentWriteRuntime,
   useWorkspaceTabLifecycle,
 } from '../../../../features/workspace/public.js';
-import { closeTerminalThread } from '../../../../features/terminal/public.js';
+import { closeTerminalThread, suspendTerminalThread } from '../../../../features/terminal/public.js';
 import { unbindVoiceConversation } from '../../../../platform/tauri/voice.js';
+import { reportCloseFailure } from '../../../../features/studio/runtime/close-diagnostics.js';
+import { CANVAS_COPY } from '../../../../features/studio/agent/model/failure-copy.js';
 import { getUnsavedWorkspaceChanges } from '../../../../entities/workspace-tab/model/unsaved-changes.js';
+import { settleCanvasForClose } from '../model/canvas-close.js';
+import { useConsoleCanvasAgent } from './useConsoleCanvasAgent.js';
 import type { useConsoleComposerRuntime } from './useConsoleComposerRuntime.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
@@ -31,6 +36,14 @@ export function useConsoleDocumentRuntime({
   workspace,
   workspaceCommands,
 }: ConsoleDocumentRuntimeInput) {
+  const mounted = useRef(true);
+  const account = useRef({ id: root.currentUser?.id ?? null });
+  const accountId = root.currentUser?.id ?? null;
+  if (account.current.id !== accountId) account.current = { id: accountId };
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const unsavedWorkspaceChanges = getUnsavedWorkspaceChanges(
     workspace.workspaceTabs,
     workspace.activeThread?.worktreePath ?? null,
@@ -45,12 +58,22 @@ export function useConsoleDocumentRuntime({
     },
     tabs: { current: workspace.workspaceTabsRef, setCurrent: workspace.setWorkspaceTabs },
   });
+  const { canvasAgent, canvasAgentRef } = useConsoleCanvasAgent({
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    accountId: root.currentUser?.id ?? null,
+  });
   const destructive = useDestructiveWorkspaceActions({
-    document: { settleForThreads: documentRuntime.documentAgentRef.current.settleForThreads },
+    document: {
+      // A live Canvas run stops before its replica entry is closed.
+      settleForThreads: async (threadIds) =>
+        (await documentRuntime.documentAgentRef.current.settleForThreads(threadIds))
+        && (await canvasAgentRef.current.settleForThreads(threadIds))
+        && workspaceCommands.settleCanvasThreads(threadIds),
+    },
     feedback: { setRepositoryFlowError: shell.setRepositoryFlowError },
-    navigation: { navigate: shell.navigate, setRouteDirect: root.setRouteDirect },
+    navigation: { goHomeForNewWork: shell.goHomeForNewWork },
     operations: { runOperation: shell.runOperation },
-    terminal: { closeThread: closeTerminalThread },
+    terminal: { closeThread: closeTerminalThread, suspendThread: suspendTerminalThread },
     voice: { release: root.voice.actions.release, unbindConversation: unbindVoiceConversation },
     workspace: {
       activeThreadId: workspace.activeThreadId,
@@ -74,10 +97,79 @@ export function useConsoleDocumentRuntime({
     workspaceTabs: workspace.workspaceTabs,
     workspaceTabsRef: workspace.workspaceTabsRef,
   });
+  const closeWorkspaceTab = useCallback((id: string): void => {
+    const tab = workspace.workspaceTabsRef.current.tabs.find((item) => item.id === id);
+    if (tab?.kind !== 'canvas') { tabLifecycle.closeWorkspaceTab(id); return; }
+    // A canvas in its own window is settled and closed there; ask it to come back first.
+    if (tab.detached) { void workspaceCommands.returnCanvasTab(id); return; }
+    const threadId = workspace.activeThreadIdRef.current;
+    const accountScope = account.current;
+    let ownsClose = workspaceCommands.captureCanvasTabClose(id);
+    const isCurrent = () => mounted.current && account.current === accountScope
+      && workspace.activeThreadIdRef.current === threadId
+      && workspace.workspaceTabsRef.current.tabs.some(current => current.id === id
+        && current.kind === 'canvas' && current.projectId === tab.projectId && current.threadId === tab.threadId);
+    let failureMessage = 'Canvas could not be closed. Try again.';
+    const performClose = async (): Promise<void> => {
+      if (!isCurrent() || !ownsClose()) return;
+      const decision = await settleCanvasForClose({
+        agent: canvasAgentRef.current, tab, confirm: (message) => window.confirm(message),
+      });
+      if (!isCurrent() || !ownsClose() || decision === 'cancelled') return;
+      if (decision === 'stuck') { failureMessage = CANVAS_COPY.closing; throw new Error(failureMessage); }
+      if (tab.draft) {
+        // Unsaved drafts persist only when the person explicitly chooses Save.
+        const outcome = await workspaceCommands.closeCanvasDraft(id);
+        if (outcome === 'cancelled') return;
+        if (outcome === 'failed') throw new Error(failureMessage);
+      } else if (!(await workspaceCommands.closeCanvasTab(id))) throw new Error(failureMessage);
+      // Native completion belongs to the captured thread, including its inactive persisted cache.
+      if (!mounted.current || account.current !== accountScope || !ownsClose()) return;
+      if (!workspace.reconcileCanvasTabClose(threadId, tab)) return;
+      if (workspace.activeThreadIdRef.current === threadId && conversation.isCanvasFocused(id))
+        conversation.releaseCanvasPin();
+    };
+    void performClose().catch((error) => {
+      reportCloseFailure('close-tab', error);
+      if (isCurrent()) shell.setRepositoryFlowFailure(failureMessage, async () => {
+        // A failed draft operation may readmit its pane; an explicit retry captures that owner.
+        ownsClose = workspaceCommands.captureCanvasTabClose(id);
+        await performClose();
+      });
+    });
+  }, [canvasAgentRef, conversation.isCanvasFocused, conversation.releaseCanvasPin, shell.setRepositoryFlowFailure,
+    tabLifecycle.closeWorkspaceTab, workspace.reconcileCanvasTabClose, workspace.workspaceTabsRef,
+    workspace.activeThreadIdRef,
+    workspaceCommands.closeCanvasTab, workspaceCommands.closeCanvasDraft, workspaceCommands.returnCanvasTab,
+    workspaceCommands.captureCanvasTabClose]);
+  const popOutWorkspaceTab = useCallback((id: string): void => {
+    const tab = workspace.workspaceTabsRef.current.tabs.find((item) => item.id === id);
+    if (tab?.kind !== 'canvas') return;
+    void (async () => {
+      const decision = await settleCanvasForClose({
+        agent: canvasAgentRef.current, tab, confirm: (message) => window.confirm(message),
+        action: 'open it in a new window',
+      });
+      if (decision === 'cancelled') return;
+      if (decision === 'stuck') { shell.setRepositoryFlowError(CANVAS_COPY.closing); return; }
+      await workspaceCommands.popOutCanvasTab(id);
+    })().catch(() => shell.setRepositoryFlowError('Canvas could not be opened in a new window. Try again.'));
+  }, [canvasAgentRef, shell.setRepositoryFlowError, workspace.workspaceTabsRef, workspaceCommands.popOutCanvasTab]);
+  const renameWorkspaceTab = useCallback((id: string, title: string): void => {
+    const tab = workspace.workspaceTabsRef.current.tabs.find((item) => item.id === id);
+    if (tab?.kind !== 'canvas') { tabLifecycle.renameWorkspaceTab(id, title); return; }
+    void workspaceCommands.renameCanvasTab(id, title)
+      .catch(() => shell.setRepositoryFlowError('The canvas title could not be saved. Try again.'));
+  }, [shell.setRepositoryFlowError, tabLifecycle.renameWorkspaceTab,
+    workspace.workspaceTabsRef, workspaceCommands.renameCanvasTab]);
   return {
     ...destructive,
     ...documentRuntime,
+    canvasAgent,
     ...tabLifecycle,
+    closeWorkspaceTab,
+    popOutWorkspaceTab,
+    renameWorkspaceTab,
     unsavedWorkspaceChanges,
   };
 }

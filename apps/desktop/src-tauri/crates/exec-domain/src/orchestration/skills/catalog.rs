@@ -30,7 +30,7 @@ const WORKER_FILES: &[SkillFile] = &[SkillFile {
     contents: WORKER_SKILL,
 }];
 
-pub fn skills() -> [Skill; 7] {
+pub fn skills() -> [Skill; 8] {
     [
         Skill {
             name: "exec-orchestrator",
@@ -59,6 +59,10 @@ pub fn skills() -> [Skill; 7] {
         Skill {
             name: "exec-computer-use",
             files: super::computer_use::COMPUTER_USE_FILES,
+        },
+        Skill {
+            name: "exec-canvas-guide",
+            files: super::canvas_guide::CANVAS_GUIDE_FILES,
         },
     ]
 }

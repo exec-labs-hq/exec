@@ -35,7 +35,7 @@ const (
 	// IdempotencyLease bounds how long a pending claim reads as in progress.
 	// It exceeds idempotentDecisionBudget, so a claim that is still pending
 	// after it belonged to a server that died mid-call, and is outcome-unknown.
-	IdempotencyLease = 2 * time.Minute
+	IdempotencyLease = 3 * time.Minute
 
 	minIdempotencyKey = 16
 	maxIdempotencyKey = 128

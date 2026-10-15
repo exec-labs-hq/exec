@@ -4,7 +4,7 @@ use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -30,6 +30,7 @@ struct RawInfo {
 
 #[link(name = "exec_qa_input", kind = "static")]
 extern "C" {
+    fn qa_native_disable_activation() -> i32;
     fn qa_native_place(window: *mut c_void, display_id: u32, show: i32) -> i32;
     fn qa_native_info(view: *mut c_void, window: *mut c_void, out: *mut RawInfo) -> i32;
     fn qa_native_action(
@@ -45,18 +46,93 @@ extern "C" {
     ) -> i32;
 }
 
+pub(super) fn disable_activation() -> Result<(), String> {
+    let code = unsafe { qa_native_disable_activation() };
+    (code == 0)
+        .then_some(())
+        .ok_or_else(|| "QA activation guard unavailable".into())
+}
+
 pub(super) fn place(
     app: &AppHandle,
     label: &str,
     display_id: u32,
     show: bool,
 ) -> Result<(), String> {
-    with_native(app, label, move |_view, window| {
-        let code = unsafe { qa_native_place(window, display_id, i32::from(show)) };
-        (code == 0)
-            .then_some(())
-            .ok_or_else(|| format!("QA window placement failed ({code})"))
+    wait_for_screen(MAIN_THREAD_TIMEOUT, || {
+        with_native(app, label, move |_view, window| {
+            Ok(unsafe { qa_native_place(window, display_id, i32::from(show)) })
+        })
     })
+}
+
+fn wait_for_screen(
+    timeout: Duration,
+    mut attempt: impl FnMut() -> Result<i32, String>,
+) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let code = attempt()?;
+        match code {
+            0 => return Ok(()),
+            -4 if Instant::now() < deadline => {
+                // Only the worker waits. Each attempt goes through Tauri's
+                // main-thread callback so AppKit can process screen changes.
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            -4 => return Err("QA isolated display readiness timed out after 5 seconds".into()),
+            _ => return Err(format!("QA window placement failed ({code})")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    #[test]
+    fn pending_screen_retries_then_places() {
+        let mut attempts = 0;
+        let result = wait_for_screen(Duration::from_secs(1), || {
+            attempts += 1;
+            Ok(if attempts == 1 { -4 } else { 0 })
+        });
+        assert!(result.is_ok());
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn placement_failures_are_never_retried() {
+        for code in [-1, -2, -3] {
+            let mut attempts = 0;
+            assert!(wait_for_screen(Duration::from_secs(1), || {
+                attempts += 1;
+                Ok(code)
+            })
+            .is_err());
+            assert_eq!(attempts, 1);
+        }
+    }
+
+    #[test]
+    fn pending_screen_has_a_fixed_deadline() {
+        let mut attempts = 0;
+        assert!(wait_for_screen(Duration::ZERO, || {
+            attempts += 1;
+            Ok(-4)
+        })
+        .unwrap_err()
+        .contains("readiness timed out"));
+        assert_eq!(attempts, 1);
+    }
+
+    #[test]
+    fn native_dispatch_failure_stops_placement() {
+        assert_eq!(
+            wait_for_screen(Duration::from_secs(1), || Err("dispatch failed".into())),
+            Err("dispatch failed".into())
+        );
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]

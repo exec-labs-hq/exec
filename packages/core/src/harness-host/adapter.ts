@@ -54,7 +54,7 @@ export interface CreateSessionRequest {
   readonly worktreePath: string;
   readonly modelId?: string;
   readonly transcriptProtocol?: 'v1' | 'v2';
-  readonly sessionMode?: 'tool_free_output';
+  readonly sessionMode?: 'tool_free_output' | 'canvas_scoped';
   /** Fixed daemon-issued process controls. Never an arbitrary environment map. */
   readonly delegationEnvironment?: WorkerDelegationEnvironment;
   /** The plan folder of a Plan-mode chat. Independent of any delegation. */
@@ -266,5 +266,20 @@ export class AdapterError extends Error {
   ) {
     super(message);
     this.name = 'AdapterError';
+  }
+}
+
+
+/** An admitted startup failed while its exact native cleanup remains owned. */
+export class AdapterStartupCleanupError extends AdapterError {
+  readonly cleanupSession!: AdapterSession;
+  readonly cleanupAttempt!: Promise<void>;
+
+  constructor(message: string, cleanupSession: AdapterSession, cleanupAttempt: Promise<void>) {
+    super('native_protocol_error', message, true);
+    Object.defineProperties(this, {
+      cleanupSession: { value: cleanupSession, enumerable: false },
+      cleanupAttempt: { value: cleanupAttempt, enumerable: false },
+    });
   }
 }

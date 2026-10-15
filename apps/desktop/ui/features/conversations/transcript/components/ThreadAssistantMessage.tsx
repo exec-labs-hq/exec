@@ -100,7 +100,7 @@ export function ThreadAssistantMessage({
       >
         {result === null ? markdown : (
           <details className="group py-0.5">
-            <summary className="interactive-surface flex cursor-pointer list-none items-center gap-2 rounded-sm py-0.5 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm py-0.5 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <ChevronRight className="h-3 w-3 shrink-0 group-open:rotate-90" aria-hidden="true" />
               <span className="type-caption">Result</span>
             </summary>

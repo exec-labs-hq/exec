@@ -1,91 +1,119 @@
-//! Global state for Computer Use mirror and input authorization.
-
-use std::sync::atomic::{AtomicBool, Ordering};
+//! Session authority and display ownership for Computer use.
+use super::display::{ComputerDisplayManager, DisplayGeometry};
 use std::sync::Mutex;
 
-use super::display::{ComputerDisplayManager, DisplayGeometry};
-
-/// The current global-input implementation supports one active computer
-/// surface. This remains explicit until C0 validates isolated native input.
 pub const MAX_COMPUTER_SURFACES: usize = 1;
-
+const CHANGED: &str = "Computer use changed.";
+#[derive(Default)]
+struct Session {
+    revision: u64,
+    taken_over: bool,
+    target: Option<String>,
+}
+#[derive(Default)]
 pub struct ComputerState {
-    taken_over: AtomicBool,
-    target_app: Mutex<Option<String>>,
+    session: Mutex<Session>,
     display_manager: ComputerDisplayManager,
 }
-
-impl Default for ComputerState {
-    fn default() -> Self {
-        Self {
-            taken_over: AtomicBool::new(false),
-            target_app: Mutex::new(None),
-            display_manager: ComputerDisplayManager::new(),
-        }
-    }
-}
-
 impl ComputerState {
-    pub fn take_over(&self) {
-        self.taken_over.store(true, Ordering::SeqCst);
-    }
-
-    pub fn reset(&self) {
-        self.taken_over.store(false, Ordering::SeqCst);
-    }
-
-    pub fn is_taken_over(&self) -> bool {
-        self.taken_over.load(Ordering::SeqCst)
-    }
-
-    pub fn set_target_app(&self, app: Option<String>) {
-        if let Ok(mut target) = self.target_app.lock() {
-            *target = app;
+    fn change(&self, update: impl FnOnce(&mut Session)) -> u64 {
+        if let Ok(mut session) = self.session.lock() {
+            session.revision = session.revision.wrapping_add(1);
+            update(&mut session);
+            session.revision
+        } else {
+            u64::MAX
         }
     }
-
-    pub fn target_app(&self) -> Option<String> {
-        self.target_app.lock().ok().and_then(|t| t.clone())
+    pub fn revision(&self) -> u64 {
+        self.session.lock().map_or(u64::MAX, |s| s.revision)
     }
-
+    pub fn is_current(&self, revision: u64) -> bool {
+        self.session.lock().is_ok_and(|s| s.revision == revision)
+    }
+    pub fn input_refusal_for(&self, revision: u64) -> Option<&'static str> {
+        let Ok(session) = self.session.lock() else {
+            return Some(CHANGED);
+        };
+        if session.revision != revision {
+            Some(CHANGED)
+        } else {
+            Self::refusal(&session)
+        }
+    }
+    pub fn start_session(&self, revision: u64, target: String) -> Result<(), &'static str> {
+        let mut session = self.session.lock().map_err(|_| CHANGED)?;
+        if session.revision != revision || session.target.is_some() {
+            return Err(CHANGED);
+        }
+        session.revision = session.revision.wrapping_add(1);
+        session.target = Some(target);
+        session.taken_over = false;
+        Ok(())
+    }
+    pub fn resume(&self, revision: u64) -> Result<(), &'static str> {
+        let mut session = self.session.lock().map_err(|_| CHANGED)?;
+        if session.revision != revision || session.target.is_none() {
+            return Err(CHANGED);
+        }
+        session.revision = session.revision.wrapping_add(1);
+        session.taken_over = false;
+        Ok(())
+    }
+    pub fn take_over(&self) -> u64 {
+        self.change(|s| s.taken_over = true)
+    }
+    #[cfg(test)]
+    pub fn reset(&self) {
+        self.change(|s| s.taken_over = false);
+    }
+    #[cfg(test)]
+    pub fn is_taken_over(&self) -> bool {
+        self.session.lock().map_or(true, |s| s.taken_over)
+    }
+    #[cfg(test)]
+    pub fn set_target_app(&self, app: Option<String>) {
+        self.change(|s| s.target = app);
+    }
+    pub fn target_app(&self) -> Option<String> {
+        self.session.lock().ok().and_then(|s| s.target.clone())
+    }
     pub fn display_geometry(&self) -> DisplayGeometry {
         self.display_manager.geometry()
     }
-
-    /// Create the agent display if needed. Main thread only.
+    /// Main thread only.
     pub fn acquire_display(&self) -> DisplayGeometry {
         self.display_manager.acquire()
     }
-
-    /// Remove the agent display. Main thread only.
+    /// Main thread only.
     pub fn release_display(&self) {
         self.display_manager.release();
     }
-
-    /// A session exists from `computer_open` until the person closes the mirror.
     pub fn is_active(&self) -> bool {
         self.target_app().is_some()
     }
-
     pub fn active_surface_count(&self) -> usize {
         usize::from(self.is_active())
     }
-
-    /// End the session so no further agent input or frame is served.
-    pub fn end_session(&self) {
-        self.reset();
-        self.set_target_app(None);
+    pub fn end_session(&self) -> u64 {
+        self.change(|s| {
+            s.target = None;
+            s.taken_over = false;
+        })
     }
-
-    /// Why agent input must be refused right now, if it must.
-    pub fn input_refusal(&self) -> Option<&'static str> {
-        if self.is_taken_over() {
+    fn refusal(session: &Session) -> Option<&'static str> {
+        if session.taken_over {
             Some("The person took over control.")
-        } else if !self.is_active() {
+        } else if session.target.is_none() {
             Some("Computer use is not active. The person closed it.")
         } else {
             None
         }
+    }
+    pub fn input_refusal(&self) -> Option<&'static str> {
+        self.session
+            .lock()
+            .map_or(Some(CHANGED), |s| Self::refusal(&s))
     }
 }
 
@@ -141,5 +169,64 @@ mod tests {
 
         state.set_target_app(Some("Calculator".into()));
         assert_eq!(state.active_surface_count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    #[test]
+    fn returning_control_does_not_revive_an_old_action() {
+        let state = ComputerState::default();
+        state.set_target_app(Some("Calculator".into()));
+        let revision = state.revision();
+        state.take_over();
+        state.reset();
+        assert!(state.input_refusal_for(revision).is_some());
+        assert!(state.input_refusal_for(state.revision()).is_none());
+    }
+    #[test]
+    fn reopening_same_application_does_not_revive_an_old_action() {
+        let state = ComputerState::default();
+        state.set_target_app(Some("Calculator".into()));
+        let revision = state.revision();
+        state.end_session();
+        state.set_target_app(Some("Calculator".into()));
+        assert!(state.input_refusal_for(revision).is_some());
+    }
+}
+
+#[cfg(test)]
+mod transition_tests {
+    use super::*;
+    #[test]
+    fn closing_during_open_prevents_session_commit() {
+        let state = ComputerState::default();
+        let opening = state.revision();
+        state.end_session();
+        assert!(state.start_session(opening, "Calculator".into()).is_err());
+        assert!(!state.is_active());
+    }
+    #[test]
+    fn takeover_during_window_return_prevents_resume() {
+        let state = ComputerState::default();
+        state
+            .start_session(state.revision(), "Calculator".into())
+            .unwrap();
+        let returning = state.take_over();
+        state.take_over();
+        assert!(state.resume(returning).is_err());
+        assert!(state.is_taken_over());
+    }
+    #[test]
+    fn successful_open_and_return_invalidate_previous_revisions() {
+        let state = ComputerState::default();
+        let opening = state.revision();
+        state.start_session(opening, "Calculator".into()).unwrap();
+        assert!(!state.is_current(opening));
+        let takeover = state.take_over();
+        state.resume(takeover).unwrap();
+        assert!(!state.is_current(takeover));
+        assert!(state.input_refusal_for(state.revision()).is_none());
     }
 }

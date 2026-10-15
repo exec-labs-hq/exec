@@ -113,3 +113,95 @@ test('cancels outstanding animation frames when the transcript unmounts', async 
   mounted = false;
   expect(cancelFrame).toHaveBeenCalledWith(pendingFrame);
 });
+
+test('reader scrolling upward cancels a queued follow before it can move the viewport', async () => {
+  await render();
+  const target = scroller();
+  const scrollTo = vi.fn();
+  Object.defineProperty(target, 'scrollTo', { configurable: true, value: scrollTo });
+  setMetrics(target, 1_400);
+  current?.scrollToBottom();
+  current?.scrollToBottom();
+
+  setMetrics(target, 1_200);
+  await act(async () => target.dispatchEvent(new Event('scroll')));
+  expect(current?.isAtLatest).toBe(false);
+  while (frames.length > 0) await runNextFrame();
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  await render({ streamedLength: 100 });
+  expect(frames).toHaveLength(0);
+});
+
+test('reader scrolling upward interrupts follow even inside the latest threshold', async () => {
+  await render();
+  const target = scroller();
+  Object.defineProperty(target, 'scrollTo', { configurable: true, value: vi.fn() });
+  setMetrics(target, 1_400);
+  current?.scrollToBottom();
+  await runNextFrame();
+
+  setMetrics(target, 1_380);
+  await act(async () => target.dispatchEvent(new Event('scroll')));
+  expect(current?.isAtLatest).toBe(false);
+  while (frames.length > 0) await runNextFrame();
+  expect(current?.isAtLatest).toBe(false);
+});
+
+test('a queued follow cannot scroll a different conversation on the reused element', async () => {
+  await render();
+  const target = scroller();
+  const scrollTo = vi.fn();
+  Object.defineProperty(target, 'scrollTo', { configurable: true, value: scrollTo });
+  setMetrics(target, 1_400);
+  current?.scrollToBottom();
+
+  await render({ conversationId: 'conversation_2' });
+  while (frames.length > 0) await runNextFrame();
+  expect(scrollTo).not.toHaveBeenCalled();
+  expect(current?.isAtLatest).toBe(true);
+});
+
+test('content shrink clamping does not interrupt an automatic follow', async () => {
+  await render();
+  const target = scroller();
+  Object.defineProperty(target, 'scrollTo', { configurable: true, value: vi.fn() });
+  setMetrics(target, 1_400);
+  current?.scrollToBottom();
+
+  Object.defineProperties(target, {
+    scrollHeight: { configurable: true, value: 1_800 },
+    scrollTop: { configurable: true, value: 1_200 },
+  });
+  await act(async () => target.dispatchEvent(new Event('scroll')));
+  expect(current?.isAtLatest).toBe(true);
+  await runNextFrame();
+  await runNextFrame();
+  expect(current?.isAtLatest).toBe(true);
+});
+
+test('repeated upward motion and stationary events keep following paused near the bottom', async () => {
+  await render();
+  const target = scroller();
+  const scrollTo = vi.fn();
+  Object.defineProperty(target, 'scrollTo', { configurable: true, value: scrollTo });
+  setMetrics(target, 1_400);
+  current?.scrollToBottom();
+
+  for (const top of [1_380, 1_360, 1_360]) {
+    setMetrics(target, top);
+    await act(async () => target.dispatchEvent(new Event('scroll')));
+    expect(current?.isAtLatest).toBe(false);
+  }
+  while (frames.length > 0) await runNextFrame();
+  await render({ streamedLength: 100 });
+  expect(frames).toHaveLength(0);
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  setMetrics(target, 1_390);
+  await act(async () => target.dispatchEvent(new Event('scroll')));
+  expect(current?.isAtLatest).toBe(true);
+  await render({ streamedLength: 200 });
+  await runNextFrame();
+  expect(scrollTo).toHaveBeenCalledOnce();
+});

@@ -20,6 +20,7 @@ import (
 	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/inference"
 	"github.com/exec/api/internal/inference/providers/openrouter"
+	"github.com/exec/api/internal/media"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
 	"github.com/exec/api/internal/organizations"
@@ -113,6 +114,7 @@ func main() {
 				os.Exit(1)
 			}
 			httpDeps.Inference = &handlers.Inference{Gateway: inferenceGateway, Logger: logger}
+			httpDeps.Media = &media.Handler{Service: &media.Service{Gateway: inferenceGateway}}
 		}
 		if cfg.Inference.OpenAIAPIKey != "" {
 			httpDeps.Realtime = &handlers.Realtime{Minter: &realtime.Minter{

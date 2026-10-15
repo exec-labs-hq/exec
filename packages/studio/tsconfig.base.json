@@ -1,0 +1,153 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "allowArbitraryExtensions": true,
+    "types": [
+      "node"
+    ],
+    "jsx": "react-jsx",
+    "jsxImportSource": "@exec-studio/dom-css",
+    "paths": {
+      "#scene-graph/*": [
+        "./packages/scene-graph/src/*"
+      ],
+      "@exec-studio/scene-graph": [
+        "./packages/scene-graph/src/index.ts"
+      ],
+      "@exec-studio/scene-graph/*": [
+        "./packages/scene-graph/src/*"
+      ],
+      "#core/*": [
+        "./packages/core/src/*"
+      ],
+      "@exec-studio/core": [
+        "./packages/core/src/index.ts"
+      ],
+      "@exec-studio/core/*": [
+        "./packages/core/src/*"
+      ],
+      "#kiwi/*": [
+        "./packages/kiwi/src/*"
+      ],
+      "@exec-studio/kiwi": [
+        "./packages/kiwi/src/index.ts"
+      ],
+      "@exec-studio/kiwi/*": [
+        "./packages/kiwi/src/*"
+      ],
+      "#fig/*": [
+        "./packages/fig/src/*"
+      ],
+      "@exec-studio/fig": [
+        "./packages/fig/src/index.ts"
+      ],
+      "@exec-studio/fig/*": [
+        "./packages/fig/src/*"
+      ],
+      "#pen/*": [
+        "./packages/pen/src/*"
+      ],
+      "@exec-studio/pen": [
+        "./packages/pen/src/index.ts"
+      ],
+      "@exec-studio/pen/*": [
+        "./packages/pen/src/*"
+      ],
+      "#design-jsx/*": [
+        "./packages/design-jsx/src/*"
+      ],
+      "@exec-studio/design-jsx": [
+        "./packages/design-jsx/src/index.ts"
+      ],
+      "@exec-studio/design-jsx/*": [
+        "./packages/design-jsx/src/*"
+      ],
+      "#dom-css/*": [
+        "./packages/dom-css/src/*"
+      ],
+      "@exec-studio/dom-css": [
+        "./packages/dom-css/src/index.ts"
+      ],
+      "@exec-studio/dom-css/*": [
+        "./packages/dom-css/src/*"
+      ],
+      "#emit/*": [
+        "./packages/emit/src/*"
+      ],
+      "@exec-studio/emit": [
+        "./packages/emit/src/index.ts"
+      ],
+      "@exec-studio/emit/*": [
+        "./packages/emit/src/*"
+      ],
+      "@exec-studio/dom-css/jsx-runtime": [
+        "./packages/dom-css/src/import/jsx/runtime.ts"
+      ],
+      "@exec-studio/dom-css/jsx-dev-runtime": [
+        "./packages/dom-css/src/import/jsx/dev-runtime.ts"
+      ],
+      "#input/*": [
+        "./packages/input/src/*"
+      ],
+      "@exec-studio/input": [
+        "./packages/input/src/index.ts"
+      ],
+      "@exec-studio/input/*": [
+        "./packages/input/src/*"
+      ],
+      "#sync/*": [
+        "./packages/sync/src/*"
+      ],
+      "@exec-studio/sync": [
+        "./packages/sync/src/index.ts"
+      ],
+      "@exec-studio/sync/*": [
+        "./packages/sync/src/*"
+      ],
+      "#project/*": [
+        "./packages/project/src/*"
+      ],
+      "@exec-studio/project": [
+        "./packages/project/src/index.ts"
+      ],
+      "@exec-studio/project/*": [
+        "./packages/project/src/*"
+      ],
+      "@exec-studio/sync/tree/*": [
+        "./packages/sync/src/shared-tree/*"
+      ],
+      "@exec-studio/sync/layer-tree": [
+        "./packages/sync/src/tree/layer-tree.ts"
+      ],
+      "#tools/*": [
+        "./packages/tools/src/*"
+      ],
+      "@exec-studio/tools": [
+        "./packages/tools/src/index.ts"
+      ],
+      "@exec-studio/tools/*": [
+        "./packages/tools/src/*"
+      ],
+      "#host/*": [
+        "./packages/host/src/*"
+      ],
+      "@exec-studio/host": [
+        "./packages/host/src/index.ts"
+      ],
+      "@exec-studio/host/*": [
+        "./packages/host/src/*"
+      ]
+    }
+  }
+}

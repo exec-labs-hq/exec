@@ -28,6 +28,7 @@ interface WorkspaceTabStripMenusProps {
   onNewTerminal: () => void;
   onNewMarkdown: () => void;
   onNewBrowser: () => void;
+  onNewCanvas: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
   onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;
   onManageAgents: () => void;
@@ -54,6 +55,7 @@ export function WorkspaceTabStripMenus({
   onNewTerminal,
   onNewMarkdown,
   onNewBrowser,
+  onNewCanvas,
   onNewHarnessChat,
   onNewTerminalAgent,
   onManageAgents,
@@ -103,6 +105,7 @@ export function WorkspaceTabStripMenus({
         onNewTerminal={() => onCreateWorkspaceTab(onNewTerminal)}
         onNewMarkdown={() => onCreateWorkspaceTab(onNewMarkdown)}
         onNewBrowser={() => onCreateWorkspaceTab(onNewBrowser)}
+        onNewCanvas={() => onCreateWorkspaceTab(onNewCanvas)}
         onNewHarnessChat={(harnessId, modelId) => onCreateWorkspaceTab(() => onNewHarnessChat(harnessId, modelId))}
         onNewTerminalAgent={(agentId, agentName, icon) =>
           onCreateWorkspaceTab(() => onNewTerminalAgent(agentId, agentName, icon))

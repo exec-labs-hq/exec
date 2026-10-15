@@ -8,3 +8,14 @@ export type {
   ComposerSendFailure,
   ComposerSubmitRequest,
 } from '../model/context.js';
+export { MENTION_ROWS } from '../model/composer-ports.js';
+export type {
+  ComposerAccessoryContext,
+  ComposerMentionOption,
+  ComposerMentionResult,
+  ComposerMentionSource,
+  ComposerSelectorAccessory,
+} from '../model/composer-ports.js';
+export type { ComposerContextGlyph } from '../model/context.js';
+export type { PromptPastedTextAttachment } from '../attachments/public.js';
+export type { ComposerDraftAck, ComposerDraftRequest } from '../model/draft-request.js';

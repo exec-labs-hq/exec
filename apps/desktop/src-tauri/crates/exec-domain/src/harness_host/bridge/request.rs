@@ -124,13 +124,16 @@ impl HarnessHostBridge {
                 let deadline = Instant::now() + SHUTDOWN_GRACE;
                 while Instant::now() < deadline {
                     if matches!(child.try_wait(), Ok(Some(_))) {
+                        self.shared.stop.mark_process_reaped();
                         self.shared._tracked.lock().unwrap().take();
                         return;
                     }
                     std::thread::sleep(Duration::from_millis(25));
                 }
             }
-            kill_tree(&mut child);
+            if kill_tree(&mut child) {
+                self.shared.stop.mark_process_reaped();
+            }
         }
         self.shared._tracked.lock().unwrap().take();
     }

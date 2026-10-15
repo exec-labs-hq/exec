@@ -10,6 +10,7 @@
 //! Changes are additive: a new field is optional, a new error code is a new
 //! variant, and an unknown one is read as `internal`.
 
+pub mod canvas;
 pub mod framing;
 pub mod hello;
 pub mod jsonrpc;

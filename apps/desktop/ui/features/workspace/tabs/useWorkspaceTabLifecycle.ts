@@ -43,9 +43,11 @@ export function useWorkspaceTabLifecycle({
           setWorkspaceTabs((current) => closeTab(current, id));
         } else if (tab?.kind === 'browser') {
           setRepositoryFlowError("The browser tab is still open. Try closing it again.");
+        } else if (tab?.kind === 'computer') {
+          setRepositoryFlowError("The computer tab is still open. Try closing it again.");
         }
       }).catch(() => {
-        setRepositoryFlowError("The browser tab couldn't be closed. Try again.");
+        setRepositoryFlowError("The tab couldn't be closed. Try again.");
       });
     };
     close();

@@ -1,5 +1,6 @@
 import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../../entities/harness/model/ledger.js';
 import { errorMessage } from '../../../../../platform/tauri/operations.js';
+import { isReasoningItem, reasoningText } from '../reasoning.js';
 import type { ThreadActivityEntry, ThreadActivityStatus } from '../thread-primitives.js';
 import type {
   HarnessTranscriptEntry,
@@ -31,7 +32,8 @@ function payload<T>(item: HarnessLedgerItem): T | null {
 
 function activityStatus(status?: string): ThreadActivityStatus {
   if (status === 'succeeded') return 'completed';
-  if (status === 'failed' || status === 'cancelled') return 'failed';
+  if (status === 'failed') return 'failed';
+  if (status === 'cancelled') return 'cancelled';
   return 'working';
 }
 
@@ -47,7 +49,8 @@ function activityLabel(label: string | null | undefined, semanticType: string | 
 }
 
 export function parseHarnessActivity(item: HarnessLedgerItem): ThreadActivityEntry | null {
-  if (item.kind !== 'activity') return null;
+  // Reasoning is stored as activity but is never a tool step.
+  if (item.kind !== 'activity' || isReasoningItem(item)) return null;
   const metadata = payload<ActivityPayload>(item);
   return {
     id: metadata?.itemId ?? item.id,
@@ -120,6 +123,12 @@ export function buildHarnessTranscript(
       continue;
     }
 
+    if (isReasoningItem(item)) {
+      // A reserved item has no text yet; its live tail shows the reasoning until it is saved.
+      if (reasoningText(item) !== '') turn.rows.push({ kind: 'reasoning', item });
+      continue;
+    }
+
     const activity = parseHarnessActivity(item);
     if (activity) {
       const last = turn.rows.at(-1);
@@ -171,9 +180,9 @@ export function buildHarnessTranscript(
 function terminalActivityStatus(status?: HarnessTurnStatus): ThreadActivityStatus | null {
   switch (status) {
     case 'completed': return 'completed';
+    case 'failed': return 'failed';
     case 'interrupted':
-    case 'failed':
-    case 'cancelled': return 'failed';
+    case 'cancelled': return 'cancelled';
     default: return null;
   }
 }

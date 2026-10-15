@@ -2,11 +2,14 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { DocumentGlyph, XGlyph } from '../../../../components/icons/index.js';
+import type { ComposerContextGlyph } from '../model/context.js';
+import { ComposerContextChip } from './ComposerContextChip.js';
 
 interface ComposerContextItem {
   id: string;
   label: string;
   detail: string;
+  glyph?: ComposerContextGlyph;
 }
 
 interface ComposerContextChipsProps {
@@ -17,10 +20,34 @@ interface ComposerContextChipsProps {
 
 /** View-only context chips for the prompt's existing caller-owned attachments. */
 export function ComposerContextChips({
-  contextItems,
+  contextItems: allItems,
   onContextCleared,
   onRemoveContextItem,
 }: ComposerContextChipsProps) {
+  const glyphItems = allItems.filter((item) => item.glyph !== undefined);
+  const contextItems = allItems.filter((item) => item.glyph === undefined);
+  if (glyphItems.length > 0) {
+    return (
+      <>
+        {glyphItems.map((item) => (
+          <ComposerContextChip
+            key={item.id}
+            glyph={item.glyph!}
+            label={item.label}
+            detail={item.detail}
+            onRemove={() => onRemoveContextItem?.(item.id)}
+          />
+        ))}
+        {contextItems.length > 0 && (
+          <ComposerContextChips
+            contextItems={contextItems}
+            onContextCleared={onContextCleared}
+            onRemoveContextItem={onRemoveContextItem}
+          />
+        )}
+      </>
+    );
+  }
   if (contextItems.length === 0) return null;
 
   return contextItems.length === 1 && contextItems[0] ? (

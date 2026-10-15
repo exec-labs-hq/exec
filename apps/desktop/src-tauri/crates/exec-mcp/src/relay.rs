@@ -17,6 +17,7 @@ use exec_mcp_protocol::tool::ToolError;
 use serde_json::{json, Value};
 
 use crate::link::{Link, Refusal, OWN_ID_PREFIX};
+use crate::mode::RelayMode;
 use crate::offline;
 use crate::output::Output;
 
@@ -28,10 +29,21 @@ const RETRY_AFTER: Duration = Duration::from_secs(1);
 /// request is answered offline.
 pub fn relay(
     socket: Option<&Path>,
-    mut input: impl BufRead,
+    input: impl BufRead,
     output: impl Write + Send + 'static,
 ) -> Result<(), String> {
+    relay_with_mode(socket, input, output, RelayMode::Ordinary)
+}
+
+pub(crate) fn relay_with_mode(
+    socket: Option<&Path>,
+    mut input: impl BufRead,
+    output: impl Write + Send + 'static,
+    mode: RelayMode,
+) -> Result<(), String> {
+    mode.validate()?;
     let mut relay = Relay {
+        mode,
         socket,
         output: Output::new(output),
         link: None,
@@ -60,6 +72,7 @@ pub fn relay(
 }
 
 struct Relay<'a> {
+    mode: RelayMode,
     socket: Option<&'a Path>,
     output: Output,
     link: Option<Link>,
@@ -167,7 +180,7 @@ impl Relay<'_> {
         let Some(socket) = self.socket else {
             return false;
         };
-        let mut link = match Link::open(socket, &self.output) {
+        let mut link = match Link::open(socket, &self.output, &self.mode) {
             Ok(link) => link,
             Err(Refusal::Unreachable) => {
                 self.why = offline::exec_unavailable();

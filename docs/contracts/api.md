@@ -9,6 +9,12 @@ Interface contracts governing HTTP & WebSocket endpoints exposed by `services/ap
 - `GET /api/v1/usage/summary`: Aggregate token and compute usage metrics.
 - `POST /api/v1/harness/relay`: Cloud fallback harness event relay.
 
+## Browser sign-in completion presentation
+
+Public exact GET/HEAD `/auth/continue`, `/auth/exec.css` and `/auth/exec-wordmark.png` serve fixed embedded assets before API authentication and configuration-dependent route groups. They exchange no credentials and have no authentication authority. The page preserves Exec's existing browser branding and offers the fixed `exec://auth/continue` Open Exec link. Native Clerk callbacks remain unchanged.
+
+Queries (including an explicit empty query), bodies and other methods are refused. Each asset is at most 64 KiB; responses declare exact type and length, no-store, no-referrer, nosniff and a CSP allowing only same-origin styles/images. Writes and the final flush share a five-second deadline; unsupported deadline control fails closed. This local write bound does not change streaming endpoint deadlines. Deployment of these routes is required before a packaged client presents this hosted page.
+
 ## Inference Gateway
 
 Served by `internal/inference` through `internal/http/handlers/inference*.go`.
@@ -97,3 +103,84 @@ Run verification:
 ```bash
 cd services/api && go vet ./... && go test ./...
 ```
+
+
+## Exec Canvas media API
+
+## 5. Go API
+
+### 5.1 `POST /v1/media/images`
+
+Request headers: `Authorization: Bearer <clerk>`, `Idempotency-Key: <generationId>`.
+
+```json
+{
+  "model": "openrouter:google/gemini-3-pro-image",
+  "prompt": "warm sunrise over hills, soft film grain",
+  "n": 2,
+  "params": { "resolution": "2K", "aspect_ratio": "16:9", "quality": null, "seed": null },
+  "input_references": [{ "media_type": "image/png", "b64": "<...>" }]
+}
+```
+
+Response 200:
+
+```json
+{
+  "id": "<ledger entry id>",
+  "images": [
+    { "media_type": "image/png", "b64": "<first image>" },
+    { "media_type": "image/png", "b64": "<second image>" }
+  ],
+  "cost_usd": "0.27",
+  "model": "openrouter:google/gemini-3-pro-image"
+}
+```
+
+Errors (existing inference error envelope): `invalid_request`, `model_not_allowed`, `budget_exceeded`, `concurrency_limited` (retry-after), `provider_unavailable`, `provider_rejected` (safety), `timeout`.
+Copy for the UI is chosen by Rust and the UI, never forwarded raw.
+
+If some calls fail but at least one valid image succeeds, HTTP 200 returns the successful images with `status: "partial"`, `requested: <original n>` and `failure_code: <normalized inference error kind>`. This is an incomplete batch, not an exact-count success. The partial response is recorded and replayed under the original key; failed calls are never purchased again automatically. A response without `status` (including older cached responses) or with `status: "complete"` must contain exactly the requested image count. A failure without usable images retains the existing error envelope and unknown-outcome protection when a purchase is possible.
+
+Keyed requests also return `idempotency_in_progress` (409, retryable), `idempotency_key_reuse` (422), or `idempotency_outcome_unknown` (409). A possibly purchased attempt keeps its key; a retry never buys again automatically. Keys are 16 to 128 letters, digits, `_`, `-`, `.`, or `:` and are scoped to the verified user and operation. Replay retention is 24 hours; the pending lease is 3 minutes, exceeding the 150-second image call budget. Successful responses set `Idempotency-Replayed: true` on replay.
+
+Internal Go capability contracts:
+- `ImageGenerator.GenerateImage(ctx, ImageRequest) -> ImageResult`: request fields mirror 5.1; provider receives its unprefixed model id. Result contains images, provider request id when supplied, model, and `Usage` (provider-reported cost only).
+- `ImageCatalog.ImageModels(ctx) -> []ImageModel`: model id, name, maker, blurb, modes, max references, parameter descriptors, and per-resolution price. Normalization uses authoritative endpoint descriptors and pricing. Unsupported or unpriceable combinations are refused before purchase.
+- `Provider` adds `Images ImageGenerator` and `ImageCatalog ImageCatalog`; `Gateway.GenerateImageOnce(ctx, Owner, key, ImageRequest)` reuses durable idempotency, policy, ledger, and shutdown cancellation. `Gateway.ImageModels(ctx)` applies the same policy allowlist.
+- `OperationImage = "image"`; `LedgerEntry.EstimatedCostUSD` is an optional exact decimal reservation. Admission atomically checks settled provider spend plus pending reservations plus this estimate under the existing per-user lock. Reservations live in a separate `reserved_cost_usd` column, never in actual cost; settlement replaces pending admission exposure with the provider's reported cost. Unknown costs remain unknown.
+- `params` descriptors retain `enum` values and optional defaults, numeric `range` minimum/maximum, and `boolean` type. Price `estimate` is `exact` for image-unit pricing or `estimated` for a source-backed token projection (text and thinking excluded); unavailable projections are refused before purchase. Gemini 3 Pro Image output projections use 1,120 image tokens for 1K/2K, 2,000 for 4K, and 560 tokens per input reference, multiplied by endpoint token rates. Source: [Google pricing](https://ai.google.dev/gemini-api/docs/pricing.md). Admission reservations remain estimates; settlement is actual `usage.cost` only.
+- The logical `n` 1 to 4 request fans out to `n` provider requests with `n=1`, each sent once and recorded under its own image ledger entry. All entries are admitted before any provider purchase. Partial batches retain and replay successful outputs; a parent failure with no usable outputs after a possible purchase retains an unknown-outcome idempotency claim. The response `id` identifies the first ledger entry; `cost_usd` sums reported costs for successes and charged failures, and is empty if any possibly purchased call omitted a valid cost. A provably unpurchased refusal contributes no cost. Definitive capabilities and pricing come from [OpenRouter endpoint descriptors](https://openrouter.ai/docs/api/api-reference/images/list-image-model-endpoints); each provider call is pinned to the priced endpoint with fallback disabled.
+- Resolution pricing variants match case-insensitively (`1k` and `1K`). If an image-unit endpoint has a named tier without a definitive resolution mapping, reservation uses the highest published image-unit price and marks it `estimated`; no dollar amounts are invented. A `boolean` seed capability means the endpoint supports the integer seed parameter, matching the unified Images API.
+- Token pricing that depends on aspect and quality stays adapter-owned: an optional internal `ImageModel.EstimatePrice(params)` returns a decimal output estimate and the explicit provider size; `ImageRequest.Size` is internal and never accepted from clients. Sunburst uses the [official OpenAI GPT Image 2.5 calculator](https://developers.openai.com/api/docs/guides/image-generation/) with explicit supported aspect ratios, dimensions, and quality (`high` default). Its normalized capabilities omit `auto` aspect/quality because these cannot be estimated. Sizes are `1:1=1024x1024`, `3:2=1536x1024`, `2:3=1024x1536`, `4:3=1024x768`, `3:4=768x1024`, `16:9=1536x864`, `9:16=864x1536`, `21:9=1792x768`; image-unit and documented input reference projections are added separately. The output estimate excludes variable text/reference token costs, and actual cost remains provider-reported. No dollars are hardcoded.
+- Requests default `n` to 1, enforce prompt length 1 to 4,000 characters, 1 to 4 images, and at most 4 raster references of 8 MiB decoded each. Outputs are at most 4 raster images of 50 MiB decoded each. Request body limit is 48 MiB, sufficient for four 8 MiB references after base64 expansion; response writes have a 30-second deadline. Provider SDK responses are bounded before decode.
+
+### 5.2 `GET /v1/media/models?kind=image`
+
+```json
+{
+  "updated_at": "2026-10-10T00:00:00Z",
+  "default": "openrouter:google/gemini-3-pro-image",
+  "models": [
+    {
+      "ref": "openrouter:google/gemini-3-pro-image",
+      "name": "Nano Banana Pro",
+      "maker": "Google",
+      "featured": true,
+      "rank": 1,
+      "blurb": "Consistent characters and text",
+      "modes": ["create", "edit"],
+      "max_refs": 4,
+      "params": {
+        "resolution": { "type": "enum", "values": ["1K", "2K", "4K"], "default": "2K" },
+        "aspect_ratio": { "type": "enum", "values": ["1:1", "16:9", "9:16", "4:3", "3:4"], "default": "1:1" }
+      },
+      "price": { "unit": "image", "by_resolution": { "1K": "0.134", "2K": "0.134", "4K": "0.24" }, "estimate": "exact" }
+    }
+  ]
+}
+```
+
+Featured order (v1, `featured.go`): Nano Banana Pro (`google/gemini-3-pro-image`), Nano Banana 2 (`google/gemini-3.1-flash-image`), Seedream 5.0 Pro (`bytedance-seed/seedream-5-0-pro`), FLUX.3 Image (`black-forest-labs/flux-3-image`), GPT Image 2.5 Sunburst (`openai/gpt-image-2.5-sunburst`), Qwen Image 3 Pro (`qwen/qwen-image-3-pro`).
+A featured model missing from OpenRouter is skipped; the default falls back to the first available featured model.
+Every model must pass `inference.Policy.Allows`; the deployment config adds `openrouter:google/*image*` style patterns.

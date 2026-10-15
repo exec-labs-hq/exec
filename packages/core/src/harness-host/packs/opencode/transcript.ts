@@ -18,6 +18,7 @@ import {
   type ArtifactContentClient,
   type PreparedContentBlock,
 } from '../../transcriptV2.js';
+import { REASONING_SEMANTIC_TYPE, reasoningUpsert } from '../../reasoning.js';
 import { toolTitle } from '../../toolTitle.js';
 import type { OpenCodeMessage } from '../../transport/opencode.js';
 
@@ -118,6 +119,25 @@ export class OpenCodeTranscriptMapper {
       return true;
     }
 
+    // Reserved like text so saved reasoning keeps its place in the turn. The reservation also
+    // marks the part as reasoning, which is how a later `message.part.delta` is recognised.
+    if (part.type === 'reasoning') {
+      const canonicalKey = reasoningCanonicalKey(messageId, partId);
+      if (!state.reservedTextParts.has(canonicalKey)) {
+        state.reservedTextParts.add(canonicalKey);
+        await this.durable(session, `upsert:${canonicalKey}:0`, itemUpsert({
+          canonicalKey,
+          nativeItemId: partId,
+          revision: 0,
+          semanticType: REASONING_SEMANTIC_TYPE,
+          normalizedStatus: 'working',
+          blocks: [],
+        }), session.activeExecTurnId ?? undefined);
+      }
+      if (typeof delta === 'string' && delta !== '') this.reasoningDelta(session, partId, delta, nextEventId);
+      return true;
+    }
+
     if (part.type === 'tool') {
       const status = toolNativeStatus(part);
       const canonicalKey = toolCanonicalKey(part);
@@ -127,6 +147,30 @@ export class OpenCodeTranscriptMapper {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Live reasoning from OpenCode 1.18's `message.part.delta`, which names only its part. A delta
+   * for a part reserved as reasoning is reasoning; anything else is left to the caller.
+   */
+  handlePartDelta(
+    session: OpenCodeTranscriptSession,
+    state: OpenCodeTranscriptState,
+    properties: Record<string, unknown>,
+    nextEventId: (prefix: string) => string,
+  ): boolean {
+    const messageId = string(properties.messageID);
+    const partId = string(properties.partID);
+    if (
+      !messageId
+      || !partId
+      || string(properties.sessionID) !== session.nativeSessionId
+      || properties.field !== 'text'
+      || typeof properties.delta !== 'string'
+      || !state.reservedTextParts.has(reasoningCanonicalKey(messageId, partId))
+    ) return false;
+    if (properties.delta !== '') this.reasoningDelta(session, partId, properties.delta, nextEventId);
+    return true;
   }
 
   async projectSnapshot(
@@ -190,6 +234,26 @@ export class OpenCodeTranscriptMapper {
       if (canonicalKey) state.toolStatuses.set(canonicalKey, toolNativeStatus(part));
       return;
     }
+    if (part.type === 'reasoning') {
+      const canonicalKey = reasoningCanonicalKey(messageId, partId);
+      const upsert = reasoningUpsert({
+        canonicalKey, nativeItemId: partId, text: string(part.text) ?? '', ...(recovered ? { recovered } : {}),
+      });
+      if (upsert) await this.durable(session, `upsert:${canonicalKey}:1`, upsert, execTurnId);
+      else if (state.reservedTextParts.has(canonicalKey)) {
+        // Nothing to show (empty or withheld), but the reservation must not stay "working" forever.
+        await this.durable(session, `upsert:${canonicalKey}:1`, itemUpsert({
+          canonicalKey,
+          nativeItemId: partId,
+          revision: 1,
+          semanticType: REASONING_SEMANTIC_TYPE,
+          normalizedStatus: 'succeeded',
+          blocks: [],
+        }), execTurnId);
+      }
+      state.reservedTextParts.add(canonicalKey);
+      return;
+    }
     if (isInternalPart(part.type)) return;
 
     const canonicalKey = `message/${messageId}/part/${partId}`;
@@ -239,6 +303,20 @@ export class OpenCodeTranscriptMapper {
       ...(recovered ? { recovered: true } : {}),
     }), execTurnId ?? undefined);
     await persistPreparedArtifacts(this.content, session, execTurnId, canonicalKey, prepared);
+  }
+
+  private reasoningDelta(
+    session: OpenCodeTranscriptSession,
+    partId: string,
+    text: string,
+    nextEventId: (prefix: string) => string,
+  ): void {
+    this.transcript.transient(session, adapterEvent(
+      session,
+      nextEventId(`reasoning:${partId}`),
+      { kind: 'reasoning_delta', itemId: partId, text },
+      session.activeExecTurnId ?? undefined,
+    ));
   }
 
   private durable(
@@ -303,6 +381,10 @@ function textCanonicalKey(messageId: string, partId: string): string {
   return `message/${messageId}/part/${partId}`;
 }
 
+function reasoningCanonicalKey(messageId: string, partId: string): string {
+  return `message/${messageId}/reasoning/${partId}`;
+}
+
 function toolCanonicalKey(part: Record<string, unknown>): string | undefined {
   const callId = string(part.callID);
   return callId ? `tool/${callId}` : undefined;
@@ -329,8 +411,7 @@ function normalizeToolStatus(
 }
 
 function isInternalPart(type: unknown): boolean {
-  return type === 'reasoning'
-    || type === 'snapshot'
+  return type === 'snapshot'
     || type === 'step-start'
     || type === 'step-finish';
 }

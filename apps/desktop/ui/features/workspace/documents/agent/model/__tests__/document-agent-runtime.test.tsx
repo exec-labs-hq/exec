@@ -164,3 +164,31 @@ test('a failed rename never turns a finished document into a failure', async () 
   await start();
   expect(live.runtime.documentAgent.state.results.doc?.status).toBe('completed');
 });
+
+test('closing a blocked document retries stopping without releasing the live writer', async () => {
+  await mount(saved);
+  await start();
+  native.close.mockRejectedValueOnce(new Error('still running'));
+  await act(async () => live.runtime.documentAgent.stop());
+  expect(live.runtime.documentAgent.state.run?.recovery?.kind).toBe('stop-failed');
+  expect(live.runtime.documentAgent.state.results.doc).toBeUndefined();
+  expect(live.tabs.tabs.some(tab => tab.id === 'doc')).toBe(true);
+  await act(async () => live.runtime.documentAgent.stop());
+  expect(native.close).toHaveBeenCalledTimes(2);
+  expect(live.runtime.documentAgent.state.run).toBeNull();
+  expect(live.runtime.documentAgent.state.results.doc?.status).toBe('stopped');
+});
+
+test('closing after a restore failure retries restoration without starting another agent', async () => {
+  await mount(saved);
+  await start();
+  live.disk = '# Changed';
+  native.restoreFile.mockRejectedValueOnce(new Error('disk unavailable'));
+  await act(async () => live.runtime.documentAgent.stop());
+  expect(live.runtime.documentAgent.state.run?.recovery?.kind).toBe('restore-failed');
+  await act(async () => live.runtime.documentAgent.stop());
+  expect(native.restoreFile).toHaveBeenCalledTimes(2);
+  expect(native.createSession).toHaveBeenCalledTimes(1);
+  expect(live.runtime.documentAgent.state.run).toBeNull();
+  expect(live.disk).toBe(saved.content);
+});

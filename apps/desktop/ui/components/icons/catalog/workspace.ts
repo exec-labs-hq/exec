@@ -8,7 +8,6 @@ import {
   CalendarClock,
   Check,
   Code2,
-  Cpu,
   FastForward,
   FileCode,
   FilePlus2,
@@ -42,6 +41,7 @@ import {
   Monitor,
   MoreHorizontal,
   Orbit,
+  DraftingCompass,
   Paperclip,
   Plus,
   RotateCw,
@@ -76,6 +76,8 @@ export const ScheduleTriggerGlyph: IconType = CalendarClock;
 export const EventTriggerGlyph: IconType = Webhook;
 export const DescribeGlyph: IconType = WandSparkles;
 export const TemplateGlyph: IconType = LayoutGrid;
+/** A canvas: the tab icon and the New canvas row share this one glyph. */
+export const CanvasGlyph: IconType = DraftingCompass;
 export const HarnessGlyph: IconType = Bot;
 export const AgentGlyph: IconType = Sparkles;
 export const ToolGlyph: IconType = SquareTerminal;
@@ -86,7 +88,6 @@ export const TextModeGlyph: IconType = MessageSquare;
 export const ConversationsGlyph: IconType = History;
 export const TaskConversationGlyph: IconType = MessageSquare;
 export const WorkspaceGlyph: IconType = Boxes;
-export const ModelGlyph: IconType = Cpu;
 export const ContextGlyph: IconType = Map;
 export const RunGlyph: IconType = ArrowUp;
 export const ReasoningGlyph: IconType = SlidersHorizontal;

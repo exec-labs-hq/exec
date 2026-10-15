@@ -16,11 +16,15 @@ pub struct PendingDocumentDecision {
     pub responding: bool,
 }
 
-pub(super) fn record_document_event(
+/// Document and Canvas slots record decisions; `MemoryLesson` returns `Ok(())` exactly as before.
+pub(super) fn record_decision_event(
     owner: &mut ScopedSessionOwnership,
     event: &protocol::HarnessEvent,
 ) -> Result<(), ()> {
-    if owner.kind != ScopedSessionKind::Document {
+    if !matches!(
+        owner.kind,
+        ScopedSessionKind::Document | ScopedSessionKind::Canvas
+    ) {
         return Ok(());
     }
     let (id, decision) = match event {
@@ -69,6 +73,19 @@ pub(super) fn record_document_event(
     Ok(())
 }
 
+/// Signature and gate unchanged. Its only non-test caller was the observer, which now calls
+/// `record_decision_event`, so it is test-only to satisfy `dead_code` under clippy `-D warnings`.
+#[cfg(test)]
+pub(super) fn record_document_event(
+    owner: &mut ScopedSessionOwnership,
+    event: &protocol::HarnessEvent,
+) -> Result<(), ()> {
+    if owner.kind != ScopedSessionKind::Document {
+        return Ok(());
+    }
+    record_decision_event(owner, event)
+}
+
 fn invalid_decision() -> ServiceError {
     ServiceError::new(
         "invalid_decision",
@@ -88,6 +105,30 @@ pub(super) fn begin_response(
     {
         return Err(invalid_decision());
     }
+    begin_response_inner(owner, request_id, response)
+}
+
+/// Canvas-only twin: a renderer-supplied Document thread id equal to `canvas:<project>` can never
+/// reach a Canvas slot through `begin_response`.
+pub(super) fn begin_canvas_response(
+    owner: &mut ScopedSessionOwnership,
+    request_id: &str,
+    response: &Value,
+) -> Result<serde_json::Map<String, Value>, ServiceError> {
+    if owner.kind != ScopedSessionKind::Canvas
+        || request_id.trim().is_empty()
+        || request_id.len() > 256
+    {
+        return Err(invalid_decision());
+    }
+    begin_response_inner(owner, request_id, response)
+}
+
+fn begin_response_inner(
+    owner: &mut ScopedSessionOwnership,
+    request_id: &str,
+    response: &Value,
+) -> Result<serde_json::Map<String, Value>, ServiceError> {
     let pending = owner
         .pending_decisions
         .get_mut(request_id)
@@ -177,5 +218,7 @@ pub async fn respond_document_session(
     acknowledged
 }
 
+#[cfg(test)]
+mod canvas_tests;
 #[cfg(test)]
 mod tests;

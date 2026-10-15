@@ -2,16 +2,16 @@ import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateA
 
 type Setter = Dispatch<SetStateAction<string | null>>;
 
-/** Park the chat's selected/armed model while a document uses the same composer. */
+/** Park the chat's selected/armed model while a document or Canvas uses the same composer. */
 export function useComposerChatSelectionSync({
-  activeConversationId, activeHarnessId, activeModelId, documentTarget, armed,
+  activeConversationId, activeHarnessId, activeModelId, scopedTarget, armed,
   pickedHarnessId, modelId, syncedHarnessRef, syncedModelRef,
   setPickedHarnessId, setModelId, clearSwitches,
 }: {
   activeConversationId: string | null;
   activeHarnessId: string | null;
   activeModelId: string | null;
-  documentTarget: boolean;
+  scopedTarget: boolean;
   armed: boolean;
   pickedHarnessId: string | null;
   modelId: string | null;
@@ -29,7 +29,7 @@ export function useComposerChatSelectionSync({
   const selection = useRef({ harness: pickedHarnessId, model: modelId });
   selection.current = { harness: pickedHarnessId, model: modelId };
   useEffect(() => {
-    if (documentTarget) {
+    if (scopedTarget) {
       parked.current ??= { harness: selection.current.harness, model: selection.current.model, syncedHarness: syncedHarnessRef.current, syncedModel: syncedModelRef.current };
       return;
     }
@@ -59,6 +59,6 @@ export function useComposerChatSelectionSync({
       syncedModelRef.current = activeModelId;
       setModelId(activeModelId);
     }
-  }, [activeConversationId, activeHarnessId, activeModelId, armed, documentTarget,
+  }, [activeConversationId, activeHarnessId, activeModelId, armed, scopedTarget,
     setModelId, setPickedHarnessId, syncedHarnessRef, syncedModelRef]);
 }

@@ -1,7 +1,6 @@
 //! Which provider owns which tool, and who to tell when that changes.
 
 use std::collections::{BTreeMap, HashMap};
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use exec_mcp_protocol::jsonrpc;
@@ -11,6 +10,13 @@ use serde_json::{json, Value};
 use crate::limits::lock;
 use crate::outbox::Outbox;
 use crate::provider::{Principal, Provider};
+
+mod admissions;
+mod lifecycle;
+pub use admissions::SessionMetadata;
+
+#[cfg(test)]
+mod tests;
 
 /// The single catalog of tools. Tool names are unique across providers.
 #[derive(Default)]
@@ -22,6 +28,7 @@ pub struct Registry {
 #[derive(Default)]
 struct State {
     providers: HashMap<String, Entry>,
+    admissions: admissions::Admissions,
     /// tool name -> owning provider id; ordered so listings are stable.
     owners: BTreeMap<String, String>,
 }
@@ -45,7 +52,8 @@ impl Registry {
                 return Err(format!("provider '{id}' declares a tool twice"));
             }
         }
-        {
+        let instructions = provider.instructions();
+        let replay = {
             let mut state = self
                 .state
                 .write()
@@ -60,16 +68,17 @@ impl Registry {
             for name in tools.keys() {
                 state.owners.insert(name.clone(), id.clone());
             }
-            let instructions = provider.instructions();
             state.providers.insert(
                 id,
                 Entry {
-                    provider,
+                    provider: provider.clone(),
                     tools,
                     instructions,
                 },
             );
-        }
+            state.admissions.snapshot()
+        };
+        self.replay_sessions(&provider, replay);
         self.announce();
         Ok(())
     }
@@ -140,46 +149,6 @@ impl Registry {
         ids.into_iter()
             .filter_map(|id| state.providers.get(id)?.instructions.clone())
             .collect()
-    }
-
-    /// Tell every provider `session` started. The lock is released first, and a
-    /// provider that panics is contained, so neither can stall the others.
-    pub(crate) fn session_started(
-        &self,
-        session: &str,
-        project_id: Option<&str>,
-        workspace_path: Option<&str>,
-        harness_id: Option<&str>,
-    ) {
-        let providers: Vec<Arc<dyn Provider>> = self
-            .state
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .providers
-            .values()
-            .map(|entry| entry.provider.clone())
-            .collect();
-        for provider in providers {
-            let _ = catch_unwind(AssertUnwindSafe(|| {
-                provider.session_started(session, project_id, workspace_path, harness_id)
-            }));
-        }
-    }
-
-    /// Tell every provider `session` ended. The lock is released first, and a
-    /// provider that panics is contained, so neither can stall the others.
-    pub(crate) fn session_ended(&self, session: &str) {
-        let providers: Vec<Arc<dyn Provider>> = self
-            .state
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .providers
-            .values()
-            .map(|entry| entry.provider.clone())
-            .collect();
-        for provider in providers {
-            let _ = catch_unwind(AssertUnwindSafe(|| provider.session_ended(session)));
-        }
     }
 
     pub(crate) fn watch(&self, session: &Arc<Outbox>) {

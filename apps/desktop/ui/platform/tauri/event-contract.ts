@@ -72,6 +72,16 @@ export const EVENTS = {
   windowCloseRequested: 'window:close-requested',
   /** The shell dismissed the close confirmation or forced a background hide. */
   windowCloseCancelled: 'window:close-cancelled',
+  /** Native account retirement invalidates every Console Canvas owner. */
+  studioRetired: 'studio://retired',
+  /** An agent created or opened a canvas for a thread; the Console shows it beside the chat. */
+  studioAgentOpened: 'studio://agent-opened',
+  /** A canvas window handed its tab back to the Console. */
+  studioPopoutReturned: 'studio://popout-returned',
+  /** The shell wants a canvas window to settle its canvas and return it. */
+  studioPopoutCloseRequested: 'studio://popout-close-requested',
+  /** A canvas window renamed, saved or changed the page of its tab. */
+  studioPopoutTabChange: 'studio://popout-tab-change',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -177,6 +187,31 @@ export interface EventPayloadMap {
   'auth:workspace-changed': EmptyPayload;
   'window:close-requested': EmptyPayload;
   'window:close-cancelled': EmptyPayload;
+  'studio://file-operation': {projectId:string;operationToken:string;kind:'import'|'export_png'|'export_fig'|'duplicate_canvas';status:import('./studio/file-operation.js').StudioFileOperationStatus};
+  'studio://retired': EmptyPayload;
+  'studio://agent-opened': { projectId: string; slug: string; threadId: string };
+  'studio://popout-returned': { tabId: string };
+  'studio://popout-close-requested': EmptyPayload;
+  'studio://popout-tab-change': import('./studio/popout.js').StudioPopoutTabChange;
+  'studio://drop': {dropToken:string;x:number;y:number};
+  'studio://sync': {
+    projectId: string; update: string;
+    origin: import('@exec-studio/sync').Origin; clientId?: string;
+  };
+  'studio://history': {
+    projectId: string; clientId: string;
+    history: import('./studio/contracts.js').StudioHistoryState;
+  };
+  'studio://conflict': {
+    projectId: string; conflict: import('./studio/contracts.js').StudioConflictState;
+  };
+  'studio://saved': { projectId: string; at: string };
+  'studio://save-failed': { projectId: string; message: string };
+  'studio://project-state': { projectId: string; state: 'missing' };
+  'studio://host': { state: 'starting' | 'ready' | 'restarting' | 'failed' };
+  'studio://generation': import('./studio/activity.js').StudioGenerationEvent;
+  'studio://run-activity': import('./studio/activity.js').StudioRunActivityEvent;
+  'studio://run': { projectId: string; runId: string; phase: string };
   // Loop events are hints to refetch, never carriers of content: they hold no
   // goal text, no path, and no command output.
   'exec://loops-changed': EmptyPayload;

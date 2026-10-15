@@ -50,6 +50,12 @@ export interface NativeSessionPayload {
   };
 }
 
+/** The lifecycle fence acknowledged by the exact accepted native commit. */
+export interface NativeSessionReceipt {
+  authEpoch: number;
+  becameSignedIn: boolean;
+}
+
 /** The minimal Clerk surface this module needs, so it stays testable. */
 export interface ClerkSessionSource {
   getAuthEpoch?: () => Promise<number>;
@@ -57,7 +63,7 @@ export interface ClerkSessionSource {
   getToken: (options?: { skipCache?: boolean }) => Promise<string | null>;
   user: ClerkSessionUser;
   /** Publish the mapped snapshot to native services. */
-  publish: (payload: NativeSessionPayload) => Promise<void>;
+  publish: (payload: NativeSessionPayload) => Promise<void | NativeSessionReceipt>;
 }
 
 /** What was published to native services. */
@@ -96,6 +102,7 @@ interface InFlightPublication {
 
 interface QueuedForcedPublication {
   authEpoch: number;
+  userId: string;
   source: ClerkSessionSource;
   options: { skipCache: true };
   resolve: (value: PublishedSession | null) => void;
@@ -111,6 +118,9 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
     source: ClerkSessionSource,
     options: { skipCache?: boolean },
     authEpoch: number,
+    capturedUserId: string,
+    originalAuthEpoch: number,
+    accepted: (receipt: void | NativeSessionReceipt, userId: string) => void,
   ): Promise<PublishedSession | null> => {
     const token = await source.getToken(options.skipCache ? { skipCache: true } : undefined);
     if (!token) return null;
@@ -118,13 +128,14 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
     const expiresAt = clerkTokenExpiresAt(token);
     const organizationId = clerkTokenOrganizationId(token);
     const primaryEmail = source.user.primaryEmailAddress;
+    const userId = source.user.id;
 
-    await source.publish({
-      authEpoch,
+    const receipt = await source.publish({
+      authEpoch: userId === capturedUserId ? authEpoch : originalAuthEpoch,
       token,
       expiresAt,
       user: {
-        id: source.user.id,
+        id: userId,
         email: primaryEmail?.emailAddress ?? '',
         email_verified: primaryEmail?.verification?.status === 'verified',
         display_name: source.user.fullName ?? source.user.username ?? primaryEmail?.emailAddress ?? '',
@@ -133,6 +144,7 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
         avatar_url: source.user.imageUrl,
       },
     });
+    accepted(receipt, userId);
     return { token, expiresAt, organizationId };
   };
 
@@ -140,8 +152,15 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
     source: ClerkSessionSource,
     options: { skipCache?: boolean },
     authEpoch: number,
+    userId: string,
+    originalAuthEpoch: number = authEpoch,
   ): Promise<PublishedSession | null> => {
-    const promise = publishOnce(source, options, authEpoch);
+    let receipt: void | NativeSessionReceipt;
+    let publishedUserId: string | undefined;
+    const promise = publishOnce(source, options, authEpoch, userId, originalAuthEpoch, (value, actualUserId) => {
+      receipt = value;
+      publishedUserId = actualUserId;
+    });
     const flight: InFlightPublication = { forced: options.skipCache === true, promise };
     inFlight = flight;
     const finish = (): void => {
@@ -150,7 +169,13 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
       const next = queuedForced;
       queuedForced = null;
       if (!next) return;
-      start(next.source, next.options, next.authEpoch).then(next.resolve, next.reject);
+      const nextEpoch = receipt && typeof receipt === 'object'
+        && receipt.becameSignedIn === true && Number.isSafeInteger(receipt.authEpoch)
+        && receipt.authEpoch === authEpoch + 1
+        && next.authEpoch === authEpoch && next.userId === userId
+        && publishedUserId === userId && next.source.user.id === next.userId
+        ? receipt.authEpoch : next.authEpoch;
+      start(next.source, next.options, nextEpoch, next.userId, next.authEpoch).then(next.resolve, next.reject);
     };
     void promise.then(finish, finish);
     return promise;
@@ -160,8 +185,9 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
     source: ClerkSessionSource,
     options: { skipCache?: boolean } = {},
   ): Promise<PublishedSession | null> => {
+    const userId = source.user.id;
     const authEpoch = await (source.getAuthEpoch?.() ?? Promise.resolve(0));
-    if (!inFlight) return start(source, options, authEpoch);
+    if (!inFlight) return start(source, options, authEpoch, userId);
     if (!options.skipCache || inFlight.forced) return inFlight.promise;
     const queued = queuedForced;
     if (queued) {
@@ -179,7 +205,7 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
       });
     }
     return new Promise<PublishedSession | null>((resolve, reject) => {
-      queuedForced = { source, options: { skipCache: true }, authEpoch, resolve, reject };
+      queuedForced = { source, options: { skipCache: true }, authEpoch, userId, resolve, reject };
     });
   };
 

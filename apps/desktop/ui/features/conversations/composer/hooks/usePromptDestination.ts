@@ -11,6 +11,7 @@ export interface UsePromptDestinationOptions {
   hasMultipleConversations: boolean;
   openDocuments: readonly MarkdownWorkspaceTab[];
   selectedDocumentTabId: string | null;
+  releaseCanvasPin: () => void;
   visibleDocuments: readonly MarkdownWorkspaceTab[];
   centreWorkspaceTabs: readonly (WorkspaceTab | null | undefined)[];
   workspaceTabs: readonly WorkspaceTab[];
@@ -34,6 +35,7 @@ export function usePromptDestination({
   hasMultipleConversations,
   openDocuments,
   selectedDocumentTabId,
+  releaseCanvasPin,
   centreWorkspaceTabs,
   workspaceTabs,
   pinnedTerminalTabId,
@@ -87,22 +89,26 @@ export function usePromptDestination({
     onOpenConversation: async (item) => {
       const opened = await openSavedConversation(item);
       if (opened) {
+        releaseCanvasPin();
         setPinnedDocumentTabId(null);
         setPinnedTerminalTabId(null);
       }
       return opened;
     },
     onNewConversation: () => {
+      releaseCanvasPin();
       setPinnedDocumentTabId(null);
       setPinnedTerminalTabId(null);
       createConversation();
     },
     onSelectConversation: () => {
+      releaseCanvasPin();
       setPinnedDocumentTabId(null);
       setPinnedTerminalTabId(null);
     },
     // A document is a send target, independent of the tab the person is reading.
     onSelectDocument: (tabId) => {
+      releaseCanvasPin();
       setPinnedDocumentTabId(tabId);
       setPinnedTerminalTabId(null);
     },
@@ -111,6 +117,7 @@ export function usePromptDestination({
     // in the split pane is left where it is, since activating it would shuffle
     // what the main pane shows.
     onSelectTerminalTab: (tabId) => {
+      releaseCanvasPin();
       setPinnedDocumentTabId(null);
       setPinnedTerminalTabId(tabId);
       if (!centreWorkspaceTabs.some((tab) => tab?.id === tabId)) {

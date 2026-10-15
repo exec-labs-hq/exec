@@ -25,6 +25,7 @@ type Operation string
 const (
 	OperationCompletion Operation = "completion"
 	OperationDecision   Operation = "decision"
+	OperationImage      Operation = "image"
 )
 
 // MaxCallDuration bounds every provider call the Gateway makes, for HTTP and
@@ -71,6 +72,8 @@ type LedgerEntry struct {
 	ModelRequested string
 	StartedAt      time.Time
 	Limits         Limits
+	// EstimatedCostUSD is admission exposure, never an actual provider charge.
+	EstimatedCostUSD string
 }
 
 // OutcomeStatus is how a provider call ended.

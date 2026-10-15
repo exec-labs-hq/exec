@@ -9,6 +9,7 @@
 
 mod agent_sessions;
 mod artifact_errors;
+pub(crate) mod canvas_stream;
 mod cloud;
 mod filesystem;
 mod filesystem_effects;
@@ -21,6 +22,7 @@ pub(crate) mod harness_stream;
 mod memory;
 mod memory_args;
 mod memory_candidates;
+mod memory_create;
 mod memory_scope;
 mod memory_sources;
 mod notifications;
@@ -36,6 +38,10 @@ mod support;
 mod tasks;
 mod terminal_agents;
 mod workspace_paths;
+
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Instant;
 
 use exec_domain::reliability::ServiceError;
 use exec_domain::VerifiedPrincipal;
@@ -54,6 +60,17 @@ pub struct RequestContext {
     /// Present only for an authenticated `execctl` worker request. Domain
     /// adapters use it only to bind a newly started child to its parent.
     pub delegated_actor: Option<DelegatedActor>,
+    /// Transport cancellation and the instant the request arrived. Internal: never serialized and
+    /// never a wire DTO. `None` outside a streamed request.
+    pub control: Option<RequestControl>,
+}
+
+/// The stream transport's own cancellation flag and the request's received-at instant. `pub` because
+/// `tests/regression_memory_project_scope.rs` is an external crate that builds a `RequestContext`.
+#[derive(Clone)]
+pub struct RequestControl {
+    pub cancelled: Arc<AtomicBool>,
+    pub received_at: Instant,
 }
 
 /// Every area router, tried in order. Each returns `true` from `supports` only

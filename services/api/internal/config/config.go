@@ -57,7 +57,9 @@ const (
 	// Model families, not whole vendors: every alias target plus the general
 	// chat families, excluding vendor lines priced far above them.
 	defaultInferenceAllowedModels = "openrouter:anthropic/claude-*,openrouter:openai/gpt-*," +
-		"openrouter:google/gemini-*,openrouter:typesafe/*"
+		"openrouter:google/gemini-*,openrouter:typesafe/*," +
+		"openrouter:bytedance-seed/seedream-5-0-pro,openrouter:black-forest-labs/flux-3-image," +
+		"openrouter:qwen/qwen-image-3-pro"
 )
 
 type Config struct {

@@ -1,5 +1,5 @@
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
+import { useCallback } from 'react';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { ComposerStatusPanel } from '../../../../components/ComposerStatusPanel.js';
 
 interface ComposerStatusError {
@@ -43,25 +43,18 @@ export function ComposerStatusStrip({
   pendingSwitch,
   sendError,
 }: ComposerStatusStripProps) {
+  const failedText = sendError?.text ?? '';
+  const retryFailedMessage = useCallback(() => onRetry(failedText), [onRetry, failedText]);
   return (
     <>
       {sendError && (
         <div className="mb-2 w-full min-w-0">
-          <Banner
-            status="error"
+          <ErrorNotice
             title={sendError.title ?? "Couldn’t send that message"}
             description={sendError.message}
-            container="card"
-            isDismissable
             onDismiss={onDismissError}
-            endContent={sendError.text.trim() ? (
-              <Button
-                label="Try again"
-                variant="ghost"
-                size="sm"
-                onClick={() => void onRetry(sendError.text)}
-              />
-            ) : undefined}
+            action={sendError.text.trim() ? { label: 'Try again', onClick: retryFailedMessage,
+              failureMessage: "Your message wasn't sent. Try again when you're ready." } : undefined}
           />
         </div>
       )}

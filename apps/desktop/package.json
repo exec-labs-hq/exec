@@ -10,10 +10,10 @@
     "test": "bash ../../scripts/agents/agent-verify --only desktop-ui",
     "test:ui": "vitest run --passWithNoTests",
     "test:watch": "vitest",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "prepare-execd-sidecars": "node ../../scripts/build/build-execd-sidecars.mjs --host",
     "prepare-execd-bundle": "npm run prepare-execd-sidecars && node ../../scripts/build/stage-execd-harness-runtime.mjs --host && npm run prepare-exec-notify",
-    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo",
+    "typecheck": "npm --prefix ../../packages/studio run build && tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo",
     "tauri": "tauri",
     "prepare-exec-notify": "node ../../scripts/build/stage-exec-notify.mjs"
   },
@@ -39,7 +39,9 @@
     "@tauri-apps/plugin-opener": "^2.5.4",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "culori": "^4.0.2",
     "framer-motion": "^12.0.0",
+    "lib0": "0.2.119",
     "lucide-react": "^0.562.0",
     "material-icon-theme": "^5.37.0",
     "mermaid": "^11.17.2",
@@ -48,10 +50,13 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "tailwindcss": "^4.3.2",
-    "thinking-orbs": "^0.1.1"
+    "thinking-orbs": "^0.1.1",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
+    "@ampproject/remapping": "2.3.0",
     "@tauri-apps/cli": "^2",
+    "@types/culori": "^4.0.1",
     "@types/node": "^22.20.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
@@ -59,10 +64,15 @@
     "happy-dom": "20.11.2",
     "typescript": "^5",
     "vite": "^6",
+    "vite-plugin-top-level-await": "1.6.0",
     "vitest": "^5.0.1",
     "yaml": "2.9.0"
   },
   "overrides": {
-    "dompurify": "^3.4.12"
+    "dompurify": "^3.4.12",
+    "vite-plugin-top-level-await": {
+      "@swc/core": "1.15.47",
+      "@swc/wasm": "1.15.30"
+    }
   }
 }

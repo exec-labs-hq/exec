@@ -14,7 +14,21 @@ Drive Exec as a person would, but only through `scripts/qa/control.py`. The debu
 | Signed-in projects, Memory, managed/terminal agents, real user flows | Ordinary dev app using the user's existing data and Keychain | `EXEC_DEV_QA_ATTACH=1 make dev` | `python3 scripts/qa/control.py --dev ...` |
 | Bridge input smoke test or signed-out UI | Separate `com.exec.app.qa` app and data | `make qa-dev` | `python3 scripts/qa/control.py ...` |
 
-Run commands from the repository root, on the **same local macOS login** that owns the Exec process. A container, remote shell, different macOS account, or Linux environment cannot use this login's local socket and display. The control script locates the socket itself; do not copy or print `qa.token`.
+Run commands from the repository root, on the **same local macOS login** that owns the Exec process.
+A container, remote shell, different macOS account, or Linux environment cannot use this login's local socket and display.
+The control script locates the socket itself; do not copy or print `qa.token`.
+
+## Hybrid two-stage workflow (`node-repl-testing` + `isolated-desktop-qa`)
+
+Do not use slow GUI clicks or live LLM turns to test combinatorial input matrices, schema validation, or concurrency semaphores.
+When a task mixes protocol/tool/adapter verification with real UI and agent flows, execute in two stages:
+
+1. **Stage 1 - Fast programmatic sweep ([node-repl-testing](../node-repl-testing/SKILL.md) + single-file unit tests):**
+   - Before driving the desktop window, use `node --import tsx` probes and targeted single-file tests (`vitest` / `cargo test`) to verify pure tool adapters, schema validation, structured error reasons (`missing_field`, `bad_value`, `unknown_field`, `jsx_syntax`, `unknown_icon`), node-tree truncation, XPath escaping, bundle freshness, and semaphore starvation.
+   - Fix deterministic bugs and lock them in with fail-before-fix unit tests first so the live app run is not blocked by avoidable schema or build issues.
+2. **Stage 2 - Visual & E2E verification (`isolated-desktop-qa`):**
+   - Use `scripts/qa/control.py` on the virtual display for behaviors that require the real WebKit + Tauri + daemon stack: live coding-agent sessions, Tauri event delivery (`studio://agent-opened`, `studio://sync`, `studio://generation`, `studio://run-activity`), workspace split-pane transitions, popout window behavior, and pixel-level layout/placeholder inspection.
+   - When a live UI update or click appears missing or stale, combine `control.py capture` with the in-window diagnostic overlay ([diagnostic overlay](references/overlay.md)) to render event counts and session state directly into screenshots without opening DevTools or stealing focus.
 
 Signed-in mode has real project, Memory, agent, and backend writes. The separate QA profile has no signed-in projects, Keychain credentials, or usable real-agent Memory flow. Never use `make qa-dev` to satisfy a signed-in test request. The flags are startup options, not commands that attach to an already-running app. Use `--dev` **before** the subcommand, as in `control.py --dev capture`.
 

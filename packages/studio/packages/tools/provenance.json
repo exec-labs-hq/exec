@@ -1,0 +1,10 @@
+{
+  "commit": "1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c",
+  "files": [
+    {
+      "source": "packages/core/src/design-jsx/renderer.ts",
+      "destination": "src/realm-services.ts",
+      "sha256": "41bc3b9dec6351c9d4a007026c063571e9d0288bcb8fe30b6581ce6f4ec16827"
+    }
+  ]
+}

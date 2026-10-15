@@ -7,6 +7,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDown,
+  ChevronsUp,
   CircleAlert,
   CircleHelp,
   Clock,
@@ -67,6 +69,8 @@ export const InfoGlyph: IconType = Info;
 export const WarningGlyph: IconType = TriangleAlert;
 export const PanelToggleGlyph: IconType = PanelRight;
 export const ChevronDownGlyph: IconType = ChevronDown;
+export const ChevronsDownGlyph: IconType = ChevronsDown;
+export const ChevronsUpGlyph: IconType = ChevronsUp;
 export const ChevronRightGlyph: IconType = ChevronRight;
 export const ChevronLeftGlyph: IconType = ChevronLeft;
 export const BackGlyph: IconType = ArrowLeft;

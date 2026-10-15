@@ -17,10 +17,10 @@
  */
 
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { StringDecoder } from 'node:string_decoder';
-import type { Readable } from 'node:stream';
 
 import { processDiagnostics, redactDiagnosticText, StderrTail } from '../../diagnostics/recorder.js';
+import { ChildExitOwner } from './childExitOwner.js';
+import { readLfDelimited } from './lfLineReader.js';
 import type { JsonRpcChannel } from './jsonRpc.js';
 
 /** Injected in tests so no test spawns a real process. */
@@ -46,6 +46,8 @@ export interface ChildProcessChannelOptions {
   readonly logTag: string;
   readonly spawnFn?: SpawnFn;
   readonly log?: (message: string) => void;
+  /** Canvas only: close resolves only after the actual child exit is observed. */
+  readonly exitRequired?: true;
 }
 
 /**
@@ -77,9 +79,6 @@ const INHERITED_ENV_KEYS = [
   'XDG_CONFIG_HOME',
 ] as const;
 
-/** A JSONL peer that withholds LF must not make the host retain unlimited data. */
-const MAX_UNTERMINATED_LF_RECORD_BYTES = 1_048_576;
-
 export function allowlistedEnvironment(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
@@ -100,6 +99,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
   private readonly logSink: (message: string) => void;
   private readonly stderrTail: StderrTail;
   private readonly diagnostics = processDiagnostics();
+  private readonly exitOwner: ChildExitOwner | undefined;
 
   constructor(options: ChildProcessChannelOptions) {
     this.logTag = options.logTag;
@@ -118,6 +118,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
     if (typeof this.child.pid === 'number' && this.child.pid > 0) {
       this.diagnostics?.childStarted(this.logTag, this.child.pid);
     }
+    if (options.exitRequired) this.exitOwner = new ChildExitOwner(this.child);
 
     if (this.child.stdout) {
       // Pi RPC's protocol is strict JSONL: only LF terminates a record. Node's
@@ -195,6 +196,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
    * the backstop for *that*.
    */
   async close(graceMs = 2_000): Promise<void> {
+    if (this.exitOwner) return this.exitOwner.close(graceMs);
     if (this.exited) return;
     this.child.stdin?.end();
     const exited = await this.waitForExit(graceMs);
@@ -236,65 +238,4 @@ export class ChildProcessChannel implements JsonRpcChannel {
     this.child.stdin?.end();
     this.child.kill('SIGTERM');
   }
-}
-
-/**
- * Split UTF-8 stream data on LF only, accepting CRLF by removing one trailing
- * CR. `StringDecoder` keeps multi-byte characters intact across chunk edges.
- */
-function readLfDelimited(
-  stream: Readable,
-  onLine: (line: string) => void | Promise<void>,
-  onError: (error: unknown) => void = () => undefined,
-): void {
-  const decoder = new StringDecoder('utf8');
-  let buffered = '';
-  let chain = Promise.resolve();
-  let failed = false;
-
-  const fail = (error: unknown): void => {
-    if (failed) return;
-    failed = true;
-    onError(error);
-  };
-
-  const drain = async (chunk: string): Promise<void> => {
-    buffered += chunk;
-    let delimiter = buffered.indexOf('\n');
-    while (delimiter !== -1) {
-      const record = buffered.slice(0, delimiter);
-      buffered = buffered.slice(delimiter + 1);
-      if (Buffer.byteLength(record, 'utf8') > MAX_UNTERMINATED_LF_RECORD_BYTES) {
-        throw new Error('native protocol record exceeded its maximum size');
-      }
-      await onLine(record.endsWith('\r') ? record.slice(0, -1) : record);
-      delimiter = buffered.indexOf('\n');
-    }
-    if (Buffer.byteLength(buffered, 'utf8') > MAX_UNTERMINATED_LF_RECORD_BYTES) {
-      throw new Error('native protocol record exceeded its maximum size');
-    }
-  };
-
-  stream.on('data', (chunk: Buffer | string) => {
-    if (failed) return;
-    stream.pause();
-    chain = chain
-      .then(() => drain(decoder.write(chunk)))
-      .then(() => {
-        if (!failed) stream.resume();
-      })
-      .catch(fail);
-  });
-  stream.on('end', () => {
-    if (failed) return;
-    chain = chain
-      .then(async () => {
-        const tail = `${decoder.end()}${buffered}`;
-        // A well-formed JSONL peer always sends LF. Reporting a final diagnostic
-        // fragment is still better than silently throwing it away when a process
-        // exits immediately after writing it.
-        if (tail !== '') await onLine(tail.endsWith('\r') ? tail.slice(0, -1) : tail);
-      })
-      .catch(fail);
-  });
 }

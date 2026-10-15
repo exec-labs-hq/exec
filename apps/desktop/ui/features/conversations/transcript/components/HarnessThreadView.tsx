@@ -21,13 +21,18 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
       onStartNewChat={props.onStartNewChat}
       onCompose={props.onCompose}
       error={view.error}
+      conversationUnavailable={view.conversationUnavailable}
+      onRetryLoad={view.retryLoad}
+      onCloseConversation={props.onCloseConversation}
       initialLoading={view.initialLoading}
       hasTranscriptContent={view.timeline.length > 0 || view.visibleTails.length > 0 || view.subagentTasks.length > 0}
       isWorking={view.state === 'creating' || view.state === 'working'}
+      workingSince={view.workingSince}
       hasOlder={view.hasOlder}
       loadingOlder={view.loadingOlder}
       onLoadOlder={() => { void view.loadOlder(); }}
       pendingItemCount={view.pendingItems.length}
+      hasLiveTailAway={!view.isAtLatest && view.visibleTails.length > 0}
       onJumpToLatest={view.jumpToLatest}
       transcriptContent={(
         <>
@@ -55,7 +60,7 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
           />
         </>
       )}
-      liveTailContent={<HarnessThreadLiveTail isAtLatest={view.isAtLatest} tails={view.visibleTails} workspaceFileLinks={props.workspaceFileLinks} />}
+      liveTailContent={<HarnessThreadLiveTail tails={view.visibleTails} workspaceFileLinks={props.workspaceFileLinks} />}
       hasIncompleteOutput={hasCurrentPersistenceFault(view.persistenceFailure, view.turns, view.incompleteTurns)}
       isTurnLocalFault={view.persistenceFaultScope === 'turn' || (view.persistenceFault && view.state !== 'failed')}
       onRetryPersistence={props.onReconnect ? () => { void actions.reconnect(); } : undefined}

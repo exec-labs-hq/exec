@@ -40,9 +40,12 @@ func (r *Repository) Begin(ctx context.Context, entry inference.LedgerEntry) err
 		return errors.New("ledger entry owner is required")
 	}
 	switch entry.Operation {
-	case inference.OperationCompletion, inference.OperationDecision:
+	case inference.OperationCompletion, inference.OperationDecision, inference.OperationImage:
 	default:
 		return errors.New("ledger entry operation is not recordable")
+	}
+	if entry.EstimatedCostUSD != "" && !decimalUSD.MatchString(entry.EstimatedCostUSD) {
+		return errors.New("invalid admission reservation")
 	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -56,15 +59,15 @@ func (r *Repository) Begin(ctx context.Context, entry inference.LedgerEntry) err
 		WITH owner AS (SELECT (SELECT id FROM organizations WHERE id = NULLIF($3, '')) AS organization_id)
 		INSERT INTO inference_requests(
 			id, user_id, organization_id, ownership_epoch, capability, provider,
-			model_requested, status, cost_state, created_at
+			model_requested, status, cost_state, created_at, reserved_cost_usd
 		)
 		SELECT $1, $2, owner.organization_id,
 			CASE WHEN owner.organization_id IS NULL THEN 'user' ELSE 'organization' END,
-			$4, $5, $6, 'pending', 'unknown', $7
+			$4, $5, $6, 'pending', 'unknown', $7, NULLIF($8, '')::numeric
 		FROM owner`,
 		id, entry.Owner.UserID, storableText(entry.Owner.OrganizationID, maxLedgerRequestID), string(entry.Operation),
 		storableText(entry.Provider, maxLedgerProvider), storableText(entry.ModelRequested, maxLedgerModel),
-		entry.StartedAt.UTC(),
+		entry.StartedAt.UTC(), entry.EstimatedCostUSD,
 	); err != nil {
 		return err
 	}

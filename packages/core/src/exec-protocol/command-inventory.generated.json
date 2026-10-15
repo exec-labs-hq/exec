@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 278,
-  "core_command_count": 199,
-  "shell_command_count": 79,
+  "command_count": 325,
+  "core_command_count": 207,
+  "shell_command_count": 118,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -42,6 +42,24 @@
     },
     {
       "name": "authorize_document_path",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "authorize_studio_mcp",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "authorize_studio_worktree",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "authorize_studio_worktrees",
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"
@@ -285,6 +303,30 @@
       "scope": "core",
       "lane": "unary",
       "area": "operation"
+    },
+    {
+      "name": "canvas_harness_session_close",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "harness"
+    },
+    {
+      "name": "canvas_harness_session_create",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "harness"
+    },
+    {
+      "name": "canvas_harness_session_respond",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "harness"
+    },
+    {
+      "name": "canvas_harness_session_send",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "harness"
     },
     {
       "name": "check_scaffold_requirements",
@@ -804,6 +846,12 @@
     },
     {
       "name": "memory_conflict_resolve",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_create",
       "scope": "core",
       "lane": "unary",
       "area": "memory"
@@ -1587,6 +1635,240 @@
       "scope": "core",
       "lane": "unary",
       "area": "storage"
+    },
+    {
+      "name": "studio_canvas_harness_close",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "studio_canvas_harness_create",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "studio_canvas_harness_respond",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "studio_canvas_harness_send",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "studio_clipboard_copy",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_clipboard_paste",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_code",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_fig",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_png",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_file_operation_cancel",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_file_operation_result",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_font_bytes",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_fonts_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_generate_image",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_image_models",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_import_fig",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_import",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_popout_open",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_popout_request_return",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_popout_return",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_close",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_copy_path",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_create",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_discard_draft",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_duplicate",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_edit",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_open",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_publish_draft",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_resolve_conflict",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_project_reveal",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_redo",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_run_begin",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_run_end",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_run_undo",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_selection_report",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_sync_push",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_undo",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_viewport_report",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
     },
     {
       "name": "sync_clerk_session",

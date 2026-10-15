@@ -58,12 +58,18 @@ export function ComputerView({ tab }: ComputerViewProps): React.JSX.Element {
         />
       )}
 
+      {surface.controlError && (
+        <p role="alert" className="absolute top-4 right-4 left-4 z-20 rounded-card border border-border bg-card p-3 text-sm text-foreground shadow-floating">
+          {surface.controlError}
+        </p>
+      )}
+
       {/* Manual Control Active Banner */}
       {surface.takenOver && (
         <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-pill border border-border bg-card/90 py-1.5 pr-3 pl-2.5 text-[12px] leading-4 whitespace-nowrap shadow-floating backdrop-blur-md">
           <Icon icon={TakeOverGlyph} size="xsm" color="inherit" />
-          <span className="font-medium text-foreground">You have control</span>
-          <span className="text-muted-foreground">{surface.targetApp ? `${surface.targetApp} is on your screen` : 'The app is on your screen'}</span>
+          <span className="font-medium text-foreground">{surface.controlError ? 'Check app control' : 'You have control'}</span>
+          <span className="text-muted-foreground">{surface.controlError ? 'Check the app window before continuing' : surface.targetApp ? `${surface.targetApp} is on your screen` : 'The app is on your screen'}</span>
         </div>
       )}
 

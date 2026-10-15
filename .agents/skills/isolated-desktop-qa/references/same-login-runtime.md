@@ -11,3 +11,7 @@ The QA app holds its Clerk client token only in memory. Its daemon uses a creden
 The bridge captures the virtual display, so treat screenshots and the control token as sensitive in signed-in mode. Stop the dev stack when testing is finished. Display removal or macOS window migration can end isolation; stop immediately if status or capture no longer reports the expected virtual display and contained window.
 
 The virtual display and WebKit event path rely on macOS behavior that can change between OS versions. On each target build, run the visible click/type/scroll smoke test and verify the primary focus and pointer invariants before using the bridge for product evaluation.
+
+QA disables this process's public application activation requests before Tauri constructs its runtime, and makes both app windows nonfocusable. Accessory policy alone does not prevent Tao's launch activation or a later window `show()` from taking focus. Native WebKit events still use the app-local responder without making a key window.
+
+macOS can restore the virtual display as a mirror of the physical display. Such a display can report positive physical-screen bounds while having no separate `NSScreen`. QA and Computer use share a lifecycle that extends only the owned virtual display with a session-scoped configuration and retries temporary WindowServer configuration failures off the main thread. QA then waits for the exact AppKit screen before placement. A mirrored or inactive virtual display never counts as ready. No origin-based readiness heuristic is used.

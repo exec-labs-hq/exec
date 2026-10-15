@@ -73,6 +73,11 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
                 "Memory guide",
                 "Retrieve and remember checked notes in this checkout and personal memory.",
             ),
+            "exec-canvas-guide" => (
+                "exec-canvas-guide",
+                "Canvas guide",
+                "Design and edit an Exec Canvas with the canvas tools, and discover the rest of them.",
+            ),
             other => (other, other, "Built-in Exec skill."),
         };
         map.insert(

@@ -5,7 +5,8 @@
  * accepts exact user text; SSE carries only OpenCode's own structured events.
  */
 
-import { AdapterError } from '../../adapter.js';
+import { deliveryClassForEvent } from '../../rateTrace.js';
+import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { toolTitle } from '../../toolTitle.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
@@ -31,6 +32,7 @@ import type {
 import {
   OpenCodeServer,
   OpenCodeTransportError,
+  OpenCodeStartupCleanupError,
   type OpenCodeCommand,
   type OpenCodeConnection,
   type OpenCodeModelCatalog,
@@ -39,10 +41,12 @@ import type { SpawnFn } from '../../transport/childProcessChannel.js';
 import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import {
   execMcpChildEnvironment,
-  execMcpFromEnv,
+  type ExecMcpServer,
   browserPromptPreamble,
   openCodeMcpConfig,
 } from '../../mcp/execMcpServer.js';
+import { execMcpForSession } from '../../mcp/execMcpForSession.js';
+import { attachOpenCodeCanvasMcp } from './canvasMcp.js';
 import { TranscriptEmitter, type ArtifactContentClient } from '../../transcriptV2.js';
 import { OPENCODE_CAPABILITIES } from './capabilities.js';
 import { OPENCODE_ADAPTER_VERSION, OPENCODE_HARNESS_ID } from './protocol.js';
@@ -81,6 +85,7 @@ interface OpenCodeSession extends AdapterSession {
   steered: boolean;
   /** A private lesson writer: no Exec tools, no browser steering. */
   readonly toolFree: boolean;
+  readonly execMcp: ExecMcpServer | null | undefined;
   closed: boolean;
 }
 
@@ -143,6 +148,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
   resume(request: ResumeSessionRequest): Promise<AdapterSessionReady> { return this.open(request, request.nativeSessionId); }
 
   private async open(request: CreateSessionRequest, resumeId: string | null): Promise<AdapterSessionReady> {
+    if (this.sessions.has(request.sessionId)) {
+      throw new AdapterError('invalid_request', 'This OpenCode conversation is already connecting or connected.', true);
+    }
+    const execMcp = execMcpForSession(request, OPENCODE_HARNESS_ID);
     const session: OpenCodeSession = {
       sessionId: request.sessionId,
       bindingGeneration: request.bindingGeneration,
@@ -166,11 +175,14 @@ export class OpenCodeAdapter implements HarnessAdapter {
       prompting: false,
       steered: false,
       toolFree: request.sessionMode === 'tool_free_output',
+      execMcp,
       closed: false,
     };
+    this.sessions.set(session.sessionId, session);
     try {
-      const connection = await this.openConnection(request, () => this.onClosed(session));
+      const connection = await this.openConnection(request, () => this.onClosed(session), execMcp);
       session.connection = connection;
+      if (execMcp?.canvasOnly) await attachOpenCodeCanvasMcp(connection, execMcp);
       if (resumeId) {
         const resumed = await connection.getSession(resumeId);
         if (resumed.id !== resumeId) throw new OpenCodeTransportError('OpenCode reopened a different conversation.');
@@ -186,7 +198,6 @@ export class OpenCodeAdapter implements HarnessAdapter {
         throw new AdapterError('invalid_request', 'Choose an OpenCode model from the OpenCode model list.');
       }
       if (session.closed) throw new OpenCodeTransportError('OpenCode stopped while the conversation was starting.');
-      this.sessions.set(session.sessionId, session);
       void connection.events(session.eventAbort.signal, (event) => this.onEvent(session, event)).catch((error: unknown) => {
         if (!session.closed && !session.eventAbort.signal.aborted) void this.onStreamFailure(session, error);
       });
@@ -197,16 +208,30 @@ export class OpenCodeAdapter implements HarnessAdapter {
         commands: commandsFromOpenCode(commands),
       };
     } catch (error) {
-      await this.closeUnregistered(session);
-      throw this.toAdapterError(error, 'Exec could not start an OpenCode conversation.');
+      if (error instanceof OpenCodeStartupCleanupError) {
+        session.closed = true;
+        session.connection = error.cleanupConnection;
+        throw new AdapterStartupCleanupError(
+          'Exec could not finish closing this OpenCode conversation.', session, error.cleanupAttempt,
+        );
+      }
+      const cleanupAttempt = this.closeUnregistered(session);
+      try {
+        await cleanupAttempt;
+      } catch {
+        throw new AdapterStartupCleanupError(
+          'Exec could not finish closing this OpenCode conversation.', session, cleanupAttempt,
+        );
+      }
+      throw this.toAdapterError(error, 'Exec could not start an OpenCode conversation.', execMcp);
     }
   }
 
   bound(session: AdapterSession): void {
     // A server can fail just after `open` returned but before Harness Host has
-    // committed its routing entry. The returned object is still authoritative
-    // for flushing its queued terminal failure, even when the live map entry
-    // was removed by `onClosed`.
+    // committed its routing entry. The returned object remains authoritative
+    // for flushing its queued terminal failure; closing owners stay retained
+    // until the exact connection cleanup completes.
     const bound = this.sessions.get(session.sessionId) ?? session as OpenCodeSession;
     if (bound.readyForEvents) return;
     bound.readyForEvents = true;
@@ -224,7 +249,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     await this.startTurn(bound, context, async (connection, nativeSessionId, execTurnId) => {
       const text = bound.toolFree
         ? exactText
-        : browserPromptPreamble(exactText, execMcpFromEnv(), bound.steered);
+        : browserPromptPreamble(exactText, bound.execMcp, bound.steered);
       bound.steered = true;
       await connection.prompt(nativeSessionId, {
         ...(execTurnId && bound.transcriptProtocol === 'v2' ? { messageID: openCodeMessageId(execTurnId) } : {}),
@@ -269,7 +294,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     try {
       await bound.connection.abort(bound.nativeSessionId);
     } catch (error) {
-      throw this.toAdapterError(error, 'OpenCode could not stop the current task.');
+      throw this.toAdapterError(error, 'OpenCode could not stop the current task.', bound.execMcp);
     }
   }
 
@@ -293,9 +318,9 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
   async close(session: AdapterSession): Promise<void> {
     const bound = this.sessions.get(session.sessionId);
-    if (!bound || bound.closed) return;
+    if (!bound) return;
+    if (bound !== session) return;
     bound.closed = true;
-    this.sessions.delete(bound.sessionId);
     await this.closeUnregistered(bound);
   }
 
@@ -306,14 +331,13 @@ export class OpenCodeAdapter implements HarnessAdapter {
     return target;
   }
 
-  private async openConnection(request: CreateSessionRequest, onClosed: () => void): Promise<OpenCodeConnection> {
+  private async openConnection(request: CreateSessionRequest, onClosed: () => void,
+    execMcp: ExecMcpServer | null | undefined,
+  ): Promise<OpenCodeConnection> {
     if (this.options.connectionFactory) return this.options.connectionFactory(request, onClosed);
-    // A lesson writer gets no Exec tools: nothing it reads may reach one.
-    const execMcp = request.sessionMode === 'tool_free_output' ? null : execMcpFromEnv(process.env, {
-      workspacePath: request.worktreePath,
-      harnessId: OPENCODE_HARNESS_ID,
-    });
-    const config = openCodeMcpConfig(execMcp, globalThis.process.env.OPENCODE_CONFIG_CONTENT);
+    // Only the attached child descriptor receives a Canvas capability.
+    const config = execMcp?.canvasOnly ? undefined
+      : openCodeMcpConfig(execMcp, globalThis.process.env.OPENCODE_CONFIG_CONTENT);
     return OpenCodeServer.start({
       command: this.options.executablePath ?? 'opencode',
       cwd: request.worktreePath,
@@ -322,10 +346,11 @@ export class OpenCodeAdapter implements HarnessAdapter {
         { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
         globalThis.process.env.PATH,
       ),
-        ...execMcpChildEnvironment(execMcp),
+        ...(execMcp?.canvasOnly ? {} : execMcpChildEnvironment(execMcp)),
         ...(config ? { OPENCODE_CONFIG_CONTENT: config } : {}),
       },
       logTag: OPENCODE_HARNESS_ID,
+      ...(execMcp?.canvasOnly ? { canvasOnly: true as const } : {}),
       ...(this.options.spawnFn ? { spawnFn: this.options.spawnFn } : {}),
       onClosed,
     });
@@ -367,7 +392,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       await dispatch(session.connection, session.nativeSessionId, session.activeExecTurnId);
     } catch (error) {
       await this.failTurn(session, error);
-      throw this.toAdapterError(error, failureMessage);
+      throw this.toAdapterError(error, failureMessage, session.execMcp);
     }
   }
 
@@ -375,12 +400,12 @@ export class OpenCodeAdapter implements HarnessAdapter {
     if (session.closed) return;
     const event = unwrapEvent(raw);
     if (!event) {
-      this.noteUnknownVendorNotification(undefined);
+      this.noteUnknownVendorNotification(undefined, session.execMcp);
       return;
     }
     const properties = object(event.properties);
     if (!properties) {
-      this.noteUnknownVendorNotification(event.type);
+      this.noteUnknownVendorNotification(event.type, session.execMcp);
       return;
     }
     switch (event.type) {
@@ -409,6 +434,17 @@ export class OpenCodeAdapter implements HarnessAdapter {
         } else {
           this.onPartUpdate(session, properties);
         }
+        return;
+      }
+      case 'message.part.delta': {
+        // Only reasoning deltas are mapped here; text keeps its existing handling.
+        const handled = session.transcriptProtocol === 'v2' && this.transcript.handlePartDelta(
+          session,
+          session.transcriptState,
+          properties,
+          (prefix) => this.nextEventId(session, prefix),
+        );
+        if (!handled) this.noteUnknownVendorNotification(event.type, session.execMcp);
         return;
       }
       case 'permission.updated': {
@@ -441,7 +477,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
         }
         return;
       default:
-        this.noteUnknownVendorNotification(event.type);
+        this.noteUnknownVendorNotification(event.type, session.execMcp);
         return;
     }
   }
@@ -524,7 +560,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       });
       this.emit(session, this.nextEventId(session, 'error'), {
         kind: 'error',
-        failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.')),
+        failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.', session.execMcp)),
       }, undefined, bindingExit);
       session.prompting = false;
       session.activeTurnId = null;
@@ -538,7 +574,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       kind: 'turn', nativeTurnId: turnId, status: 'failed',
     });
     await this.emitDurable(session, this.nextEventId(session, 'error'), {
-      kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.')),
+      kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode could not complete that task.', session.execMcp)),
     }, undefined, bindingExit);
     session.prompting = false;
     session.activeTurnId = null;
@@ -559,7 +595,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     if (!wasPrompting) {
       try {
         await this.emitDurable(session, this.nextEventId(session, 'error'), {
-          kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode event streaming stopped unexpectedly. Send your task again to restart it.')),
+          kind: 'error', failure: toFailure(this.toAdapterError(error, 'OpenCode event streaming stopped unexpectedly. Send your task again to restart it.', session.execMcp)),
         }, undefined, 'stream_error');
         this.emit(session, this.nextEventId(session, 'phase-failed'), {
           kind: 'phase_changed', phase: 'failed',
@@ -572,16 +608,14 @@ export class OpenCodeAdapter implements HarnessAdapter {
     // Without the event stream, accepting another prompt would leave the user
     // with a task that can never reach a terminal state. Fail closed instead.
     session.closed = true;
-    this.sessions.delete(session.sessionId);
     session.eventAbort.abort();
-    void this.closeUnregistered(session);
+    void this.closeUnregistered(session).catch(() => undefined);
   }
 
   private onClosed(session: OpenCodeSession): void {
     if (session.closed) return;
     session.closed = true;
     session.eventAbort.abort();
-    this.sessions.delete(session.sessionId);
     this.emit(session, this.nextEventId(session, 'error'), {
       kind: 'error', failure: { code: 'native_protocol_error', message: 'OpenCode stopped unexpectedly. Send your task again to restart it.', retryable: true },
     }, undefined, 'process_exit');
@@ -589,15 +623,17 @@ export class OpenCodeAdapter implements HarnessAdapter {
   }
 
   private async closeUnregistered(session: OpenCodeSession): Promise<void> {
+    session.closed = true;
     session.eventAbort.abort();
     const connection = session.connection;
-    session.connection = null;
     if (session.toolFree && session.nativeSessionId) {
       // A lesson writer's story must not outlive its run in OpenCode's own
       // history. Best effort: the server is shut down right after.
       await connection?.deleteSession(session.nativeSessionId).catch(() => undefined);
     }
     await connection?.close();
+    if (session.connection === connection) session.connection = null;
+    if (this.sessions.get(session.sessionId) === session) this.sessions.delete(session.sessionId);
   }
 
   private require(session: AdapterSession): OpenCodeSession {
@@ -625,7 +661,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       ...(bindingExit ? { bindingExit } : {}),
       event,
     };
-    if (event.kind === 'message_delta') {
+    if (deliveryClassForEvent(event) === 'transient') {
       this.delivery.transient(session, adapterEvent);
       return;
     }
@@ -669,11 +705,15 @@ export class OpenCodeAdapter implements HarnessAdapter {
     return `${prefix}:${session.eventEpoch}:${session.eventCounter}`;
   }
 
-  private noteUnknownVendorNotification(type: unknown): void {
-    noteUnknownVendorEvent(this.harnessId, 'vendor_notification', type);
+  private noteUnknownVendorNotification(type: unknown, server?: ExecMcpServer | null): void {
+    noteUnknownVendorEvent(this.harnessId, 'vendor_notification', server?.canvasOnly ? undefined : type);
   }
 
-  private toAdapterError(error: unknown, fallback: string): AdapterError {
+  private toAdapterError(error: unknown, fallback: string, server?: ExecMcpServer | null): AdapterError {
+    if (server?.canvasOnly) {
+      return new AdapterError(error instanceof AdapterError ? error.code : 'native_protocol_error', fallback,
+        error instanceof AdapterError ? error.retryable : true);
+    }
     if (error instanceof AdapterError) return error;
     if (error instanceof OpenCodeTransportError) return new AdapterError('native_protocol_error', error.message, true);
     return new AdapterError('native_protocol_error', fallback, true);

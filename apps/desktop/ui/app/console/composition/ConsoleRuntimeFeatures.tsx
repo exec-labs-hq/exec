@@ -6,6 +6,7 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 import { useLiveTaskChatRenderer } from './render/useLiveTaskChatRenderer.js';
 import { useWorkspaceTabContentRenderer } from './render/useWorkspaceTabContentRenderer.js';
 import { useWorkspaceTabStripRenderer } from './render/useWorkspaceTabStripRenderer.js';
+import { useConsoleCanvasComposer } from './runtime/useConsoleCanvasComposer.js';
 import { useConsoleComposerRuntime } from './runtime/useConsoleComposerRuntime.js';
 import { useConsoleConversationCore } from './runtime/useConsoleConversationCore.js';
 import { useConsoleConversationLifecycle } from './runtime/useConsoleConversationLifecycle.js';
@@ -63,7 +64,19 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspace,
     workspaceCommands,
   });
+  const canvasComposer = useConsoleCanvasComposer({
+    promptCanvas: conversation.promptCanvas,
+    contextItems: conversation.contextItems,
+    onRemoveContextItem: conversation.onRemoveContextItem,
+    onContextConsumed: conversation.onContextConsumed,
+    pinCanvas: conversation.pinCanvas,
+    releaseCanvasPin: conversation.releaseCanvasPin,
+    requestFocus: () => conversation.setWorkspaceComposerFocusRequest((count: number) => count + 1),
+    postDraft: conversation.postComposerDraftRequest,
+    saveDraft: workspaceCommands.saveCanvasDraft,
+  });
   const renderWorkspaceTabContent = useWorkspaceTabContentRenderer({
+    canvasComposer,
     composer,
     conversation,
     document,
@@ -84,6 +97,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
   const renderLiveTaskChat = useLiveTaskChatRenderer({ conversation, review, root, workspace });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const ports: ConsoleCompositionPorts = {
+    canvasComposer,
     composer,
     conversation,
     document,

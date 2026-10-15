@@ -9,6 +9,7 @@ export class TerminalSessionReconciler {
     private readonly runtime: TerminalRuntime,
     private readonly mintWireId: () => string,
     private readonly reportFault: (error: unknown) => void,
+    private readonly isThreadSuspended: (threadId: string) => boolean,
   ) {}
 
   reconcile(session: ManagedTerminalSession): Promise<void> {
@@ -24,13 +25,14 @@ export class TerminalSessionReconciler {
           this.store.dropIfUnused(session);
           return;
         }
+        if (this.isThreadSuspended(session.threadId)) return;
         if (!session.startRequested) return;
         if (session.launch.kind === 'worker' && !session.launch.ptyId) return;
         await this.start(session);
         continue;
       }
       if (session.state === 'live') {
-        if (session.refs !== 0) return;
+        if (session.refs !== 0 && !this.isThreadSuspended(session.threadId)) return;
         await this.close(session);
         continue;
       }
@@ -39,6 +41,7 @@ export class TerminalSessionReconciler {
           this.store.dropIfUnused(session);
           return;
         }
+        if (this.isThreadSuspended(session.threadId)) return;
         if (!session.startRequested) return;
         this.store.transition(session, 'idle');
         continue;

@@ -1,5 +1,5 @@
+import type { OutputOpenRequest } from './output-content.js';
 import { createWorkspaceTabId } from './id.js';
-import { activateTab } from './state.js';
 import type { WorkspaceTabsState } from './state.js';
 import type { OutputWorkspaceTab } from './types.js';
 
@@ -11,29 +11,29 @@ import type { OutputWorkspaceTab } from './types.js';
  */
 export function openOutputTab(
   state: WorkspaceTabsState,
-  input: {
-    blockId: string;
-    conversationId: string;
-    title: string;
-    body: string | null;
-    artifactId: string | null;
-    mediaType: string | null;
-    byteCount: number | null;
-  },
+  input: OutputOpenRequest & { conversationId: string },
 ): WorkspaceTabsState {
   const existing = state.tabs.find(
     (tab): tab is OutputWorkspaceTab => tab.kind === 'output' && tab.blockId === input.blockId,
   );
+  const language = input.mediaType === 'application/json' ? 'json' : 'plaintext';
   if (existing) {
-    if (input.body !== null && existing.body === null) {
-      return {
-        tabs: state.tabs.map((tab) => (tab.id === existing.id
-          ? { ...tab, body: input.body, byteCount: input.byteCount ?? existing.byteCount }
-          : tab)),
-        activeId: existing.id,
-      };
+    const sameParts = existing.parts?.length === input.parts?.length
+      && (existing.parts ?? []).every((part, index) => part.body === input.parts?.[index]?.body
+        && part.artifactId === input.parts?.[index]?.artifactId);
+    if (existing.conversationId === input.conversationId && existing.title === input.title
+      && existing.body === input.body && existing.artifactId === input.artifactId
+      && existing.mediaType === input.mediaType && existing.byteCount === input.byteCount && sameParts) {
+      return { tabs: state.tabs, activeId: existing.id };
     }
-    return activateTab(state, existing.id);
+    const refreshed: OutputWorkspaceTab = { ...existing, ...input, language };
+    if (input.parts === undefined) delete refreshed.parts;
+    return {
+      tabs: state.tabs.map((tab) => (tab.id === existing.id
+        ? refreshed
+        : tab)),
+      activeId: existing.id,
+    };
   }
   const tab: OutputWorkspaceTab = {
     id: createWorkspaceTabId('output'),
@@ -43,9 +43,10 @@ export function openOutputTab(
     conversationId: input.conversationId,
     body: input.body,
     artifactId: input.artifactId,
-    language: input.mediaType === 'application/json' ? 'json' : 'plaintext',
+    language,
     mediaType: input.mediaType,
     byteCount: input.byteCount,
+    ...(input.parts ? { parts: input.parts } : {}),
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }

@@ -20,7 +20,7 @@
  */
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
-import type { SyntaxNode } from '@lezer/common';
+import type { SyntaxNode, Tree } from '@lezer/common';
 import { contentHash } from './hash.js';
 import type { CanvasBlock, CanvasBlockKind, CanvasHeading, CanvasStructure } from './contracts.js';
 export type { CanvasBlock, CanvasBlockKind, CanvasHeading, CanvasStructure } from './contracts.js';
@@ -76,8 +76,7 @@ function firstLine(raw: string): string {
  * the list, which keeps the address space shallow enough to stay stable while
  * a person is typing.
  */
-export function deriveStructure(state: EditorState): CanvasStructure {
-  const tree = syntaxTree(state);
+export function deriveStructure(state: EditorState, tree: Tree = syntaxTree(state)): CanvasStructure {
   const blocks: CanvasBlock[] = [];
   const headings: CanvasHeading[] = [];
   // One counter per open heading level, so `s2/s1` is the first subsection of

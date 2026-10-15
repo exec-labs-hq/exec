@@ -1,10 +1,10 @@
 import { useAuth, useSession, useUser } from '@clerk/react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { clearClerkSession, getClerkAuthEpoch, isAuthLogoutPending, syncClerkSession } from '../../platform/tauri/auth.js';
 import { createSingleFlightRefresh, clerkTokenRefreshDelay } from '../../platform/clerk/clerk-session.js';
 import { publishNativeSession } from '../../platform/clerk/clerk-native-session.js';
-import { authLogoutPending } from '../../platform/clerk/clerk-storage-state.js';
+import { authLogoutPending, subscribeAuthStorageFailure } from '../../platform/clerk/clerk-storage-state.js';
 import { useCoreEvent } from '../../components/hooks/index.js';
 
 /** Keeps native services on the same short-lived Clerk session as the webview. */
@@ -14,13 +14,14 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
   const { user } = useUser();
   const synchronizeRef = useRef<() => void>(() => undefined);
   const observedUser = useRef<string | null>(null);
+  const logoutPending = useSyncExternalStore(subscribeAuthStorageFailure, authLogoutPending, authLogoutPending);
 
   useCoreEvent('auth:refresh-required', () => {
     if (continuous) synchronizeRef.current();
   });
 
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!isLoaded || logoutPending) return;
     if (!isSignedIn || !session || !user) {
       let current = true;
       void clearClerkSession(observedUser.current, () => current).catch(() => undefined);
@@ -70,7 +71,7 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
       window.clearTimeout(timer);
       synchronizeRef.current = () => undefined;
     };
-  }, [continuous, getToken, isLoaded, isSignedIn, session, user]);
+  }, [continuous, getToken, isLoaded, isSignedIn, logoutPending, session, user]);
 
   return null;
 }

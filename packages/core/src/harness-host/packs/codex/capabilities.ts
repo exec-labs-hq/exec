@@ -61,8 +61,8 @@ const DETAIL_MAX_CHARS = 400;
  * not activity.
  *
  * `null` is meaningful: `agentMessage` is visible assistant text and reaches the
- * transcript through message events instead, and `reasoning` is Codex's private
- * thinking, which Exec does not surface as work performed.
+ * transcript through message events instead, and `reasoning` is Codex's
+ * thinking, which Exec shows apart from the answer and never as work performed.
  */
 export function mapItemToActivity(item: CodexThreadItem): MappedActivity | null {
   switch (item.type) {

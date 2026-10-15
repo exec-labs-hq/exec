@@ -4,6 +4,7 @@ import { createUntitledChat } from '../../../entities/workspace-tab/model/chat-t
 import { agentBrowserTab, newBrowserTab } from '../../../entities/workspace-tab/model/browser-tabs.js';
 import { closeTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
+import type { WorkspaceSplit } from '../tabs/model/selectWorkspaceLayout.js';
 import {
   browserAgentTabs,
   browserClose,
@@ -24,11 +25,6 @@ function requestNativeClose(label: string): void {
   });
 }
 
-type WorkspaceSplit = {
-  tabId: string;
-  side: 'left' | 'right';
-  group?: 'browser';
-};
 
 type WorkspaceRailVisibility = {
   sidebarOpen: boolean;
@@ -81,13 +77,15 @@ export function useBrowserTabCommands({
 
   /** Add `browserTab` to the workspace, and show it in the right split when `show`. */
   const placeBrowserTab = useCallback((browserTab: BrowserWorkspaceTab, show: boolean): void => {
-    const seed = workspaceTabsRef.current.tabs.length === 0
+    const needsPrimary = (state: WorkspaceTabsState): boolean =>
+      !state.activeId || !state.tabs.some((item) => item.kind !== 'browser' && item.kind !== 'canvas');
+    const seed = needsPrimary(workspaceTabsRef.current)
       ? createUntitledChat(activeThreadId)
       : null;
     setWorkspaceTabs((current) => {
       if (current.tabs.some((tab) => tab.id === browserTab.id)) return current;
-      const withLeft = seed && current.tabs.length === 0
-        ? { tabs: [seed], activeId: seed.id }
+      const withLeft = seed && needsPrimary(current)
+        ? { tabs: [...current.tabs, seed], activeId: seed.id }
         : current;
       // Keep the left pane's active tab; the browser opens beside it, unfocused.
       const leftActiveId = withLeft.activeId || browserTab.id;

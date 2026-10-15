@@ -31,6 +31,7 @@ async function render(onOpenPath: (path: string) => Promise<boolean>): Promise<v
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-04T14:30:15Z'));
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -40,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
 });
 
 test('nothing shows until the workspace has a review', async () => {
@@ -49,6 +51,21 @@ test('nothing shows until the workspace has a review', async () => {
 
   expect(list).toHaveBeenCalledWith('repo-1', 'thread-1');
   expect(host.querySelector('[data-workspace-review]')).toBeNull();
+});
+
+test('review headings stay quiet while report navigation keeps its hover feedback', async () => {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  list.mockResolvedValue({ planFolder: null, reports: [report(), report({ id: 'older', file: 'older.md' })] });
+  await render(vi.fn());
+  const headings = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')];
+  expect(headings).toHaveLength(2);
+  for (const heading of headings) {
+    expect(heading.classList.contains('interactive-surface')).toBe(false);
+    expect(heading.classList.contains('hover:text-foreground')).toBe(false);
+    expect(heading.classList.contains('focus-visible:ring-2')).toBe(true);
+  }
+  await act(async () => headings[1]!.click());
+  expect(host.querySelector('[data-earlier-review]')?.classList.contains('interactive-surface')).toBe(true);
 });
 
 test('the newest review shows its open count and opens a finding or the report file', async () => {

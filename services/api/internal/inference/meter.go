@@ -30,12 +30,16 @@ type meter struct {
 // begin writes the pending entry. On failure the caller must not call the
 // provider: an unrecorded paid call is exactly what the ledger exists to prevent.
 func (g *Gateway) begin(ctx context.Context, owner Owner, operation Operation, ref ModelRef, requested string) (*meter, error) {
+	return g.beginEstimated(ctx, owner, operation, ref, requested, "")
+}
+
+func (g *Gateway) beginEstimated(ctx context.Context, owner Owner, operation Operation, ref ModelRef, requested, estimate string) (*meter, error) {
 	if g.stopping.Err() != nil {
 		return nil, &Error{Kind: KindCanceled, Provider: ref.Provider, Err: errStopping}
 	}
 	entry := LedgerEntry{
 		ID: uuid.NewString(), Owner: owner, Operation: operation, Provider: ref.Provider,
-		ModelRequested: strings.TrimSpace(requested), StartedAt: g.now(), Limits: g.limits,
+		ModelRequested: strings.TrimSpace(requested), StartedAt: g.now(), Limits: g.limits, EstimatedCostUSD: estimate,
 	}
 	beginCtx, cancel := context.WithTimeout(ctx, ledgerTimeout)
 	err := g.ledger.Begin(beginCtx, entry)

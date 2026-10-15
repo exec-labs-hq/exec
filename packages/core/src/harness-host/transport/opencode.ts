@@ -10,6 +10,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 
 import { allowlistedEnvironment, type SpawnFn } from './childProcessChannel.js';
+import { attachOpenCodeMcp } from './opencodeMcp.js';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const DEFAULT_START_TIMEOUT_MS = 5_000;
@@ -27,10 +28,20 @@ export interface OpenCodeServerOptions {
   readonly startTimeoutMs?: number;
   readonly password?: string;
   readonly onClosed?: () => void;
+  /** Retained Canvas mode changes diagnostic copy only. */
+  readonly canvasOnly?: true;
+}
+
+export interface OpenCodeLocalMcpConfig {
+  readonly type: 'local';
+  readonly command: readonly string[];
+  readonly environment: Readonly<Record<string, string>>;
+  readonly cwd?: string;
 }
 
 /** A small, explicit representation of the OpenCode endpoints this product uses. */
 export interface OpenCodeConnection {
+  attachMcp?(name: string, config: OpenCodeLocalMcpConfig): Promise<void>;
   health(): Promise<{ healthy: boolean; version?: string }>;
   createSession(): Promise<OpenCodeSession>;
   getSession(sessionId: string): Promise<OpenCodeSession>;
@@ -118,6 +129,9 @@ export class OpenCodeServer implements OpenCodeConnection {
   private readonly client: OpenCodeHttpClient;
   private readonly logSink: (message: string) => void;
   private closed = false;
+  private cleanupConfirmed = false;
+  private closeAttempt: Promise<void> | undefined;
+  private spawnFailed = false;
   private active = false;
 
   private constructor(
@@ -141,7 +155,10 @@ export class OpenCodeServer implements OpenCodeConnection {
     this.client = new OpenCodeHttpClient(`http://${LOOPBACK_HOST}:${port}`, password);
     this.child.stdout?.on('data', (chunk: Buffer | string) => this.logOutput('stdout', chunk));
     this.child.stderr?.on('data', (chunk: Buffer | string) => this.logOutput('stderr', chunk));
-    this.child.on('error', (error) => this.finish(`could not start OpenCode: ${error.message}`));
+    this.child.on('error', (error) => {
+      this.spawnFailed = this.child.pid === undefined;
+      this.finish(this.options.canvasOnly ? 'OpenCode could not start.' : `could not start OpenCode: ${error.message}`);
+    });
     this.child.on('exit', (code, signal) => {
       this.finish(signal ? `OpenCode stopped (${signal})` : `OpenCode exited (code ${code ?? 0})`);
     });
@@ -162,14 +179,26 @@ export class OpenCodeServer implements OpenCodeConnection {
         return server;
       } catch (error) {
         lastError = error;
-        await server.close();
+        const cleanupAttempt = server.close();
+        try {
+          await cleanupAttempt;
+        } catch {
+          // An uncertain child still owns this launch slot; do not spawn another.
+          throw new OpenCodeStartupCleanupError(
+            'Exec could not finish closing this OpenCode conversation.', server, cleanupAttempt,
+          );
+        }
       }
     }
     throw new OpenCodeTransportError(
-      lastError instanceof Error ? lastError.message : 'OpenCode did not become ready.',
+      options.canvasOnly ? 'OpenCode did not become ready.'
+        : lastError instanceof Error ? lastError.message : 'OpenCode did not become ready.',
     );
   }
 
+  attachMcp(name: string, config: OpenCodeLocalMcpConfig): Promise<void> {
+    return this.client.attachMcp(name, config);
+  }
   health(): Promise<{ healthy: boolean; version?: string }> { return this.client.health(); }
   createSession(): Promise<OpenCodeSession> { return this.client.createSession(); }
   getSession(sessionId: string): Promise<OpenCodeSession> { return this.client.getSession(sessionId); }
@@ -189,15 +218,32 @@ export class OpenCodeServer implements OpenCodeConnection {
     return this.client.events(signal, onEvent);
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
+  close(): Promise<void> {
+    if (this.cleanupConfirmed) return Promise.resolve();
+    if (this.closeAttempt) return this.closeAttempt;
+    const attempt = this.closeChild().finally(() => {
+      if (this.closeAttempt === attempt) this.closeAttempt = undefined;
+    });
+    this.closeAttempt = attempt;
+    return attempt;
+  }
+
+  private async closeChild(): Promise<void> {
     this.closed = true;
+    if (this.spawnFailed && this.child.pid === undefined) {
+      this.cleanupConfirmed = true;
+      return;
+    }
     if (!hasExited(this.child)) this.child.kill('SIGTERM');
     await waitForExit(this.child, 2_000);
     if (!hasExited(this.child)) {
       this.child.kill('SIGKILL');
       await waitForExit(this.child, 500);
     }
+    if (!hasExited(this.child)) {
+      throw new OpenCodeTransportError('OpenCode did not stop. Close this coding conversation again.');
+    }
+    this.cleanupConfirmed = true;
   }
 
   private async waitForHealthy(timeoutMs: number): Promise<void> {
@@ -213,7 +259,8 @@ export class OpenCodeServer implements OpenCodeConnection {
       await delay(50);
     }
     throw new OpenCodeTransportError(
-      lastError instanceof Error ? lastError.message : 'OpenCode did not become ready.',
+      this.options.canvasOnly ? 'OpenCode did not become ready.'
+        : lastError instanceof Error ? lastError.message : 'OpenCode did not become ready.',
     );
   }
 
@@ -231,6 +278,10 @@ export class OpenCodeServer implements OpenCodeConnection {
   }
 
   private logOutput(source: 'stdout' | 'stderr', chunk: Buffer | string): void {
+    if (this.options.canvasOnly) {
+      if (chunk.length > 0) this.log(`OpenCode wrote ${source}.`);
+      return;
+    }
     const text = String(chunk).trim();
     if (text !== '') this.log(`${source}: ${text}`);
   }
@@ -251,6 +302,14 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
   }
 
   private readonly authorization: string;
+
+  async attachMcp(name: string, config: OpenCodeLocalMcpConfig): Promise<void> {
+    try {
+      await attachOpenCodeMcp(this.baseUrl, this.authorization, this.fetchFn, name, config);
+    } catch {
+      throw new OpenCodeTransportError('OpenCode could not connect its Exec tools.');
+    }
+  }
 
   async health(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Promise<{ healthy: boolean; version?: string }> {
     return this.request('/global/health', { method: 'GET' }, timeoutMs);
@@ -409,6 +468,20 @@ export class OpenCodeTransportError extends Error {
   }
 }
 
+/** Internal ownership only; no connection or failed vendor detail is serializable. */
+export class OpenCodeStartupCleanupError extends OpenCodeTransportError {
+  readonly cleanupConnection!: OpenCodeConnection;
+  readonly cleanupAttempt!: Promise<void>;
+
+  constructor(message: string, cleanupConnection: OpenCodeConnection, cleanupAttempt: Promise<void>) {
+    super(message);
+    Object.defineProperties(this, {
+      cleanupConnection: { value: cleanupConnection, enumerable: false },
+      cleanupAttempt: { value: cleanupAttempt, enumerable: false },
+    });
+  }
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -416,11 +489,13 @@ function delay(ms: number): Promise<void> {
 function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
   if (hasExited(child)) return Promise.resolve();
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs);
-    child.once('exit', () => {
+    const finish = () => {
       clearTimeout(timer);
+      child.off('exit', finish);
       resolve();
-    });
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    child.once('exit', finish);
   });
 }
 

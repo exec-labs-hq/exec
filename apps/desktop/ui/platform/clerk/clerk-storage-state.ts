@@ -1,17 +1,32 @@
 export type AuthStorageFailure = 'read' | 'save' | 'delete' | 'invalid' | 'logout_pending';
 let failure: AuthStorageFailure | null = null;
 let logoutPending = false;
+let signOutAttempts = 0;
 let revision = 0;
 const listeners = new Set<() => void>();
 
 export const authStorageFailure = (): AuthStorageFailure | null => failure;
-export const authLogoutPending = (): boolean => logoutPending;
+/** Failed saved-login removal also requires cleanup before account work resumes. */
+export const authLogoutPending = (): boolean => logoutPending || signOutAttempts > 0 || failure === 'delete';
 export const authStorageRevision = (): number => revision;
 export const subscribeAuthStorageFailure = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
 const notify = (): void => { for (const listener of listeners) listener(); };
+
+/** Local intent suspends account-owned work before the first native request. */
+export function beginAuthSignOut(): () => void {
+  signOutAttempts += 1;
+  notify();
+  let finished = false;
+  return () => {
+    if (finished) return;
+    finished = true;
+    signOutAttempts -= 1;
+    notify();
+  };
+}
 
 /** Only known native error codes reach copy. Diagnostics and tokens stay private. */
 export function captureAuthStorageFailure(reason: unknown): void {

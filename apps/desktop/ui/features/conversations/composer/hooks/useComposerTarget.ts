@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { HarnessModel } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import { readLastChatAgent, rememberLastChatAgent, useReadyHarnesses } from '../../../agents/public.js';
@@ -57,6 +57,7 @@ export function useComposerTarget({
   layout,
 }: UseComposerTargetOptions) {
   const { items: inventory, status: inventoryStatus } = useReadyHarnesses();
+  const scopedTarget = documentTarget;
   const [pickedHarnessId, setPickedHarnessId] = useState<string | null>(activeHarnessId);
   const [pickedTerminalAgentId, setPickedTerminalAgentId] = useState<string | null>(null);
   const [lastUsed] = useState(readLastChatAgent);
@@ -66,9 +67,9 @@ export function useComposerTarget({
   const [modelsLoadFailedFor, setModelsLoadFailedFor] = useState<string | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<ComposerTargetSwitch | null>(null);
   const [armedSwitch, setArmedSwitch] = useState<ComposerTargetSwitch | null>(null);
-  const boundConversation = activeConversationId !== null && !documentTarget;
+  const boundConversation = activeConversationId !== null && !scopedTarget;
   const offeredTerminalAgents = terminalAgents;
-  const terminalAgent = !documentTarget && pickedTerminalAgentId
+  const terminalAgent = !scopedTarget && pickedTerminalAgentId
     ? offeredTerminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
     : null;
   const harnessId = terminalAgent ? null : resolveHarnessId({
@@ -107,7 +108,7 @@ export function useComposerTarget({
   clearCommandsRef.current = onClearCommands;
 
   useComposerChatSelectionSync({
-    activeConversationId, activeHarnessId, activeModelId, documentTarget, armed: armedSwitch !== null,
+    activeConversationId, activeHarnessId, activeModelId, scopedTarget, armed: armedSwitch !== null,
     pickedHarnessId, modelId, syncedHarnessRef, syncedModelRef, setPickedHarnessId, setModelId,
     clearSwitches: () => { setPendingSwitch(null); setArmedSwitch(null); },
   });
@@ -159,7 +160,7 @@ export function useComposerTarget({
   const actions = composerTargetActions({
     activeHarnessId, activeModelId, boundConversation, currentHarnessId: harnessId,
     currentModelId: modelId, currentSelectedModel: selectedModel, currentTerminalAgent: terminalAgent,
-    destination: documentTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange,
+    destination: scopedTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange,
     onSelectionChange, pendingSwitch, setArmedSwitch, setModelId, setPendingSwitch, setPickedHarnessId,
     setPickedTerminalAgentId, syncedHarnessRef, syncedModelRef,
   });
