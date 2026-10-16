@@ -1,4 +1,5 @@
 import type {
+  ArtifactWorkspaceTab,
   BrowserWorkspaceTab,
   CanvasWorkspaceTab,
   ChatWorkspaceTab,
@@ -19,7 +20,8 @@ export type WorkspaceTab =
   | OutputWorkspaceTab
   | BrowserWorkspaceTab
   | ComputerWorkspaceTab
-  | CanvasWorkspaceTab;
+  | CanvasWorkspaceTab
+  | ArtifactWorkspaceTab;
 
 export interface WorkspaceTabsState {
   tabs: WorkspaceTab[];

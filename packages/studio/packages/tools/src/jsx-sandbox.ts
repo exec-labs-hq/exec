@@ -39,7 +39,7 @@ export async function renderSandbox(
       pageId,
       args,
       placement: resolveRenderPlacement(graph, args, pageId),
-      session: randomInt(0xffffffff),
+      session: randomInt(2, 0x10000),
       nodes: [...graph.nodes.values()].map(encodeNode),
       variables: [...graph.variables.values()],
       collections: [...graph.variableCollections.values()],

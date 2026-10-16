@@ -1,9 +1,10 @@
 //! A selected `.fig` is granted only to a retained finite operation, as an image import's files are.
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::admission;
 use crate::studio::{
@@ -13,12 +14,12 @@ use crate::studio::{
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_import_fig(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, grant) =
         authority::project(&state, &project_id, Some(&client_id), deadline).await?;
     let generation = project

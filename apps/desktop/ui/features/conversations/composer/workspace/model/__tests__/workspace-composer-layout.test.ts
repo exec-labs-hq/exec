@@ -6,13 +6,14 @@ import {
   workspaceComposerDockInsets,
 } from '../workspace-composer-layout.js';
 
-type Tab = { id: string; kind: 'chat' | 'terminal' | 'edit' | 'markdown' | 'browser' | 'computer' | 'output' | 'canvas' };
+type Tab = { id: string; kind: 'chat' | 'terminal' | 'edit' | 'markdown' | 'browser' | 'computer' | 'output' | 'canvas' | 'artifact' };
 
 const chat: Tab = { id: 'chat', kind: 'chat' };
 const terminal: Tab = { id: 'terminal', kind: 'terminal' };
 const document: Tab = { id: 'document', kind: 'edit' };
 const browser: Tab = { id: 'browser', kind: 'browser' };
 const computer: Tab = { id: 'computer', kind: 'computer' };
+const artifact: Tab = { id: 'artifact', kind: 'artifact' };
 
 // A terminal is a surface a person types into directly. It never carries the
 // prompt box, however it was started: a prompt aimed at a Terminal agent is
@@ -21,6 +22,7 @@ test('a terminal can never own the workspace composer', () => {
   assert.equal(resolveWorkspaceComposerOwner([terminal], terminal, null), null);
   assert.equal(resolveWorkspaceComposerOwner([chat, terminal], terminal, null), chat);
   assert.equal(resolveWorkspaceComposerOwner([terminal, document], terminal, null), document);
+  assert.equal(resolveWorkspaceComposerOwner([terminal, artifact], terminal, null), null);
 });
 
 // A browser tab is an interactive browser viewport that never carries the prompt dock.

@@ -115,16 +115,35 @@ test('keeps recovery, loading, working, and empty presentation distinct', async 
 test('the empty chat action focuses composition without creating another chat', async () => {
   const onCompose = vi.fn();
   await render({ onCompose, onStartNewChat: callbacks.onStartNewChat });
-  await act(async () => button('Explore this project')?.click());
+  await act(async () => button('Plan a project')?.click());
   expect(onCompose).toHaveBeenCalledOnce();
   expect(callbacks.onStartNewChat).not.toHaveBeenCalled();
 
   await render({ hasTranscriptContent: true, onCompose, transcriptContent: <p>First message</p> });
   expect(host.textContent).not.toContain('Ready when you are');
-  expect(button('Explore this project')).toBeUndefined();
+  expect(button('Plan a project')).toBeUndefined();
 
   await render({ error: 'Could not load this conversation.', onCompose });
   expect(host.textContent).not.toContain('Ready when you are');
+});
+
+test.each([
+  ['Design in Canvas', 'Canvas'],
+  ['Research in Browser', 'Browser'],
+  ['Create an Artifact', 'Artifact'],
+])('the short %s suggestion prefills its full feature request', async (label, feature) => {
+  const onCompose = vi.fn();
+  await render({ onCompose, onStartNewChat: callbacks.onStartNewChat });
+  const action = button(label);
+  expect(action?.textContent).toBe(label);
+  expect(onCompose).not.toHaveBeenCalled();
+  await act(async () => action?.click());
+  expect(onCompose).toHaveBeenCalledOnce();
+  const prompt = onCompose.mock.calls[0]![0] as string;
+  expect(prompt).toContain(feature);
+  expect(prompt.length).toBeGreaterThan(label.length);
+  expect(host.textContent).not.toContain(prompt);
+  expect(callbacks.onStartNewChat).not.toHaveBeenCalled();
 });
 
 test('renders turn-local persistence fault with reconnect action and omits start new chat', async () => {

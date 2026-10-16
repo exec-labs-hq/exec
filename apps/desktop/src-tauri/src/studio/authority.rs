@@ -47,11 +47,12 @@ pub(crate) async fn authorize_observed(
         return Err(super::host::errors::invalid());
     }
     let epoch = state.auth.transition_epoch();
-    state
-        .auth
-        .ensure(0)
-        .await
-        .map_err(|_| ServiceError::new("signed_out", "Sign in to continue.", false))?;
+    crate::auth::require_workspace_session(
+        &state.app,
+        &state.auth,
+        deadline.remaining(Duration::from_secs(20))?,
+    )
+    .await?;
     let user = state
         .auth
         .verified_principal_parts()

@@ -1,6 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import {
   AgentSettingsGlyph,
+  ArtifactsGlyph,
   BrowserGlyph,
   CanvasGlyph,
   ChevronRightGlyph,
@@ -12,7 +13,7 @@ import type { WorkspaceTabCreateMenuProps, WorkspaceTabCreateMenuTarget } from '
 import { useWorkspaceTabCreateMenu } from '../hooks/useWorkspaceTabCreateMenu.js';
 
 type CreateMenuController = ReturnType<typeof useWorkspaceTabCreateMenu>;
-type CreateActions = Pick<WorkspaceTabCreateMenuProps, 'onDismiss' | 'onNewBrowser' | 'onNewMarkdown' | 'onNewTerminal' | 'onNewCanvas' | 'trigger'>;
+type CreateActions = Pick<WorkspaceTabCreateMenuProps, 'onDismiss' | 'onNewBrowser' | 'onNewMarkdown' | 'onNewTerminal' | 'onNewCanvas' | 'onNewArtifact' | 'trigger'>;
 
 /** The compact primary menu keeps every creation action in one keyboardable list. */
 export function WorkspaceTabCreatePrimaryMenu({
@@ -21,6 +22,7 @@ export function WorkspaceTabCreatePrimaryMenu({
   onDismiss,
   onNewBrowser,
   onNewCanvas,
+  onNewArtifact,
   onNewMarkdown,
   onNewTerminal,
   trigger,
@@ -37,6 +39,9 @@ export function WorkspaceTabCreatePrimaryMenu({
       <WorkspaceMenuRow label="New markdown" icon={DocumentGlyph} onClick={() => controller.invoke(onNewMarkdown)} onMouseEnter={controller.closeSubmenuImmediately} />
       <WorkspaceMenuRow label="New browser" icon={BrowserGlyph} onClick={() => controller.invoke(onNewBrowser)} onMouseEnter={controller.closeSubmenuImmediately} />
       <WorkspaceMenuRow label="New canvas" icon={CanvasGlyph} onClick={() => controller.invoke(onNewCanvas)} onMouseEnter={controller.closeSubmenuImmediately} />
+      {onNewArtifact && (
+        <WorkspaceMenuRow label="New artifact" icon={ArtifactsGlyph} onClick={() => controller.invoke(onNewArtifact)} onMouseEnter={controller.closeSubmenuImmediately} />
+      )}
       {controller.canUseTerminals && (
         <WorkspaceMenuRow label="New terminal" icon={ToolGlyph} onClick={() => controller.invoke(onNewTerminal)} onMouseEnter={controller.closeSubmenuImmediately} />
       )}

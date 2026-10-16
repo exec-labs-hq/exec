@@ -18,9 +18,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::ui_webview::CallerWebview;
 use serde::Serialize;
 use tauri::webview::WebviewWindowBuilder;
-use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewUrl, WebviewWindow};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewUrl};
 
 const CONSOLE_LABEL: &str = "console";
 const POPOUT_PREFIX: &str = "canvas-popout-";
@@ -91,8 +92,8 @@ fn popout_page(payload: &str) -> Result<String, String> {
     Ok(format!("console.html?{}", page.query().unwrap_or_default()))
 }
 
-fn require_console(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == CONSOLE_LABEL {
+fn require_console(webview: &CallerWebview) -> Result<(), String> {
+    if crate::ui_webview::is_primary(webview) && webview.label() == CONSOLE_LABEL {
         Ok(())
     } else {
         Err("This action is unavailable here.".into())
@@ -105,11 +106,11 @@ fn require_console(window: &WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub async fn studio_popout_open(
     app: AppHandle,
-    window: WebviewWindow,
+    webview: CallerWebview,
     tab_id: String,
     payload: String,
 ) -> Result<(), String> {
-    require_console(&window)?;
+    require_console(&webview)?;
     if crate::qa::isolated() {
         return Err("Canvas windows are unavailable in isolated QA.".into());
     }
@@ -117,11 +118,12 @@ pub async fn studio_popout_open(
         return Err("That canvas cannot be opened in a window.".into());
     }
     let label = popout_window_label(&tab_id);
-    if let Some(existing) = app.get_webview_window(&label) {
+    if let Some(existing) = app.get_window(&label) {
         let _ = existing.show();
         let _ = existing.set_focus();
         return Ok(());
     }
+    let window = webview.window();
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let size = window
         .inner_size()
@@ -143,10 +145,10 @@ pub async fn studio_popout_open(
 #[tauri::command]
 pub async fn studio_popout_request_return(
     app: AppHandle,
-    window: WebviewWindow,
+    webview: CallerWebview,
     tab_id: String,
 ) -> Result<(), String> {
-    require_console(&window)?;
+    require_console(&webview)?;
     if !valid_tab_id(&tab_id) {
         return Err("That canvas is not in a window.".into());
     }
@@ -157,8 +159,11 @@ pub async fn studio_popout_request_return(
 /// Called by the popout once its canvas session is closed: hand the tab back
 /// to the console and close the popout.
 #[tauri::command]
-pub async fn studio_popout_return(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
-    let label = window.label().to_owned();
+pub async fn studio_popout_return(app: AppHandle, webview: CallerWebview) -> Result<(), String> {
+    if !crate::ui_webview::is_primary(&webview) {
+        return Err("This action is unavailable here.".into());
+    }
+    let label = webview.label().to_owned();
     let tab_id = popout_tab_id(&label).ok_or("This action is unavailable here.")?;
     finish_return(&app, &label, tab_id)
 }
@@ -190,7 +195,7 @@ fn finish_return(app: &AppHandle, window_label: &str, tab_id: &str) -> Result<()
         "studio://popout-returned",
         TabPayload { tab_id },
     );
-    if let Some(console) = app.get_webview_window(CONSOLE_LABEL) {
+    if let Some(console) = app.get_window(CONSOLE_LABEL) {
         let _ = console.show();
         if !crate::qa::isolated() {
             let _ = console.set_focus();

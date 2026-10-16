@@ -62,6 +62,7 @@ export function ComposerInput({
   terminalDestinationTitle,
   text,
 }: ComposerInputProps) {
+  const actionPadding = onEnterVoice || isWorking ? 'pr-32' : 'pr-12';
   return (
     <>
       <textarea
@@ -80,10 +81,10 @@ export function ComposerInput({
               : 'Choose an agent to start')}
         aria-label="Task for coding agent"
         className={
-          'block w-full resize-none bg-transparent pt-3.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height] duration-(--duration-medium) ease-emphasized ' +
+          'block w-full resize-none bg-transparent pt-1.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height] duration-(--duration-medium) ease-emphasized ' +
           (layout === 'home'
-            ? (controlsExpanded ? 'pl-0 pr-12' : 'px-0')
-            : (controlsExpanded ? 'pl-4 pr-12' : 'px-4'))
+            ? (controlsExpanded ? `pl-0 ${actionPadding}` : 'px-0')
+            : (controlsExpanded ? `pl-4 ${actionPadding}` : 'px-4'))
         }
       />
       <div className={'absolute bottom-3 right-4 z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>

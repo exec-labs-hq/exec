@@ -5,14 +5,20 @@ import type { ProjectDoc } from './project-doc'
 import { readRoot } from './shared-tree/fields'
 import { applySharedTree, createSharedTree } from './shared-tree/sync'
 
-/** Keep the Figma-compatible uint32 session/counter shape without global mutable id state. */
+const MIN_PROJECT_SESSION_ID = 2
+const MAX_PROJECT_SESSION_ID = 0xffff
+const MAX_PROJECT_LOCAL_ID = 0x7fffffff
+
+/** Keep the Figma-compatible positive session/counter shape without global mutable id state. */
 function projectIdGenerator(project: ProjectDoc): () => string {
   const random = new Uint32Array(1)
   crypto.getRandomValues(random)
-  const session = random[0]
+  const session =
+    MIN_PROJECT_SESSION_ID +
+    (random[0] % (MAX_PROJECT_SESSION_ID - MIN_PROJECT_SESSION_ID + 1))
   let local = 1
   return () => {
-    while (local <= 0xffffffff) {
+    while (local <= MAX_PROJECT_LOCAL_ID) {
       const id = `${session}:${local++}`
       if (!project.nodes.has(id) && !project.variables.has(id) && !project.collections.has(id)) return id
     }

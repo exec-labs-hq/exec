@@ -35,7 +35,7 @@ function TerminalIntegrationHarness({
   onTerminalOpened,
 }: TerminalIntegrationHarnessProps): JSX.Element {
   const [activeThread, setActiveThread] = useState<Thread>(initialThread);
-  const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTabsState>({
+  const [workspaceTabs] = useState<WorkspaceTabsState>({
     tabs: [initialSourceTab],
     activeId: initialSourceTab.id,
   });

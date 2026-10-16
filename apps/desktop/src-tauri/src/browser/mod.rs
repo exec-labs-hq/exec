@@ -35,7 +35,7 @@ mod inspector;
 mod main_thread;
 pub(crate) mod mcp;
 #[cfg(target_os = "macos")]
-mod native_view;
+pub(crate) mod native_view;
 mod nav_history;
 mod opening;
 mod passwords;
@@ -58,6 +58,8 @@ pub use closing::*;
 pub use data::*;
 pub use history::*;
 pub use import::*;
+pub(crate) use inspector::keep_detached;
+pub(crate) use main_thread::on_main_and_wait;
 pub use passwords::*;
 pub use popout::*;
 pub use profile::commands::*;
@@ -134,6 +136,8 @@ pub struct BrowserState {
     /// A page last shown by browser chrome. A session end keeps this page for
     /// the person and reclaims hidden pages immediately.
     visible_tabs: Mutex<HashSet<String>>,
+    /// Pages stepped aside while floating app UI covers their hole.
+    frozen_tabs: Mutex<HashSet<String>>,
 }
 
 impl BrowserState {
@@ -151,6 +155,27 @@ impl BrowserState {
         self.visible_tabs
             .lock()
             .is_ok_and(|tabs| tabs.contains(label))
+    }
+
+    pub(crate) fn set_frozen(&self, label: &str, frozen: bool) {
+        if let Ok(mut tabs) = self.frozen_tabs.lock() {
+            if frozen {
+                tabs.insert(label.to_owned());
+            } else {
+                tabs.remove(label);
+            }
+        }
+    }
+
+    pub(crate) fn is_frozen(&self, label: &str) -> bool {
+        self.frozen_tabs
+            .lock()
+            .is_ok_and(|tabs| tabs.contains(label))
+    }
+
+    /// Whether the native child webview should be shown on screen right now.
+    pub(crate) fn should_show(&self, label: &str) -> bool {
+        self.is_visible(label) && !self.is_frozen(label)
     }
 
     pub(crate) fn retain_for_agent(&self, label: &str) {
@@ -174,6 +199,7 @@ impl BrowserState {
     pub(crate) fn forget_lifecycle(&self, label: &str) {
         self.release_from_agent(label);
         self.set_visible(label, false);
+        self.set_frozen(label, false);
     }
 
     pub(crate) fn agent_tab_snapshots(&self) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
@@ -236,8 +262,27 @@ mod tests {
 
         state.set_visible("browser-agent-1", true);
         assert!(state.is_visible("browser-agent-1"));
+        assert!(state.should_show("browser-agent-1"));
         state.set_visible("browser-agent-1", false);
 
         assert!(!state.is_visible("browser-agent-1"));
+        assert!(!state.should_show("browser-agent-1"));
+    }
+
+    #[test]
+    fn a_frozen_page_stays_hidden_across_visibility_updates_until_unfrozen() {
+        let state = BrowserState::default();
+
+        state.set_frozen("browser-1", true);
+        state.set_visible("browser-1", true);
+        assert!(state.is_visible("browser-1"));
+        assert!(!state.should_show("browser-1"));
+
+        state.set_frozen("browser-1", false);
+        assert!(state.should_show("browser-1"));
+
+        state.forget_lifecycle("browser-1");
+        assert!(!state.is_frozen("browser-1"));
+        assert!(!state.should_show("browser-1"));
     }
 }

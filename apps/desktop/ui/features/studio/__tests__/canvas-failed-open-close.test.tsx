@@ -1,7 +1,7 @@
 // A canvas whose native open failed can still be closed, and an unsaved one discarded (regression: close tried to
 // recover by re-opening, which can never succeed for a canvas that never opened, so it could not be closed at all).
 // Real provider, workspace owner, session admission and bundled Host; only typed native commands are adapted.
-import { act, useEffect, useRef, useState } from 'react';
+import { act, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
@@ -42,15 +42,10 @@ let host: HTMLDivElement;
 let owner: StudioWorkspaceOwner;
 let commands: CanvasTabCommands;
 let snapshot: ReturnType<typeof useStudioSession>;
-let tabs: WorkspaceTabsState;
-let queueTabs: (update: (state: WorkspaceTabsState) => WorkspaceTabsState) => void;
-let mounts: number;
-let unmounts: number;
 const split = vi.fn();
 
 function Pane({ tab }: { tab: CanvasWorkspaceTab }) {
   snapshot = useStudioSession(tab);
-  useEffect(() => { mounts += 1; return () => { unmounts += 1; }; }, []);
   return null;
 }
 function Commands(props: Parameters<typeof useCanvasTabCommands>[0]) {
@@ -65,8 +60,6 @@ function App({ originals }: { originals: CanvasWorkspaceTab[] }) {
   });
   const current = useRef(state);
   current.current = state;
-  tabs = state;
-  queueTabs = setState;
   const canvases = state.tabs.filter((tab): tab is CanvasWorkspaceTab => tab.kind === 'canvas');
   return <StudioWorkspaceProvider tabs={canvases} accountKey="account" lifetimeKey="account/thread-a" onTabChange={vi.fn()}>
     <Commands activeThreadId={originals[0]!.threadId} workspaceTabsRef={current} setWorkspaceTabs={setState}
@@ -80,8 +73,6 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   events.clear();
-  mounts = 0;
-  unmounts = 0;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);

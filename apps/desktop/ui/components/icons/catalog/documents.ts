@@ -1,6 +1,5 @@
 import type { IconType } from '@astryxdesign/core/Icon';
 import {
-  Archive,
   ArrowUp,
   Bold,
   Bot,
@@ -9,6 +8,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileBox,
   Heading1,
   Heading2,
   Heading3,
@@ -58,5 +58,5 @@ export const AiReviewGlyph: IconType = WandSparkles;
 export const ReviewGlyph: IconType = Eye;
 export const EyeOpenGlyph: IconType = Eye;
 export const EyeClosedGlyph: IconType = EyeOff;
-export const ArtifactsGlyph: IconType = Archive;
+export const ArtifactsGlyph: IconType = FileBox;
 export const XGlyph: IconType = X;

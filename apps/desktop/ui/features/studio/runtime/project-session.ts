@@ -2,6 +2,7 @@ import * as Y from "yjs";
 import { isProjectEmpty, projectDocFrom } from "@exec-studio/sync";
 import type { CanvasWorkspaceTab } from "../../../entities/workspace-tab/model/types.js";
 import { studioProjectOpen, studioProjectClose, studioProjectEdit, studioProjectResolveConflict } from "../../../platform/tauri/studio/projects.js";
+import { isServiceError } from "../../../platform/tauri/client.js";
 import type { StudioProjectEdit } from "../../../platform/tauri/studio/contracts.js";
 import type { StudioProjectView } from "../model/project-view.js";
 import type { CanvasTabChange } from "../model/contracts.js";
@@ -88,10 +89,11 @@ export function createProjectSession(
     view = { ...view, ...patch };
     publish();
   };
-  function fail(_reason: unknown) {
+  function fail(reason: unknown) {
     openingObservation.clear();
     stale = true;
-    setView({ state: identity.confirmedForeignOnly ? "missing" : "failed" }); // a foreign canvas owns the slug: retrying cannot help
+    const missing = identity.confirmedForeignOnly || (isServiceError(reason) && reason.code === "studio_project_missing");
+    setView({ state: missing ? "missing" : "failed" });
   }
   const input = createProjectInputOwner(live);
   const history = createProjectHistory(

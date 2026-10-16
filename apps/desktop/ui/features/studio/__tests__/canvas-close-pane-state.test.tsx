@@ -1,6 +1,6 @@
 // Regression: after native closed a canvas, its still-mounted pane showed "This canvas couldn't open" until the tab left.
 // Real provider, workspace owner, session admission and bundled Host; only typed native commands are adapted.
-import { act, useEffect, useRef, useState } from 'react';
+import { act, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
@@ -44,8 +44,6 @@ let commands: CanvasTabCommands;
 let snapshot: ReturnType<typeof useStudioSession>;
 let tabs: WorkspaceTabsState;
 let queueTabs: (update: (state: WorkspaceTabsState) => WorkspaceTabsState) => void;
-let mounts: number;
-let unmounts: number;
 const split = vi.fn();
 const seen: string[] = [];
 
@@ -53,7 +51,6 @@ function Pane({ tab }: { tab: CanvasWorkspaceTab }) {
   snapshot = useStudioSession(tab);
   const label = `${snapshot.view.state}|${snapshot.refusal}`;
   if (seen.at(-1) !== label) seen.push(label);
-  useEffect(() => { mounts += 1; return () => { unmounts += 1; }; }, []);
   return null;
 }
 function Commands(props: Parameters<typeof useCanvasTabCommands>[0]) {
@@ -83,8 +80,6 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   events.clear();
-  mounts = 0;
-  unmounts = 0;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);

@@ -104,7 +104,7 @@ it("refuses more than 10,000 changed nodes", async () => {
 }, 120_000);
 
 it("commit refuses a delta that edits existing nodes, the media table, or reuses an id", async () => {
-  const { fixture, unchanged } = await target();
+  const { fixture } = await target();
   const prepared = (await prepare(fixture, wrap(scene([rect("a")])))) as { update: string; nodeIds: string[] };
   const commit = (update: string, nodeIds = prepared.nodeIds) =>
     fixture.call("clipboard.commit", { clientId: "client-a", actor: "person:test", update, nodeIds });

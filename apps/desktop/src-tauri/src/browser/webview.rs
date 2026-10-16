@@ -107,7 +107,7 @@ pub(crate) fn hosts(caller: &Window, webview: &tauri::Webview) -> bool {
     webview.window().label() == caller.label()
 }
 
-fn place(webview: &tauri::Webview, rect: Rect) -> Result<(), String> {
+pub(crate) fn place(webview: &tauri::Webview, rect: Rect) -> Result<(), String> {
     webview
         .set_position(LogicalPosition::new(rect.x, rect.y))
         .map_err(|error| error.to_string())?;
@@ -143,8 +143,8 @@ pub fn browser_create(
             return Ok(());
         }
         place(&webview, rect)?;
-        set_visible(&webview, true)?;
         state.set_visible(&label, true);
+        set_visible(&webview, state.should_show(&label))?;
         clear_release_retry(&state, &label);
         emit_state(&app, &label, false);
         return Ok(());
@@ -160,6 +160,9 @@ pub fn browser_create(
         LogicalSize::new(rect.width, rect.height).into(),
     )?;
     state.set_visible(&label, true);
+    if !state.should_show(&label) {
+        set_visible(&tab_webview(&app, &label)?, false)?;
+    }
     clear_release_retry(&state, &label);
     Ok(())
 }
@@ -427,8 +430,8 @@ pub fn browser_reload(
         state.retain_for_agent(&label);
     }
     if was_visible {
-        set_visible(&tab_webview(&app, &label)?, true)?;
         state.set_visible(&label, true);
+        set_visible(&tab_webview(&app, &label)?, state.should_show(&label))?;
     }
     Ok(())
 }
@@ -462,8 +465,8 @@ pub fn browser_set_visible(
     if !hosts(&window, &webview) {
         return Ok(());
     }
-    set_visible(&webview, visible)?;
     state.set_visible(&label, visible);
+    set_visible(&webview, state.should_show(&label))?;
     if visible {
         clear_release_retry(&state, &label);
     }

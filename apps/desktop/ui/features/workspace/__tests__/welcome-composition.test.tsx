@@ -10,7 +10,8 @@ const children = vi.hoisted(() => ({ canvas: vi.fn(), terminal: vi.fn() }));
 vi.mock('../../studio/public.js', () => ({ CanvasView: (props: unknown) => { children.canvas(props); return null; } }));
 vi.mock('../../terminal/public.js', () => ({ TerminalView: (props: unknown) => { children.terminal(props); return null; } }));
 vi.mock('../../conversations/public.js', async () => ({
-  useForkContinuation: () => ({ forkToManaged: vi.fn(), forkToTerminal: vi.fn() }),
+  TurnArtifactsProvider: (await import('../../conversations/transcript/runtime/turn-artifacts-context.js')).TurnArtifactsProvider,
+  useForkContinuation: () => ({ forkToManaged: () => {}, forkToTerminal: () => {} }),
   surfaceBottomInset: (await import('../../conversations/transcript/model/composer-clearance.js')).surfaceBottomInset,
 }));
 vi.mock('../../conversations/transcript/public.js', async () => ({
@@ -40,7 +41,7 @@ test('a new managed chat focuses its existing composer from the welcome card', a
     threadId: 'thread', harnessId: null, selectedModelId: null };
   await act(async () => root.render(<Rendered value={value} tabs={[tab]} />));
   expect(container.textContent).toContain('Ready when you are');
-  const action = [...container.querySelectorAll('button')].find(button => button.textContent === 'Explore this project');
+  const action = [...container.querySelectorAll('button')].find(button => button.textContent === 'Plan a project');
   expect(action).toBeDefined();
   await act(async () => action?.click());
   const releaseTarget = vi.mocked(value.conversation.promptDestination!.onSelectConversation);
@@ -50,7 +51,7 @@ test('a new managed chat focuses its existing composer from the welcome card', a
   );
   expect(value.conversation.activateWorkspaceTab).toHaveBeenCalledExactlyOnceWith('draft');
   expect(value.conversation.postComposerDraftRequest).toHaveBeenCalledExactlyOnceWith({
-    targetTabId: 'draft', text: 'Give me a concise overview of this project, its architecture, and where to start.',
+    targetTabId: 'draft', text: 'Help me plan a project. Ask what I want to build or accomplish, then suggest a practical approach and clear next steps.', replace: true,
   });
   const focusRequest = vi.mocked(value.conversation.setWorkspaceComposerFocusRequest);
   expect(focusRequest).toHaveBeenCalledOnce();

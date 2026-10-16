@@ -56,6 +56,7 @@ func TestInferenceMeteringMigrationsPreserveEveryMeasurement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var id, value string
 		if err := rows.Scan(&id, &value); err != nil {
@@ -63,7 +64,9 @@ func TestInferenceMeteringMigrationsPreserveEveryMeasurement(t *testing.T) {
 		}
 		headers[id] = value
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]string{
 		"11111111-1111-1111-1111-111111111111": `reported|0.000035|gen-rt-chat|900|{"cost": 0.000035}`,
 		// The desktop's placeholder "0" marked unavailable is an unknown charge.

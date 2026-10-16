@@ -23,7 +23,7 @@ export function CanvasViewStatus({ view, title, opening, failure, retry, refusal
     </div>;
   }
   const close = onClose && <button type="button" title="Close" className={ACTION_CLASS} onClick={onClose}>Close canvas</button>;
-  if (!failure && view.state === 'missing') {
+  if (view.state === 'missing') {
     // Removed or replaced: opening it again cannot succeed, so closing is the only action.
     return <div className="pointer-events-none absolute inset-0 grid place-items-center">
       <EmptyStateCard className="pointer-events-auto bg-canvas-panel!"

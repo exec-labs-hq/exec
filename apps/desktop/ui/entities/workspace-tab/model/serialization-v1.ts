@@ -45,6 +45,15 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             pageId: tab.pageId,
             ...(tab.draft ? { draft: true } : {}),
           };
+        case 'artifact':
+          return {
+            ...base,
+            artifactId: tab.artifactId,
+            slug: tab.slug,
+            threadId: tab.threadId,
+            versionId: tab.versionId,
+            ...(tab.draft ? { draft: true } : {}),
+          };
         case 'chat':
           return {
             ...base,

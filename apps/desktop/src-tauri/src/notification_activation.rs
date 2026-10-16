@@ -6,9 +6,10 @@ mod queue;
 mod tests;
 
 use crate::auth::AuthService;
+use crate::ui_webview::CallerWebview;
 use queue::Pending;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 pub(crate) const EVENT: &str = "exec://notification-activation";
@@ -68,10 +69,13 @@ fn receive(app: &AppHandle, activation: &NotificationActivation, text: &str) {
 
 #[tauri::command]
 pub(crate) fn take_notification_activation(
-    webview: WebviewWindow,
+    webview: CallerWebview,
     auth: tauri::State<'_, Arc<AuthService>>,
     activation: tauri::State<'_, Arc<NotificationActivation>>,
 ) -> Result<Option<String>, String> {
+    if !crate::ui_webview::is_primary(&webview) {
+        return Err("not_allowed".into());
+    }
     activation
         .pending
         .take(webview.label(), auth.verified_principal_parts().is_some())

@@ -10,10 +10,11 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use base64::Engine;
-use tauri::{AppHandle, Window};
+use tauri::{AppHandle, State, Window};
 use tokio::sync::oneshot;
 
 use super::webview::{hosts, tab_webview};
+use super::BrowserState;
 
 /// A snapshot is a few frames of work; anything slower is treated as failed.
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -29,8 +30,14 @@ pub async fn browser_snapshot(
     if !hosts(&window, &webview) {
         return Err("That browser tab is in another window.".to_owned());
     }
+    snapshot_data_url(&webview).await
+}
+
+/// Capture any native child page as a JPEG data URL. Shared with artifact pages, which freeze
+/// under app menus the same way.
+pub(crate) async fn snapshot_data_url(webview: &tauri::Webview) -> Result<String, String> {
     let (sender, receiver) = oneshot::channel::<Option<Vec<u8>>>();
-    capture(&webview, sender)?;
+    capture(webview, sender)?;
     let bytes = tokio::time::timeout(SNAPSHOT_TIMEOUT, receiver)
         .await
         .map_err(|_| "The page snapshot timed out.".to_owned())?
@@ -46,17 +53,22 @@ pub async fn browser_snapshot(
 pub fn browser_set_frozen(
     app: AppHandle,
     window: Window,
+    state: State<'_, BrowserState>,
     label: String,
     frozen: bool,
 ) -> Result<(), String> {
-    let webview = tab_webview(&app, &label)?;
+    let Ok(webview) = tab_webview(&app, &label) else {
+        state.set_frozen(&label, frozen);
+        return Ok(());
+    };
     if !hosts(&window, &webview) {
         return Ok(());
     }
-    if frozen {
-        webview.hide()
-    } else {
+    state.set_frozen(&label, frozen);
+    if state.should_show(&label) {
         webview.show()
+    } else {
+        webview.hide()
     }
     .map_err(|error| error.to_string())
 }

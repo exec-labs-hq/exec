@@ -32,6 +32,7 @@ export interface WorkspaceTabsRuntime {
     boundSession?: BoundHarnessSession,
   ) => void;
   reconcileCanvasTabClose: (threadId: string | null, tab: CanvasWorkspaceTab) => boolean;
+  updateWorkspaceTabsForThread: (threadId: string, update: (state: WorkspaceTabsState) => WorkspaceTabsState) => void;
   setActiveThreadId: Setter<string | null>;
   setWorkspaceTabs: Setter<WorkspaceTabsState>;
   workspaceTabs: WorkspaceTabsState;
@@ -120,11 +121,26 @@ export function useWorkspaceTabsRuntime({
     return true;
   }, []);
 
+  const updateWorkspaceTabsForThread = useCallback((threadId: string, update: (state: WorkspaceTabsState) => WorkspaceTabsState): void => {
+    const active = activeThreadIdRef.current === threadId;
+    const current = active ? workspaceTabsRef.current : workspaceTabsByThreadRef.current[threadId];
+    if (!current) return;
+    const next = update(current);
+    if (next === current) return;
+    workspaceTabsByThreadRef.current[threadId] = next;
+    saveStoredWorkspaceTabs(threadId, next);
+    if (active) {
+      workspaceTabsRef.current = next;
+      setWorkspaceTabs(next);
+    }
+  }, []);
+
   return {
     activeThreadId,
     activeThreadIdRef,
     openThreadWorkspace,
     reconcileCanvasTabClose,
+    updateWorkspaceTabsForThread,
     setActiveThreadId,
     setWorkspaceTabs,
     workspaceTabs,

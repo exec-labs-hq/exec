@@ -70,7 +70,7 @@ pub async fn browser_detach(
         .to_owned();
     let webview = tab_webview(&app, &label)?;
     let window_label = popout_window_label(&label);
-    if let Some(existing) = app.get_webview_window(&window_label) {
+    if let Some(existing) = app.get_window(&window_label) {
         let _ = existing.show();
         if !crate::qa::isolated() {
             let _ = existing.set_focus();
@@ -79,7 +79,7 @@ pub async fn browser_detach(
     }
 
     let (width, height) = app
-        .get_webview_window(CONSOLE_WINDOW_LABEL)
+        .get_window(CONSOLE_WINDOW_LABEL)
         .and_then(|console| {
             let scale = console.scale_factor().ok()?;
             let size = console.inner_size().ok()?.to_logical::<f64>(scale);
@@ -102,6 +102,7 @@ pub async fn browser_detach(
 
     // Move the page now, hidden, so no stale console geometry ever shows; the
     // popout's chrome sizes and shows it once its layout is measured.
+    state.set_frozen(&label, false);
     let host = popout.as_ref().window();
     let moved = webview.hide().and_then(|()| webview.reparent(&host));
     if let Err(error) = moved {
@@ -127,6 +128,7 @@ pub async fn browser_reattach(app: AppHandle, label: String) -> Result<(), Strin
 /// async command or a worker thread, never from inside a window callback.
 pub fn return_to_console(app: &AppHandle, label: &str) -> Result<(), String> {
     let window_label = popout_window_label(label);
+    app.state::<BrowserState>().set_frozen(label, false);
     if let Some(webview) = app.get_webview(label) {
         // Only a page this popout actually hosts is moved; any other label is
         // left alone, so a stray call can never relocate an unrelated view.
@@ -143,7 +145,7 @@ pub fn return_to_console(app: &AppHandle, label: &str) -> Result<(), String> {
         "browser://reattach",
         TabPayload { label },
     );
-    if let Some(console) = app.get_webview_window(CONSOLE_WINDOW_LABEL) {
+    if let Some(console) = app.get_window(CONSOLE_WINDOW_LABEL) {
         let _ = console.show();
         if !crate::qa::isolated() {
             let _ = console.set_focus();

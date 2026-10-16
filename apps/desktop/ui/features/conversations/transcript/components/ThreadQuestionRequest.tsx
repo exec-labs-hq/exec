@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MessageSquareText } from 'lucide-react';
 import type { ThreadQuestionRequestProps } from '../model/thread-primitives.js';
 
 /** One native free-form question with optional native suggestions. */
@@ -23,16 +24,18 @@ export function ThreadQuestionRequest({
   };
 
   return (
-    <section className="w-full min-w-0 max-w-full rounded-card border border-border bg-card p-3 shadow-inset-hairline" aria-label="Question from coding agent">
-      <div className="flex items-start gap-2">
-        <span aria-hidden="true" className="mt-1 size-1.5 rounded-pill bg-act" />
-        <div>
-          <h2 className="type-button text-foreground">Question</h2>
-          <p className="mt-1 type-caption text-muted-foreground">{prompt}</p>
+    <section className="w-full min-w-0 max-w-full rounded-card border border-border-strong bg-card p-4" aria-label="Question from coding agent">
+      <div className="flex min-w-0 items-center gap-3">
+        <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
+          <MessageSquareText className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="type-hint normal-case tracking-normal text-muted-foreground">Your input needed</p>
+          <h2 className="type-button text-foreground break-words [overflow-wrap:anywhere]">{prompt}</h2>
         </div>
       </div>
       {choices.length > 0 && (
-        <div className="mt-2 flex flex-col gap-0.5" role="radiogroup" aria-label="Suggested answers">
+        <div className="mt-4 flex flex-wrap gap-2" role="radiogroup" aria-label="Suggested answers">
           {choices.map((choice) => {
             const chosen = selected === choice;
             return (
@@ -41,26 +44,28 @@ export function ThreadQuestionRequest({
                 type="button"
                 role="radio"
                 aria-checked={chosen}
+                disabled={submitting}
                 onClick={() => { setSelected(choice); setAnswer(''); }}
-                className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={`flex min-w-0 max-w-full items-center gap-2 rounded-sm border px-3 py-2 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${chosen ? 'border-primary/50 bg-primary/10' : 'border-border'}`}
               >
                 <span aria-hidden="true" className={`flex size-4 shrink-0 items-center justify-center rounded-pill border border-border-strong ${chosen ? 'bg-primary text-primary-foreground' : 'text-transparent'}`}>
                   <span className={`size-1.5 rounded-pill bg-current transition-transform duration-(--duration-fast) ${chosen ? 'scale-100' : 'scale-0'}`} />
                 </span>
-                <span className="type-caption text-foreground">{choice}</span>
+                <span className="min-w-0 type-caption text-foreground break-words [overflow-wrap:anywhere]">{choice}</span>
               </button>
             );
           })}
         </div>
       )}
-      <label className="mt-2 block">
+      <label className="mt-3 block">
         <span className="sr-only">Your answer</span>
         <textarea
           rows={2}
+          disabled={submitting}
           value={answer}
           onChange={(event) => { setAnswer(event.target.value); if (event.target.value) setSelected(null); }}
           placeholder={choices.length > 0 ? 'Or write an answer' : 'Write an answer'}
-          className="block w-full resize-y rounded-sm border border-border bg-background px-2 py-1.5 type-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="block w-full resize-y rounded-sm border border-border bg-background/60 px-3 py-2.5 type-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
         />
       </label>
       <div className="mt-3 flex justify-end">

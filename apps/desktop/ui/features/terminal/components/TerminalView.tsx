@@ -1,7 +1,10 @@
 /** A terminal as a center Workspace surface, with agent recovery controls. */
 import { agentStatusCopy } from '../../agents/public.js';
 import type { AgentReason } from '../../../platform/tauri/terminal/catalog.js';
+import type { TerminalArtifactsPort } from '../model/artifacts.js';
+import { TerminalArtifactsBadge } from './TerminalArtifactsBadge.js';
 import { TerminalPane } from './TerminalPane.js';
+import { resetTerminalArtifactsSlot, useTerminalArtifacts } from '../runtime/useTerminalArtifacts.js';
 import { restartTerminalSession, useTerminalSessionState } from '../runtime/useTerminalSessionState.js';
 import type { TerminalLaunch } from '../runtime/session-owner/contracts.js';
 import type { TerminalWorkerOutcome } from '../../../entities/workspace-tab/model/types.js';
@@ -17,6 +20,7 @@ export interface TerminalViewProps {
   readonly launch?: TerminalLaunch;
   readonly workerOutcome?: TerminalWorkerOutcome;
   readonly pausedByArchive?: true;
+  readonly artifacts?: TerminalArtifactsPort | null;
   readonly onClose?: () => void;
   readonly onOpenBrowserUrl?: (url: string) => void;
 }
@@ -45,6 +49,7 @@ export function TerminalView({
   launch = { kind: 'shell' },
   workerOutcome,
   pausedByArchive,
+  artifacts,
   onClose,
   onOpenBrowserUrl,
 }: TerminalViewProps): React.JSX.Element {
@@ -52,6 +57,12 @@ export function TerminalView({
   const run = useThreadRun(threadId);
   const isAgent = launch.kind === 'agent' || launch.kind === 'agent-session';
   const isWorker = launch.kind === 'worker';
+  const { artifacts: sessionArtifacts, refresh: refreshArtifacts } = useTerminalArtifacts(
+    artifacts,
+    (isAgent || isWorker) && !pausedByArchive,
+    threadId,
+    slotId,
+  );
   const worker = isWorker && launch.workerId ? run?.workers.find((w) => w.id === launch.workerId) : null;
   const workerState = worker
     ? {
@@ -120,38 +131,52 @@ export function TerminalView({
   const statusSentence = isWorker
     ? workerSentence(displayName, workerState?.liveness, workerState?.failureCode)
     : (failureCopy ? failureCopy.sentence : `${displayName} finished.`);
+  const showFloatingPill = (isAgent || isWorker) && Boolean(artifacts || stopped || starting);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div className="relative flex h-full min-h-0 flex-col bg-background">
       <div className="min-h-0 flex-1">
         <TerminalPane slotId={slotId} threadId={threadId} cwd={cwd} launch={launch} active bottomGutter="0px" onOpenBrowserUrl={onOpenBrowserUrl} />
       </div>
-      {(isAgent || isWorker) && stopped ? (
-        <div role="status" aria-live="polite" className="flex h-9 shrink-0 items-center gap-2 border-t border-border px-3 text-[11px]">
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{statusSentence}</span>
-          {canRestart ? (
+      {showFloatingPill ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto absolute right-3 bottom-2.5 z-20 flex max-w-[calc(100%-24px)] items-center gap-1 rounded-pill border border-border/80 bg-popover/90 p-0.5 text-[10.5px] shadow-floating backdrop-blur-md"
+        >
+          {(starting || stopped) ? (
+            <span className="truncate px-2 py-0.5 text-muted-foreground">
+              {starting ? `Starting ${displayName}...` : statusSentence}
+            </span>
+          ) : null}
+          {artifacts && (
+            <TerminalArtifactsBadge
+              artifacts={sessionArtifacts}
+              port={artifacts}
+              onRefresh={refreshArtifacts}
+            />
+          )}
+          {stopped && canRestart ? (
             <button
               type="button"
-              onClick={() => restartTerminalSession(threadId, slotId)}
-              className="shrink-0 rounded-sm px-2 py-1 text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface "
+              onClick={() => {
+                resetTerminalArtifactsSlot(threadId, slotId);
+                restartTerminalSession(threadId, slotId);
+              }}
+              className="inline-flex h-5 shrink-0 items-center rounded-pill border border-border/70 bg-muted/60 px-2 text-[10.5px] font-medium text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:bg-muted"
             >
               Restart
             </button>
           ) : null}
-          {onClose ? (
+          {stopped && onClose ? (
             <button
               type="button"
               onClick={onClose}
-              className="shrink-0 rounded-sm px-2 py-1 text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground "
+              className="inline-flex h-5 shrink-0 items-center rounded-pill px-2 text-[10.5px] font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
             >
               Close
             </button>
           ) : null}
-        </div>
-      ) : null}
-      {(isAgent || isWorker) && starting ? (
-        <div role="status" aria-live="polite" className="flex h-9 shrink-0 items-center border-t border-border px-3 text-[11px] text-muted-foreground">
-          {`Starting ${displayName}...`}
         </div>
       ) : null}
     </div>

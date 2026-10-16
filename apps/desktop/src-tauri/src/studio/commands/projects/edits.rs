@@ -1,20 +1,21 @@
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Map, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::super::{admission, call};
 use crate::studio::{authority, host::errors, state::StudioState};
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_resolve_conflict(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     choice: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     if !matches!(choice.as_str(), "keep_mine" | "load_disk") {
         return Err(errors::invalid());
     }
@@ -31,14 +32,14 @@ pub(crate) async fn studio_project_resolve_conflict(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_edit(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
     edit: Value,
     state_vector: Option<String>,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     validate(&edit)?;
     if let Some(vector) = &state_vector {
         crate::studio::validation::validate_update(vector)?;

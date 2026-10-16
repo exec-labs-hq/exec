@@ -39,6 +39,7 @@ Use when investigating, reproducing, fixing, and verifying bug reports.
 
 ### 5. Prove the Test Passes
 - Run the regression test. Prove it now passes.
+- Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
 
 ### 6. Remove All Diagnostics
 - Remove all temporary `console.log`, test overlays, probe files, and scratch code.

@@ -29,7 +29,6 @@ const mount = async (current: CanvasWorkspaceTab | null = tab) => {
     <StudioWorkspaceContext.Provider value={owner}><Probe current={current} /></StudioWorkspaceContext.Provider>,
   ));
 };
-const notify = () => act(async () => { for (const l of [...listeners]) l(); });
 const g = () => fixture.editor.graph;
 const page = () => fixture.editor.state.currentPageId;
 const node = (type: Parameters<ReturnType<typeof g>['createNode']>[0], name: string, extra: Record<string, unknown> = {}) =>

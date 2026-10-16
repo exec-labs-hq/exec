@@ -87,6 +87,14 @@ export const EVENTS = {
 // --- payload shapes ----------------------------------------------------------
 
 /** Snapshot broadcast on every FSM transition (mirrors Rust `AppState`). */
+/** Identifies the artifact a change belongs to; `draft` tells a draft from a saved artifact with the same folder. */
+export interface ArtifactEventBase {
+  threadId: string;
+  artifactId: string;
+  slug: string;
+  draft: boolean;
+}
+
 export interface StateChangedPayload {
   state: SessionState;
   /** null while idle. */
@@ -212,6 +220,11 @@ export interface EventPayloadMap {
   'studio://generation': import('./studio/activity.js').StudioGenerationEvent;
   'studio://run-activity': import('./studio/activity.js').StudioRunActivityEvent;
   'studio://run': { projectId: string; runId: string; phase: string };
+  'artifact://agent-opened': ArtifactEventBase & { title: string };
+  'artifact://updated': ArtifactEventBase & { versionId: string };
+  // Artifact page events name the native page by the label Rust minted for it.
+  'artifact://open-link': { label: string; url: string };
+  'artifact://download': { label: string; fileName: string; ok: boolean };
   // Loop events are hints to refetch, never carriers of content: they hold no
   // goal text, no path, and no command output.
   'exec://loops-changed': EmptyPayload;

@@ -39,6 +39,132 @@
       "area": "tasks"
     },
     {
+      "name": "artifact_page_load",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_page_open",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_page_print",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_page_release",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_page_reload",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_page_set_bounds",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_page_set_frozen",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_page_snapshot",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_pages_set_theme",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_changed_since",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_copy_path",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_create",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_discard_draft",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_duplicate",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_open",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_publish_draft",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_read_file",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_rename",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_restore",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
+      "name": "artifact_project_reveal",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "artifacts"
+    },
+    {
       "name": "authorize_document_path",
       "scope": "core",
       "lane": "unary",
@@ -1714,6 +1840,18 @@
     },
     {
       "name": "studio_generate_image",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_image_default",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_image_default_set",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

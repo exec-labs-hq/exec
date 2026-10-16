@@ -81,6 +81,15 @@ fn reads_never_claim_a_run_and_unscoped_calls_use_the_mcp_actor() {
 }
 
 #[test]
+fn selection_reaches_the_host_as_its_own_operation_with_only_canvas() {
+    let selection = route("canvas_selection", &args(json!({"canvas": "c"}))).unwrap();
+    assert_eq!(
+        envelope(&selection, "cp_1", &authority(None)),
+        ("selection.read", json!({"projectId": "cp_1"}))
+    );
+}
+
+#[test]
 fn layout_is_one_batch_and_host_operations_carry_only_their_own_fields() {
     let layout = route("canvas_set_layout", &args(json!({"canvas": "c", "id": "1:2", "run_id": "run-1", "layout": {"spacing": 8}, "child": {"grow": 1}}))).unwrap();
     let (operation, value) = envelope(&layout, "cp_1", &authority(Some("run-1")));

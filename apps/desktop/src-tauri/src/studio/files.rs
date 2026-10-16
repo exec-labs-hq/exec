@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use exec_domain::reliability::ServiceError;
 
-use super::{authority::Grant, file_io, host::errors, manifest};
+use super::{authority::Grant, file_io, folder_names, host::errors, manifest};
 
 /// A root's folder of canvas content: pages, media and the manifest. Saved ones are visible to git.
 const CONTENT: &str = "canvases";
@@ -16,25 +16,13 @@ const WIRING: &str = "design";
 const WIRING_IGNORE_RULES: [&str; 2] = ["design/*/local/", "design/.*/"];
 
 pub(crate) fn title(value: &str) -> Result<&str, ServiceError> {
-    let value = value.trim();
-    if value.is_empty() || value.chars().count() > 256 {
-        return Err(errors::invalid());
-    }
-    Ok(value)
+    folder_names::trimmed_title(value).ok_or_else(errors::invalid)
 }
 
 pub(crate) fn slug(value: &str) -> Result<&str, ServiceError> {
-    if value.is_empty()
-        || value.len() > 64
-        || value.starts_with('-')
-        || value.ends_with('-')
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    {
-        return Err(errors::invalid());
-    }
-    Ok(value)
+    folder_names::is_slug(value)
+        .then_some(value)
+        .ok_or_else(errors::invalid)
 }
 
 /// Where canvas folders live. A slug is always resolved inside ONE named root, never by searching both,

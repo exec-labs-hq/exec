@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import * as Y from "yjs";
 import { createEditor } from "@exec-studio/core/editor/create";
 import { writeProject, slugFromTitle } from "@exec-studio/project";
 import { parseManifest } from "../../../project/src/schema";
@@ -16,8 +15,16 @@ import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
 import { assertPageEditable } from "../admission";
 import { readStateVector, encodeStateUpdate } from "../state-vector";
-export async function createProject(dir: string, title: string) {
-  const project = createProjectDoc({ id: `cp_${randomUUID()}`, title });
+export async function createProject(
+  dir: string,
+  title: string,
+  imageModel?: string,
+) {
+  const project = createProjectDoc({
+    id: `cp_${randomUUID()}`,
+    title,
+    ...(imageModel ? { imageModel } : {}),
+  });
   const editor = createEditor({ graph: createProjectGraph(project) });
   const binding = bindProjectGraph(project, editor, () =>
     createOrigin({ actor: "system:create", label: "Create canvas" }),

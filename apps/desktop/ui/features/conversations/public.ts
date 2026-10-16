@@ -56,3 +56,5 @@ export type {
 export { surfaceBottomInset } from './transcript/model/composer-clearance.js';
 export type { ComposerContextItem } from './composer/context/public.js';
 export { useForkContinuation } from './runtime/useForkContinuation.js';
+export { TurnArtifactsProvider } from './transcript/runtime/turn-artifacts-context.js';
+export type { TurnArtifact, TurnArtifactsPort } from './transcript/model/turn-artifacts.js';

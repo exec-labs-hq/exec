@@ -2,6 +2,7 @@ package openrouter
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,7 @@ func TestTruncatedStreamIsNotACleanEnd(t *testing.T) {
 		t.Fatalf("first chunk = %+v, %v", chunk, err)
 	}
 	_, err = stream.Recv()
-	if typed := inference.AsError(err); err == io.EOF || typed.Kind != inference.KindNetwork {
+	if typed := inference.AsError(err); errors.Is(err, io.EOF) || typed.Kind != inference.KindNetwork {
 		t.Fatalf("truncated stream ended with %v, want a network failure", err)
 	}
 }
@@ -59,7 +60,7 @@ func TestAbandonedStreamIsCanceled(t *testing.T) {
 	}
 	time.AfterFunc(20*time.Millisecond, cancel) // the client leaves mid-answer
 	_, err = stream.Recv()
-	if typed := inference.AsError(err); err == io.EOF || typed.Kind != inference.KindCanceled {
+	if typed := inference.AsError(err); errors.Is(err, io.EOF) || typed.Kind != inference.KindCanceled {
 		t.Fatalf("abandoned stream ended with %v, want canceled", err)
 	}
 }

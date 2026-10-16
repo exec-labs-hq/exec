@@ -13,6 +13,7 @@ const children = vi.hoisted(() => ({ canvas: vi.fn(), terminal: vi.fn() }));
 vi.mock('../../studio/public.js', () => ({ CanvasView: (props: unknown) => { children.canvas(props); return null; } }));
 vi.mock('../../terminal/public.js', () => ({ TerminalView: (props: unknown) => { children.terminal(props); return null; } }));
 vi.mock('../../conversations/public.js', async () => ({
+  TurnArtifactsProvider: (await import('../../conversations/transcript/runtime/turn-artifacts-context.js')).TurnArtifactsProvider,
   useForkContinuation: () => ({ forkToManaged: vi.fn(), forkToTerminal: vi.fn() }),
   surfaceBottomInset: (await import('../../conversations/transcript/model/composer-clearance.js')).surfaceBottomInset,
 }));

@@ -6,7 +6,7 @@ import type { OpenOutputBlock } from '../model/output-open.js';
  * payloads on demand. Failures open once when they arrive so they are visible.
  */
 import { Icon } from '@astryxdesign/core/Icon';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { FileText } from 'lucide-react';
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
@@ -28,6 +28,32 @@ export interface ToolCallRowProps {
   readonly timeline?: 'continue' | 'end';
   /** Open the full payload in a center-pane tab, the way a file opens. */
   readonly onOpenOutput?: OpenOutputBlock;
+}
+
+const ROW_CLASS = 'flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm text-left';
+
+/**
+ * A row that can open is a button. One with nothing to reveal is plain text, not a dead control.
+ * `expanded` is set only where this control is the row's disclosure; a second control beside it
+ * leaves it unset so the state is announced once.
+ */
+function ToolRowShell({ toggle, className = '', children }: {
+  readonly toggle: { readonly expanded?: boolean; readonly onToggle: () => void } | null;
+  readonly className?: string;
+  readonly children: ReactNode;
+}): React.JSX.Element {
+  const layout = `${ROW_CLASS} ${className}`;
+  if (!toggle) return <div className={layout}>{children}</div>;
+  return (
+    <button
+      type="button"
+      aria-expanded={toggle.expanded}
+      onClick={toggle.onToggle}
+      className={`${layout} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+    >
+      {children}
+    </button>
+  );
 }
 
 export function ToolCallRow({
@@ -55,6 +81,7 @@ export function ToolCallRow({
 
   const payloads = useMemo(() => toolIoSections(blocks), [blocks]);
   const hasPayload = payloads.length > 0;
+  const toggle = () => setOpen((current) => !current);
 
   return (
     <div className="relative w-full min-w-0">
@@ -64,28 +91,26 @@ export function ToolCallRow({
       <div className="flex h-7 w-full min-w-0 items-center">
         {failed ? (
           <div className="flex h-7 min-w-0 flex-1 items-center gap-2 px-[3px]">
-            <button
-              type="button"
-              aria-expanded={hasPayload ? open : undefined}
-              disabled={!hasPayload}
-              onClick={() => setOpen((current) => !current)}
-              aria-label={label}
-              className="relative flex size-4 shrink-0 items-center justify-center rounded-sm text-icon-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-            >
-              <span
-                aria-hidden="true"
-                className={`transition-transform duration-(--duration-fast) ${open ? 'rotate-0' : '-rotate-90'}`}
+            {hasPayload ? (
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={toggle}
+                aria-label={label}
+                className="relative flex size-4 shrink-0 items-center justify-center rounded-sm text-icon-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
-              </span>
-            </button>
+                <span
+                  aria-hidden="true"
+                  className={`transition-transform duration-(--duration-fast) ${open ? 'rotate-0' : '-rotate-90'}`}
+                >
+                  <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
+                </span>
+              </button>
+            ) : (
+              <span aria-hidden="true" className="size-4 shrink-0" />
+            )}
             <ToolFailurePopover blocks={blocks} {...(note ? { note } : {})} {...(onOpenOutput ? { onOpenOutput } : {})} />
-            <button
-              type="button"
-              disabled={!hasPayload}
-              onClick={() => setOpen((current) => !current)}
-              className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-            >
+            <ToolRowShell toggle={hasPayload ? { onToggle: toggle } : null}>
               <span
                 className="min-w-0 shrink truncate type-caption font-medium text-muted-foreground"
                 title={label}
@@ -105,23 +130,19 @@ export function ToolCallRow({
                   {statusText}
                 </span>
               )}
-            </button>
+            </ToolRowShell>
           </div>
         ) : (
-          <button
-            type="button"
-            aria-expanded={hasPayload ? open : undefined}
-            disabled={!hasPayload}
-            onClick={() => setOpen((current) => !current)}
-            className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm px-[3px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-          >
+          <ToolRowShell className="px-[3px]" toggle={hasPayload ? { expanded: open, onToggle: toggle } : null}>
             <span className="relative flex size-4 shrink-0 items-center justify-center text-icon-secondary">
-              <span
-                aria-hidden="true"
-                className={`transition-transform duration-(--duration-fast) ${open ? 'rotate-0' : '-rotate-90'}`}
-              >
-                <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
-              </span>
+              {hasPayload && (
+                <span
+                  aria-hidden="true"
+                  className={`transition-transform duration-(--duration-fast) ${open ? 'rotate-0' : '-rotate-90'}`}
+                >
+                  <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
+                </span>
+              )}
             </span>
             <span className="relative flex size-4 shrink-0 items-center justify-center text-muted-foreground" aria-hidden="true">
               <FileText className="size-3.5 shrink-0" />
@@ -145,7 +166,7 @@ export function ToolCallRow({
                 {statusText}
               </span>
             )}
-          </button>
+          </ToolRowShell>
         )}
       </div>
       {hasPayload && (

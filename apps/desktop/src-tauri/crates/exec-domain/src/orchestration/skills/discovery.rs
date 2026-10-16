@@ -78,6 +78,11 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
                 "Canvas guide",
                 "Design and edit an Exec Canvas with the canvas tools, and discover the rest of them.",
             ),
+            "exec-artifacts-guide" => (
+                "exec-artifacts-guide",
+                "Artifacts guide",
+                "Explain or visualize something with an Exec Artifact and check it before handing it over.",
+            ),
             other => (other, other, "Built-in Exec skill."),
         };
         map.insert(

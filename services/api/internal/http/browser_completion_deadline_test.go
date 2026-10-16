@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"net"
 	nethttp "net/http"
 	"net/http/httptest"
@@ -50,7 +51,8 @@ func TestBrowserCompletionStalledRealConnectionHasFiniteWrite(t *testing.T) {
 	if len(writer.deadlines) != 2 || writer.deadlines[0].IsZero() || !writer.deadlines[1].IsZero() {
 		t.Fatal("stalled writer did not install and clear its finite deadline")
 	}
-	if failure, ok := writer.err.(net.Error); !ok || !failure.Timeout() {
+	var failure net.Error
+	if !errors.As(writer.err, &failure) || !failure.Timeout() {
 		t.Fatalf("real stalled connection returned %v instead of a deadline timeout", writer.err)
 	}
 }

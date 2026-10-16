@@ -11,14 +11,14 @@ interface UseComposerDraftRequestOptions {
   setText: Dispatch<SetStateAction<string>>;
 }
 
-/** Answers each prefill request id once: applied to an empty draft, kept over a non-empty one, stale otherwise. Never submits. */
+/** Answers each request once; preserves existing text unless replacement was explicitly requested. Never submits. */
 export function useComposerDraftRequest({ request, onHandled, scopedTabId, text, setText }: UseComposerDraftRequestOptions): void {
   const answered = useRef<number | null>(null);
   useEffect(() => {
     if (!request || request.id === answered.current) return;
     answered.current = request.id;
     if (scopedTabId !== request.targetTabId) { onHandled?.({ id: request.id, status: 'stale' }); return; }
-    if (text.trim()) { onHandled?.({ id: request.id, status: 'kept' }); return; }
+    if (text.trim() && !request.replace) { onHandled?.({ id: request.id, status: 'kept' }); return; }
     setText(request.text);
     onHandled?.({ id: request.id, status: 'applied' });
     // The request is the trigger; the draft and target are read when it fires.

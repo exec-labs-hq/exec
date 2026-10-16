@@ -42,6 +42,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent_tools;
+mod artifacts;
 mod auth;
 // Native child-webview surface behind the built-in Browser tab.
 mod browser;
@@ -72,6 +73,7 @@ mod permissions;
 mod qa;
 pub mod reliability;
 mod system;
+mod ui_webview;
 #[cfg(target_os = "windows")]
 mod windows_shell;
 mod workspace_paths;
@@ -591,7 +593,7 @@ fn finish_application_setup(
 }
 
 fn create_configured_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
-    if app.get_webview_window(label).is_some() {
+    if app.get_window(label).is_some() {
         return Ok(());
     }
     let config = app
@@ -693,11 +695,11 @@ fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
     }
 }
 
-fn active_regular_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+fn active_regular_window(app: &AppHandle) -> Option<tauri::Webview> {
     ["console", "auth"]
         .iter()
-        .filter_map(|label| app.get_webview_window(label))
-        .find(|win| win.is_visible().unwrap_or(false))
+        .filter_map(|label| crate::ui_webview::find(app, label))
+        .find(|view| view.window().is_visible().unwrap_or(false))
 }
 
 #[cfg(target_os = "macos")]
@@ -720,7 +722,7 @@ fn sync_activation_policy(app: &AppHandle) {
     }
     let regular_window_visible = ["console", "auth"]
         .iter()
-        .filter_map(|label| app.get_webview_window(label))
+        .filter_map(|label| app.get_window(label))
         .any(|win| win.is_visible().unwrap_or(false));
     let policy = if regular_window_visible {
         tauri::ActivationPolicy::Regular
@@ -780,7 +782,7 @@ fn reveal_auth_window(app: AppHandle) {
 }
 
 fn show_auth_window(app: &AppHandle) -> bool {
-    let Some(win) = app.get_webview_window("auth") else {
+    let Some(win) = app.get_window("auth") else {
         eprintln!("[auth] returning-user window missing");
         return false;
     };
@@ -1208,7 +1210,7 @@ pub(crate) fn exec_is_frontmost() -> bool {
 /// visible. This is not a session handoff: Exec Console visibility and pill visibility
 /// are independent surfaces.
 pub(crate) fn show_exec_console_window(app: &AppHandle, page: Option<String>, focus: bool) -> bool {
-    let Some(console) = app.get_webview_window("console") else {
+    let Some(console) = app.get_window("console") else {
         eprintln!("[main] console window missing; cannot show");
         return false;
     };
@@ -1443,7 +1445,7 @@ async fn expand_session(app: AppHandle, _session_id: String) -> Result<(), Strin
 /// unchanged snapshot) goes through the bridge.
 #[tauri::command(rename_all = "snake_case")]
 async fn collapse_to_pill(app: AppHandle) -> Result<(), String> {
-    if let Some(console) = app.get_webview_window("console") {
+    if let Some(console) = app.get_window("console") {
         let _ = console.hide();
     }
     Ok(())

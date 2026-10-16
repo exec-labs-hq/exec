@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
+import { isTerminalDriven } from '../model/canvas-driver.js';
 import { openPromptCanvases, resolvePromptCanvas } from '../model/prompt-destination.js';
 import type { WorkspaceComposerDestinationActionsPort, WorkspaceComposerDestinationStatePort } from './model/destination-ports.js';
 
@@ -10,7 +11,10 @@ export function useCanvasPromptDestination(
   centreTabs: readonly (WorkspaceTab | null)[],
 ) {
   const canvases = openPromptCanvases(state.workspaceTabs.tabs, state.activeThreadId);
-  const promptCanvas = resolvePromptCanvas({ pinnedTabId: state.pinnedCanvasTabId, canvases });
+  // A terminal agent works the Canvas through its own tools, so the Canvas never takes the chat dock for it.
+  // The pin below still places the canvas beside the terminal; only the prompt target is withheld.
+  const terminalDriven = isTerminalDriven(state.workspaceTabs.tabs, state.activeThreadId, centreTabs);
+  const promptCanvas = terminalDriven ? null : resolvePromptCanvas({ pinnedTabId: state.pinnedCanvasTabId, canvases });
   const pinCanvas = useCallback((tabId: string): void => {
     actions.setPinnedDocumentTabId(null);
     actions.setPinnedTerminalTabId(null);
@@ -24,5 +28,5 @@ export function useCanvasPromptDestination(
   }, [actions.setPinnedCanvasTabId, actions.setPinnedDocumentTabId, actions.setPinnedTerminalTabId,
     actions.setWorkspaceRailVisibility, actions.setWorkspaceSplit, canvases, centreTabs]);
   const releaseCanvasPin = useCallback(() => actions.setPinnedCanvasTabId(null), [actions.setPinnedCanvasTabId]);
-  return { canvases, promptCanvas, pinCanvas, releaseCanvasPin };
+  return { canvases, promptCanvas, terminalDriven, pinCanvas, releaseCanvasPin };
 }

@@ -64,7 +64,8 @@ test('worker and browser workspace tabs stay quiet and keep selection, focus, an
   for (const tab of tabs) {
     expect(tab.classList.contains('interactive-surface')).toBe(false);
     expect([...tab.classList].some(name => name.startsWith('hover:'))).toBe(false);
-    expect(tab.classList.contains('focus-visible:ring-2')).toBe(true);
+    expect([...tab.classList].some(name => name.startsWith('focus-visible:ring-'))).toBe(false);
+    expect(tab.classList.contains('focus-visible:bg-accent')).toBe(true);
   }
   expect(button('Worker, chat').getAttribute('aria-selected')).toBe('true');
   await act(async () => button('Browser, file').click());

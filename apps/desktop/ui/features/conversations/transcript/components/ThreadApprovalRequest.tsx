@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ShieldQuestion } from 'lucide-react';
 import type { ThreadApprovalRequestProps } from '../model/thread-primitives.js';
 
 /** One focused, harness-supplied approval request. */
@@ -31,15 +32,20 @@ export function ThreadApprovalRequest({
   };
 
   return (
-    <section className="w-full min-w-0 max-w-full rounded-card border border-border bg-card p-3 shadow-inset-hairline" aria-label="Decision required">
-      <div className="flex items-start gap-2">
-        <span aria-hidden="true" className="mt-1 size-1.5 rounded-pill bg-act" />
-        <div>
-          <h2 className="type-button text-foreground">{title}</h2>
-          {description && <p className="mt-1 type-caption text-muted-foreground">{description}</p>}
+    <section className="w-full min-w-0 max-w-full rounded-card border border-border-strong bg-card" aria-label="Decision required">
+      <div className="flex min-w-0 items-center gap-3 px-4 pt-4">
+        <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-act/10 text-act">
+          <ShieldQuestion className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="type-hint normal-case tracking-normal text-muted-foreground">Approval requested</p>
+          <h2 className="type-button text-foreground break-words [overflow-wrap:anywhere]">{title}</h2>
         </div>
       </div>
-      <div className="mt-2 flex flex-col gap-0.5" role={choiceMode === 'single' ? 'radiogroup' : 'group'}>
+      {description && (
+        <pre className="mx-4 mt-3 max-h-48 overflow-auto rounded-sm border border-border bg-background/60 p-3 type-mono text-muted-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{description}</pre>
+      )}
+      <div className="flex flex-col gap-1.5 p-4" role={choiceMode === 'single' ? 'radiogroup' : 'group'} aria-label={title}>
         {choices.map((choice) => {
           const chosen = selected.includes(choice.id);
           return (
@@ -48,19 +54,23 @@ export function ThreadApprovalRequest({
               type="button"
               role={choiceMode === 'single' ? 'radio' : 'checkbox'}
               aria-checked={chosen}
+              disabled={submitting}
               onClick={() => toggle(choice.id)}
-              className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={`flex min-w-0 items-center gap-3 rounded-sm border px-3 py-2.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${chosen ? 'border-primary/50 bg-primary/10' : 'border-border'}`}
             >
               <span aria-hidden="true" className={`flex size-4 shrink-0 items-center justify-center border border-border-strong ${choiceMode === 'single' ? 'rounded-pill' : 'rounded-sm'} ${chosen ? 'bg-primary text-primary-foreground' : 'text-transparent'}`}>
                 <span className={`size-1.5 rounded-pill bg-current transition-transform duration-(--duration-fast) ${chosen ? 'scale-100' : 'scale-0'}`} />
               </span>
-              <span className="type-caption text-foreground">{choice.label}</span>
-              {choice.description && <span className="type-hint ml-auto normal-case tracking-normal text-muted-foreground">{choice.description}</span>}
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                <span className="block type-caption text-foreground">{choice.label}</span>
+                {choice.description && <span className="block type-hint normal-case tracking-normal text-muted-foreground">{choice.description}</span>}
+              </span>
             </button>
           );
         })}
       </div>
-      <div className="mt-3 flex justify-end">
+      <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <span className="type-hint normal-case tracking-normal text-muted-foreground">{choiceMode === 'single' ? 'Choose one option' : 'Choose applicable options'}</span>
         <button
           type="button"
           disabled={!hasChoice || submitting}

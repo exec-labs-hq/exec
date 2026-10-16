@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import { fitEnclosingGroups } from "@exec-studio/scene-graph";
-import { createOrigin, transact, type Origin } from "@exec-studio/sync";
+import { createOrigin, type Origin } from "@exec-studio/sync";
 import { imageFill } from "./media";
 import type { GenerationRequest } from "../schema";
 import type { ProjectSession } from "../session";

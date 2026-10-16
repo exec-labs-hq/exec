@@ -141,7 +141,15 @@ export function getOrCreateNodeGuid(
   if (existing) return existing
   const ownsSource =
     !node.source.id || !context.recordOwners || context.recordOwners.get(node.source.id) === nodeId
-  const importedGuid = node.source.id && ownsSource ? parseGuidOrNull(node.source.id) : null
+  const parsedSourceGuid = node.source.id && ownsSource ? parseGuidOrNull(node.source.id) : null
+  const importedGuid =
+    parsedSourceGuid &&
+    parsedSourceGuid.sessionID >= 0 &&
+    parsedSourceGuid.sessionID <= 0xfffff &&
+    parsedSourceGuid.localID >= 0 &&
+    parsedSourceGuid.localID <= 0x7fffffff
+      ? parsedSourceGuid
+      : null
 
   // When source.id maps to a GUID value that is already assigned to a
   // different node (e.g. two nodes from different canvases with the same

@@ -8,7 +8,7 @@ import {
 import { collapsesOnFocusOut } from '../model/focus.js';
 
 const COLLAPSED_TEXTAREA_HEIGHT = 34;
-const EXPANDED_TEXTAREA_MIN_HEIGHT = 84;
+const EXPANDED_TEXTAREA_MIN_HEIGHT = 48;
 const EXPANDED_TEXTAREA_MAX_HEIGHT = 240;
 
 /** Shared focus and geometry contract for workspace and plan prompts. */

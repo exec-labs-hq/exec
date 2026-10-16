@@ -29,7 +29,7 @@ interface ConsoleDocumentRuntimeInput {
 
 /** Composes the final document write and destructive-action ports for the shell. */
 export function useConsoleDocumentRuntime({
-  composer,
+  composer: _composer,
   conversation,
   root,
   shell,
@@ -99,6 +99,18 @@ export function useConsoleDocumentRuntime({
   });
   const closeWorkspaceTab = useCallback((id: string): void => {
     const tab = workspace.workspaceTabsRef.current.tabs.find((item) => item.id === id);
+    if (tab?.kind === 'artifact' && tab.draft) {
+      // Unsaved drafts persist only when the person explicitly chooses Save or Keep as draft.
+      const closeDraft = async (): Promise<void> => {
+        const outcome = await workspaceCommands.closeArtifactDraft(id);
+        if (outcome === 'closed') tabLifecycle.closeWorkspaceTab(id);
+        else if (outcome === 'failed') {
+          shell.setRepositoryFlowFailure('Artifact could not be closed. Try again.', closeDraft);
+        }
+      };
+      void closeDraft();
+      return;
+    }
     if (tab?.kind !== 'canvas') { tabLifecycle.closeWorkspaceTab(id); return; }
     // A canvas in its own window is settled and closed there; ask it to come back first.
     if (tab.detached) { void workspaceCommands.returnCanvasTab(id); return; }
@@ -140,7 +152,7 @@ export function useConsoleDocumentRuntime({
   }, [canvasAgentRef, conversation.isCanvasFocused, conversation.releaseCanvasPin, shell.setRepositoryFlowFailure,
     tabLifecycle.closeWorkspaceTab, workspace.reconcileCanvasTabClose, workspace.workspaceTabsRef,
     workspace.activeThreadIdRef,
-    workspaceCommands.closeCanvasTab, workspaceCommands.closeCanvasDraft, workspaceCommands.returnCanvasTab,
+    workspaceCommands.closeArtifactDraft, workspaceCommands.closeCanvasTab, workspaceCommands.closeCanvasDraft, workspaceCommands.returnCanvasTab,
     workspaceCommands.captureCanvasTabClose]);
   const popOutWorkspaceTab = useCallback((id: string): void => {
     const tab = workspace.workspaceTabsRef.current.tabs.find((item) => item.id === id);
@@ -157,11 +169,16 @@ export function useConsoleDocumentRuntime({
   }, [canvasAgentRef, shell.setRepositoryFlowError, workspace.workspaceTabsRef, workspaceCommands.popOutCanvasTab]);
   const renameWorkspaceTab = useCallback((id: string, title: string): void => {
     const tab = workspace.workspaceTabsRef.current.tabs.find((item) => item.id === id);
+    if (tab?.kind === 'artifact') {
+      void workspaceCommands.renameArtifactTab(id, title)
+        .catch(() => shell.setRepositoryFlowError('The artifact title could not be saved. Try again.'));
+      return;
+    }
     if (tab?.kind !== 'canvas') { tabLifecycle.renameWorkspaceTab(id, title); return; }
     void workspaceCommands.renameCanvasTab(id, title)
       .catch(() => shell.setRepositoryFlowError('The canvas title could not be saved. Try again.'));
   }, [shell.setRepositoryFlowError, tabLifecycle.renameWorkspaceTab,
-    workspace.workspaceTabsRef, workspaceCommands.renameCanvasTab]);
+    workspace.workspaceTabsRef, workspaceCommands.renameArtifactTab, workspaceCommands.renameCanvasTab]);
   return {
     ...destructive,
     ...documentRuntime,

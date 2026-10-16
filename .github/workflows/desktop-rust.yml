@@ -1,0 +1,69 @@
+name: desktop-rust
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  desktop-rust:
+    name: Desktop Host & Daemons (Rust)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            packages/core/package-lock.json
+            packages/studio/package-lock.json
+            apps/desktop/package-lock.json
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: cargo-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
+
+      - name: Stage native sidecars and runtime bundle inputs
+        run: |
+          set -euo pipefail
+          npm --prefix ../../../packages/core ci
+          npm --prefix ../../../packages/studio ci
+          npm --prefix ../ run prepare-execd-bundle
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint workspace with Clippy (strict zero-warnings)
+        run: cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all
+
+      - name: Run workspace unit and integration tests
+        run: cargo test --workspace --locked --features exec-daemon/remote-test-harness

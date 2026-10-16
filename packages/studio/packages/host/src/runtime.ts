@@ -22,6 +22,7 @@ import { importFig } from "./ops/import-fig";
 import { replaceMedia } from "./ops/media-replace";
 import { duplicateProject } from "./ops/duplicate";
 import { copyClipboard, prepareClipboard, commitClipboard } from "./ops/clipboard";
+import { readSelection } from "./ops/selection";
 export class HostRuntime {
   readonly projects: Projects;
   private tail: Promise<unknown> = Promise.resolve();
@@ -94,7 +95,11 @@ export class HostRuntime {
       return {};
     }
     if (op === "project.create")
-      return createProject(args.projectDir as string, args.title as string);
+      return createProject(
+        args.projectDir as string,
+        args.title as string,
+        args.imageModel as string | undefined,
+      );
     if (op === "project.list") return listProjects(args.dirs as string[]);
     if (op === "tool.discover")
       return executeDiscovery(
@@ -199,6 +204,7 @@ export class HostRuntime {
       session.client(args.clientId as string).selection = ids;
       return {};
     }
+    if (op === "selection.read") return readSelection(session);
     if (op === "run.begin")
       return beginRun(
         session,

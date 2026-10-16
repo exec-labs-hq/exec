@@ -903,8 +903,9 @@ export class CodexAdapter implements HarnessAdapter {
       if (session.toolFree) {
         // The agent tried to ask something. Whatever it answers next was shaped
         // by a refused request, so the writer's output must be discarded.
-        this.emit(session, `unsupported-${String(request.id)}`, {
-          kind: 'question', nativeRequestId: `unsupported-${String(request.id)}`, prompt: 'The writer asked for input.',
+        const questionId = `unsupported-${session.eventEpoch}-${String(request.id)}`;
+        this.emit(session, questionId, {
+          kind: 'question', nativeRequestId: questionId, prompt: 'The writer asked for input.',
         });
       }
       return;
@@ -916,7 +917,10 @@ export class CodexAdapter implements HarnessAdapter {
     }
 
 
-    const nativeRequestId = `approval-${String(request.id)}`;
+    // JSON-RPC ids restart at 0 in every Codex process, but the ledger keeps
+    // ids for the conversation's lifetime. Without the epoch, the first
+    // approval after a restart is dropped as a replay and Codex waits forever.
+    const nativeRequestId = `approval-${session.eventEpoch}-${String(request.id)}`;
     session.pendingApprovals.set(nativeRequestId, { requestId: request.id, method: request.method });
 
     const isCommand = request.method === CODEX_APPROVAL.commandExecution;

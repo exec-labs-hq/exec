@@ -1,15 +1,26 @@
-//! Native-only read authority. Three seconds to write plus five to wait stays within eight.
-use super::{engine_unavailable, terminal_error, DaemonSupervisor};
+//! Native-only worktree authority. A read may reconnect once within the same eight-second budget.
+use super::{engine_unavailable, incompatible_engine, terminal_error, DaemonSupervisor};
 use exec_daemon::client::DaemonClientError;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 impl DaemonSupervisor {
     pub(crate) fn authorize_studio_worktree(
         self: &std::sync::Arc<Self>,
         thread_id: String,
     ) -> Result<Value, ServiceError> {
-        self.studio_authority("authorize_studio_worktree", json!({"thread_id":thread_id}))
+        read::authority_read_with(
+            Duration::from_secs(8),
+            |wait| {
+                self.studio_authority_once(
+                    "authorize_studio_worktree",
+                    json!({"thread_id":thread_id}),
+                    wait,
+                )
+            },
+            |deadline| self.wait_for_authority_connection(deadline),
+        )
     }
 
     /// Canonical 12.4: the daemon resolves principal, account and targets from the retained call;
@@ -39,18 +50,54 @@ impl DaemonSupervisor {
         operation: &str,
         payload: Value,
     ) -> Result<Value, ServiceError> {
+        self.studio_authority_once(operation, payload, Duration::from_secs(5))
+    }
+
+    fn studio_authority_once(
+        self: &std::sync::Arc<Self>,
+        operation: &str,
+        payload: Value,
+        wait: Duration,
+    ) -> Result<Value, ServiceError> {
         let Some(client) = self.client() else {
+            eprintln!("[workspace-open] reconnect code=connection_missing");
             self.reconnect_in_background();
             return Err(engine_unavailable());
         };
-        match client.call(operation, payload, "studio-authority", 5_000) {
+        match client.call(
+            operation,
+            payload,
+            "studio-authority",
+            wait.as_millis() as i64,
+        ) {
             Ok(value) => Ok(value),
             Err(DaemonClientError::Operation(error)) => terminal_error(error),
             Err(DaemonClientError::Transport(_)) => {
-                self.clear_client();
+                eprintln!("[workspace-open] reconnect code=connection_lost");
+                if let Some(retired) = read::take_failed_client(&self.client, &client) {
+                    retired.close();
+                }
                 self.reconnect_in_background();
                 Err(engine_unavailable())
             }
         }
     }
+    // Called only on the blocking worker that already owns the finite authority lookup.
+    fn wait_for_authority_connection(&self, deadline: Instant) -> Result<(), ServiceError> {
+        loop {
+            if self.client().is_some() {
+                return Ok(());
+            }
+            if self.health().0 == "incompatible" {
+                return Err(incompatible_engine());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(engine_unavailable());
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(25)));
+        }
+    }
 }
+
+mod read;

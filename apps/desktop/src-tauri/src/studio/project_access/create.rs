@@ -38,7 +38,7 @@ where
         .call(
             grant.local_epoch,
             "project.create",
-            json!({"projectDir":directory,"title":title}),
+            create_args(state, &directory, &title),
             deadline,
         )
         .await?;
@@ -70,4 +70,16 @@ where
         draft: root == files::Root::Drafts,
         slug,
     })
+}
+
+/// The Host create arguments. A device default image model, when one is chosen, seeds the new canvas's saved
+/// model; with none (or an unreadable file) the Host keeps its built-in default, so creation never fails on it.
+fn create_args(state: &StudioState, directory: &std::path::Path, title: &str) -> Value {
+    let mut args = json!({"projectDir":directory,"title":title});
+    let model = crate::studio::generation::device_default::directory(state)
+        .and_then(|dir| crate::studio::generation::device_default::read(&dir));
+    if let Some(model) = model {
+        args["imageModel"] = json!(model);
+    }
+    args
 }

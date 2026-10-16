@@ -1,9 +1,9 @@
 //! One user-paced "save to a file" export: dialog, host render, checked write, one bounded deadline.
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Map, Value};
-use tauri::WebviewWindow;
 
 use super::admission;
 use crate::studio::{
@@ -31,13 +31,13 @@ pub(super) struct Export {
 
 /// `args` are the host op's arguments without `projectId`, which this owner adds from the grant.
 pub(super) async fn start(
-    window: &WebviewWindow,
+    webview: &CallerWebview,
     state: &Arc<StudioState>,
     project_id: String,
     args: Map<String, Value>,
     export: Export,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(window, state).await?;
+    let (deadline, _admission) = admission(webview, state).await?;
     let (project, grant) = authority::project(state, &project_id, None, deadline).await?;
     let generation = project
         .generation

@@ -59,7 +59,7 @@ For a bug fix, follow the repository rule: prove the regression test fails befor
 - Do not use a REPL probe in place of desktop native QA, Rust tests, process-level harness tests, SQLite evidence, or reliability fault injection.
 - When investigation requires clicking through the real Exec app, use [isolated-desktop-qa](../isolated-desktop-qa/SKILL.md) after its same-login QA runtime passes the input-isolation gate.
 - Keep pure Node probes local and disposable.
-- Run the gates in `docs/architecture/testing.md` after converting a finding into a code change.
+- Run the gates in `docs/architecture/testing.md` after converting a finding into a code change. Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
 
 ## Hybrid two-stage workflow (`node-repl-testing` + `isolated-desktop-qa`)
 

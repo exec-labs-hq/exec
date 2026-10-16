@@ -7,7 +7,8 @@ type WorkspaceTabIdPrefix =
   | 'output'
   | 'browser'
   | 'canvas'
-  | 'computer';
+  | 'computer'
+  | 'artifact';
 
 let fallbackId = 0;
 

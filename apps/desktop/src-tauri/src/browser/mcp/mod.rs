@@ -5,6 +5,7 @@
 //! works in its own tabs (`sessions.rs`, `tabs.rs`), and each call runs on a
 //! page through `tools.rs`, `bridge.rs`, and `script.rs`.
 
+mod bounded;
 mod bridge;
 mod capacity;
 mod provider;
@@ -15,7 +16,13 @@ mod sessions;
 mod tabs;
 mod tools;
 
+#[cfg(test)]
+mod script_tests;
+
+pub(crate) use bounded::expression as bound_page_script;
+pub(crate) use bridge::evaluate as evaluate_on_page;
 pub use provider::BrowserTools;
+pub(crate) use tools::on_page as run_page_tool;
 
 use tauri::State;
 

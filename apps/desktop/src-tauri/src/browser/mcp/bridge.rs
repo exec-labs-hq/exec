@@ -72,6 +72,7 @@ fn eval_script(
     script: String,
     kind: Kind,
 ) -> Result<Value, String> {
+    let script = super::bounded::expression(&script, id, super::bounded::MAX_PAGE_RESULT_BYTES);
     let deadline = Instant::now() + BROWSER_CALL_TIMEOUT;
     let serialized = match kind {
         Kind::Read => until_ready(deadline, || eval_once(app, label, &script, deadline))?,
@@ -80,7 +81,7 @@ fn eval_script(
             eval_once(app, label, &script, deadline).map_err(Failure::message)?
         }
     };
-    parse_result(&serialized, id)
+    super::bounded::parse_result(&serialized, id)
 }
 
 /// Repeat `attempt` while a new tab holds it, until it answers or `deadline`.
@@ -98,6 +99,18 @@ fn until_ready(
     }
 }
 
+/// A queued main-thread callback must not start an action after its caller timed out.
+fn before_deadline(
+    deadline: Instant,
+    action: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if Instant::now() >= deadline {
+        Err("The page did not respond.".to_owned())
+    } else {
+        action()
+    }
+}
+
 /// Evaluate `script` once on the main thread and wait for its callback.
 fn eval_once(
     app: &AppHandle,
@@ -112,7 +125,7 @@ fn eval_once(
 
     app.run_on_main_thread(move || {
         let callback_sender = sender.clone();
-        let result = (|| {
+        let result = before_deadline(deadline, || {
             app_for_main
                 .get_webview(&label)
                 .ok_or_else(|| "That browser tab is no longer open.".to_owned())?
@@ -120,7 +133,7 @@ fn eval_once(
                     let _ = callback_sender.send(Ok(serialized));
                 })
                 .map_err(|_| "The browser could not execute this action.".to_owned())
-        })();
+        });
         if let Err(error) = result {
             let _ = sender.send(Err(error));
         }
@@ -134,16 +147,15 @@ fn eval_once(
     }
 }
 
-fn parse_result(serialized: &str, id: &str) -> Result<Value, String> {
-    let result = serde_json::from_str::<Value>(serialized)
-        .map_err(|_| "The browser returned an unreadable page result.".to_owned())?;
-    if result.get("id").and_then(Value::as_str) != Some(id) {
-        return Err("The browser returned a mismatched page result.".to_owned());
-    }
-    if let Some(err) = result.get("error").and_then(Value::as_str) {
-        return Err(err.to_owned());
-    }
-    Ok(result)
+/// Run a caller-built script once and return its `{ id, ... }` answer. The script may change
+/// the page, so it is run like an action: only after the page answers a harmless probe.
+pub(crate) fn evaluate(
+    app: &AppHandle,
+    label: &str,
+    id: &str,
+    script: String,
+) -> Result<Value, String> {
+    eval_script(app, label, id, script, Kind::Act)
 }
 
 /// Read the active page title, address, and visible text.
@@ -212,7 +224,18 @@ mod tests {
     use std::cell::Cell;
     use std::time::{Duration, Instant};
 
-    use super::{until_ready, Failure, NOT_LOADED};
+    use super::{before_deadline, until_ready, Failure, NOT_LOADED};
+
+    #[test]
+    fn a_queued_action_does_not_start_after_its_deadline() {
+        let calls = Cell::new(0);
+        let result = before_deadline(Instant::now() - Duration::from_secs(1), || {
+            calls.set(calls.get() + 1);
+            Ok(())
+        });
+        assert_eq!(calls.get(), 0);
+        assert!(result.is_err());
+    }
 
     #[test]
     fn a_held_script_is_tried_again_until_the_page_answers() {

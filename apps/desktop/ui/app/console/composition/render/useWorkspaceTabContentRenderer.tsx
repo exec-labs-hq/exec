@@ -15,7 +15,8 @@ import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLaunch
 import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
-import { useForkContinuation } from '../../../../features/conversations/public.js';
+import { TurnArtifactsProvider, useForkContinuation } from '../../../../features/conversations/public.js';
+import { useTurnArtifactsPort } from './useTurnArtifactsPort.js';
 
 interface WorkspaceTabContentRendererInput {
   canvasComposer: ReturnType<typeof useConsoleCanvasComposer>;
@@ -32,7 +33,7 @@ interface WorkspaceTabContentRendererInput {
 /** Renders the active workspace tab through the final tab-content adapter. */
 export function useWorkspaceTabContentRenderer({
   canvasComposer,
-  composer,
+  composer: _composer,
   conversation,
   document,
   root,
@@ -51,18 +52,21 @@ export function useWorkspaceTabContentRenderer({
     notifyError: (message) => shell.setRepositoryFlowError(message),
   });
 
+  const turnArtifacts = useTurnArtifactsPort(workspace.activeThread?.id ?? null, workspaceCommands);
+
   return (tab: WorkspaceTab): React.JSX.Element => {
     const composerOwnsTab = conversation.composerOwnerTab?.id === tab.id;
     return (
       <div className="h-full min-h-0" onPointerDownCapture={() => {
         if (tab.kind === 'canvas') conversation.pinCanvas(tab.id);
-        else if (!['terminal', 'browser', 'computer', 'output'].includes(tab.kind)) conversation.releaseCanvasPin();
+        else if (!['terminal', 'browser', 'computer', 'output', 'artifact'].includes(tab.kind)) conversation.releaseCanvasPin();
       }}>
+      <TurnArtifactsProvider value={turnArtifacts}>
       <WorkspaceTabContentAdapter
         onCompose={(text) => {
           conversation.promptDestination?.onSelectConversation();
           conversation.activateWorkspaceTab(tab.id);
-          conversation.postComposerDraftRequest({ targetTabId: tab.id, text });
+          conversation.postComposerDraftRequest({ targetTabId: tab.id, text, replace: true });
           conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
         }}
         tab={tab}
@@ -135,6 +139,7 @@ export function useWorkspaceTabContentRenderer({
           root.setChangesVersion((version) => version + 1);
         }}
         onCloseTerminal={document.closeWorkspaceTab}
+        terminalArtifacts={turnArtifacts}
         onOpenCanvas={workspaceCommands.openCanvasTab}
         onActivateCanvas={(id) => {
           conversation.pinCanvas(id);
@@ -144,7 +149,13 @@ export function useWorkspaceTabContentRenderer({
         onPopOutCanvas={document.popOutWorkspaceTab}
         onReturnCanvas={workspaceCommands.returnCanvasTab}
         onIsCanvasFocused={conversation.isCanvasFocused}
-        onCanvasFocusPrompt={tab.kind === 'canvas' ? (intent) => canvasComposer.focusPrompt(tab, intent) : undefined}
+        onCanvasFocusPrompt={tab.kind === 'canvas' && conversation.canvasPromptEnabled ? (intent) => canvasComposer.focusPrompt(tab, intent) : undefined}
+        onOpenArtifact={workspaceCommands.openArtifactTab}
+        onRenameArtifact={workspaceCommands.renameArtifactTab}
+        onSaveArtifactDraft={workspaceCommands.saveArtifactDraft}
+        onDuplicateArtifact={workspaceCommands.duplicateArtifactTab}
+        onSelectArtifactVersion={workspaceCommands.selectArtifactVersion}
+        onRestoreArtifactVersion={workspaceCommands.restoreArtifactVersion}
         onNavigate={shell.navigate}
         onBrowserPageChange={(tabId, page) => workspace.setWorkspaceTabs((current) => updateBrowserTabPage(current, tabId, page))}
         onForkToManaged={(harnessId, displayName) => {
@@ -154,6 +165,7 @@ export function useWorkspaceTabContentRenderer({
           void forkToTerminal(agent, tab);
         }}
       />
+      </TurnArtifactsProvider>
       </div>
     );
   };

@@ -177,6 +177,7 @@ function AttachedBrowserView({
                   aria-hidden="true"
                   draggable={false}
                   onLoad={surface.freeze.onSnapshotShown}
+                  onError={surface.freeze.onSnapshotShown}
                   className="pointer-events-none absolute inset-0 size-full select-none"
                 />
               )}

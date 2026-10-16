@@ -15,8 +15,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     let tools = descriptors();
     assert_eq!(
         tools.len(),
-        23,
-        "nineteen original tools and four discovery doors"
+        24,
+        "twenty original tools and four discovery doors"
     );
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
     assert_eq!(

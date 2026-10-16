@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { HarnessModel } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import { readLastChatAgent, rememberLastChatAgent, useReadyHarnesses } from '../../../agents/public.js';
@@ -52,9 +52,9 @@ export function useComposerTarget({
   onSelectionChange,
   onTerminalAgentChange,
   releaseTerminalAgent,
-  selectedRepositoryId,
+  selectedRepositoryId: _selectedRepositoryId,
   terminalAgents,
-  layout,
+  layout: _layout,
 }: UseComposerTargetOptions) {
   const { items: inventory, status: inventoryStatus } = useReadyHarnesses();
   const scopedTarget = documentTarget;

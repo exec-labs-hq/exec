@@ -3,6 +3,7 @@ import {
   useThreadConversationNavigation,
 } from '../../../../features/conversations/public.js';
 import { useCanvasTabCommands } from '../../../../features/studio/public.js';
+import { useArtifactTabCommands } from '../../../../features/artifacts/public.js';
 import { useDelegatedWorkerTabs } from '../../../../features/orchestration/public.js';
 import {
   useBrowserTabCommands,
@@ -93,6 +94,18 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     releaseCanvasPin: conversation.releaseCanvasPin,
     onError: shell.setRepositoryFlowError,
   });
+  const artifacts = useArtifactTabCommands({
+    accountId: root.currentUser?.id ?? null,
+    activeThreadId: workspace.activeThreadId,
+    activeThreadIdRef: workspace.activeThreadIdRef,
+    updateWorkspaceTabsForThread: workspace.updateWorkspaceTabsForThread,
+    setRouteDirect: root.setRouteDirect,
+    setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,
+    setWorkspaceSplit: workspace.setWorkspaceSplit,
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    onError: shell.setRepositoryFlowError,
+  });
   const { createMarkdownTab } = useMarkdownTabCommands({
     activeThread: workspace.activeThread,
     setRouteDirect: root.setRouteDirect,
@@ -168,6 +181,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
 
   return {
     ...canvas,
+    ...artifacts,
     ...agentSessions,
     ...terminalDelivery,
     createBrowserTab,

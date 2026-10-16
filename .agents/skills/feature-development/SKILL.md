@@ -37,6 +37,7 @@ Use when implementing planned features across any subsystem.
 
 ### 5. Verification Gates
 - Run verification for the affected subsystems via `scripts/agents/agent-verify` or `.agents/skills/verify/`.
+- Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
 
 ### 6. Visual QA (for UI Features)
 - Use `.agents/skills/workspace-ui-preview/` to visually verify new UI components.

@@ -9,7 +9,7 @@ export function bindControllerEvents({
   editor,
   drag,
   pointerInside,
-  cursorOverride,
+  cursorOverride: _cursorOverride,
   scope,
   guideInput,
   onDblClick,

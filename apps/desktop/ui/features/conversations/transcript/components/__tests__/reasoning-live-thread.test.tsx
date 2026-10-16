@@ -24,8 +24,6 @@ let current: HarnessConversationSnapshot;
 let frames: Map<number, FrameRequestCallback>;
 let nextFrame: number;
 let now: number;
-let scrollTop: number;
-let scrollTo: ReturnType<typeof vi.fn>;
 
 function item(id: string, sequence: number, kind: 'user_message' | 'assistant_message'): HarnessLedgerItem {
   return {
@@ -70,14 +68,6 @@ async function emit(kind: 'reasoning_delta' | 'message_delta', text: string): Pr
   }));
 }
 
-function scroller(): HTMLDivElement {
-  return host.querySelector<HTMLDivElement>('.thread-scroller')!;
-}
-
-function responses(): NodeListOf<HTMLDivElement> {
-  return host.querySelectorAll<HTMLDivElement>('[role="document"]');
-}
-
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   current = snapshot();
@@ -92,8 +82,6 @@ beforeEach(() => {
   frames = new Map();
   nextFrame = 0;
   now = 0;
-  scrollTop = 1_400;
-  scrollTo = vi.fn(({ top }: ScrollToOptions) => { scrollTop = Math.min(top ?? 0, 1_400); });
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
     const id = ++nextFrame;
     frames.set(id, callback);

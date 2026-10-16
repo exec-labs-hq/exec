@@ -142,6 +142,7 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onNewMarkdown={() => void workspaceCommands.createMarkdownTab()}
       onNewBrowser={workspaceCommands.createBrowserTab}
       onNewCanvas={() => void workspaceCommands.createCanvasTab()}
+      onNewArtifact={() => void workspaceCommands.createArtifactTab()}
       onNewHarnessChat={workspaceCommands.startNewHarnessChat}
       onNewTerminalAgent={terminal.createTerminalAgentTab}
       onManageAgents={workspaceCommands.openAgentSettings}

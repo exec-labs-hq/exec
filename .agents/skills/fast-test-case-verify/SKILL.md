@@ -5,12 +5,14 @@ description: MANDATORY for all test and verification work in this repo. Single-f
 
 # Skill: Fast Test Case Verify (mandatory)
 
+Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
+
 Every test still runs. Only the waiting is removed.
 This is the only allowed way to verify. Serial suite runs are forbidden.
 
 ## Rules
 
-1. While coding, run only the single test file you touch (section 1). Never loop the full suite.
+1. While coding, run only the single test file you touch (section 1). Never loop the full suite. Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
 2. Before `Done`, run `bash scripts/agents/agent-verify` exactly once, and wait for it. Do not hand-run the underlying commands in sequence.
 3. A failure is a bug. Fix the root cause. Never retry to get green, never skip, never turn parallelism off.
 4. Never start your own background test or dev processes around it. `agent-verify` owns its processes.

@@ -94,7 +94,7 @@ func (h *Inference) streamChat(w http.ResponseWriter, r *http.Request, owner inf
 	for {
 		chunk, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			events.send(eventDone, struct{}{})
+			_ = events.send(eventDone, struct{}{})
 			return
 		}
 		if err != nil {
@@ -118,7 +118,7 @@ func (h *Inference) streamChat(w http.ResponseWriter, r *http.Request, owner inf
 func (h *Inference) streamFailure(r *http.Request, events sseWriter, err *inference.Error) {
 	h.log(r, err)
 	failure := failureFor(err)
-	events.send(eventError, newAPIError(events.w, failure.code, failure.message, failure.retryable))
+	_ = events.send(eventError, newAPIError(events.w, failure.code, failure.message, failure.retryable))
 }
 
 // deadlineAware reports our own idle or max-duration cutoff as a timeout, not

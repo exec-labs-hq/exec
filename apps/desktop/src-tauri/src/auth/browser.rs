@@ -179,7 +179,7 @@ fn foreground_auth_window(app: &AppHandle) {
     if crate::qa::isolated() {
         return;
     }
-    if let Some(auth) = app.get_webview_window("auth") {
+    if let Some(auth) = app.get_window("auth") {
         let _ = auth.show();
         let _ = auth.set_focus();
     }
@@ -197,7 +197,7 @@ pub(super) fn foreground_active_window(app: &AppHandle) {
         .try_state::<Arc<AuthService>>()
         .is_some_and(|service| service.current_user_id().is_some());
     let target = if signed_in { "console" } else { "auth" };
-    if let Some(window) = app.get_webview_window(target) {
+    if let Some(window) = app.get_window(target) {
         let _ = window.show();
         let _ = window.set_focus();
     }

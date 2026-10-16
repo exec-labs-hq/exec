@@ -21,9 +21,13 @@ export function EmptyWorkspaceWelcome({ repositoryName, branch, onCompose, botto
           title="Your next idea starts here"
           description="Explore an idea, plan a change, or build something new."
           context={repositoryName || branch ? (
-            <div className="flex max-w-full flex-wrap justify-center gap-1.5">
+            <div className="flex min-w-0 max-w-full items-center justify-center gap-1.5">
               {repositoryName && <ContextToken kind="Repository" label={repositoryName} icon={RepositoriesGlyph} />}
-              {branch && <ContextToken kind="Branch" label={branch} icon={RepoGlyph} />}
+              {branch && (
+                <span className="inline-flex max-w-24 shrink-0">
+                  <ContextToken kind="Branch" label={branch} icon={RepoGlyph} />
+                </span>
+              )}
             </div>
           ) : undefined}
         >

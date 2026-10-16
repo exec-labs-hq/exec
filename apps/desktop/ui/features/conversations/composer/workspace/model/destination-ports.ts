@@ -52,6 +52,8 @@ export interface WorkspaceComposerDestination {
   promptDestination: PromptDestinationOptions | undefined;
   promptDocument: MarkdownWorkspaceTab | null;
   promptCanvas: CanvasWorkspaceTab | null;
+  /** False while a terminal agent drives the worktree: the Canvas then offers no way to prompt the chat. */
+  canvasPromptEnabled: boolean;
   pinCanvas: (tabId: string) => void;
   releaseCanvasPin: () => void;
   isCanvasFocused: (tabId: string) => boolean;

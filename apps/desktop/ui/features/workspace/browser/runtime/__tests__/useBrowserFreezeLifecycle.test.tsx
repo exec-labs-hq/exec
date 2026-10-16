@@ -2,6 +2,7 @@ import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { ErrorNotice } from '../../../../../components/ErrorNotice.js';
 import { useBrowserFreeze, type BrowserFreeze } from '../useBrowserFreeze.js';
 
 const mocks = vi.hoisted(() => ({
@@ -15,9 +16,9 @@ let host: HTMLDivElement;
 let root: Root;
 let freeze: BrowserFreeze;
 
-function Probe(): React.JSX.Element {
+function Probe({ opened = true }: { opened?: boolean }): React.JSX.Element {
   const pageRef = useRef<HTMLDivElement>(null);
-  freeze = useBrowserFreeze('tab-1', pageRef);
+  freeze = useBrowserFreeze('tab-1', pageRef, opened);
   return <div ref={pageRef} data-page="" />;
 }
 
@@ -39,6 +40,7 @@ function openMenu(): HTMLElement {
 }
 
 beforeEach(async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   mocks.browserSnapshot.mockReset().mockResolvedValue('data:image/jpeg;base64,AAAA');
   mocks.browserSetFrozen.mockReset().mockResolvedValue(undefined);
   host = document.createElement('div');
@@ -100,5 +102,53 @@ test('closing the menu always restores the page, even before the freeze was reco
   await settle();
   act(() => freeze.onSnapshotShown());
   expect(mocks.browserSetFrozen).not.toHaveBeenCalledWith('tab-1', true);
+  expect(freeze.snapshot).toBeNull();
+});
+
+test('an error notice open while the start page navigates freezes the newly opened page', async () => {
+  await act(async () => root.render(<Probe opened={false} />));
+  const page = host.querySelector<HTMLElement>('[data-page]');
+  if (page) page.getBoundingClientRect = () => new DOMRect(100, 100, 800, 600);
+  await settle();
+
+  const notice = document.createElement('div');
+  notice.setAttribute('data-error-notice', '');
+  notice.getBoundingClientRect = () => new DOMRect(120, 48, 520, 88);
+  document.body.append(notice);
+  await settle();
+  expect(mocks.browserSnapshot).not.toHaveBeenCalled();
+  expect(mocks.browserSetFrozen).not.toHaveBeenCalled();
+
+  await act(async () => root.render(<Probe opened />));
+  await settle();
+  expect(mocks.browserSnapshot).toHaveBeenCalledWith('tab-1');
+  act(() => freeze.onSnapshotShown());
+  expect(mocks.browserSetFrozen).toHaveBeenLastCalledWith('tab-1', true);
+});
+
+test('a floating ErrorNotice over an open browser page freezes it until dismissed', async () => {
+  await act(async () => root.render(
+    <>
+      <Probe opened />
+      <ErrorNotice
+        title="Couldn't complete that action"
+        description="Artifact could not be opened. Try again."
+      />
+    </>,
+  ));
+  const page = host.querySelector<HTMLElement>('[data-page]');
+  if (page) page.getBoundingClientRect = () => new DOMRect(275, 84, 725, 680);
+  const notice = host.querySelector<HTMLElement>('[data-error-notice]');
+  if (notice) notice.getBoundingClientRect = () => new DOMRect(120, 48, 520, 88);
+  await settle();
+
+  expect(mocks.browserSnapshot).toHaveBeenCalledWith('tab-1');
+  expect(freeze.snapshot).toBe('data:image/jpeg;base64,AAAA');
+  act(() => freeze.onSnapshotShown());
+  expect(mocks.browserSetFrozen).toHaveBeenLastCalledWith('tab-1', true);
+
+  await act(async () => root.render(<Probe opened />));
+  await settle();
+  expect(mocks.browserSetFrozen).toHaveBeenLastCalledWith('tab-1', false);
   expect(freeze.snapshot).toBeNull();
 });

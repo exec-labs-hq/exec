@@ -3,9 +3,11 @@ export interface ComposerDraftRequest {
   id: number;
   targetTabId: string;
   text: string;
+  /** Selecting a welcome suggestion replaces the draft; other prefills preserve existing text. */
+  replace?: boolean;
 }
 
-/** The outcome of one request: filled an empty draft, kept a non-empty one, or named another target. */
+/** The outcome of one request: applied text, preserved the draft, or named another target. */
 export interface ComposerDraftAck {
   id: number;
   status: 'applied' | 'kept' | 'stale';

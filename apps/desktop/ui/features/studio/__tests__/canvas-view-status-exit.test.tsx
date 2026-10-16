@@ -23,7 +23,7 @@ afterEach(async () => {
   container.remove();
 });
 
-async function render(state: CanvasPaneState) {
+async function render(state: CanvasPaneState, failure = false) {
   const view: StudioProjectView = {
     state, project: null, editor: null, clientId: 'client', canEdit: false,
     saveError: null, diskConflict: null,
@@ -31,7 +31,7 @@ async function render(state: CanvasPaneState) {
     retry: async () => {}, resolveConflict: async () => {},
   };
   await act(async () => root.render(<CanvasViewStatus
-    view={view} title="Untitled canvas" opening={false} failure={false}
+    view={view} title="Untitled canvas" opening={false} failure={failure}
     retry={retry} onClose={close} />));
 }
 const buttons = () => [...container.querySelectorAll('button')].map((button) => button.textContent);
@@ -53,4 +53,10 @@ test('a canvas that is gone says so and offers only closing it, never a retry th
   await act(async () => container.querySelector('button')?.click());
   expect(close).toHaveBeenCalledOnce();
   expect(retry).not.toHaveBeenCalled();
+});
+
+test('an authoritative missing canvas outranks the local failure set when its retry rejects', async () => {
+  await render('missing', true);
+  expect(container.textContent).toContain('This canvas is no longer here.');
+  expect(buttons()).toEqual(['Close canvas']);
 });

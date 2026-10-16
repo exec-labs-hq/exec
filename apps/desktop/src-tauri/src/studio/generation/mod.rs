@@ -2,6 +2,7 @@
 
 mod begin;
 mod catalog;
+pub(crate) mod device_default;
 mod effects;
 mod errors;
 mod fences;

@@ -42,7 +42,7 @@ export interface SidebarDevWorkspaceProps {
  * Slightly tightened, sleek card proportioned strictly subordinate to the project row.
  */
 export function SidebarDevWorkspace({
-  repository,
+  repository: _repository,
   threads,
   activeThreadId,
   onNavigate,

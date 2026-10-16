@@ -4,7 +4,7 @@ import type { ComposerDraftAck, ComposerDraftRequest } from '../model/draft-requ
 
 export interface ComposerDraftRequestSlot {
   draftRequest: ComposerDraftRequest | null;
-  postComposerDraftRequest: (input: { targetTabId: string; text: string }) => number;
+  postComposerDraftRequest: (input: Omit<ComposerDraftRequest, 'id'>) => number;
   onDraftRequestHandled: (ack: ComposerDraftAck) => void;
 }
 
@@ -26,7 +26,7 @@ export function useComposerDraftRequestSlot({ lifetimeKey, scopedTabId }: {
   const nextId = useRef(0);
   const latestKey = useRef(lifetimeKey);
   latestKey.current = lifetimeKey;
-  const postComposerDraftRequest = useCallback((input: { targetTabId: string; text: string }): number => {
+  const postComposerDraftRequest = useCallback((input: Omit<ComposerDraftRequest, 'id'>): number => {
     nextId.current += 1;
     const id = nextId.current;
     setPending({ request: { id, ...input }, lifetimeKey: latestKey.current });

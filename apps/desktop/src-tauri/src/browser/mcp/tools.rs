@@ -67,8 +67,9 @@ pub(super) fn call(
     }
 }
 
-/// Run a page tool on the tab whose webview is `label`.
-fn on_page(
+/// Run a page tool on the webview `label`. Artifact inspection shares this path, so both
+/// surfaces read, click, and type with one argument contract and one evaluation policy.
+pub(crate) fn on_page(
     app: &AppHandle,
     label: &str,
     name: &str,

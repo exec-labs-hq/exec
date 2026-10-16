@@ -8,6 +8,7 @@ import {
   formatTurnOutcome,
   parseHarnessActivity,
   turnOutcome,
+  type HarnessTranscriptRow,
   type HarnessTranscriptTurn,
 } from '../model/harness-transcript/public.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
@@ -18,6 +19,8 @@ import type { TaskMarker } from '../model/task-markers.js';
 import { toolIoSections, toolChipText } from '../model/tool-presentation.js';
 import { TaskDelimiter } from './TaskDelimiter.js';
 import { TaskCompletionSummary } from './TaskCompletionSummary.js';
+import { TurnArtifactCards } from './TurnArtifactCards.js';
+import { turnArtifactIds } from '../model/turn-artifacts.js';
 import { TranscriptItem } from './TranscriptItem.js';
 import { ToolCallRow } from './ToolCallRow.js';
 import { ToolDisclosureScope } from './ToolDisclosureScope.js';
@@ -118,6 +121,7 @@ export function TranscriptTurn({
       break;
     }
   }
+  const artifactIds = isTurnSettled ? turnArtifactIds(turn) : [];
 
   const renderItem = (item: HarnessLedgerItem): JSX.Element => {
     const turnDurationSeconds = turn.userItem?.createdAt
@@ -132,6 +136,9 @@ export function TranscriptTurn({
         turnDurationSeconds={turnDurationSeconds}
         isLastAssistantItem={item.id === lastAssistantItemId}
         turnSettled={isTurnSettled}
+        beforeFooter={isTurnSettled && artifactIds.length > 0
+          ? <TurnArtifactCards since={turn.userItem?.createdAt ?? null} artifactIds={artifactIds} />
+          : undefined}
         bottomInset={bottomInset}
         onOpenAttachment={onOpenAttachment}
         onRespond={onRespond}
@@ -167,6 +174,13 @@ export function TranscriptTurn({
       // Ignore clipboard write failures gracefully
     }
   };
+  // Thoughts and tool calls share one timeline until a message interrupts it.
+  const rowGroups: HarnessTranscriptRow[][] = [];
+  for (const row of turn.rows) {
+    const previous = rowGroups.at(-1);
+    if (row.kind !== 'item' && previous && previous[0]?.kind !== 'item') previous.push(row);
+    else rowGroups.push([row]);
+  }
   const content = (
     <section className="flex w-full min-w-0 flex-col gap-2" aria-label="Coding task">
       {turn.userItem && renderItem(turn.userItem)}
@@ -175,30 +189,38 @@ export function TranscriptTurn({
         hasToolDetails={hasToolDetails}
         onCopyAllResponse={hasCopyableResponse ? handleCopyAllResponse : undefined}
       >
-        {turn.rows.map((row) => row.kind === 'item' ? renderItem(row.item)
-          : row.kind === 'reasoning' ? <ThreadReasoning key={row.item.id} text={reasoningText(row.item)} /> : (
-          <div key={`activity:${row.items[0]?.id ?? turn.id}`} className="flex w-full min-w-0 flex-col gap-1">
-            {row.activities.map((activity, index) => {
-              // Activities and their items are built in step, so the payload for
-              // one call is the item at the same index.
-              const source = row.items[index] ?? row.items[0];
-              const blocks = source?.contentBlocks ?? [];
-              return (
-                <ToolCallRow
-                  key={activity.id}
-                  label={activity.label}
-                  chip={toolChipText(activity.detail, blocks)}
-                  status={activity.status}
-                  blocks={blocks}
-                  timeline={row.activities.length > 1
-                    ? (index < row.activities.length - 1 ? 'continue' : 'end')
-                    : undefined}
-                  {...(onOpenOutput ? { onOpenOutput } : {})}
-                />
-              );
-            })}
-          </div>
-        ))}
+        {rowGroups.map((rows) => {
+          const first = rows[0];
+          if (!first) return null;
+          if (first.kind === 'item') return renderItem(first.item);
+          const groupId = first.kind === 'reasoning' ? first.item.id : first.items[0]?.id ?? turn.id;
+          return (
+            <div key={`activity:${groupId}`} className="flex w-full min-w-0 flex-col gap-1">
+              {rows.flatMap((row, rowIndex) => row.kind === 'reasoning' ? (
+                <ThreadReasoning key={row.item.id} text={reasoningText(row.item)}
+                  timeline={rows.length > 1 ? (rowIndex < rows.length - 1 ? 'continue' : 'end') : undefined} />
+              ) : row.kind === 'activity_run' ? row.activities.map((activity, index) => {
+                // Activities and their items are built in step, so the payload for
+                // one call is the item at the same index.
+                const source = row.items[index] ?? row.items[0];
+                const blocks = source?.contentBlocks ?? [];
+                return (
+                  <ToolCallRow
+                    key={source?.id ?? activity.id}
+                    label={activity.label}
+                    chip={toolChipText(activity.detail, blocks)}
+                    status={activity.status}
+                    blocks={blocks}
+                    timeline={row.activities.length > 1 || rows.length > 1
+                      ? (index < row.activities.length - 1 || rowIndex < rows.length - 1 ? 'continue' : 'end')
+                      : undefined}
+                    {...(onOpenOutput ? { onOpenOutput } : {})}
+                  />
+                );
+              }) : [])}
+            </div>
+          );
+        })}
         {isSaving && (
           <LoadingIndicator
             label="Saving the latest response"

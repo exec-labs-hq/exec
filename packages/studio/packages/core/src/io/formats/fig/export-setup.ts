@@ -26,6 +26,7 @@ import type { GUID } from '@exec-studio/scene-graph/primitives'
 import type { SkiaRenderer } from '#core/canvas'
 import { CANVAS_BG_COLOR, IS_BROWSER, IS_TAURI } from '#core/constants'
 import { applyEnabledLibrariesPluginData } from '#core/io/formats/fig/library-metadata'
+import { buildFigMetaJSON } from '#core/io/formats/fig/meta-json'
 import { findFigThumbnailPageId } from '#core/io/formats/fig/thumbnail-page'
 import { renderThumbnail } from '#core/io/formats/raster'
 import {
@@ -34,7 +35,7 @@ import {
   settleFontDigestMap
 } from '#core/kiwi/fig/node-change/serialize'
 
-import { assignVariableGuid, assignVariableGuids } from './variable-export'
+import { assignVariableGuid, assignVariableGuids, isExportableFigGuid } from './variable-export'
 
 /**
  * What a `.fig` write shares however many records it writes: the GUID maps, caches and
@@ -98,6 +99,7 @@ function ownGuid(
 ): GUID | null {
   if (!/^\d+:\d+$/.test(id)) return null
   const guid = stringToGuid(id)
+  if (!isExportableFigGuid(guid)) return null
   const key = `${guid.sessionID}:${guid.localID}`
   return sourceGuidValues.has(key) || assignedGuidValues.has(key) ? null : guid
 }
@@ -106,11 +108,20 @@ function assignOwnLayerGuids(
   graph: SceneGraph,
   sourceGuidValues: ReadonlySet<string>,
   nodeIdToGuid: Map<string, GUID>,
-  assignedGuidValues: Set<string>
+  assignedGuidValues: Set<string>,
+  localIdCounter: { value: number }
 ): void {
   for (const node of graph.nodes.values()) {
     if (node.source.id || node.id === graph.rootId || nodeIdToGuid.has(node.id)) continue
-    const guid = ownGuid(node.id, sourceGuidValues, assignedGuidValues)
+    let guid = ownGuid(node.id, sourceGuidValues, assignedGuidValues)
+    if (!guid && /^\d+:\d+$/.test(node.id) && !sourceGuidValues.has(node.id)) {
+      do {
+        guid = { sessionID: 1, localID: localIdCounter.value++ }
+      } while (
+        sourceGuidValues.has(`${guid.sessionID}:${guid.localID}`) ||
+        assignedGuidValues.has(`${guid.sessionID}:${guid.localID}`)
+      )
+    }
     if (!guid) continue
     nodeIdToGuid.set(node.id, guid)
     assignedGuidValues.add(`${guid.sessionID}:${guid.localID}`)
@@ -239,7 +250,7 @@ function buildCanvasEntries(
       const importedGuid = stringToGuid(page.source.id)
       const key = `${importedGuid.sessionID}:${importedGuid.localID}`
 
-      if (!assignedGuidValues.has(key)) return importedGuid
+      if (isExportableFigGuid(importedGuid) && !assignedGuidValues.has(key)) return importedGuid
 
       return { sessionID: 0, localID: localIdCounter.value++ }
     })()
@@ -264,7 +275,10 @@ function buildCanvasEntries(
       }
     )
     applyImportedCanvasFields(page, canvasNc)
-    if (page.internalOnly) canvasNc.internalOnly = true
+    if (page.internalOnly) {
+      canvasNc.internalOnly = true
+      canvasNc.visible = false
+    }
     canvasEntries.push({ page, canvasGuid, canvasNc })
   }
 
@@ -284,7 +298,7 @@ function buildCanvasEntries(
         docGuid,
         fractionalPosition(canvasEntries.length),
         'Internal Only Canvas',
-        { internalOnly: true }
+        { internalOnly: true, visible: false }
       )
     })
   }
@@ -430,7 +444,13 @@ export async function prepareFigExport(
   )
   const pluginDataOverrides = renamedBehaviourPluginData(graph, propertyIdToGuid)
   if (!options.recordOwners)
-    assignOwnLayerGuids(graph, nodeSourceGuidValues, nodeIdToGuid, assignedGuidValues)
+    assignOwnLayerGuids(
+      graph,
+      nodeSourceGuidValues,
+      nodeIdToGuid,
+      assignedGuidValues,
+      localIdCounter
+    )
 
   return {
     graph,
@@ -496,10 +516,6 @@ export async function figFileExtras(
     renderer,
     renderHeadlessThumbnail
   )
-  const metaJSON = JSON.stringify({
-    version: 1,
-    app: 'OpenPencil',
-    createdAt: new Date().toISOString()
-  })
+  const metaJSON = buildFigMetaJSON(graph, currentPageId, thumbnailPNG)
   return { thumbnailPNG, metaJSON, images: collectImageEntries(graph) }
 }

@@ -80,7 +80,7 @@ test('a completed tool remains file icon even if exit metadata is inconsistent',
   const host = render('completed', [block({ semanticType: 'tool.exit',
     storage: { kind: 'inline_json', value: { exitCode: 1 } } })]);
   expect(host.querySelector('.lucide-file-text')).not.toBeNull();
-  expect(host.querySelector('button')?.textContent).not.toContain('Exit code');
+  expect(host.textContent).not.toContain('Exit code');
   expect(host.querySelector('.text-destructive')).toBeNull();
 });
 

@@ -122,6 +122,7 @@ export const CODEX_ITEM_TYPE = {
   webSearch: 'webSearch',
   imageView: 'imageView',
   contextCompaction: 'contextCompaction',
+  sleep: 'sleep',
 } as const;
 
 /** `Turn.status`. Source: `TurnStartResponse.json` -> `Turn`. */
@@ -198,6 +199,8 @@ export interface CodexThreadItem {
   summary?: string[];
   /** `reasoning` items: raw reasoning text, often empty for hosted models. */
   content?: string[];
+  /** `sleep` items: how long the agent waited, in milliseconds. */
+  durationMs?: number;
 }
 
 /** `item/started` and `item/completed` params. */

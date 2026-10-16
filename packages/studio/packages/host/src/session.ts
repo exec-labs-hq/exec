@@ -1,4 +1,3 @@
-import * as Y from "yjs";
 import { createEditor, type Editor } from "@exec-studio/core/editor/create";
 import type { FigmaAPI } from "@exec-studio/core/figma-api";
 import { ViewportMemory, type ViewportSnapshot } from "./ops/viewport-memory";

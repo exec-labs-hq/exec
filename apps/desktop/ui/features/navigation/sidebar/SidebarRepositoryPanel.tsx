@@ -4,7 +4,7 @@ import { FolderPlus } from 'lucide-react';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../components/icons/index.js';
 import { RepositoryMenu } from '../../projects/public.js';
 import type { RunView } from '../../orchestration/model/contracts.js';
-import type { Thread, Workspace } from '../../../entities/workspace/model/workspace.js';
+import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import { COLLAPSED_COUNT, PANEL_HEADER, PANEL_SECTION, type RepositoryAction, type SidebarPanels, type SidebarProps } from './model.js';
 import { SidebarEmptyActionSlot } from './SidebarEmptyActionSlot.js';
 import { SidebarRepositoryGroup } from './SidebarRepositoryGroup.js';

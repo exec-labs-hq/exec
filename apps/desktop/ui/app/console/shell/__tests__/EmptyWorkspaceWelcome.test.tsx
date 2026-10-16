@@ -24,9 +24,9 @@ test('shows workspace context and sends its action to the existing composer', as
   expect(host.querySelector('[aria-label="Repository: atlas"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="Branch: main"]')).not.toBeNull();
   const action = host.querySelector('button');
-  expect(action?.textContent).toBe('Explore this project');
+  expect(action?.textContent).toBe('Plan a project');
   await act(async () => action?.click());
-  expect(onCompose).toHaveBeenCalledExactlyOnceWith('Give me a concise overview of this project, its architecture, and where to start.');
+  expect(onCompose).toHaveBeenCalledExactlyOnceWith('Help me plan a project. Ask what I want to build or accomplish, then suggest a practical approach and clear next steps.');
 });
 
 test('supports an empty workspace without repository context or an unavailable action', async () => {

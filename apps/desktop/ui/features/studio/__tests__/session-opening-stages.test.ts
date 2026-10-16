@@ -168,3 +168,15 @@ test.each([Number.NaN, Number.POSITIVE_INFINITY, -1, 30])('invalid or backward s
   expect(session.getSnapshot().state).toBe('ready');
   expect(stages(session)).toBeNull();
 });
+
+
+test.each([
+  ['studio_project_missing', 'missing'],
+  ['engine_unavailable', 'failed'],
+] as const)('native open failure %s preserves whether another try can help', async (code, state) => {
+  const session = create();
+  driver.open.mockRejectedValueOnce({ code, message: 'Open failed.', retryable: code !== 'studio_project_missing' });
+  await expect(session.start()).rejects.toMatchObject({ code });
+  expect(session.getSnapshot().state).toBe(state);
+  expect(stages(session)).toBeNull();
+});

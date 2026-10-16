@@ -14,12 +14,6 @@ import { ComposerRepositoryPicker } from './ComposerRepositoryPicker.js';
 
 type ComposerPicker = 'accessory' | 'destination' | 'harness' | 'model' | 'repository' | null;
 
-interface ComposerContextItem {
-  id: string;
-  label: string;
-  detail: string;
-}
-
 interface ComposerSelectorRowProps {
   aimedTerminalAgent: TerminalPromptAgent | null;
   destination: PromptDestinationOptions | null;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui_webview::CallerWebview;
 
 #[tauri::command]
 pub async fn clerk_oauth_callback_url(
@@ -41,14 +42,21 @@ pub struct ClerkSessionSync {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn sync_clerk_session(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    webview: CallerWebview,
     service: tauri::State<'_, Arc<AuthService>>,
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
     session: ClerkSessionSync,
 ) -> Result<ClerkSessionReceipt, crate::reliability::ServiceError> {
+    if !crate::ui_webview::is_primary(&webview) {
+        return Err(crate::reliability::ServiceError::new(
+            "forbidden",
+            "This action is unavailable here.",
+            false,
+        ));
+    }
     let service = service.inner().clone();
     let bridge_slot = bridge_slot.inner().clone();
-    let initiator = window.label().to_string();
+    let initiator = webview.label().to_string();
     client_commands::blocking_auth(move || {
         let app_handle = app.clone();
         session_sync::sync_session_with(
@@ -91,7 +99,7 @@ pub async fn sync_clerk_session(
                 }
                 if notification.opens_console() {
                     crate::show_exec_console_window(&app, None, true);
-                    if let Some(auth) = app.get_webview_window("auth") {
+                    if let Some(auth) = app.get_window("auth") {
                         let _ = auth.hide();
                     }
                 }

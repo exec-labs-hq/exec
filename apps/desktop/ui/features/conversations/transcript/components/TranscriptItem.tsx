@@ -26,6 +26,8 @@ interface TranscriptItemProps {
   turnDurationSeconds?: number | null;
   isLastAssistantItem?: boolean;
   turnSettled?: boolean;
+  /** Shown between the message and its action footer, only on the footer-bearing message. */
+  beforeFooter?: React.ReactNode;
   bottomInset?: number;
   onOpenAttachment: (
     item: HarnessLedgerItem,
@@ -47,6 +49,7 @@ export function TranscriptItem({
   turnDurationSeconds,
   isLastAssistantItem,
   turnSettled,
+  beforeFooter,
   bottomInset,
   onOpenAttachment,
   onRespond,
@@ -96,6 +99,7 @@ export function TranscriptItem({
         )}
         <ThreadAssistantMessage content={item.textContent ?? ''} workspaceFileLinks={workspaceFileLinks} />
         <GenericContentBlocks item={item} ArtifactBlock={ArtifactOutputBlock} />
+        {showFooter && beforeFooter}
         {showFooter && (
           <AssistantMessageFooter
             content={item.textContent ?? ''}

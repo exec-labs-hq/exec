@@ -11,13 +11,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::harness_host::runtime::canvas_harness_verified;
 use exec_domain::harness_host::runtime::operations::canvas::{
     StudioCanvasHarnessClose, StudioCanvasHarnessCreate,
 };
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::admission;
 use super::canvas_reserve::{
@@ -36,14 +37,14 @@ const MAX_CREATE_MS: u128 = 42_000;
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn canvas_harness_session_create(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     project_id: String,
     harness_id: String,
     model_id: Option<String>,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     create_flow(
         &state, thread_id, project_id, harness_id, model_id, deadline,
     )

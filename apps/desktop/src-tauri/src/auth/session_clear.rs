@@ -130,11 +130,11 @@ async fn run_clear(
                 let notify = complete_clear(&service, &request, was_signed_in, successful);
                 if notify {
                     let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
-                    if let Some(console) = app.get_webview_window("console") {
+                    if let Some(console) = app.get_window("console") {
                         let _ = console.hide();
                     }
                     if crate::qa::windows_ready() {
-                        if let Some(auth) = app.get_webview_window("auth") {
+                        if let Some(auth) = app.get_window("auth") {
                             let _ = auth.show();
                             if !crate::qa::isolated() {
                                 let _ = auth.set_focus();

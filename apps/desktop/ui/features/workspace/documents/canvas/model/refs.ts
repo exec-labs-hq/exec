@@ -1,5 +1,5 @@
 import { useMemo, useRef, type MutableRefObject } from 'react';
-import { Compartment, type EditorState } from '@codemirror/state';
+import { Compartment } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { EMPTY_STRUCTURE, type CanvasStructure } from '../structure/model.js';
 import type { CanvasDisplay, UseCanvasOptions } from './contracts.js';

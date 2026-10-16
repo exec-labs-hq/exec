@@ -9,6 +9,7 @@ use exec_mcp_protocol::tool::{ErrorCode, ToolDescriptor, ToolError, ToolOutcome}
 use serde_json::Value;
 use tauri::AppHandle;
 
+use crate::artifacts::mcp::{self as artifacts, ArtifactTools};
 use crate::browser::mcp::BrowserTools;
 use crate::computer::tools::{self as computer, ComputerTools};
 use crate::studio::mcp::StudioTools;
@@ -17,6 +18,7 @@ use crate::studio::mcp::StudioTools;
 const CANVAS_PREFIX: &str = "canvas_";
 
 pub struct AgentTools {
+    artifacts: ArtifactTools,
     browser: BrowserTools,
     computer: ComputerTools,
     studio: StudioTools,
@@ -25,6 +27,7 @@ pub struct AgentTools {
 impl AgentTools {
     pub fn new(app: AppHandle) -> Self {
         Self {
+            artifacts: ArtifactTools::new(app.clone()),
             browser: BrowserTools::new(app.clone()),
             computer: ComputerTools::new(app.clone()),
             studio: StudioTools::new(app),
@@ -45,6 +48,7 @@ impl ToolProvider for AgentTools {
         let mut tools = self.browser.catalog();
         tools.extend(self.computer.catalog());
         tools.extend(self.studio.catalog());
+        tools.extend(self.artifacts.catalog());
         tools
     }
 
@@ -53,6 +57,7 @@ impl ToolProvider for AgentTools {
             self.browser.instructions(),
             self.computer.instructions(),
             self.studio.instructions(),
+            self.artifacts.instructions(),
         ];
         let joined = parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         (!joined.is_empty()).then_some(joined)
@@ -65,6 +70,11 @@ impl ToolProvider for AgentTools {
                 ErrorCode::NotAllowed,
                 "This session's access is not valid.",
             ));
+        }
+        if tool.starts_with(artifacts::PREFIX) {
+            return self
+                .artifacts
+                .call_with_context(session, None, tool, arguments, timeout);
         }
         self.owner(tool).call(session, tool, arguments, timeout)
     }
@@ -80,6 +90,11 @@ impl ToolProvider for AgentTools {
         if tool.starts_with(CANVAS_PREFIX) {
             return self
                 .studio
+                .call_with_context(session, context, tool, arguments, timeout);
+        }
+        if tool.starts_with(artifacts::PREFIX) {
+            return self
+                .artifacts
                 .call_with_context(session, context, tool, arguments, timeout);
         }
         // Browser and computer providers ignore the context, exactly as before.

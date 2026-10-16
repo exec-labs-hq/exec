@@ -165,6 +165,45 @@ test('Show all opens complete eleven-line input and minified MCP output in separ
   }
 });
 
+test('a call with nothing to reveal is a static row, not a disabled button', () => {
+  const host = document.createElement('div');
+  host.innerHTML = renderToStaticMarkup(createElement(ToolCallRow, {
+    label: 'Slept for 45s', chip: null, status: 'completed', blocks: [],
+  }));
+  assert.equal(host.querySelectorAll('button').length, 0);
+  assert.equal(host.querySelectorAll('[aria-expanded]').length, 0);
+  assert.match(host.textContent ?? '', /Slept for 45s/);
+});
+
+test('a failed call with nothing to reveal has no dead controls', () => {
+  const host = document.createElement('div');
+  host.innerHTML = renderToStaticMarkup(createElement(ToolCallRow, {
+    label: 'Called canvas_models', chip: null, status: 'failed', blocks: [],
+  }));
+  assert.equal(host.querySelectorAll('[disabled]').length, 0);
+  assert.equal(host.querySelectorAll('[aria-expanded]').length, 0);
+  assert.match(host.textContent ?? '', /Called canvas_models/);
+});
+
+test('a failed call with a payload keeps one disclosure control', () => {
+  const host = document.createElement('div');
+  host.innerHTML = renderToStaticMarkup(createElement(ToolCallRow, {
+    label: 'Bash', chip: null, status: 'failed', blocks: [payload],
+  }));
+  assert.equal(host.querySelectorAll('button[aria-expanded]').length >= 1, true);
+  assert.equal(host.querySelectorAll('[disabled]').length, 0);
+});
+
+test('a call with a payload stays an expandable button', () => {
+  const host = document.createElement('div');
+  host.innerHTML = renderToStaticMarkup(createElement(ToolCallRow, {
+    label: 'Bash', chip: null, status: 'completed', blocks: [payload],
+  }));
+  const toggle = host.querySelector('button[aria-expanded]');
+  assert.ok(toggle);
+  assert.equal(toggle.hasAttribute('disabled'), false);
+});
+
 test('the KRONOS session preview, timing details and full artifact have one output action', () => {
   const blocks: HarnessContentBlock[] = [
     { ...payload, id: 'preview', blockKey: 'output', semanticType: 'tool.output.preview', ordinal: 4,

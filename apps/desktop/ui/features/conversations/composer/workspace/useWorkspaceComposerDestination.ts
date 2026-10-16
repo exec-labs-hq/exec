@@ -42,17 +42,20 @@ export function useWorkspaceComposerDestination(
     : state.activeWorkspaceTab ? [state.activeWorkspaceTab] : [];
   const canvas = useCanvasPromptDestination(state, actions, centreWorkspaceTabs);
   const visibleWorkspaceDocuments = visiblePromptDocuments(centreWorkspaceTabs);
-  const composerFocusCandidate = isComposerEligibleTabKind(state.activeWorkspaceTab?.kind)
-    ? state.activeWorkspaceTab
-    : centreWorkspaceTabs.find((tab) => isComposerEligibleTabKind(tab?.kind)) ?? null;
+  // With a terminal agent driving, a Canvas pane is not a composer owner, exactly like the terminal beside it.
+  const dockTabs = canvas.terminalDriven ? centreWorkspaceTabs.filter((tab) => tab?.kind !== 'canvas') : centreWorkspaceTabs;
+  const dockActive = canvas.terminalDriven && state.activeWorkspaceTab?.kind === 'canvas' ? null : state.activeWorkspaceTab;
+  const composerFocusCandidate = isComposerEligibleTabKind(dockActive?.kind)
+    ? dockActive
+    : dockTabs.find((tab) => isComposerEligibleTabKind(tab?.kind)) ?? null;
   const promptDocument = canvas.promptCanvas ? null : resolvePromptDocument({
     pinnedTabId: state.pinnedDocumentTabId,
     documents: openPromptDocuments(state.workspaceTabs.tabs, state.activeThreadId),
     focusedTab: composerFocusCandidate,
   });
   const composerOwnerTab = resolveWorkspaceComposerOwner(
-    centreWorkspaceTabs,
-    state.activeWorkspaceTab,
+    dockTabs,
+    dockActive,
     promptDocument,
   );
   const { items: terminalAgentCatalog } = useTerminalAgentCatalog();
@@ -132,6 +135,7 @@ export function useWorkspaceComposerDestination(
     promptDestination,
     promptDocument,
     promptCanvas: canvas.promptCanvas,
+    canvasPromptEnabled: !canvas.terminalDriven,
     pinCanvas: canvas.pinCanvas,
     releaseCanvasPin: canvas.releaseCanvasPin,
     isCanvasFocused: state.isCanvasFocused,

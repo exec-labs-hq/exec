@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 const MAIN_THREAD_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -184,13 +184,12 @@ fn with_native<T: Send + 'static>(
     label: &str,
     action: impl FnOnce(*mut c_void, *mut c_void) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let window = app
-        .get_webview_window(label)
-        .ok_or_else(|| "QA window missing".to_owned())?;
+    let webview =
+        crate::ui_webview::find(app, label).ok_or_else(|| "QA window missing".to_owned())?;
     let (sender, receiver) = mpsc::sync_channel(1);
     let live = Arc::new(AtomicBool::new(true));
     let callback_live = live.clone();
-    window
+    webview
         .with_webview(move |platform| {
             if !callback_live.load(Ordering::Acquire) {
                 let _ = sender.send(Err("QA native dispatch cancelled".to_owned()));

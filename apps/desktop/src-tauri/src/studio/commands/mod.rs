@@ -40,9 +40,9 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::Value;
-use tauri::WebviewWindow;
 
 use super::{
     deadline::Deadline,
@@ -52,10 +52,11 @@ use super::{
 };
 
 async fn admission(
-    window: &WebviewWindow,
+    webview: &CallerWebview,
     state: &Arc<StudioState>,
 ) -> Result<(Deadline, tokio::sync::OwnedSemaphorePermit), ServiceError> {
-    if !super::popout::is_studio_window(window.label()) {
+    if !crate::ui_webview::is_primary(webview) || !super::popout::is_studio_window(webview.label())
+    {
         return Err(ServiceError::new(
             "forbidden",
             "This action is unavailable here.",
@@ -69,11 +70,12 @@ async fn admission(
         .try_acquire_owned()
         .map_err(|_| errors::busy())?;
     let epoch = state.auth.transition_epoch();
-    state
-        .auth
-        .ensure(0)
-        .await
-        .map_err(|_| ServiceError::new("signed_out", "Sign in to continue.", false))?;
+    crate::auth::require_workspace_session(
+        &state.app,
+        &state.auth,
+        deadline.remaining(Duration::from_secs(20))?,
+    )
+    .await?;
     state.require_epoch(epoch)?;
     Ok((deadline, permit))
 }

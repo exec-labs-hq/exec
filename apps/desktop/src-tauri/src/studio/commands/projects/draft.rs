@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::super::admission;
 use crate::studio::{
@@ -137,13 +138,13 @@ async fn still_authorized(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_publish_draft(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     project_id: String,
     slug: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let grant = authorized(&state, &thread_id, deadline).await?;
     release_closed(&state, &grant, &project_id, deadline, None).await?;
     still_authorized(&state, &grant, deadline).await?;
@@ -166,13 +167,13 @@ pub(crate) async fn studio_project_publish_draft(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_discard_draft(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     project_id: String,
     slug: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let grant = authorized(&state, &thread_id, deadline).await?;
     if let Some(directory) = owns_discard(&state, &grant, &project_id, &slug, deadline).await? {
         release_closed(&state, &grant, &project_id, deadline, Some(directory)).await?;

@@ -40,6 +40,13 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             Effect::Read,
         ),
         canvas(
+            "canvas_selection",
+            "Read what the person has selected on the canvas: layer ids, names and types. Call it first whenever the person says this, that, here, selected or highlighted without naming a layer, then pass the ids as the target.",
+            json!({}),
+            &[],
+            Effect::Read,
+        ),
+        canvas(
             "canvas_get_jsx",
             "Read design JSX for a node and its children.",
             json!({"id":id()}),

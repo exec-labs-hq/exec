@@ -27,7 +27,6 @@ export interface GroupedTrajectories {
 
 export function getDateGroup(timestampMs: number): TrajectoryDateGroup {
   const now = new Date();
-  const date = new Date(timestampMs);
 
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const startOfYesterday = startOfToday - 86400000;

@@ -30,7 +30,11 @@ const b64 = v.pipe(
   v.regex(/^[A-Za-z0-9+/]*={0,2}$/),
 );
 const args = {
-  "project.create": v.strictObject({ projectDir: path, title: text }),
+  "project.create": v.strictObject({
+    projectDir: path,
+    title: text,
+    imageModel: v.optional(text),
+  }),
   "project.duplicate": v.strictObject({
     projectId,
     clientId,
@@ -75,6 +79,7 @@ const args = {
     clientId,
     nodeIds: v.pipe(v.array(id), v.maxLength(1000)),
   }),
+  "selection.read": v.strictObject(base),
   "run.begin": v.strictObject({
     ...base,
     runId,

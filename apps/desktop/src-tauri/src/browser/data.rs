@@ -67,12 +67,10 @@ pub(crate) fn with_browser_store_webview<T>(
 
 fn temporary_store_webview(app: &AppHandle, data_store: [u8; 16]) -> Result<Webview, String> {
     let console = app
-        .get_webview_window(CONSOLE_WINDOW_LABEL)
+        .get_window(CONSOLE_WINDOW_LABEL)
         .ok_or_else(|| "The console window is unavailable.".to_owned())?;
     let label = format!("browser-store-{}", Uuid::new_v4().simple());
     let webview = console
-        .as_ref()
-        .window()
         .add_child(
             WebviewBuilder::new(
                 &label,

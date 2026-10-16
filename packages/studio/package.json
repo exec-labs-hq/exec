@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "build": "tsc -b tsconfig.build.json",
+    "lint": "node ../core/node_modules/eslint/bin/eslint.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ packages test",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/studio.tsbuildinfo -p tsconfig.json",
     "test": "node --expose-gc node_modules/vitest/vitest.mjs run",
     "benchmark:save": "node --import tsx scripts/benchmark-save.mjs",

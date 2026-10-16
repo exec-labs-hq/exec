@@ -1,7 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useState } from 'react';
-import { ActivityCard } from '../../orchestration/public.js';
 import {
   ChevronDownGlyph,
   ChevronRightGlyph,

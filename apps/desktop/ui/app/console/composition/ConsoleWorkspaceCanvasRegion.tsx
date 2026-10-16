@@ -32,7 +32,7 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
           (id) => {
             const selected = workspace.workspaceTabs.tabs.find((tab) => tab.id === id);
             if (selected?.kind === 'canvas') conversation.pinCanvas(id);
-            else if (selected && !['terminal', 'browser', 'computer', 'output'].includes(selected.kind)) conversation.releaseCanvasPin();
+            else if (selected && !['terminal', 'browser', 'computer', 'output', 'artifact'].includes(selected.kind)) conversation.releaseCanvasPin();
             workspace.setWorkspaceSplit((current) => (current ? { ...current, tabId: id } : current));
           },
         ),
@@ -81,7 +81,7 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
           branch={workspace.activeThread?.branch ?? null}
           onCompose={(text) => {
             conversation.postComposerDraftRequest({
-              targetTabId: conversation.draftContextId, text,
+              targetTabId: conversation.draftContextId, text, replace: true,
             });
             conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
           }}

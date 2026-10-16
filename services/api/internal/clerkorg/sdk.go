@@ -236,8 +236,8 @@ func (g *SDKGateway) membershipFor(ctx context.Context, organizationID, userID s
 	if err != nil {
 		return Membership{}, classify(err)
 	}
-	for _, item := range list.OrganizationMemberships {
-		membership := convertMembership(item, organizationID)
+	if len(list.OrganizationMemberships) > 0 {
+		membership := convertMembership(list.OrganizationMemberships[0], organizationID)
 		if membership.UserID == "" {
 			membership.UserID = userID
 		}

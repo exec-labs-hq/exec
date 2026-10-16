@@ -1,9 +1,10 @@
 //! A renderer run id can reference only a binding retained by native Canvas startup.
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::canvas_reserve::Reserved;
 use super::{admission, call};
@@ -16,12 +17,12 @@ use crate::studio::{
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_run_begin(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     run_id: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, _) = authority::project(&state, &project_id, None, deadline).await?;
     begin_checked(&state, &project, &run_id, deadline).await
 }
@@ -67,13 +68,13 @@ pub(crate) async fn begin_run(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_run_end(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     run_id: String,
     outcome: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     if !matches!(outcome.as_str(), "completed" | "failed" | "stopped") {
         return Err(errors::invalid());
     }
@@ -125,12 +126,12 @@ pub(crate) async fn end_run(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_run_undo(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     run_id: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, _) = authority::project(&state, &project_id, None, deadline).await?;
     transition(
         &project,

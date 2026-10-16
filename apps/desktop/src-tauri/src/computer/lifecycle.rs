@@ -32,65 +32,6 @@ fn prepare_owned_display(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mirrored_display_is_extended_instead_of_only_waited_on() {
-        let mirrored = DisplayGeometry {
-            display_id: 113,
-            is_virtual: true,
-            width: 0.0,
-            height: 0.0,
-            ..DisplayGeometry::default()
-        };
-        let mut called = false;
-        assert_eq!(
-            prepare_owned_display(mirrored, |id| {
-                assert_eq!(id, 113);
-                called = true;
-                Ok(())
-            }),
-            Ok(())
-        );
-        assert!(called);
-    }
-
-    #[test]
-    fn primary_fallback_is_never_accepted_as_an_agent_display() {
-        assert!(prepare_owned_display(DisplayGeometry::default(), |_| {
-            panic!("must not configure a physical display")
-        })
-        .is_err());
-    }
-
-    #[test]
-    fn configuration_retry_is_bounded_and_only_for_cannot_complete() {
-        let ready = DisplayGeometry {
-            is_virtual: true,
-            ..DisplayGeometry::default()
-        };
-        let mut attempts = 0;
-        assert_eq!(
-            wait_for_display(Duration::from_secs(1), || {
-                attempts += 1;
-                Some(if attempts == 1 { Err(1001) } else { Ok(ready) })
-            }),
-            Some(ready)
-        );
-        assert_eq!(attempts, 2);
-        attempts = 0;
-        assert!(wait_for_display(Duration::from_secs(1), || {
-            attempts += 1;
-            Some(Err(1002))
-        })
-        .is_none());
-        assert_eq!(attempts, 1);
-        assert!(wait_for_display(Duration::ZERO, || Some(Err(1001))).is_none());
-    }
-}
-
 /// Create the agent display if needed and return its geometry once macOS has
 /// given it a size. `None` means no usable display: callers must not guess one.
 ///
@@ -153,4 +94,63 @@ pub fn release_display(app: &AppHandle) -> Result<(), String> {
         }));
     })
     .map_err(|_| "Computer use could not be closed.".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mirrored_display_is_extended_instead_of_only_waited_on() {
+        let mirrored = DisplayGeometry {
+            display_id: 113,
+            is_virtual: true,
+            width: 0.0,
+            height: 0.0,
+            ..DisplayGeometry::default()
+        };
+        let mut called = false;
+        assert_eq!(
+            prepare_owned_display(mirrored, |id| {
+                assert_eq!(id, 113);
+                called = true;
+                Ok(())
+            }),
+            Ok(())
+        );
+        assert!(called);
+    }
+
+    #[test]
+    fn primary_fallback_is_never_accepted_as_an_agent_display() {
+        assert!(prepare_owned_display(DisplayGeometry::default(), |_| {
+            panic!("must not configure a physical display")
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn configuration_retry_is_bounded_and_only_for_cannot_complete() {
+        let ready = DisplayGeometry {
+            is_virtual: true,
+            ..DisplayGeometry::default()
+        };
+        let mut attempts = 0;
+        assert_eq!(
+            wait_for_display(Duration::from_secs(1), || {
+                attempts += 1;
+                Some(if attempts == 1 { Err(1001) } else { Ok(ready) })
+            }),
+            Some(ready)
+        );
+        assert_eq!(attempts, 2);
+        attempts = 0;
+        assert!(wait_for_display(Duration::from_secs(1), || {
+            attempts += 1;
+            Some(Err(1002))
+        })
+        .is_none());
+        assert_eq!(attempts, 1);
+        assert!(wait_for_display(Duration::ZERO, || Some(Err(1001))).is_none());
+    }
 }

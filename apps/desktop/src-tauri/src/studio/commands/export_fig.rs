@@ -1,10 +1,11 @@
 //! Save the selected layers as a Figma `.fig` file; the shared export owner does the rest.
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use base64::Engine;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::export_job::{self, Export};
 use crate::studio::{
@@ -18,7 +19,7 @@ use crate::studio::{
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_export_fig(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     node_ids: Vec<String>,
@@ -28,7 +29,7 @@ pub(crate) async fn studio_export_fig(
         return Err(errors::invalid());
     };
     export_job::start(
-        &window,
+        &webview,
         &state,
         project_id,
         args,

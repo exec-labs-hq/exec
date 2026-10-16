@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-test.each(['managed-chat', 'task-chat', 'workspace'])('a suggestion for %s only prefills its draft and preserves subsequent edits', async (targetTabId) => {
+test.each(['managed-chat', 'task-chat', 'workspace'])('a prefill for %s preserves subsequent edits by default', async (targetTabId) => {
   await offer(null, targetTabId);
   await offer({ id: 1, targetTabId, text: 'Explore this project' }, targetTabId);
   expect(seen.input.text).toBe('Explore this project');
@@ -51,8 +51,21 @@ test.each(['managed-chat', 'task-chat', 'workspace'])('a suggestion for %s only 
 });
 
 test('a suggestion addressed to another managed chat cannot fill the active draft', async () => {
-  await offer({ id: 1, targetTabId: 'other-chat', text: 'Wrong destination' }, 'active-chat');
+  await offer({ id: 1, targetTabId: 'other-chat', text: 'Wrong destination', replace: true }, 'active-chat');
   expect(seen.input.text).toBe('');
   expect(handled).toHaveBeenCalledExactlyOnceWith({ id: 1, status: 'stale' });
+  expect(onSubmitText).not.toHaveBeenCalled();
+});
+
+test.each(['managed-chat', 'task-chat', 'workspace'])('welcome suggestions replace the %s draft without submitting', async (targetTabId) => {
+  await offer(null, targetTabId);
+  await act(async () => seen.input.onTextChange('My own draft'));
+  await offer({ id: 1, targetTabId, text: 'Plan a project', replace: true }, targetTabId);
+  expect(seen.input.text).toBe('Plan a project');
+  await offer({ id: 2, targetTabId, text: 'Design in Canvas', replace: true }, targetTabId);
+  expect(seen.input.text).toBe('Design in Canvas');
+  expect(handled.mock.calls.map(([ack]) => ack)).toEqual([
+    { id: 1, status: 'applied' }, { id: 2, status: 'applied' },
+  ]);
   expect(onSubmitText).not.toHaveBeenCalled();
 });

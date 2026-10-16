@@ -70,3 +70,5 @@ Run the one parallel gate runner (see `.agents/skills/fast-test-case-verify/SKIL
 ```bash
 bash scripts/agents/agent-verify --only core-typecheck,core-lint,core-protocol,core-test
 ```
+
+Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.

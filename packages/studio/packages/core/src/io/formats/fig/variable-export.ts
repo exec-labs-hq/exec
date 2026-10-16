@@ -14,6 +14,20 @@ import { fractionalPosition } from '@exec-studio/scene-graph/order-keys'
 
 import { safeColor } from '#core/kiwi/fig/node-change/serialize'
 
+export const MAX_EXPORT_FIG_SESSION_ID = 0xfffff
+export const MAX_VALID_FIG_LOCAL_ID = 0x7fffffff
+
+export function isExportableFigGuid(guid: GUID): boolean {
+  return (
+    Number.isInteger(guid.sessionID) &&
+    Number.isInteger(guid.localID) &&
+    guid.sessionID >= 0 &&
+    guid.sessionID <= MAX_EXPORT_FIG_SESSION_ID &&
+    guid.localID >= 0 &&
+    guid.localID <= MAX_VALID_FIG_LOCAL_ID
+  )
+}
+
 /**
  * Identity allocation shared by the two writers. The document exporter and the clipboard
  * both emit variables, modes and shared styles ahead of the nodes that reference them; when
@@ -50,13 +64,17 @@ export function assignVariableGuids(
   nodeSourceGuidValues: Set<string>,
   keepsGuid?: (id: string) => boolean
 ): void {
+  const keepExportable = (id: string) =>
+    /^\d+:\d+$/.test(id) &&
+    isExportableFigGuid(stringToGuid(id)) &&
+    (keepsGuid ? keepsGuid(id) : true)
   for (const [colId, col] of graph.variableCollections) {
     const colGuid = assignVariableGuid(
       colId,
       localIdCounter,
       assignedGuidValues,
       nodeSourceGuidValues,
-      keepsGuid
+      keepExportable
     )
     varIdToGuid.set(colId, colGuid)
     for (const mode of col.modes) {
@@ -65,7 +83,7 @@ export function assignVariableGuids(
         localIdCounter,
         assignedGuidValues,
         nodeSourceGuidValues,
-        keepsGuid
+        keepExportable
       )
       modeIdToGuid.set(mode.modeId, modeGuid)
     }
@@ -75,7 +93,7 @@ export function assignVariableGuids(
         localIdCounter,
         assignedGuidValues,
         nodeSourceGuidValues,
-        keepsGuid
+        keepExportable
       )
       varIdToGuid.set(varId, varGuid)
     }

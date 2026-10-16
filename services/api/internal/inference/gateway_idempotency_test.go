@@ -27,7 +27,7 @@ func newPurchaser(gate <-chan struct{}) *purchaser {
 		if gate != nil {
 			<-gate
 		}
-		return inference.DecisionResponse{ID: "gen-" + string(rune('0'+n)), Model: "typesafe/jev-1.13"}, nil
+		return inference.DecisionResponse{ID: "gen-" + string('0'+n), Model: "typesafe/jev-1.13"}, nil
 	}
 	return p
 }

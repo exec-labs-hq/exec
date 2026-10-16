@@ -3,6 +3,7 @@
 //! Publishing and repair are intentionally separate from the immutable skill
 //! catalog so filesystem ownership rules stay narrow and auditable.
 
+mod artifacts_guide;
 mod browse;
 mod canvas_guide;
 mod catalog;

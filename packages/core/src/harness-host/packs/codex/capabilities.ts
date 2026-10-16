@@ -104,6 +104,9 @@ export function mapItemToActivity(item: CodexThreadItem): MappedActivity | null 
     case CODEX_ITEM_TYPE.contextCompaction:
       return { label: 'Compacted its context' };
 
+    case CODEX_ITEM_TYPE.sleep:
+      return { label: describeSleep(item.durationMs) };
+
     default:
       // A new item type from a newer Codex. If it names a tool it is a tool
       // call (a native sub-agent spawn is the live example), so read it like
@@ -181,6 +184,22 @@ function describeChangeCount(changes: unknown): string | undefined {
 function clip(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   return value.length > DETAIL_MAX_CHARS ? `${value.slice(0, DETAIL_MAX_CHARS - 1)}\u2026` : value;
+}
+
+/**
+ * `Slept for 45s`, or plain `Slept` when Codex gave no usable duration.
+ *
+ * A sleep item carries nothing else, so the label is the whole row. A missing or
+ * nonsensical duration is left out rather than guessed.
+ */
+function describeSleep(durationMs: number | undefined): string {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs < 0) return 'Slept';
+  if (durationMs < 1000) return `Slept for ${Math.round(durationMs)}ms`;
+  const totalSeconds = Math.round(durationMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes === 0) return `Slept for ${seconds}s`;
+  return seconds === 0 ? `Slept for ${minutes}m` : `Slept for ${minutes}m ${seconds}s`;
 }
 
 /** `dynamicToolCall` -> `dynamic tool call`, for an unmapped item type. */

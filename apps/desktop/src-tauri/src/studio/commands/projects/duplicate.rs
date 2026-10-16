@@ -2,9 +2,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::super::admission;
 use crate::studio::state::StudioState;
@@ -15,7 +16,7 @@ use crate::studio::{
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_duplicate(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     project_id: String,
@@ -23,7 +24,7 @@ pub(crate) async fn studio_project_duplicate(
     title: String,
 ) -> Result<Value, ServiceError> {
     let title = files::title(&title)?.to_owned();
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, grant) =
         authority::project(&state, &project_id, Some(&client_id), deadline).await?;
     if grant.thread_id != thread_id {

@@ -18,6 +18,7 @@ export const INELIGIBLE_WORKSPACE_COMPOSER_KINDS = new Set([
   'browser',
   'computer',
   'output',
+  'artifact',
 ]);
 
 export function isComposerEligibleTabKind(kind: string | undefined | null): boolean {

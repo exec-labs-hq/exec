@@ -8,12 +8,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::harness_host::runtime::operations::canvas::{
     StudioCanvasHarnessClose, StudioCanvasHarnessRespond, StudioCanvasHarnessSend,
 };
 use exec_domain::reliability::ServiceError;
 use serde_json::Value;
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::admission;
 use super::canvas_reserve::{
@@ -60,7 +61,7 @@ async fn live_binding(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn canvas_harness_session_send(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     project_id: String,
@@ -68,7 +69,7 @@ pub(crate) async fn canvas_harness_session_send(
     text: String,
     effort: Option<String>,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (_, run_id, binding) =
         live_binding(&state, &thread_id, &project_id, &session_id, deadline).await?;
     let args = StudioCanvasHarnessSend {
@@ -90,7 +91,7 @@ pub(crate) async fn canvas_harness_session_send(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn canvas_harness_session_respond(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     project_id: String,
@@ -98,7 +99,7 @@ pub(crate) async fn canvas_harness_session_respond(
     native_request_id: String,
     response: Value,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (_, run_id, binding) =
         live_binding(&state, &thread_id, &project_id, &session_id, deadline).await?;
     let args = StudioCanvasHarnessRespond {
@@ -120,13 +121,13 @@ pub(crate) async fn canvas_harness_session_respond(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn canvas_harness_session_close(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     project_id: String,
     session_id: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     // G3: the retained project straight from the owner map. No `state.project(..)` (it calls
     // `require_epoch`) and no authority call.
     let project = state

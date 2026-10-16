@@ -187,6 +187,8 @@ and value; project/connection/deadline/I/O ownership and marker bytes are unchan
 | `studio_run_undo` | `{project_id, run_id}` | `{undone}` |
 | `studio_media_import` | `{project_id, client_id, source: "dialog" \| "clipboard" \| "drop", drop_token?, at? {x, y}, replace? {nodeId, fillIndex, expectedHash}}` | `StudioFileOperationStart` (dialog: starts native file selection; clipboard/drop can complete immediately. The UI never passes paths.) |
 | `studio_generate_image` | `{project_id, client_id, request}` | `{generationId, placeholders}` |
+| `studio_image_default` | `{}` | `{model: string \| null}`: this device's default image model for new canvases |
+| `studio_image_default_set` | `{model: string \| null}` | `{model}`: saves a model the catalog offers, or clears the choice with null; refused with `model_not_allowed` otherwise. A new canvas is created with it as its saved model; an existing canvas keeps its own |
 | `studio_image_models` | `{}` | catalog (section 5.2) |
 | `studio_fonts_list` | `{}` | `{families}` |
 | `studio_export_code` | `{project_id, node_id?, node_ids?, format: "jsx" \| "tailwind"}` | `{code}` (same exact-target union as host export.code) |

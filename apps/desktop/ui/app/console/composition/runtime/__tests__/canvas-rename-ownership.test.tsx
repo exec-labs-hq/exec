@@ -223,7 +223,7 @@ test('closing the Canvas an agent is working on confirms, stops it, then closes'
 });
 
 test('declining the confirmation keeps the run and the tab', async () => {
-  const confirm = stubConfirm(false);
+  stubConfirm(false);
   ports.canvasAgent.state.run = { tabId: 'canvas-1' };
   await close('canvas-1');
   expect(ports.canvasAgent.settleForTab).not.toHaveBeenCalled();
@@ -232,7 +232,7 @@ test('declining the confirmation keeps the run and the tab', async () => {
 });
 
 test('an unconfirmed stop keeps the tab open with reviewed copy', async () => {
-  const confirm = stubConfirm(true);
+  stubConfirm(true);
   ports.canvasAgent.state.run = { tabId: 'canvas-1' };
   ports.canvasAgent.settleForTab.mockResolvedValue(false);
   await close('canvas-1');

@@ -1,8 +1,8 @@
 //! Desktop startup and lifecycle composition.
 use crate::{
-    auth, browser, build_app_menu, computer, daemon_supervisor, doc, finish_application_setup,
-    handle_app_menu_event, handle_window_event, install_fatal_panic_hook, instance_lock,
-    maybe_trigger_fatal_test, qa, studio, workspace_paths, AppStatus, BridgeSlot,
+    artifacts, auth, browser, build_app_menu, computer, daemon_supervisor, doc,
+    finish_application_setup, handle_app_menu_event, handle_window_event, install_fatal_panic_hook,
+    instance_lock, maybe_trigger_fatal_test, qa, studio, workspace_paths, AppStatus, BridgeSlot,
 };
 use std::sync::Arc;
 use tauri::Manager;
@@ -68,6 +68,7 @@ pub(super) fn run() {
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
                 browser::release_all_tabs(webview.app_handle());
+                artifacts::page::commands::release_person_pages(webview.app_handle());
             }
         })
         .setup(move |app| {
@@ -170,6 +171,13 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
     app.manage(supervisor.clone());
     supervisor.start_in_background();
+
+    let artifacts_state = artifacts::state::ArtifactState::new(
+        app.handle().clone(),
+        auth_service.clone(),
+        supervisor.clone(),
+    );
+    app.manage(artifacts_state);
 
     let canvas = studio::state::StudioState::new(app.handle().clone(), auth_service, supervisor)
         .map_err(|_| std::io::Error::other("Exec could not prepare Canvas."))?;

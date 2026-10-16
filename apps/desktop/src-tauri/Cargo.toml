@@ -75,6 +75,7 @@ keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync
 zeroize = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 uuid = { version = "1", features = ["v4"] }
+percent-encoding = "2"
 rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
 # Content addressing for the conversation ledger: item content hashes and
 # content-addressed artifact paths (feature 2026-07-30-worktree-conversation-ledger).
@@ -98,6 +99,7 @@ window-vibrancy = "0.6"
 # code points, so truncating on them can split a flag, a family emoji, or an
 # accented letter. Unicode grapheme segmentation is the only correct boundary.
 unicode-segmentation = "1.13"
+unicode-normalization = "0.1"
 # Canvas watches owned project files and normalizes selected TTC/OTC font faces.
 notify = "8.2"
 ttf-parser = "0.25.1"
@@ -111,6 +113,7 @@ gethostname = "1.1"
 
 [dev-dependencies]
 exec-domain = { path = "crates/exec-domain", features = ["test-support"] }
+tauri = { version = "2", features = ["test"] }
 
 # Tests hand an in-memory CGImage to the capture encoder (src/computer/capture.rs).
 # Already in the build through core-graphics.

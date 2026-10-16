@@ -14,11 +14,12 @@ import { CodeEditor } from '../documents/code/public.js';
 import { OutputView } from '../documents/output/public.js';
 import { DocumentView } from '../documents/reader/public.js';
 import { DiffView } from '../diffs/public.js';
-import { TerminalView, type TerminalPromptAgent } from '../../terminal/public.js';
+import { TerminalView, type TerminalArtifactsPort, type TerminalPromptAgent } from '../../terminal/public.js';
 import { BrowserView } from '../browser/public.js';
 import { ComputerView } from '../computer/public.js';
 import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
 import { CanvasView, type CanvasViewProps } from '../../studio/public.js';
+import { ArtifactView } from '../../artifacts/public.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
@@ -58,6 +59,7 @@ export interface WorkspaceTabContentAdapterProps {
   onDiffSave: (tab: DiffWorkspaceTab) => Promise<void>;
   /** Close a terminal tab. The right-rail strip it used to minimise into is gone. */
   onCloseTerminal: (tabId: string) => void;
+  terminalArtifacts?: TerminalArtifactsPort | null;
   onActivateCanvas?: (tabId: string) => void;
   onCloseCanvas?: (tabId: string) => void;
   onPopOutCanvas?: (tabId: string) => void;
@@ -65,6 +67,12 @@ export interface WorkspaceTabContentAdapterProps {
   onIsCanvasFocused?: (tabId: string) => boolean;
   onCanvasFocusPrompt?: CanvasViewProps['onFocusPrompt'];
   onOpenCanvas?: CanvasViewProps['onOpenCanvas'];
+  onOpenArtifact?: (slug: string, artifactId?: string, draft?: boolean) => Promise<string | null>;
+  onRenameArtifact?: (tabId: string, title: string) => Promise<void>;
+  onSaveArtifactDraft?: (tabId: string, title?: string) => Promise<unknown>;
+  onDuplicateArtifact?: (tabId: string) => Promise<void>;
+  onSelectArtifactVersion?: (tabId: string, versionId: string | null) => void;
+  onRestoreArtifactVersion?: (tabId: string, versionId: string) => Promise<void>;
   onNavigate: (target: string) => void;
   onBrowserPageChange?: (tabId: string, page: { url: string; title: string }) => void;
   onOpenBrowserUrl?: (url: string) => void;
@@ -99,6 +107,7 @@ export function WorkspaceTabContentAdapter({
   onDiffChange,
   onDiffSave,
   onCloseTerminal,
+  terminalArtifacts,
   onActivateCanvas,
   onCloseCanvas,
   onPopOutCanvas,
@@ -106,6 +115,12 @@ export function WorkspaceTabContentAdapter({
   onIsCanvasFocused,
   onCanvasFocusPrompt,
   onOpenCanvas,
+  onOpenArtifact,
+  onRenameArtifact,
+  onSaveArtifactDraft,
+  onDuplicateArtifact,
+  onSelectArtifactVersion,
+  onRestoreArtifactVersion,
   onSnapshotLoaded,
   onNavigate,
   onBrowserPageChange,
@@ -181,6 +196,21 @@ export function WorkspaceTabContentAdapter({
     return <CanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />;
   }
   if (tab.kind === 'computer') return <ComputerView key={tab.id} tab={tab} />;
+  if (tab.kind === 'artifact') {
+    return (
+      <ArtifactView
+        key={tab.id}
+        tab={tab}
+        onOpenArtifact={onOpenArtifact}
+        onRenameArtifact={onRenameArtifact}
+        onSaveDraft={onSaveArtifactDraft}
+        onDuplicate={onDuplicateArtifact}
+        onSelectVersion={onSelectArtifactVersion}
+        onRestoreVersion={onRestoreArtifactVersion}
+        onOpenLink={onOpenBrowserUrl ?? workspaceFileLinks?.openBrowserUrl}
+      />
+    );
+  }
   if (tab.kind === 'terminal') {
     return (
       <TerminalView
@@ -192,6 +222,7 @@ export function WorkspaceTabContentAdapter({
         launch={tab.launch}
         workerOutcome={tab.workerOutcome}
         pausedByArchive={tab.pausedByArchive}
+        artifacts={terminalArtifacts}
         onClose={() => onCloseTerminal(tab.id)}
         onOpenBrowserUrl={onOpenBrowserUrl ?? workspaceFileLinks?.openBrowserUrl}
       />

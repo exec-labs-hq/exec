@@ -1,5 +1,4 @@
 import React from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
 import { BackGlyph } from '../../../components/icons/index.js';
 import {
   SettingsButton,

@@ -86,12 +86,11 @@ pub fn computer_take_over(app: AppHandle, state: State<'_, ComputerState>) -> Re
     if !state.is_current(revision) {
         return Err("Computer use changed while taking control.".into());
     }
-    if let Some(ref app_name) = target_app {
-        if is_safe_app_name(app_name) {
-            if !window::move_front_window(app_name, 120, 120) || !focus::bring_to_front(app_name) {
-                return Err("The application could not be moved to your desktop.".into());
-            }
-        }
+    if target_app.as_deref().is_some_and(|app_name| {
+        is_safe_app_name(app_name)
+            && (!window::move_front_window(app_name, 120, 120) || !focus::bring_to_front(app_name))
+    }) {
+        return Err("The application could not be moved to your desktop.".into());
     }
 
     eprintln!("[computer-use] Human took over control of the computer.");
@@ -144,24 +143,6 @@ fn sandbox_coordinates(geometry: &DisplayGeometry) -> Result<(i32, i32), String>
     Ok(window::sandbox_origin(geometry))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn returning_control_refuses_primary_or_unready_displays() {
-        let primary = DisplayGeometry::default();
-        assert!(sandbox_coordinates(&primary).is_err());
-        assert!(sandbox_coordinates(&DisplayGeometry {
-            is_virtual: true,
-            width: 0.0,
-            height: 0.0,
-            ..primary
-        })
-        .is_err());
-    }
-}
-
 /// Broadcast an open request to open the 60% split mirror tab in the Console.
 pub fn broadcast_open(
     app: &AppHandle,
@@ -183,4 +164,22 @@ pub fn broadcast_open(
 pub fn broadcast_action(app: &AppHandle, payload: serde_json::Value) -> Result<(), String> {
     app.emit("computer://action", payload)
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returning_control_refuses_primary_or_unready_displays() {
+        let primary = DisplayGeometry::default();
+        assert!(sandbox_coordinates(&primary).is_err());
+        assert!(sandbox_coordinates(&DisplayGeometry {
+            is_virtual: true,
+            width: 0.0,
+            height: 0.0,
+            ..primary
+        })
+        .is_err());
+    }
 }

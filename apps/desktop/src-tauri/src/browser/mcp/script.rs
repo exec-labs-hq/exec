@@ -25,8 +25,9 @@ pub(super) fn snapshot_expression(id: &str) -> String {
     format!(
         r#"(function(id){{
     try {{
-        const title = document.title || '';
-        const url = location.href;
+        const title = (document.title || '').slice(0, 1024);
+        const url = location.href.slice(0, 2048);
+        const field = value => typeof value === 'string' ? value.slice(0, 1024) : value;
         const selector = 'a, button, input, select, textarea, [role="button"], [role="link"], [role="checkbox"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])';
         const rawElements = Array.from(document.querySelectorAll(selector));
         const visible = [];
@@ -51,11 +52,11 @@ pub(super) fn snapshot_expression(id: &str) -> String {
                 tag: tag,
                 type: type || undefined,
                 text: text || undefined,
-                id: el.id || undefined,
-                name: el.name || undefined,
-                href: (tag === 'a' ? el.getAttribute('href') : undefined) || undefined,
+                id: field(el.id) || undefined,
+                name: field(el.name) || undefined,
+                href: field(tag === 'a' ? el.getAttribute('href') : undefined) || undefined,
                 disabled: el.disabled || el.getAttribute('aria-disabled') === 'true' || undefined,
-                value: (tag === 'input' || tag === 'textarea' ? shown : undefined) || undefined
+                value: field(tag === 'input' || tag === 'textarea' ? shown : undefined) || undefined
             }});
         }}
         return {{ id: id, ok: true, title: title, url: url, elements: visible, count: visible.length }};
@@ -136,9 +137,10 @@ pub(super) fn click_expression(
         const opts = {{ bubbles: true, cancelable: true, view: window }};
         el.dispatchEvent(new MouseEvent('mousedown', opts));
         el.dispatchEvent(new MouseEvent('mouseup', opts));
-        el.dispatchEvent(new MouseEvent('click', opts));
         if (typeof el.click === 'function') {{
             el.click();
+        }} else {{
+            el.dispatchEvent(new MouseEvent('click', opts));
         }}
 
         return {{

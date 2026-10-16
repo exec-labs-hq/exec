@@ -96,7 +96,7 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
     // Tauri's show() makes a key window on macOS even without set_focus().
     // Auth refreshes may show either window after isolated startup finishes.
     for label in ["console", "auth"] {
-        let window = app.get_webview_window(label).ok_or("QA window missing")?;
+        let window = app.get_window(label).ok_or("QA window missing")?;
         window
             .set_focusable(false)
             .map_err(|error| error.to_string())?;
@@ -129,7 +129,7 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
             } else {
                 "console"
             };
-            if let Some(window) = handle.get_webview_window(other) {
+            if let Some(window) = handle.get_window(other) {
                 let _ = window.hide();
             }
             server::start(handle.clone(), display)

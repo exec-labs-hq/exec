@@ -52,7 +52,7 @@ impl TargetWindow {
 
 #[cfg(target_os = "macos")]
 #[allow(dead_code)] // Called only by the opt-in C0 native probe.
-mod target {
+mod macos {
     use core_foundation::base::{CFType, TCFType, TCFTypeRef};
     use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
     use core_foundation::number::CFNumber;
@@ -148,14 +148,14 @@ mod target {
 #[cfg(target_os = "macos")]
 #[allow(dead_code)] // Exposed for the opt-in C0 native probe only.
 pub(crate) fn resolve_target(pid: i32) -> Option<TargetWindow> {
-    target::resolve(pid)
+    macos::resolve(pid)
 }
 
 /// Whether the target still names the same running process and visible window.
 #[cfg(target_os = "macos")]
 #[allow(dead_code)] // Exposed for the opt-in C0 native probe only.
 pub(crate) fn is_current_target(target: TargetWindow) -> bool {
-    target::is_current(target)
+    macos::is_current(target)
 }
 
 #[cfg(not(target_os = "macos"))]

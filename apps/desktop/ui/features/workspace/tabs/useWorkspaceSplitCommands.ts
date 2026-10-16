@@ -54,7 +54,9 @@ export function useWorkspaceSplitCommands({
           ? { group: 'canvas' as const }
           : movingTab.kind === 'browser'
             ? { group: 'browser' as const }
-            : {}),
+            : movingTab.kind === 'artifact'
+              ? { group: 'artifact' as const }
+              : {}),
       },
       false,
     ));

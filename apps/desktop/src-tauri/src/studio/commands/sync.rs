@@ -1,22 +1,23 @@
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::{admission, call};
 use crate::studio::{authority, host::errors, state::StudioState};
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_sync_push(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
     update: String,
     origin: Value,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, grant) =
         authority::project(&state, &project_id, Some(&client_id), deadline).await?;
     let origin = super::person_origin::person_origin(&grant.actor, &client_id, &origin)?;
@@ -36,19 +37,19 @@ pub(crate) async fn studio_sync_push(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_close(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
 ) -> Result<Value, ServiceError> {
-    let (_deadline, _admission) = admission(&window, &state).await?;
+    let (_deadline, _admission) = admission(&webview, &state).await?;
     state.retire_client(&project_id, &client_id)?;
     Ok(json!({}))
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_viewport_report(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
@@ -56,7 +57,7 @@ pub(crate) async fn studio_viewport_report(
     rect: Value,
     obstacles: Option<Vec<Value>>,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, _) = authority::project(&state, &project_id, Some(&client_id), deadline).await?;
     super::id(&page_id)?;
     let obstacles = super::viewport_input::validate(&rect, obstacles)?;
@@ -75,13 +76,13 @@ pub(crate) async fn studio_viewport_report(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_selection_report(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
     node_ids: Vec<String>,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, _) = authority::project(&state, &project_id, Some(&client_id), deadline).await?;
     if node_ids.len() > 1_000 || node_ids.iter().any(|id| super::id(id).is_err()) {
         return Err(errors::invalid());
@@ -100,14 +101,14 @@ pub(crate) async fn studio_selection_report(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_undo(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
     state_vector: Option<String>,
 ) -> Result<Value, ServiceError> {
     history(
-        &window,
+        &webview,
         &state,
         project_id,
         client_id,
@@ -119,14 +120,14 @@ pub(crate) async fn studio_undo(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_redo(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
     client_id: String,
     state_vector: Option<String>,
 ) -> Result<Value, ServiceError> {
     history(
-        &window,
+        &webview,
         &state,
         project_id,
         client_id,
@@ -137,14 +138,14 @@ pub(crate) async fn studio_redo(
 }
 
 async fn history(
-    window: &WebviewWindow,
+    webview: &CallerWebview,
     state: &Arc<StudioState>,
     project_id: String,
     client_id: String,
     state_vector: Option<String>,
     operation: &str,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(window, state).await?;
+    let (deadline, _admission) = admission(webview, state).await?;
     if let Some(vector) = &state_vector {
         super::validate_update(vector)?;
     }

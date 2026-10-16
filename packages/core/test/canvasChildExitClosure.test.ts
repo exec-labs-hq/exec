@@ -14,6 +14,7 @@ import test from 'node:test';
 import { AdapterStartupCleanupError } from '../src/harness-host/adapter.js';
 import { AcpChildProcess } from '../src/harness-host/transport/acp.js';
 import { ChildProcessChannel } from '../src/harness-host/transport/childProcessChannel.js';
+import { MAX_LF_RECORD_BYTES } from '../src/harness-host/transport/lfLineReader.js';
 import {
   canvasRequest, codexFixture, finiteChild, ordinaryRequest, ticks, withCanvasEnvironment,
 } from './canvasChildExitFixture.js';
@@ -47,7 +48,7 @@ test('a logical event-ingestion failure does not release the Canvas owner before
     const f = codexFixture(['SIGKILL']); // ignores the SIGTERM sent by the logical failure
     const ready = await f.adapter.create(canvasRequest());
     try {
-      f.child.stdout.write('x'.repeat(1_048_577)); // unterminated record: logical exit, not physical
+      f.child.stdout.write('x'.repeat(MAX_LF_RECORD_BYTES + 1)); // logical exit, not physical
       await ticks();
       assert.deepEqual(f.child.signals, ['SIGTERM']);
       assert.equal(f.child.alive, true, 'precondition: the logical exit left the child running');

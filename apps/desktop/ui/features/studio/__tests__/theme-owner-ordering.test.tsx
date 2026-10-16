@@ -73,7 +73,12 @@ let projects: RestoreProjects;
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let gate: { promise: Promise<void>; release: () => void } | null = null;
-const quiet = () => act(async () => { for (let turn = 0; turn < 15; turn++) await new Promise((resolve) => setTimeout(resolve, 0)); });
+let pendingOpen: Promise<unknown> | null = null;
+const quiet = () => act(async () => {
+  await Promise.resolve();
+  if (pendingOpen) await pendingOpen.catch(() => {});
+  for (let turn = 0; turn < 15; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+});
 const mount = (strict = false) => {
   const tab = projects.tab("a", "thread-a");
   const tree = (
@@ -95,12 +100,19 @@ beforeEach(async () => {
   surface.mounts = []; surface.requestRender.mockReset();
   events.clear();
   let release!: () => void;
-  const current = { promise: new Promise<void>((resolve) => { release = resolve; }), release: () => release() };
+  let released = false;
+  pendingOpen = null;
+  const current = { promise: new Promise<void>((resolve) => { release = resolve; }), release: () => { released = true; release(); } };
   gate = current;
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   fx = await createNativeHostFixture();                                  // assigned BEFORE the next await so teardown can dispose it
   projects = await prepareProjects(fx, ["a"]);
-  native.open.mockImplementation(async (args) => { await current.promise; return projects.open(args); });
+  native.open.mockImplementation(async (args) => {
+    await current.promise;
+    const call = projects.open(args);
+    if (released) pendingOpen = call;
+    return call;
+  });
   native.close.mockImplementation((args) => projects.close(args));
   native.push.mockImplementation((args) => projects.push(args));
 });

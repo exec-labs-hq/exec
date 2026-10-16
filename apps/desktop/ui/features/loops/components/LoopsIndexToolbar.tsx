@@ -1,6 +1,5 @@
 import { Selector } from '@astryxdesign/core/Selector';
 
-import { Toolbar } from './LoopSurfaceLayout.js';
 import { SearchField } from './LoopSurfaceControls.js';
 
 export function LoopsIndexToolbar({

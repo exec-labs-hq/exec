@@ -28,6 +28,7 @@ pub mod session_sync;
 #[cfg(test)]
 mod session_tests;
 mod transitions;
+mod workspace_session;
 
 pub use callback_dispatch::enqueue_browser_callback;
 use chrono::Utc;
@@ -43,6 +44,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
+pub(crate) use workspace_session::{require_workspace_epoch, require_workspace_session};
 
 /// Owns the shared Clerk client and in-memory API session for both webviews.
 pub struct AuthService {

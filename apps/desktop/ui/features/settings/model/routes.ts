@@ -4,6 +4,7 @@ export const SETTINGS_TAB_IDS = [
   'agents',
   'orchestration',
   'browser',
+  'generation',
   'notifications',
   'skills',
   'memory',

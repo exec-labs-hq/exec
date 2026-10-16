@@ -1,0 +1,58 @@
+name: desktop-ui
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop-ui:
+    name: Desktop UI (React + TypeScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            packages/core/package-lock.json
+            packages/studio/package-lock.json
+            apps/desktop/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../../packages/core ci
+          npm --prefix ../../packages/studio ci
+          npm ci
+
+      - name: Check CI workflow contracts
+        run: node --test ../../scripts/agents/ci-workflows.test.mjs
+
+      - name: Lint (strict zero-warnings)
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run UI unit and integration tests
+        run: npm run test:ui
+
+      - name: Build production UI bundle
+        run: npx vite build --outDir /tmp/exec-desktop-dist --emptyOutDir

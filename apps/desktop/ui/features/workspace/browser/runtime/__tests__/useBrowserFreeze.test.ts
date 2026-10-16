@@ -45,3 +45,24 @@ test('any open modal covers the page even when it does not overlap it', () => {
   document.body.append(modal);
   expect(isPageCovered(target)).toBe(true);
 });
+
+test('an error notice or alert overlapping the page covers it, while one in another pane does not', () => {
+  const target = page();
+  const inLeftPane = box(document.createElement('div'), 12, 48, 160, 72);
+  inLeftPane.setAttribute('data-error-notice', '');
+  const leftAlert = box(document.createElement('div'), 12, 140, 160, 48);
+  leftAlert.setAttribute('role', 'alert');
+  document.body.append(inLeftPane, leftAlert);
+  expect(isPageCovered(target)).toBe(false);
+
+  const floatingError = box(document.createElement('div'), 120, 48, 520, 88);
+  floatingError.setAttribute('data-error-notice', '');
+  document.body.append(floatingError);
+  expect(isPageCovered(target)).toBe(true);
+
+  floatingError.remove();
+  const floatingAlert = box(document.createElement('div'), 240, 48, 420, 64);
+  floatingAlert.setAttribute('role', 'alert');
+  document.body.append(floatingAlert);
+  expect(isPageCovered(target)).toBe(true);
+});

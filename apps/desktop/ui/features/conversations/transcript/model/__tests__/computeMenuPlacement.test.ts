@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   computeMenuPlacement,
   MENU_DEFAULT_WIDTH,
-  MENU_ESTIMATED_HEIGHT,
   MENU_GAP,
   MENU_MAX_HEIGHT,
-  MENU_MIN_HEIGHT,
   type AnchorRect,
   type ViewportBounds,
 } from '../computeMenuPlacement.js';

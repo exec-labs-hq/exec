@@ -24,7 +24,7 @@ export interface HomePageProps {
 
 /** Feature-owned Home screen with final Workspace contracts. */
 export function HomePage({
-  workspace,
+  workspace: _workspace,
   composer,
   hostSelector,
   onOpenRepository,

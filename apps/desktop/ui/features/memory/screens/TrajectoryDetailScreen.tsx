@@ -35,7 +35,7 @@ import { JudgementSummary } from '../components/JudgementSummary.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
 import { TRAJECTORY_EVENT_PAGE_SIZE, useTrajectoryDetail } from '../runtime/useTrajectoryDetail.js';
 import { formatDateRange } from '../model/time.js';
-import { resolveTrajectoryStatus, trajectoryOutcome, trajectoryTitle } from '../model/trajectory-display.js';
+import { resolveTrajectoryStatus, trajectoryTitle } from '../model/trajectory-display.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 
 export interface TrajectoryDetailScreenProps {

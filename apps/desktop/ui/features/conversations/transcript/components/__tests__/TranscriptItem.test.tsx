@@ -164,3 +164,35 @@ test('a request with neither a pending nor a settled decision renders nothing', 
   await render(item({ id: 'decision_3', kind: 'question', source: 'host' }));
   expect(host.textContent).toBe('');
 });
+
+test('a recorded decision keeps its answer visible and reveals complete request details on demand', async () => {
+  await render(item({ kind: 'approval_request', source: 'host' }), undefined, {
+    kind: 'approval', itemId: 'item_1', prompt: 'Run this command?',
+    summary: 'python3 scripts/weather.py --output reports/forecast.json', answer: 'Deny',
+  });
+
+  const disclosure = host.querySelector('details');
+  expect(disclosure).not.toBeNull();
+  expect(disclosure?.open).toBe(false);
+  expect(disclosure?.querySelector('summary')?.textContent).toContain('Deny');
+  await act(async () => host.querySelector('summary')?.click());
+  expect(disclosure?.open).toBe(true);
+  expect(disclosure?.querySelector('pre')?.textContent).toBe('python3 scripts/weather.py --output reports/forecast.json');
+});
+
+test('a pending denial is explicit and only submits after confirmation', async () => {
+  await render(item({ kind: 'approval_request', source: 'host' }), {
+    kind: 'approval', itemId: 'item_1', request: {
+      kind: 'approval_request', nativeRequestId: 'request_1', title: 'Run this command?', summary: 'npm run build',
+      options: [{ id: 'allow', label: 'Allow once', allows: true }, { id: 'deny', label: 'Deny', allows: false }],
+    },
+  });
+  const submit = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Continue')!;
+  expect(submit.disabled).toBe(true);
+  const deny = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes('Deny'))!;
+  await act(async () => deny.click());
+  expect(deny.getAttribute('aria-checked')).toBe('true');
+  expect(mocks.onRespond).not.toHaveBeenCalled();
+  await act(async () => submit.click());
+  expect(mocks.onRespond).toHaveBeenCalledWith('request_1', { decision: 'deny', allow: false });
+});

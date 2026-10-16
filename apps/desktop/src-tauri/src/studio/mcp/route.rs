@@ -161,6 +161,16 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
         "canvas_read" => tool_call("read_canvas_tree", false),
         "canvas_describe" => tool_call("describe_canvas_nodes", false),
         "canvas_query" => tool_call("query_canvas_nodes", false),
+        // A host operation, not a curated tool: it reads the person's reported selection and edits nothing.
+        "canvas_selection" => plan(
+            Call::Op {
+                op: "selection.read",
+                args: Value::Object(Map::new()),
+            },
+            None,
+            false,
+            Output::Value,
+        ),
         "canvas_get_jsx" => tool_call("get_jsx", false),
         "canvas_render_jsx" => tool_call("render", true),
         "canvas_create_frame" => tool_call("create_canvas_frame", true),

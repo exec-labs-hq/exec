@@ -1,10 +1,11 @@
 //! Native file selection grants paths only to a retained finite operation.
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
 use tauri::ipc::Request;
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::admission;
 use crate::studio::{
@@ -14,7 +15,7 @@ use crate::studio::{
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_media_import(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     request: Request<'_>,
 ) -> Result<Value, ServiceError> {
@@ -32,7 +33,7 @@ pub(crate) async fn studio_media_import(
         at.as_ref(),
         replace.as_ref(),
     )?;
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, grant) =
         authority::project(&state, &project_id, Some(&client_id), deadline).await?;
     let generation = project

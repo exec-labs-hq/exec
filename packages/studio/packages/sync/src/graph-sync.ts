@@ -13,12 +13,11 @@ import {
   writeRootEntries,
   type YNodes
 } from './shared-tree/fields'
-import { migrateLegacyLayers, TREE_MIGRATION_ORIGIN } from './shared-tree/migration'
+import { migrateLegacyLayers } from './shared-tree/migration'
 import {
   applySharedTree,
   createLocalEdit,
   createSharedTree,
-  isLocalEditEmpty,
   keepSharedLayers,
   pageOf,
   recordLocalLayers,

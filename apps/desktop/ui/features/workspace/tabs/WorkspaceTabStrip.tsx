@@ -18,6 +18,7 @@ export interface WorkspaceTabStripProps {
   onNewMarkdown: () => void;
   onNewBrowser: () => void;
   onNewCanvas: () => void;
+  onNewArtifact?: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
   onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;
   onManageAgents: () => void;
@@ -58,6 +59,7 @@ export function WorkspaceTabStrip({
   onNewMarkdown,
   onNewBrowser,
   onNewCanvas,
+  onNewArtifact,
   onNewHarnessChat,
   onNewTerminalAgent,
   onManageAgents,
@@ -198,6 +200,7 @@ export function WorkspaceTabStrip({
         onNewMarkdown={onNewMarkdown}
         onNewBrowser={onNewBrowser}
         onNewCanvas={onNewCanvas}
+        onNewArtifact={onNewArtifact}
         onNewHarnessChat={onNewHarnessChat}
         onNewTerminalAgent={onNewTerminalAgent}
         onManageAgents={onManageAgents}

@@ -10,22 +10,40 @@ pub(crate) use open::*;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::admission;
 use crate::studio::{authority, file_io, files, host::errors, manifest, state::StudioState};
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_create(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     title: String,
     draft: Option<bool>,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    create_project(webview, state, thread_id, title, draft)
+        .await
+        .inspect_err(|error| {
+            eprintln!(
+                "[canvas-create] failed code={} retryable={}",
+                error.code, error.retryable
+            );
+        })
+}
+
+async fn create_project(
+    webview: CallerWebview,
+    state: State<'_, Arc<StudioState>>,
+    thread_id: String,
+    title: String,
+    draft: Option<bool>,
+) -> Result<Value, ServiceError> {
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let grant = authority::authorize(&state, &thread_id, deadline).await?;
     let before_effect = |deadline| {
         let state = state.inner().clone();
@@ -52,12 +70,12 @@ pub(crate) async fn studio_project_create(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_project_list(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     draft: Option<bool>,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let grant = authority::authorize(&state, &thread_id, deadline).await?;
     let checked = grant.clone();
     let root = files::Root::from_draft_flag(draft);

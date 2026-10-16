@@ -1,4 +1,3 @@
-import { promises as fs } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, vi } from "vitest";

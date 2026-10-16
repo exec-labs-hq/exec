@@ -28,9 +28,9 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 325);
+  assert.equal(inventory.command_count, 348);
   assert.equal(inventory.core_command_count, 207);
-  assert.equal(inventory.shell_command_count, 118);
+  assert.equal(inventory.shell_command_count, 141);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
   assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 207);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'authorize_studio_worktree'), {
@@ -45,7 +45,7 @@ test('the derived command inventory matches the authored operations contract', a
     name: 'memory_conflict_resolve', scope: 'core', lane: 'unary', area: 'memory',
   });
   const studio = inventory.commands.filter((command) => command.area === 'studio');
-  assert.equal(studio.length, 35);
+  assert.equal(studio.length, 37);
   assert.ok(studio.every((command) => command.scope === 'shell' && command.lane === 'shell'));
   for (const name of [
     'studio_project_create', 'studio_project_open', 'studio_file_operation_cancel', 'studio_font_bytes',

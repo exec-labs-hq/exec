@@ -22,6 +22,7 @@ export { TerminalPane } from './components/TerminalPane.js';
 export type { TerminalPaneProps } from './components/TerminalPane.js';
 export { TerminalView } from './components/TerminalView.js';
 export type { TerminalViewProps } from './components/TerminalView.js';
+export type { TerminalArtifact, TerminalArtifactsPort } from './model/artifacts.js';
 export { restartTerminalSession, useTerminalSessionState } from './runtime/useTerminalSessionState.js';
 export {
   launchableTerminalAgents,

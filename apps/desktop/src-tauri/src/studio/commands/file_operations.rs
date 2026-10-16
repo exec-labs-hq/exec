@@ -1,19 +1,20 @@
 use std::sync::Arc;
 
+use crate::ui_webview::CallerWebview;
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
-use tauri::{State, WebviewWindow};
+use tauri::State;
 
 use super::admission;
 use crate::studio::{authority, state::StudioState};
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_file_operation_result(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     operation_token: String,
 ) -> Result<Value, ServiceError> {
-    let (deadline, _admission) = admission(&window, &state).await?;
+    let (deadline, _admission) = admission(&webview, &state).await?;
     let operation = state
         .file_operations
         .get(&operation_token, state.auth.transition_epoch())?;
@@ -27,11 +28,11 @@ pub(crate) async fn studio_file_operation_result(
 
 #[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_file_operation_cancel(
-    window: WebviewWindow,
+    webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     operation_token: String,
 ) -> Result<Value, ServiceError> {
-    let (_deadline, _admission) = admission(&window, &state).await?;
+    let (_deadline, _admission) = admission(&webview, &state).await?;
     let operation = state
         .file_operations
         .get(&operation_token, state.auth.transition_epoch())?;

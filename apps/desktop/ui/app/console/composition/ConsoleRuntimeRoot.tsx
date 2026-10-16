@@ -1,5 +1,6 @@
 import { updateCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
+import { ArtifactDraftCloseDialog } from '../../../features/artifacts/public.js';
 import { StudioWorkspaceProvider } from '../../../features/studio/public.js';
 import { ConsoleRuntimeFeatures } from './ConsoleRuntimeFeatures.js';
 import { useConsoleRootState } from './runtime/useConsoleRootState.js';
@@ -20,6 +21,7 @@ export function ConsoleRuntimeRoot(): React.JSX.Element {
       onTabChange={({ tabId, ...change }) => workspace.setWorkspaceTabs((current) => updateCanvasTab(current, tabId, change))}
     >
       <ConsoleRuntimeContent root={root} workspace={workspace} />
+      <ArtifactDraftCloseDialog />
     </StudioWorkspaceProvider>
   );
 }

@@ -17,7 +17,7 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace 
     <LiveTaskChat
       conversationId={conversationId}
       onCompose={(text) => {
-        conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
+        conversation.postComposerDraftRequest({ targetTabId: conversationId, text, replace: true });
         conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
       }}
       initialSnapshot={conversation.activeTaskSnapshot}

@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 
 import { ChildProcessChannel } from '../src/harness-host/transport/childProcessChannel.js';
+import { MAX_LF_RECORD_BYTES } from '../src/harness-host/transport/lfLineReader.js';
 
 test('native stdout does not advance past a backpressured durable handler', async () => {
   const child = new EventEmitter() as EventEmitter & {
@@ -83,6 +84,49 @@ test('a failed durable handler stops the native process before later output is o
   assert.deepEqual(exits, ['Exec could not save the agent response']);
 });
 
+/**
+ * Live incident: a Codex agent typed 1 MiB + 1 byte into a browser field. Codex
+ * echoed those tool arguments in one `item/started` line, the old 1 MiB cap
+ * killed Codex, and the user saw "Task could not finish". A legitimate large
+ * protocol record must reach the handler and leave the process running.
+ */
+test('a large terminated native protocol record is delivered, not fatal', async () => {
+  const child = new EventEmitter() as EventEmitter & {
+    stdin: PassThrough;
+    stdout: PassThrough;
+    stderr: PassThrough;
+    kill: (signal?: NodeJS.Signals) => boolean;
+    pid: number;
+  };
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  const signals: Array<NodeJS.Signals | undefined> = [];
+  child.kill = (signal) => {
+    signals.push(signal);
+    return true;
+  };
+  child.pid = 47;
+  const channel = new ChildProcessChannel({
+    command: 'fixture-agent',
+    cwd: '/tmp',
+    logTag: 'fixture',
+    spawnFn: () => child as never,
+  });
+  const sizes: number[] = [];
+  channel.onLine((line) => {
+    sizes.push(line.length);
+  });
+  const record = JSON.stringify({ method: 'item/started', params: { arguments: { text: ' '.repeat(1_048_577) } } });
+
+  child.stdout.write(`${record}\n`);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(sizes, [record.length]);
+  assert.deepEqual(signals, []);
+  child.emit('exit', 0, null);
+});
+
 test('an unterminated native protocol record is bounded before it can retain arbitrary memory', async () => {
   const child = new EventEmitter() as EventEmitter & {
     stdin: PassThrough;
@@ -109,7 +153,7 @@ test('an unterminated native protocol record is bounded before it can retain arb
   const exits: string[] = [];
   channel.onExit((reason) => exits.push(reason));
 
-  child.stdout.write('x'.repeat(1_048_577));
+  child.stdout.write('x'.repeat(MAX_LF_RECORD_BYTES + 1));
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(signals, ['SIGTERM']);
@@ -142,7 +186,7 @@ test('an unterminated stderr diagnostic record is bounded and terminates the chi
   const exits: string[] = [];
   channel.onExit((reason) => exits.push(reason));
 
-  child.stderr.write('x'.repeat(1_048_577));
+  child.stderr.write('x'.repeat(MAX_LF_RECORD_BYTES + 1));
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(signals, ['SIGTERM']);

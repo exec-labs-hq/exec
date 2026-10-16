@@ -194,6 +194,12 @@ function kinds(events: Recorded[]): string[] {
   return events.map((entry) => entry.event.kind);
 }
 
+function approvalIdOf(events: Recorded[]): string {
+  const approval = events.findLast((entry) => entry.event.kind === 'approval_request');
+  assert(approval, 'an approval card must be emitted');
+  return (approval.event as { nativeRequestId: string }).nativeRequestId;
+}
+
 // --- lifecycle ---------------------------------------------------------------
 
 test('creating a session performs the real Codex handshake in the given worktree', async () => {
@@ -1059,6 +1065,32 @@ test('a blocking approval request becomes an approval card', async () => {
   );
 });
 
+/**
+ * Live incident: Exec restarted Codex for the same conversation, and the new
+ * process numbered its first approval `0` again. The ledger keeps event ids for
+ * the whole conversation, so the second card was dropped as a replay and Codex
+ * waited forever for an answer the user was never asked for.
+ */
+test('an approval from a restarted Codex process gets a fresh identity', async () => {
+  const approvalAfterOpen = async () => {
+    const harness = setup();
+    await open(harness);
+    harness.events.length = 0;
+    harness.channel.replay(
+      JSON.stringify({ id: 0, method: 'item/commandExecution/requestApproval', params: { command: 'ls' } }),
+    );
+    const recorded = harness.events[0];
+    assert(recorded);
+    return { eventId: recorded.eventId, nativeRequestId: (recorded.event as { nativeRequestId: string }).nativeRequestId };
+  };
+
+  const first = await approvalAfterOpen();
+  const second = await approvalAfterOpen();
+
+  assert.notEqual(second.eventId, first.eventId, 'the ledger must not drop the second card as a replay');
+  assert.notEqual(second.nativeRequestId, first.nativeRequestId, 'the recorded answer must not collide either');
+});
+
 test('an approved decision is sent back on the blocking request id', async () => {
   const harness = setup();
   const ready = await open(harness);
@@ -1070,7 +1102,7 @@ test('an approved decision is sent back on the blocking request id', async () =>
     }),
   );
 
-  await harness.adapter.respond(ready.session, 'approval-42', { decision: 'accept' });
+  await harness.adapter.respond(ready.session, approvalIdOf(harness.events), { decision: 'accept' });
 
   const reply = harness.channel.sent.at(-1) as { id: number; result: { decision: string } };
   assert.equal(reply.id, 42);
@@ -1091,7 +1123,7 @@ test('a malformed or absent decision is treated as a denial', async () => {
       JSON.stringify({ id: 7, method: 'item/fileChange/requestApproval', params: {} }),
     );
 
-    await harness.adapter.respond(ready.session, 'approval-7', response as Record<string, unknown>);
+    await harness.adapter.respond(ready.session, approvalIdOf(harness.events), response as Record<string, unknown>);
 
     const reply = harness.channel.sent.at(-1) as { result: { decision: string } };
     assert.equal(reply.result.decision, 'decline', `${JSON.stringify(response)} must not allow`);
@@ -1104,10 +1136,11 @@ test('answering the same approval twice is ignored rather than replied to twice'
   harness.channel.replay(
     JSON.stringify({ id: 7, method: 'item/fileChange/requestApproval', params: {} }),
   );
-  await harness.adapter.respond(ready.session, 'approval-7', { decision: 'accept' });
+  const approvalId = approvalIdOf(harness.events);
+  await harness.adapter.respond(ready.session, approvalId, { decision: 'accept' });
   const afterFirst = harness.channel.sent.length;
 
-  await harness.adapter.respond(ready.session, 'approval-7', { decision: 'accept' });
+  await harness.adapter.respond(ready.session, approvalId, { decision: 'accept' });
 
   assert.equal(harness.channel.sent.length, afterFirst, 'a duplicate answer must not be resent');
 });

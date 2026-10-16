@@ -11,6 +11,7 @@ pub(crate) fn rollback_failed_open(state: &BrowserState, label: &str) {
     // navigation model is the snapshot the recreated Console uses to recover.
     if state.is_agent_owned(label) {
         state.set_visible(label, false);
+        state.set_frozen(label, false);
         return;
     }
     if let Ok(mut tabs) = state.tabs.lock() {

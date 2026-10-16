@@ -28,7 +28,7 @@ impl StudioTools {
         Self { app }
     }
 
-    /// Exactly the contracted descriptors: the nineteen original tools and the four discovery doors.
+    /// Exactly the contracted descriptors: the twenty original tools and the four discovery doors.
     pub fn catalog(&self) -> Vec<ToolDescriptor> {
         schemas::descriptors()
     }

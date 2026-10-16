@@ -12,11 +12,8 @@ import {
   onBrowserCloseRetry,
   onBrowserState,
 } from '../../../../platform/tauri/browser.js';
-import {
-  initialBrowserSurfaceState,
-  type BrowserRect,
-  type BrowserSurfaceState,
-} from '../model/types.js';
+import { rectOf, useNativePageBounds } from '../../../../components/native-page/useNativePageBounds.js';
+import { initialBrowserSurfaceState, type BrowserSurfaceState } from '../model/types.js';
 import { claimNativePage, isNativePageUnowned, ownsNativePage, relinquishNativePage } from './nativePageOwner.js';
 import { useBrowserFreeze, type BrowserFreeze } from './useBrowserFreeze.js';
 
@@ -31,18 +28,6 @@ export interface BrowserSurface {
   freeze: BrowserFreeze;
   /** Whether the tab has a page. A new tab has none: it shows the start page. */
   opened: boolean;
-}
-
-/** Read a rounded logical rect from the placeholder hole the chrome renders. */
-function rectOf(element: HTMLDivElement | null): BrowserRect | null {
-  if (!element) return null;
-  const bounds = element.getBoundingClientRect();
-  return {
-    x: Math.round(bounds.left),
-    y: Math.round(bounds.top),
-    width: Math.round(bounds.width),
-    height: Math.round(bounds.height),
-  };
 }
 
 /** The native command schedules its own bounded close retry after an error. */
@@ -90,9 +75,6 @@ export function useBrowserSurface(
     setState((current) => ({ ...current, loading: true }));
     setOpenUrl(url);
   }, []);
-  // The page is a native layer above all web content; while a menu or dialog
-  // covers it, the page area shows a still image of itself instead.
-  const freeze = useBrowserFreeze(label, holeRef);
 
   // Read when the pane lets its page go, so a chat handing its tab to the
   // person changes what happens on unmount without recreating the page.
@@ -134,35 +116,12 @@ export function useBrowserSurface(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [label, opened, resetMissingNativePage]);
 
-  // Keep the webview pinned to the hole. A single observer covers pane resize,
-  // window resize, and split-handle drags; scroll is coalesced to a frame.
-  useEffect(() => {
-    const hole = holeRef.current;
-    if (!hole || !opened) return;
-    let frame = 0;
-    const sync = (): void => {
-      const rect = rectOf(hole);
-      if (rect) void browserSetBounds(label, rect);
-    };
-    const schedule = (): void => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        sync();
-      });
-    };
-    sync();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(hole);
-    window.addEventListener('resize', schedule, { passive: true });
-    window.addEventListener('scroll', schedule, { passive: true, capture: true });
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener('resize', schedule);
-      window.removeEventListener('scroll', schedule, { capture: true });
-    };
-  }, [label, opened]);
+  // The page is a native layer above all web content; while a menu or dialog
+  // covers it, the page area shows a still image of itself instead.
+  const freeze = useBrowserFreeze(label, holeRef, opened);
+
+  // Keep the webview pinned to the hole.
+  useNativePageBounds(holeRef, label, opened, browserSetBounds);
 
   // Mirror live navigation state. Subscription may resolve after mount, so an
   // unmount before then is honoured by unlistening as soon as it arrives.

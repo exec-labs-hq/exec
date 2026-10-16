@@ -8,8 +8,11 @@ export interface SerializedWorkspaceTab {
   pinned?: boolean;
   unpinnedIndex?: number;
   projectId?: string;
+  artifactId?: string;
   slug?: string;
   pageId?: string | null;
+  versionId?: string | null;
+  draft?: boolean;
   sessionId?: string | null;
   threadId?: string | null;
   harnessId?: string | null;

@@ -1,5 +1,4 @@
 import { onHarnessEvent } from '../../../../platform/tauri/harness/events.js';
-import type { HarnessEventEnvelope } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import type { TurnDecision, TurnEnd, TurnProgress } from '../model/agent-turn.js';
 import { turnFailureMessage } from '../model/turn-failure.js';
 import { progressOf } from '../model/turn-progress.js';

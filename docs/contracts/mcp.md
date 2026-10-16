@@ -154,6 +154,7 @@ Common rules:
 | `canvas_open` | write | `{canvas} \| {create: {title, worktree?}}` | `{canvas, title, folder, worktree, pages}` |
 | `canvas_read` | read | `{canvas, page?, root?, depth? (1..6, default 3), limit? (<=400)}` | page tree summary: id, type, name, size, children count |
 | `canvas_describe` | read | `{canvas, ids?: string[], page?}` | upstream `describe` result; a layer with an image adds `media` (file paths relative to `folder`) and, while its image is not ready, `generation: "pending" \| "failed"` |
+| `canvas_selection` | read | `{canvas}` | `{count, truncated?, nodes: [{id, name, type}]}`: the layers the person has selected (at most 50; `count` is the full total). Empty selection is `{count: 0, nodes: []}`, never an error. Host operation `selection.read`, not a curated tool |
 | `canvas_get_jsx` | read | `{canvas, id}` | `{jsx}` (upstream `get_jsx`) |
 | `canvas_screenshot` | read | `{canvas, id?, page?, max_side? (<=2048)}` | PNG image content + `{width, height}` |
 | `canvas_render_jsx` | write | `{canvas, jsx, parent_id?, replace_id?, x?, y?, run_id?}` | `{id, name, type, children, warnings?}` |

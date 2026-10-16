@@ -1,3 +1,4 @@
+import { deserializeArtifactTab } from './artifact-tabs.js';
 import { deserializeCanvasTab } from './canvas-tabs.js';
 import type { WorkspaceTabsState } from './state.js';
 import type { TerminalLaunch, TerminalWorkerOutcome } from './types.js';
@@ -49,6 +50,11 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
         case 'canvas': {
           const canvas = deserializeCanvasTab(item);
           if (canvas) tabs.push(canvas);
+          break;
+        }
+        case 'artifact': {
+          const artifact = deserializeArtifactTab(item);
+          if (artifact) tabs.push(artifact);
           break;
         }
         case 'chat': {

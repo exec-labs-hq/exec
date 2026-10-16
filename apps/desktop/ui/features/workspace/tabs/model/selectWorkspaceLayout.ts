@@ -1,6 +1,6 @@
 import type { WorkspaceTab, WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 
-export type WorkspaceSplitGroup = 'browser' | 'canvas';
+export type WorkspaceSplitGroup = 'browser' | 'canvas' | 'artifact';
 
 export interface WorkspaceSplit {
   /** The tab shown in the split pane. */
@@ -65,6 +65,7 @@ export const WORKSPACE_SPLIT_LAYOUTS = {
   // Computer use mirror opens on the right and owns 60%; the left pane keeps 40%.
   computer: { defaultLeftRatio: 0.4, status: 'implemented' },
   canvas: { defaultLeftRatio: 0.38, status: 'implemented' },
+  artifact: { defaultLeftRatio: 0.4, status: 'implemented' },
 } as const satisfies Record<WorkspaceSplitContentKind, WorkspaceSplitLayout>;
 
 export const DEFAULT_WORKSPACE_SPLIT_LEFT_RATIO = 0.5;
@@ -102,14 +103,16 @@ export function selectWorkspaceLayout(
   const isGroupedSplit = workspaceSplit !== null && (
     shownSplitTab?.kind === 'browser'
     || shownSplitTab?.kind === 'canvas'
+    || shownSplitTab?.kind === 'artifact'
     || workspaceSplit.group === 'browser'
     || workspaceSplit.group === 'canvas'
+    || workspaceSplit.group === 'artifact'
   );
   const splitTabIds = new Set<string>(workspaceSplit?.tabIds);
   if (shownSplitTab) splitTabIds.add(shownSplitTab.id);
   const splitWorkspaceTabs = workspaceSplit
     ? workspaceTabs.tabs.filter(
-      (tab) => (isGroupedSplit && (tab.kind === 'browser' || tab.kind === 'canvas'))
+      (tab) => (isGroupedSplit && (tab.kind === 'browser' || tab.kind === 'canvas' || tab.kind === 'artifact'))
         || splitTabIds.has(tab.id),
     )
     : [];
@@ -140,6 +143,8 @@ export function selectWorkspaceLayout(
     // sits in the left pane; other splits let the left pane's own kind decide.
     workspaceSplitDefaultRatio: splitWorkspaceTab?.kind === 'canvas'
       ? WORKSPACE_SPLIT_LAYOUTS.canvas.defaultLeftRatio
+      : splitWorkspaceTab?.kind === 'artifact'
+      ? WORKSPACE_SPLIT_LAYOUTS.artifact.defaultLeftRatio
       : splitWorkspaceTab?.kind === 'computer'
       ? WORKSPACE_SPLIT_LAYOUTS.computer.defaultLeftRatio
       : splitWorkspaceTab?.kind === 'browser'

@@ -40,6 +40,7 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
 - **Verification Is Parallel And Mandatory (`fast-test-case-verify`):**
   - Full verification is ONLY `bash scripts/agents/agent-verify`. Never run subsystem test suites one after another, and never loop the full suite while coding.
   - While coding, run only the single test file you touch. Run `agent-verify` once before `Done`.
+  - Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
   - See [`.agents/skills/fast-test-case-verify/SKILL.md`](.agents/skills/fast-test-case-verify/SKILL.md).
 - **Naming Authority:**
   - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**.
@@ -130,6 +131,8 @@ export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/da
 ## Master Verification Gates
 
 Mandatory, and the only full-verification path (parallel, low priority, bounded, self-cleaning; follow `fast-test-case-verify`):
+
+Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
 
 ```bash
 bash scripts/agents/agent-verify                           # every gate, before Done

@@ -214,6 +214,16 @@ export interface CanvasWorkspaceTab extends WorkspaceTabBase<'canvas'> {
   detached?: boolean;
 }
 
+/** Durable HTML artifact identity; native owns `artifacts/<slug>/` and `.exec/artifacts/<slug>/`. */
+export interface ArtifactWorkspaceTab extends WorkspaceTabBase<'artifact'> {
+  artifactId: string;
+  slug: string;
+  /** True while the artifact lives in the drafts folder prior to saving into the repository. */
+  draft?: boolean;
+  threadId: string;
+  versionId: string | null;
+}
+
 export interface ComputerWorkspaceTab extends WorkspaceTabBase<'computer'> {
   /** Target application being operated, if scoped. */
   targetApp?: string;

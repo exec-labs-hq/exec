@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createOrigin, transact } from "@exec-studio/sync";
+import { createOrigin } from "@exec-studio/sync";
 import { hostFixture } from "./fixtures";
 describe("run ownership", () => {
   it("does not count concurrent person changes in an agent summary", async () => {
