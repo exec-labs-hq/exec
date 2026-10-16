@@ -81,7 +81,7 @@ fn decrypt_bytes(encrypted: &[u8], key: &[u8; KEY_LEN]) -> Result<Vec<u8>, Strin
     let cipher = Aes128::new(GenericArray::from_slice(key));
     let mut plain = Vec::with_capacity(body.len());
     let mut previous = IV;
-    for chunk in body.chunks_exact(BLOCK) {
+    for chunk in body.as_chunks::<BLOCK>().0 {
         let mut block = *GenericArray::<u8, _>::from_slice(chunk);
         cipher.decrypt_block(&mut block);
         for (byte, mask) in block.iter_mut().zip(previous.iter()) {
@@ -125,7 +125,7 @@ mod tests {
         let cipher = Aes128::new(GenericArray::from_slice(key));
         let mut previous = IV;
         let mut out = PREFIX.to_vec();
-        for chunk in data.chunks_exact(BLOCK) {
+        for chunk in data.as_chunks::<BLOCK>().0 {
             let mut block = [0u8; BLOCK];
             for index in 0..BLOCK {
                 block[index] = chunk[index] ^ previous[index];

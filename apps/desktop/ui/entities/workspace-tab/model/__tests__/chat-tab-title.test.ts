@@ -67,3 +67,19 @@ test('a question only names the chat that sent it', () => {
   const draft = { tabs: [createUntitledChat('thread_1')], activeId: 'x' };
   assert.equal(nameChatFromFirstMessage(draft, 'conv_1', 'Rename the package'), draft);
 });
+
+test('a bound chat that names another agent or model is restored to its conversation', async () => {
+  const { reconcileBoundChatTabs } = await import('../chat-tabs.js');
+  const tabs = boundChat('conv_codex');
+  const corrupted: WorkspaceTabsState = {
+    ...tabs,
+    tabs: tabs.tabs.map((tab) => ({ ...tab, harnessId: 'codex', selectedModelId: 'opencode/mimo-v2.6-flash-free' })),
+  };
+  const bindings = { conv_codex: { binding: { harnessId: 'codex', selectedModelId: 'gpt-6.1-sol' } } };
+
+  const healed = reconcileBoundChatTabs(corrupted, bindings);
+
+  assert.equal((healed.tabs[0] as { selectedModelId: string }).selectedModelId, 'gpt-6.1-sol');
+  assert.equal(reconcileBoundChatTabs(healed, bindings), healed, 'nothing to fix returns the same state');
+  assert.equal(reconcileBoundChatTabs(corrupted, {}), corrupted, 'an unknown conversation is left alone');
+});

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decodeBlobs } from '#core-tests/helpers/fig/blobs'
 
 import { expectDefined } from '#core-tests/helpers/assert'
 import { CapturedFigRecords, readFixture } from '#core-tests/helpers/fig/fixtures'
@@ -29,7 +30,7 @@ function document(inherited = false) {
   const changes = inherited ? inheritedNestedBindingRecords() : structuredClone(fixture.nodeChanges)
   const result = materializeDocument(
     changes,
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     { derivedBounds: true }
   )
   const root = expectDefined(

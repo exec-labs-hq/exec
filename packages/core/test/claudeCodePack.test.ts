@@ -27,6 +27,7 @@ import { assertUnexpectedBindingExitSettlesTurn } from './support/turnTerminalCo
 
 const WORKTREE = '/tmp/exec-worktree';
 const NATIVE_SESSION_ID = '7f510e62-c616-4249-b902-a236fd2a3d90';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 interface Recorded {
   sessionId: string | null;
@@ -54,17 +55,17 @@ class FakeQuery {
 
   interrupted = false;
   closed = false;
-  private readonly messages: SDKMessage[] = [
-    message({
-      type: 'system',
-      subtype: 'init',
-      session_id: NATIVE_SESSION_ID,
-      model: 'claude-opus-4-6',
-    }),
-  ];
+  private readonly messages: SDKMessage[] = [];
   private readonly waiters: Array<(result: IteratorResult<SDKMessage>) => void> = [];
 
-  constructor(input: AsyncIterable<SDKUserMessage>) {
+  /**
+   * Like the real Claude Code CLI, `init` is announced only once the first
+   * prompt arrives. A fake that announced it eagerly hid a 15 second hang.
+   */
+  constructor(
+    input: AsyncIterable<SDKUserMessage>,
+    private readonly nativeSessionId: string,
+  ) {
     void this.readInput(input);
   }
 
@@ -96,7 +97,14 @@ class FakeQuery {
   }
 
   private async readInput(input: AsyncIterable<SDKUserMessage>): Promise<void> {
-    for await (const message of input) this.seenInput.push(message);
+    for await (const prompt of input) {
+      if (this.seenInput.length === 0) this.announceInit();
+      this.seenInput.push(prompt);
+    }
+  }
+
+  announceInit(sessionId: string = this.nativeSessionId): void {
+    this.emit(message({ type: 'system', subtype: 'init', session_id: sessionId, model: 'claude-opus-4-6' }));
   }
 }
 
@@ -116,7 +124,7 @@ function setup(
     queryFactory: ({ prompt, options }) => {
       assert.notEqual(typeof prompt, 'string', 'the session must remain an input stream');
       sdkOptions = options;
-      query = new FakeQuery(prompt as AsyncIterable<SDKUserMessage>);
+      query = new FakeQuery(prompt as AsyncIterable<SDKUserMessage>, options?.resume ?? options?.sessionId ?? NATIVE_SESSION_ID);
       return query as unknown as Query;
     },
     detectFn: async () => ({
@@ -166,8 +174,9 @@ test('Claude Agent captures the native session, catalog, and native slash comman
   const harness = setup();
   const ready = await open(harness);
 
-  assert.equal(ready.session.nativeSessionId, NATIVE_SESSION_ID);
-  assert.equal(ready.session.modelId, 'claude-opus-4-6');
+  assert.match(ready.session.nativeSessionId ?? '', UUID);
+  assert.equal(harness.sdkOptions?.sessionId, ready.session.nativeSessionId);
+  assert.equal(harness.sdkOptions?.resume, undefined);
   assert.deepEqual(
     ready.models.map((model) => model.id),
     ['claude-opus-4-6', 'claude-sonnet-4-6'],
@@ -229,22 +238,34 @@ test('Claude Agent restores only the exact persisted native session', async () =
   await harness.adapter.close(ready.session);
 });
 
-test('Claude Agent refuses a resume when the SDK opened a different native conversation', async () => {
+test('Claude Agent opens before any prompt, because the CLI only announces init after the first one', async () => {
   const harness = setup();
-  const error = await harness.adapter
-    .resume({
-      sessionId: 'conversation-1',
-      threadId: 'thread-1',
-      worktreePath: WORKTREE,
-      nativeSessionId: 'expected-session',
-    })
-    .then(
-      () => assert.fail('must reject'),
-      (reason: unknown) => reason as AdapterError,
-    );
+  const ready = await open(harness);
+
+  assert.equal(harness.query.seenInput.length, 0, 'no prompt was needed to open the session');
+  assert.match(ready.session.nativeSessionId ?? '', UUID);
+
+  await harness.adapter.send(ready.session, 'hello');
+  await flush();
+  assert.equal(harness.query.closed, false, 'the matching init that follows the first prompt is accepted');
+  await harness.adapter.close(ready.session);
+});
+
+test('Claude Agent closes a session whose CLI opened a different native conversation', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.resume({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: WORKTREE,
+    nativeSessionId: 'expected-session',
+    bindingGeneration: 1,
+  });
+  harness.adapter.bound?.(ready.session);
+
+  harness.query.announceInit('some-other-session');
+  await flush();
 
   // A mismatched durable id is never silently accepted.
-  assert.equal(error.code, 'unknown_session');
   assert.equal(harness.query.closed, true);
 });
 

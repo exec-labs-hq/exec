@@ -537,7 +537,11 @@ mod tests {
     use test_models::{load_fixture, silero_model_path};
 
     fn frames(audio: &[i16]) -> impl Iterator<Item = &[i16]> {
-        audio.chunks_exact(320)
+        audio
+            .as_chunks::<320>()
+            .0
+            .iter()
+            .map(|frame| frame.as_slice())
     }
 
     /// Flatten detector output per frame into (frame index, out) pairs.

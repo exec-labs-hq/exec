@@ -251,7 +251,7 @@ mod tests {
         let mut transitions = Vec::new();
         let mut starts_at = Vec::new();
         let mut ends_at = Vec::new();
-        for (fi, frame) in audio.chunks_exact(320).enumerate() {
+        for (fi, frame) in audio.as_chunks::<320>().0.iter().enumerate() {
             let before = transitions.len();
             vad.push_frame(frame, &mut transitions).unwrap();
             for t in &transitions[before..] {

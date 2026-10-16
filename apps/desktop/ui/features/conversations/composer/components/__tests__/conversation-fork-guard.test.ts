@@ -16,7 +16,8 @@
  *     but silently replaced the transcript with an empty chat.
  *
  * A conversation is frozen to its agent and model, so 3 does have to start a
- * new conversation. It now says so first, and 1 and 2 do nothing.
+ * new conversation. It now says so first, and 1 and 2 do nothing. The only
+ * alternative to a new chat is keeping the conversation exactly as it is.
  *
  * The catalog fixture is the real shape observed on the OpenCode server the
  * app was talking to: default `big-pickle`, list beginning with nemotron.
@@ -72,12 +73,15 @@ interface Mounted {
   container: HTMLElement;
   requests: SessionRequest[];
   render: (next: Record<string, unknown>) => Promise<void>;
+  /** The model the open chat's tab holds, which is what a send is resolved against. */
+  tabModel: () => string | null;
 }
 
 /** The composer as a docked prompt box on an open conversation. */
 async function mountOnOpenChat(
   boundModelId: string | null,
   agents: unknown[] = [READY_AGENT],
+  options: { mirrorTabModel?: boolean; unbound?: boolean } = {},
 ): Promise<Mounted> {
   const container = document.createElement('div') as unknown as HTMLElement;
   document.body.appendChild(container as never);
@@ -85,11 +89,19 @@ async function mountOnOpenChat(
   inventoryItems = agents;
   resetReadyHarnesses();
   const root = createRoot(container);
+  let tabModelId = boundModelId;
   const props = {
     layout: 'docked',
     activeHarnessId: 'opencode',
     activeModelId: boundModelId,
-    activeConversationId: 'conv_1',
+    // ConsoleComposerRegion writes every reported model into the open chat's
+    // tab, which is what the composer then receives as `activeModelId`.
+    onModelChange: (modelId: string | null) => {
+      if (!options.mirrorTabModel) return;
+      tabModelId = modelId;
+      root.render(createElement(HarnessComposer as never, { ...props, activeModelId: tabModelId } as never));
+    },
+    activeConversationId: options.unbound ? null : 'conv_1',
     isWorking: false,
     isUnavailable: false,
     onLoadModels: async () => CATALOG,
@@ -104,12 +116,12 @@ async function mountOnOpenChat(
   };
   const render = async (next: Record<string, unknown>): Promise<void> => {
     await act(async () => {
-      root.render(createElement(HarnessComposer as never, { ...props, ...next } as never));
+      root.render(createElement(HarnessComposer as never, { ...props, activeModelId: tabModelId, ...next } as never));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
   };
   await render({});
-  return { root, container, requests, render };
+  return { root, container, requests, render, tabModel: () => tabModelId };
 }
 
 function control(container: HTMLElement, label: string, selector = 'button'): HTMLElement | null {
@@ -179,8 +191,8 @@ test('clicking the agent already selected continues the conversation', async () 
   act(() => { view.root.unmount(); });
 });
 
-test('choosing another model asks first, and continuing stays in this chat', async () => {
-  const view = await mountOnOpenChat('opencode/big-pickle');
+test('choosing another model asks first, and keeping stays in this chat on its own model', async () => {
+  const view = await mountOnOpenChat('opencode/big-pickle', [READY_AGENT], { mirrorTabModel: true });
 
   click(view.container, 'Selected model');
   click(view.container, 'muse-spark-1.3-contributor-free', '[role="option"]');
@@ -188,33 +200,31 @@ test('choosing another model asks first, and continuing stays in this chat', asy
   const strip = view.container.textContent ?? '';
   assert.match(strip, /Start a new chat with muse-spark-1\.3-contributor-free\?/);
 
-  click(view.container, 'Continue this chat');
+  click(view.container, 'Keep this chat');
 
+  // A conversation cannot change model mid-flight, so the picker must not claim it did.
   const modelControl = control(view.container, 'Selected model');
-  assert.match(modelControl?.textContent ?? '', /muse-spark-1\.3-contributor-free/);
+  assert.match(modelControl?.textContent ?? '', /big-pickle/);
 
   await send(view, 3, 'Who created you?');
   const request = view.requests.at(-1)!;
-  assert.equal(request.modelId, 'opencode/muse-spark-1.3-contributor-free');
-  assert.equal(targetOf(request, 'opencode/muse-spark-1.3-contributor-free'), 'resume', 'the follow-up stays in this chat');
+  assert.equal(request.modelId, 'opencode/big-pickle');
+  assert.equal(targetOf(request, view.tabModel()), 'resume', 'the follow-up stays in this chat');
 
   act(() => { view.root.unmount(); });
 });
 
-test('continuing this chat preserves the chosen model across unrelated re-renders', async () => {
-  const view = await mountOnOpenChat('opencode/big-pickle');
+test('keeping this chat survives unrelated re-renders', async () => {
+  const view = await mountOnOpenChat('opencode/big-pickle', [READY_AGENT], { mirrorTabModel: true });
 
   click(view.container, 'Selected model');
   click(view.container, 'muse-spark-1.3-contributor-free', '[role="option"]');
 
-  click(view.container, 'Continue this chat');
-
-  const modelControl = control(view.container, 'Selected model');
-  assert.match(modelControl?.textContent ?? '', /muse-spark-1\.3-contributor-free/);
+  click(view.container, 'Keep this chat');
 
   await view.render({});
-  const modelControlAfterRender = control(view.container, 'Selected model');
-  assert.match(modelControlAfterRender?.textContent ?? '', /muse-spark-1\.3-contributor-free/);
+  const modelControl = control(view.container, 'Selected model');
+  assert.match(modelControl?.textContent ?? '', /big-pickle/);
 
   act(() => { view.root.unmount(); });
 });
@@ -255,4 +265,88 @@ test('a re-render carrying the binding cannot undo a confirmed switch', async ()
   assert.equal(view.requests.at(-1)!.modelId, 'opencode/muse-spark-1.3-contributor-free');
 
   act(() => { view.root.unmount(); });
+});
+
+test('with the real tab wiring, confirming a model switch still starts a new chat', async () => {
+  const view = await mountOnOpenChat('opencode/big-pickle', [READY_AGENT], { mirrorTabModel: true });
+
+  click(view.container, 'Selected model');
+  click(view.container, 'muse-spark-1.3-contributor-free', '[role="option"]');
+  click(view.container, 'New chat');
+
+  await send(view, 6, 'Who created you?');
+  const request = view.requests.at(-1)!;
+  assert.equal(request.modelId, 'opencode/muse-spark-1.3-contributor-free');
+  // The send is resolved against whatever the open chat's tab holds. It must
+  // still be the conversation's own model, or the switch is silently dropped.
+  assert.equal(view.tabModel(), 'opencode/big-pickle');
+  assert.equal(targetOf(request, view.tabModel()), 'create');
+  assert.equal(request.conversationId, 'conv_1');
+
+  act(() => { view.root.unmount(); });
+});
+
+const CODEX_AGENT = {
+  harnessId: 'codex',
+  displayName: 'Codex',
+  readiness: 'ready',
+  enabled: true,
+  capabilities: { commandDiscovery: 'none', executableCommands: false, modelSelection: 'per_session' },
+  models: [] as unknown[],
+};
+
+/**
+ * The incident behind "Codex, opencode/mimo-v2.6-flash-free": the pill named the
+ * Codex agent but showed an OpenCode model id, while the model menu listed GPT
+ * models. A pending agent or model pick had been written into a chat's tab, so
+ * the chat no longer described its own conversation. Every sequence below once
+ * left a tab holding another conversation's model.
+ */
+test('picking and switching between bound chats never rewrites a chat tab', async () => {
+  const OPEN = 'opencode/mimo-v2.6-flash-free';
+  const GPT = 'gpt-6.1-sol';
+  const tabs: Record<'a' | 'b', { harness: string; model: string; conv: string }> = {
+    a: { harness: 'opencode', model: OPEN, conv: 'conv_a' },
+    b: { harness: 'codex', model: GPT, conv: 'conv_b' },
+  };
+  const loader = async (harness: string) => harness === 'codex'
+    ? [{ id: GPT, displayName: 'GPT 6.1 Sol', isDefault: true }, { id: 'gpt-6-luna', displayName: 'GPT 6 Luna' }]
+    : CATALOG;
+  const sequences: string[][] = [
+    ['switch:b', 'switch:a', 'switch:b'],
+    ['pickCodex@a', 'new@a', 'switch:b', 'switch:a'],
+    ['pickCodex@a', 'new@a', 'switch:b'],
+    ['switch:b', 'pickOpen@b', 'new@b', 'switch:a', 'switch:b'],
+    ['pickCodex@a', 'switch:b', 'switch:a'],
+    ['pickCodex@a', 'keep@a', 'switch:b'],
+  ];
+  for (const sequence of sequences) {
+    tabs.a = { harness: 'opencode', model: OPEN, conv: 'conv_a' };
+    tabs.b = { harness: 'codex', model: GPT, conv: 'conv_b' };
+    const view = await mountOnOpenChat(OPEN, [READY_AGENT, CODEX_AGENT]);
+    let owner: 'a' | 'b' = 'a';
+    // Each render gets a handler bound to the tab that owns the composer at that moment.
+    const ownerProps = (own: 'a' | 'b') => ({
+      activeHarnessId: tabs[own].harness, activeModelId: tabs[own].model, activeConversationId: tabs[own].conv,
+      onLoadModels: loader,
+      onModelChange: (modelId: string | null) => { tabs[own].model = String(modelId); },
+    });
+    await view.render(ownerProps(owner));
+    for (const step of sequence) {
+      const [op, arg] = step.split(/[:@]/);
+      if (op === 'switch') owner = arg as 'a' | 'b';
+      else if (op === 'pickCodex') { click(view.container, 'Selected agent'); click(view.container, 'Codex', '[role="option"]'); }
+      else if (op === 'pickOpen') { click(view.container, 'Selected agent'); click(view.container, 'OpenCode', '[role="option"]'); }
+      else if (op === 'new') click(view.container, 'New chat');
+      else if (op === 'keep') click(view.container, 'Keep this chat');
+      await view.render(ownerProps(owner));
+      await view.render(ownerProps(owner));
+    }
+    const label = sequence.join(' > ');
+    assert.equal(tabs.a.model, OPEN, `${label}: the OpenCode chat's tab was rewritten`);
+    assert.equal(tabs.b.model, GPT, `${label}: the Codex chat's tab was rewritten`);
+    const shown = view.container.textContent ?? '';
+    assert.ok(owner === 'a' ? shown.includes(`OpenCode${OPEN}`) : shown.includes('CodexGPT 6.1 Sol'), `${label}: shows ${shown}`);
+    act(() => { view.root.unmount(); });
+  }
 });

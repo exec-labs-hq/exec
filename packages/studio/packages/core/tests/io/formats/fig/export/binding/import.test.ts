@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decodeBlobs } from '#core-tests/helpers/fig/blobs'
 
 import { CapturedFigRecords, readFixture } from '#core-tests/helpers/fig/fixtures'
 
@@ -26,7 +27,7 @@ test('binding patches keep unrelated inherited fields in their original units', 
   }
   const { graph, sources } = materializeDocument(
     changes,
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     { derivedBounds: true }
   )
   const rootId = sources.get('293733:8')
@@ -41,7 +42,7 @@ test('binding patches keep unrelated inherited fields in their original units', 
 test('a direct nested binding retains its alias and declaring-owner units', async () => {
   const { graph, sources } = materializeDocument(
     fixture.nodeChanges,
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     { derivedBounds: true }
   )
   const rootId = sources.get('293733:8')

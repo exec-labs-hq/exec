@@ -36,7 +36,7 @@ export async function ownerFixture(mode: OwnerMode) {
   let streamError: Error | undefined;
   let queries = 0;
   const block = () => { controlPending = true; phaseEntered(); return blocked; };
-  const createQuery = () => {
+  const createQuery = (nativeSessionId: string | undefined) => {
     const ownDone = done;
     const ownFinish = finish;
     return {
@@ -50,7 +50,7 @@ export async function ownerFixture(mode: OwnerMode) {
       },
       async *[Symbol.asyncIterator]() {
         if (mode === 'no-init') throw new Error(capability);
-        yield { type: 'system', subtype: 'init', session_id: 'native', model: 'fixture' };
+        yield { type: 'system', subtype: 'init', session_id: nativeSessionId, model: 'fixture' };
         if (mode !== 'ended') await ownDone;
         if (streamError) throw streamError;
       },
@@ -95,7 +95,7 @@ export async function ownerFixture(mode: OwnerMode) {
           env: {}, signal: new AbortController().signal });
       }
       if (mode === 'factory' || mode === 'factory-uncertain') throw new Error(capability);
-      return createQuery() as unknown as Query;
+      return createQuery(input.options?.sessionId) as unknown as Query;
     },
   });
   return {

@@ -18,6 +18,7 @@ import {
   type JsonRpcChannel,
   type ServerRequest,
 } from '../src/harness-host/transport/jsonRpc.js';
+import './support/keepEventLoopAlive.js';
 
 class FakeChannel implements JsonRpcChannel {
   readonly written: string[] = [];

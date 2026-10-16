@@ -113,3 +113,83 @@ test('primary New canvas invokes its Canvas owner rather than ordinary chat crea
   expect(value.onNewCanvas).toHaveBeenCalledOnce();
   expect(value.onNewHarnessChat).not.toHaveBeenCalled();
 });
+
+test('reopening New workspace tab after using Agents submenu and resizing does not strand Agents menu at top-left (2px, 8px)', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1508 });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 859 });
+  const value = props();
+  await act(async () => root.render(<WorkspaceTabStrip {...value} />));
+  const plus = button('New workspace tab');
+  vi.spyOn(plus, 'getBoundingClientRect').mockReturnValue(new DOMRect(1168, 12, 24, 24));
+
+  // 1. Open the primary menu and open the Agents submenu.
+  await act(async () => plus.click());
+  const firstAgentsRow = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    .find(item => item.textContent === 'Agents')!;
+  vi.spyOn(firstAgentsRow, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.isConnected ? new DOMRect(944, 200, 248, 32) : new DOMRect(0, 0, 0, 0);
+  });
+  await act(async () => {
+    firstAgentsRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  });
+  const firstSubmenu = document.body.querySelector<HTMLDivElement>('[role="menu"][aria-label="Agents"]');
+  expect(firstSubmenu).not.toBeNull();
+
+  // 2. Invoke an action inside the Agents submenu (which dismisses the menu), then resize window while closed.
+  const manageRow = [...firstSubmenu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    .find(item => /manage agents|set up a coding agent/i.test(item.textContent ?? ''))!;
+  await act(async () => manageRow.click());
+  expect(document.body.querySelector('[role="menu"]')).toBeNull();
+  await act(async () => {
+    window.dispatchEvent(new Event('resize'));
+  });
+
+  // 3. Reopen the New workspace tab menu: the Agents submenu must not auto-open or jump to (2px, 8px).
+  await act(async () => plus.click());
+  expect(document.body.querySelector('[role="menu"][aria-label="New workspace tab"]')).not.toBeNull();
+  expect(document.body.querySelector('[role="menu"][aria-label="Agents"]')).toBeNull();
+
+  // 4. Opening Agents again anchors next to the Agents row, never at top-left (2px, 8px).
+  const reopenedAgentsRow = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    .find(item => item.textContent === 'Agents')!;
+  vi.spyOn(reopenedAgentsRow, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.isConnected ? new DOMRect(944, 200, 248, 32) : new DOMRect(0, 0, 0, 0);
+  });
+  await act(async () => {
+    reopenedAgentsRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  });
+  const reopenedSubmenu = document.body.querySelector<HTMLDivElement>('[role="menu"][aria-label="Agents"]')!;
+  expect(reopenedSubmenu).not.toBeNull();
+  expect(reopenedSubmenu.style.left).toBe('1194px');
+  expect(reopenedSubmenu.style.top).toBe('196px');
+});
+
+test('dismissing menu while Agents submenu is open resets submenu and falls back to target when row rect is zero', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1508 });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 859 });
+  const value = props();
+  await act(async () => root.render(<WorkspaceTabStrip {...value} />));
+  const plus = button('New workspace tab');
+  vi.spyOn(plus, 'getBoundingClientRect').mockReturnValue(new DOMRect(1380, 12, 24, 24));
+
+  await act(async () => plus.click());
+  const agentsRow = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    .find(item => item.textContent === 'Agents')!;
+  await act(async () => {
+    agentsRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  });
+  const submenu = document.body.querySelector<HTMLDivElement>('[role="menu"][aria-label="Agents"]')!;
+  expect(submenu).not.toBeNull();
+  // Even with JSDOM's default zero rowRect, fallback anchors to target (flipped left near right edge), never (2px, 8px).
+  expect(submenu.style.left).not.toBe('2px');
+  expect(submenu.style.left).toBe('994px');
+  expect(submenu.style.top).toBe('40px');
+
+  // Dismiss by clicking outside while submenu is open, then reopen.
+  await act(async () => {
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  });
+  expect(document.body.querySelector('[role="menu"]')).toBeNull();
+  await act(async () => plus.click());
+  expect(document.body.querySelector('[role="menu"][aria-label="Agents"]')).toBeNull();
+});

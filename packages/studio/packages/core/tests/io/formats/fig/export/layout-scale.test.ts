@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decodeBlobs } from '#core-tests/helpers/fig/blobs'
 
 import { NestedLayoutScaleFixture, readFixture } from '#core-tests/helpers/fig/fixtures'
 
@@ -16,7 +17,7 @@ const fixture = readFixture('nested-layout-scale.json', NestedLayoutScaleFixture
 function assembly(phase: 'before' | 'edited') {
   return materializeDocument(
     [{ guid: { sessionID: 0, localID: 0 }, type: 'DOCUMENT' }, ...fixture[phase]] as NodeChange[],
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     { derivedBounds: true }
   )
 }

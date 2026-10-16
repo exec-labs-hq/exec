@@ -144,8 +144,12 @@ export function useComposerTarget({
 
   const selectionRef = useRef(onSelectionChange);
   selectionRef.current = onSelectionChange;
-  const modelRef = useRef(onModelChange);
-  modelRef.current = onModelChange;
+  // A conversation is frozen to the model it was created with. Reporting a pick
+  // upward would overwrite that binding, and the next send would read "no
+  // change" and resume the old conversation instead of starting the new one.
+  const reportedModelChange = boundConversation ? undefined : onModelChange;
+  const modelRef = useRef(reportedModelChange);
+  modelRef.current = reportedModelChange;
   const terminalRef = useRef(onTerminalAgentChange);
   terminalRef.current = onTerminalAgentChange;
   useReportOnChange(selectionKey(harnessId, selectedModel), () => {
@@ -160,8 +164,8 @@ export function useComposerTarget({
   const actions = composerTargetActions({
     activeHarnessId, activeModelId, boundConversation, currentHarnessId: harnessId,
     currentModelId: modelId, currentSelectedModel: selectedModel, currentTerminalAgent: terminalAgent,
-    destination: scopedTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange,
-    onSelectionChange, pendingSwitch, setArmedSwitch, setModelId, setPendingSwitch, setPickedHarnessId,
+    destination: scopedTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange: reportedModelChange,
+    onSelectionChange, setArmedSwitch, setModelId, setPendingSwitch, setPickedHarnessId,
     setPickedTerminalAgentId, syncedHarnessRef, syncedModelRef,
   });
 

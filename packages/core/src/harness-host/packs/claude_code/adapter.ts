@@ -8,6 +8,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -133,7 +134,6 @@ interface ClaudeCodeSession extends AdapterSession {
   /** The effort this session is on, so an unchanged choice costs no round trip. */
   effort: string | null;
   /** Resolves after the SDK confirms a native session, including ephemeral ones. */
-  readonly nativeSessionReady: Deferred<string>;
   closed: boolean;
   readonly transcriptProtocol: 'v1' | 'v2';
   readonly toolFree: boolean;
@@ -209,8 +209,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     }
 
     const input = new AsyncInputQueue<SDKUserMessage>();
-    const nativeSessionReady = new Deferred<string>();
-    if (execMcp?.canvasOnly) nativeSessionReady.observeRejection();
+    // Claude Code only emits its `init` event once the first prompt arrives, so a
+    // session that has not been prompted yet cannot announce its own identity.
+    // Resume names it already; a new conversation is given one up front.
+    const nativeSessionId = resumeSessionId
+      ?? (request.sessionMode === 'tool_free_output' ? null : randomUUID());
     // The SDK receives `canUseTool` while the query is being created, before
     // the session object can exist. Keep a tiny, explicit holder so an unusual
     // synchronous SDK callback is denied rather than touching a temporal-dead-
@@ -229,7 +232,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const session: ClaudeCodeSession = {
       sessionId: request.sessionId,
       bindingGeneration: request.bindingGeneration,
-      nativeSessionId: null,
+      nativeSessionId,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
       effort: null,
@@ -245,7 +248,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       eventEpoch: newEventEpoch(),
       activeTurnId: null,
       activeExecTurnId: null,
-      nativeSessionReady,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       toolFree: request.sessionMode === 'tool_free_output',
@@ -260,7 +262,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       const initialize = async (): Promise<AdapterSessionReady> => {
         const query = (this.options.queryFactory ?? sdkQuery)({
           prompt: input,
-          options: this.sdkOptions(request, resumeSessionId, executablePath, canUseTool, execMcp, canvasOwner),
+          options: this.sdkOptions(request, resumeSessionId, nativeSessionId, executablePath, canUseTool, execMcp, canvasOwner),
         });
         session.query = query;
         canvasOwner?.attachQuery(query);
@@ -269,18 +271,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         void this.consume(session, query);
         const initialization = await query.initializationResult();
         if (execMcp?.canvasOnly) await attachClaudeCanvasMcp(query, execMcp);
-        const [models, commands, nativeSessionId] = await Promise.all([
+        const [models, commands] = await Promise.all([
           Promise.resolve(mapModels(initialization.models, await persistedEffortLevel())),
           Promise.resolve(request.sessionMode === 'tool_free_output' ? [] : mapCommands(initialization.commands)),
-          nativeSessionReady.wait(15_000, 'Claude Code did not confirm a session.'),
         ]);
-        if (resumeSessionId !== null && nativeSessionId !== resumeSessionId) {
-          throw new AdapterError(
-            'unknown_session',
-            'Claude Code could not reopen this conversation. Start a new one to continue.',
-          );
-        }
-        session.nativeSessionId = request.sessionMode === 'tool_free_output' ? null : nativeSessionId;
         if (request.modelId === undefined && session.modelId === null) {
           session.modelId = models.find((model) => model.isDefault)?.id ?? null;
         }
@@ -328,6 +322,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private sdkOptions(
     request: CreateSessionRequest,
     resumeSessionId: string | null,
+    nativeSessionId: string | null,
     executablePath: string,
     canUseTool: CanUseTool,
     execMcp: ExecMcpServer | null | undefined,
@@ -343,7 +338,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return {
       cwd: request.worktreePath,
       ...(request.modelId ? { model: request.modelId } : {}),
-      ...(resumeSessionId ? { resume: resumeSessionId } : {}),
+      ...(resumeSessionId ? { resume: resumeSessionId } : nativeSessionId ? { sessionId: nativeSessionId } : {}),
       persistSession: !restricted,
       includePartialMessages: true,
       permissionMode: restricted ? 'dontAsk' : 'default',
@@ -537,8 +532,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   private async onMessage(session: ClaudeCodeSession, message: SDKMessage): Promise<void> {
     if (message.type === 'system' && message.subtype === CLAUDE_SYSTEM_EVENT.init) {
-      if (typeof message.session_id === 'string' && message.session_id !== '') {
-        session.nativeSessionReady.resolve(message.session_id);
+      if (session.nativeSessionId !== null && message.session_id !== session.nativeSessionId) {
+        // A different native conversation than the one this binding owns is never accepted.
+        this.onStreamFailure(session, new Error('Claude Code opened a different conversation'));
+        session.query?.close();
+        return;
       }
       if (typeof message.model === 'string' && message.model !== '') {
         session.modelId = message.model;
@@ -843,7 +841,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     session.activeTurnId = null;
     session.activeExecTurnId = null;
     if (!session.canvasOwner) this.sessions.delete(session.sessionId);
-    session.nativeSessionReady.reject(error);
     this.rejectApprovals(session, 'Claude Code stopped before the decision was made.');
     session.toolSnapshots.clear();
     this.log(session.execMcp?.canvasOnly ? 'Canvas Claude Code stopped.' : `session ${session.sessionId} ended: ${describe(error)}`);
@@ -1094,52 +1091,5 @@ class AsyncInputQueue<T> implements AsyncIterable<T> {
         return new Promise((resolve) => this.waiters.push(resolve));
       },
     };
-  }
-}
-
-class Deferred<T> {
-  private settled = false;
-  private readonly promise: Promise<T>;
-  private resolvePromise!: (value: T) => void;
-  private rejectPromise!: (error: unknown) => void;
-
-  constructor() {
-    this.promise = new Promise<T>((resolve, reject) => {
-      this.resolvePromise = resolve;
-      this.rejectPromise = reject;
-    });
-  }
-
-  resolve(value: T): void {
-    if (this.settled) return;
-    this.settled = true;
-    this.resolvePromise(value);
-  }
-
-  reject(error: unknown): void {
-    if (this.settled) return;
-    this.settled = true;
-    this.rejectPromise(error);
-  }
-
-  observeRejection(): void {
-    void this.promise.catch(() => undefined);
-  }
-
-  wait(timeoutMs: number, message: string): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
-      (timer as unknown as { unref?: () => void }).unref?.();
-      void this.promise.then(
-        (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      );
-    });
   }
 }

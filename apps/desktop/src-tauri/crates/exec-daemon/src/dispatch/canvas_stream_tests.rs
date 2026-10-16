@@ -243,9 +243,9 @@ fn create_without_the_transport_control_is_a_refusal_never_a_default() {
 }
 
 #[test]
-fn pi_and_unknown_agents_are_refused_before_any_store_read_or_slot() {
+fn unknown_agents_are_refused_before_any_store_read_or_slot() {
     let lab = lab();
-    for harness in ["pi", "not_a_harness"] {
+    for harness in ["Pi", "not_a_harness"] {
         let refused = run(
             &lab,
             NATIVE,

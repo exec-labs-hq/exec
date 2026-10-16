@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decodeBlobs } from '#core-tests/helpers/fig/blobs'
 
 import { CapturedFigRecords, readFixture } from '#core-tests/helpers/fig/fixtures'
 
@@ -14,7 +15,7 @@ test('replacement clipboard preparation imports real nested component bindings',
     fixture.nodeChanges,
     graph,
     graph.getPages()[0].id,
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     20,
     30
   )

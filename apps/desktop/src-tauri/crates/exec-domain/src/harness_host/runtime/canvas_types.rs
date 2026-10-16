@@ -14,10 +14,11 @@ pub struct CanvasHarnessSupport {
 }
 
 /// The single eligibility table (contracts 12.5). A harness is offered only while `verified` is true.
-/// Pi and unknown ids are absent on purpose. Enabling a row is a one-line change plus its adapter
-/// evidence. Command Code and Antigravity carry the per-run token in the child environment only
+/// Enabling a row requires its scoped adapter evidence. Pi's Core-owned MCP client verifies the
+/// Canvas-only catalog before its extension acknowledges registration. Command Code and Antigravity
+/// carry the per-run token in the child environment only
 /// (contracts 12.5, packages/core `canvasBatchSession.ts`); a CLI that denies the tools fails visibly.
-pub const CANVAS_HARNESS_SUPPORT: [CanvasHarnessSupport; 8] = [
+pub const CANVAS_HARNESS_SUPPORT: [CanvasHarnessSupport; 9] = [
     CanvasHarnessSupport {
         id: "codex",
         verified: true,
@@ -48,6 +49,10 @@ pub const CANVAS_HARNESS_SUPPORT: [CanvasHarnessSupport; 8] = [
     },
     CanvasHarnessSupport {
         id: "antigravity_cli",
+        verified: true,
+    },
+    CanvasHarnessSupport {
+        id: "pi",
         verified: true,
     },
 ];

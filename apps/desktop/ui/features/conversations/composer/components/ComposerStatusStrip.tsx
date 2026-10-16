@@ -18,7 +18,6 @@ interface ComposerStatusStripProps {
   armedSwitch: ComposerStatusSwitch | null;
   layout: 'home' | 'docked';
   onConfirmSwitch: (next: ComposerStatusSwitch) => void;
-  onContinueThisChat: () => void;
   onDismissError: () => void;
   onKeepThisChat: () => void;
   onRetry: (text: string) => void | Promise<void>;
@@ -36,7 +35,6 @@ export function ComposerStatusStrip({
   armedSwitch,
   layout,
   onConfirmSwitch,
-  onContinueThisChat,
   onDismissError,
   onKeepThisChat,
   onRetry,
@@ -70,8 +68,8 @@ export function ComposerStatusStrip({
                 Start a new chat with {pendingSwitch.label}?
               </p>
               <div className="flex shrink-0 items-center gap-1">
-                <button type="button" onClick={onContinueThisChat} className={stripAction + 'text-muted-foreground interactive-surface hover:text-foreground'}>
-                  Continue this chat
+                <button type="button" onClick={onKeepThisChat} className={stripAction + 'text-muted-foreground interactive-surface hover:text-foreground'}>
+                  Keep this chat
                 </button>
                 <button
                   type="button"

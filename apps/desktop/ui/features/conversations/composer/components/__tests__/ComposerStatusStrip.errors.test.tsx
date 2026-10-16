@@ -13,7 +13,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllMocks(); });
 async function render(text = 'Original message', message = 'Try sending again.') {
   await act(async () => root.render(<ComposerStatusStrip layout="docked" armedSwitch={null} pendingSwitch={null}
-    onConfirmSwitch={vi.fn()} onContinueThisChat={vi.fn()} onKeepThisChat={vi.fn()}
+    onConfirmSwitch={vi.fn()} onKeepThisChat={vi.fn()}
     onDismissError={dismiss} onRetry={retry} sendError={{ text, message }} />));
 }
 const button = (label: string) => [...host.querySelectorAll('button')].find(item => item.textContent === label);

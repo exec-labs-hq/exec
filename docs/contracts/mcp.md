@@ -24,6 +24,7 @@ agent ──stdio──▶ exec-mcp ──<data_root>/mcp.sock──▶ execd MC
 | Claude Code | SDK `mcpServers.exec` (`type: stdio`) | same |
 | ACP agents (Copilot, Grok, Kimi) | stdio server on `newSession` and `resumeSession` | same |
 | OpenCode | `OPENCODE_CONFIG_CONTENT` `mcp.servers.exec` (`type: local`) | same |
+| Pi | Core owns the SDK MCP client and `exec-mcp` child; a bundled extension forwards tools over a private inherited control channel | `packages/core/src/harness-host/packs/pi/` |
 | CLI agents (Antigravity, Copilot, Qwen, Grok, Command Code, Droid) | user-wide `mcp add exec <path>`, once per execd process | `exec-domain/src/mcp_registration.rs` |
 | Cursor (terminal) | `.cursor/mcp.json` `exec` -> `exec-mcp` on the terminal's PATH | `exec-domain/src/pty/browser_mcp_config.rs` |
 
@@ -848,13 +849,19 @@ The bundled production query must work without repository fallback.
 
 ### 12.5 Canvas agent availability and capability privacy (S12)
 
-The user approved Pi remaining in ordinary chat only on 2026-10-10 and requires
-proper Canvas MCP integration for all other supported coding agents. Canvas v1
-therefore includes codex, claude_code, copilot, kimi_code, grok_build, opencode,
-command_code and antigravity_cli after their exact per-session MCP integration
-passes verification. Pi and unknown ids fail native Canvas admission with
+The 2026-10-16 Pi MCP extension work adds Pi to Canvas through its Core-owned MCP
+client and bundled extension. Canvas v1 includes codex, claude_code, copilot,
+kimi_code, grok_build, opencode, command_code, antigravity_cli and pi after their
+exact per-session MCP integration passes verification. Unknown ids fail native Canvas admission with
 `unsupported_capability` before reservation, grant issuance or child startup.
 Ordinary chat retains its current inventory and behavior.
+
+Pi supplies the capability only to Core's owned `exec-mcp` child, never to Pi or
+its extension. Core requires a nonempty Canvas-only catalog through `--canvas-only`,
+including the critical Canvas tools, and the extension must acknowledge actual
+tool registration before readiness. Missing proof fails before prompt dispatch.
+Loop sessions likewise require their reporting tools before readiness. Tool-free
+Pi sessions load no extension and create no MCP client.
 
 Native rechecks installed harness/model and this Canvas eligibility before
 admitting a run. UI filtering never substitutes for authorization. Each enabled
@@ -871,13 +878,13 @@ compatible.
 
 The shared `HarnessModelPickerProps` gains optional
 `disabledHarnessReasons?:Readonly<Record<string,string>>`. Canvas supplies the
-Pi reason; omission preserves every existing ordinary-chat caller. A disabled
+unavailable-agent reasons; omission preserves every existing ordinary-chat caller. A disabled
 row exposes accessible disabled state and its reason, and never invokes
 onHarnessChange. Canvas copy is "Canvas is not available for this agent yet."
 Native refusal copy is "Canvas is not available for this agent yet. Choose
 another agent." Terminal agents are not an alternate Canvas route.
 
-When a parked ordinary-chat selection is Pi, preserve its agent/model/draft,
+When a parked ordinary-chat selection is unavailable for Canvas, preserve its agent/model/draft,
 show the Canvas picker and require an eligible selection before sending. Do not
 silently select another agent or redirect the prompt. Returning to chat restores
 the parked selection through the existing synchronization.
@@ -896,7 +903,7 @@ synthetic fail-before-fix regressions prove these privacy boundaries.
 
 Required evidence covers each eligible adapter's exact descriptor/env path,
 distinct same-worktree sessions and independent closure, token absence in argv/
-files/diagnostics/Debug, no global fallback or resume reuse, native Pi/unknown
+files/diagnostics/Debug, no global fallback or resume reuse, native unknown-agent
 refusal, accessible disabled rows and parked-choice restoration. Source audits
 do not replace S12's actual supported-agent turn and G4 tool evidence.
 
@@ -1170,8 +1177,8 @@ capability is delivered through filtered named child environment variables,
 never a command-line value. Ordinary chat keeps its existing vendor paths.
 
 Actual supported-vendor initialization and unrelated-child isolation evidence
-are required in addition to adapter fixtures. Pi remains available for ordinary
-chat only. See canonical12.7 for all eight required non-Pi Canvas agents, exact
+are required in addition to adapter fixtures. Pi additionally requires its Core-owned
+MCP connection and extension registration proof. See canonical12.7 for the other eight Canvas agents, exact
 private signatures, payload bounds, safe error handling and regression cases.
 
 S11 generation returns confirmed placeholders immediately and continues under

@@ -14,6 +14,7 @@ import { buildHarnessTranscript, transcriptEntryKey } from '../model/harness-tra
 import type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 import { visibleDeltaTails } from '../model/stream.js';
 import { presentBlock } from '../model/tool-presentation.js';
+import { useFlushPendingAtLatest } from './useFlushPendingAtLatest.js';
 import { useCompletionSummary } from './useCompletionSummary.js';
 import { useConversationSync } from './useConversationSync.js';
 import { useTaskMarkers } from './useTaskMarkers.js';
@@ -149,6 +150,12 @@ export function useHarnessThreadView({
       setLoadingOlder(false);
     }
   };
+  useFlushPendingAtLatest({
+    isAtLatest: liveTail.isAtLatest,
+    pendingItems: sync.pendingItems,
+    setItems: sync.setItems,
+    setPendingItems: sync.setPendingItems,
+  });
   const jumpToLatest = (): void => {
     sync.setItems((current) => mergeHarnessLedgerItems(current, sync.pendingItems));
     sync.setPendingItems([]);

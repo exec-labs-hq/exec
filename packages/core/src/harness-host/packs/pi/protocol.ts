@@ -25,6 +25,7 @@ export const PI_EVENT = {
   agentEnd: 'agent_end',
   agentStart: 'agent_start',
   agentSettled: 'agent_settled',
+  extensionError: 'extension_error',
   extensionUiRequest: 'extension_ui_request',
   messageEnd: 'message_end',
   messageStart: 'message_start',

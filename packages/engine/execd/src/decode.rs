@@ -119,11 +119,11 @@ fn decode_pcm(job: PlayJob, ring: &OutputRing, flush_epoch: &AtomicU64) -> Decod
                     samples.push(i16::from_le_bytes([low, bytes[0]]));
                     bytes = &bytes[1..];
                 }
-                let pairs = bytes.chunks_exact(2);
-                if let [low] = pairs.remainder() {
+                let (pairs, remainder) = bytes.as_chunks::<2>();
+                if let [low] = remainder {
                     carry = Some(*low);
                 }
-                samples.extend(pairs.map(|p| i16::from_le_bytes([p[0], p[1]])));
+                samples.extend(pairs.iter().map(|p| i16::from_le_bytes(*p)));
                 truncated |= ring.push(job.play, &samples) == PushOutcome::Truncated;
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -180,11 +180,11 @@ fn decode_pcm_resampled(
                     samples.push(i16::from_le_bytes([low, bytes[0]]));
                     bytes = &bytes[1..];
                 }
-                let pairs = bytes.chunks_exact(2);
-                if let [low] = pairs.remainder() {
+                let (pairs, remainder) = bytes.as_chunks::<2>();
+                if let [low] = remainder {
                     carry = Some(*low);
                 }
-                samples.extend(pairs.map(|p| i16::from_le_bytes([p[0], p[1]])));
+                samples.extend(pairs.iter().map(|p| i16::from_le_bytes(*p)));
                 as_f32.clear();
                 i16_to_f32(&samples, &mut as_f32);
                 resampled.clear();

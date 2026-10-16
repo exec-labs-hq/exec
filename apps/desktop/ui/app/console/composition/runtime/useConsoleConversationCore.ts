@@ -8,7 +8,7 @@ import {
   useComposerRuntime,
 } from '../../../../features/conversations/public.js';
 import { selectActiveTask } from '../../../../features/tasks/public.js';
-import { UNTITLED_CHAT_TITLE } from '../../../../entities/workspace-tab/model/chat-tabs.js';
+import { UNTITLED_CHAT_TITLE, reconcileBoundChatTabs } from '../../../../entities/workspace-tab/model/chat-tabs.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceRuntime } from './useConsoleWorkspaceRuntime.js';
@@ -55,6 +55,13 @@ export function useConsoleConversationCore({ root, shell, workspace }: ConsoleCo
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     warmManagedConversationWhenIdle,
   });
+  // The conversation, not the tab, owns its agent and model. This also repairs
+  // tabs an older build wrote wrongly and persisted.
+  const { restoredConversationSnapshots } = root;
+  const { setWorkspaceTabs, workspaceTabs } = workspace;
+  useEffect(() => {
+    setWorkspaceTabs((current) => reconcileBoundChatTabs(current, restoredConversationSnapshots));
+  }, [restoredConversationSnapshots, setWorkspaceTabs, workspaceTabs]);
   const createChat = (): void => {
     workspace.setWorkspaceTabs((current) => ({ ...current, activeId: '' }));
     root.setRouteDirect('live');

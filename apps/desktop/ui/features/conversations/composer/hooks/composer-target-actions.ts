@@ -33,7 +33,6 @@ interface ComposerTargetActionOptions {
   onClearCommands: () => void;
   onModelChange?: (modelId: string | null) => void;
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
-  pendingSwitch: ComposerTargetSwitch | null;
   setArmedSwitch: SwitchSetter;
   setModelId: StringSetter;
   setPendingSwitch: SwitchSetter;
@@ -60,7 +59,6 @@ export function composerTargetActions({
   onClearCommands,
   onModelChange,
   onSelectionChange,
-  pendingSwitch,
   setArmedSwitch,
   setModelId,
   setPendingSwitch,
@@ -133,19 +131,6 @@ export function composerTargetActions({
     setPendingSwitch(null);
     setArmedSwitch(next);
   };
-  const continueThisChat = (): void => {
-    if (pendingSwitch?.modelId && (!pendingSwitch.harnessId || pendingSwitch.harnessId === activeHarnessId)) {
-      setModelId(pendingSwitch.modelId);
-      onModelChange?.(pendingSwitch.modelId);
-      onSelectionChange?.(activeHarnessId, pendingSwitch.modelId);
-    } else {
-      setPickedHarnessId(activeHarnessId);
-      setModelId(activeModelId);
-    }
-    setPendingSwitch(null);
-    setArmedSwitch(null);
-    onClearCommands();
-  };
   const keepThisChat = (): void => {
     setPendingSwitch(null);
     setArmedSwitch(null);
@@ -156,5 +141,5 @@ export function composerTargetActions({
     onClearCommands();
   };
 
-  return { chooseHarness, chooseModel, chooseTerminalAgent, confirmSwitch, continueThisChat, keepThisChat };
+  return { chooseHarness, chooseModel, chooseTerminalAgent, confirmSwitch, keepThisChat };
 }

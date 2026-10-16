@@ -198,3 +198,31 @@ export function bindChatThread(
   });
   return changed ? { ...state, tabs } : state;
 }
+
+/** The agent and model a saved conversation was created with. */
+export interface ConversationBindingIdentity {
+  readonly harnessId: string;
+  readonly selectedModelId: string | null;
+}
+
+/**
+ * A chat bound to a conversation always names that conversation's own agent and
+ * model. A tab that disagrees was written wrongly (older builds copied a
+ * pending agent or model pick into it), and a send resolved against it would
+ * start a new conversation instead of continuing this one. Returns the same
+ * state when nothing disagrees.
+ */
+export function reconcileBoundChatTabs(
+  state: WorkspaceTabsState,
+  bindings: Readonly<Record<string, { readonly binding: ConversationBindingIdentity } | undefined>>,
+): WorkspaceTabsState {
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (tab.kind !== 'chat' || !tab.sessionId) return tab;
+    const bound = bindings[tab.sessionId]?.binding;
+    if (!bound || (tab.harnessId === bound.harnessId && tab.selectedModelId === bound.selectedModelId)) return tab;
+    changed = true;
+    return { ...tab, harnessId: bound.harnessId, selectedModelId: bound.selectedModelId };
+  });
+  return changed ? { ...state, tabs } : state;
+}

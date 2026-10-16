@@ -112,7 +112,7 @@ pub fn run_replay(path: &str, out: &mut impl Write, models: &ModelPaths) -> Resu
     let silent_far = [0i16; AEC_BLOCK];
     let mut block = [0i16; AEC_BLOCK];
     let mut frame: Vec<i16> = Vec::with_capacity(FRAME_SAMPLES);
-    for chunk in at16.chunks_exact(AEC_BLOCK) {
+    for chunk in at16.as_chunks::<AEC_BLOCK>().0 {
         for (dst, src) in block.iter_mut().zip(chunk) {
             *dst = (src.clamp(-1.0, 1.0) * 32767.0) as i16;
         }
@@ -152,9 +152,11 @@ fn write_det_outs(
         match det_out {
             DetectOut::Frame(bytes) => {
                 let rms = (bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|p| {
-                        let s = i16::from_le_bytes([p[0], p[1]]) as f64 / 32768.0;
+                        let s = i16::from_le_bytes(*p) as f64 / 32768.0;
                         s * s
                     })
                     .sum::<f64>()
@@ -572,8 +574,8 @@ mod tests {
 
         let rms = |f: &Vec<u8>| {
             let mut acc = 0.0f64;
-            for pair in f.chunks_exact(2) {
-                let s = i16::from_le_bytes([pair[0], pair[1]]) as f64 / 32768.0;
+            for pair in f.as_chunks::<2>().0 {
+                let s = i16::from_le_bytes(*pair) as f64 / 32768.0;
                 acc += s * s;
             }
             (acc / (f.len() / 2) as f64).sqrt()

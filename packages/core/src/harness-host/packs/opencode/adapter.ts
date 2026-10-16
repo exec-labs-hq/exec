@@ -82,6 +82,8 @@ interface OpenCodeSession extends AdapterSession {
   /** Unique per opened session, so counter-numbered ids never repeat across runs. */
   readonly eventEpoch: string;
   prompting: boolean;
+  /** Set while this adapter's own abort is in flight, so OpenCode's abort echo is not read as a failure. */
+  interrupting: boolean;
   steered: boolean;
   /** A private lesson writer: no Exec tools, no browser steering. */
   readonly toolFree: boolean;
@@ -173,6 +175,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       eventCounter: 0,
       eventEpoch: newEventEpoch(),
       prompting: false,
+      interrupting: false,
       steered: false,
       toolFree: request.sessionMode === 'tool_free_output',
       execMcp,
@@ -291,9 +294,11 @@ export class OpenCodeAdapter implements HarnessAdapter {
   async interrupt(session: AdapterSession): Promise<void> {
     const bound = this.require(session);
     if (!bound.connection || !bound.nativeSessionId) throw new AdapterError('unknown_session', 'This OpenCode conversation is not ready yet.', true);
+    bound.interrupting = bound.prompting;
     try {
       await bound.connection.abort(bound.nativeSessionId);
     } catch (error) {
+      bound.interrupting = false;
       throw this.toAdapterError(error, 'OpenCode could not stop the current task.', bound.execMcp);
     }
   }
@@ -376,6 +381,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       throw new AdapterError('invalid_request', 'OpenCode needs a durable turn before it can start work.');
     }
     session.prompting = true;
+    session.interrupting = false;
     session.activeExecTurnId = context?.execTurnId ?? null;
     session.transcriptState.assistantMessageIds.clear();
     session.transcriptState.reservedTextParts.clear();
@@ -447,9 +453,13 @@ export class OpenCodeAdapter implements HarnessAdapter {
         if (!handled) this.noteUnknownVendorNotification(event.type, session.execMcp);
         return;
       }
+      // `permission.asked` is what OpenCode 1.18 emits and `permission.updated` is
+      // what older servers emit. Missing the first left every approval invisible,
+      // so a tool waiting on a person hung until the turn watchdog fired.
+      case 'permission.asked':
       case 'permission.updated': {
         if (string(properties.sessionID) !== session.nativeSessionId || !string(properties.id)) return;
-        const title = string(properties.title) ?? 'OpenCode needs approval';
+        const title = string(properties.title) ?? permissionTitle(properties);
         await this.emitDurable(session, `approval:${string(properties.id)}`, {
           kind: 'approval_request', nativeRequestId: string(properties.id)!, title: limitText(title, 160), summary: limitText(title, 400),
           options: [
@@ -473,6 +483,17 @@ export class OpenCodeAdapter implements HarnessAdapter {
         return;
       case 'session.error':
         if (properties.sessionID === undefined || string(properties.sessionID) === session.nativeSessionId) {
+          // Our own abort makes OpenCode report `MessageAbortedError`. The Host
+          // settles that turn as interrupted once `interrupt` returns. Reporting
+          // it here as a failure made the Host refuse the second terminal, which
+          // tore down the server while the abort request was still in flight.
+          if (session.interrupting && object(properties.error)?.name === 'MessageAbortedError') {
+            session.interrupting = false;
+            session.prompting = false;
+            session.activeTurnId = null;
+            session.activeExecTurnId = null;
+            return;
+          }
           await this.failTurn(session, undefined);
         }
         return;
@@ -773,6 +794,16 @@ function object(value: unknown): Record<string, unknown> | undefined {
 }
 
 function string(value: unknown): string | undefined { return typeof value === 'string' ? value : undefined; }
+
+/** `permission.asked` carries no title, only what is being asked for and where. */
+function permissionTitle(properties: Record<string, unknown>): string {
+  const action = string(properties.permission);
+  const patterns = Array.isArray(properties.patterns)
+    ? properties.patterns.filter((pattern): pattern is string => typeof pattern === 'string')
+    : [];
+  if (!action) return 'OpenCode needs approval';
+  return patterns.length > 0 ? `Allow ${action}: ${patterns.join(', ')}` : `Allow ${action}`;
+}
 
 function limitText(text: string, maximum: number): string {
   return text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;

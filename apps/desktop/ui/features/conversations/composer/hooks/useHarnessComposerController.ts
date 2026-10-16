@@ -261,7 +261,6 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       armedSwitch: scopedTarget ? null : target.armedSwitch,
       layout,
       onConfirmSwitch: target.confirmSwitch,
-      onContinueThisChat: target.continueThisChat,
       onDismissError: () => {
         setSendError(null);
         interrupt.clearFailure();

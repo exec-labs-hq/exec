@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decodeBlobs } from '#core-tests/helpers/fig/blobs'
 
 import { expectDefined } from '#core-tests/helpers/assert'
 import { CapturedFigRecords, readFixture } from '#core-tests/helpers/fig/fixtures'
@@ -15,7 +16,7 @@ const fixture = readFixture('nested-binding-ownership-records.json', CapturedFig
 test('a placed binding does not freeze an unrelated inherited binding', async () => {
   const { graph, sources } = materializeDocument(
     inheritedNestedBindingRecords(),
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     { derivedBounds: true }
   )
   const root = expectDefined(sources.get('293733:8'))
@@ -41,7 +42,7 @@ test('a placed binding does not freeze an unrelated inherited binding', async ()
 test('definition rescale preserves an explicit placed binding in its declaring units', async () => {
   const { graph, sources } = materializeDocument(
     inheritedNestedBindingRecords(),
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     { derivedBounds: true }
   )
   const root = expectDefined(graph.getNode(expectDefined(sources.get('293733:8'))))
@@ -94,7 +95,7 @@ test('definition rescale preserves an explicit placed binding in its declaring u
 test('definition rescale propagates occurrence units through editor sync and export', async () => {
   const { graph, sources } = materializeDocument(
     inheritedNestedBindingRecords(),
-    fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+    decodeBlobs(fixture.blobs),
     { derivedBounds: true }
   )
   const root = expectDefined(graph.getNode(expectDefined(sources.get('293733:8'))))

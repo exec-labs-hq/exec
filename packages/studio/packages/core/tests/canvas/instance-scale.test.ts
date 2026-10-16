@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { decodeBlobs } from '#core-tests/helpers/fig/blobs'
 import { expect, test } from 'bun:test'
 import { resolve } from 'node:path'
 
@@ -41,7 +42,7 @@ for (const edit of [
       ['expression', 'definition'].includes(edit)
         ? inheritedNestedBindingRecords()
         : (records as NodeChange[]),
-      (captured ? declared : fixture).blobs.map((value) => Uint8Array.fromBase64(value)),
+      decodeBlobs((captured ? declared : fixture).blobs),
       { derivedBounds: true }
     )
     const rootId = expectDefined(

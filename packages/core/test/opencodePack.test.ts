@@ -148,6 +148,83 @@ test('OpenCode maps its server session, native model, commands, streamed text, t
   );
   assert.equal((harness.events[6]?.event as { text: string }).text, 'Done');
 });
+test('OpenCode 1.18 permission.asked reaches the person as an approval request', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: '/tmp/exec-worktree',
+  });
+  harness.adapter.bound?.(ready.session);
+  await harness.adapter.send(ready.session, 'read the attachment');
+
+  // Shape captured from a real `opencode serve` 1.18.34: no `title`, only the ask.
+  harness.emitEvent()({
+    type: 'permission.asked',
+    properties: {
+      id: 'per_1',
+      sessionID: 'opencode-native-1',
+      permission: 'external_directory',
+      patterns: ['/tmp/outside/*'],
+      metadata: { filepath: '/tmp/outside/note.txt' },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const approval = harness.events.map((entry) => entry.event).find((event) => event.kind === 'approval_request');
+  assert.ok(approval, 'the approval must be surfaced instead of hanging the turn');
+  assert.equal((approval as { nativeRequestId: string }).nativeRequestId, 'per_1');
+  assert.match((approval as { title: string }).title, /external_directory.*\/tmp\/outside/);
+  assert.equal(harness.events.at(-1)?.event.kind, 'phase_changed');
+});
+test('stopping a task is not reported as an OpenCode failure, and the next task can start', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: '/tmp/exec-worktree',
+  });
+  harness.adapter.bound?.(ready.session);
+  await harness.adapter.send(ready.session, 'long task');
+  const before = harness.events.length;
+
+  await harness.adapter.interrupt(ready.session);
+  // What a real `opencode serve` sends once it has honoured our abort.
+  harness.emitEvent()({
+    type: 'session.error',
+    properties: { sessionID: 'opencode-native-1', error: { name: 'MessageAbortedError', data: { message: 'Aborted' } } },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(harness.aborts, ['opencode-native-1']);
+  assert.deepEqual(
+    harness.events.slice(before).map((entry) => entry.event.kind),
+    [],
+    'the Host settles an interrupted turn itself; a second terminal from the adapter is refused and kills the server',
+  );
+  await harness.adapter.send(ready.session, 'next task');
+});
+
+test('an OpenCode abort nobody here asked for is still a failure', async () => {
+  const harness = setup();
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-1',
+    threadId: 'thread-1',
+    worktreePath: '/tmp/exec-worktree',
+  });
+  harness.adapter.bound?.(ready.session);
+  await harness.adapter.send(ready.session, 'long task');
+  const before = harness.events.length;
+
+  harness.emitEvent()({
+    type: 'session.error',
+    properties: { sessionID: 'opencode-native-1', error: { name: 'MessageAbortedError', data: { message: 'Aborted' } } },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.ok(harness.events.slice(before).some((entry) => entry.event.kind === 'error'));
+});
+
 test('OpenCode V2 commits its bounded REST snapshot before completing the exact Exec turn', async () => {
   const harness = setup(true);
   const execTurnId = 'exec-turn-1';

@@ -105,7 +105,9 @@ test('retains recovered, safe error, activity, approval, and question rendering'
     source: 'harness',
     payloadJson: JSON.stringify({ itemId: 'activity_1', label: 'Read', status: 'succeeded' }),
   }));
-  expect(host.querySelector('button')?.textContent).toContain('Read');
+  // A row with nothing to reveal is plain text, not a dead disclosure control.
+  expect(host.textContent).toContain('Read');
+  expect(host.querySelector('button')).toBeNull();
 
   const approval = {
     kind: 'approval',

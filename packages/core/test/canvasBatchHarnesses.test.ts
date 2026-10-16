@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import './support/keepEventLoopAlive.js';
 import { AdapterError, type AdapterEventSink, type HarnessAdapter } from '../src/harness-host/adapter.js';
 import { AntigravityCliAdapter } from '../src/harness-host/packs/antigravity_cli/index.js';
 import { CommandCodeAdapter } from '../src/harness-host/packs/command_code/index.js';

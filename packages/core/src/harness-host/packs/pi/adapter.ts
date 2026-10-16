@@ -6,9 +6,8 @@
  * durable binding to that file and the presentation-safe event stream.
  */
 
-import { AdapterError } from '../../adapter.js';
+import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
-import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -57,13 +56,14 @@ import {
   persistPreparedArtifacts,
   prepareJsonBlock,
   prepareTextBlock,
-  storableToolOutputRelation,
   type ArtifactContentClient,
   TranscriptEmitter,
 } from '../../transcriptV2.js';
 import { deliveryClassForEvent } from '../../rateTrace.js';
 import { reasoningUpsert } from '../../reasoning.js';
 import { piReasoningDelta, piReasoningParts } from './reasoning.js';
+import { openPiChannel, type PiMcpLaunch, type PiMcpLaunchOptions } from './mcp/launch.js';
+import { preparePiToolOutput } from './mcp/toolOutput.js';
 
 export const PI_HARNESS_ID = 'pi';
 export const PI_ADAPTER_VERSION = PI_ADAPTER_PROTOCOL_VERSION;
@@ -78,6 +78,8 @@ export interface PiAdapterOptions {
   readonly spawnFn?: SpawnFn;
   readonly channelFactory?: (session: CreateSessionRequest) => JsonRpcChannel;
   readonly detectFn?: (request: DetectRequest) => Promise<PiDetection>;
+  readonly mcpClientFactory?: PiMcpLaunchOptions['clientFactory'];
+  readonly scopedStopGraceMs?: number;
 }
 
 interface PiSession extends AdapterSession {
@@ -113,6 +115,7 @@ interface PiSession extends AdapterSession {
   readonly toolSnapshots: Map<string, { name: string; input: unknown }>;
   readonly toolFree: boolean;
   restrictedViolation: boolean;
+  scopedToolsFailed: boolean;
 }
 
 export class PiAdapter implements HarnessAdapter {
@@ -122,6 +125,7 @@ export class PiAdapter implements HarnessAdapter {
   readonly supportsToolFreeOutput = true;
 
   private readonly sessions = new Map<string, PiSession>();
+  private readonly mcpOwners = new Map<string, PiMcpLaunch>();
 
   private readonly transcript: TranscriptEmitter;
 
@@ -171,7 +175,6 @@ export class PiAdapter implements HarnessAdapter {
     request: CreateSessionRequest,
     resumeSessionFile: string | null,
   ): Promise<AdapterSessionReady> {
-    const channel = this.openChannel(request);
     const session: PiSession = {
       sessionId: request.sessionId,
       bindingGeneration: request.bindingGeneration,
@@ -179,7 +182,7 @@ export class PiAdapter implements HarnessAdapter {
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
       client: undefined as unknown as JsonlRpcClient,
-      channel,
+      channel: undefined as unknown as JsonRpcChannel,
       commands: new Map(),
       commandFingerprint: '',
       isStreaming: false,
@@ -194,15 +197,20 @@ export class PiAdapter implements HarnessAdapter {
       toolSnapshots: new Map(),
       toolFree: request.sessionMode === 'tool_free_output',
       restrictedViolation: false,
+      scopedToolsFailed: false,
     };
+    const channel = await this.openChannel(request, resumeSessionFile, () =>
+      this.failScopedSession(session),
+    );
     const client = new JsonlRpcClient({
       channel,
       onEvent: (event) => this.onEvent(session, event),
       onClose: (reason) => this.onClose(session, reason),
     });
-    Object.assign(session, { client });
+    Object.assign(session, { channel, client });
 
     try {
+      await this.mcpOwners.get(request.sessionId)?.waitReady(true);
       if (resumeSessionFile !== null) {
         const result = await client.request({
           type: PI_COMMAND.switchSession,
@@ -233,6 +241,8 @@ export class PiAdapter implements HarnessAdapter {
       ]);
       session.commandFingerprint = fingerprintCommands(commands);
       for (const command of commands) session.commands.set(command.id, command);
+      const mcpOwner = this.mcpOwners.get(request.sessionId);
+      await mcpOwner?.waitReady();
       this.sessions.set(request.sessionId, session);
 
       return {
@@ -242,32 +252,28 @@ export class PiAdapter implements HarnessAdapter {
         commands,
       };
     } catch (error) {
+      session.closed = true;
       client.close('the Pi session could not be started');
-      await this.closeChannel(channel);
+      const cleanup = this.closeChannel(channel, request.sessionId);
+      try { await cleanup; } catch {
+        this.sessions.set(request.sessionId, session);
+        throw new AdapterStartupCleanupError('Exec could not finish closing this Pi conversation.', session, cleanup);
+      }
       throw this.toAdapterError(error, 'Exec could not start a Pi session in this worktree.');
     }
   }
 
-  private openChannel(request: CreateSessionRequest): JsonRpcChannel {
-    if (this.options.channelFactory) return this.options.channelFactory(request);
-    return new ChildProcessChannel({
-      command: this.options.executablePath ?? 'pi',
-      args: request.sessionMode === 'tool_free_output'
-        ? [
-            '--mode', 'rpc', '--no-tools', '--no-extensions', '--no-skills',
-            '--no-prompt-templates', '--no-context-files', '--no-approve', '--no-session',
-            '--system-prompt', 'You are a tool-free assistant. Return only the requested answer.',
-            '--append-system-prompt', '',
-          ]
-        : ['--mode', 'rpc'],
-      cwd: request.worktreePath,
-      env: sessionEnvironmentForChild(
-        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
-        globalThis.process.env.PATH,
-      ),
-      logTag: PI_HARNESS_ID,
-      spawnFn: this.options.spawnFn,
-    });
+  private openChannel(
+    request: CreateSessionRequest,
+    resumeSessionFile: string | null,
+    onScopedFailure: () => void,
+  ): Promise<JsonRpcChannel> {
+    return openPiChannel({
+      request, resumeSessionFile, executablePath: this.options.executablePath,
+      spawnFn: this.options.spawnFn, clientFactory: this.options.mcpClientFactory,
+      channelFactory: this.options.channelFactory, onScopedFailure,
+      scopedStopGraceMs: this.options.scopedStopGraceMs,
+    }, this.mcpOwners);
   }
 
   async send(
@@ -276,12 +282,14 @@ export class PiAdapter implements HarnessAdapter {
     context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
+    this.mcpOwners.get(bound.sessionId)?.assertDispatchReady();
     if (bound.restrictedViolation) {
       throw new AdapterError('unsupported_capability', 'The private lesson writer could not continue.');
     }
     await this.applyThinkingLevel(bound, context?.effort);
     this.beginTask(bound, context);
     try {
+      await this.notifyToolsUnavailable(bound);
       await bound.client.request({
         type: PI_COMMAND.prompt,
         // Byte for byte. Pi performs no Exec prompt assembly or rewriting.
@@ -301,6 +309,7 @@ export class PiAdapter implements HarnessAdapter {
     context?: TurnDispatchContext,
   ): Promise<void> {
     const bound = this.require(session);
+    this.mcpOwners.get(bound.sessionId)?.assertDispatchReady();
     if (bound.toolFree) {
       throw new AdapterError('unsupported_capability', 'Private lesson writers cannot run commands.');
     }
@@ -314,6 +323,7 @@ export class PiAdapter implements HarnessAdapter {
         ? native.slash
         : `${native.slash} ${argumentText}`;
     try {
+      await this.notifyToolsUnavailable(bound);
       await bound.client.request({
         type: PI_COMMAND.prompt,
         message,
@@ -343,11 +353,16 @@ export class PiAdapter implements HarnessAdapter {
 
   async close(session: AdapterSession): Promise<void> {
     const bound = this.sessions.get(session.sessionId);
-    if (!bound || bound.closed) return;
+    const owner = this.mcpOwners.get(session.sessionId);
+    if (!bound) {
+      if (owner) { await owner.close(); this.mcpOwners.delete(session.sessionId); }
+      return;
+    }
+    if (bound.closed && !owner) return;
     bound.closed = true;
-    this.sessions.delete(bound.sessionId);
     bound.client.close('the Pi session was closed');
-    await this.closeChannel(bound.channel);
+    await this.closeChannel(bound.channel, bound.sessionId);
+    this.sessions.delete(bound.sessionId);
   }
 
   async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {
@@ -464,6 +479,7 @@ export class PiAdapter implements HarnessAdapter {
   // --- Pi event mapping -----------------------------------------------------
 
   private async onEvent(session: PiSession, event: JsonlObject): Promise<void> {
+    if (session.closed) return;
     const type = typeof event.type === 'string' ? event.type : '';
     if (session.toolFree && (
       type.startsWith('tool_execution_') || type === PI_EVENT.extensionUiRequest
@@ -474,6 +490,9 @@ export class PiAdapter implements HarnessAdapter {
     switch (type) {
       case PI_EVENT.agentStart:
         session.isStreaming = true;
+        if (session.scopedToolsFailed) {
+          void session.client.request({ type: PI_COMMAND.abort }).catch(() => undefined);
+        }
         if (session.activeTask && !session.activeTask.started) {
           session.activeTask.started = true;
           await this.emitDurable(
@@ -502,14 +521,19 @@ export class PiAdapter implements HarnessAdapter {
         session.isStreaming = false;
         // No live item outlives its task, however the task ended.
         session.activeMessageId = null;
+        this.mcpOwners.get(session.sessionId)?.clearBackstop();
         const task = session.activeTask;
-        const terminalStatus = session.restrictedViolation ? 'failed' : task?.terminalStatus ?? null;
+        session.activeTask = null;
+        const terminalStatus =
+          session.restrictedViolation || session.scopedToolsFailed
+            ? 'failed'
+            : task?.terminalStatus ?? null;
         if (task) {
           if (!task.started) {
             task.started = true;
             await this.emitDurable(session, `${task.nativeTurnId}:started`, {
               kind: 'turn', nativeTurnId: task.nativeTurnId, status: 'started',
-            });
+            }, undefined, undefined, task.execTurnId ?? undefined);
           }
           await this.emitDurable(
             session,
@@ -519,8 +543,10 @@ export class PiAdapter implements HarnessAdapter {
               nativeTurnId: task.nativeTurnId,
               status: terminalStatus ?? 'failed',
             },
+            undefined,
+            undefined,
+            task.execTurnId ?? undefined,
           );
-          session.activeTask = null;
         }
         this.emit(session, this.nextEventId(session, 'phase-settled'), {
           kind: 'phase_changed',
@@ -529,6 +555,10 @@ export class PiAdapter implements HarnessAdapter {
         void this.refreshCommands(session);
         return;
       }
+
+      case PI_EVENT.extensionError:
+        this.mcpOwners.get(session.sessionId)?.noteExtensionError(event.extensionPath);
+        return;
 
       case PI_EVENT.turnStart:
         session.activeMessageId = null;
@@ -713,14 +743,11 @@ export class PiAdapter implements HarnessAdapter {
         prepareJsonBlock('input', 'tool.input', snapshot?.input ?? event.args ?? {}, revision, 0, 'Input'),
       ];
       if (completed) {
-        prepared.push(prepareJsonBlock(
-          'output',
-          'tool.output',
+        prepared.push(...preparePiToolOutput(
           event.result ?? event.output ?? null,
+          snapshot?.name ?? name,
           revision,
-          1,
-          'Output',
-          storableToolOutputRelation(snapshot?.name ?? name),
+          this.options.content !== undefined && session.activeTask?.execTurnId != null,
         ));
       }
       const canonicalKey = `tool/${itemId}`;
@@ -746,6 +773,29 @@ export class PiAdapter implements HarnessAdapter {
         status: completed ? (event.isError === true ? 'failed' : 'succeeded') : 'started',
       });
     }
+  }
+
+  private async notifyToolsUnavailable(session: PiSession): Promise<void> {
+    if (!this.mcpOwners.get(session.sessionId)?.takeUnavailableNotice()) return;
+    await this.emitDurable(session, this.nextEventId(session, 'tools-unavailable'), {
+      kind: 'activity',
+      itemId: `exec-tools:${session.eventEpoch}`,
+      label: 'Exec tools unavailable',
+      status: 'failed',
+    });
+  }
+
+  private failScopedSession(session: PiSession): void {
+    if (session.closed) return;
+    session.scopedToolsFailed = true;
+    if (!session.activeTask) return;
+    session.activeTask.terminalStatus = 'failed';
+    void session.client.request({ type: PI_COMMAND.abort }).catch(() => undefined);
+    this.mcpOwners.get(session.sessionId)?.armBackstop(() => {
+      if (!session.closed && session.activeTask) {
+        this.onClose(session, 'Exec tools became unavailable');
+      }
+    });
   }
 
   private async rejectUnexpectedTool(session: PiSession): Promise<void> {
@@ -793,7 +843,9 @@ export class PiAdapter implements HarnessAdapter {
     session.activeMessageId = null;
     if (session.closed) return;
     session.closed = true;
-    this.sessions.delete(session.sessionId);
+    if (this.mcpOwners.has(session.sessionId)) {
+      void this.close(session).catch(() => this.log('Pi cleanup remains pending.'));
+    } else this.sessions.delete(session.sessionId);
     this.log(`session ${session.sessionId} ended: ${reason}`);
     void this.settleUnexpectedClose(session).catch((error) => {
       this.log(`failed to persist the unexpected close for ${session.sessionId}: ${describe(error)}`);
@@ -802,13 +854,14 @@ export class PiAdapter implements HarnessAdapter {
 
   private async settleUnexpectedClose(session: PiSession): Promise<void> {
     const task = session.activeTask;
+    session.activeTask = null;
     if (task && !task.started) {
       task.started = true;
       await this.emitDurable(session, `${task.nativeTurnId}:started`, {
         kind: 'turn',
         nativeTurnId: task.nativeTurnId,
         status: 'started',
-      });
+      }, undefined, undefined, task.execTurnId ?? undefined);
     }
     await this.emitDurable(session, this.nextEventId(session, 'closed'), {
       kind: 'error',
@@ -817,14 +870,13 @@ export class PiAdapter implements HarnessAdapter {
         message: 'Pi stopped unexpectedly. Send your task again to restart it.',
         retryable: true,
       },
-    }, undefined, 'process_exit');
+    }, undefined, 'process_exit', task?.execTurnId ?? undefined);
     if (task) {
       await this.emitDurable(session, `${task.nativeTurnId}:failed`, {
         kind: 'turn',
         nativeTurnId: task.nativeTurnId,
         status: 'failed',
-      });
-      session.activeTask = null;
+      }, undefined, undefined, task.execTurnId ?? undefined);
     }
     this.emit(session, this.nextEventId(session, 'phase-failed'), {
       kind: 'phase_changed',
@@ -879,13 +931,13 @@ export class PiAdapter implements HarnessAdapter {
     event: HarnessEvent,
     runtime?: AdapterEvent['runtime'],
     bindingExit?: AdapterEvent['bindingExit'],
+    execTurnId?: string,
   ): Promise<void> {
+    const turnId = execTurnId ?? session.activeTask?.execTurnId ?? undefined;
     return this.transcript.durable(session, {
       eventId: `${session.sessionId}:${eventId}`,
       bindingGeneration: session.bindingGeneration,
-      ...(session.activeTask?.execTurnId
-        ? { execTurnId: session.activeTask.execTurnId }
-        : {}),
+      ...(turnId ? { execTurnId: turnId } : {}),
       ...(runtime ? { runtime } : {}),
       ...(bindingExit ? { bindingExit } : {}),
       event,
@@ -927,8 +979,10 @@ export class PiAdapter implements HarnessAdapter {
     return new AdapterError('internal_error', fallback, true);
   }
 
-  private async closeChannel(channel: JsonRpcChannel): Promise<void> {
-    if (channel instanceof ChildProcessChannel) await channel.close();
+  private async closeChannel(channel: JsonRpcChannel, sessionId: string): Promise<void> {
+    const owner = this.mcpOwners.get(sessionId);
+    if (owner) { await owner.close(); this.mcpOwners.delete(sessionId); }
+    else if (channel instanceof ChildProcessChannel) await channel.close();
   }
 
   private log(message: string): void {

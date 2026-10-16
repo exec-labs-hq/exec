@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject, type UIEvent } from 'react';
 
-import { nextTranscriptLiveTailState } from '../model/live-tail.js';
+import { isScrolledToBottom, nextTranscriptLiveTailState } from '../model/live-tail.js';
 
 interface TranscriptLiveTailOptions {
   conversationId: string;
@@ -101,11 +101,13 @@ export function useTranscriptLiveTail({
     if (movedUp) cancelFollow();
     // Inertial and stationary events near the bottom must not undo a pause.
     // Downward movement back into the threshold or an explicit jump resumes it.
-    const latest = !movedUp && (atLatestRef.current || movedDown) && nextTranscriptLiveTailState(
+    // Showing the very end always follows: content that shrinks under a paused
+    // reader clamps scrollTop to the bottom with no movement to detect.
+    const latest = isScrolledToBottom(scroller) || (!movedUp && (atLatestRef.current || movedDown) && nextTranscriptLiveTailState(
       atLatestRef.current,
       autoScrollingRef.current,
       scroller,
-    );
+    ));
     atLatestRef.current = latest;
     setIsAtLatest(latest);
   };

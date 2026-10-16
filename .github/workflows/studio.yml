@@ -33,12 +33,19 @@ jobs:
           cache-dependency-path: |
             packages/core/package-lock.json
             packages/studio/package-lock.json
+            apps/desktop/package-lock.json
 
       - name: Install dependencies
         run: |
           set -euo pipefail
           npm --prefix ../core ci
+          npm --prefix ../../apps/desktop ci
           npm ci
+
+      # The canvas harness tests drive a real browser and compile the desktop
+      # stylesheet, which imports @astryxdesign from the desktop dependencies.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Lint (strict zero-warnings)
         run: npm run lint

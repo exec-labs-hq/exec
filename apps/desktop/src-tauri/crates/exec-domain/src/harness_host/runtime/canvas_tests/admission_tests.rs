@@ -171,10 +171,10 @@ fn invalidating_a_starting_slot_cancels_the_shared_control_before_closing_and_be
 }
 
 #[tokio::test]
-async fn pi_unknown_and_empty_refuse_before_any_slot_grant_or_host() {
+async fn unknown_and_empty_refuse_before_any_slot_grant_or_host() {
     let grants = Arc::new(Grants::default());
     let r = runtime(grants.clone(), Arc::default());
-    for harness in ["pi", "not_a_harness"] {
+    for harness in ["not_a_harness", "Pi"] {
         let error = open_canvas_session(r.clone(), open_request(harness, live()))
             .await
             .unwrap_err();
@@ -195,7 +195,9 @@ async fn pi_unknown_and_empty_refuse_before_any_slot_grant_or_host() {
         matches!(&*r.state.lock().unwrap(), RuntimeState::Vacant),
         "no Host was ever requested"
     );
-    assert!(CANVAS_HARNESS_SUPPORT.iter().all(|row| row.id != "pi"));
+    assert!(CANVAS_HARNESS_SUPPORT
+        .iter()
+        .any(|row| row.id == "pi" && row.verified));
 }
 
 #[tokio::test]

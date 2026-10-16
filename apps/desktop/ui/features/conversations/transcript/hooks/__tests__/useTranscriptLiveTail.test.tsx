@@ -205,3 +205,54 @@ test('repeated upward motion and stationary events keep following paused near th
   await runNextFrame();
   expect(scrollTo).toHaveBeenCalledOnce();
 });
+
+async function pauseAbove(target: HTMLDivElement): Promise<void> {
+  Object.defineProperty(target, 'scrollTo', { configurable: true, value: vi.fn() });
+  setMetrics(target, 1_400);
+  current?.scrollToBottom();
+  await runNextFrame();
+  await runNextFrame();
+  setMetrics(target, 1_000);
+  await act(async () => target.dispatchEvent(new Event('scroll')));
+  expect(current?.isAtLatest).toBe(false);
+}
+
+test('a paused reader whose content shrinks to the bottom is following again', async () => {
+  await render();
+  const target = scroller();
+  await pauseAbove(target);
+
+  // Collapsing content clamps scrollTop to the new bottom without moving above it.
+  Object.defineProperties(target, {
+    scrollHeight: { configurable: true, value: 1_600 },
+    scrollTop: { configurable: true, value: 1_000 },
+  });
+  await act(async () => target.dispatchEvent(new Event('scroll')));
+  expect(current?.isAtLatest).toBe(true);
+});
+
+test('elastic overscroll bouncing back to the exact bottom is not a scroll-away', async () => {
+  await render();
+  const target = scroller();
+  Object.defineProperty(target, 'scrollTo', { configurable: true, value: vi.fn() });
+  setMetrics(target, 1_400);
+  current?.scrollToBottom();
+  await runNextFrame();
+  await runNextFrame();
+
+  for (const top of [1_412, 1_406, 1_400]) {
+    setMetrics(target, top);
+    await act(async () => target.dispatchEvent(new Event('scroll')));
+    expect(current?.isAtLatest).toBe(true);
+  }
+});
+
+test('a reader dragging the scrollbar to the bottom resumes following', async () => {
+  await render();
+  const target = scroller();
+  await pauseAbove(target);
+
+  setMetrics(target, 1_400);
+  await act(async () => target.dispatchEvent(new Event('scroll')));
+  expect(current?.isAtLatest).toBe(true);
+});

@@ -11,6 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import './support/keepEventLoopAlive.js';
 import { AdapterStartupCleanupError } from '../src/harness-host/adapter.js';
 import { AcpChildProcess } from '../src/harness-host/transport/acp.js';
 import { ChildProcessChannel } from '../src/harness-host/transport/childProcessChannel.js';

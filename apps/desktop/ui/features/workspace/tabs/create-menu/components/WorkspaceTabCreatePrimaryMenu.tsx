@@ -19,7 +19,6 @@ type CreateActions = Pick<WorkspaceTabCreateMenuProps, 'onDismiss' | 'onNewBrows
 export function WorkspaceTabCreatePrimaryMenu({
   target,
   controller,
-  onDismiss,
   onNewBrowser,
   onNewCanvas,
   onNewArtifact,
@@ -33,7 +32,7 @@ export function WorkspaceTabCreatePrimaryMenu({
       width={248}
       ariaLabel="New workspace tab"
       trigger={trigger}
-      onDismiss={onDismiss}
+      onDismiss={controller.dismissMenu}
       additionalSafeNodes={() => [controller.submenuRef.current]}
     >
       <WorkspaceMenuRow label="New markdown" icon={DocumentGlyph} onClick={() => controller.invoke(onNewMarkdown)} onMouseEnter={controller.closeSubmenuImmediately} />

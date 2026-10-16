@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { decodeBlobs } from '#core-tests/helpers/fig/blobs'
 
 import { expectDefined } from '#core-tests/helpers/assert'
 import { CapturedFigRecords, readFixture } from '#core-tests/helpers/fig/fixtures'
@@ -18,7 +19,7 @@ for (const scale of [0.5, 2]) {
     test(`rescaling an imported owner by ${scale} exports current coordinates (literal claim: ${literalClaim})`, async () => {
       const { graph, sources } = materializeDocument(
         fixture.nodeChanges,
-        fixture.blobs.map((value) => Uint8Array.fromBase64(value)),
+        decodeBlobs(fixture.blobs),
         { derivedBounds: true }
       )
       const root = expectDefined(graph.getNode(expectDefined(sources.get('293733:8'))))

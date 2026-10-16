@@ -3,7 +3,11 @@ import { HarnessIcon } from '../../../../agents/public.js';
 import { SettingsGlyph } from '../../../../../components/icons/index.js';
 import { WorkspaceMenuDivider, WorkspaceMenuRow } from '../../../components/WorkspacePopoverMenu.js';
 import type { WorkspaceTabCreateMenuProps, WorkspaceTabCreateMenuTarget } from '../model.js';
-import { MENU_WIDTH, SUBMENU_WIDTH, VIEWPORT_MARGIN, useWorkspaceTabCreateMenu } from '../hooks/useWorkspaceTabCreateMenu.js';
+import {
+  computeSubmenuPlacement,
+  SUBMENU_WIDTH,
+  useWorkspaceTabCreateMenu,
+} from '../hooks/useWorkspaceTabCreateMenu.js';
 
 type CreateMenuController = ReturnType<typeof useWorkspaceTabCreateMenu>;
 
@@ -41,11 +45,9 @@ export function WorkspaceTabCreateAgentMenu({
 }): React.JSX.Element | null {
   if (!controller.submenuOpen) return null;
 
-  const rowRect = controller.agentsRowRef.current?.getBoundingClientRect();
-  const initialLeft = rowRect
-    ? Math.min(rowRect.right + 2, window.innerWidth - SUBMENU_WIDTH - VIEWPORT_MARGIN)
-    : Math.min(target.x + MENU_WIDTH + 2, window.innerWidth - SUBMENU_WIDTH - VIEWPORT_MARGIN);
-  const initialTop = rowRect ? Math.max(VIEWPORT_MARGIN, rowRect.top - 4) : Math.max(VIEWPORT_MARGIN, target.y);
+  const row = controller.agentsRowRef.current;
+  const rowRect = row && row.isConnected ? row.getBoundingClientRect() : null;
+  const placement = controller.submenuPlacement ?? computeSubmenuPlacement(rowRect, target);
 
   return createPortal(
     <div
@@ -56,7 +58,7 @@ export function WorkspaceTabCreateAgentMenu({
       onMouseEnter={controller.openSubmenu}
       onMouseLeave={controller.scheduleCloseSubmenu}
       className="fixed z-[95] overflow-hidden rounded-card border border-border-strong bg-floating-panel p-1 shadow-floating"
-      style={{ left: controller.submenuPlacement?.x ?? initialLeft, top: controller.submenuPlacement?.y ?? initialTop, width: SUBMENU_WIDTH }}
+      style={{ left: placement.x, top: placement.y, width: SUBMENU_WIDTH }}
     >
       <div className="max-h-[300px] overflow-y-auto">
         <SectionLabel>Managed agents</SectionLabel>
