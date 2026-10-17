@@ -32,7 +32,8 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: services/api/go.mod
-          cache-dependency-path: services/api/go.sum
+          # Go caches already persist on this Mac outside the cleaned checkout.
+          cache: false
 
       - name: Setup Node.js for database lifecycle tests
         uses: actions/setup-node@v4

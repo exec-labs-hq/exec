@@ -3,7 +3,8 @@
 All seven CI workflows target `[self-hosted, macOS, ARM64, exec-ci]`.
 Their job names and verification commands remain the required branch checks.
 One runner executes one job at a time; the remaining jobs queue without using
-GitHub-hosted compute. GitHub artifact and cache storage limits still apply.
+GitHub-hosted compute. Jobs send status and logs to GitHub; dependency caches
+and build outputs are not archived or uploaded.
 This replaces Linux CI coverage with macOS ARM64 coverage.
 
 ## Runner on this Mac
@@ -60,8 +61,12 @@ After configuring, install and start the service from the runner directory:
 ```
 
 GitHub's runner updates itself. Dependencies and disk capacity remain the
-machine owner's responsibility. Cargo, npm, and browser caches persist across
-jobs. The existing Actions caches retain their repository/OS/architecture keys.
+machine owner's responsibility. Go module/build caches, Cargo registry/git
+caches, npm's download cache, and browser downloads persist locally outside the checkout. Remote caching in
+`setup-go`, `setup-node`, and `actions/cache` is disabled or removed to avoid
+large post-job uploads. Checkout still cleans ignored build outputs inside the
+repository, including Cargo target directories, so those are rebuilt locally.
+Dependency and toolchain downloads still use their normal package registries.
 
 ## Changes from hosted CI
 

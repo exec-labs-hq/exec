@@ -28,6 +28,21 @@ for (const name of names) {
       }
     }
   });
+
+  test(`${name} returns results without transferring dependency or build caches`, () => {
+    for (const job of Object.values(workflows[name].jobs)) {
+      for (const step of job.steps) {
+        assert.doesNotMatch(step.uses ?? '', /^actions\/(?:cache(?:\/|@)|upload-artifact@)/,
+          'self-hosted jobs must not transfer local cache archives to GitHub');
+        if (step.uses?.startsWith('actions/setup-go@')) {
+          assert.equal(step.with?.cache, false, 'setup-go enables cache transfers by default');
+        }
+        if (step.uses?.startsWith('actions/setup-node@')) {
+          assert.ok(!step.with?.cache, 'setup-node must use npm caching on disk only');
+        }
+      }
+    }
+  });
 }
 
 test('API tests retain race coverage inside a disposable database lifecycle', () => {

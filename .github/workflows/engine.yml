@@ -42,31 +42,15 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
-        id: rust-toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
-      - name: Cache Cargo registry and target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            packages/engine/target
-          key: cargo-engine-${{ github.repository }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('packages/engine/Cargo.toml', 'packages/engine/Cargo.lock', 'packages/engine/execd/Cargo.toml') }}
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
 
       - name: Lint workspace with Clippy (strict zero-warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all
-
-      - name: Cache the pinned Silero VAD model
-        uses: actions/cache@v4
-        with:
-          path: ~/.exec/models/silero_vad.onnx
-          key: silero-vad-${{ env.SILERO_VAD_SHA256 }}
 
       - name: Provision and verify the Silero VAD model
         run: |

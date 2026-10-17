@@ -32,19 +32,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Rust toolchain
-        id: rust-toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
-      - name: Cache Cargo registry and target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            packages/runtime-diagnostics/target
-          key: cargo-runtime-diagnostics-${{ github.repository }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('packages/runtime-diagnostics/Cargo.toml', 'packages/runtime-diagnostics/Cargo.lock') }}
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
