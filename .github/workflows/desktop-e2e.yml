@@ -17,12 +17,15 @@ env:
 jobs:
   desktop-e2e:
     name: Desktop Browser UI Integration (Shard ${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    env:
+      EXEC_E2E_PORT: 417${{ matrix.shard }}
     defaults:
       run:
         shell: bash
@@ -30,16 +33,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            packages/core/package-lock.json
-            packages/studio/package-lock.json
-            apps/desktop/package-lock.json
 
       - name: Install dependencies
         run: |
@@ -49,7 +49,7 @@ jobs:
           npm ci
 
       - name: Install Playwright WebKit & Chromium browsers
-        run: npx playwright install --with-deps webkit chromium
+        run: npx playwright install webkit chromium
 
       - name: Typecheck E2E harness
         run: npm run typecheck:e2e
@@ -62,13 +62,3 @@ jobs:
 
       - name: Run Playwright E2E shard ${{ matrix.shard }}/4
         run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
-
-      - name: Upload shard HTML report and failure traces
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-shard-${{ matrix.shard }}
-          path: |
-            apps/desktop/playwright-report/
-            apps/desktop/test-results/
-          retention-days: 7

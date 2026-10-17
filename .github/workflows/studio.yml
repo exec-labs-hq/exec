@@ -14,7 +14,8 @@ concurrency:
 jobs:
   studio:
     name: Studio (TypeScript)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 20
     defaults:
       run:
@@ -23,16 +24,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            packages/core/package-lock.json
-            packages/studio/package-lock.json
-            apps/desktop/package-lock.json
 
       - name: Install dependencies
         run: |
@@ -44,7 +42,7 @@ jobs:
       # The canvas harness tests drive a real browser and compile the desktop
       # stylesheet, which imports @astryxdesign from the desktop dependencies.
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Lint (strict zero-warnings)
         run: npm run lint

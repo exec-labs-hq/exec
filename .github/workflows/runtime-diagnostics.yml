@@ -13,11 +13,14 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 2
+  RUST_TEST_THREADS: 2
 
 jobs:
   runtime-diagnostics:
     name: Runtime Diagnostics (Rust)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 15
     defaults:
       run:
@@ -26,21 +29,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Rust toolchain
-        id: rust-toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - name: Cache Cargo registry and target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            packages/runtime-diagnostics/target
-          key: cargo-runtime-diagnostics-${{ github.repository }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('packages/runtime-diagnostics/Cargo.toml', 'packages/runtime-diagnostics/Cargo.lock') }}
+        uses: ./.github/actions/setup-rust
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check

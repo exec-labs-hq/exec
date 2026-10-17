@@ -13,11 +13,14 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 2
+  RUST_TEST_THREADS: 2
 
 jobs:
   desktop-rust:
     name: Desktop Host & Daemons (Rust)
-    runs-on: macos-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 30
     defaults:
       run:
@@ -26,32 +29,19 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            packages/core/package-lock.json
-            packages/studio/package-lock.json
-            apps/desktop/package-lock.json
+
+      - name: Locate the macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
-        id: rust-toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - name: Cache Cargo registry and target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            apps/desktop/src-tauri/target
-            packages/engine/target
-          key: cargo-desktop-${{ github.repository }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/build.rs', 'apps/desktop/src-tauri/crates/**/Cargo.toml', 'packages/engine/Cargo.toml', 'packages/engine/Cargo.lock', 'packages/engine/execd/Cargo.toml', 'packages/runtime-diagnostics/Cargo.toml') }}
+        uses: ./.github/actions/setup-rust
 
       # exec-audiod builds webrtc-audio-processing from source with meson and ninja,
       # which the macOS runner image does not ship.

@@ -113,14 +113,16 @@ function buildClientPayload(s: ClerkFapiState, authenticated: boolean, signInAtt
   };
 }
 
+const E2E_BASE_URL = `http://127.0.0.1:${process.env.EXEC_E2E_PORT || 4173}`;
+
 const ENVIRONMENT_PAYLOAD = {
   auth_config: { object: 'auth_config', id: 'aac_e2e_1', single_session_mode: true },
   display_config: {
     object: 'display_config', id: 'display_config_e2e_1', instance_environment_type: 'development',
     application_name: 'Exec', preferred_sign_in_strategy: 'oauth',
     captcha_oauth_bypass: ['oauth_github', 'oauth_google'],
-    sign_in_url: 'http://127.0.0.1:4173/auth/', sign_up_url: 'http://127.0.0.1:4173/auth/',
-    home_url: 'http://127.0.0.1:4173/console.html',
+    sign_in_url: `${E2E_BASE_URL}/auth/`, sign_up_url: `${E2E_BASE_URL}/auth/`,
+    home_url: `${E2E_BASE_URL}/console.html`,
   },
   user_settings: {
     attributes: {

@@ -9,6 +9,7 @@ import test from 'node:test';
 
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse } = require('yaml');
+const coreNames = ['api', 'core', 'desktop-rust', 'desktop-ui', 'engine', 'runtime-diagnostics', 'studio'];
 const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'engine', 'runtime-diagnostics', 'studio'];
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
@@ -35,12 +36,14 @@ function cargoArgs(command) {
 }
 
 for (const name of names) {
-  test(`${name} runs on pull requests without duplicate push triggers`, () => {
-    assert.ok(Object.hasOwn(workflows[name].on, 'pull_request'), `${name} must handle pull_request`);
-    assert.equal(Object.hasOwn(workflows[name].on, 'push'), false, `${name} must not duplicate runs on push`);
-    const filters = workflows[name].on.pull_request ?? {};
-    for (const filter of ['paths', 'paths-ignore', 'branches', 'branches-ignore', 'tags', 'tags-ignore']) {
-      assert.equal(Object.hasOwn(filters, filter), false, `${name}.pull_request must not filter ${filter}`);
+  test(`${name} runs on pull requests and manual dispatch without duplicate push runs`, () => {
+    assert.equal(Object.hasOwn(workflows[name].on, 'push'), false, 'push duplicates the PR checks');
+    for (const event of ['pull_request', 'workflow_dispatch']) {
+      assert.ok(Object.hasOwn(workflows[name].on, event), `${name} must handle ${event}`);
+      const filters = workflows[name].on[event] ?? {};
+      for (const filter of ['paths', 'paths-ignore', 'branches', 'branches-ignore', 'tags', 'tags-ignore']) {
+        assert.equal(Object.hasOwn(filters, filter), false, `${name}.${event} must not filter ${filter}`);
+      }
     }
   });
 }
@@ -51,25 +54,6 @@ for (const name of ['desktop-rust', 'engine', 'runtime-diagnostics']) {
     assert.ok(checks.length > 0, `${name} must run Clippy`);
     for (const command of checks) {
       assert.ok(cargoArgs(command).includes('--locked'), `--locked must precede rustc flags: ${command}`);
-    }
-  });
-
-  test(`${name} Cargo cache key is scoped to repository, arch, toolchain, and lockfile`, () => {
-    const workflowSteps = steps(name);
-    const toolchain = workflowSteps.find((step) => /^dtolnay\/rust-toolchain@/.test(step.uses ?? ''));
-    assert.ok(toolchain?.id, `${name} rust-toolchain step must declare an id for cachekey output`);
-    const cache = workflowSteps.find((step) => /^actions\/cache@/.test(step.uses ?? '')
-      && String(step.with?.path ?? '').includes('target'));
-    assert.ok(cache, `${name} must cache its Cargo target directory`);
-    const key = String(cache.with?.key ?? '');
-    for (const token of [
-      'github.repository',
-      'runner.os',
-      'runner.arch',
-      `steps.${toolchain.id}.outputs.cachekey`,
-      'Cargo.lock',
-    ]) {
-      assert.ok(key.includes(token), `${name} Cargo cache key must include ${token}: ${key}`);
     }
   });
 }
@@ -89,21 +73,8 @@ for (const subcommand of ['clippy', 'test']) {
   });
 }
 
-test('desktop-rust caches both native targets and invalidates on workspace manifests', () => {
+test('desktop-rust disables Homebrew auto-update', () => {
   const workflowSteps = steps('desktop-rust');
-  const cache = workflowSteps.find((step) => /^actions\/cache@/.test(step.uses ?? ''));
-  assert.ok(cache, 'desktop-rust must configure actions/cache');
-  const paths = String(cache.with?.path ?? '');
-  assert.ok(paths.includes('apps/desktop/src-tauri/target'), 'cache desktop target');
-  assert.ok(paths.includes('packages/engine/target'), 'cache staged audio engine target');
-  const key = String(cache.with?.key ?? '');
-  for (const input of [
-    'apps/desktop/src-tauri/build.rs',
-    'apps/desktop/src-tauri/crates/**/Cargo.toml',
-    'packages/engine/Cargo.lock',
-  ]) {
-    assert.ok(key.includes(input), `desktop-rust cache key must hash ${input}`);
-  }
   const brew = workflowSteps.find((step) => /\bbrew\s+install\b/.test(String(step.run ?? '')));
   assert.equal(String(brew?.env?.HOMEBREW_NO_AUTO_UPDATE ?? ''), '1',
     'disable Homebrew auto-update in CI');
@@ -117,20 +88,38 @@ for (const name of ['core', 'desktop-e2e', 'desktop-ui', 'studio']) {
   });
 }
 
-test('desktop-e2e preserves every shard report and failure trace', () => {
+test('desktop-e2e shards run on the self-hosted Mac with isolated ports', () => {
   const job = workflows['desktop-e2e'].jobs['desktop-e2e'];
+  assert.deepEqual(job['runs-on'], ['self-hosted', 'macOS', 'ARM64', 'exec-ci']);
+  assert.equal(job.if,
+    "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository");
   assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
   assert.equal(job.strategy['fail-fast'], false);
+  assert.equal(job.env?.EXEC_E2E_PORT, '417${{ matrix.shard }}');
   const run = job.steps.find((step) => String(step.run ?? '').includes('npm run test:e2e --'));
   assert.match(run.run, /--shard=\$\{\{ matrix\.shard \}\}\/4/);
-  const upload = job.steps.find((step) => String(step.uses ?? '').startsWith('actions/upload-artifact@'));
-  assert.match(upload.with.name, /\$\{\{ matrix\.shard \}\}/);
-  assert.equal(upload.if, '${{ !cancelled() }}');
-  const paths = upload.with.path.trim().split(/\s+/);
-  assert.ok(paths.includes('apps/desktop/playwright-report/'));
-  assert.ok(paths.includes('apps/desktop/test-results/'));
   const config = readFileSync(new URL('../../apps/desktop/playwright.config.ts', import.meta.url), 'utf8');
   assert.match(config, /reporter: process\.env\.CI\s*\? \[\['html', \{ outputFolder: 'playwright-report'/);
+});
+
+test('protected branches ruleset matches every core CI job context', () => {
+  const ruleset = JSON.parse(
+    readFileSync(new URL('../../.github/rulesets/protected-branches.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(ruleset.enforcement, 'active');
+  assert.deepEqual(ruleset.conditions.ref_name.include, [
+    '~DEFAULT_BRANCH',
+    'refs/heads/main',
+    'refs/heads/dev',
+  ]);
+  const ruleTypes = new Set(ruleset.rules.map((rule) => rule.type));
+  for (const required of ['deletion', 'non_fast_forward', 'required_linear_history', 'pull_request', 'required_status_checks']) {
+    assert.ok(ruleTypes.has(required), `ruleset must include ${required}`);
+  }
+  const statusRule = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
+  const contexts = new Set(statusRule.parameters.required_status_checks.map((check) => check.context));
+  const jobNames = coreNames.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
+  assert.deepEqual(contexts, new Set(jobNames));
 });
 
 function modelProvision() {
@@ -145,17 +134,9 @@ function modelProvision() {
   return { engineSteps, index, step, script, env };
 }
 
-test('engine caches the exact model that its detector tests resolve', () => {
-  const { engineSteps, index, script, env } = modelProvision();
-  const cache = steps('engine').find((step) => /^actions\/cache@/.test(step.uses ?? '')
-    && String(step.with?.path ?? '').trim() === '~/.exec/models/silero_vad.onnx');
-  assert.ok(cache, 'cache only the Silero model file');
-  assert.ok(engineSteps.indexOf(cache) < index, 'restore the cache before provisioning');
-  const digest = script.match(/\b[a-f\d]{64}\b/i)?.[0];
-  assert.ok(digest, 'the model needs a pinned digest');
-  const key = String(cache.with.key ?? '').replace(/\$\{\{\s*env\.([A-Z_][A-Z0-9_]*)\s*\}\}/g,
-    (_expression, name) => env[name] ?? '');
-  assert.ok(key.includes(digest), 'changing the model must invalidate its cache');
+test('engine provisions the model from the detector local cache path', () => {
+  const { script } = modelProvision();
+  assert.ok(script.includes('model="$HOME/.exec/models/silero_vad.onnx"'));
 });
 
 test('engine downloads a checksum-pinned immutable model with bounded curl', () => {
@@ -165,7 +146,7 @@ test('engine downloads a checksum-pinned immutable model with bounded curl', () 
     'pin the model URL to an immutable Git commit');
   assert.match(script, /\b[a-f\d]{64}\b/i, 'pin the model SHA-256 digest');
   assert.match(script, /\b(?:sha256sum\s+(?:--check|-c)|shasum\s+-a\s+256\s+(?:--check|-c))\b/,
-    'verify the model contents, including restored cache entries');
+    'verify the model contents, including existing local models');
   const curl = script.replace(/\\\r?\n/g, ' ').split(/\r?\n/).find((line) => /\bcurl\b/.test(line));
   assert.match(curl, /(?:--fail(?:-with-body)?\b|\s-[A-Za-z]*f[A-Za-z]*\b)/, 'HTTP failures must fail the download');
   assert.match(curl, /--connect-timeout\s+[1-9]\d*\b/, 'bound connection establishment');
@@ -219,7 +200,7 @@ function runModelProvision(t, { cached, httpFailure = false, badDownload = false
   if (cached !== undefined) writeFileSync(model, cached);
   writeFileSync(log, '');
   writeFileSync(script, step.run);
-  for (const [name, body] of [['curl', curlFixture], ['sha256sum', checksumFixture]]) {
+  for (const [name, body] of [['curl', curlFixture], ['shasum', checksumFixture]]) {
     writeFileSync(join(bin, name), `#!/usr/bin/env node\n${body}`, { mode: 0o755 });
   }
   const fixtureEnv = Object.fromEntries(Object.entries(env).map(([key, value]) =>
@@ -238,14 +219,14 @@ function runModelProvision(t, { cached, httpFailure = false, badDownload = false
   return { result, model, calls: readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) };
 }
 
-test('engine verifies a restored model without downloading it again', (t) => {
+test('engine verifies an existing local model without downloading it again', (t) => {
   const { result, model, calls } = runModelProvision(t, { cached: modelContents });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(calls, ['verify']);
   assert.equal(readFileSync(model, 'utf8'), modelContents);
 });
 
-test('engine rejects a corrupt restored model', (t) => {
+test('engine rejects a corrupt local model', (t) => {
   const { result, calls } = runModelProvision(t, { cached: 'corrupt cached model' });
   assert.notEqual(result.status, 0, 'a corrupt cached model must fail CI');
   assert.deepEqual(calls, ['verify']);

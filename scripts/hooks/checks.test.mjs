@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { CHECKS } from './checks.mjs';
+import { evaluatePrePush } from './pre-push.mjs';
 import { runAll, runCheck, selectChecks } from './run.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -92,4 +93,17 @@ test('the pool never exceeds its concurrency bound', async () => {
   const elapsed = Date.now() - started;
   assert.ok(results.every((result) => result.ok));
   assert.ok(elapsed >= 280, `four 150ms checks with 2 workers took ${elapsed}ms; the bound was ignored`);
+});
+
+test('pre-push blocks direct pushes to main and dev while allowing feature branches', () => {
+  const zero = '0000000000000000000000000000000000000000';
+  const sha = '4ab7595a850bb1106460a67ad7c038de7e31870a';
+  const feature = evaluatePrePush(`refs/heads/feat/voice ${sha} refs/heads/feat/voice ${zero}\n`);
+  assert.equal(feature.ok, true);
+
+  for (const branch of ['main', 'dev']) {
+    const push = evaluatePrePush(`refs/heads/${branch} ${sha} refs/heads/${branch} ${zero}\n`);
+    assert.equal(push.ok, false);
+    assert.match(push.message, new RegExp(`protected branch \\(${branch}\\)`, 'u'));
+  }
 });

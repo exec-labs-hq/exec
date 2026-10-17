@@ -20,6 +20,12 @@ Run every check without staging anything with `node scripts/hooks/run.mjs --all`
 `git commit --no-verify` skips the hook, and CI remains the backstop.
 The hook lints the working tree, not the index, so stage whole files when you can.
 
+## Pre-push Hook
+
+`bash scripts/hooks/install.sh` also enables `.githooks/pre-push` (`scripts/hooks/pre-push.mjs`).
+It blocks direct pushes, force-pushes, and branch deletions targeting `refs/heads/main` and `refs/heads/dev` so changes to protected branches always land through a Pull Request.
+Server-side branch protection rules live in `.github/rulesets/protected-branches.json` and can be applied idempotently with `bash scripts/github/apply-branch-ruleset.sh`.
+
 ## Definition of Done
 
 Run every gate below through `bash scripts/agents/agent-verify` (parallel, mandatory; see `.agents/skills/fast-test-case-verify/SKILL.md`). Do not hand-run them in sequence.
