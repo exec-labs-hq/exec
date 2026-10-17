@@ -272,7 +272,11 @@ test('scoped mid-turn extension failure triggers backstop settlement while unrel
 
     // Bundled extension error during preflight aborts and triggers bounded backstop settlement when Pi never settles.
     child.stdout.write(JSON.stringify({ type: 'extension_error', extensionPath: piMcpExtensionPath(), event: 'before_agent_start', error: 'failed' }) + '\n');
-    await new Promise((r) => setTimeout(r, 60));
+    const deadline = Date.now() + 1000;
+    while (!events.some((e) => e.event.kind === 'turn' && e.event.status !== 'started') && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await new Promise((r) => setTimeout(r, 30));
     assert.ok(commands.includes('abort'));
     const terminals = events.filter((e) => e.event.kind === 'turn' && e.event.status !== 'started');
     assert.equal(terminals.length, 1, 'active task reaches exactly one terminal outcome');

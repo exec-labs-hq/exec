@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { setInterval } from 'node:timers';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
 import { createStaticServer } from './lib/static-server.mjs';
@@ -30,6 +31,8 @@ const shutdown = () => {
   }
 };
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, shutdown);
+const parentPid = process.ppid;
+setInterval(() => { if (process.ppid !== parentPid || process.ppid === 1) shutdown(); }, 1000).unref();
 try {
   // A custom prebuilt input cannot invoke Vite; its isolated lock avoids waiting on unrelated builds.
   const lockRoot = process.env.EXEC_E2E_PREBUILT === '1' && requestedDist !== canonicalDist ? cacheDir : canonicalCache;

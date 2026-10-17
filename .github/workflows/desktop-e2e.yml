@@ -25,7 +25,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
-      EXEC_E2E_PORT: 417${{ matrix.shard }}
+      EXEC_E2E_PORT: 427${{ matrix.shard }}
     defaults:
       run:
         shell: bash

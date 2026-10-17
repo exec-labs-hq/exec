@@ -95,7 +95,7 @@ test('desktop-e2e shards run on the self-hosted Mac with isolated ports', () => 
     "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository");
   assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
   assert.equal(job.strategy['fail-fast'], false);
-  assert.equal(job.env?.EXEC_E2E_PORT, '417${{ matrix.shard }}');
+  assert.equal(job.env?.EXEC_E2E_PORT, '427${{ matrix.shard }}');
   const run = job.steps.find((step) => String(step.run ?? '').includes('npm run test:e2e --'));
   assert.match(run.run, /--shard=\$\{\{ matrix\.shard \}\}\/4/);
   const config = readFileSync(new URL('../../apps/desktop/playwright.config.ts', import.meta.url), 'utf8');
