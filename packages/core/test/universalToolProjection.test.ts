@@ -66,23 +66,23 @@ test('blocks use stable ordinals per slot so revisions never reorder them', () =
   ).map((b) => b.block);
 
   const ordinalOf = (blocks: typeof started, key: string): number | undefined =>
-    blocks.find((block) => block.blockKey === key)?.ordinal;
+    blocks.find((block) => block?.blockKey === key)?.ordinal;
 
   // The identity and input blocks keep their ordinal even though output appears
   // only in the completed revision. A shifting ordinal would quarantine the turn.
   assert.equal(ordinalOf(started, 'tool'), ordinalOf(completed, 'tool'));
   assert.equal(ordinalOf(started, 'input'), ordinalOf(completed, 'input'));
-  assert.ok(completed.some((block) => block.blockKey === 'output'));
+  assert.ok(completed.some((block) => block?.blockKey === 'output'));
 });
 
 test('a string output renders as text, a structured output as json', () => {
   const [textOut] = universalToolBlocks({ type: 't', output: 'plain text' }, 1)
     .map((b) => b.block)
-    .filter((b) => b.blockKey === 'output');
+    .filter((b) => b?.blockKey === 'output');
   assert.equal(textOut?.mediaType, 'text/plain');
 
   const [jsonOut] = universalToolBlocks({ type: 't', output: { ok: true } }, 1)
     .map((b) => b.block)
-    .filter((b) => b.blockKey === 'output');
+    .filter((b) => b?.blockKey === 'output');
   assert.equal(jsonOut?.mediaType, 'application/json');
 });

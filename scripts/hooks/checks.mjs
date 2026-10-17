@@ -48,8 +48,10 @@ export const CHECKS = [
   npm('core-typecheck', 'packages/core', 'typecheck', 'core'),
   npm('core-protocol', 'packages/core', 'protocol:check', 'core', { match: String.raw`^packages/core/src/.*(?:schema\.json|protocol|contract)` }),
   npm('core-exec-protocol', 'packages/core', 'exec-protocol:check', 'core', { match: String.raw`^packages/core/src/.*(?:schema\.json|protocol|contract)` }),
-  npm('desktop-lint', 'apps/desktop', 'lint', 'desktop-ui', { match: `^apps/desktop/ui/.*${TS}` }),
-  npm('desktop-typecheck', 'apps/desktop', 'typecheck', 'desktop-ui', { match: `^(?:apps/desktop/(?:ui|tsconfig)|packages/studio/).*${TS}` }),
+  npm('desktop-lint', 'apps/desktop', 'lint', 'desktop-ui', { match: `^apps/desktop/(?!src-tauri/|e2e/).*${TS}` }),
+  npm('desktop-typecheck', 'apps/desktop', 'typecheck', 'desktop-ui', { match: `^(?:apps/desktop/(?!src-tauri/)|packages/studio/|packages/core/src/(?:harness-host|exec-protocol)/).*${TS}` }),
+  npm('desktop-e2e-lint', 'apps/desktop', 'lint:e2e', 'desktop-e2e', { match: `^apps/desktop/(?:e2e/|playwright\\.config\\.ts$|vitest\\.e2e-contracts\\.config\\.ts$|eslint\\.config\\.mjs$).*${TS}` }),
+  npm('desktop-e2e-typecheck', 'apps/desktop', 'typecheck:e2e', 'desktop-e2e', { match: `^(?:apps/desktop/(?:e2e/|playwright\\.config\\.ts$|vitest\\.e2e-contracts\\.config\\.ts$|tsconfig)|packages/studio/|packages/core/src/(?:harness-host|exec-protocol)/).*${TS}` }),
   npm('studio-lint', 'packages/studio', 'lint', 'studio'),
   npm('studio-typecheck', 'packages/studio', 'typecheck', 'studio'),
 

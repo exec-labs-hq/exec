@@ -58,7 +58,7 @@ function setup() {
 test('Command Code runs exact user text in explicit safe plan mode and maps the final response', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   await harness.adapter.send(ready.session, 'Review only the authentication tests.');
 
@@ -91,7 +91,7 @@ test('Command Code runs exact user text in explicit safe plan mode and maps the 
 test('Command Code prevents concurrent tasks and cancels its owned process on interrupt', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   await harness.adapter.send(ready.session, 'Inspect this patch.');
   await assert.rejects(harness.adapter.send(ready.session, 'Inspect another patch.'), /still working/);
@@ -120,7 +120,7 @@ test('Command Code marks an unexpected process runner loss as a terminal binding
 test('Command Code reports bounded terminal failures without exposing child output', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   await harness.adapter.send(ready.session, 'Plan a refactor.');
   harness.run.resolve(result({
@@ -145,13 +145,13 @@ test('Command Code does not claim persistent sessions, models, commands, or nati
   assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path']);
   await assert.rejects(
     harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'any-model',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'any-model',
     }),
     /native configuration/,
   );
   await assert.rejects(
     harness.adapter.resume({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', nativeSessionId: 'native-1',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', nativeSessionId: 'native-1',
     }),
     /cannot resume/,
   );
@@ -165,7 +165,7 @@ test('Command Code steers the prompt, gives the child the hub socket, and clears
   try {
     const harness = setup();
     const ready = await harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
     // execd registers Exec's server user-wide; the adapter only removes what
     // an older Exec wrote into the worktree, with its bearer.
@@ -190,7 +190,7 @@ test('Command Code steers the prompt, gives the child the hub socket, and clears
     assert.equal(harness.requests.length, 2, 'closing writes no configuration');
 
     await harness.adapter.create({
-      sessionId: 'conversation-2', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-2', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
     assert.equal(harness.requests.length, 2, 'a worktree is cleaned once');
   } finally {

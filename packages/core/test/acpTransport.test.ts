@@ -54,7 +54,7 @@ test('ACP transport negotiates, preserves task text, and handles native callback
 
   const client = await AcpClient.connect({
     stream: clientStream,
-    onSessionUpdate: (update) => updates.push(update),
+    onSessionUpdate: (update) => { updates.push(update); },
     onPermissionRequest: async () => ({
       outcome: { outcome: 'selected', optionId: 'allow' },
     }),

@@ -53,7 +53,7 @@ class FakeChannel implements JsonRpcChannel {
   }
 }
 
-function setup(options: Partial<Parameters<typeof JsonRpcClient.prototype.constructor>[0]> = {}) {
+function setup(options: Partial<ConstructorParameters<typeof JsonRpcClient>[0]> = {}) {
   const channel = new FakeChannel();
   const notifications: Array<{ method: string; params: unknown }> = [];
   const serverRequests: ServerRequest[] = [];
@@ -61,9 +61,9 @@ function setup(options: Partial<Parameters<typeof JsonRpcClient.prototype.constr
   const client = new JsonRpcClient({
     channel,
     requestTimeoutMs: 50,
-    onNotification: (method, params) => notifications.push({ method, params }),
+    onNotification: (method, params) => { notifications.push({ method, params }); },
     onServerRequest: (request) => serverRequests.push(request),
-    onClose: (reason) => closes.push(reason),
+    onClose: (reason) => { closes.push(reason); },
     ...options,
   });
   return { channel, client, notifications, serverRequests, closes };

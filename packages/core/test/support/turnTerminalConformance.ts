@@ -23,7 +23,7 @@ import type {
 } from '../../src/harness-host/protocol.js';
 
 const CAPABILITIES: HarnessCapabilities = {
-  authentication: 'native_cli',
+  terminalAssistantContract: 'optional', nativeReconciliation: 'none', authentication: 'native_cli',
   modelSelection: 'new_session',
   commandDiscovery: 'none',
   executableCommands: false,
@@ -106,7 +106,7 @@ export async function assertUnexpectedBindingExitSettlesTurn(
 
   const frames: HarnessHostToHost[] = [];
   const transport: HostTransport = {
-    send: (frame) => frames.push(frame),
+    send: (frame) => { frames.push(frame); },
     log: () => {},
   };
   const host = new HarnessHost({
@@ -145,7 +145,7 @@ export async function assertUnexpectedBindingExitSettlesTurn(
     return frame.envelope.event.status === 'started' ? [] : [frame.envelope];
   });
   assert.equal(terminals.length, 1, 'the exit must settle exactly one durable terminal');
-  assert.equal(terminals[0]?.event.status, 'failed');
+  assert.equal(terminals[0]?.event.kind === 'turn' ? terminals[0].event.status : null, 'failed');
   assert.equal(terminals[0]?.execTurnId, TURN_ID);
 
   await host.shutdown();

@@ -13,7 +13,7 @@ import { FakeRealtimeSocket } from '../src/voice/realtime/socket.js';
 import type { RealtimeHostHandlers } from '../src/voice/realtimeHost.js';
 import { runHostConformance } from './support/hostConformance.js';
 
-function makeHost(handlers: RealtimeHostHandlers, opts?: { secret?: string }) {
+function makeHost(_handlers: RealtimeHostHandlers, opts?: { secret?: string }) {
   const socket = new FakeRealtimeSocket();
   const host = new GptRealtimeHost({
     model: 'gpt-realtime',

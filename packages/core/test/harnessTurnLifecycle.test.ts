@@ -79,7 +79,7 @@ test('a turn left active settles even if adapter.close rejects', async () => {
   const failureResponse = harness.frames.find(
     (frame) => frame.t === 'response' && frame.id === 'close-conversation-1',
   );
-  assert.ok(failureResponse && !failureResponse.ok, 'close request must report the failure');
+  assert.ok(failureResponse?.t === 'response' && !failureResponse.ok, 'close request must report the failure');
   const terminals = turnEvents(harness);
   assert.equal(terminals.length, 1, 'turn must still be settled');
   assert.equal(terminals[0]?.event.status, 'interrupted');

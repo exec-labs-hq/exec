@@ -9,8 +9,9 @@ import { randomUUID } from 'node:crypto';
 import { PiAdapter } from '../src/harness-host/packs/pi/adapter.js';
 
 const binary = process.env.EXEC_PI_SMOKE_BINARY;
-const Adapter = process.env.EXEC_PI_SMOKE_COMPILED === '1'
-  ? (await import('../dist/harness-host/packs/pi/adapter.js')).PiAdapter : PiAdapter;
+const distAdapterUrl = new URL('../dist/harness-host/packs/pi/adapter.js', import.meta.url).href;
+const Adapter: typeof PiAdapter = process.env.EXEC_PI_SMOKE_COMPILED === '1'
+  ? ((await import(distAdapterUrl)) as { PiAdapter: typeof PiAdapter }).PiAdapter : PiAdapter;
 
 /** Extension commands bypass the model and do not produce agent settlement events. */
 async function extensionCommand(child: ReturnType<typeof spawn>, message: string): Promise<void> {

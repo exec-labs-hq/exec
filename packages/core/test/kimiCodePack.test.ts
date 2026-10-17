@@ -90,7 +90,7 @@ function setup() {
 test('Kimi Code ACP maps native session state, commands, streaming text, and approvals', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: '/tmp/exec-worktree',
     modelId: 'kimi-code/reasoning',
@@ -189,7 +189,7 @@ test('Kimi Code V2 preserves exact ACP message and tool payloads under stable ke
 test('Kimi Code releases legacy terminal tool labels after emitting their activity', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
 
@@ -225,7 +225,7 @@ test('Kimi Code releases legacy terminal tool labels after emitting their activi
 test('Kimi Code rejects a second active turn and forwards cancellation to ACP', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
   await harness.adapter.send(ready.session, 'first task');
@@ -240,7 +240,7 @@ test('Kimi Code rejects a second active turn and forwards cancellation to ACP', 
 test('Kimi Code holds startup notifications until Harness Host binds the session', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.callbacks().onSessionUpdate({
     sessionId: 'kimi-native-1',
@@ -249,7 +249,7 @@ test('Kimi Code holds startup notifications until Harness Host binds the session
       availableCommands: [{ name: 'status', description: 'Show status' }],
     },
   });
-  assert.deepEqual(harness.events, []);
+  assert.equal(harness.events.length, 0);
   harness.adapter.bound(ready.session);
   assert.equal(harness.events[0]?.event.kind, 'commands_changed');
 });
@@ -296,7 +296,7 @@ test('Kimi Code never binds a conversation when ACP stops during startup', async
 
   await assert.rejects(
     adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     }),
     /stopped while the conversation was starting/,
   );
@@ -318,7 +318,7 @@ test('Kimi Code steers browser tool on first prompt only when the exec MCP serve
     process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
     const harness = setup();
     const ready = await harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
     harness.adapter.bound(ready.session);
 

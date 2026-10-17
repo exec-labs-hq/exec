@@ -32,7 +32,7 @@ import type {
 } from '../src/harness-host/protocol.js';
 
 const CAPABILITIES: HarnessCapabilities = {
-  authentication: 'native_cli',
+  terminalAssistantContract: 'optional', nativeReconciliation: 'none', authentication: 'native_cli',
   modelSelection: 'new_session',
   commandDiscovery: 'dynamic',
   executableCommands: true,
@@ -123,7 +123,7 @@ class FakeAdapter implements HarnessAdapter {
       this.delegationCapabilities.push(request.delegationEnvironment.capability);
     }
     return this.ready({
-      sessionId: request.sessionId,
+      bindingGeneration: 1, sessionId: request.sessionId,
       nativeSessionId: `native-${request.sessionId}`,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -143,7 +143,7 @@ class FakeAdapter implements HarnessAdapter {
     }
     if (this.failResume) throw this.failResume;
     return this.ready({
-      sessionId: request.sessionId,
+      bindingGeneration: 1, sessionId: request.sessionId,
       nativeSessionId: request.nativeSessionId,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -215,7 +215,7 @@ function setup(): Harness {
   const logs: string[] = [];
   const sessionOperations: Parameters<HarnessSessionOperationRecorder['sessionOperation']>[0][] = [];
   const transport: HostTransport = {
-    send: (frame) => frames.push(frame),
+    send: (frame) => { frames.push(frame); },
     log: (message) => logs.push(message),
   };
   const adapter = new FakeAdapter();
@@ -264,7 +264,7 @@ test('a canonical task carrier enters the durable V2 lane', async () => {
     hostVersion: 'harness-host/test',
     adapters: [adapter],
     transport: {
-      send: (frame) => frames.push(frame),
+      send: (frame) => { frames.push(frame); },
       sendEvent: async (deliveryClass, _sessionId, _key, createLine) => {
         deliveryClasses.push(deliveryClass);
         frames.push(JSON.parse(createLine(1)) as HarnessHostToHost);
@@ -640,7 +640,7 @@ test('a blocked adapter lifecycle call does not delay another adapter session', 
   const host = new HarnessHost({
     hostVersion: 'harness-host/test',
     adapters: [blocked, ready],
-    transport: { send: (frame) => frames.push(frame), log: () => {} },
+    transport: { send: (frame) => { frames.push(frame); }, log: () => {} },
     now: () => 1_700_000_000_000,
   });
 

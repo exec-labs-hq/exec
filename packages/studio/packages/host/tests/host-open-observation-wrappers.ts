@@ -46,8 +46,8 @@ export function observeHostOpen(meter: OpenMeter): () => void {
     meter.sync("graphProjection", () => graph(...args)),
   );
   const OriginalSession = session.ProjectSession;
-  vi.spyOn(session, "ProjectSession").mockImplementation(class extends OriginalSession {
-    constructor(...args: ConstructorParameters<typeof OriginalSession>) {
+  vi.spyOn(session, "ProjectSession").mockImplementation(
+    function (...args: ConstructorParameters<typeof OriginalSession>) {
       const finish = meter.begin("sessionConstruction");
       try {
         // Vitest constructs implementations with its own new.target. Explicitly return the
@@ -56,8 +56,8 @@ export function observeHostOpen(meter: OpenMeter): () => void {
       } finally {
         finish();
       }
-    }
-  });
+    } as unknown as typeof OriginalSession,
+  );
   const create = editor.createEditor;
   vi.spyOn(editor, "createEditor").mockImplementation((...args) =>
     meter.sync("editorConstruction", () => create(...args)),
@@ -83,16 +83,16 @@ export function observeHostOpen(meter: OpenMeter): () => void {
     meter.sync("interruptedRecovery", () => recoverInterrupted(...args)),
   );
   const open = Projects.prototype.open;
-  vi.spyOn(Projects.prototype, "open").mockImplementation(function (...args) {
+  vi.spyOn(Projects.prototype, "open").mockImplementation(function (this: Projects, ...args) {
     return meter.async("projectsOpen", () => open.apply(this, args));
   });
   const createNode = SceneGraph.prototype.createNodeWithId;
-  vi.spyOn(SceneGraph.prototype, "createNodeWithId").mockImplementation(function (...args) {
+  vi.spyOn(SceneGraph.prototype, "createNodeWithId").mockImplementation(function (this: SceneGraph, ...args) {
     meter.count("createNodeWithId");
     return createNode.apply(this, args);
   });
   const update = SceneGraph.prototype.updateNode;
-  vi.spyOn(SceneGraph.prototype, "updateNode").mockImplementation(function (...args) {
+  vi.spyOn(SceneGraph.prototype, "updateNode").mockImplementation(function (this: SceneGraph, ...args) {
     if (meter.bindingDepth) meter.count("bindingUpdateNode");
     return update.apply(this, args);
   });

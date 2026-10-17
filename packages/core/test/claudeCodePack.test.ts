@@ -76,7 +76,7 @@ class FakeQuery {
   close(): void {
     this.closed = true;
     for (const resolve of this.waiters.splice(0))
-      resolve({ value: undefined as SDKMessage, done: true });
+      resolve({ value: undefined as unknown as SDKMessage, done: true });
   }
 
   emit(next: SDKMessage): void {
@@ -90,7 +90,7 @@ class FakeQuery {
       next: (): Promise<IteratorResult<SDKMessage>> => {
         const next = this.messages.shift();
         if (next) return Promise.resolve({ value: next, done: false });
-        if (this.closed) return Promise.resolve({ value: undefined as SDKMessage, done: true });
+        if (this.closed) return Promise.resolve({ value: undefined as unknown as SDKMessage, done: true });
         return new Promise((resolve) => this.waiters.push(resolve));
       },
     };
@@ -164,7 +164,7 @@ function recordingV2Sink(events: Recorded[]): FlowControlledAdapterEventSink {
 
 async function open(harness: ReturnType<typeof setup>) {
   return harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
   });
@@ -210,13 +210,12 @@ test('Claude Agent keeps a routine unmapped SDK notification out of the transcri
 
 test('Claude Agent marks an unexpected SDK stream end as a terminal binding exit', async () => {
   const harness = setup();
-  const ready = await harness.adapter.create({
+  await harness.adapter.create({
     sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
     bindingGeneration: 1,
   });
-  harness.adapter.bound?.(ready.session);
 
   harness.query.close();
   await new Promise((resolve) => setImmediate(resolve));
@@ -227,7 +226,7 @@ test('Claude Agent marks an unexpected SDK stream end as a terminal binding exit
 test('Claude Agent restores only the exact persisted native session', async () => {
   const harness = setup();
   const ready = await harness.adapter.resume({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
     nativeSessionId: NATIVE_SESSION_ID,
@@ -253,14 +252,13 @@ test('Claude Agent opens before any prompt, because the CLI only announces init 
 
 test('Claude Agent closes a session whose CLI opened a different native conversation', async () => {
   const harness = setup();
-  const ready = await harness.adapter.resume({
+  await harness.adapter.resume({
     sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
     nativeSessionId: 'expected-session',
     bindingGeneration: 1,
   });
-  harness.adapter.bound?.(ready.session);
 
   harness.query.announceInit('some-other-session');
   await flush();
@@ -676,14 +674,14 @@ test('native tool approval is fail-closed and resolves only after the user respo
     'approval:permission-1',
   );
   await harness.adapter.respond(ready.session, 'approval:permission-1', { allow: true });
-  assert.equal((await decision).behavior, 'allow');
+  assert.equal((await decision!)?.behavior, 'allow');
 
-  const denied = callback('Bash', {}, {
+  const denied = callback!('Bash', {}, {
     requestId: 'permission-2',
     signal: controller.signal,
   } as Parameters<CanUseTool>[2]);
   await harness.adapter.close(ready.session);
-  assert.equal((await denied).behavior, 'deny');
+  assert.equal((await denied)?.behavior, 'deny');
 });
 
 test('Claude detection does not inspect credentials and reports a missing command safely', async () => {

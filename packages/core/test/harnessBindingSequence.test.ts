@@ -65,15 +65,18 @@ class MinimalAdapter implements HarnessAdapter {
   }
 
   async send(): Promise<void> {}
+  async invokeCommand(): Promise<void> {}
+  async respond(): Promise<void> {}
   async interrupt(): Promise<void> {}
   async close(): Promise<void> {}
+  async probeConfiguration(): Promise<never> { throw new Error('not used'); }
 }
 
 function build() {
   const frames: HarnessHostToHost[] = [];
   const forgotten: string[] = [];
   const transport: HostTransport = {
-    send: (frame) => frames.push(frame),
+    send: (frame) => { frames.push(frame); },
     log: () => undefined,
     forgetSession: (sessionId) => forgotten.push(sessionId),
   };

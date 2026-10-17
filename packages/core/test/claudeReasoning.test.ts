@@ -67,7 +67,7 @@ async function openV2() {
     }),
   });
   const ready = await adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
   });
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   await flush();

@@ -5,7 +5,7 @@ import Editor, { type Monaco, type OnMount } from '@monaco-editor/react';
 import type { EditWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import { defineExecMonacoTheme, EXEC_MONACO_THEME } from '../monaco/theme.js';
 import { surfaceBottomInset } from '../../diffs/model/composer-clearance.js';
-import '../monaco/workers.js';
+import { monacoLanguage } from '../monaco/workers.js';
 
 export interface CodeEditorProps {
   tab: EditWorkspaceTab;
@@ -115,7 +115,7 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
         <Editor
           path={tab.path}
           value={tab.content}
-          language={tab.language}
+          language={monacoLanguage(tab.language)}
           theme={EXEC_MONACO_THEME}
           beforeMount={defineExecMonacoTheme}
           onMount={mount}

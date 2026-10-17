@@ -43,6 +43,7 @@ function openWith(extra: Partial<CreateSessionRequest>) {
   return {
     async create() {
       const ready = await adapter.create({
+        bindingGeneration: 1,
         sessionId: 'conversation-1',
         threadId: 'thread-1',
         worktreePath: '/workspace',

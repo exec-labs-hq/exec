@@ -3,7 +3,11 @@ import { afterAll as afterSuite, afterEach as afterCase, beforeAll as beforeSuit
 
 export { expect } from 'vitest';
 export const describe = Object.assign(suite, { if: suite.runIf });
-export const test = new Proxy(Object.assign(caseTest, { if: caseTest.runIf }), {
+type BunCompatTest = typeof caseTest & {
+  if: typeof caseTest.runIf;
+  (name: string, fn: () => unknown, options?: number | { timeout?: number; retry?: number; repeats?: number }): ReturnType<typeof caseTest>;
+};
+export const test: BunCompatTest = new Proxy(Object.assign(caseTest, { if: caseTest.runIf }) as BunCompatTest, {
   apply(target, receiver, args) {
     const [name, fn, options] = args;
     return Reflect.apply(target, receiver,
@@ -41,3 +45,12 @@ expect.extend({
     };
   },
 });
+
+declare module 'vitest' {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
+  interface Assertion<T = any> {
+    toBeString(): void;
+    toStartWith(expected: string): void;
+    toEndWith(expected: string): void;
+  }
+}

@@ -26,7 +26,7 @@ import { noteUnknownVendorEvent } from '../src/harness-host/unknownVendorEvent.j
 
 const ROOT = 'thread-root-t0';
 
-function childSpawn(taskId: string): Record<string, unknown> {
+function childSpawn(taskId: string) {
   return {
     thread: {
       id: taskId,

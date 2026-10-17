@@ -17,7 +17,7 @@
     "test:e2e:contracts": "vitest run --config vitest.e2e-contracts.config.ts",
     "typecheck:e2e": "npm --prefix ../../packages/studio run build && tsc --project tsconfig.e2e.json --noEmit",
     "lint:e2e": "node ../../packages/core/node_modules/eslint/bin/eslint.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint-e2e/ playwright.config.ts vitest.e2e-contracts.config.ts e2e",
-    "lint": "node ../../packages/core/node_modules/eslint/bin/eslint.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ ui",
+    "lint": "node ../../packages/core/node_modules/eslint/bin/eslint.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ ui config vite.config.ts vitest.config.ts vitest.studio-host.global.ts",
     "bundle": "node --max-old-space-size=6144 ./node_modules/vite/bin/vite.js build",
     "build": "npm run typecheck && npm run bundle",
     "prepare-execd-sidecars": "node ../../scripts/build/build-execd-sidecars.mjs --host",

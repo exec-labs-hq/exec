@@ -44,4 +44,19 @@ export default tseslint.config(
     files: ['src/protocol/**'],
     rules: { '@typescript-eslint/no-explicit-any': 'error' },
   },
+
+  // Node CLI scripts in scripts/*.mjs run in Node.js (process, console, timers, URL).
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        Buffer: 'readonly',
+        URL: 'readonly',
+        clearTimeout: 'readonly',
+        console: 'readonly',
+        process: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
+  },
 );

@@ -7,9 +7,13 @@ import { createServer } from "vite";
 import { expect, test } from "vitest";
 import type { Editor } from "@exec-studio/core/editor";
 
-type HarnessWindow = Window & {
-  __execCanvasHarness: { editor: Editor; surface: { requestRender(): void } };
-};
+declare global {
+  interface Window {
+    __execCanvasHarness: { editor: Editor; surface: { requestRender(): void } };
+  }
+}
+
+type HarnessWindow = Window;
 
 test(
   "real harness follows both Exec themes without changing its document or surface",

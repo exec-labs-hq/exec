@@ -39,7 +39,7 @@ test('absolute resize constraints match native Figma pixels', async () => {
       })
     )
     const native = new Uint8Array(
-      await readFile(resolve(FIXTURES, 'absolute-constraint-figma.png')).then((bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+      await readFile(resolve(FIXTURES, 'absolute-constraint-figma.png'))
     )
     expect(decode(png)).toEqual(decode(native))
   } finally {

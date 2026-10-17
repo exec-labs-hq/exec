@@ -5,10 +5,7 @@
     "moduleResolution": "NodeNext",
     "lib": ["ES2023"],
     "jsx": "react",
-    "outDir": "dist",
-    "rootDir": "src",
-    "declaration": false,
-    "sourceMap": false,
+    "noEmit": true,
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -18,6 +15,6 @@
     "resolveJsonModule": true,
     "verbatimModuleSyntax": false
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "test"]
+  "include": ["src/**/*", "test/**/*", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
 }

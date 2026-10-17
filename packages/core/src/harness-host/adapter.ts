@@ -157,6 +157,7 @@ export interface FlowControlledAdapterEventSink {
    * the pipe frees up, and orders any durable completion behind it.
    */
   tryEmitTransient(sessionId: string | null, event: AdapterEvent): boolean;
+  whenIdle?(): Promise<void>;
 }
 
 export interface TurnDispatchContext {

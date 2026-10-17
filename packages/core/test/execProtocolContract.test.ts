@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { CORE_EVENT_MANIFEST } from '../src/exec-protocol/event-manifest.generated.js';
 import { CORE_OPERATION_MANIFEST } from '../src/exec-protocol/operation-manifest.generated.js';
+// @ts-expect-error untyped repo build script (.mjs)
 import { verifyExecProtocolContract } from '../../../scripts/protocol/check-execd-protocol-contract.mjs';
 
 const commandInventoryUrl = new URL('../src/exec-protocol/command-inventory.generated.json', import.meta.url);
