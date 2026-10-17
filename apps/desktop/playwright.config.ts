@@ -31,7 +31,7 @@ export default defineConfig({
     command: 'node e2e/scripts/serve-dist.mjs',
     url: `${BASE_URL}/__e2e_health__`,
     reuseExistingServer: false,
-    timeout: 120_000,
+    timeout: 240_000,
   },
   projects: [
     {

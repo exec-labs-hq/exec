@@ -39,7 +39,7 @@ try {
       cwd: config.desktopRoot, stdio: ['ignore', 'inherit', 'inherit'],
       env: { ...process.env, VITE_CLERK_PUBLISHABLE_KEY: config.clerkKey },
     });
-    const timeout = setTimeout(() => builder.kill('SIGKILL'), 120_000);
+    const timeout = setTimeout(() => builder.kill('SIGKILL'), 240_000);
     const settled = new Promise((resolve, reject) => {
       builder.once('error', reject);
       builder.once('close', (code) => code === 0 ? resolve() : reject(new Error(`E2E UI build failed (${code})`)));

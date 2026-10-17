@@ -18,10 +18,10 @@ export async function withBuildLock(path, work) {
   let args;
   if (process.platform === 'darwin') {
     command = '/usr/bin/lockf';
-    args = ['-k', '-t', '180', lock, process.execPath, '-e', HOLD];
+    args = ['-k', '-t', '240', lock, process.execPath, '-e', HOLD];
   } else if (process.platform === 'linux') {
     command = 'flock';
-    args = ['-w', '180', lock, process.execPath, '-e', HOLD];
+    args = ['-w', '240', lock, process.execPath, '-e', HOLD];
   } else throw new Error('E2E builds require macOS lockf or Linux flock.');
 
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -41,7 +41,7 @@ export async function withBuildLock(path, work) {
     child.once('error', (error) => reject(new Error(`E2E build lock unavailable: ${error.message}`)));
     child.once('close', (code) => reject(new Error(`E2E build lock failed (${code}): ${errors}`)));
   });
-  const deadline = setTimeout(() => child.kill('SIGKILL'), 185_000);
+  const deadline = setTimeout(() => child.kill('SIGKILL'), 245_000);
   try {
     await ready;
     clearTimeout(deadline);
@@ -58,7 +58,7 @@ export async function withBuildLock(path, work) {
 /** Concrete writer processes retain the OS lock through their own child-process settlement. */
 export async function spawnLocked(path, executable, arguments_, options) {
   await mkdir(dirname(path), { recursive: true });
-  if (process.platform === 'darwin') return spawn('/usr/bin/lockf', ['-k', '-t', '180', `${path}.kernel`, executable, ...arguments_], options);
-  if (process.platform === 'linux') return spawn('flock', ['-w', '180', `${path}.kernel`, executable, ...arguments_], options);
+  if (process.platform === 'darwin') return spawn('/usr/bin/lockf', ['-k', '-t', '240', `${path}.kernel`, executable, ...arguments_], options);
+  if (process.platform === 'linux') return spawn('flock', ['-w', '240', `${path}.kernel`, executable, ...arguments_], options);
   throw new Error('E2E builds require macOS lockf or Linux flock.');
 }
