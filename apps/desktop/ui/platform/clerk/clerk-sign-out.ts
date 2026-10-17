@@ -7,7 +7,7 @@ let activeSignOut: Promise<void> | null = null;
 
 /** The pinned Clerk SDK uses these routes to remove all or one session. */
 export function isClerkLogoutRequest(method: string, url: URL): boolean {
-  return (method === 'DELETE' && /^\/v1\/client(?:\/[A-Za-z0-9_-]+\/sessions)?$/.test(url.pathname))
+  return (method === 'DELETE' && /^\/v1\/client(?:\/(?:[A-Za-z0-9_-]+\/)?sessions)?$/.test(url.pathname))
     || (method === 'POST' && /^\/v1\/client\/sessions\/[A-Za-z0-9_-]+\/remove$/.test(url.pathname));
 }
 

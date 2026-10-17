@@ -1,0 +1,64 @@
+name: desktop-e2e
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  desktop-e2e:
+    name: Desktop Browser UI Integration (Shard ${{ matrix.shard }}/4)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      EXEC_E2E_PORT: 427${{ matrix.shard }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../../packages/core ci
+          npm --prefix ../../packages/studio ci
+          npm ci
+
+      - name: Install Playwright WebKit & Chromium browsers
+        run: npx playwright install webkit chromium
+
+      - name: Typecheck E2E harness
+        run: npm run typecheck:e2e
+
+      - name: Lint E2E harness
+        run: npm run lint:e2e
+
+      - name: Verify E2E IPC & DTO contracts
+        run: npm run test:e2e:contracts
+
+      - name: Run Playwright E2E shard ${{ matrix.shard }}/4
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4

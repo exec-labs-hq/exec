@@ -48,6 +48,12 @@ export function ExecCommandPalette({
       renderItem={renderItem}
       emptySearchText="No matching tasks, worktrees, projects, or pages"
       emptyBootstrapText="Nothing to show yet"
+      onKeyDownCapture={(event) => {
+        // Options use aria-activedescendant; the combobox is the palette's tab stop.
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        event.currentTarget.querySelector<HTMLInputElement>('[role="combobox"]')?.focus();
+      }}
       onValueChange={(id) => {
         const action = actions.get(id);
         if (action) run(action);

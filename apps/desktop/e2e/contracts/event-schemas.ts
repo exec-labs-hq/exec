@@ -1,0 +1,54 @@
+import { serviceError } from './auth-exec-schemas.js';
+import { harnessEvent } from './protocol-schemas.js';
+import {
+  array, boolean as b, count, id, integer, json, nullable, number,
+  object, oneOf, text as s, type Validator,
+} from './schema.js';
+import {
+  validateStudioConflictEvent, validateStudioHistoryEvent, validateStudioSyncEvent,
+} from './studio-validators.js';
+
+const empty = object({});
+const operation = object({
+  id, kind: oneOf('clone_repository', 'scaffold_repository', 'register_repository', 'create_worktree', 'archive_worktree', 'remove_worktree', 'install_runtime'),
+  state: oneOf('starting', 'running', 'cancelling', 'succeeded', 'failed', 'cancelled', 'timed_out'),
+  phase: s, message: s, startedAtMs: integer, lastProgressAtMs: integer,
+}, { percent: number, terminalError: serviceError, result: json });
+
+export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
+  'harness:event': harnessEvent,
+  'harness:resynchronise': s,
+  'harness:persistence-failure': object({ conversationId: id, execTurnId: nullable(s), category: s, scope: s }),
+  'harness:storage-health': object({ state: oneOf('healthy', 'degraded', 'stalled') }),
+  'operation:progress': operation,
+  'operation:terminal': operation,
+  'service:health': object({
+    service: oneOf('core', 'audio', 'auth', 'editor'),
+    state: oneOf('healthy', 'degraded', 'recovering', 'unavailable', 'incompatible'), message: s, retryable: b,
+  }),
+  'voice:transcript': object({ messageId: id, text: s, createdAt: integer }),
+  'voice:muted': object({ muted: b }),
+  'audio:level': object({ rms: number, peaks: array(number) }),
+  'state:changed': object({
+    state: oneOf('idle', 'listening', 'ptt_capture', 'handsfree_locked', 'thinking', 'speaking', 'acting', 'background', 'error'),
+    mode: nullable(oneOf('push_to_talk', 'hands_free')), session_id: nullable(s),
+  }),
+  'auth:oauth-callback': s,
+  'auth:session-changed': empty,
+  'auth:workspace-changed': empty,
+  'auth:refresh-required': empty,
+  'console:ready': empty,
+  'console:navigate': object({ page: s }),
+  'dock:changed': object({ docked: b }),
+  'window:close-requested': empty,
+  'window:close-cancelled': empty,
+  'exec://loops-changed': empty,
+  'exec://loop-run-changed': object({ runId: id }),
+  'exec://orchestration-changed': object({ threadId: id }),
+  'exec://notifications-changed': empty,
+  'exec://notification-activation': object({ id }),
+  'terminal-agents-changed': count,
+  'studio://sync': validateStudioSyncEvent,
+  'studio://history': validateStudioHistoryEvent,
+  'studio://conflict': validateStudioConflictEvent,
+};

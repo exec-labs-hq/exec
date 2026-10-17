@@ -235,3 +235,28 @@ A healthy startup shows:
 - Close every browser, tab, window, or browser session launched solely for testing as soon as the test is complete.
 - This includes temporary terminal-browser, in-app browser, Chrome, and local preview sessions.
 - Never close a browser or tab that was already open before the test or otherwise belongs to the user.
+
+## Playwright Browser UI Integration (`desktop-e2e`)
+
+The desktop application includes a standalone Playwright Browser UI Integration suite under `apps/desktop/e2e/` that drives the compiled Vite production bundle (`console.html` and `auth.html`) across both WebKit and Chromium against a contract-verified Tauri v2 IPC host (`PlaywrightTauriHost`) and the real bundled Studio host child process (`packages/studio/packages/host/dist/host.mjs`).
+
+This suite runs in its own dedicated CI workflow (`.github/workflows/desktop-e2e.yml`) and npm scripts so `scripts/agents/agent-verify` remains fast and isolated:
+
+```sh
+npm --prefix apps/desktop run typecheck:e2e
+npm --prefix apps/desktop run lint:e2e
+npm --prefix apps/desktop run test:e2e:contracts
+npm --prefix apps/desktop run test:e2e
+```
+
+When Rust wire DTOs in `exec-daemon`, `exec-domain`, `exec-memory-protocol`, or the desktop shell change, regenerate the golden DTO snapshot and re-run the contract parity gate.
+The daemon test owns 14 keys and the shell test owns 3 (`ClerkFapiResponse`, `ClerkSessionReceipt`, `OrganizationBootstrapPayload`).
+The daemon test asserts that the two sets together equal the 17 keys in `dto-goldens.json`.
+Each test rewrites only its own keys, so run both commands.
+Either `UPDATE_DTO_GOLDENS=1` or `EXEC_WRITE_DTO_GOLDENS=1` triggers regeneration.
+
+```sh
+UPDATE_DTO_GOLDENS=1 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -p exec-daemon dto_goldens
+UPDATE_DTO_GOLDENS=1 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -p app-native dto_goldens
+npm --prefix apps/desktop run test:e2e:contracts
+```

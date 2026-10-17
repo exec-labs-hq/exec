@@ -1,0 +1,469 @@
+{
+  "ClerkFapiResponse": {
+    "body": "{}",
+    "headers": [
+      [
+        "content-type",
+        "application/json"
+      ]
+    ],
+    "status": 200
+  },
+  "ClerkSessionReceipt": {
+    "authEpoch": 1,
+    "becameSignedIn": true
+  },
+  "LoopRunDetail": {
+    "events": [
+      {
+        "atMs": 1760000000000,
+        "code": null,
+        "kind": "started",
+        "text": "Run #1 started."
+      }
+    ],
+    "loop": {
+      "goal": "Audit test stability across workspaces.",
+      "id": "loop-1",
+      "name": "Nightly Audit",
+      "pauseReason": "needs_human",
+      "pauseSource": "system",
+      "schedulePaused": true
+    },
+    "pause": {
+      "awaitingInput": true,
+      "code": "agent_question",
+      "detail": null,
+      "happened": "The agent paused to confirm the migration strategy.",
+      "issue": "Should the migration drop legacy columns?",
+      "next": "Answer below to resume this run.",
+      "occurredAtMs": 1760000010000,
+      "question": "Should we keep backward-compatible columns during rollout?",
+      "title": "Waiting for your answer"
+    },
+    "report": "# Run 1 Report\n\nChecked 12 modules.",
+    "resume": {
+      "allowed": true,
+      "messageRequired": true,
+      "refusal": null
+    },
+    "run": {
+      "endedAtMs": null,
+      "id": "run-1",
+      "number": 1,
+      "outcome": null,
+      "phase": "needs_human",
+      "pursuitId": "pursuit-1",
+      "resumedBy": null,
+      "startedAtMs": 1760000000000
+    },
+    "workspace": {
+      "archived": false,
+      "branch": "wt-main",
+      "conversationId": "conv-main",
+      "threadId": "wt-main"
+    }
+  },
+  "LoopSummary": {
+    "completedAtMs": null,
+    "deleteWorkspaceOnAchieved": true,
+    "effort": "high",
+    "goal": "Audit test stability across workspaces.",
+    "harnessId": "codex",
+    "latestRunId": "run-1",
+    "latestRunNeedsHuman": true,
+    "latestRunPhase": "needs_human",
+    "latestRunVerdict": "continue",
+    "loopId": "loop-1",
+    "modelId": "gpt-5.2-codex",
+    "name": "Nightly Audit",
+    "nextDueAtMs": 1760000000000,
+    "pause": {
+      "pursuitId": "pursuit-1",
+      "reason": "needs_human",
+      "source": "system"
+    },
+    "planPolicy": "agent",
+    "planRef": "2026-10-16-audit-plan",
+    "repositoryId": "repo-1",
+    "repositoryName": "exec-monorepo",
+    "schedule": {
+      "times": [
+        "09:00"
+      ],
+      "timezone": "America/Los_Angeles",
+      "weekdays": 31
+    },
+    "state": "enabled",
+    "timeLimitSeconds": 3600,
+    "version": 1
+  },
+  "MemoryCandidateDetail": {
+    "candidate": {
+      "applies_when": "Adding Tauri IPC commands",
+      "body": "All finite renderer IPC calls must use invokeFinite.",
+      "confidence": 0.92,
+      "confidence_level": "high",
+      "created_at": 1760000000,
+      "id": "cand-1",
+      "labels": [
+        "ipc",
+        "reliability"
+      ],
+      "origin": "scan",
+      "refs": [
+        "apps/desktop/ui/platform/tauri/client.ts"
+      ],
+      "relation": "new",
+      "reviewed_at": null,
+      "scope_id": "repo-1",
+      "scope_kind": "project",
+      "scores": null,
+      "source_trajectory_id": "traj-1",
+      "status": "pending",
+      "target_memory_id": null,
+      "title": "Use invokeFinite for bounded IPC",
+      "writer_harness_id": "codex"
+    },
+    "evidence": [
+      {
+        "candidate_id": "cand-1",
+        "event_id": "tev-1",
+        "excerpt": "export const FINITE_COMMAND_TIMEOUT_MS = 45_000;",
+        "harness_id": "codex",
+        "id": "ev-1",
+        "memory_id": null,
+        "occurred_at": 1760000000,
+        "role": "assistant",
+        "summary": "Verified 45s watchdog deadline on finite IPC calls.",
+        "tool_name": "read",
+        "trajectory_id": "traj-1"
+      }
+    ]
+  },
+  "MemoryOverview": {
+    "active_memory_count": 2,
+    "attention_count": 0,
+    "health": "ready",
+    "last_successful_sync_at": 1760000000,
+    "pending_candidate_count": 1,
+    "processing_count": 1,
+    "queued_source_count": 0,
+    "sync_state": {
+      "active_sources_count": 0,
+      "completed_sources_count": 1,
+      "failed_sources_count": 0,
+      "is_syncing": false,
+      "last_completed_sync_at": 1760000000,
+      "queued_sources_count": 0,
+      "sources": []
+    },
+    "total_stored_bytes": 4096,
+    "total_trajectory_count": 1
+  },
+  "NotificationRecord": {
+    "groupKey": "loop-1",
+    "id": "notif-1",
+    "itemCount": 1,
+    "kind": "run_needs_human",
+    "occurredAtMs": 1760000000000,
+    "params": "{\"loopId\":\"loop-1\",\"runId\":\"run-1\",\"loopName\":\"Nightly Audit\"}",
+    "projectId": "repo-1",
+    "readAtMs": null,
+    "reasonCode": "agent_question",
+    "resolvedAtMs": null,
+    "severity": "action",
+    "shape": "alert",
+    "source": "loops",
+    "subjectId": "run-1",
+    "subjectKind": "loop_run"
+  },
+  "NotificationSummary": {
+    "openBySource": {
+      "loops": 1
+    },
+    "unread": 1
+  },
+  "OrchestrationThreadContext": {
+    "createdAtMs": 1760000000000,
+    "parentConversationId": "conv-main",
+    "parentTitle": "Implement feature",
+    "receipts": [
+      {
+        "createdAtMs": 1760000000000,
+        "failureCode": null,
+        "failureMessage": null,
+        "id": "receipt-1",
+        "queueId": null,
+        "roleId": "role-implementer",
+        "state": "started",
+        "updatedAtMs": 1760000001000,
+        "workerId": "worker-1"
+      }
+    ],
+    "runId": "orch-run-1",
+    "threadId": "wt-main",
+    "wakesPausedAtMs": null,
+    "workers": [
+      {
+        "conversationId": "conv-worker-1",
+        "endedAtMs": null,
+        "failureCode": null,
+        "generation": 1,
+        "harnessId": "codex",
+        "headline": "Verifying session epochs",
+        "holdsWriteLease": true,
+        "id": "worker-1",
+        "interfaceMode": "managed",
+        "lastActivity": "Running unit tests",
+        "lastEventAtMs": 1760000010000,
+        "latestReport": "All auth tests passed.",
+        "latestReportRevision": 1,
+        "latestReportSource": "explicit",
+        "liveness": "working",
+        "mayHaveMutated": true,
+        "modelEffort": "high",
+        "modelId": "gpt-5.2-codex",
+        "mutationCapability": "mutating",
+        "parentWorkerId": null,
+        "planner": false,
+        "role": "worker",
+        "roleId": "role-implementer",
+        "roleName": "Implementer",
+        "startedAtMs": 1760000001000,
+        "statusState": "working",
+        "task": "Audit auth transitions.",
+        "terminalSlotId": null,
+        "title": "Verify auth module"
+      }
+    ]
+  },
+  "OrganizationBootstrapPayload": {
+    "active_organization": {
+      "archived": false,
+      "capabilities": [
+        "organization.read",
+        "organization.update",
+        "organization.archive",
+        "members.read",
+        "members.invite",
+        "members.manage",
+        "invitations.read",
+        "invitations.manage",
+        "domains.manage",
+        "usage.read_self",
+        "usage.read_all"
+      ],
+      "current_role": "org:admin",
+      "id": "org_acme123",
+      "image_url": "",
+      "name": "Acme Engineering",
+      "slug": "acme-engineering",
+      "verification_status": "domain_verified"
+    },
+    "memberships": [
+      {
+        "archived": false,
+        "capabilities": [
+          "organization.read",
+          "organization.update",
+          "organization.archive",
+          "members.read",
+          "members.invite",
+          "members.manage",
+          "invitations.read",
+          "invitations.manage",
+          "domains.manage",
+          "usage.read_self",
+          "usage.read_all"
+        ],
+        "current_role": "org:admin",
+        "id": "org_acme123",
+        "image_url": "",
+        "name": "Acme Engineering",
+        "slug": "acme-engineering",
+        "verification_status": "domain_verified"
+      }
+    ],
+    "pending_invitations": [],
+    "state": "ready",
+    "suggested_name": null
+  },
+  "PlanBoardSnapshot": {
+    "items": [
+      {
+        "author_harness_id": "codex",
+        "checklist_done": 1,
+        "checklist_total": 2,
+        "files": [
+          {
+            "checklist": {
+              "done": 1,
+              "items": [
+                {
+                  "done": true,
+                  "id": "item-1",
+                  "text": "Boot auth harness"
+                },
+                {
+                  "done": false,
+                  "id": "item-2",
+                  "text": "Verify canvas sync"
+                }
+              ],
+              "total": 2
+            },
+            "kind": "plan",
+            "label": "Plan",
+            "name": "plan.md",
+            "revision": "rev-1",
+            "status": "building",
+            "topic": null
+          }
+        ],
+        "folder": "2026-10-16-audit-plan",
+        "id": "plan-1",
+        "invalid_reason": null,
+        "kind": "feature",
+        "lane": "building",
+        "latest_review": {
+          "id": "rev-20261016",
+          "open_count": 1,
+          "reviewed_at": "2026-10-16T12:30:00Z",
+          "total_count": 2
+        },
+        "summary": "End-to-end browser verification across desktop features.",
+        "thread_id": "wt-main",
+        "title": "Playwright Browser UI Integration",
+        "updated_at": "2026-10-16T12:00:00Z",
+        "workspace_thread_id": "wt-main"
+      }
+    ],
+    "project_name": "exec-monorepo",
+    "truncated": false
+  },
+  "PublicUser": {
+    "avatar_url": "https://example.com/ada.png",
+    "display_name": "Ada Lovelace",
+    "email": "ada@exec.test",
+    "email_verified": true,
+    "family_name": "Lovelace",
+    "given_name": "Ada",
+    "id": "user_e2e_1"
+  },
+  "ServiceError": {
+    "code": "unavailable",
+    "message": "Couldn't complete that action. Try again.",
+    "requestId": "req-1",
+    "retryable": true,
+    "suggestedAction": {
+      "kind": "retry",
+      "label": "Try again"
+    }
+  },
+  "TrajectoryDetail": {
+    "events": [
+      {
+        "content_redacted": "Checked client.ts timeout handling.",
+        "event_kind": "assistant_message",
+        "id": "tev-1",
+        "logical_key": "turn-1",
+        "occurred_at": 1760000100,
+        "outcome": "ok",
+        "result_summary": null,
+        "role": "assistant",
+        "sequence": 1,
+        "story_role": "resolution",
+        "story_role_source": "heuristic",
+        "tool_name": null,
+        "trajectory_id": "traj-1",
+        "truncated": false
+      }
+    ],
+    "next_cursor": null,
+    "trajectory": {
+      "coverage": "complete",
+      "ended_at": 1760000600,
+      "harness_id": "codex",
+      "id": "traj-1",
+      "judged_at": null,
+      "judgement": null,
+      "native_session_id": "sess-1",
+      "outcome": "completed",
+      "project_id": "repo-1",
+      "scan_points": 85,
+      "started_at": 1760000000,
+      "summary": "Ensure every unary IPC call uses invokeFinite.",
+      "title": "Audit IPC timeouts",
+      "visible_event_count": 1
+    }
+  },
+  "UsageReport": {
+    "buckets": [
+      {
+        "costUsd": 1.25,
+        "day": "2026-10-16",
+        "harnessId": "codex",
+        "model": "gpt-5.2-codex",
+        "tokens": {
+          "cacheReadTokens": 80000,
+          "cacheWriteTokens": 4000,
+          "outputTokens": 3000,
+          "reasoningTokens": 1000,
+          "uncachedInputTokens": 12000
+        },
+        "unpricedTokens": 0
+      }
+    ],
+    "generatedAt": 1760000000,
+    "harnesses": [
+      {
+        "displayName": "Codex",
+        "harnessId": "codex",
+        "status": "ok"
+      }
+    ],
+    "lookbackDays": 7,
+    "pricingAsOf": "2026-10-08"
+  },
+  "WirePrincipal": {
+    "organization_id": "org_acme123",
+    "organization_role": "org:admin",
+    "user": {
+      "avatar_url": "https://example.com/ada.png",
+      "display_name": "Ada Lovelace",
+      "email": "ada@exec.test",
+      "email_verified": true,
+      "family_name": "Lovelace",
+      "given_name": "Ada",
+      "id": "user_e2e_1"
+    },
+    "user_id": "user_e2e_1"
+  },
+  "WorkspaceReviewSnapshot": {
+    "plan_folder": "2026-10-16-audit-plan",
+    "reports": [
+      {
+        "file": "rev-20261016.md",
+        "findings": [
+          {
+            "id": "R1",
+            "line": 12,
+            "path": "src/index.ts",
+            "resolved": false,
+            "severity": "high",
+            "title": "Guard stale session epochs"
+          }
+        ],
+        "id": "rev-20261016",
+        "invalid_reason": null,
+        "open_count": 1,
+        "plan_folder": "2026-10-16-audit-plan",
+        "reviewed_at": "2026-10-16T12:30:00Z",
+        "reviewer": "Codex / GPT-5.2",
+        "revision": "rev-1",
+        "summary": "Checked boundary invariants."
+      }
+    ]
+  }
+}

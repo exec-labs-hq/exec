@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "resolveJsonModule": true
+  },
+  "include": [
+    "ui/vite-env.d.ts",
+    "playwright.config.ts",
+    "vitest.e2e-contracts.config.ts",
+    "e2e/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../../packages/studio/tsconfig.build.json"
+    }
+  ]
+}

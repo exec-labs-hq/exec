@@ -1,0 +1,177 @@
+import { expect, test } from '../fixtures/test.js';
+import { appendInMonaco, expandTreeFolder, openFilesPanel, pressSave, openTreeFile, WORKTREE } from './helpers/workspace-files.js';
+import { fileAction, installPdfDocument, nameEntry } from './support/file-acceptance.js';
+
+const INDEX = `${WORKTREE}/src/index.ts`;
+const INDEX_SOURCE = "export const APP_NAME = 'Exec Console';\nexport function greet(): string {\n  return APP_NAME;\n}\n";
+
+test.describe('Right Panel Files Tree, Monaco Code Editor, Diffs, Markdown Document & Large File Views', () => {
+  test('edits index.ts in Monaco and saves the exact content through write_file', async ({ page, tauriHost }) => {
+    await openFilesPanel(page);
+    await expandTreeFolder(page, 'src');
+    await openTreeFile(page, 'index.ts', /index\.ts, file/i);
+    await expect.poll(() => tauriHost.getInvocations('read_file').map((call) => call.args.path)).toContain(INDEX);
+
+    await appendInMonaco(page, 'export const EDITED = 1;');
+    await expect(page.getByRole('tab', { name: /index\.ts, file/i })).toBeVisible();
+    expect(tauriHost.getInvocations('write_file')).toHaveLength(0);
+
+    await pressSave(page);
+    await expect.poll(() => tauriHost.getInvocations('write_file').length).toBe(1);
+    expect(tauriHost.getInvocations('write_file')[0]?.args).toMatchObject({
+      path: INDEX, content: `${INDEX_SOURCE}export const EDITED = 1;`,
+    });
+    expect(tauriHost.state.workspace.files.get(INDEX)?.content).toBe(`${INDEX_SOURCE}export const EDITED = 1;`);
+  });
+
+  test('surfaces a failed save, keeps the edit, and saves again on retry', async ({ page, tauriHost }) => {
+    await openFilesPanel(page);
+    await expandTreeFolder(page, 'src');
+    await openTreeFile(page, 'index.ts', /index\.ts, file/i);
+    await appendInMonaco(page, 'export const RETRY = 2;');
+
+    tauriHost.failNext('write_file', { code: 'fs_error', message: 'The repository file could not be saved.' });
+    await pressSave(page);
+    await expect(page.getByRole('alert').filter({ hasText: /could(n't| not) .*sav/i })).toBeVisible();
+    expect(tauriHost.state.workspace.files.get(INDEX)?.content).toBe(INDEX_SOURCE);
+
+    await pressSave(page);
+    await expect.poll(() => tauriHost.getInvocations('write_file').length).toBe(2);
+    expect(tauriHost.state.workspace.files.get(INDEX)?.content).toBe(`${INDEX_SOURCE}export const RETRY = 2;`);
+    await expect(page.getByRole('alert').filter({ hasText: /could(n't| not) .*sav/i })).toHaveCount(0);
+  });
+
+  test('filters the tree with Search files', async ({ page }) => {
+    await openFilesPanel(page);
+    await page.getByRole('textbox', { name: 'Search files' }).fill('README');
+    await expect(page.getByRole('button', { name: /^README\.md/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^server\.log/ })).toHaveCount(0);
+    await expect(page.getByText('No files match your search.')).toHaveCount(0);
+  });
+
+  test('toggles README.md between rendered preview and Markdown source', async ({ page }) => {
+    await openFilesPanel(page);
+    await openTreeFile(page, 'README.md', /README\.md, markdown document/i);
+
+    await expect(page.getByRole('heading', { name: 'Exec Monorepo' })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByText('# Exec Monorepo')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Exec Monorepo' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Exec Monorepo' })).toBeVisible();
+    await expect(page.getByText('# Exec Monorepo')).toHaveCount(0);
+  });
+
+  test('searches server.log in LargeFileView and jumps to a result', async ({ page, tauriHost }) => {
+    await openFilesPanel(page);
+    await openTreeFile(page, 'server.log', /server\.log/i);
+    await expect.poll(() => tauriHost.getInvocations('read_file_range').length).toBeGreaterThan(0);
+    await expect(page.getByText('Read-only large file')).toBeVisible();
+
+    await page.getByRole('textbox', { name: 'Search in file' }).fill('line_77 ');
+    await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click();
+
+    await expect.poll(() => tauriHost.getInvocations('search_large_file').length).toBe(1);
+    expect(tauriHost.getInvocations('search_large_file')[0]?.args).toMatchObject({
+      path: `${WORKTREE}/server.log`, query: 'line_77', cursor: 0,
+    });
+    const results = page.getByLabel('Search results').getByRole('button');
+    await expect(results).toHaveCount(1);
+    await expect(results.first()).toContainText('line_77 request completed');
+    await results.first().click();
+    await expect.poll(() => tauriHost.getInvocations('read_file_range').length).toBeGreaterThan(1);
+  });
+
+  test('opens the modified file from Changes in a rendered DiffView', async ({ page, tauriHost }) => {
+    await openFilesPanel(page);
+    await page.getByRole('button', { name: 'Changes', exact: true }).click();
+    await expect.poll(() => tauriHost.getInvocations('git_status').length).toBeGreaterThan(0);
+
+    await expandTreeFolder(page, 'src');
+    await page.getByRole('button', { name: 'index.ts', exact: true }).click();
+    await expect.poll(() => tauriHost.getInvocations('git_file_head').length).toBeGreaterThan(0);
+    await expect(page.getByRole('navigation', { name: 'File path' })).toContainText('index.ts');
+    await expect(page.getByRole('button', { name: 'Diff', exact: true })).toBeVisible();
+    await expect(page.locator('.monaco-diff-editor')).toBeVisible();
+    const diff = page.locator('.monaco-diff-editor');
+    await expect(diff).toContainText("'Old Exec'");
+    await expect(diff).toContainText("'Exec Console'");
+    // Inserted and deleted line decorations prove the diff computed, so language workers have settled.
+    await expect(diff.locator('.line-insert').first()).toBeVisible();
+    await expect(diff.locator('.line-delete').first()).toBeVisible();
+  });
+
+  test('creates, saves and renames a file, then cancels and retries moving it to Trash', async ({ page, tauriHost }) => {
+    await openFilesPanel(page);
+    await fileAction(page, 'README.md', 'New File');
+    await nameEntry(page, 'New File', 'acceptance.ts');
+    await expect(page.getByRole('dialog', { name: 'New File', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'acceptance.ts', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /acceptance\.ts, file/i })).toHaveAttribute('aria-selected', 'true');
+    expect(tauriHost.getInvocations('create_workspace_entry')[0]!.args).toEqual({
+      thread_id: 'wt-main', parent_path: WORKTREE, name: 'acceptance.ts', kind: 'file',
+    });
+    const content = 'export const CREATED = true;';
+    await appendInMonaco(page, content);
+    await pressSave(page);
+    await expect.poll(() => tauriHost.state.workspace.files.get(`${WORKTREE}/acceptance.ts`)?.content).toBe(content);
+    expect(tauriHost.getInvocations('write_file')[0]!.args).toEqual({
+      path: `${WORKTREE}/acceptance.ts`, content, expected_modified_at: tauriHost.state.nowMs,
+    });
+    await fileAction(page, 'acceptance.ts', 'Rename');
+    await nameEntry(page, 'Rename', 'renamed-acceptance.ts');
+    await expect(page.getByRole('button', { name: 'acceptance.ts', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'renamed-acceptance.ts', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /renamed-acceptance\.ts, file/i })).toHaveAttribute('aria-selected', 'true');
+    expect(tauriHost.getInvocations('rename_workspace_entry')[0]!.args).toEqual({
+      thread_id: 'wt-main', path: `${WORKTREE}/acceptance.ts`, name: 'renamed-acceptance.ts',
+    });
+    expect(tauriHost.state.workspace.files.has(`${WORKTREE}/acceptance.ts`)).toBe(false);
+    expect(tauriHost.state.workspace.files.get(`${WORKTREE}/renamed-acceptance.ts`)?.content).toBe(content);
+    await fileAction(page, 'renamed-acceptance.ts', 'Delete');
+    const trash = page.getByRole('dialog', { name: 'Move to Trash?', exact: true });
+    await trash.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(trash).toHaveCount(0);
+    expect(tauriHost.getInvocations('trash_workspace_entry')).toHaveLength(0);
+    await expect(page.getByRole('button', { name: 'renamed-acceptance.ts', exact: true })).toBeVisible();
+    await fileAction(page, 'renamed-acceptance.ts', 'Delete');
+    tauriHost.failNext('trash_workspace_entry', { code: 'fs_error', message: 'The item could not be moved to Trash.', retryable: true });
+    await trash.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+    await expect(trash.getByRole('alert')).toHaveText("Couldn't complete that action. Try again.");
+    expect(tauriHost.state.workspace.files.has(`${WORKTREE}/renamed-acceptance.ts`)).toBe(true);
+    await trash.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+    await expect(trash).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'renamed-acceptance.ts', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: /renamed-acceptance\.ts, file/i })).toHaveCount(0);
+    expect(tauriHost.state.workspace.files.has(`${WORKTREE}/renamed-acceptance.ts`)).toBe(false);
+    expect(tauriHost.getInvocations('trash_workspace_entry').at(-1)!.args).toEqual({ thread_id: 'wt-main', path: `${WORKTREE}/renamed-acceptance.ts` });
+  });
+
+  test('opens a PDF through its document capability and renders decoded page pixels', async ({ page, tauriHost }) => {
+    const pdf = await installPdfDocument(page, tauriHost, `${WORKTREE}/architecture.pdf`);
+    await openFilesPanel(page);
+    const received = page.waitForResponse((response) => response.url().endsWith(`/__e2e_document__/${pdf.capabilityId}`));
+    await openTreeFile(page, 'architecture.pdf', /architecture\.pdf/i);
+    const response = await received;
+    expect(response.status()).toBe(206);
+    expect(response.headers()['accept-ranges']).toBe('bytes');
+    expect(response.headers()['content-range']).toBe(`bytes 0-${pdf.bytes.length - 1}/${pdf.bytes.length}`);
+    expect(await response.body()).toEqual(pdf.bytes);
+    await expect(page.getByText('1 page', { exact: true })).toBeVisible();
+    const document = page.getByRole('document', { name: 'architecture.pdf', exact: true });
+    await expect(document).toBeVisible();
+    const canvas = document.locator('canvas');
+    await expect.poll(() => canvas.evaluate((element: HTMLCanvasElement) => {
+      if (!element.width || !element.height) return false;
+      const context = element.getContext('2d')!;
+      const center = context.getImageData(Math.floor(element.width / 2), Math.floor(element.height / 2), 1, 1).data;
+      const corner = context.getImageData(4, 4, 1, 1).data;
+      return center[0] === 0 && center[1] === 0 && center[2] === 0 && center[3] === 255
+        && corner[0] === 255 && corner[1] === 255 && corner[2] === 255;
+    })).toBe(true);
+    expect(tauriHost.getInvocations('open_document')[0]!.args).toEqual({ path: `${WORKTREE}/architecture.pdf` });
+    await page.getByRole('button', { name: 'Close architecture.pdf', exact: true }).click();
+    await expect.poll(() => tauriHost.getInvocations('close_document').map((call) => call.args)).toContainEqual({ capability_id: pdf.capabilityId });
+  });
+});
