@@ -4,6 +4,7 @@ import { EmptyWorkspaceWelcome } from '../shell/EmptyWorkspaceWelcome.js';
 import { ExecErrorBoundary } from '../shell/ExecErrorBoundary.js';
 import { OrchestrationContextBarHost } from '../../../features/orchestration/public.js';
 import { revealTab } from '../../../entities/workspace-tab/model/state.js';
+import { workspaceSplitGridColumns } from '../../../features/workspace/tabs/model/selectWorkspaceLayout.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
@@ -14,7 +15,12 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
       containerRef: workspace.containerRef,
       gridTemplateColumns: workspace.effectiveLeftWidth === null
         ? null
-        : `minmax(${workspace.bounds.min}px, ${workspace.effectiveLeftWidth}px) 1px minmax(0, 1fr)`,
+        : workspaceSplitGridColumns(
+          workspace.workspaceSplit.side,
+          workspace.effectiveLeftWidth,
+          workspace.bounds,
+          workspace.chatMinWidth,
+        ),
       primary: {
         id: workspace.primaryWorkspaceTab.id,
         renderTabStrip: () => ports.render.renderWorkspaceTabStrip(

@@ -1,5 +1,5 @@
 import { ResizeHandle, useResizable } from '@astryxdesign/core/Resizable';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { WorkspaceSplitBounds } from '../../../features/workspace/tabs/model/selectWorkspaceLayout.js';
 
 interface WorkspaceSplitResizeHandleProps {
@@ -11,11 +11,24 @@ interface WorkspaceSplitResizeHandleProps {
 /** Physical split boundary. The Workspace layout remains the width owner. */
 export function WorkspaceSplitResizeHandle({ width, bounds, onRequestWidth }: WorkspaceSplitResizeHandleProps): React.JSX.Element {
   const synchronizing = useRef(false);
+  const frame = useRef(0);
+  const pendingWidth = useRef(0);
+  // Pointer events can outpace the display. Committing the latest width once per
+  // frame keeps the workspace re-rendering at most at the refresh rate.
+  const requestWidth = useCallback((requested: number): void => {
+    pendingWidth.current = requested;
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      onRequestWidth(pendingWidth.current);
+    });
+  }, [onRequestWidth]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const split = useResizable({
     defaultSize: width,
     minSize: bounds.min,
     maxSize: bounds.max,
-    onSizeChange: (requested) => { if (!synchronizing.current) onRequestWidth(requested); },
+    onSizeChange: (requested) => { if (!synchronizing.current) requestWidth(requested); },
   });
   useEffect(() => {
     if (split.size === width) return;

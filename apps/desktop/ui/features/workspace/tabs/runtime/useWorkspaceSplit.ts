@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  startTransition,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -10,7 +11,9 @@ import {
 
 import type { WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 import {
+  availableWorkspaceSplitWidth,
   clampWorkspaceSplitLeftWidth,
+  getProtectedChatSplitBounds,
   getWorkspaceSplitBounds,
   selectWorkspaceLayout,
   workspaceSplitLeftWidthForRatio,
@@ -38,8 +41,16 @@ interface UseWorkspaceSplitOptions {
   state: WorkspaceSplitStatePort;
 }
 
+/**
+ * Split panes whose chat pane keeps its opening width instead of shrinking
+ * when the other pane, a rail, or the window changes.
+ */
+const CHAT_PROTECTING_SPLIT_KINDS: ReadonlySet<string> = new Set(['browser', 'computer', 'canvas', 'artifact']);
+
 export interface WorkspaceSplitRuntime extends WorkspaceLayoutSelection {
   effectiveLeftWidth: number | null;
+  /** Minimum width of the protected chat pane, or null when the split has none. */
+  chatMinWidth: number | null;
   isResizable: boolean;
   bounds: WorkspaceSplitBounds;
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -56,19 +67,19 @@ export function useWorkspaceSplit({ actions, state }: UseWorkspaceSplitOptions):
   const selection = selectWorkspaceLayout(tabs, split);
   const containerRef = useRef<HTMLDivElement>(null);
   const [openingWidth, setOpeningWidth] = useState<number | null>(null);
-  const [resizedLeftWidth, setResizedLeftWidth] = useState<number | null>(null);
-  const stableLeftPane = split?.side === 'right'
-    && ['browser', 'computer', 'canvas'].includes(selection.splitWorkspaceTab?.kind ?? '');
-  const bounds = getWorkspaceSplitBounds(containerWidth);
-  const defaultLeftWidth = stableLeftPane && openingWidth !== null
+  const [resizedChatWidth, setResizedChatWidth] = useState<number | null>(null);
+  const protectsChat = CHAT_PROTECTING_SPLIT_KINDS.has(selection.splitWorkspaceTab?.kind ?? '');
+  const side = split?.side ?? 'right';
+  // Protect chat at its opening width while reserving room for the other pane.
+  const chatDefaultWidth = protectsChat && openingWidth !== null
     ? workspaceSplitLeftWidthForRatio(openingWidth, selection.workspaceSplitDefaultRatio)
     : null;
-  if (defaultLeftWidth !== null) {
-    // Protect chat at its opening width while reserving room for the right pane.
-    bounds.min = Math.min(bounds.max, defaultLeftWidth);
-  }
-  const preferredLeftWidth = stableLeftPane
-    ? resizedLeftWidth ?? defaultLeftWidth
+  const bounds = chatDefaultWidth === null
+    ? getWorkspaceSplitBounds(containerWidth)
+    : getProtectedChatSplitBounds(containerWidth, chatDefaultWidth, side);
+  const chatWidth = resizedChatWidth ?? chatDefaultWidth;
+  const preferredLeftWidth = protectsChat
+    ? chatWidth === null ? null : side === 'right' ? chatWidth : availableWorkspaceSplitWidth(containerWidth) - chatWidth
     : workspaceSplitLeftWidthForRatio(containerWidth, leftRatio ?? selection.workspaceSplitDefaultRatio);
   const effectiveLeftWidth = containerWidth > 0 && preferredLeftWidth !== null
     ? clampWorkspaceSplitLeftWidth(preferredLeftWidth, bounds)
@@ -80,20 +91,22 @@ export function useWorkspaceSplit({ actions, state }: UseWorkspaceSplitOptions):
       setContainerWidth(0);
       setLeftRatio(null);
       setOpeningWidth(null);
-      setResizedLeftWidth(null);
+      setResizedChatWidth(null);
       return;
     }
 
     const synchronize = (): void => {
       const width = container.clientWidth;
-      setContainerWidth((current) => current === width ? current : width);
+      // Observed on every frame of a rail or window animation. Marking it a
+      // transition lets React drop stale widths instead of rendering each one.
+      startTransition(() => setContainerWidth((current) => current === width ? current : width));
       // The viewport includes both rails, even while their CSS widths animate.
       // Capture it once so toggles cannot change the left pane's minimum.
-      if (width > 0 && stableLeftPane) {
+      if (width > 0 && protectsChat) {
         setOpeningWidth((current) => current ?? container.ownerDocument.documentElement.clientWidth);
-      } else if (!stableLeftPane) {
+      } else if (!protectsChat) {
         setOpeningWidth(null);
-        setResizedLeftWidth(null);
+        setResizedChatWidth(null);
       }
     };
 
@@ -101,22 +114,24 @@ export function useWorkspaceSplit({ actions, state }: UseWorkspaceSplitOptions):
     const observer = new ResizeObserver(synchronize);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [selection.hasWorkspaceSplit, setContainerWidth, setLeftRatio, stableLeftPane]);
+  }, [selection.hasWorkspaceSplit, setContainerWidth, setLeftRatio, protectsChat]);
 
   const requestResize = useCallback((requested: number): void => {
     const width = containerRef.current?.clientWidth ?? containerWidth;
-    const nextBounds = getWorkspaceSplitBounds(width);
-    if (stableLeftPane) {
-      if (defaultLeftWidth === null) return;
-      nextBounds.min = Math.min(nextBounds.max, defaultLeftWidth);
-      setResizedLeftWidth(clampWorkspaceSplitLeftWidth(requested, nextBounds));
+    if (protectsChat) {
+      if (chatDefaultWidth === null) return;
+      const nextBounds = getProtectedChatSplitBounds(width, chatDefaultWidth, side);
+      const leftWidth = clampWorkspaceSplitLeftWidth(requested, nextBounds);
+      // Store the chat pane's width so it survives rail toggles on either side.
+      setResizedChatWidth(side === 'right' ? leftWidth : availableWorkspaceSplitWidth(width) - leftWidth);
       return;
     }
+    const nextBounds = getWorkspaceSplitBounds(width);
     const nextWidth = clampWorkspaceSplitLeftWidth(requested, nextBounds);
     setLeftRatio(workspaceSplitRatioForLeftWidth(
       width, nextWidth, nextBounds,
     ));
-  }, [containerWidth, defaultLeftWidth, setLeftRatio, stableLeftPane]);
+  }, [chatDefaultWidth, containerWidth, protectsChat, setLeftRatio, side]);
 
   useEffect(() => {
     if (split && (!selection.splitWorkspaceTab || selection.primaryWorkspaceTabs.length === 0)) {
@@ -130,6 +145,7 @@ export function useWorkspaceSplit({ actions, state }: UseWorkspaceSplitOptions):
   return {
     ...selection,
     bounds,
+    chatMinWidth: chatDefaultWidth,
     containerRef,
     effectiveLeftWidth,
     isResizable: bounds.max > bounds.min,

@@ -43,6 +43,7 @@ import {
   Orbit,
   DraftingCompass,
   Paperclip,
+  House,
   Plus,
   RotateCw,
   SlidersHorizontal,
@@ -61,6 +62,7 @@ export const WorkGlyph: IconType = SquareChartGantt;
 export const CodeGlyph: IconType = Code2;
 export const CheckGlyph: IconType = Check;
 export const NewGlyph: IconType = Plus;
+export const HomeGlyph: IconType = House;
 export const RefreshGlyph: IconType = RotateCw;
 export const AddRepositoryGlyph: IconType = FolderPlus;
 export const RepositoriesGlyph: IconType = FolderGit2;

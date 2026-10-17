@@ -29,7 +29,11 @@ export function nextWorkspaceRailVisibility(
       };
 }
 
-/** Only a visible split limits the workspace to one outer rail. Closing the split restores both rails. */
+/**
+ * Opening a split collapses both rails so the panes get the room; the toolbar
+ * can still reopen one rail afterward, and a visible split never keeps both.
+ * Closing the split restores both rails.
+ */
 export function reconcileWorkspaceRailVisibility(
   current: WorkspaceRailVisibility,
   hasWorkspaceSplit: boolean,
@@ -37,6 +41,9 @@ export function reconcileWorkspaceRailVisibility(
 ): WorkspaceRailVisibility {
   if (previousHasWorkspaceSplit && !hasWorkspaceSplit) {
     return { sidebarOpen: true, filesPanelOpen: true };
+  }
+  if (previousHasWorkspaceSplit === false && hasWorkspaceSplit) {
+    return { sidebarOpen: false, filesPanelOpen: false };
   }
   return hasWorkspaceSplit && current.sidebarOpen && current.filesPanelOpen
     ? { sidebarOpen: true, filesPanelOpen: false }
