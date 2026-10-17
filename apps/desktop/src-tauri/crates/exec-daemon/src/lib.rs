@@ -34,6 +34,8 @@ mod client_tests;
 #[cfg(test)]
 mod conformance_tests;
 #[cfg(test)]
+mod dto_goldens_test;
+#[cfg(test)]
 mod offline_delegation_tests;
 #[cfg(test)]
 mod tests_e2e;

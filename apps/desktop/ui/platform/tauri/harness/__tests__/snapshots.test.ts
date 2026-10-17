@@ -25,7 +25,7 @@ test('browser preview keeps unavailable snapshot and content reads unavailable',
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 
-test('native snapshot and content reads preserve cursor and default-limit payloads', async () => {
+test('native tail reads send a concrete before cursor while other cursor and limit payloads are preserved', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeFinite.mockResolvedValue({});
   const api = await import('../snapshots.js');
@@ -41,7 +41,7 @@ test('native snapshot and content reads preserve cursor and default-limit payloa
     ['harness_conversation_snapshot', { conversation_id: 'conversation_1' }],
     ['harness_conversation_snapshot', { conversation_id: 'conversation_1', after_sequence: 12 }],
     ['harness_conversation_snapshot', {
-      conversation_id: 'conversation_1', before_sequence: null, limit: 200,
+      conversation_id: 'conversation_1', before_sequence: Number.MAX_SAFE_INTEGER, limit: 200,
     }],
     ['harness_conversation_snapshot', {
       conversation_id: 'conversation_1', before_sequence: 9, limit: 75,

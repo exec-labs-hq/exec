@@ -63,7 +63,7 @@ export function CanvasPaneStatus(
     return (
       <div
         role="alert"
-        className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-card border border-border bg-canvas-panel p-2 shadow-canvas-panel"
+        className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-card border border-border bg-canvas-panel p-2 shadow-canvas-panel"
       >
         <span className="type-caption">{tab.title} changed on disk.</span>
         <ChromeButton tooltip="Keep" onClick={() => void view.resolveConflict("keep_mine")}>

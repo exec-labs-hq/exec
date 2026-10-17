@@ -9,7 +9,7 @@ import test from 'node:test';
 
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse } = require('yaml');
-const names = ['api', 'core', 'desktop-rust', 'desktop-ui', 'engine', 'runtime-diagnostics', 'studio'];
+const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'engine', 'runtime-diagnostics', 'studio'];
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
 ]));
@@ -71,13 +71,29 @@ for (const subcommand of ['clippy', 'test']) {
   });
 }
 
-for (const name of ['core', 'desktop-ui', 'studio']) {
+for (const name of ['core', 'desktop-e2e', 'desktop-ui', 'studio']) {
   test(`${name} does not claim to validate a clean checkout with bare git diff`, () => {
     const lines = steps(name).flatMap((step) => String(step.run ?? '').split(/\r?\n|&&|\|\||;/));
     assert.ok(!lines.some((line) => /^\s*git\s+diff\s+--check\s*(?:#.*)?$/.test(line)),
       'git diff --check needs revision arguments to inspect a checked-out change');
   });
 }
+
+test('desktop-e2e preserves every shard report and failure trace', () => {
+  const job = workflows['desktop-e2e'].jobs['desktop-e2e'];
+  assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
+  assert.equal(job.strategy['fail-fast'], false);
+  const run = job.steps.find((step) => String(step.run ?? '').includes('npm run test:e2e --'));
+  assert.match(run.run, /--shard=\$\{\{ matrix\.shard \}\}\/4/);
+  const upload = job.steps.find((step) => String(step.uses ?? '').startsWith('actions/upload-artifact@'));
+  assert.match(upload.with.name, /\$\{\{ matrix\.shard \}\}/);
+  assert.equal(upload.if, '${{ !cancelled() }}');
+  const paths = upload.with.path.trim().split(/\s+/);
+  assert.ok(paths.includes('apps/desktop/playwright-report/'));
+  assert.ok(paths.includes('apps/desktop/test-results/'));
+  const config = readFileSync(new URL('../../apps/desktop/playwright.config.ts', import.meta.url), 'utf8');
+  assert.match(config, /reporter: process\.env\.CI\s*\? \[\['html', \{ outputFolder: 'playwright-report'/);
+});
 
 function modelProvision() {
   const engineSteps = steps('engine');

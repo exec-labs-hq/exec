@@ -1,0 +1,49 @@
+import { decodeWorkspaceReviews } from '../../ui/features/reviews/model/review-report.js';
+import {
+  array, boolean as b, count as n, decoded, id, integer, nullable as nil,
+  object as obj, oneOf as en, text as s,
+} from './schema.js';
+
+const digest = obj({ id, reviewed_at: s, open_count: n, total_count: n });
+const checklist = obj({ done: n, total: n, items: array(obj({ id, text: s, done: b })) });
+const file = obj({ name: s, label: s, topic: nil(s), kind: s, status: nil(s), revision: s, checklist: nil(checklist) });
+// decodePlanBoard imports a feature UI barrel; parity tests exercise it in Vitest.
+const board = obj({
+  project_name: s, truncated: b,
+  items: array(obj({
+    folder: s, id, kind: en('feature', 'bug', 'ideation', 'decision'),
+    lane: en('drafting', 'planned', 'approved', 'building', 'done'), invalid_reason: nil(s),
+    title: s, summary: s, updated_at: s, thread_id: nil(s), author_harness_id: nil(s),
+    workspace_thread_id: nil(s), checklist_done: n, checklist_total: n, files: array(file), latest_review: nil(digest),
+  })),
+});
+const reviews = decoded(obj({
+  plan_folder: nil(s), reports: array(obj({
+    file: s, id, revision: s, invalid_reason: nil(s), plan_folder: nil(s), reviewer: s,
+    reviewed_at: s, summary: s, open_count: n,
+    findings: array(obj({ id, severity: en('high', 'medium', 'low'), title: s, resolved: b, path: nil(s), line: nil(n) })),
+  })),
+}), decodeWorkspaceReviews);
+const liveness = en('queued', 'starting', 'working', 'waiting_for_children', 'needs_parent', 'quiet', 'ready', 'stopping', 'stopped', 'failed');
+const worker = obj({
+  id, parentWorkerId: nil(s), role: en('orchestrator', 'worker'), roleId: s, roleName: s, planner: b,
+  title: s, mutationCapability: en('read_only', 'mutating'), liveness, generation: n,
+  interfaceMode: en('managed', 'terminal'), harnessId: s, modelId: nil(s), modelEffort: nil(s),
+  conversationId: nil(s), terminalSlotId: nil(s), lastActivity: nil(s), latestReport: nil(s),
+  latestReportSource: nil(en('explicit', 'fallback')), latestReportRevision: nil(n), statusState: nil(liveness),
+  headline: nil(s), task: nil(s), lastEventAtMs: integer, startedAtMs: nil(integer), endedAtMs: nil(integer),
+  mayHaveMutated: b, failureCode: nil(s), holdsWriteLease: b,
+});
+const receipt = obj({
+  id, roleId: s, state: en('pending', 'queued', 'started', 'refused', 'settled'), workerId: nil(s),
+  queueId: nil(s), failureCode: nil(s), failureMessage: nil(s), createdAtMs: integer, updatedAtMs: integer,
+});
+
+export const WORKSPACE_SCHEMAS = {
+  PlanBoardSnapshot: board,
+  WorkspaceReviewSnapshot: reviews,
+  OrchestrationThreadContext: obj({
+    runId: id, threadId: id, parentConversationId: id, parentTitle: s, createdAtMs: integer, workers: array(worker),
+    receipts: array(receipt), wakesPausedAtMs: nil(integer),
+  }),
+};

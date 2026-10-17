@@ -1,5 +1,5 @@
 import type { OutputContentPart } from '../../../../entities/workspace-tab/model/output-content.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import { getHarnessConversationPageBefore } from '../../../../platform/tauri/harness/snapshots.js';
@@ -33,6 +33,17 @@ export function useHarnessThreadView({
   worktreePath,
 }: HarnessThreadViewProps) {
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const olderRequestEpoch = useRef(0);
+  const olderAnchor = useRef<{ scroller: HTMLDivElement; height: number; epoch: number } | null>(null);
+  useLayoutEffect(() => {
+    olderRequestEpoch.current += 1;
+    olderAnchor.current = null;
+    setLoadingOlder(false);
+    return () => {
+      olderRequestEpoch.current += 1;
+      olderAnchor.current = null;
+    };
+  }, [conversationId]);
   const atLatestRef = useRef(true);
   let scrollToBottom: (behavior?: ScrollBehavior) => void = () => undefined;
   const sync = useConversationSync({
@@ -50,6 +61,15 @@ export function useHarnessThreadView({
     itemCount: sync.items.length,
     streamedLength,
   });
+  useLayoutEffect(() => {
+    const anchor = olderAnchor.current;
+    if (!anchor) return;
+    olderAnchor.current = null;
+    if (anchor.epoch === olderRequestEpoch.current && anchor.scroller === liveTail.scrollRef.current) {
+      // React must commit the prepended rows before their height can preserve the reader's position.
+      anchor.scroller.scrollTop += anchor.scroller.scrollHeight - anchor.height;
+    }
+  }, [sync.items, conversationId]);
   scrollToBottom = liveTail.scrollToBottom;
   const actions = useTranscriptActions({
     conversationId,
@@ -133,21 +153,21 @@ export function useHarnessThreadView({
   const hasOlder = oldestSequence !== null && oldestSequence > 1;
   const loadOlder = async (): Promise<void> => {
     if (!hasOlder || loadingOlder || oldestSequence === null) return;
-    const scroller = liveTail.scrollRef.current;
-    const previousHeight = scroller?.scrollHeight ?? 0;
+    const epoch = ++olderRequestEpoch.current;
     setLoadingOlder(true);
     try {
       const page = await getHarnessConversationPageBefore(conversationId, oldestSequence);
+      if (epoch !== olderRequestEpoch.current) return;
+      const scroller = liveTail.scrollRef.current;
+      olderAnchor.current = scroller && page.items.length > 0
+        ? { scroller, height: scroller.scrollHeight, epoch } : null;
       sync.setItems((current) => mergeHarnessLedgerItems(current, page.items));
       sync.setTurns((current) => mergeHarnessLedgerTurns(current, page.turns));
       sync.setSubagentTasks(page.tasks ?? []);
-      window.requestAnimationFrame(() => {
-        if (scroller) scroller.scrollTop += scroller.scrollHeight - previousHeight;
-      });
     } catch {
-      sync.setError('Could not load earlier conversation history. Try again.');
+      if (epoch === olderRequestEpoch.current) sync.setError('Could not load earlier conversation history. Try again.');
     } finally {
-      setLoadingOlder(false);
+      if (epoch === olderRequestEpoch.current) setLoadingOlder(false);
     }
   };
   useFlushPendingAtLatest({

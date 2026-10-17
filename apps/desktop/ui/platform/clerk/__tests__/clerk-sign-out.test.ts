@@ -4,6 +4,13 @@ vi.mock('../../tauri/auth.js', () => mocks);
 
 afterEach(() => { vi.resetAllMocks(); vi.resetModules(); });
 
+test('pinned Clerk removeSessions DELETE route receives the logout exemption', async () => {
+  const { isClerkLogoutRequest } = await import('../clerk-sign-out.js');
+  expect(isClerkLogoutRequest('DELETE', new URL('https://clerk.example/v1/client/sessions'))).toBe(true);
+  expect(isClerkLogoutRequest('GET', new URL('https://clerk.example/v1/client/sessions'))).toBe(false);
+  expect(isClerkLogoutRequest('DELETE', new URL('https://clerk.example/v1/client/sessions/'))).toBe(false);
+});
+
 test('provider revocation gets a scoped credential after local cleanup and before finalization', async () => {
   const { signOutDesktopClerk, clerkLogoutCredential } = await import('../clerk-sign-out.js');
   mocks.getClerkClientToken.mockResolvedValue('restore-token');
@@ -13,6 +20,7 @@ test('provider revocation gets a scoped credential after local cleanup and befor
   await signOutDesktopClerk(async () => {
     order.push('provider');
     expect(clerkLogoutCredential('DELETE', new URL('https://clerk.example/v1/client/client_1/sessions'))).toBe('restore-token');
+    expect(clerkLogoutCredential('DELETE', new URL('https://clerk.example/v1/client/sessions'))).toBe('restore-token');
     expect(clerkLogoutCredential('GET', new URL('https://clerk.example/v1/client'))).toBeNull();
     expect(clerkLogoutCredential('POST', new URL('https://clerk.example/v1/client/sign_ins'))).toBeNull();
   });

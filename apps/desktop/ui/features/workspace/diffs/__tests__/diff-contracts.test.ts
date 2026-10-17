@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { diffBreadcrumb, diffModelUris } from '../model/diff-contracts.js';
 import { originalPathForChange } from '../useOpenWorkspaceDiff.js';
+import ts from 'typescript';
+import { Uri } from 'monaco-editor';
 
 
 test('a rename reads the original side from its previous HEAD path', () => {
@@ -37,4 +39,25 @@ test('the diff breadcrumb preserves the complete normalized path', () => {
     fileName: 'package.json',
     fileType: 'JSON',
   });
+});
+
+test('Monaco diff identities remain addressable by TypeScript diagnostics after URI parsing', () => {
+  const uris = diffModelUris('/workspace/.exec-threads/repo-1/wt-main', 'src/index.ts');
+  const scripts = new Map(Object.values(uris).map((uri) => [Uri.parse(uri).toString(), 'export const value = 1;']));
+  const service = ts.createLanguageService({
+    getCompilationSettings: () => ({ noLib: true, allowNonTsExtensions: true }),
+    getScriptFileNames: () => [...scripts.keys()],
+    getScriptVersion: () => '1',
+    getScriptSnapshot: (name) => {
+      const content = scripts.get(name);
+      return content === undefined ? undefined : ts.ScriptSnapshot.fromString(content);
+    },
+    getCurrentDirectory: () => '/',
+    getDefaultLibFileName: () => '',
+    fileExists: (name) => scripts.has(name),
+    readFile: (name) => scripts.get(name),
+  });
+  try {
+    for (const name of scripts.keys()) assert.deepEqual(service.getSyntacticDiagnostics(name), []);
+  } finally { service.dispose(); }
 });

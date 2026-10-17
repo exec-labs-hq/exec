@@ -24,6 +24,12 @@ packages/studio/packages/dom-css/src/**/*.d.ts.map
 !packages/studio/packages/dom-css/src/cssom.d.ts
 # Tauri-generated JSON schemas (restore: regenerated on `tauri build`/`dev`).
 apps/desktop/src-tauri/gen/schemas/
+# Playwright E2E reports, traces, and bundled Studio host staging.
+apps/desktop/playwright-report/
+apps/desktop/test-results/
+apps/desktop/blob-report/
+apps/desktop/all-blob-reports/
+apps/desktop/.e2e-studio-host*/
 
 # --- runtime / local ---------------------------------------------------------
 # NarrateBench + trace output; regenerated on every run.

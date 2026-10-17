@@ -7,10 +7,14 @@ export function diffModelUris(
   worktreePath: string,
   relativePath: string,
 ): { original: string; modified: string } {
-  const identity = encodeURIComponent(`${worktreePath}/${relativePath}`);
+  // Monaco decodes URI escapes before TypeScript normalizes paths. A decoded leading slash
+  // produces `original//...`, so the worker cannot look up its own model. Keep identity opaque.
+  const identity = Array.from(new TextEncoder().encode(`${worktreePath}/${relativePath}`),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const extension = relativePath.match(/(\.[a-z\d]+)$/i)?.[1] ?? '';
   return {
-    original: `exec-diff://original/${identity}`,
-    modified: `exec-diff://modified/${identity}`,
+    original: `exec-diff://original/${identity}${extension}`,
+    modified: `exec-diff://modified/${identity}${extension}`,
   };
 }
 
