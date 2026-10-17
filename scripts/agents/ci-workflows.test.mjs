@@ -118,6 +118,26 @@ for (const name of ['core', 'desktop-ui', 'studio']) {
   });
 }
 
+test('protected branches ruleset matches every core CI job context', () => {
+  const ruleset = JSON.parse(
+    readFileSync(new URL('../../.github/rulesets/protected-branches.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(ruleset.enforcement, 'active');
+  assert.deepEqual(ruleset.conditions.ref_name.include, [
+    '~DEFAULT_BRANCH',
+    'refs/heads/main',
+    'refs/heads/dev',
+  ]);
+  const ruleTypes = new Set(ruleset.rules.map((rule) => rule.type));
+  for (const required of ['deletion', 'non_fast_forward', 'required_linear_history', 'pull_request', 'required_status_checks']) {
+    assert.ok(ruleTypes.has(required), `ruleset must include ${required}`);
+  }
+  const statusRule = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
+  const contexts = new Set(statusRule.parameters.required_status_checks.map((check) => check.context));
+  const jobNames = names.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
+  assert.deepEqual(contexts, new Set(jobNames));
+});
+
 function modelProvision() {
   const engineSteps = steps('engine');
   const index = engineSteps.findIndex((step) => /\bcurl\b/.test(String(step.run ?? ''))
