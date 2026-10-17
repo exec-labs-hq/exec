@@ -1,7 +1,6 @@
 name: api
 
 on:
-  push:
   pull_request:
   workflow_dispatch:
 
@@ -15,39 +14,36 @@ concurrency:
 jobs:
   api:
     name: API Gateway (Go)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: exec
-          POSTGRES_PASSWORD: exec
-          POSTGRES_DB: exec_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U exec -d exec_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     defaults:
       run:
         shell: bash
         working-directory: services/api
-    env:
-      DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_test?sslmode=disable
-      EXEC_TEST_DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_test?sslmode=disable
-      EXEC_TEST_MIGRATION_DATABASE_URL: postgres://exec:exec@127.0.0.1:5432/exec_migration_test?sslmode=disable
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version-file: services/api/go.mod
-          cache-dependency-path: services/api/go.sum
+          # Go caches already persist on this Mac outside the cleaned checkout.
+          cache: false
+
+      - name: Setup Node.js for database lifecycle tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install isolated test database tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install postgresql@16
 
       - name: Check Go formatting (gofmt -s)
         run: |
@@ -64,11 +60,8 @@ jobs:
       - name: Lint with golangci-lint (strict)
         run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run ./...
 
-      - name: Prepare test databases and apply migrations
-        run: |
-          set -euo pipefail
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE exec_migration_test'
-          go run ./cmd/migrate up
+      - name: Verify temporary database cleanup
+        run: node --test ../../scripts/ci/with-test-postgres.test.mjs
 
       - name: Run unit, migration, and E2E integration tests with race detector
-        run: go test -race -v ./...
+        run: bash ../../scripts/ci/with-test-postgres.sh go test -race -v ./...

@@ -1,7 +1,6 @@
 name: desktop-ui
 
 on:
-  push:
   pull_request:
   workflow_dispatch:
 
@@ -15,7 +14,8 @@ concurrency:
 jobs:
   desktop-ui:
     name: Desktop UI (React + TypeScript)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 20
     defaults:
       run:
@@ -24,16 +24,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            packages/core/package-lock.json
-            packages/studio/package-lock.json
-            apps/desktop/package-lock.json
 
       - name: Install dependencies
         run: |
@@ -43,7 +40,7 @@ jobs:
           npm ci
 
       - name: Check CI workflow contracts
-        run: node --test ../../scripts/agents/ci-workflows.test.mjs
+        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-self-hosted.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs
 
       - name: Lint (strict zero-warnings)
         run: npm run lint
@@ -55,4 +52,4 @@ jobs:
         run: npm run test:ui
 
       - name: Build production UI bundle
-        run: npm run bundle -- --outDir /tmp/exec-desktop-dist --emptyOutDir
+        run: npm run bundle -- --outDir "$RUNNER_TEMP/exec-desktop-dist" --emptyOutDir
