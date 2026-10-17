@@ -55,4 +55,4 @@ jobs:
         run: npm run test:ui
 
       - name: Build production UI bundle
-        run: npx vite build --outDir /tmp/exec-desktop-dist --emptyOutDir
+        run: npm run bundle -- --outDir /tmp/exec-desktop-dist --emptyOutDir

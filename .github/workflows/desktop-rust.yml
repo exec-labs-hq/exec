@@ -55,7 +55,7 @@ jobs:
       # exec-audiod builds webrtc-audio-processing from source with meson and ninja,
       # which the macOS runner image does not ship.
       - name: Install native audio build dependencies
-        run: brew install meson ninja cmake pkgconf
+        run: brew install meson ninja cmake pkgconf ripgrep
 
       - name: Stage native sidecars and runtime bundle inputs
         run: |

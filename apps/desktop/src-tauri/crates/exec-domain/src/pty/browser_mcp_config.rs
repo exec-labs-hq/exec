@@ -25,12 +25,34 @@ struct ConfigSnapshot {
 
 pub(super) fn write_cursor_config(worktree: &Path) -> Result<(), String> {
     let directory = Directory::open_cursor(worktree).map_err(|_| unavailable())?;
-    directory.try_lock().map_err(|_| unavailable())?;
+    lock_directory(&directory)?;
     let (mut config, snapshot) = read_config(&directory)?;
     if merge_cursor_server(&mut config)? || snapshot.raw.is_none() {
         write_atomic(&directory, &config, &snapshot)?;
     }
     Ok(())
+}
+
+/// How long to wait for another holder of the advisory lock before giving up.
+const LOCK_WAIT_ATTEMPTS: u32 = 50;
+const LOCK_WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// The lock lives on an open file description, which a process spawned elsewhere in this
+/// program shares from its `fork` until its `exec`, even after our descriptor is closed.
+/// That window is milliseconds, so a busy lock is retried briefly before it is reported.
+fn lock_directory(directory: &Directory) -> Result<(), String> {
+    for attempt in 0..LOCK_WAIT_ATTEMPTS {
+        match directory.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if attempt + 1 < LOCK_WAIT_ATTEMPTS {
+                    std::thread::sleep(LOCK_WAIT_STEP);
+                }
+            }
+            Err(_) => return Err(unavailable()),
+        }
+    }
+    Err(unavailable())
 }
 
 fn unavailable() -> String {
