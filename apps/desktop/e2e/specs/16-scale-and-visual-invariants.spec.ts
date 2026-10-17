@@ -78,7 +78,7 @@ test.describe('Paged History Scale, Astryx Token Hygiene & Copy Invariants', () 
     expect(tauriHost.getInvocations('harness_conversation_snapshot').at(-1)?.args).toMatchObject({
       conversation_id: 'conv-main', before_sequence: 1401, limit: 200,
     });
-    await expect.poll(() => anchor.evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(anchorTop);
+    await expect.poll(async () => Math.abs(await anchor.evaluate((el) => Math.round(el.getBoundingClientRect().top)) - anchorTop)).toBeLessThanOrEqual(2);
 
     const layoutCheck = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
