@@ -54,6 +54,25 @@ for (const name of ['desktop-rust', 'engine', 'runtime-diagnostics']) {
       assert.ok(cargoArgs(command).includes('--locked'), `--locked must precede rustc flags: ${command}`);
     }
   });
+
+  test(`${name} Cargo cache key is scoped to repository, arch, toolchain, and lockfile`, () => {
+    const workflowSteps = steps(name);
+    const toolchain = workflowSteps.find((step) => /^dtolnay\/rust-toolchain@/.test(step.uses ?? ''));
+    assert.ok(toolchain?.id, `${name} rust-toolchain step must declare an id for cachekey output`);
+    const cache = workflowSteps.find((step) => /^actions\/cache@/.test(step.uses ?? '')
+      && String(step.with?.path ?? '').includes('target'));
+    assert.ok(cache, `${name} must cache its Cargo target directory`);
+    const key = String(cache.with?.key ?? '');
+    for (const token of [
+      'github.repository',
+      'runner.os',
+      'runner.arch',
+      `steps.${toolchain.id}.outputs.cachekey`,
+      'Cargo.lock',
+    ]) {
+      assert.ok(key.includes(token), `${name} Cargo cache key must include ${token}: ${key}`);
+    }
+  });
 }
 
 for (const subcommand of ['clippy', 'test']) {
@@ -70,6 +89,26 @@ for (const subcommand of ['clippy', 'test']) {
     }
   });
 }
+
+test('desktop-rust caches both native targets and invalidates on workspace manifests', () => {
+  const workflowSteps = steps('desktop-rust');
+  const cache = workflowSteps.find((step) => /^actions\/cache@/.test(step.uses ?? ''));
+  assert.ok(cache, 'desktop-rust must configure actions/cache');
+  const paths = String(cache.with?.path ?? '');
+  assert.ok(paths.includes('apps/desktop/src-tauri/target'), 'cache desktop target');
+  assert.ok(paths.includes('packages/engine/target'), 'cache staged audio engine target');
+  const key = String(cache.with?.key ?? '');
+  for (const input of [
+    'apps/desktop/src-tauri/build.rs',
+    'apps/desktop/src-tauri/crates/**/Cargo.toml',
+    'packages/engine/Cargo.lock',
+  ]) {
+    assert.ok(key.includes(input), `desktop-rust cache key must hash ${input}`);
+  }
+  const brew = workflowSteps.find((step) => /\bbrew\s+install\b/.test(String(step.run ?? '')));
+  assert.equal(String(brew?.env?.HOMEBREW_NO_AUTO_UPDATE ?? ''), '1',
+    'disable Homebrew auto-update in CI');
+});
 
 for (const name of ['core', 'desktop-ui', 'studio']) {
   test(`${name} does not claim to validate a clean checkout with bare git diff`, () => {

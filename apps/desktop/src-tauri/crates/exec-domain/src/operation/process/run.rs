@@ -85,6 +85,7 @@ pub async fn run(
         tokio::select! {
             biased;
             _ = wait_for_cancellation(&mut cancellation) => break Some(ProcessFailureKind::Cancelled),
+            _ = time::sleep_until(hard_deadline) => break Some(ProcessFailureKind::HardTimeout),
             Some(progress) = progress_receiver.recv() => {
                 last_progress = Instant::now();
                 if let Some(callback) = &spec.progress {
@@ -92,7 +93,6 @@ pub async fn run(
                 }
             }
             _ = time::sleep_until(idle_deadline) => break Some(ProcessFailureKind::InactivityTimeout),
-            _ = time::sleep_until(hard_deadline) => break Some(ProcessFailureKind::HardTimeout),
             _ = poll.tick() => {
                 match child.try_wait() {
                     Ok(Some(status)) => {

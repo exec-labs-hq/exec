@@ -29,6 +29,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Rust toolchain
+        id: rust-toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -40,7 +41,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             packages/runtime-diagnostics/target
-          key: cargo-runtime-diagnostics-${{ runner.os }}-${{ hashFiles('packages/runtime-diagnostics/Cargo.toml', 'packages/runtime-diagnostics/Cargo.lock') }}
+          key: cargo-runtime-diagnostics-${{ github.repository }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('packages/runtime-diagnostics/Cargo.toml', 'packages/runtime-diagnostics/Cargo.lock') }}
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check

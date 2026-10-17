@@ -15,7 +15,13 @@ pub struct PrivateDirectory {
     directory: File,
 }
 pub struct PrivateLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for PrivateLock {
+    fn drop(&mut self) {
+        let _ = unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+    }
 }
 
 fn checked_name(value: &str) -> Result<CString, PrivateFileError> {
@@ -200,7 +206,7 @@ impl PrivateDirectory {
         let deadline = Instant::now() + timeout;
         loop {
             if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-                return Ok(PrivateLock { _file: file });
+                return Ok(PrivateLock { file });
             }
             let error = std::io::Error::last_os_error();
             if error.kind() != std::io::ErrorKind::WouldBlock
