@@ -49,21 +49,16 @@ for (const name of names) {
   });
 }
 
-test('ci.yml runs on pull requests and manual dispatch, starting desktop-rust before the rest', () => {
+test('ci.yml runs on pull requests and manual dispatch, queues desktop-rust first and gates nothing on it', () => {
   const { on, jobs } = ci;
   assert.equal(Object.hasOwn(on, 'push'), false, 'push duplicates the PR checks');
   for (const event of ['pull_request', 'workflow_dispatch']) assert.ok(Object.hasOwn(on, event), `ci must handle ${event}`);
-  const called = Object.entries(jobs).filter(([, job]) => job.uses);
-  assert.deepEqual(called.map(([id]) => id).sort(), [...names].sort(), 'every workflow must be called exactly once');
-  for (const [id, job] of called) {
+  assert.deepEqual(Object.keys(jobs).sort(), [...names].sort(), 'every workflow must be called exactly once');
+  assert.equal(Object.keys(jobs)[0], 'desktop-rust', 'the first declared job is queued first');
+  for (const [id, job] of Object.entries(jobs)) {
     assert.equal(job.uses, `./.github/workflows/${id}.yml`);
-    // The gate waits for desktop-rust to start, never to finish, so no runner sits idle behind it.
-    assert.equal(job.needs, id === 'desktop-rust' ? undefined : 'rust-started', `${id} ordering`);
+    assert.equal(job.needs, undefined, `${id} must not wait on another job and leave runners idle`);
   }
-  assert.ok(jobs['rust-started'].steps.some((step) => /desktop-rust \//.test(step.run ?? '')),
-    'the gate must watch the desktop-rust job');
-  assert.ok(jobs['rust-started'].steps.every((step) => !/\bexit 1\b/.test(step.run ?? '')),
-    'the gate must never fail and block the other checks');
 });
 
 for (const name of ['desktop-rust']) {
