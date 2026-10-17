@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures/test.js';
-import { dragHorizontally } from './support/workspace-actions.js';
+import { dragHorizontally, openMainWorktree } from './support/workspace-actions.js';
 
 test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Palette', () => {
   test('toggles sidebar open/closed and clamps sidebar resize handle within [220px, 420px]', async ({
@@ -39,6 +39,40 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     await page.getByRole('button', { name: 'Expand sidebar' }).click();
     await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
     await expect.poll(physicalWidth).toBe(420);
+  });
+
+  test('collapsed sidebar is an icon-only rail whose Projects entry reopens the full sidebar', async ({ page }) => {
+    await page.goto('/console.html');
+    const home = page.getByRole('button', { name: 'Home', exact: true });
+    const rail = page.locator('aside').filter({ has: home });
+    const railWidth = () => rail.evaluate((node) => node.getBoundingClientRect().width);
+
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+    // A narrow rail stays visible instead of the sidebar disappearing.
+    await expect.poll(railWidth).toBe(52);
+    await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
+    for (const name of ['Home', 'Search', 'Memory', 'Plans', 'Loops', 'Projects', 'Tasks', 'Settings']) {
+      await expect(rail.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+
+    await home.hover();
+    await expect(page.getByRole('tooltip').filter({ hasText: 'Home' })).toBeVisible();
+
+    await rail.getByRole('button', { name: 'Projects', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+    await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Projects/i })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('the sidebar and the files panel share the same default width', async ({ page }) => {
+    await openMainWorktree(page);
+    const toggle = page.getByRole('button', { name: 'Toggle files panel' });
+    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    const asideWidth = (name: string) => page.getByRole('separator', { name })
+      .evaluate((node) => node.closest('aside')!.getBoundingClientRect().width);
+    await expect.poll(() => asideWidth('Resize sidebar')).toBe(260);
+    await expect.poll(() => asideWidth('Resize files panel')).toBe(260);
   });
 
   test('navigates across routes and traverses Back and Forward history stack', async ({

@@ -97,12 +97,38 @@ test.describe('Workspace Tab Strip, Roving Keyboard Focus, Context Menu, Split V
     const resizedMain = await visibleWidth(main);
     await main.getByRole('tab', { name: 'Verify auth module, chat', exact: true }).click();
     await expect.poll(async () => Math.abs(await visibleWidth(main) - resizedMain)).toBeLessThan(1);
-    await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
-    await expect.poll(() => visibleWidth(main)).toBeGreaterThan(resizedMain + 40);
+    // Opening a split collapses both rails, so the sidebar starts closed.
     await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+    await expect.poll(() => visibleWidth(main)).toBeLessThan(resizedMain - 40);
+    await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
     await expect.poll(async () => Math.abs(await visibleWidth(main) - resizedMain)).toBeLessThan(1);
     await expect(tablists).toHaveCount(2);
     await expect(mdTab).toBeVisible();
+  });
+
+  test('opening a split collapses both rails and keeps them exclusive afterwards', async ({ page }) => {
+    await openMainWorktree(page);
+    const toggle = page.getByRole('button', { name: 'Toggle files panel' });
+    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Collapse sidebar', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'New workspace tab' }).first().click();
+    await page.getByRole('menuitem', { name: 'New markdown' }).click();
+    await page.getByRole('tab', { name: /Untitled.*markdown document/i }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move Tab to Split Right' }).click();
+    await expect(page.getByRole('tablist', { name: 'Open chats and files' })).toHaveCount(2);
+
+    // Both rails give the split their room, whichever side it opened on.
+    await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    // A rail reopened during the split is not collapsed again, and it displaces the other rail.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Collapse sidebar', exact: true })).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('closing a focused chat selects and focuses its adjacent tab', async ({ page }) => {
