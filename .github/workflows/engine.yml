@@ -19,7 +19,8 @@ env:
 jobs:
   engine:
     name: Audio Engine (Rust)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 20
     defaults:
       run:
@@ -28,12 +29,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install native audio build dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config libasound2-dev
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install meson ninja cmake pkgconf
+
+      - name: Locate the macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
         id: rust-toolchain
@@ -73,10 +79,10 @@ jobs:
               --connect-timeout 10 --max-time 120 \
               --output "$model.tmp" \
               https://raw.githubusercontent.com/snakers4/silero-vad/bfdc0193023f121ea5b3cc7b176dbed570a68a59/src/silero_vad/data/silero_vad.onnx
-            printf '%s  %s\n' "$SILERO_VAD_SHA256" "$model.tmp" | sha256sum -c -
+            printf '%s  %s\n' "$SILERO_VAD_SHA256" "$model.tmp" | shasum -a 256 -c -
             mv "$model.tmp" "$model"
           fi
-          printf '%s  %s\n' "$SILERO_VAD_SHA256" "$model" | sha256sum -c -
+          printf '%s  %s\n' "$SILERO_VAD_SHA256" "$model" | shasum -a 256 -c -
 
       - name: Run unit and integration tests
         run: cargo test --workspace --locked

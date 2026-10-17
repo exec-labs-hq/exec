@@ -18,7 +18,8 @@ env:
 jobs:
   desktop-rust:
     name: Desktop Host & Daemons (Rust)
-    runs-on: macos-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 30
     defaults:
       run:
@@ -27,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -37,6 +40,9 @@ jobs:
             packages/core/package-lock.json
             packages/studio/package-lock.json
             apps/desktop/package-lock.json
+
+      - name: Locate the macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
         id: rust-toolchain

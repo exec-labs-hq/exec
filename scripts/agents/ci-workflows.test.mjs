@@ -224,7 +224,7 @@ function runModelProvision(t, { cached, httpFailure = false, badDownload = false
   if (cached !== undefined) writeFileSync(model, cached);
   writeFileSync(log, '');
   writeFileSync(script, step.run);
-  for (const [name, body] of [['curl', curlFixture], ['sha256sum', checksumFixture]]) {
+  for (const [name, body] of [['curl', curlFixture], ['shasum', checksumFixture]]) {
     writeFileSync(join(bin, name), `#!/usr/bin/env node\n${body}`, { mode: 0o755 });
   }
   const fixtureEnv = Object.fromEntries(Object.entries(env).map(([key, value]) =>

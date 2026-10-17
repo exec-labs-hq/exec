@@ -176,7 +176,7 @@ gate tauri-test         heavy without_packaging_inputs in_dir apps/desktop/src-t
 gate tauri-clippy       heavy without_packaging_inputs in_dir apps/desktop/src-tauri 'cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all'
 gate line-budget        node scripts/agents/check-line-counts.mjs
 gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs scripts/hooks/checks.test.mjs
-gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs
+gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs scripts/agents/ci-self-hosted.test.mjs scripts/ci/with-test-postgres.test.mjs
 gate memory-reset-test  env PYTHONDONTWRITEBYTECODE=1 python3 scripts/dev/repair-memory-reset-tags.test.py
 gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
