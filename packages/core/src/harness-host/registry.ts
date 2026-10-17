@@ -28,7 +28,7 @@ import type {
   FlowControlledAdapterEventSink,
   HarnessAdapter,
 } from './adapter.js';
-import type { HostContentClient } from './contentClient.js';
+import type { ArtifactContentClient } from './transcriptV2.js';
 import { ANTIGRAVITY_CLI_HARNESS_ID, AntigravityCliAdapter } from './packs/antigravity_cli/index.js';
 import { CLAUDE_CODE_HARNESS_ID, ClaudeCodeAdapter } from './packs/claude_code/index.js';
 import { CODEX_HARNESS_ID, CodexAdapter } from './packs/codex/index.js';
@@ -53,7 +53,7 @@ export interface PackRegistration {
     emit: AdapterEventSink,
     options: HarnessHostLaunchOptions,
     emitV2?: FlowControlledAdapterEventSink,
-    content?: HostContentClient,
+    content?: ArtifactContentClient,
   ) => HarnessAdapter;
 }
 
@@ -270,7 +270,7 @@ export function loadPacks(
   gate: string | undefined = process.env[HARNESS_PACKS_ENV],
   options: HarnessHostLaunchOptions = { executablePaths: {} },
   emitV2?: FlowControlledAdapterEventSink,
-  content?: HostContentClient,
+  content?: ArtifactContentClient,
 ): {
   adapters: HarnessAdapter[];
   installationUrls: Readonly<Record<string, string>>;

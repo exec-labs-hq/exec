@@ -14,6 +14,7 @@
     "isolatedModules": true,
     "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "paths": {
       "#scene-graph/*": [
@@ -122,8 +123,13 @@
   },
   "include": [
     "ui",
-    "src",
-    "test"
+    "config",
+    "e2e",
+    "playwright.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "vitest.e2e-contracts.config.ts",
+    "vitest.studio-host.global.ts"
   ],
   "references": [
     {

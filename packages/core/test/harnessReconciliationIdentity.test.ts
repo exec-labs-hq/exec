@@ -28,7 +28,7 @@ test('generated reconciliation request forwards the exact persisted native turn'
     detect: async () => ({
       harnessId: 'fixture', displayName: 'Fixture', tier: 'A', installation: 'installed',
       authentication: 'authenticated', readiness: 'ready', capabilities,
-      configuration: [], adapterVersion: 'fixture/1', models: [],
+      detected: true, configuration: [], adapterVersion: 'fixture/1', models: [],
     }),
     create: async (request) => ({
       session: { sessionId: request.sessionId, bindingGeneration: request.bindingGeneration,

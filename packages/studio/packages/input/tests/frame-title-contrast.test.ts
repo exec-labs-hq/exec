@@ -7,10 +7,14 @@ import { createServer } from 'vite';
 import { expect, test } from 'vitest';
 import type { Editor } from '@exec-studio/core/editor';
 
-type HarnessWindow = Window & {
-  __execCanvasHarness: { editor: Editor; surface: { requestRender(): void } };
-  __execFrameLabelLayout: typeof import('../../core/src/canvas/labels/layout').labelLayout;
-};
+declare global {
+  interface Window {
+    __execCanvasHarness: { editor: Editor; surface: { requestRender(): void } };
+    __execFrameLabelLayout: typeof import('../../core/src/canvas/labels/layout').labelLayout;
+  }
+}
+
+type HarnessWindow = Window;
 
 test('actual frame title pixels contrast with both CSS floors without changing artwork', { timeout: 45_000 }, async () => {
   const evidence = await mkdtemp(join(tmpdir(), 'exec-frame-title-contrast-'));

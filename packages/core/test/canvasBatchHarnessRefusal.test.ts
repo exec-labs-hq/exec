@@ -34,7 +34,7 @@ const cases = [
   })],
   ['antigravity_cli', (runs: BatchProcessRequest[]) => new AntigravityCliAdapter({
     emit: () => undefined,
-    detectFn: async () => ({ installed: true, version: '1.3.2' }),
+    detectFn: async () => ({ installed: true, version: '1.3.2', settingsPath: '/tmp/settings.json', settingsPresent: true }),
     runBatch: async (batch) => { runs.push(batch); throw new Error('no process may start'); },
   })],
 ] as const;

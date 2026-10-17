@@ -51,7 +51,7 @@ async function openV2() {
     connectionFactory: async () => connection,
   });
   const ready = await adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
   });
   adapter.bound(ready.session);
   await adapter.send(ready.session, 'inspect this patch', { execTurnId: EXEC_TURN });
@@ -84,7 +84,7 @@ test('reasoning is reserved in place, streams through part deltas, and is saved 
   await harness.emit(delta('part-r', 'the patch'));
   await harness.settle([reasoningPart('Reading the patch')]);
 
-  const reasoning = harness.events.filter((event) =>
+  const reasoning = harness.events.filter((event): event is Extract<typeof event, { kind: 'reasoning_delta' | 'item_upsert' }> =>
     event.kind === 'reasoning_delta'
     || (event.kind === 'item_upsert' && event.semanticType === 'assistant.reasoning'));
   assert.deepEqual(reasoning.map((event) => event.kind === 'item_upsert'

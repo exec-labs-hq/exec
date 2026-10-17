@@ -102,7 +102,7 @@ export function execMcpFromEnv(
 }
 
 /** ACP `newSession` / `resumeSession` servers. Stdio is the transport every ACP agent must support. */
-export function acpMcpServers(server: ExecMcpServer | null | undefined = execMcpFromEnv()): acp.McpServer[] {
+export function acpMcpServers(server: ExecMcpServer | null | undefined = execMcpFromEnv()): acp.McpServerStdio[] {
   if (!server) return [];
   return [{
     name: server.name ?? EXEC_MCP_SERVER_NAME,

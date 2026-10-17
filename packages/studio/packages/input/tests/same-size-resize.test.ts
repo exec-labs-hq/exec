@@ -29,7 +29,7 @@ vi.mock('../src/surface/gl-surface', async (importOriginal) => ({
   }
 }))
 
-let active: Awaited<ReturnType<typeof mount>> | null = null
+let active: { dispose(): void } | null = null
 afterEach(() => {
   active?.dispose()
   active = null
@@ -81,7 +81,9 @@ async function mount() {
     manager.destroy()
     harness.dispose()
   }
-  return active = { harness, canvas, observer, resized, manager, dispose }
+  const mounted = { harness, canvas, observer, resized, manager, dispose }
+  active = mounted
+  return mounted
 }
 
 function pixels(renderer: SkiaRenderer) {

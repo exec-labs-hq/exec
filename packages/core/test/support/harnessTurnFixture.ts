@@ -12,7 +12,7 @@ import type {
 } from '../../src/harness-host/protocol.js';
 
 const CAPABILITIES: HarnessCapabilities = {
-  authentication: 'native_cli',
+  terminalAssistantContract: 'optional', nativeReconciliation: 'none', authentication: 'native_cli',
   modelSelection: 'new_session',
   commandDiscovery: 'none',
   executableCommands: false,
@@ -49,7 +49,7 @@ export class SilentAdapter implements HarnessAdapter {
 
   async create(request: { sessionId: string; worktreePath: string; modelId?: string }): Promise<AdapterSessionReady> {
     return this.ready({
-      sessionId: request.sessionId,
+      bindingGeneration: 1, sessionId: request.sessionId,
       nativeSessionId: `native-${request.sessionId}`,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -58,7 +58,7 @@ export class SilentAdapter implements HarnessAdapter {
 
   async resume(request: { sessionId: string; worktreePath: string; nativeSessionId: string; modelId?: string }): Promise<AdapterSessionReady> {
     return this.ready({
-      sessionId: request.sessionId,
+      bindingGeneration: 1, sessionId: request.sessionId,
       nativeSessionId: request.nativeSessionId,
       worktreePath: request.worktreePath,
       modelId: request.modelId ?? null,
@@ -87,7 +87,7 @@ export interface Harness {
 export function setup(): Harness {
   const frames: HarnessHostToHost[] = [];
   const transport: HostTransport = {
-    send: (frame) => frames.push(frame),
+    send: (frame) => { frames.push(frame); },
     log: () => {},
   };
   const adapter = new SilentAdapter();

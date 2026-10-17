@@ -177,7 +177,7 @@ function recordingV2Sink(events: Recorded[]): FlowControlledAdapterEventSink {
 
 async function open(harness: ReturnType<typeof setup>) {
   return harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
   });
@@ -219,7 +219,7 @@ test('Pi does not record its unconfigured unknown model placeholder as provenanc
     },
   });
   const ready = await adapter.create({
-    sessionId: 'unknown-model',
+    bindingGeneration: 1, sessionId: 'unknown-model',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
   });
@@ -258,7 +258,7 @@ test('Pi marks an unexpected RPC channel close as a terminal binding exit', asyn
 test('Pi restore uses the documented session switch command and never creates a replacement conversation', async () => {
   const harness = setup();
   const ready = await harness.adapter.resume({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: WORKTREE,
     nativeSessionId: SESSION_FILE,

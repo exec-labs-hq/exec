@@ -50,7 +50,7 @@ beforeAll(async () => {
   releaseFigPopulationWorker(original)
   const exported = await exportFigFile(original)
   expect(exported).not.toEqual(
-    new Uint8Array(await readFile(`${FIXTURES}/slots.fig`).then((bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer))
+    new Uint8Array(await readFile(`${FIXTURES}/slots.fig`))
   )
   records = parseFigBuffer(exported.slice().buffer).nodeChanges
   reopened = await parseFigFile(exported.slice().buffer)

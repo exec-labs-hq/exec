@@ -30,7 +30,7 @@ class StubAdapter implements HarnessAdapter {
       capabilities: {
         authentication: 'native_cli', modelSelection: 'new_session', commandDiscovery: 'none',
         executableCommands: false, approvals: 'none', persistentSessions: false,
-        interrupt: true, questions: false, pluginsOrExtensions: false,
+        interrupt: true, questions: false, pluginsOrExtensions: false, terminalAssistantContract: 'optional', nativeReconciliation: 'none',
       },
       models: [],
       commands: [],

@@ -10,7 +10,7 @@ import {
 const ROOT_THREAD_ID = 'root-thread';
 const SPAWN_TURN_ID = 'exec-parent-turn';
 
-function threadSpawn(taskId: string): Record<string, unknown> {
+function threadSpawn(taskId: string) {
   return {
     thread: {
       id: taskId,

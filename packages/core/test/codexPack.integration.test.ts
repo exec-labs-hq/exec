@@ -106,7 +106,7 @@ test('a real Codex session starts in the worktree, accepts a task, and tears dow
 
   try {
     const ready = await adapter.create({
-      sessionId: 'integration-1',
+      bindingGeneration: 1, sessionId: 'integration-1',
       threadId: 'thread-integration',
       worktreePath: worktree,
       // The real app-server must accept the same developer-instruction field
@@ -147,7 +147,7 @@ test('a real Codex session starts in the worktree, accepts a task, and tears dow
     await adapter.interrupt(ready.session);
   } finally {
     await adapter.close({
-      sessionId: 'integration-1',
+      bindingGeneration: 1, sessionId: 'integration-1',
       nativeSessionId: null,
       worktreePath: worktree,
       modelId: null,
@@ -199,7 +199,7 @@ test('starting a session with a missing executable fails fast', async () => {
 
   try {
     const error = await adapter
-      .create({ sessionId: 'missing-1', threadId: 'thread-1', worktreePath: worktree })
+      .create({ bindingGeneration: 1, sessionId: 'missing-1', threadId: 'thread-1', worktreePath: worktree })
       .then(
         () => assert.fail('must reject'),
         (reason: unknown) => reason as Error,

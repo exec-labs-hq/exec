@@ -26,7 +26,7 @@ function harnesses() {
         detectFn: async () => ({ installed: true, version: '1.5.0' }) })],
     ['antigravity_cli', (spawnFn: SpawnFn, runBatch: (r: BatchProcessRequest) => never, emit: AdapterEventSink) =>
       new AntigravityCliAdapter({ emit, spawnFn, runBatch: runBatch as never,
-        detectFn: async () => ({ installed: true, version: '1.3.3' }) })],
+        detectFn: async () => ({ installed: true, version: '1.3.3', settingsPath: '/tmp/settings.json', settingsPresent: true }) })],
   ] as const;
 }
 

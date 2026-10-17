@@ -223,7 +223,7 @@ test('scoped mid-turn extension failure triggers backstop settlement while unrel
       pid: 777, exitCode: null as number | null, signalCode: null as NodeJS.Signals | null,
       stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
       stdio: [] as any[],
-      kill(sig: NodeJS.Signals) { this.signalCode = sig; this.exitCode = 0; this.emit('exit', 0, sig); return true; },
+      kill(this: EventEmitter & { signalCode: NodeJS.Signals | null; exitCode: number | null }, sig: NodeJS.Signals) { this.signalCode = sig; this.exitCode = 0; this.emit('exit', 0, sig); return true; },
     });
     child.stdio = [child.stdin, child.stdout, child.stderr, parentPipe];
     child.stdin.on('finish', () => { child.exitCode = 0; child.emit('exit', 0, null); });

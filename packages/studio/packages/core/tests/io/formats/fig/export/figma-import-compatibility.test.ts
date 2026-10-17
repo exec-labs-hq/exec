@@ -173,7 +173,7 @@ describe('Figma .fig import compatibility (upnode checkpoint & FGSceneGraph::GUI
     // 5. Selection export (figFormat.exportContent) also normalizes GUIDs and emits valid meta.json.
     const selectionResult = await expectDefined(figFormat.exportContent, 'exportContent')({
       graph,
-      target: { scope: 'selection', pageId: page.id, nodeIds: [home.id] }
+      target: { scope: 'selection', nodeIds: [home.id] }
     })
     const selectionArchive = decodeExportedArchive(new Uint8Array(selectionResult.data as Uint8Array))
     for (const { path, guid } of collectAllGuids(selectionArchive.nodeChanges)) {

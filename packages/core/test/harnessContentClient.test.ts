@@ -67,7 +67,7 @@ test('streams exact bytes through a Rust-named file and closes with its digest',
           sessionId: openRequest.sessionId,
           artifactStreamKey: openRequest.artifactStreamKey,
           artifactId: 'artifact-1',
-          byteCount: frame.payload.byteCount,
+          byteCount: (frame.payload as { byteCount: number }).byteCount,
           complete: true,
         }),
       );
@@ -149,7 +149,7 @@ test('a 100 MiB file stream does not delay an unrelated control request', async 
           sessionId: openRequest.sessionId,
           artifactStreamKey: openRequest.artifactStreamKey,
           artifactId: 'artifact-large',
-          byteCount: frame.payload.byteCount,
+          byteCount: (frame.payload as { byteCount: number }).byteCount,
           complete: true,
         }),
       );

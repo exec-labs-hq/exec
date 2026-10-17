@@ -80,7 +80,9 @@ help:
 
 install:
 	npm --prefix $(CORE) install
+	npm --prefix $(ROOT)/packages/studio install
 	npm --prefix $(DESKTOP) install
+	@bash "$(ROOT)/scripts/hooks/install.sh"
 
 infra:
 	@"$(ROOT)/scripts/dev/ensure-infra.sh"
@@ -201,7 +203,9 @@ engine-test:
 
 typecheck:
 	npm --prefix $(CORE) run typecheck
+	npm --prefix $(ROOT)/packages/studio run typecheck
 	npm --prefix $(DESKTOP) run typecheck
+	npm --prefix $(DESKTOP) run typecheck:e2e
 
 protocol:
 	npm --prefix $(CORE) run protocol
@@ -227,6 +231,9 @@ test-scripts:
 
 lint:
 	npm --prefix $(CORE) run lint
+	npm --prefix $(ROOT)/packages/studio run lint
+	npm --prefix $(DESKTOP) run lint
+	npm --prefix $(DESKTOP) run lint:e2e
 
 test:
 	npm --prefix $(CORE) test

@@ -314,7 +314,7 @@ test('the response fields the adapter reads still exist', () => {
   // documents it as "a non-empty reasoning effort value advertised by the
   // model", and the catalog already ranges from four rungs to six.
   assert.equal(
-    modelList.definitions?.ReasoningEffort?.type,
+    (modelList.definitions?.ReasoningEffort as { type?: string } | undefined)?.type,
     'string',
     'ReasoningEffort is no longer an open vendor string',
   );

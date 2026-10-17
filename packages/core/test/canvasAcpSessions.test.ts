@@ -58,7 +58,7 @@ async function withEnvironment(action: () => Promise<void>) {
 }
 
 function request(extra: Partial<CreateSessionRequest> = {}): CreateSessionRequest {
-  return { sessionId: SESSION, threadId: 'owned-thread', worktreePath: '/tmp/owned-worktree',
+  return { bindingGeneration: 1, sessionId: SESSION, threadId: 'owned-thread', worktreePath: '/tmp/owned-worktree',
     sessionMode: 'canvas_scoped', mcpToken: CAPABILITY, ...extra };
 }
 

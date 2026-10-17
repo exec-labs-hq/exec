@@ -31,6 +31,7 @@ test('every CI lint step has a pre-commit check', () => {
     api: ['gofmt -s -l .', 'go vet ./...', 'golangci-lint'],
     core: ['npm run lint', 'npm run typecheck'],
     'desktop-ui': ['npm run lint', 'npm run typecheck'],
+    'desktop-e2e': ['npm run lint:e2e', 'npm run typecheck:e2e'],
     studio: ['npm run lint', 'npm run typecheck'],
     'desktop-rust': ['cargo fmt', 'cargo clippy'],
   };
@@ -50,8 +51,13 @@ test('staged files select only the services they belong to', () => {
     ['diff-check', 'line-budget', 'core-lint', 'core-typecheck', 'core-protocol', 'core-exec-protocol']);
   assert.ok(ids(['apps/desktop/ui/app/App.tsx']).includes('desktop-lint'));
   assert.ok(!ids(['apps/desktop/ui/app/App.tsx']).includes('core-lint'));
+  assert.ok(ids(['apps/desktop/e2e/specs/00-boot-auth-proof.spec.ts']).includes('desktop-e2e-lint'));
+  assert.ok(ids(['apps/desktop/e2e/specs/00-boot-auth-proof.spec.ts']).includes('desktop-e2e-typecheck'));
+  assert.ok(ids(['apps/desktop/config/vite/studio.ts']).includes('desktop-lint'));
+  assert.ok(ids(['apps/desktop/config/vite/studio.ts']).includes('desktop-typecheck'));
   assert.ok(ids(['apps/desktop/src-tauri/Cargo.lock']).includes('desktop-rust-clippy'));
   assert.ok(ids(['packages/studio/packages/core/src/a.ts']).includes('desktop-typecheck'));
+  assert.ok(ids(['packages/core/src/harness-host/protocol.ts']).includes('desktop-typecheck'));
 });
 
 test('a deleted Rust file still triggers its checks', () => {

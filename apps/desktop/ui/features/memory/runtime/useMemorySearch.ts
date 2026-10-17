@@ -23,7 +23,7 @@ export function useMemorySearch({ activeProjectId }: UseMemorySearchOptions = {}
   const [results, setResults] = useState<MemorySearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const executeSearch = useCallback(
     async (searchQuery: string) => {

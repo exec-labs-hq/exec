@@ -104,7 +104,7 @@ function setup(v2 = false) {
 test('OpenCode maps its server session, native model, commands, streamed text, tool activity, and approvals', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'anthropic/claude-sonnet',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'anthropic/claude-sonnet',
   });
   harness.adapter.bound(ready.session);
 
@@ -151,7 +151,7 @@ test('OpenCode maps its server session, native model, commands, streamed text, t
 test('OpenCode 1.18 permission.asked reaches the person as an approval request', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: '/tmp/exec-worktree',
   });
@@ -180,7 +180,7 @@ test('OpenCode 1.18 permission.asked reaches the person as an approval request',
 test('stopping a task is not reported as an OpenCode failure, and the next task can start', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: '/tmp/exec-worktree',
   });
@@ -208,7 +208,7 @@ test('stopping a task is not reported as an OpenCode failure, and the next task 
 test('an OpenCode abort nobody here asked for is still a failure', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: '/tmp/exec-worktree',
   });
@@ -230,7 +230,7 @@ test('OpenCode V2 commits its bounded REST snapshot before completing the exact 
   const execTurnId = 'exec-turn-1';
   const userMessageId = openCodeMessageId(execTurnId);
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: '/tmp/exec-worktree',
     transcriptProtocol: 'v2',
@@ -284,7 +284,7 @@ test('OpenCode V2 commits its bounded REST snapshot before completing the exact 
 
 test('OpenCode forwards exact native commands, rejects concurrent turns, and interrupts the vendor session', async () => {
   const harness = setup();
-  const ready = await harness.adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  const ready = await harness.adapter.create({ bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
   harness.adapter.bound(ready.session);
   await harness.adapter.invokeCommand(ready.session, {
     id: 'opencode:review', slash: '/review', title: '/review', executable: true,
@@ -299,9 +299,9 @@ test('OpenCode forwards exact native commands, rejects concurrent turns, and int
 
 test('OpenCode buffers startup events until Harness Host has bound the session', async () => {
   const harness = setup();
-  const ready = await harness.adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  const ready = await harness.adapter.create({ bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
   harness.emitEvent()({ type: 'session.status', properties: { sessionID: 'opencode-native-1', status: { type: 'busy' } } });
-  assert.deepEqual(harness.events, []);
+  assert.equal(harness.events.length, 0);
   harness.adapter.bound(ready.session);
   assert.equal(harness.events[0]?.event.kind, 'phase_changed');
 });
@@ -309,7 +309,7 @@ test('OpenCode buffers startup events until Harness Host has bound the session',
 test('OpenCode keeps a routine unmapped stream event out of the transcript', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
 
@@ -328,16 +328,16 @@ test('OpenCode keeps a routine unmapped stream event out of the transcript', asy
 
 test('OpenCode flushes a terminal startup failure that arrives before host binding', async () => {
   const harness = setup();
-  const ready = await harness.adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  const ready = await harness.adapter.create({ bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
   harness.onClosed()();
-  assert.deepEqual(harness.events, []);
+  assert.equal(harness.events.length, 0);
   harness.adapter.bound(ready.session);
   assert.deepEqual(harness.events.map((entry) => entry.event.kind), ['error', 'phase_changed']);
 });
 
 test('OpenCode fails the conversation closed when its event stream stops', async () => {
   const harness = setup();
-  const ready = await harness.adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  const ready = await harness.adapter.create({ bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
   harness.adapter.bound(ready.session);
   harness.failStream(new Error('stream disconnected'));
   await new Promise((resolve) => setImmediate(resolve));
@@ -372,6 +372,7 @@ test('OpenCode does not bind a conversation after the local server exits during 
           return { id: 'opencode-native-1' };
         },
         getSession: async (id) => ({ id }),
+        deleteSession: async () => {},
         listCommands: async () => [],
         listModels: async () => ({ providers: [], defaultModels: {} }),
         listMessages: async () => [],
@@ -381,7 +382,7 @@ test('OpenCode does not bind a conversation after the local server exits during 
     },
   });
   await assert.rejects(
-    adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' }),
+    adapter.create({ bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' }),
     /stopped while the conversation was starting/,
   );
 });
@@ -402,7 +403,7 @@ test('OpenCode steers browser tool on first prompt only when the exec MCP server
     process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
     const harness = setup();
     const ready = await harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
     harness.adapter.bound?.(ready.session);
 
@@ -437,7 +438,7 @@ test('OpenCode private writer keeps the whole text of a part that arrives withou
   // that text, so dropping it left every lesson run with "no output".
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: '/tmp/exec-writer',
+    bindingGeneration: 1, sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: '/tmp/exec-writer',
     sessionMode: 'tool_free_output',
   });
   harness.adapter.bound(ready.session);
@@ -460,14 +461,14 @@ test('OpenCode private writer keeps the whole text of a part that arrives withou
 test('OpenCode deletes a private writer conversation when it closes, and leaves a normal one alone', async () => {
   const writer = setup();
   const writing = await writer.adapter.create({
-    sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: '/tmp/exec-writer',
+    bindingGeneration: 1, sessionId: 'writer-1', threadId: 'memory-lesson:1', worktreePath: '/tmp/exec-writer',
     sessionMode: 'tool_free_output',
   });
   await writer.adapter.close(writing.session);
   assert.deepEqual(writer.deleted, ['opencode-native-1']);
 
   const chat = setup();
-  const chatting = await chat.adapter.create({ sessionId: 'chat-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  const chatting = await chat.adapter.create({ bindingGeneration: 1, sessionId: 'chat-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
   await chat.adapter.close(chatting.session);
   assert.deepEqual(chat.deleted, []);
 });
@@ -487,7 +488,7 @@ test('OpenCode private writer launches with no Exec tools even when the daemon o
     const launch = async (sessionMode?: 'tool_free_output') => {
       const adapter = new OpenCodeAdapter({ emit: () => undefined, spawnFn });
       await adapter.create({
-        sessionId: 's', threadId: 't', worktreePath: '/tmp/exec-writer', ...(sessionMode ? { sessionMode } : {}),
+        bindingGeneration: 1, sessionId: 's', threadId: 't', worktreePath: '/tmp/exec-writer', ...(sessionMode ? { sessionMode } : {}),
       }).catch(() => undefined);
       return launches.at(-1)!.env;
     };
@@ -504,7 +505,7 @@ test('OpenCode private writer launches with no Exec tools even when the daemon o
 
 test('OpenCode names an MCP tool call by its tool when the vendor reports an empty title', async () => {
   const harness = setup();
-  const ready = await harness.adapter.create({ sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
+  const ready = await harness.adapter.create({ bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree' });
   harness.adapter.bound(ready.session);
   await harness.adapter.send(ready.session, 'check memory');
   // OpenCode gives MCP tools `state.title === ""`. `"" ?? tool` kept the empty
@@ -529,7 +530,7 @@ test('OpenCode V2 titles an MCP tool item by its tool when the vendor title is e
   const execTurnId = 'exec-turn-1';
   const userMessageId = openCodeMessageId(execTurnId);
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', transcriptProtocol: 'v2',
   });
   harness.adapter.bound(ready.session);
   await harness.adapter.send(ready.session, 'check memory', { execTurnId });

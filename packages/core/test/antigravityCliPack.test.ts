@@ -59,7 +59,7 @@ function setup() {
 test('Antigravity sends exact task text through documented one-shot mode without weakening permissions', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   await harness.adapter.send(ready.session, 'Review the login redirect behavior.');
 
@@ -84,7 +84,7 @@ test('Antigravity sends exact task text through documented one-shot mode without
 test('Antigravity owns one bounded task and safely cancels it', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   await harness.adapter.send(ready.session, 'Inspect the patch.');
   await assert.rejects(harness.adapter.send(ready.session, 'Inspect another patch.'), /still working/);
@@ -117,13 +117,13 @@ test('Antigravity does not invent resumes, models, commands, or structured appro
   assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'settings_file']);
   await assert.rejects(
     harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'any-model',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'any-model',
     }),
     /native configuration/,
   );
   await assert.rejects(
     harness.adapter.resume({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', nativeSessionId: 'native-1',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', nativeSessionId: 'native-1',
     }),
     /cannot resume/,
   );
@@ -137,7 +137,7 @@ test('Antigravity prepends browser steering instructions and gives the child the
   try {
     const harness = setup();
     const ready = await harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
     await harness.adapter.send(ready.session, 'Test browser task');
     const request = harness.requests[0];
@@ -162,7 +162,7 @@ test('Antigravity prepends browser steering instructions and gives the child the
 test('Antigravity catches MCP permission auto-denial and surfaces clear user guidance', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-denial', threadId: 'thread-denial', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-denial', threadId: 'thread-denial', worktreePath: '/tmp/exec-worktree',
   });
   await harness.adapter.send(ready.session, 'Test memory search');
   harness.run.resolve(result({

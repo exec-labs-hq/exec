@@ -65,7 +65,7 @@ test('Claude tool-free output mode disables every tool and rejects a malicious t
     const result = await canUseTool('Bash', { command: 'cat /etc/passwd' }, {
       requestId: 'injected', signal: new AbortController().signal,
     } as Parameters<CanUseTool>[2]);
-    assert.equal(result.behavior, 'deny');
+    assert.equal(result?.behavior, 'deny');
     const unexpectedCommand: HarnessCommand = {
       id: 'unexpected', slash: '/unexpected', title: 'Unexpected', executable: true,
     };

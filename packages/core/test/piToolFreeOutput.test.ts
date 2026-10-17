@@ -23,7 +23,7 @@ function fakePi() {
     const input = new PassThrough();
     stdout = new PassThrough();
     Object.assign(child, { stdin: input, stdout, stderr: new PassThrough() });
-    launch = { command, args, cwd: options.cwd };
+    launch = { command, args, cwd: typeof options.cwd === 'string' ? options.cwd : options.cwd?.toString() };
     let pending = '';
     input.on('data', (chunk: Buffer) => {
       pending += chunk.toString('utf8');

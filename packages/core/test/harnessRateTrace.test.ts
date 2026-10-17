@@ -54,7 +54,7 @@ test('the T0 classifier keeps state and deltas out of durable mutation rates', (
     kind: 'activity',
     itemId: 'tool',
     label: 'Run command',
-    status: 'completed',
+    status: 'succeeded',
   }), 'durable');
 });
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { diffBreadcrumb, diffModelUris } from '../model/diff-contracts.js';
 import { originalPathForChange } from '../useOpenWorkspaceDiff.js';
+import { configureMonacoTypeScriptDefaults, monacoLanguage } from '../../documents/monaco/typescript-defaults.js';
 import ts from 'typescript';
 import { Uri } from 'monaco-editor';
 
@@ -60,4 +61,40 @@ test('Monaco diff identities remain addressable by TypeScript diagnostics after 
   try {
     for (const name of scripts.keys()) assert.deepEqual(service.getSyntacticDiagnostics(name), []);
   } finally { service.dispose(); }
+});
+
+test('Monaco TypeScript defaults keep syntax checks while disabling isolated-file semantic errors', () => {
+  let tsCompiler: Record<string, unknown> = {};
+  let tsDiagnostics: Record<string, unknown> = {};
+  let jsCompiler: Record<string, unknown> = {};
+  let jsDiagnostics: Record<string, unknown> = {};
+  configureMonacoTypeScriptDefaults({
+    typescript: {
+      ScriptTarget: { ESNext: 99 },
+      ModuleKind: { ESNext: 99 },
+      ModuleResolutionKind: { NodeJs: 2 },
+      JsxEmit: { ReactJSX: 4 },
+      typescriptDefaults: {
+        setCompilerOptions: (options) => { tsCompiler = { ...options }; },
+        setDiagnosticsOptions: (options) => { tsDiagnostics = { ...options }; },
+      },
+      javascriptDefaults: {
+        setCompilerOptions: (options) => { jsCompiler = { ...options }; },
+        setDiagnosticsOptions: (options) => { jsDiagnostics = { ...options }; },
+      },
+    },
+  });
+  assert.deepEqual(tsDiagnostics, {
+    noSemanticValidation: true,
+    noSyntaxValidation: false,
+  });
+  assert.deepEqual(jsDiagnostics, {
+    noSemanticValidation: true,
+    noSyntaxValidation: false,
+  });
+  assert.equal(tsCompiler.jsx, 4);
+  assert.equal(jsCompiler.jsx, 4);
+  assert.equal(monacoLanguage('typescriptreact'), 'typescript');
+  assert.equal(monacoLanguage('javascriptreact'), 'javascript');
+  assert.equal(monacoLanguage('typescript'), 'typescript');
 });

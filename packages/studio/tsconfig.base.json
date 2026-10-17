@@ -147,6 +147,48 @@
       ],
       "@exec-studio/host/*": [
         "./packages/host/src/*"
+      ],
+      "bun:test": [
+        "./test/bun-test-shim.ts"
+      ],
+      "#scene-graph-tests/*": [
+        "./packages/scene-graph/tests/*"
+      ],
+      "#core-tests/*": [
+        "./packages/core/tests/*"
+      ],
+      "#kiwi-tests/*": [
+        "./packages/kiwi/tests/*"
+      ],
+      "#fig-tests/*": [
+        "./packages/fig/tests/*"
+      ],
+      "#pen-tests/*": [
+        "./packages/pen/tests/*"
+      ],
+      "#design-jsx-tests/*": [
+        "./packages/design-jsx/tests/*"
+      ],
+      "#dom-css-tests/*": [
+        "./packages/dom-css/tests/*"
+      ],
+      "#emit-tests/*": [
+        "./packages/emit/tests/*"
+      ],
+      "#input-tests/*": [
+        "./packages/input/tests/*"
+      ],
+      "#sync-tests/*": [
+        "./packages/sync/tests/*"
+      ],
+      "#project-tests/*": [
+        "./packages/project/tests/*"
+      ],
+      "#tools-tests/*": [
+        "./packages/tools/tests/*"
+      ],
+      "#host-tests/*": [
+        "./packages/host/tests/*"
       ]
     }
   }

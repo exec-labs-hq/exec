@@ -81,7 +81,7 @@ test('an event is not mistaken for a response and a late reply is discarded', as
   const events: string[] = [];
   const client = new JsonlRpcClient({
     channel,
-    onEvent: (event) => events.push(String(event.type)),
+    onEvent: (event) => { events.push(String(event.type)); },
   });
   const pending = client.request({ type: 'get_commands' });
   channel.emit({ type: 'agent_start' });

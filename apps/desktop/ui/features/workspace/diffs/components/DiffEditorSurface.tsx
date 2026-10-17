@@ -3,7 +3,7 @@ import Editor, { DiffEditor, type DiffOnMount, type OnMount } from '@monaco-edit
 import type { DiffWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import { defineExecMonacoTheme, EXEC_MONACO_THEME } from '../../documents/monaco/theme.js';
 import { surfaceBottomInset } from '../model/composer-clearance.js';
-import '../../documents/monaco/workers.js';
+import { monacoLanguage } from '../../documents/monaco/workers.js';
 
 interface DiffEditorSurfaceProps {
   bottomInset: number;
@@ -25,7 +25,7 @@ export function DiffEditorSurface({ bottomInset, modelUris, mountDiffEditor, mou
           modified={tab.content!}
           originalModelPath={modelUris.original}
           modifiedModelPath={modelUris.modified}
-          language={tab.language}
+          language={monacoLanguage(tab.language)}
           theme={EXEC_MONACO_THEME}
           beforeMount={defineExecMonacoTheme}
           onMount={mountDiffEditor}
@@ -50,7 +50,7 @@ export function DiffEditorSurface({ bottomInset, modelUris, mountDiffEditor, mou
         <Editor
           path={tab.path}
           value={tab.content!}
-          language={tab.language}
+          language={monacoLanguage(tab.language)}
           theme={EXEC_MONACO_THEME}
           beforeMount={defineExecMonacoTheme}
           onMount={mountEditor}

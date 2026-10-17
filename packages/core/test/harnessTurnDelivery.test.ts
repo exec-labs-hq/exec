@@ -14,7 +14,7 @@ test('close retains its synthesized terminal until durable delivery completes', 
     hostVersion: 'harness-host/test',
     adapters: [adapter],
     transport: {
-      send: (frame) => frames.push(frame),
+      send: (frame) => { frames.push(frame); },
       sendEvent: (_deliveryClass, _sessionId, _coalescedKey, createLine) => new Promise((resolve, reject) => {
         releaseTerminal = () => {
           if (forgotten) {
@@ -40,7 +40,7 @@ test('close retains its synthesized terminal until durable delivery completes', 
 
   assert.equal(closed, false, 'the session cannot retire while its terminal is only queued');
   assert.ok(releaseTerminal, 'the synthesized terminal must be waiting for durable delivery');
-  releaseTerminal?.();
+  (releaseTerminal as (() => void) | null)?.();
   await closing;
 
   const terminals = turnEvents(harness);
@@ -56,7 +56,7 @@ test('a terminal retains a bounded lane slot behind a durable adapter backlog', 
     hostVersion: 'harness-host/test',
     adapters: [adapter],
     transport: {
-      send: (frame) => frames.push(frame),
+      send: (frame) => { frames.push(frame); },
       sendEvent: (_deliveryClass, _sessionId, _coalescedKey, createLine) => new Promise((resolve) => {
         releases.push(() => {
           frames.push(JSON.parse(createLine(1)) as HarnessHostToHost);
@@ -96,7 +96,7 @@ test('a refused native terminal is retried as one failed host settlement', async
     hostVersion: 'harness-host/test',
     adapters: [adapter],
     transport: {
-      send: (frame) => frames.push(frame),
+      send: (frame) => { frames.push(frame); },
       sendEvent: (_deliveryClass, _sessionId, _coalescedKey, createLine) => {
         const frame = JSON.parse(createLine(1)) as HarnessHostToHost;
         if (frame.t === 'event' && frame.envelope.event.kind === 'turn'
@@ -130,7 +130,7 @@ function watchdogHarness(): Harness {
   const host = new HarnessHost({
     hostVersion: 'harness-host/test',
     adapters: [adapter],
-    transport: { send: (frame) => frames.push(frame), log: () => {} },
+    transport: { send: (frame) => { frames.push(frame); }, log: () => {} },
     now: () => 1_700_000_000_000,
     turnWatchdogPolicy: { idleTimeoutMs: 100, ceilingMs: 200 },
   });

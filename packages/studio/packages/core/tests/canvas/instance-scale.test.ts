@@ -139,7 +139,7 @@ for (const edit of [
               definition: 'nested-definition-rescale-figma.png'
             }[edit]
           )
-        ).then((bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+        )
       )
       const pixels = (bytes: Uint8Array) => {
         const image = expectDefined(ck.MakeImageFromEncoded(bytes), 'decoded PNG')

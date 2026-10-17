@@ -123,8 +123,8 @@ test('live identical resume remains reuse and unknown restart close remains ackn
   const resume = f.resume('live');
   await bounded(resume.done);
   const ready = response(f.frames, resume.id);
-  assert.ok(ready.ok && ready.payload.op === 'session.ready');
-  assert.equal(ready.payload.reused, true);
+  assert.ok(ready.ok && ready.payload?.op === 'session.ready');
+  assert.equal((ready.payload as { reused?: boolean }).reused, true);
   assert.deepEqual(f.calls, ['live']);
   const unknown = f.close('unknown-before-restart');
   await bounded(unknown.done);

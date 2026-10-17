@@ -117,7 +117,7 @@ test('Grok Build V2 preserves exact ACP message and tool payloads under stable k
 test('Grok Build releases legacy terminal tool labels after emitting their activity', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
 
@@ -153,7 +153,7 @@ test('Grok Build releases legacy terminal tool labels after emitting their activ
 test('Grok Build maps ACP commands, streaming text, and native approvals', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
 
@@ -199,7 +199,7 @@ test('Grok Build maps ACP commands, streaming text, and native approvals', async
 test('Grok Build rejects a second active turn and forwards cancellation to ACP', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
   await harness.adapter.send(ready.session, 'first task');
@@ -224,13 +224,13 @@ test('Grok Build marks an unexpected ACP close as a terminal binding exit', asyn
 test('Grok Build buffers startup notifications and exposes only safe configuration targets', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.callbacks().onSessionUpdate({
     sessionId: 'grok-native-1',
-    update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'status' }] },
+    update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'status', description: 'Show status' }] },
   });
-  assert.deepEqual(harness.events, []);
+  assert.equal(harness.events.length, 0);
   harness.adapter.bound(ready.session);
   assert.equal(harness.events[0]?.event.kind, 'commands_changed');
 
@@ -240,7 +240,7 @@ test('Grok Build buffers startup notifications and exposes only safe configurati
   assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'config_file']);
   await assert.rejects(
     harness.adapter.create({
-      sessionId: 'conversation-2', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'unsupported',
+      bindingGeneration: 1, sessionId: 'conversation-2', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'unsupported',
     }),
     /chooses its native model/,
   );
@@ -254,7 +254,7 @@ test('Grok Build steers browser tool on first prompt only when the exec MCP serv
     process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
     const harness = setup();
     const ready = await harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
     harness.adapter.bound(ready.session);
 

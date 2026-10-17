@@ -76,7 +76,7 @@ function setup() {
 test('GitHub Copilot ACP maps dynamic commands, streaming text, and native approvals', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1',
+    bindingGeneration: 1, sessionId: 'conversation-1',
     threadId: 'thread-1',
     worktreePath: '/tmp/exec-worktree',
   });
@@ -169,7 +169,7 @@ test('GitHub Copilot V2 preserves exact ACP message and tool payloads under stab
 test('GitHub Copilot releases legacy terminal tool labels after emitting their activity', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
 
@@ -205,7 +205,7 @@ test('GitHub Copilot releases legacy terminal tool labels after emitting their a
 test('GitHub Copilot rejects a second active turn and forwards cancellation to ACP', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
   await harness.adapter.send(ready.session, 'first task');
@@ -217,7 +217,7 @@ test('GitHub Copilot rejects a second active turn and forwards cancellation to A
 test('GitHub Copilot holds startup notifications until Harness Host binds the session', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.callbacks().onSessionUpdate({
     sessionId: 'copilot-native-1',
@@ -226,7 +226,7 @@ test('GitHub Copilot holds startup notifications until Harness Host binds the se
       availableCommands: [{ name: 'status', description: 'Show status' }],
     },
   });
-  assert.deepEqual(harness.events, []);
+  assert.equal(harness.events.length, 0);
   harness.adapter.bound(ready.session);
   assert.equal(harness.events[0]?.event.kind, 'commands_changed');
 });
@@ -247,7 +247,7 @@ test('GitHub Copilot marks an unexpected ACP close as a terminal binding exit', 
 test('GitHub Copilot keeps a routine unmapped ACP notification out of the transcript', async () => {
   const harness = setup();
   const ready = await harness.adapter.create({
-    sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+    bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
   });
   harness.adapter.bound(ready.session);
 
@@ -293,7 +293,7 @@ test('GitHub Copilot never binds a conversation when ACP stops during startup', 
 
   await assert.rejects(
     adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     }),
     /stopped while the conversation was starting/,
   );
@@ -307,7 +307,7 @@ test('GitHub Copilot keeps model choice native and exposes only safe settings ta
   assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'settings_file']);
   await assert.rejects(
     harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'unsupported',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'unsupported',
     }),
     /chooses its native model/,
   );
@@ -321,7 +321,7 @@ test('GitHub Copilot steers browser tool on first prompt only when the exec MCP 
     process.env.EXEC_MCP_SOCKET = '/tmp/exec-test/mcp.sock';
     const harness = setup();
     const ready = await harness.adapter.create({
-      sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
+      bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree',
     });
     harness.adapter.bound(ready.session);
 
