@@ -194,8 +194,6 @@ gate desktop-typecheck  npm --prefix apps/desktop run typecheck
 gate desktop-ui         heavy npm --prefix apps/desktop run test:ui
 gate reliability-faults heavy without_packaging_inputs node scripts/ci/reliability-faults.mjs
 gate go                 in_dir services/api 'go vet ./... && go test ./...'
-gate engine-rust        heavy in_dir packages/engine 'cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings'
-gate runtime-diagnostics heavy in_dir packages/runtime-diagnostics 'cargo fmt --all -- --check && cargo clippy --all-targets --locked -- -D warnings -D clippy::all && cargo test --locked'
 # Opt-in packaging checks. CI's desktop-rust job also builds and stages the release sidecars.
 if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",native-inputs,"* ]]; then
   gate native-inputs    node scripts/build/build-execd-sidecars.mjs --host

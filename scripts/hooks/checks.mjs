@@ -66,10 +66,6 @@ export const CHECKS = [
     command: 'go', args: ['run', 'github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0', 'run', './...'], ci: 'api',
   },
 
-  ...rust('packages/engine', 'packages/engine', 'engine',
-    ['--workspace', '--all-targets', '--locked']),
-  ...rust('packages/runtime-diagnostics', 'packages/runtime-diagnostics', 'runtime-diagnostics',
-    ['--all-targets', '--locked']),
   ...rust('apps/desktop/src-tauri', 'apps/desktop/src-tauri', 'desktop-rust',
     ['--workspace', '--all-targets', '--locked', ...DESKTOP_FEATURES], TAURI_LINT_ENV),
 ];

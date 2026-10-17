@@ -755,8 +755,6 @@ The runner executes 25 verification gates concurrently at low CPU priority (plus
 | `desktop-ui` | Desktop UI | Vitest unit and component test suites for UI features. |
 | `reliability-faults`| Reliability | Bounded cross-layer fault-injection and recovery tests. |
 | `go` | Cloud API | `go vet` and test suites across all Go packages and migrations. |
-| `engine-rust` | Audio Engine | `cargo fmt`, `cargo test`, and `cargo clippy` on `exec-audiod`. |
-| `runtime-diagnostics`| Diagnostics | Rust checks on the runtime diagnostics crate. |
 | `tauri-fmt` | Desktop Host | Formatting checks on all desktop Rust crates. |
 | `tauri-test` | Desktop Host | Workspace-wide Rust integration tests with test harness. |
 | `tauri-clippy` | Desktop Host | Strict Clippy checks (`-D warnings -D clippy::all`) on Rust crates. |

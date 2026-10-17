@@ -60,14 +60,6 @@
             "integration_id": 15368
           },
           {
-            "context": "Audio Engine (Rust)",
-            "integration_id": 15368
-          },
-          {
-            "context": "Runtime Diagnostics (Rust)",
-            "integration_id": 15368
-          },
-          {
             "context": "Desktop Host & Daemons (Rust)",
             "integration_id": 15368
           }

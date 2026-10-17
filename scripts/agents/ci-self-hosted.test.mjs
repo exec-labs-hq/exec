@@ -7,7 +7,7 @@ import test from 'node:test';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse } = require('yaml');
-const names = ['api', 'core', 'desktop-rust', 'desktop-ui', 'engine', 'runtime-diagnostics', 'studio'];
+const names = ['api', 'core', 'desktop-rust', 'desktop-ui', 'studio'];
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(`${root}.github/workflows/${name}.yml`, 'utf8')),
 ]));
