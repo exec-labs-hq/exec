@@ -1,0 +1,7 @@
+# SQLite's default memory-statistics mode takes one process-wide mutex on every malloc and free,
+# which serializes every thread that touches a connection. Nothing here reads those statistics
+# (SQLite recommends turning them off for multithreaded programs), so build the bundled copy
+# without them. Cargo discovers this file from any working directory inside the repository,
+# including CI jobs that run in apps/desktop/src-tauri and sidecar builds run from the root.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"

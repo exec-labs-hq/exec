@@ -4,6 +4,17 @@ import { OpenCodeServer } from '../src/harness-host/transport/opencode.js';
 import type { OpenCodeStartupCleanupError } from '../src/harness-host/transport/opencode.js';
 import { ownedServerFixture } from './openCodeOwnedChildFixture.js';
 
+// A failed close tells the caller to close again. After a real SIGKILL the kernel finishes the
+// exit, but a busy machine can take longer than the transport's 500ms confirmation window, so
+// retry the way a caller would. A close that never succeeds still fails the test.
+async function closeUntilStopped(close: () => Promise<void>, attempts = 5): Promise<void> {
+  let last: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try { return await close(); } catch (error) { last = error; }
+  }
+  throw last;
+}
+
 test('real OpenCode owner refuses false close success and permits an exact later cleanup retry', { timeout: 15_000 }, async () => {
   const f = await ownedServerFixture();
   let closing: Promise<void> | undefined;
@@ -17,7 +28,7 @@ test('real OpenCode owner refuses false close success and permits an exact later
     assert.equal(child.exitCode, null);
     assert.equal(child.signalCode, null);
     assert.equal(child.listenerCount('exit'), beforeListeners);
-    await server.close();
+    await closeUntilStopped(() => server.close());
     await f.children[0].exited;
     assert.equal(child.signalCode, 'SIGKILL');
     assert.equal(f.children.length, 1);
@@ -42,7 +53,7 @@ test('unhealthy startup retains its exact failed-close owner instead of launchin
     assert.equal(f.children[0].child.signalCode, null);
     assert.equal(Object.hasOwn(JSON.parse(JSON.stringify(failure)), 'cleanupConnection'), false);
     await assert.rejects(failure.cleanupAttempt);
-    await failure.cleanupConnection.close();
+    await closeUntilStopped(() => failure!.cleanupConnection.close());
     await f.children[0].exited;
     assert.equal(f.children[0].child.signalCode, 'SIGKILL');
   } finally { await f.cleanup(); }

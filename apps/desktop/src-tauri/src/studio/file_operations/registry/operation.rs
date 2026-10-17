@@ -11,7 +11,7 @@ impl Operation {
             return Err(not_found());
         }
         self.retained_work
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 count.checked_add(1)
             })
             .map_err(|_| errors::busy())?;

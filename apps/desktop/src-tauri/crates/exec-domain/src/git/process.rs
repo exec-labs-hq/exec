@@ -89,7 +89,7 @@ pub async fn planning_base_stamp(
 pub async fn git_raw(repo: &Path, args: &[&str]) -> Result<String, ServiceError> {
     git_output(repo, args.iter().map(OsString::from).collect())
         .await
-        .map_err(|failure| failure.error)
+        .map_err(|failure| *failure.error)
 }
 pub fn missing_object(failure: &ProcessFailure) -> bool {
     failure.output.as_ref().is_some_and(|output| {
@@ -111,6 +111,6 @@ pub async fn rev_parse_optional(root: &Path, spec: String) -> Result<Option<Stri
     {
         Ok(value) => Ok(Some(value.trim().to_string())),
         Err(failure) if missing_object(&failure) => Ok(None),
-        Err(failure) => Err(failure.error),
+        Err(failure) => Err(*failure.error),
     }
 }

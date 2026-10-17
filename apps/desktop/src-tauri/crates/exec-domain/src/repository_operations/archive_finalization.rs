@@ -110,7 +110,7 @@ pub(super) async fn finish(operation: ArchiveFinalization) {
                 operations.as_ref(),
                 &operation_id,
                 process_terminal(&failure),
-                failure.error,
+                *failure.error,
             );
             return;
         }
@@ -136,7 +136,7 @@ pub(super) async fn finish(operation: ArchiveFinalization) {
             operations.as_ref(),
             &operation_id,
             process_terminal(&failure),
-            failure.error,
+            *failure.error,
         );
         return;
     }
@@ -205,7 +205,7 @@ pub(super) async fn finish(operation: ArchiveFinalization) {
             operations.as_ref(),
             &operation_id,
             process_terminal(&failure),
-            failure.error,
+            *failure.error,
         );
         return;
     }

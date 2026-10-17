@@ -103,11 +103,11 @@ pub async fn run(
                         }
                         return Err(ProcessFailure {
                             kind: ProcessFailureKind::Exit,
-                            error: ServiceError::new(
+                            error: Box::new(ServiceError::new(
                                 "process_failed",
                                 "The process did not complete successfully.",
                                 true,
-                            ),
+                            )),
                             output: Some(output),
                         });
                     }
@@ -125,7 +125,7 @@ pub async fn run(
     if let Some(error) = termination_result.error {
         return Err(ProcessFailure {
             kind: ProcessFailureKind::Termination,
-            error,
+            error: Box::new(error),
             output: Some(output),
         });
     }
@@ -152,7 +152,7 @@ pub async fn run(
     };
     Err(ProcessFailure {
         kind,
-        error,
+        error: Box::new(error),
         output: Some(output),
     })
 }

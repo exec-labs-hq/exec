@@ -66,7 +66,7 @@ fn admit(
         return;
     }
     let admitted = connections
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |open| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |open| {
             (open < MAX_CONNECTIONS).then_some(open + 1)
         })
         .is_ok();

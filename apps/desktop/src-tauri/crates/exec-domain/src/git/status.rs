@@ -101,7 +101,7 @@ pub async fn git_status_at(worktree: &Path) -> Result<Vec<ChangeEntry>, ServiceE
     {
         Ok(_) => true,
         Err(failure) if missing_object(&failure) => false,
-        Err(failure) => return Err(failure.error),
+        Err(failure) => return Err(*failure.error),
     };
     let numstat = if head_exists {
         git_raw(worktree, &["diff", "--numstat", "-z", "HEAD", "--"]).await?

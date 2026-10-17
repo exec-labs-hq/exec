@@ -119,7 +119,7 @@ pub async fn start_create_worktree(
                 task_operations.as_ref(),
                 &id,
                 process_terminal(&failure),
-                failure.error,
+                *failure.error,
             );
             return;
         }

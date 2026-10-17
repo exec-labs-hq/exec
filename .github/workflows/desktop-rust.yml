@@ -52,6 +52,11 @@ jobs:
             apps/desktop/src-tauri/target
           key: cargo-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
 
+      # exec-audiod builds webrtc-audio-processing from source with meson and ninja,
+      # which the macOS runner image does not ship.
+      - name: Install native audio build dependencies
+        run: brew install meson ninja cmake pkgconf
+
       - name: Stage native sidecars and runtime bundle inputs
         run: |
           set -euo pipefail

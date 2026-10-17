@@ -36,6 +36,6 @@ pub async fn file_at_spec(root: &Path, spec: String) -> Result<Option<String>, S
     match git_output(root, vec!["show".into(), spec.into()]).await {
         Ok(content) => Ok(Some(content)),
         Err(failure) if missing_object(&failure) => Ok(None),
-        Err(failure) => Err(failure.error),
+        Err(failure) => Err(*failure.error),
     }
 }

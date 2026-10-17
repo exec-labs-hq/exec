@@ -69,7 +69,7 @@ pub(super) async fn finish_if_removed(
         "Checking saved changes...",
     )
     .await
-    .map_err(|failure| failure.error)?;
+    .map_err(|failure| *failure.error)?;
     if refs.stdout_truncated || refs.stdout.trim() != receipt.archive_commit {
         return Err(io_error(
             "The saved archive has changed. Its files were kept.",
@@ -91,7 +91,7 @@ pub(super) async fn finish_if_removed(
         "Checking the work tree...",
     )
     .await
-    .map_err(|failure| failure.error)?;
+    .map_err(|failure| *failure.error)?;
     if worktrees.stdout_truncated {
         return Err(io_error("The work tree list could not be fully checked."));
     }

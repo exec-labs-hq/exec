@@ -9,7 +9,9 @@ set -m # every gate gets its own process group so cleanup can reap the whole tre
 # no temp files, no stale lock.
 #
 # Usage: agent-verify [--only g1,g2] [--skip g1,g2] [--with-build] [--keep-logs]
-# Env:   AGENT_VERIFY_TIMEOUT=1800 (seconds per run), AGENT_VERIFY_NICE=10 (CPU niceness)
+#   --with-build also runs the opt-in packaging gates: native-inputs and desktop-build
+# Env:   AGENT_VERIFY_TIMEOUT=1800 (seconds per run), AGENT_VERIFY_NICE=10 (CPU niceness),
+#        AGENT_VERIFY_HEAVY=<slots> (concurrent heavy gates; default max(2, cores/4))
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR" || exit 2
@@ -113,13 +115,6 @@ acquire_lock() {
 
 selected() {
   local name="$1"
-  if [ "$name" = native-inputs ]; then
-    # Prerequisites cannot be skipped while a dependent gate participates.
-    if [[ "$ONLY" == *",native-inputs,"* ]] && [[ "$SKIP" != *",native-inputs,"* ]]; then return 0; fi
-    selected tauri-rust || selected reliability-faults ||
-      { [[ "$ONLY" == *",tauri-clippy,"* ]] && selected tauri-clippy; }
-    return
-  fi
   if [ -n "$ONLY" ] && [[ "$ONLY" != *",$name,"* ]]; then return 1; fi
   [[ "$SKIP" != *",$name,"* ]]
 }
@@ -139,46 +134,73 @@ gate() {
 
 in_dir() { local dir="$1"; shift; ( cd "$dir" && eval "$@" ); }
 
-with_native_inputs() {
-  local rc secs
-  # This is a shared prerequisite, bounded by the same run deadline and reaped
-  # with each dependent gate's process group. Never stage in two Cargo gates.
-  while [ ! -e "$LOG_DIR/native-inputs.rc" ]; do sleep 0.1; done
-  read -r rc secs <"$LOG_DIR/native-inputs.rc"
-  if [ "$rc" != 0 ]; then
-    echo 'Native packaging inputs could not be prepared; see native-inputs.' >&2
-    return 1
-  fi
-  "$@"
+# Tests and lints compile `app-native`, whose Tauri build script insists that every bundled
+# sidecar and resource exists. Packaging is not under test here (Cargo builds the binaries the
+# tests run itself), so this drops those entries instead of building and staging release sidecars.
+# Every Rust gate that builds `app-native` must use it: the variable is a build-script input, so
+# mixing configurations in one target directory would rebuild the crate on every switch.
+without_packaging_inputs() {
+  TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null}}}' "$@"
+}
+
+# CPU budget. Gates that compile or run large suites would otherwise all start at once and
+# oversubscribe the machine several times over: slower than running them in turn, and it makes
+# timing-sensitive tests fail and starves every other application. At most HEAVY_SLOTS heavy gates
+# run at a time; light gates (lint, typecheck, small suites) never wait. A gate's reported time
+# includes its wait for a slot, so it is the wall time since the run started.
+CPUS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+HEAVY_SLOTS="${AGENT_VERIFY_HEAVY:-$(( CPUS / 4 > 2 ? CPUS / 4 : 2 ))}"
+
+heavy() {
+  local slot rc taken=""
+  while [ -z "$taken" ]; do
+    for ((slot = 1; slot <= HEAVY_SLOTS; slot++)); do
+      if mkdir "$LOG_DIR/slot.$slot" 2>/dev/null; then taken="$slot"; break; fi
+    done
+    [ -n "$taken" ] || sleep 0.2
+  done
+  "$@"; rc=$?
+  rmdir "$LOG_DIR/slot.$taken"
+  return $rc
 }
 
 acquire_lock
 
-gate native-inputs      node scripts/build/build-execd-sidecars.mjs --host
+# Longest chain first, so its heavy gates get the first slots.
+# The three Rust host checks are independent, so they run as separate gates. Cargo holds the
+# target-directory lock only while compiling, never while test binaries run, so Clippy compiles
+# while the test binaries execute. Formatting needs no build.
+gate tauri-fmt          in_dir apps/desktop/src-tauri 'cargo fmt --all --check'
+# Flags match .github/workflows/desktop-rust.yml so a local pass is a CI pass.
+gate tauri-test         heavy without_packaging_inputs in_dir apps/desktop/src-tauri 'cargo test --workspace --locked --features exec-daemon/remote-test-harness'
+gate tauri-clippy       heavy without_packaging_inputs in_dir apps/desktop/src-tauri 'cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all'
 gate line-budget        node scripts/agents/check-line-counts.mjs
-gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs
+gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs scripts/hooks/checks.test.mjs
 gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs
 gate memory-reset-test  env PYTHONDONTWRITEBYTECODE=1 python3 scripts/dev/repair-memory-reset-tags.test.py
 gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
 gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs
 gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/qa/start-release-qa.test.mjs
-gate studio             in_dir packages/studio 'npm run typecheck && npm test'
+gate studio-lint        npm --prefix packages/studio run lint
+gate studio-typecheck   npm --prefix packages/studio run typecheck
+gate studio-test        heavy npm --prefix packages/studio test
 gate core-typecheck     npm --prefix packages/core run typecheck
 gate core-lint          npm --prefix packages/core run lint
 gate core-protocol      in_dir packages/core 'npm run protocol:check && npm run exec-protocol:check'
-gate core-test          npm --prefix packages/core test
+gate core-test          heavy npm --prefix packages/core test
+gate desktop-lint       npm --prefix apps/desktop run lint
 gate desktop-typecheck  npm --prefix apps/desktop run typecheck
-gate desktop-ui         npm --prefix apps/desktop run test:ui
-gate reliability-faults with_native_inputs node scripts/ci/reliability-faults.mjs
+gate desktop-ui         heavy npm --prefix apps/desktop run test:ui
+gate reliability-faults heavy without_packaging_inputs node scripts/ci/reliability-faults.mjs
 gate go                 in_dir services/api 'go vet ./... && go test ./...'
-gate engine-rust        in_dir packages/engine 'cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings'
-gate tauri-rust         with_native_inputs in_dir apps/desktop/src-tauri 'cargo fmt --all --check && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'
-# Focused follow-up after the workspace test phase has already passed.
-if [[ "$ONLY" == *",tauri-clippy,"* ]]; then
-  gate tauri-clippy     with_native_inputs in_dir apps/desktop/src-tauri 'cargo clippy --workspace --all-targets -- -D warnings'
+gate engine-rust        heavy in_dir packages/engine 'cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings'
+gate runtime-diagnostics heavy in_dir packages/runtime-diagnostics 'cargo fmt --all -- --check && cargo clippy --all-targets --locked -- -D warnings -D clippy::all && cargo test --locked'
+# Opt-in packaging checks. CI's desktop-rust job also builds and stages the release sidecars.
+if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",native-inputs,"* ]]; then
+  gate native-inputs    node scripts/build/build-execd-sidecars.mjs --host
 fi
-# Opt-in (release bundling check, ~35s): writes to the log dir, never to apps/desktop/dist which Tauri compiles against.
+# Release bundling check (~35s): writes to the log dir, never to apps/desktop/dist which Tauri compiles against.
 if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",desktop-build,"* ]]; then
   gate desktop-build    in_dir apps/desktop 'npx vite build --outDir "$LOG_DIR/desktop-dist" --emptyOutDir'
 fi

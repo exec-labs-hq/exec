@@ -125,7 +125,8 @@ pub enum ProcessFailureKind {
 #[derive(Debug, Clone)]
 pub struct ProcessFailure {
     pub kind: ProcessFailureKind,
-    pub error: ServiceError,
+    /// Boxed so the failure stays small in `Result` (Clippy result_large_err).
+    pub error: Box<ServiceError>,
     /// Bounded private diagnostics. T15 wires this to redacted correlation
     /// logging; it is intentionally never copied into the user-safe error.
     #[allow(dead_code)]
@@ -136,7 +137,7 @@ impl ProcessFailure {
     pub(super) fn without_output(kind: ProcessFailureKind, error: ServiceError) -> Self {
         Self {
             kind,
-            error,
+            error: Box::new(error),
             output: None,
         }
     }

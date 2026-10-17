@@ -2,18 +2,40 @@
 
 Rules for verification gates, regression tests, and the definition of Done.
 
+## Pre-commit Hook
+
+Every commit runs the static-analysis steps that CI enforces, scoped to the services with staged files.
+Install it once per clone with `bash scripts/hooks/install.sh` (sets `core.hooksPath=.githooks`; worktrees share it).
+
+- **TypeScript** (`packages/core`, `packages/studio`, `apps/desktop`): `npm run lint` (zero warnings) and `npm run typecheck`, plus the protocol drift checks for core contracts.
+- **Go** (`services/api`): `gofmt -s -l`, `go vet`, and `golangci-lint` at the version CI pins.
+- **Rust** (`apps/desktop/src-tauri`, `packages/engine`, `packages/runtime-diagnostics`): `cargo fmt --check` and `cargo clippy` with CI's exact flags (`--locked`, `-D warnings -D clippy::all`).
+- **Repository**: `git diff --cached --check`, the line budget, agent-context validation, and the CI workflow contract test.
+
+Checks run in parallel at low priority with at most four at once and a 15 minute deadline each.
+A failure prints the exact command and its output and blocks the commit.
+Tests are not part of the hook: they run in `agent-verify`.
+The checks live in `scripts/hooks/checks.mjs`, and `scripts/hooks/checks.test.mjs` fails if a check drifts from the command in its CI workflow.
+Run every check without staging anything with `node scripts/hooks/run.mjs --all`.
+`git commit --no-verify` skips the hook, and CI remains the backstop.
+The hook lints the working tree, not the index, so stage whole files when you can.
+
 ## Definition of Done
 
 Run every gate below through `bash scripts/agents/agent-verify` (parallel, mandatory; see `.agents/skills/fast-test-case-verify/SKILL.md`). Do not hand-run them in sequence.
 
-The default runner includes a `native-inputs` prerequisite gate that builds and
-stages the five host-architecture desktop executables through the existing
-sidecar builder. `tauri-rust`, `reliability-faults`, and focused `tauri-clippy`
-wait for that gate to pass; unrelated gates run concurrently. A failed staging
-gate blocks its consumers before Cargo can copy incomplete packaging inputs.
-The prerequisite participates whenever a native consumer is selected and cannot
-be skipped while that consumer runs. Use `--only native-inputs` to stage alone.
-The default run has 19 gates; `--with-build` adds the renderer bundle gate (20).
+The default run has 25 gates. `--with-build` adds the opt-in packaging gates:
+`native-inputs` (builds and stages the host-architecture release sidecars through the
+existing sidecar builder) and `desktop-build` (the renderer bundle), for 27 in total.
+Heavy gates (compiles and large suites) share a CPU budget of `max(2, cores / 4)` slots
+(`AGENT_VERIFY_HEAVY` overrides it) while light gates run immediately, so a full run never
+oversubscribes the machine or starves other applications, and timing-sensitive tests are not
+starved either. The runner also runs at low priority (`AGENT_VERIFY_NICE`).
+The Rust gates (`tauri-test`, `tauri-clippy`, `reliability-faults`) do not need staged
+sidecars: Cargo builds the binaries the tests run, so the runner drops the bundled
+sidecars and staged resources from the Tauri config for those gates only
+(`without_packaging_inputs`). All of them share that one configuration so they reuse a
+single build. CI's `desktop-rust` job still builds and stages the release sidecars.
 The `qa-native` gate compiles the real macOS QA input code and checks pending
 AppKit registration and process-local activation suppression without changing
 the human's focus. It runs on macOS; visual click/type/scroll acceptance still

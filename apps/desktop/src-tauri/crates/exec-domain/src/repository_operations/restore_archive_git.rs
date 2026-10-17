@@ -84,7 +84,7 @@ pub(super) async fn restore(
         {
             false
         }
-        Err(failure) => return Err(failure.error),
+        Err(failure) => return Err(*failure.error),
     };
     let listing = check(vec![
         "worktree".into(),
@@ -93,7 +93,7 @@ pub(super) async fn restore(
         "-z".into(),
     ])
     .await
-    .map_err(|failure| failure.error)?;
+    .map_err(|failure| *failure.error)?;
     if listing.stdout_truncated {
         return Err(conflict(
             "The project's work trees could not be fully checked.",
@@ -150,7 +150,7 @@ pub(super) async fn restore(
         "Restoring saved files...",
     )
     .await
-    .map_err(|failure| failure.error)?;
+    .map_err(|failure| *failure.error)?;
     // Successful creation is past the cancellation boundary: validate and
     // settle the archive marker instead of leaving a usable checkout hidden.
     verify_checkout(operations, id, repo, &path, commit, &branch).await

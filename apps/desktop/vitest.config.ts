@@ -24,6 +24,10 @@ export default defineConfig(environment => mergeConfig(
       isolate: true,
       fileParallelism: true,
       pool: 'vmThreads',
+      // A vm worker keeps every finished file's context alive until it is recycled. The default
+      // recycle threshold is a share of system RAM, which on a small CI runner sits above Node 22's
+      // ~2 GB heap cap, so the worker is killed (exit 1, no message) before it is ever recycled.
+      vmMemoryLimit: '1GB',
     },
   }),
 ));

@@ -86,7 +86,7 @@ pub(super) async fn build_and_persist_repository(
         was_repository,
     )
     .await
-    .map_err(|failure| failure.error)?;
+    .map_err(|failure| *failure.error)?;
     prepare_file_control_files(canonical.to_path_buf()).await?;
     let now = chrono::Utc::now().timestamp();
     let repository = Repository {

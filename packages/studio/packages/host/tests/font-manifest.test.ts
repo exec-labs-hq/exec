@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HostRuntime } from "../src/runtime";
 import { parseArgs } from "../src/protocol";
+import { probePayloadAllocations } from "./payload-allocation-probe";
 import { fontManager } from "@exec-studio/core/text/fonts";
 
 const rootDirs: string[] = [];
@@ -171,9 +172,9 @@ it.each(["digest", "length", "utf8", "json", "schema", "face"])(
 it("checks declared size before allocating a read buffer", async () => {
   const args = await exchange();
   args.manifest.bytes++;
-  const allocate = vi.spyOn(Buffer, "allocUnsafe");
+  const allocations = probePayloadAllocations();
   await expect(set(args)).rejects.toMatchObject({ code: "invalid_arguments" });
-  expect(allocate).not.toHaveBeenCalled();
+  expect(allocations).toEqual([]);
 });
 
 it("refuses an exchanged symlink without unlinking its target or the symlink", async () => {

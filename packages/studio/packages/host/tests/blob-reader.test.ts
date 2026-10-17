@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { blob, digest, io } from "./blob-reader-fixture";
 import { HostError } from "../src/errors";
+import { probePayloadAllocations } from "./payload-allocation-probe";
 
 it("round-trips bounded UTF-8 JSON and cleans only the consumed UUID inode", async () => {
   const fixture = await blob();
@@ -14,15 +15,22 @@ it("round-trips bounded UTF-8 JSON and cleans only the consumed UUID inode", asy
   });
 });
 
+it("the allocation probe records the reader's payload buffer", async () => {
+  const fixture = await blob();
+  const allocations = probePayloadAllocations();
+  await fixture.exchange.receive(fixture.marker);
+  expect(allocations).toEqual([fixture.marker.bytes + 1]);
+});
+
 it("checks exact declared descriptor size before allocating or reading payload bytes", async () => {
   const fixture = await blob(
     Buffer.from(JSON.stringify({ data: "a".repeat(1024 * 1024) })),
   );
-  const allocate = vi.spyOn(Buffer, "allocUnsafe");
+  const allocations = probePayloadAllocations();
   await expect(
     fixture.exchange.receive({ ...fixture.marker, bytes: 2 }),
   ).rejects.toMatchObject({ code: "invalid_arguments" });
-  expect(allocate).not.toHaveBeenCalled();
+  expect(allocations).toEqual([]);
   expect(io.readSizes).toEqual([]);
   await expect(fs.lstat(fixture.target)).rejects.toMatchObject({
     code: "ENOENT",
@@ -97,11 +105,11 @@ it("never uses a malformed marker to unlink a replacement pathname", async () =>
 
 it("cleans an admitted malformed ordinary file without allocating or reading it", async () => {
   const fixture = await blob();
-  const allocate = vi.spyOn(Buffer, "allocUnsafe");
+  const allocations = probePayloadAllocations();
   await expect(
     fixture.exchange.receive({ ...fixture.marker, bytes: -1 }),
   ).rejects.toMatchObject({ code: "invalid_arguments" });
-  expect(allocate).not.toHaveBeenCalled();
+  expect(allocations).toEqual([]);
   expect(io.readSizes).toEqual([]);
   await expect(fs.lstat(fixture.target)).rejects.toMatchObject({
     code: "ENOENT",

@@ -158,7 +158,7 @@ impl HostBridge {
         self.require(epoch)?;
         let generation = self
             .generation
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             })
             .map_err(|_| errors::unavailable())?
@@ -223,7 +223,7 @@ impl HostBridge {
         }
         if self
             .generation
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             })
             .is_err()

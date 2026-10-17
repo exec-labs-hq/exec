@@ -268,7 +268,7 @@ Before marking any task complete, use the repository's parallel verification run
 ```bash
 bash scripts/agents/agent-verify
 # A scoped verification pass when needed:
-bash scripts/agents/agent-verify --only desktop-typecheck,desktop-ui,tauri-rust
+bash scripts/agents/agent-verify --only desktop-typecheck,desktop-ui,tauri-fmt,tauri-test,tauri-clippy
 ```
 
 While coding, run only the test file being changed. A scoped pass does not replace the full runner before Done. Exec Canvas also requires the standalone Studio tests and slice-specific evidence recorded in its technical PRD; browser fixtures do not establish native WKWebView acceptance.

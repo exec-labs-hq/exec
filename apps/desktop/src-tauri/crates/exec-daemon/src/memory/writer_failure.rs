@@ -126,7 +126,7 @@ mod tests {
     fn failure(kind: ProcessFailureKind, stderr: &str) -> ProcessFailure {
         ProcessFailure {
             kind,
-            error: ServiceError::internal(),
+            error: Box::new(ServiceError::internal()),
             output: Some(ProcessOutput {
                 exit_code: Some(1),
                 stdout: String::new(),
@@ -207,7 +207,7 @@ mod tests {
         }
         let no_output = ProcessFailure {
             kind: ProcessFailureKind::Exit,
-            error: ServiceError::internal(),
+            error: Box::new(ServiceError::internal()),
             output: None,
         };
         assert_eq!(from_process_failure(&no_output), WriterUnavailable::Failed);
