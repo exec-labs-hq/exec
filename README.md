@@ -1,8 +1,8 @@
-# Exec
+# ![Exec](assets/exec-wordmark.svg)
 
 > **The AI-first native desktop workspace for external coding harnesses and collaborative software engineering.**
 
-Exec provides a unified, production-grade native desktop surface (the **Exec Console**) for developers working with autonomous coding agents. Instead of reimplementing coding harness loops, Exec bridges vendor harnesses into one cohesive desktop environment featuring multi-checkout Git worktrees, high-performance PTY terminals, streaming multi-agent conversations, push-to-talk voice input, persistent two-tier local memory, visual design canvases, autonomous loop pursuits, and consensus AI code reviews.
+Exec provides a unified, production-grade native desktop surface (the **Exec Console**) for developers working with autonomous coding agents. Instead of reimplementing coding harness loops, Exec bridges vendor harnesses into one cohesive desktop environment featuring multi-checkout Git worktrees, high-performance PTY terminals, streaming multi-agent conversations, push-to-talk voice input, persistent two-tier local memory, visual design canvases, interactive HTML artifacts, autonomous loop pursuits, and consensus AI code reviews.
 
 ---
 
@@ -17,13 +17,14 @@ Exec provides a unified, production-grade native desktop surface (the **Exec Con
   - [2. Core TypeScript Runtime (`packages/core/`)](#2-core-typescript-runtime-packagescore)
   - [3. Native Audio Engine (`packages/engine/` - `exec-audiod`)](#3-native-audio-engine-packagesengine---exec-audiod)
   - [4. Exec Canvas & Design Studio (`packages/studio/`)](#4-exec-canvas--design-studio-packagesstudio)
-  - [5. Authoritative Local Memory (`crates/exec-memoryd`)](#5-authoritative-local-memory-cratesexec-memoryd)
+  - [5. Authoritative Local Memory (`apps/desktop/src-tauri/crates/exec-memoryd`)](#5-authoritative-local-memory-appsdesktopsrc-tauricratesexec-memoryd)
   - [6. Cloud API Gateway (`services/api/`)](#6-cloud-api-gateway-servicesapi)
   - [7. Internal Rust Crates & Developer CLI](#7-internal-rust-crates--developer-cli)
 - [Comprehensive Feature Guide](#comprehensive-feature-guide)
   - [Conversations & Composer](#conversations--composer)
   - [Workspace & Document Viewers](#workspace--document-viewers)
   - [Exec Canvas (Design Studio)](#exec-canvas-design-studio)
+  - [Exec Artifacts](#exec-artifacts)
   - [Plans & Plan Board](#plans--plan-board)
   - [Autonomous Loops](#autonomous-loops)
   - [Two-Tier Persistent Memory](#two-tier-persistent-memory)
@@ -94,7 +95,7 @@ flowchart TD
     end
 
     subgraph Cloud ["Cloud Gateway (services/api)"]
-        GoAPI["Go 1.22+ API Gateway\nChi Router, Clerk Auth Middleware"]
+        GoAPI["Go 1.25 API Gateway\nChi Router, Clerk Auth Middleware"]
         PG[("PostgreSQL (pgvector)\nOrganizations, Metering & Telemetry")]
         MediaAPI["Media & Inference Service\nOpenRouter Image & LLM Gateway"]
     end
@@ -130,8 +131,8 @@ flowchart TD
 | **Core TS Runtime** | `packages/core/` | TypeScript, Node.js | Harness Host adapter engine, vendor protocol translators, Voice Input Host coordination, schema codecs. |
 | **Audio Engine** | `packages/engine/` | Rust (`exec-audiod`) | Low-latency audio pipeline, Acoustic Echo Cancellation (AEC), Voice Activity Detection (VAD), circular ring buffers. |
 | **Exec Canvas** | `packages/studio/` | TypeScript, Node.js, CanvasKit | Standalone design engine (OpenPencil fork), headless host, Yjs document sync, Design JSX, Tailwind emitter, `.pen`/`.fig` formats. |
-| **Memory Daemon** | `src-tauri/crates/exec-memoryd` | Rust (`exec-memoryd`) | File-authoritative note storage (`~/exec/memory/personal/`, `.exec/memory/`), disposable SQLite FTS5 BM25 search corpus. |
-| **Cloud API Gateway** | `services/api/` | Go 1.22+, Chi, pgx | Clerk multi-tenant authentication, organization access gating, OpenRouter inference gateway, media generation, billing ledger. |
+| **Memory Daemon** | `apps/desktop/src-tauri/crates/exec-memoryd/` | Rust (`exec-memoryd`) | File-authoritative note storage (`~/exec/memory/personal/`, `.exec/memory/`), disposable SQLite FTS5 BM25 search corpus. |
+| **Cloud API Gateway** | `services/api/` | Go 1.25, Chi, pgx | Clerk multi-tenant authentication, organization access gating, OpenRouter inference gateway, media generation, billing ledger. |
 | **Runtime Diagnostics**| `packages/runtime-diagnostics/`| Rust | Async-independent crash recording, memory tracing, fatal failure dumps, heartbeat diagnostics. |
 
 ### Security by Construction & Trust Model
@@ -162,7 +163,7 @@ The desktop application integrates an untrusted React 19 UI with a privileged Ta
     - `clerk/`: Desktop Clerk authentication bridges and session refresh handlers.
   - `entities/`: Shared domain models and reducers (`workspace`, `workspace-tab`, `agent-session`, `harness`).
   - `components/`: Presentation-only components, loading skeletons, modal overlays, and central icon catalog.
-  - `features/`: 20 modular, domain-scoped user features (see [Comprehensive Feature Guide](#comprehensive-feature-guide)).
+  - `features/`: 21 modular, domain-scoped user features (see [Comprehensive Feature Guide](#comprehensive-feature-guide)).
   - `styles/`: Astryx design tokens (`index.css`), console window geometry, and scrollbar styling (`console.css`).
 
 - **Privileged Host (`src-tauri/`):**
@@ -217,7 +218,7 @@ A comprehensive 2D design and UI prototyping system derived from OpenPencil:
 - **Code Generation & Emitters (`packages/emit/`):** Real-time transformation of canvas layers into production-ready JSX, React components, and Tailwind CSS code.
 - **Drafts vs. Canonical Projects:** Unsaved canvases live in `<exec>/drafts/<repo>/<thread>/canvases/<slug>/`. User publication commits canonical projects to `canvases/<slug>/` with generation history preserved in `.exec/design/<slug>/generations/`.
 
-### 5. Authoritative Local Memory (`crates/exec-memoryd`)
+### 5. Authoritative Local Memory (`apps/desktop/src-tauri/crates/exec-memoryd`)
 
 A dedicated Rust daemon providing persistent, private memory for AI agents:
 
@@ -228,7 +229,7 @@ A dedicated Rust daemon providing persistent, private memory for AI agents:
 
 ### 6. Cloud API Gateway (`services/api/`)
 
-A cloud gateway written in Go 1.22+ providing multi-tenant synchronization and model access:
+A cloud gateway written in Go 1.25 providing multi-tenant synchronization and model access:
 
 - **HTTP Router & Middleware (`internal/http/`):** High-throughput Chi router with Clerk JWT verification, CORS policy enforcement, and per-write streaming deadlines.
 - **Multi-Tenant Tenancy (`internal/clerkorg/`, `internal/organizations/`):** Syncs Clerk organizations, manages workspace memberships, and enforces the "Last Admin" invariant during account modifications.
@@ -242,18 +243,20 @@ A cloud gateway written in Go 1.22+ providing multi-tenant synchronization and m
 Internal crates within `apps/desktop/src-tauri/crates/`:
 
 - `exec-domain`: Core domain models, SQLite ledger schemas, transaction coordinators, and event buses.
+- `exec-agent-sources`: Built-in coding agent adapters, trajectory history discovery, and log parsers.
 - `exec-daemon`: Background daemon supervisor implementation (`execd`).
 - `exec-protocol`: Serde-derived wire format definitions shared between TypeScript and Rust.
 - `exec-cli`: Local developer command-line interface (`execctl`).
 - `exec-fatal-record`: High-reliability, async-independent panic logger that dumps fatal crashes to disk before process termination.
 - `exec-mcp-protocol`, `exec-mcp-hub`, `exec-mcp`: Agent tools infrastructure implementing JSON-RPC 2.0 over stdio and local Unix sockets.
 - `exec-memory-protocol`: Typed IPC socket contracts for the memory daemon.
+- `apps/desktop/native/exec-notify/`: Native macOS notification helper bundle (`Exec Notify.app`, Swift + Rust bridge).
 
 ---
 
 ## Comprehensive Feature Guide
 
-Exec Console is organized into 20 modular, domain-scoped user features located in `apps/desktop/ui/features/`:
+Exec Console is organized into 21 modular, domain-scoped user features located in `apps/desktop/ui/features/`:
 
 ### Conversations & Composer
 - **Multi-Harness Chat:** Seamlessly converse with any active coding harness. Live streaming markdown rendering, syntax-highlighted code diffs, and collapsible thinking/reasoning traces.
@@ -269,10 +272,15 @@ Exec Console is organized into 20 modular, domain-scoped user features located i
 
 ### Exec Canvas (Design Studio)
 - **Visual Design Beside Code:** Interactive 2D design canvas opened in the right split panel, letting developers inspect designs alongside active conversations.
-- **Agent Design Creation:** AI agents create frames, configure auto-layouts, add text layers, update styling, and export production code via 19 curated `canvas_*` MCP tools.
+- **Agent Design Creation:** AI agents create frames, configure auto-layouts, add text layers, update styling, and export production code via 24 curated `canvas_*` MCP tools.
 - **Figma & Open Standards:** Import Figma `.fig` archives or save to open `.pen` files.
 - **Automated Visual Verification:** Agents take headless CanvasKit screenshots of their work to visually verify UI layouts before concluding turns.
 - **Code Generation:** Export selected frames or components directly to clean JSX or Tailwind CSS.
+
+### Exec Artifacts
+- **Interactive HTML Visualizations Beside Chat:** Self-contained, sandboxed HTML pages, diagrams, reports, and dashboards rendered live in the Artifacts tab alongside the conversation.
+- **Immutable Version History:** Every `artifact_write` or `artifact_patch` creates an immutable version with draft-to-repository promotion (`artifacts/<folder>/`) when saved.
+- **Real-Render Agent Verification:** Agents verify their rendered pages and exercise interactions (`read`, `snapshot`, `click`, `type`, `scroll`, `press_key`, `evaluate`, `reload`) via `artifact_inspect`, which surfaces any script errors or blocked network loads before handover.
 
 ### Plans & Plan Board
 - **Committed Plan Documents:** Plans are stored as readable, version-controlled Markdown documents in `.exec/plans/EXE-<n>-<slug>/`.
@@ -353,7 +361,8 @@ flowchart LR
     subgraph Providers ["Tool Providers"]
         BrowserTools["Browser Provider (10 tools)\nbrowser_open, browser_click, browser_read..."]
         ComputerTools["Computer Use Provider (5 tools)\ncomputer_open, computer_frame, computer_click..."]
-        CanvasTools["Exec Canvas Provider (19 tools)\ncanvas_open, canvas_render_jsx, canvas_screenshot..."]
+        ArtifactTools["Artifacts Provider (6 tools)\nartifact_open, artifact_write, artifact_inspect..."]
+        CanvasTools["Exec Canvas Provider (24 tools)\ncanvas_open, canvas_render_jsx, canvas_screenshot..."]
         MemoryTools["Memory Provider (3 tools)\nmemory_overview, memory_retrieve, memory_remember"]
         LoopTools["Autonomous Loop Provider (3 tools)\nloop_status, loop_history, loop_report"]
     end
@@ -362,6 +371,7 @@ flowchart LR
     Stub <-->|"Unix Domain Socket (/data_root/mcp.sock)"| MCPHub
     MCPHub <-->|"App Provider RPC"| BrowserTools
     MCPHub <-->|"App Provider RPC"| ComputerTools
+    MCPHub <-->|"App Provider RPC"| ArtifactTools
     MCPHub <-->|"Studio Host IPC"| CanvasTools
     MCPHub <-->|"Memory Socket"| MemoryTools
     MCPHub <-->|"In-Process Loop Engine"| LoopTools
@@ -371,9 +381,10 @@ flowchart LR
 
 | Group | Tools Count | Primary Tools | Scope & Capabilities |
 | :--- | :---: | :--- | :--- |
-| **`browser_*`** | 10 | `browser_open`, `browser_tabs`, `browser_close`, `browser_navigate`, `browser_click`, `browser_type`, `browser_screenshot`, `browser_read` | Manages isolated web tabs for each conversation. Navigates, clicks, types, extracts readable DOM text, and captures page screenshots. |
+| **`browser_*`** | 10 | `browser_open`, `browser_tabs`, `browser_close`, `browser_navigate`, `browser_read`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_scroll`, `browser_press_key` | Manages isolated web tabs for each conversation. Navigates, snapshots interactive elements, clicks, types, scrolls, and extracts readable DOM text. |
 | **`computer_*`**| 5 | `computer_open`, `computer_frame`, `computer_click`, `computer_type`, `computer_key` | Controls native desktop applications on an isolated virtual display. Captures visual frames and executes pixel-level mouse and keyboard interactions. |
-| **`canvas_*`** | 19 | `canvas_list`, `canvas_open`, `canvas_read`, `canvas_describe`, `canvas_render_jsx`, `canvas_create_frame`, `canvas_update`, `canvas_set_layout`, `canvas_set_text`, `canvas_set_fill`, `canvas_structure`, `canvas_query`, `canvas_variables`, `canvas_export_code`, `canvas_screenshot`, `canvas_models`, `canvas_generate_image`, `canvas_generation_status` | Inspects, modifies, and validates Exec Canvas designs. Renders Design JSX, updates layouts/colors, manages components, generates images, and captures verification screenshots. |
+| **`artifact_*`**| 6 | `artifact_list`, `artifact_open`, `artifact_read`, `artifact_write`, `artifact_patch`, `artifact_inspect` | Creates, versions, patches, and interactively inspects sandboxed HTML visualizations and dashboards in the Artifacts tab beside chat. |
+| **`canvas_*`** | 24 | `canvas_list`, `canvas_open`, `canvas_read`, `canvas_describe`, `canvas_selection`, `canvas_get_jsx`, `canvas_screenshot`, `canvas_render_jsx`, `canvas_create_frame`, `canvas_update`, `canvas_set_layout`, `canvas_set_text`, `canvas_set_fill`, `canvas_structure`, `canvas_query`, `canvas_variables`, `canvas_export_code`, `canvas_models`, `canvas_generate_image`, `canvas_generation_status`, `canvas_tools`, `canvas_tool_schema`, `canvas_call`, `canvas_apply` | Inspects, modifies, and validates Exec Canvas designs. Renders Design JSX, updates layouts/colors, manages components, generates images, captures verification screenshots, and dispatches extended canvas operations. |
 | **`memory_*`** | 3 | `memory_overview`, `memory_retrieve`, `memory_remember` | Queries personal and project memory notes using BM25 ranking, and persists durable engineering lessons and conventions to disk. |
 | **`loop_*`** | 3 | `loop_status`, `loop_history`, `loop_report` | Inspects autonomous loop goals, checks past attempt summaries, and reports milestone progress (`continue`, `blocked`, or `achieved`). |
 
@@ -544,13 +555,16 @@ vox/
 │       │   ├── organization/         # Cloud tenancy and membership context
 │       │   ├── platform/             # Typed Tauri IPC clients & Clerk auth bridges
 │       │   ├── entities/             # Shared domain entities (workspace, tab, session)
-│       │   ├── features/             # 20 domain-scoped user features (conversations, plans, etc.)
+│       │   ├── features/             # 21 domain-scoped user features (conversations, plans, etc.)
 │       │   ├── components/           # Presentation primitives, skeletons, central icon catalog
 │       │   └── styles/               # Astryx tokens (index.css) & window geometry (console.css)
+│       ├── native/
+│       │   └── exec-notify/          # Native macOS notification helper bundle (Swift + Rust)
 │       └── src-tauri/                # Privileged Rust Desktop Shell
 │           ├── src/                  # Tauri host composition, supervisor, fs, auth, store
 │           └── crates/               # Internal Rust Workspace Crates
 │               ├── exec-domain/      # Domain models, SQLite ledger, transaction history
+│               ├── exec-agent-sources/# Built-in agent adapters, trajectory discovery & parsers
 │               ├── exec-daemon/      # Standalone process supervisor (execd)
 │               ├── exec-protocol/    # Wire protocols & serde schema generators
 │               ├── exec-cli/         # Local CLI utility (execctl)
@@ -576,18 +590,20 @@ vox/
 │   ├── studio/                       # Exec Canvas Design & Prototyping Subsystem
 │   │   ├── packages/
 │   │   │   ├── host/                 # Authoritative headless Studio Host & CanvasKit renderer
+│   │   │   ├── core/                 # Core canvas primitives, geometry & color math
 │   │   │   ├── scene-graph/          # Scene graph tree & manipulation primitives
 │   │   │   ├── design-jsx/           # JSX parser & renderer for design primitives
 │   │   │   ├── emit/                 # Code generation (JSX & Tailwind CSS emitters)
 │   │   │   ├── fig/                  # Figma archive (.fig) importer
 │   │   │   ├── pen/                  # Open .pen file format serializer
-│   │   │   └── sync/                 # Yjs collaborative state synchronization
+│   │   │   ├── sync/                 # Yjs collaborative state synchronization
+│   │   │   └── tools/                # Canvas MCP tool definitions & handlers
 │   │   └── test/                     # Canvas unit and integration tests
 │   │
 │   └── runtime-diagnostics/          # Crash recording & diagnostic runtime crate
 │
 ├── services/
-│   └── api/                          # Cloud API Gateway (Go 1.22+)
+│   └── api/                          # Cloud API Gateway (Go 1.25)
 │       ├── cmd/                      # Binary entrypoints (api, migrate)
 │       ├── internal/                 # Private packages (http, db, inference, media, usage)
 │       └── migrations/               # Numbered forward/backward Goose SQL migrations
@@ -618,7 +634,7 @@ Exec Console uses the **Astryx design system**, enforcing visual consistency, se
   - Shapes: `rounded-card`, `rounded-sm`, `rounded-button`, `rounded-pill`.
   - Shadows: `shadow-floating`, `shadow-panel`, `shadow-overlay`.
   - Surfaces: `bg-card`, `bg-sidebar`, `bg-popover`, `text-card-foreground`, `border-border`.
-- **Copy Standards:** User-facing UI copy strictly avoids internal infrastructure jargon (forbidden: `sidecar`, `bridge`, `transport`, `IPC rejected`, `handshake`). Always use plain dashes (`-`) rather than em dashes (`—`).
+- **Copy Standards:** User-facing UI copy strictly avoids internal infrastructure jargon (forbidden: `sidecar`, `bridge`, `transport`, `IPC rejected`, `handshake`). Always use plain dashes (`-`) rather than em dashes.
 
 ---
 
@@ -629,7 +645,7 @@ Exec Console uses the **Astryx design system**, enforcing visual consistency, se
 Ensure the following tools are installed:
 - **Node.js:** v20+ with npm.
 - **Rust:** 1.80+ with `cargo` (`rustup default stable`).
-- **Go:** 1.22+ for cloud services.
+- **Go:** 1.25+ for cloud services.
 - **Docker:** Docker Desktop running locally for PostgreSQL.
 - **macOS Build Utilities:**
   ```bash
@@ -715,13 +731,14 @@ Exec enforces a rigorous, parallel master verification sequence. Full repository
 bash scripts/agents/agent-verify
 ```
 
-The runner executes 21 verification gates concurrently at low CPU priority, bounded by timeouts, protected by a machine-wide lock, and with automatic cleanup:
+The runner executes 25 verification gates concurrently at low CPU priority (plus 2 opt-in packaging gates when invoked with `--with-build`), bounded by timeouts, protected by a machine-wide lock, and with automatic cleanup:
 
 | Gate | Category | Checked Surface |
 | :--- | :--- | :--- |
 | `line-budget` | Modularity | Enforces `<300 lines` limit for standard implementation files. |
 | `line-budget-test` | Integrity | Tests the line-counting verification scripts. |
 | `ci-workflows` | CI/CD | Validates GitHub Actions workflow integrity. |
+| `memory-reset-test` | Memory | Verifies memory reset tag repair and migration tooling. |
 | `agent-context` | Documentation | Verifies system topology and dependency blast-radius maps. |
 | `diff-check` | Git | Verifies clean whitespace and git diff invariants. |
 | `qa-native` | Packaging | Verifies native binary placement and activation scripts. |
