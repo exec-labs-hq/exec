@@ -50,11 +50,11 @@ body {
 }
 
 /* Shell grid (IDE redesign 2026-07-15): three columns like a modern IDE -
-   260px command rail | fluid editor | 300px right panel (files + terminal).
+   260px command rail | fluid editor | 260px right panel (files + terminal).
    Hairline column separators come from each column's own border, not fills. */
 #root {
   display: grid;
-  grid-template-columns: var(--col-side, 260px) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) var(--col-right, 300px);
+  grid-template-columns: var(--col-side) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) var(--col-right);
   height: 100%;
   box-sizing: border-box;
   background: var(--background);
@@ -67,12 +67,23 @@ body {
   transition: none;
 }
 
-/* Collapsing the rail / dropping the right panel just zeroes that column's
-   width; the aside stays in the grid (overflow hidden) so the layout keeps its
-   three items and can animate the column back open. --col-right is also driven
-   inline by the resizer (drag-to-resize); the data attr wins when hidden. */
+/* Collapsing the rail shrinks it to an icon-only strip (Sidebar renders its
+   compact variant); dropping the right panel zeroes that column's width. The
+   asides stay in the grid (overflow hidden) so the layout keeps its three
+   items and can animate the columns. --right-width is also driven inline by the
+   resizer (drag-to-resize); the data attr wins when hidden. */
+#root {
+  /* Content widths of the rails, updated by useConsoleGridChrome and written
+     directly while a rail is dragged. Each rail's inner box uses its own width
+     too, so content keeps a fixed width while the column animates. */
+  --sidebar-width: 260px;
+  --right-width: 260px;
+  --col-side-collapsed: 52px;
+  --col-side: var(--sidebar-width);
+  --col-right: var(--right-width);
+}
 #root[data-sidebar='off'] {
-  --col-side: 0px;
+  --col-side: var(--col-side-collapsed);
 }
 #root[data-rightpanel='off'] {
   --col-right: 0px;
@@ -84,7 +95,7 @@ body {
    so it follows the newly available width without viewport math. */
 @media (max-width: 900px) {
   #root {
-    grid-template-columns: var(--col-side, 260px) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) 0;
+    grid-template-columns: var(--col-side) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) 0;
   }
 
   #root > main + aside,

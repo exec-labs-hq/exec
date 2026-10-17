@@ -1,17 +1,27 @@
 import { ExecCommandPalette } from '../command-palette/ExecCommandPalette.js';
+import { Icon } from '@astryxdesign/core/Icon';
+import { RAIL_WIDTH } from '../../../components/layout/rail-width.js';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { SettingsGlyph } from '../../../components/icons/index.js';
+import { SidebarCollapsedPanelActions } from './SidebarCollapsedPanelActions.js';
 import { SidebarAccountButton } from './SidebarAccountButton.js';
 import { SidebarPrimaryActions } from './SidebarPrimaryActions.js';
 import { SidebarRepositoryPanel } from './SidebarRepositoryPanel.js';
 import { SidebarTasksPanel } from './SidebarTasksPanel.js';
-import type { SidebarProps } from './model.js';
+import { ACTION_ROW_COLLAPSED, type SidebarProps } from './model.js';
 import { useSidebarController } from './useSidebarController.js';
 
 /** Final Console rail composition, retaining the legacy Sidebar prop contract. */
 export function SidebarHost(props: SidebarProps): React.JSX.Element {
   const controller = useSidebarController(props);
+  const collapsed = props.collapsed === true;
+  const activePanel = props.activeTaskConversationId ? 'tasks' : props.activeThreadId ? 'projects' : null;
   return (
     <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
-      <div className="flex h-full min-h-0 flex-col gap-2 border-r border-border px-3 pb-2.5 pt-2" style={{ width: props.width }}>
+      <div
+        className={`flex h-full min-h-0 flex-col gap-2 border-r border-border pb-2.5 pt-2 ${collapsed ? 'px-2' : 'px-3'}`}
+        style={{ width: collapsed ? 'var(--col-side-collapsed)' : `var(--sidebar-width, ${props.width}px)` }}
+      >
         <ExecCommandPalette
           isOpen={controller.paletteOpen}
           onOpenChange={controller.setPaletteOpen}
@@ -24,50 +34,69 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
         <SidebarPrimaryActions
           activePage={props.activePage}
           attentionCount={controller.attentionCount}
+          collapsed={collapsed}
           memoryAttentionCount={controller.memoryAttentionCount}
           onNavigate={props.onNavigate}
           onOpenSearch={() => controller.setPaletteOpen(true)}
           searchOpen={controller.paletteOpen}
         />
-        <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden border-t border-border px-3 pt-2">
-          <SidebarRepositoryPanel
-            activeThreadId={props.activeThreadId}
-            onDeleteRepository={props.onDeleteRepository}
-            onOpenLoopRun={props.onOpenLoopRun}
-            onOpenOrchestrationConversation={props.onOpenOrchestrationConversation}
-            onOpenSearch={() => controller.setPaletteOpen(true)}
-            onRemoveThread={props.onRemoveThread}
-            onRepositoryAction={props.onRepositoryAction}
-            openRepositoryTarget={controller.openRepositoryTarget}
-            orchestrationAgents={controller.orchestrationAgents}
-            orchestrationRuns={controller.orchestrationRuns}
-            panels={controller.panels}
-            repositoryMenuAnchor={controller.repositoryMenuAnchor}
-            repositoryMenuOpen={controller.repositoryMenuOpen}
-            setPanels={controller.setPanels}
-            setRepositoryMenuOpen={controller.setRepositoryMenuOpen}
-            startRepositoryWork={controller.startRepositoryWork}
-            workspace={props.workspace}
-          />
-          <SidebarTasksPanel
-            activeTaskConversationId={props.activeTaskConversationId}
-            onArchiveTask={props.onArchiveTask}
-            onLoadMoreTasks={props.onLoadMoreTasks}
-            onNavigate={props.onNavigate}
-            onOpenTask={props.onOpenTask}
-            panels={controller.panels}
-            setPanels={controller.setPanels}
-            taskState={props.taskState}
-          />
-        </div>
-        <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2"><div className="flex items-center gap-1"><SidebarAccountButton onOpenSettings={() => props.onNavigate('settings')} /></div></div>
+        {collapsed ? (
+          <>
+            {props.onExpand && <SidebarCollapsedPanelActions active={activePanel} onExpand={props.onExpand} setPanels={controller.setPanels} />}
+            <Tooltip content="Settings" placement="end" hasHoverIndication={false}>
+              <button
+                type="button"
+                className={`${ACTION_ROW_COLLAPSED} mt-auto`}
+                aria-label="Settings"
+                onClick={() => props.onNavigate('settings')}
+              >
+                <Icon icon={SettingsGlyph} size="sm" color="inherit" />
+              </button>
+            </Tooltip>
+          </>
+        ) : (
+          <>
+            <div className="-mx-3 mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden border-t border-border px-3 pt-2">
+              <SidebarRepositoryPanel
+                activeThreadId={props.activeThreadId}
+                onDeleteRepository={props.onDeleteRepository}
+                onOpenLoopRun={props.onOpenLoopRun}
+                onOpenOrchestrationConversation={props.onOpenOrchestrationConversation}
+                onOpenSearch={() => controller.setPaletteOpen(true)}
+                onRemoveThread={props.onRemoveThread}
+                onRepositoryAction={props.onRepositoryAction}
+                openRepositoryTarget={controller.openRepositoryTarget}
+                orchestrationAgents={controller.orchestrationAgents}
+                orchestrationRuns={controller.orchestrationRuns}
+                panels={controller.panels}
+                repositoryMenuAnchor={controller.repositoryMenuAnchor}
+                repositoryMenuOpen={controller.repositoryMenuOpen}
+                setPanels={controller.setPanels}
+                setRepositoryMenuOpen={controller.setRepositoryMenuOpen}
+                startRepositoryWork={controller.startRepositoryWork}
+                workspace={props.workspace}
+              />
+              <SidebarTasksPanel
+                activeTaskConversationId={props.activeTaskConversationId}
+                onArchiveTask={props.onArchiveTask}
+                onLoadMoreTasks={props.onLoadMoreTasks}
+                onNavigate={props.onNavigate}
+                onOpenTask={props.onOpenTask}
+                panels={controller.panels}
+                setPanels={controller.setPanels}
+                taskState={props.taskState}
+              />
+            </div>
+            <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2"><div className="flex items-center gap-1"><SidebarAccountButton onOpenSettings={() => props.onNavigate('settings')} /></div></div>
+          </>
+        )}
       </div>
-      <div
+      {!collapsed && <div
         role="separator"
         aria-label="Resize sidebar"
         aria-orientation="vertical"
-        aria-valuemin={220}
-        aria-valuemax={420}
+        aria-valuemin={RAIL_WIDTH.min}
+        aria-valuemax={RAIL_WIDTH.max}
         aria-valuenow={Math.round(props.width)}
         tabIndex={0}
         onPointerDown={controller.startWidthDrag}
@@ -75,10 +104,10 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
           const delta = event.key === 'ArrowRight' ? 8 : -8;
-          props.onResizeWidth(Math.min(420, Math.max(220, props.width + delta)));
+          props.onResizeWidth(Math.min(RAIL_WIDTH.max, Math.max(RAIL_WIDTH.min, props.width + delta)));
         }}
         className="absolute right-0 top-0 z-20 h-full w-1.5 cursor-col-resize outline-none after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-primary/40 focus-visible:after:bg-primary/50"
-      />
+      />}
     </aside>
   );
 }

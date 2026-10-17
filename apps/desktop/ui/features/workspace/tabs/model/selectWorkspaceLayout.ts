@@ -165,8 +165,40 @@ export function workspaceSplitLayoutFor(leftPane: WorkspaceTab): WorkspaceSplitL
   return WORKSPACE_SPLIT_LAYOUTS[leftPane.kind];
 }
 
-function availableWorkspaceSplitWidth(containerWidth: number): number {
+/** Width shared by the two panes once the divider is taken out. */
+export function availableWorkspaceSplitWidth(containerWidth: number): number {
   return Math.max(0, Math.floor(containerWidth) - WORKSPACE_SPLIT_HANDLE_WIDTH);
+}
+
+/**
+ * Bounds for the physical left pane when the chat pane has a protected minimum
+ * width. The chat pane is the left pane on a right-side split and the right
+ * pane on a left-side split, so the protected edge flips with the side.
+ */
+export function getProtectedChatSplitBounds(
+  containerWidth: number,
+  chatMinWidth: number,
+  side: WorkspaceSplit['side'],
+): WorkspaceSplitBounds {
+  const base = getWorkspaceSplitBounds(containerWidth);
+  if (side === 'right') return { min: Math.min(base.max, chatMinWidth), max: base.max };
+  const max = Math.min(base.max, availableWorkspaceSplitWidth(containerWidth) - chatMinWidth);
+  return { min: base.min, max: Math.max(base.min, max) };
+}
+
+/**
+ * Grid tracks for the split container: left pane, divider, right pane. A
+ * protected chat pane keeps its minimum on whichever track it occupies, so it
+ * cannot shrink even for the frames before React catches up with a resize.
+ */
+export function workspaceSplitGridColumns(
+  side: WorkspaceSplit['side'],
+  leftWidth: number,
+  bounds: WorkspaceSplitBounds,
+  chatMinWidth: number | null,
+): string {
+  const right = side === 'left' && chatMinWidth !== null ? `minmax(${chatMinWidth}px, 1fr)` : 'minmax(0, 1fr)';
+  return `minmax(${bounds.min}px, ${leftWidth}px) ${WORKSPACE_SPLIT_HANDLE_WIDTH}px ${right}`;
 }
 
 export function clampWorkspaceSplitLeftWidth(requested: number, bounds: WorkspaceSplitBounds): number {

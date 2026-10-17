@@ -11,7 +11,7 @@ export {
   CodeGlyph, CollapseComposerGlyph, ComputerGlyph, ContextGlyph, ConversationsGlyph, CreatePullRequestGlyph,
   DescribeGlyph, DocumentGlyph, EndGlyph, EventTriggerGlyph, ExpandComposerGlyph, FastForwardGlyph,
   FastGlyph, FeedbackGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph,
-  HarnessGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LaptopGlyph, LockGlyph, LoopGlyph, MicGlyph,
+  HarnessGlyph, HomeGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LaptopGlyph, LockGlyph, LoopGlyph, MicGlyph,
   MoreGlyph, MuteGlyph, NewGlyph, PlanGlyph, ReasoningGlyph, RecentsGlyph, RecoveryGlyph, RefreshGlyph,
   RepositoriesGlyph, RepoGlyph, RunGlyph, ScaffoldGlyph, ScheduleTriggerGlyph, TakeOverGlyph, TargetGlyph,
   TaskConversationGlyph, TasksGlyph, TemplateGlyph, TextModeGlyph, ThreadsGlyph, ToolGlyph,

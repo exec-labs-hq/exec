@@ -1,4 +1,6 @@
 import { useUser } from '@clerk/react';
+import { beginRailResize } from '../../../components/layout/beginRailResize.js';
+import { RAIL_WIDTH } from '../../../components/layout/rail-width.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOrchestration } from '../../orchestration/public.js';
 import { useNotifications } from '../../notifications/public.js';
@@ -108,22 +110,15 @@ export function useSidebarController({
     event.preventDefault();
     const left = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
     const root = document.getElementById('root');
-    if (root) root.dataset.resizing = 'true';
-    const onMove = (moveEvent: PointerEvent): void => {
-      const rightWidth = root ? parseFloat(getComputedStyle(root).getPropertyValue('--col-right')) || 0 : 0;
-      const maxAvailable = Math.max(220, window.innerWidth - rightWidth - 540);
-      const clampedMax = Math.min(420, maxAvailable);
-      onResizeWidth(Math.min(clampedMax, Math.max(220, moveEvent.clientX - left)));
-    };
-    const stop = (): void => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', stop);
-      document.body.style.cursor = '';
-      if (root) delete root.dataset.resizing;
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', stop);
-    document.body.style.cursor = 'col-resize';
+    // Constant for the whole drag, so measure it once instead of on every move.
+    const rightWidth = root ? parseFloat(getComputedStyle(root).getPropertyValue('--col-right')) || 0 : 0;
+    const maxAvailable = Math.max(RAIL_WIDTH.min, window.innerWidth - rightWidth - 540);
+    const clampedMax = Math.min(RAIL_WIDTH.max, maxAvailable);
+    beginRailResize({
+      cssVar: '--sidebar-width',
+      widthFor: (moveEvent) => Math.min(clampedMax, Math.max(RAIL_WIDTH.min, moveEvent.clientX - left)),
+      onCommit: onResizeWidth,
+    });
   }, [onResizeWidth]);
 
   return {

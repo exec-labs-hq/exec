@@ -9,6 +9,7 @@ import {
 } from '../layout/workspace-rail-selectors.js';
 import { mergeWorkspaceSplit, type WorkspaceSplit } from '../tabs/model/selectWorkspaceLayout.js';
 import { useWorkspaceSplit, type WorkspaceSplitRuntime } from '../tabs/runtime/useWorkspaceSplit.js';
+import { RAIL_WIDTH } from '../../../components/layout/rail-width.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 export type PendingWorkspaceSplitFile = { path: string; side: WorkspaceSplit['side'] };
@@ -62,8 +63,8 @@ export function useWorkspaceLayout({
     filesPanelOpen: true,
   });
   const [gitChangesRequest, setGitChangesRequest] = useState(0);
-  const [rightWidth, setRightWidth] = useState(300);
-  const [sidebarWidth, setSidebarWidth] = useState(260);
+  const [rightWidth, setRightWidth] = useState<number>(RAIL_WIDTH.default);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(RAIL_WIDTH.default);
   const { sidebarOpen, rightPanel } = selectWorkspaceRailVisibility(workspaceRailVisibility);
 
   const split = useWorkspaceSplit({

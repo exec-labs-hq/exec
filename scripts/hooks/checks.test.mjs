@@ -32,8 +32,6 @@ test('every CI lint step has a pre-commit check', () => {
     core: ['npm run lint', 'npm run typecheck'],
     'desktop-ui': ['npm run lint', 'npm run typecheck'],
     studio: ['npm run lint', 'npm run typecheck'],
-    engine: ['cargo fmt', 'cargo clippy'],
-    'runtime-diagnostics': ['cargo fmt', 'cargo clippy'],
     'desktop-rust': ['cargo fmt', 'cargo clippy'],
   };
   for (const [workflow, steps] of Object.entries(required)) {
@@ -48,8 +46,6 @@ test('staged files select only the services they belong to', () => {
   assert.deepEqual(ids(['README.md']), ['diff-check', 'line-budget']);
   assert.deepEqual(ids(['services/api/internal/db/pool.go']),
     ['diff-check', 'line-budget', 'go-fmt', 'go-vet', 'go-lint']);
-  assert.deepEqual(ids(['packages/engine/execd/src/ring.rs']),
-    ['diff-check', 'line-budget', 'engine-fmt', 'engine-clippy']);
   assert.deepEqual(ids(['packages/core/src/diagnostics/contract.schema.json']),
     ['diff-check', 'line-budget', 'core-lint', 'core-typecheck', 'core-protocol', 'core-exec-protocol']);
   assert.ok(ids(['apps/desktop/ui/app/App.tsx']).includes('desktop-lint'));

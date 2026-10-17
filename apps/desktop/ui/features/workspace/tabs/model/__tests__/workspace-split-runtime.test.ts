@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 
 import {
+  getProtectedChatSplitBounds,
   getWorkspaceSplitBounds,
+  workspaceSplitGridColumns,
   selectWorkspaceLayout,
   workspaceSplitLeftWidthForRatio,
   workspaceSplitRatioForLeftWidth,
@@ -34,4 +36,18 @@ test('workspace split selection preserves empty, side, and bounded geometry rule
   assert.deepEqual(bounds, { min: 149, max: 150 });
   assert.equal(workspaceSplitLeftWidthForRatio(300, 0.5, bounds), 150);
   assert.equal(workspaceSplitRatioForLeftWidth(300, 150, bounds), 150 / 299);
+});
+
+test('protected chat bounds flip with the split side', () => {
+  assert.deepEqual(getProtectedChatSplitBounds(1000, 400, 'right'), { min: 400, max: 759 });
+  assert.deepEqual(getProtectedChatSplitBounds(1000, 400, 'left'), { min: 240, max: 599 });
+  // A window too narrow for both panes degrades to the pane minimum instead of inverting.
+  assert.deepEqual(getProtectedChatSplitBounds(500, 400, 'left'), { min: 240, max: 240 });
+});
+
+test('split grid tracks protect chat on the side it occupies', () => {
+  const bounds = { min: 240, max: 599 };
+  assert.equal(workspaceSplitGridColumns('right', 500, bounds, 400), 'minmax(240px, 500px) 1px minmax(0, 1fr)');
+  assert.equal(workspaceSplitGridColumns('left', 500, bounds, 400), 'minmax(240px, 500px) 1px minmax(400px, 1fr)');
+  assert.equal(workspaceSplitGridColumns('left', 500, bounds, null), 'minmax(240px, 500px) 1px minmax(0, 1fr)');
 });

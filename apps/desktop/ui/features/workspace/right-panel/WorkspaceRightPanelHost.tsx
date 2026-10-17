@@ -19,7 +19,7 @@ function workspaceRootLabel(rootPath: string | null, repositoryName: string | un
 export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Element {
   const controller = useWorkspaceRightPanelController(props);
   const rootLabel = workspaceRootLabel(props.rootPath, props.repository?.name);
-  return <WorkspaceRailShell onResizeWidth={props.onResizeWidth} header={
+  return <WorkspaceRailShell width={props.width} onResizeWidth={props.onResizeWidth} header={
     <WorkspaceRailDestinations activeTab={controller.tab}
       onSelect={controller.selectRailDestination} />
   }>

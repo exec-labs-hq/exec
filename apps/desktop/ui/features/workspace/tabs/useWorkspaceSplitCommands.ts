@@ -60,10 +60,10 @@ export function useWorkspaceSplitCommands({
       },
       false,
     ));
-    // Split mode starts with the navigation available and the files rail out
-    // of the way. The toolbar can still switch between either rail afterward.
+    // Split mode starts with both rails collapsed. The toolbar can still
+    // reopen either rail afterward.
     setWorkspaceRailVisibility({
-      sidebarOpen: true,
+      sidebarOpen: false,
       filesPanelOpen: false,
     });
   }, [activeThreadId, setWorkspaceRailVisibility, setWorkspaceSplit, setWorkspaceTabs, workspaceTabsRef]);

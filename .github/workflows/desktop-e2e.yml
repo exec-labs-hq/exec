@@ -51,13 +51,18 @@ jobs:
       - name: Install Playwright WebKit & Chromium browsers
         run: npx playwright install webkit chromium
 
+      # Static checks and contract tests are shard-independent, so run them once
+      # instead of once per shard.
       - name: Typecheck E2E harness
+        if: matrix.shard == 1
         run: npm run typecheck:e2e
 
       - name: Lint E2E harness
+        if: matrix.shard == 1
         run: npm run lint:e2e
 
       - name: Verify E2E IPC & DTO contracts
+        if: matrix.shard == 1
         run: npm run test:e2e:contracts
 
       - name: Run Playwright E2E shard ${{ matrix.shard }}/4

@@ -56,3 +56,21 @@ test('closing the split screen automatically opens both the left and right rails
     { sidebarOpen: true, filesPanelOpen: true },
   );
 });
+
+test('opening a split collapses both the left and right rails', () => {
+  const bothOpen = { sidebarOpen: true, filesPanelOpen: true };
+  assert.deepEqual(
+    reconcileWorkspaceRailVisibility(bothOpen, true, false),
+    { sidebarOpen: false, filesPanelOpen: false },
+  );
+  const leftOnly = { sidebarOpen: true, filesPanelOpen: false };
+  assert.deepEqual(
+    reconcileWorkspaceRailVisibility(leftOnly, true, false),
+    { sidebarOpen: false, filesPanelOpen: false },
+  );
+  assert.equal(
+    reconcileWorkspaceRailVisibility(leftOnly, true, true),
+    leftOnly,
+    'a rail reopened during the split is not collapsed again',
+  );
+});

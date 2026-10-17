@@ -16,6 +16,7 @@ const media = {
   browser: { id: 'browser', kind: 'browser' as const, title: 'Browser', url: '', webviewLabel: 'browser' },
   computer: { id: 'computer', kind: 'computer' as const, title: 'Computer' },
   canvas: { id: 'canvas', kind: 'canvas' as const, title: 'Canvas', projectId: 'project', slug: 'design', threadId: 'thread', pageId: null },
+  artifact: { id: 'artifact', kind: 'artifact' as const, title: 'Artifact', artifactId: 'a', slug: 'a', threadId: 'thread', versionId: null },
 };
 
 function Probe({ tabs }: { tabs: WorkspaceTabsState }) {
@@ -43,11 +44,11 @@ afterEach(async () => {
   observers.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
-async function open(kind: keyof typeof media) {
+async function open(kind: keyof typeof media, side: 'left' | 'right' = 'right') {
   await act(async () => root.render(<Probe tabs={{ tabs: [chat, media[kind]], activeId: 'chat' }} />));
   await act(async () => {
     layout.setWorkspaceRailVisibility({ sidebarOpen: false, filesPanelOpen: false });
-    layout.setWorkspaceSplit({ tabId: kind, side: 'right' });
+    layout.setWorkspaceSplit({ tabId: kind, side });
   });
 }
 
@@ -74,7 +75,7 @@ test('worktree layout defaults to both rails and limits them only while a left o
   }
 });
 
-test.each(['browser', 'computer', 'canvas'] as const)('%s keeps chat and composer widths when either rail opens', async kind => {
+test.each(['browser', 'computer', 'canvas', 'artifact'] as const)('%s keeps chat and composer widths when either rail opens', async kind => {
   await open(kind);
   const initial = layout.effectiveLeftWidth!;
   await act(async () => layout.showSidePanel('left', true));
@@ -104,7 +105,7 @@ test('window resizing clamps only when necessary and restores the default chat m
   expect(layout.bounds.max).toBe(1359);
 });
 
-test.each(['browser', 'computer', 'canvas'] as const)('%s resizes above the default chat minimum and preserves the chosen width across rails', async kind => {
+test.each(['browser', 'computer', 'canvas', 'artifact'] as const)('%s resizes above the default chat minimum and preserves the chosen width across rails', async kind => {
   await open(kind);
   const initial = layout.effectiveLeftWidth!;
   expect(layout.isResizable).toBe(true);
@@ -166,4 +167,33 @@ test('ordinary and media splits resize independently without inheriting an under
   expect(layout.effectiveLeftWidth).toBe(420);
   await resize(1100);
   expect(layout.effectiveLeftWidth).toBe(Math.round(1099 * 420 / 1399));
+});
+
+/** The chat pane is the physical right pane on a left-side split. */
+const chatWidthOnLeftSplit = (): number => width - 1 - layout.effectiveLeftWidth!;
+
+test.each(['browser', 'computer', 'canvas', 'artifact'] as const)('%s on the left keeps the chat pane at its default width across rails and window resizes', async kind => {
+  await open(kind, 'left');
+  const initial = chatWidthOnLeftSplit();
+  expect(initial).toBe(Math.round(1399 * (kind === 'canvas' ? 0.38 : 0.4)));
+  expect(layout.chatMinWidth).toBe(initial);
+  await act(async () => layout.showSidePanel('left', true));
+  await resize(1140);
+  expect(chatWidthOnLeftSplit()).toBe(initial);
+  await resize(1600);
+  expect(chatWidthOnLeftSplit()).toBe(initial);
+});
+
+test('a left split cannot shrink chat below its default width but can grow it', async () => {
+  await open('browser', 'left');
+  const initial = chatWidthOnLeftSplit();
+  expect(layout.isResizable).toBe(true);
+  // Dragging the divider right would squeeze chat, so it stops at the default.
+  await act(async () => layout.requestResize(2000));
+  expect(chatWidthOnLeftSplit()).toBe(initial);
+  await act(async () => layout.requestResize(400));
+  expect(chatWidthOnLeftSplit()).toBe(width - 1 - 400);
+  await act(async () => layout.showSidePanel('right', true));
+  await resize(1300);
+  expect(chatWidthOnLeftSplit()).toBe(1400 - 1 - 400);
 });

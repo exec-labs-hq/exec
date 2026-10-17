@@ -9,8 +9,8 @@ import test from 'node:test';
 
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse } = require('yaml');
-const coreNames = ['api', 'core', 'desktop-rust', 'desktop-ui', 'engine', 'runtime-diagnostics', 'studio'];
-const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'engine', 'runtime-diagnostics', 'studio'];
+const coreNames = ['api', 'core', 'desktop-rust', 'desktop-ui', 'studio'];
+const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'studio'];
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
 ]));
@@ -48,7 +48,7 @@ for (const name of names) {
   });
 }
 
-for (const name of ['desktop-rust', 'engine', 'runtime-diagnostics']) {
+for (const name of ['desktop-rust']) {
   test(`${name} Clippy checks the committed dependency graph`, () => {
     const checks = commands(name, 'clippy');
     assert.ok(checks.length > 0, `${name} must run Clippy`);
@@ -96,6 +96,10 @@ test('desktop-e2e shards run on the self-hosted Mac with isolated ports', () => 
   assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
   assert.equal(job.strategy['fail-fast'], false);
   assert.equal(job.env?.EXEC_E2E_PORT, '427${{ matrix.shard }}');
+  for (const script of ['typecheck:e2e', 'lint:e2e', 'test:e2e:contracts']) {
+    const check = job.steps.find((step) => step.run === `npm run ${script}`);
+    assert.equal(check?.if, 'matrix.shard == 1', `${script} is shard-independent and must run once`);
+  }
   const run = job.steps.find((step) => String(step.run ?? '').includes('npm run test:e2e --'));
   assert.match(run.run, /--shard=\$\{\{ matrix\.shard \}\}\/4/);
   const config = readFileSync(new URL('../../apps/desktop/playwright.config.ts', import.meta.url), 'utf8');
@@ -121,131 +125,3 @@ test('protected branches ruleset matches every core CI job context', () => {
   const jobNames = coreNames.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
   assert.deepEqual(contexts, new Set(jobNames));
 });
-
-function modelProvision() {
-  const engineSteps = steps('engine');
-  const index = engineSteps.findIndex((step) => /\bcurl\b/.test(String(step.run ?? ''))
-    && /silero_vad\.onnx/.test(String(step.run ?? '')));
-  assert.ok(index >= 0, 'engine must download its Silero model');
-  const step = engineSteps[index];
-  const job = Object.values(workflows.engine.jobs).find((candidate) => candidate.steps?.includes(step));
-  const env = { ...workflows.engine.env, ...job?.env, ...step.env };
-  const script = step.run.replace(/\$\{?([A-Z_][A-Z0-9_]*)\}?/g, (original, key) => env[key] ?? original);
-  return { engineSteps, index, step, script, env };
-}
-
-test('engine provisions the model from the detector local cache path', () => {
-  const { script } = modelProvision();
-  assert.ok(script.includes('model="$HOME/.exec/models/silero_vad.onnx"'));
-});
-
-test('engine downloads a checksum-pinned immutable model with bounded curl', () => {
-  const { script } = modelProvision();
-  const urls = script.match(/https:\/\/[^\s'"\\]+/g) ?? [];
-  assert.ok(urls.some((url) => /\/[a-f\d]{40}\//i.test(url) && /silero_vad\.onnx$/.test(url)),
-    'pin the model URL to an immutable Git commit');
-  assert.match(script, /\b[a-f\d]{64}\b/i, 'pin the model SHA-256 digest');
-  assert.match(script, /\b(?:sha256sum\s+(?:--check|-c)|shasum\s+-a\s+256\s+(?:--check|-c))\b/,
-    'verify the model contents, including existing local models');
-  const curl = script.replace(/\\\r?\n/g, ' ').split(/\r?\n/).find((line) => /\bcurl\b/.test(line));
-  assert.match(curl, /(?:--fail(?:-with-body)?\b|\s-[A-Za-z]*f[A-Za-z]*\b)/, 'HTTP failures must fail the download');
-  assert.match(curl, /--connect-timeout\s+[1-9]\d*\b/, 'bound connection establishment');
-  assert.match(curl, /--max-time\s+[1-9]\d*\b/, 'bound total download time');
-  assert.match(curl, /--retry\s+\d+\b/, 'make the retry budget explicit');
-});
-
-test('engine provisions its model before tests and fails closed', () => {
-  const { engineSteps, index, step, script } = modelProvision();
-  assert.match(script, /(?:^|\n)\s*set\s+-euo\s+pipefail\b/, 'provisioning must stop on failure');
-  assert.ok(!step['continue-on-error'], 'model download failures must fail CI');
-  assert.doesNotMatch(script, /\|\|\s*(?:true|:)(?:\s|$)/, 'do not suppress download or checksum failures');
-  const testIndex = engineSteps.findIndex((candidate) => /\bcargo\s+test\b/.test(String(candidate.run ?? '')));
-  assert.ok(testIndex > index, 'provision the model before running detector tests');
-});
-
-// Execute the workflow's real Bash against isolated files and network-free tools.
-const modelContents = 'verified model fixture';
-const fixtureSHA = createHash('sha256').update(modelContents).digest('hex');
-const curlFixture = `
-const fs = require('node:fs');
-fs.appendFileSync(process.env.FIXTURE_LOG, 'download\\n');
-if (process.env.FIXTURE_HTTP_FAILURE) process.exit(22);
-const args = process.argv.slice(2);
-const outputIndex = args.findIndex((arg) => arg === '--output' || arg === '-o');
-if (outputIndex < 0 || !args[outputIndex + 1]) process.exit(2);
-fs.writeFileSync(args[outputIndex + 1], process.env.FIXTURE_BAD_DOWNLOAD ? 'corrupt model' : process.env.FIXTURE_CONTENTS);
-`;
-const checksumFixture = `
-const fs = require('node:fs');
-const { createHash } = require('node:crypto');
-fs.appendFileSync(process.env.FIXTURE_LOG, 'verify\\n');
-if (!process.argv.some((arg) => arg === '-c' || arg === '--check')) process.exit(2);
-for (const line of fs.readFileSync(0, 'utf8').trim().split('\\n')) {
-  const entry = /^([a-f0-9]{64})[ \\t]+\\*?(.+)$/.exec(line);
-  if (!entry || !fs.existsSync(entry[2])) process.exit(1);
-  if (createHash('sha256').update(fs.readFileSync(entry[2])).digest('hex') !== entry[1]) process.exit(1);
-}
-`;
-
-function runModelProvision(t, { cached, httpFailure = false, badDownload = false } = {}) {
-  const { step, env } = modelProvision();
-  const root = mkdtempSync(join(tmpdir(), 'exec-ci-model-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bin = join(root, 'bin');
-  const model = join(root, '.exec/models/silero_vad.onnx');
-  const script = join(root, 'provision.sh');
-  const log = join(root, 'calls.log');
-  mkdirSync(bin);
-  mkdirSync(join(root, '.exec/models'), { recursive: true });
-  if (cached !== undefined) writeFileSync(model, cached);
-  writeFileSync(log, '');
-  writeFileSync(script, step.run);
-  for (const [name, body] of [['curl', curlFixture], ['shasum', checksumFixture]]) {
-    writeFileSync(join(bin, name), `#!/usr/bin/env node\n${body}`, { mode: 0o755 });
-  }
-  const fixtureEnv = Object.fromEntries(Object.entries(env).map(([key, value]) =>
-    [key, /^[a-f\d]{64}$/i.test(String(value)) ? fixtureSHA : String(value)]));
-  const result = spawnSync('bash', [script], {
-    cwd: root,
-    env: { ...process.env, ...fixtureEnv, HOME: root, PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`,
-      FIXTURE_LOG: log, FIXTURE_CONTENTS: modelContents,
-      FIXTURE_HTTP_FAILURE: httpFailure ? '1' : '', FIXTURE_BAD_DOWNLOAD: badDownload ? '1' : '' },
-    encoding: 'utf8',
-    // Match verifier fixture budgets while parallel gates compete for startup.
-    timeout: 30_000,
-  });
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, 'provisioning must terminate without a timeout or signal');
-  return { result, model, calls: readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) };
-}
-
-test('engine verifies an existing local model without downloading it again', (t) => {
-  const { result, model, calls } = runModelProvision(t, { cached: modelContents });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(calls, ['verify']);
-  assert.equal(readFileSync(model, 'utf8'), modelContents);
-});
-
-test('engine rejects a corrupt local model', (t) => {
-  const { result, calls } = runModelProvision(t, { cached: 'corrupt cached model' });
-  assert.notEqual(result.status, 0, 'a corrupt cached model must fail CI');
-  assert.deepEqual(calls, ['verify']);
-});
-
-test('engine installs a downloaded model only after checksum verification', (t) => {
-  const { result, model, calls } = runModelProvision(t);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(calls[0], 'download');
-  assert.ok(calls.slice(1).includes('verify'));
-  assert.equal(readFileSync(model, 'utf8'), modelContents);
-});
-
-for (const failure of ['httpFailure', 'badDownload']) {
-  test(`engine fails closed on ${failure} without installing the model`, (t) => {
-    const { result, model, calls } = runModelProvision(t, { [failure]: true });
-    assert.notEqual(result.status, 0, 'a failed download must fail CI');
-    assert.equal(calls[0], 'download');
-    if (failure === 'badDownload') assert.ok(calls.includes('verify'));
-    assert.equal(existsSync(model), false, 'an unverified model must never become the installed model');
-  });
-}

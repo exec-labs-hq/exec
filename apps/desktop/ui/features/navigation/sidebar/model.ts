@@ -8,6 +8,10 @@ export interface SidebarProps {
   selectedRepositoryId: string | null;
   activeTaskConversationId: string | null;
   activePage: string;
+  /** Icon-only rail shown while the sidebar is toggled closed. */
+  collapsed?: boolean;
+  /** Expands the sidebar; used by the collapsed rail's Projects and Tasks entries. */
+  onExpand?: () => void;
   width: number;
   onResizeWidth: (width: number) => void;
   onNavigate: (target: string) => void;
@@ -42,6 +46,11 @@ export const ACTION_ROW =
   'flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5 text-left ' +
   'text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) ' +
   'interactive-surface hover:text-foreground';
+
+/** Icon-only variant of ACTION_ROW for the collapsed rail. */
+export const ACTION_ROW_COLLAPSED =
+  'relative mx-auto flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-sm ' +
+  'text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground';
 
 export const PANEL_SECTION =
   'grid overflow-hidden transition-[grid-template-rows,flex-grow,flex-basis,max-height,min-height,opacity] duration-(--duration-wake) ease-(--motion-ease-standard)';
