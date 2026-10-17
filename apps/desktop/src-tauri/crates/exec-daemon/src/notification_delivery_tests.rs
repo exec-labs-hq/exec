@@ -17,9 +17,9 @@ fn permission_helper(
         let submissions = submissions.clone();
         let status = status.clone();
         workers.push(thread::spawn(move || {
-            server
-                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
-                .unwrap();
+            // macOS rejects this with EINVAL when the client already hung up. That is not a
+            // failure: the read below then reports EOF and the worker ends.
+            let _ = server.set_read_timeout(Some(std::time::Duration::from_secs(2)));
             let mut reader = BufReader::new(server);
             let mut line = String::new();
             if reader.read_line(&mut line).unwrap() == 0 {

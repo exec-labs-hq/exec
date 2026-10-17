@@ -85,6 +85,7 @@ pub async fn run(
         tokio::select! {
             biased;
             _ = wait_for_cancellation(&mut cancellation) => break Some(ProcessFailureKind::Cancelled),
+            _ = time::sleep_until(hard_deadline) => break Some(ProcessFailureKind::HardTimeout),
             Some(progress) = progress_receiver.recv() => {
                 last_progress = Instant::now();
                 if let Some(callback) = &spec.progress {
@@ -92,7 +93,6 @@ pub async fn run(
                 }
             }
             _ = time::sleep_until(idle_deadline) => break Some(ProcessFailureKind::InactivityTimeout),
-            _ = time::sleep_until(hard_deadline) => break Some(ProcessFailureKind::HardTimeout),
             _ = poll.tick() => {
                 match child.try_wait() {
                     Ok(Some(status)) => {
@@ -103,11 +103,11 @@ pub async fn run(
                         }
                         return Err(ProcessFailure {
                             kind: ProcessFailureKind::Exit,
-                            error: ServiceError::new(
+                            error: Box::new(ServiceError::new(
                                 "process_failed",
                                 "The process did not complete successfully.",
                                 true,
-                            ),
+                            )),
                             output: Some(output),
                         });
                     }
@@ -125,7 +125,7 @@ pub async fn run(
     if let Some(error) = termination_result.error {
         return Err(ProcessFailure {
             kind: ProcessFailureKind::Termination,
-            error,
+            error: Box::new(error),
             output: Some(output),
         });
     }
@@ -152,7 +152,7 @@ pub async fn run(
     };
     Err(ProcessFailure {
         kind,
-        error,
+        error: Box::new(error),
         output: Some(output),
     })
 }

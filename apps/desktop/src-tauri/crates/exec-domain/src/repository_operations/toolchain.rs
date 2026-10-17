@@ -150,7 +150,7 @@ pub(super) fn scaffold_setup_failure(
         ProcessFailureKind::Spawn | ProcessFailureKind::Exit => {
             safe_error("scaffold_failed", message, true)
         }
-        _ => failure.error,
+        _ => *failure.error,
     }
 }
 

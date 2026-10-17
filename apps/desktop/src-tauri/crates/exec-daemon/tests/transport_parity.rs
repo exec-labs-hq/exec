@@ -266,13 +266,19 @@ fn remote_reconnect_reattaches_the_same_owner_and_never_leaks_pty_bytes() {
         "pty-data-terminal-1",
         serde_json::json!("YWJj"),
     ));
-    let first = named_event::receive(&owner_events, "pty-data-terminal-1", Duration::from_secs(3))
-        .expect("owner receives its PTY bytes");
+    let (first, earlier_events) = named_event::receive_counting_skipped(
+        &owner_events,
+        "pty-data-terminal-1",
+        Duration::from_secs(3),
+    )
+    .expect("owner receives its PTY bytes");
     assert_eq!(first.name, "pty-data-terminal-1");
     assert_eq!(first.payload, serde_json::json!("YWJj"));
     assert_eq!(first.delivery, "owner_stream");
     assert_eq!(first.subscription_id, "owner-pty");
-    assert_eq!(first.sequence, "1");
+    // Background broadcasts (loop engine health) are numbered on the same stream, so the
+    // sequence must be contiguous from 1 across whatever arrived first, not exactly "1".
+    assert_eq!(first.sequence, (earlier_events + 1).to_string());
     assert!(matches!(
         named_event::receive(
             &other_events,

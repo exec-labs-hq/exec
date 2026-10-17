@@ -148,9 +148,11 @@ mod tests {
         let started = std::time::Instant::now();
         let output = inject_head(&html, TAG);
         assert!(output.starts_with(TAG));
+        // This takes about 0.1s unloaded. A quadratic scan over this input takes minutes, so the
+        // limit only has to separate those two, and it tolerates a machine running other work.
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "theme injection exceeded two seconds"
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "theme injection is no longer linear in the number of raw text elements"
         );
     }
 

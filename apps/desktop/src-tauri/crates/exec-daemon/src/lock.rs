@@ -16,7 +16,14 @@ use std::os::fd::AsRawFd;
 /// Held for the daemon's lifetime. Dropping it releases the OS lock.
 #[derive(Debug)]
 pub struct DataRootLock {
-    _file: File,
+    file: File,
+}
+
+#[cfg(unix)]
+impl Drop for DataRootLock {
+    fn drop(&mut self) {
+        let _ = unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+    }
 }
 
 #[derive(Debug)]
@@ -65,7 +72,7 @@ impl DataRootLock {
                 return Err(DataRootLockError::Io(error));
             }
         }
-        Ok(Self { _file: file })
+        Ok(Self { file })
     }
 }
 
@@ -89,8 +96,18 @@ mod tests {
         let first = DataRootLock::acquire(&root).unwrap();
         let second = DataRootLock::acquire(&root);
         assert!(matches!(second, Err(DataRootLockError::AlreadyOwned)));
+        // Simulate a concurrent `fork()` holding a duplicate descriptor to the
+        // same open file description until `execve()` closes `O_CLOEXEC` fds.
+        #[cfg(unix)]
+        let inherited_fd = unsafe { libc::dup(first.file.as_raw_fd()) };
         drop(first);
-        // After the owner drops, the root can be locked again.
+        // After the owner drops, the root can be locked again immediately.
         assert!(DataRootLock::acquire(&root).is_ok());
+        #[cfg(unix)]
+        if inherited_fd >= 0 {
+            unsafe {
+                libc::close(inherited_fd);
+            }
+        }
     }
 }

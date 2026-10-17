@@ -11,6 +11,12 @@ mod imp {
 
     pub(crate) struct Directory(OwnedFd);
 
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+        }
+    }
+
     pub(crate) struct Temporary {
         name: CString,
         pub(crate) file: File,

@@ -53,7 +53,7 @@ pub async fn start_clone(
             let state = process_terminal(&failure);
             let cleaned = cleanup_owned(&target, policy::GIT_CLONE.cleanup_timeout).await;
             let error = if cleaned {
-                failure.error
+                *failure.error
             } else {
                 cleanup_warning(&target)
             };

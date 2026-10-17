@@ -38,6 +38,7 @@ jobs:
             apps/desktop/package-lock.json
 
       - name: Setup Rust toolchain
+        id: rust-toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -49,7 +50,16 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/desktop/src-tauri/target
-          key: cargo-desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock') }}
+            packages/engine/target
+          key: cargo-desktop-${{ github.repository }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/build.rs', 'apps/desktop/src-tauri/crates/**/Cargo.toml', 'packages/engine/Cargo.toml', 'packages/engine/Cargo.lock', 'packages/engine/execd/Cargo.toml', 'packages/runtime-diagnostics/Cargo.toml') }}
+
+      # exec-audiod builds webrtc-audio-processing from source with meson and ninja,
+      # which the macOS runner image does not ship.
+      - name: Install native audio build dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install meson ninja cmake pkgconf ripgrep
 
       - name: Stage native sidecars and runtime bundle inputs
         run: |

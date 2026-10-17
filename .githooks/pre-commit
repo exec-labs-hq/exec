@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Git pre-commit hook. Installed by scripts/hooks/install.sh (core.hooksPath=.githooks).
+# The logic lives in scripts/hooks/run.mjs; this stub only locates the repository root.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec node scripts/hooks/run.mjs "$@"

@@ -59,7 +59,10 @@ fn an_external_reader_prevents_a_clean_checkpoint_and_the_store_stays_closed() {
         .unwrap();
     let began = std::time::Instant::now();
     assert!(!store.shutdown_close_and_checkpoint());
-    assert!(began.elapsed() < std::time::Duration::from_secs(1));
+    // The 250ms shutdown busy timeout makes this take about 0.3s. Without it the connection's
+    // normal 5s timeout applies, so the limit only has to separate those two and still hold on a
+    // slow shared runner.
+    assert!(began.elapsed() < std::time::Duration::from_secs(3));
     assert!(store.lock_connection().is_err());
     reader.execute_batch("ROLLBACK").unwrap();
 }

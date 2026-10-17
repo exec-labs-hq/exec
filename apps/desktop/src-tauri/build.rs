@@ -8,6 +8,10 @@
 
 use std::{env, fs, path::PathBuf};
 
+#[allow(dead_code)]
+#[path = "src/lib.rs"]
+mod build_hygiene;
+
 /// (schema path, generated Rust file name) for every contract.
 const CONTRACTS: &[(&str, &str)] = &[
     (
@@ -61,6 +65,7 @@ fn main() {
             .unwrap_or_else(|error| panic!("write {generated_name}: {error}"));
     }
 
+    build_hygiene::repair_relocated_tauri_permission_manifests();
     tauri_build::build()
 }
 

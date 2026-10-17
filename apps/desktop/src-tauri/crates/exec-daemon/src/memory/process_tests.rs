@@ -8,7 +8,9 @@ async fn unit_child_launch_isolates_notes_and_home_without_changing_owner_argume
     let binary = root.path().join("record-arguments");
     fs::write(
         &binary,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$2/arguments\"\nsleep 5\n",
+        // Publish by rename: the shell creates a redirect target before it writes, so polling for
+        // existence alone can read a partial argument list.
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$2/arguments.tmp\" && mv \"$2/arguments.tmp\" \"$2/arguments\"\nsleep 5\n",
     )
     .unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();

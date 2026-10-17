@@ -96,7 +96,7 @@ impl MediaRegistry {
         // Fence outstanding descriptors before waiting for the cache mutex.
         let _ = self
             .revision
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             });
         if let Ok(mut cached) = self.cached.lock() {

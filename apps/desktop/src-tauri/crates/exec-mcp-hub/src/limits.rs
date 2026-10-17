@@ -23,7 +23,7 @@ pub(crate) struct Permit {
 impl Gate {
     pub(crate) fn acquire(self: &Arc<Self>, tool: &str, tool_max: Option<u32>) -> Option<Permit> {
         self.total
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |running| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |running| {
                 (running < MAX_IN_FLIGHT_TOTAL).then_some(running + 1)
             })
             .ok()?;

@@ -86,7 +86,10 @@ async fn test_supervisor_reaps_premature_exit() {
     fs::write(&exit_bin, "#!/bin/sh\nexit 42\n").expect("write exit script");
     fs::set_permissions(&exit_bin, fs::Permissions::from_mode(0o755)).expect("chmod +x");
 
-    let timeout = Duration::from_millis(2000);
+    // The supervisor returns as soon as it sees the exit, so a long deadline costs nothing here.
+    // It only has to outlast a slow first launch of a freshly written script on a busy machine,
+    // which otherwise reports a health timeout instead of the premature exit under test.
+    let timeout = Duration::from_secs(10);
 
     let supervisor = Arc::new(
         MemorySupervisor::with_config(tmp.path(), exit_bin, timeout)

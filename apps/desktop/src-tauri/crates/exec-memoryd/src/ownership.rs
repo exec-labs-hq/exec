@@ -11,8 +11,16 @@ use std::{
 };
 
 pub struct MemoryOwnership {
-    _locks: Vec<File>,
+    locks: Vec<File>,
     directories: Vec<Dir>,
+}
+
+impl Drop for MemoryOwnership {
+    fn drop(&mut self) {
+        for lock in &self.locks {
+            let _ = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
+        }
+    }
 }
 
 impl MemoryOwnership {
@@ -60,7 +68,7 @@ impl MemoryOwnership {
             locks.push(file);
         }
         Ok(Self {
-            _locks: locks,
+            locks,
             directories: dirs,
         })
     }

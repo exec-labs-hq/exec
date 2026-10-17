@@ -68,7 +68,7 @@ impl LoopScheduleRuntime {
     pub fn observed_continuity(&self, since_ms: i64) {
         let _ =
             self.available_since_ms
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                     (since_ms < current).then_some(since_ms)
                 });
     }
@@ -82,7 +82,7 @@ impl LoopScheduleRuntime {
     pub fn observed_downtime(&self, until_ms: i64) {
         let _ =
             self.available_since_ms
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                     (until_ms > current).then_some(until_ms)
                 });
     }

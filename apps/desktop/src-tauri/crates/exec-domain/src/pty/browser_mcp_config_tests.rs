@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::browser_mcp_config::write_cursor_config;
+use super::browser_mcp_fs::Directory;
 
 fn scratch(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("exec-cursor-mcp-{name}-{}", std::process::id()));
@@ -108,5 +109,43 @@ fn only_the_legacy_entry_exec_wrote_is_removed() {
         value["mcpServers"]["exec-browser"]["command"],
         "someone-else"
     );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_process_spawned_elsewhere_never_makes_the_configuration_unavailable() {
+    // A child shares the lock's file description from fork to exec, so without a short wait
+    // some of these calls found the lock busy (245 of 3000 in the original reproduction).
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let spawner = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = std::process::Command::new("/usr/bin/true").status();
+            }
+        })
+    };
+    let root = scratch("spawn-race");
+    fs::create_dir(root.join(".cursor")).unwrap();
+    let failures = (0..1000)
+        .filter(|_| write_cursor_config(&root).is_err())
+        .count();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    spawner.join().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(failures, 0);
+}
+
+#[test]
+fn a_lock_held_by_another_writer_is_reported_within_a_bound() {
+    let root = scratch("held");
+    fs::create_dir(root.join(".cursor")).unwrap();
+    let holder = Directory::open_cursor(&root).unwrap();
+    holder.try_lock().unwrap();
+    let started = std::time::Instant::now();
+    assert!(write_cursor_config(&root).is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    drop(holder);
+    write_cursor_config(&root).unwrap();
     fs::remove_dir_all(root).unwrap();
 }

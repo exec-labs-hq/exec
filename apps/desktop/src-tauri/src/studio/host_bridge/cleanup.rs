@@ -38,7 +38,7 @@ impl HostBridge {
 
     pub(crate) fn next_request_id(&self) -> Result<u64, ServiceError> {
         self.request
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 if value < 9_007_199_254_740_991 {
                     Some(value + 1)
                 } else {

@@ -112,7 +112,7 @@ impl Hub {
 
     fn take_seat(&self) -> Option<Seat> {
         self.seats
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |taken| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |taken| {
                 (taken < MAX_SESSIONS).then_some(taken + 1)
             })
             .ok()?;

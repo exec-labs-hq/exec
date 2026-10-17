@@ -32,15 +32,16 @@ npm --prefix apps/desktop exec vitest -- run <file>         # desktop UI
 ```bash
 bash scripts/agents/agent-verify                              # all gates, parallel
 bash scripts/agents/agent-verify --only desktop-ui,core-test  # narrow while iterating
-bash scripts/agents/agent-verify --only tauri-clippy         # lint-only follow-up after workspace tests pass
-bash scripts/agents/agent-verify --with-build                 # + desktop release bundle check
+bash scripts/agents/agent-verify --only tauri-clippy         # Rust host lint only
+bash scripts/agents/agent-verify --with-build                 # + packaging checks (release sidecars, desktop bundle)
 ```
 
-Gates: line-budget, line-budget-test, memory-reset-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-typecheck, desktop-ui, reliability-faults, go, engine-rust, tauri-rust.
+Gates: line-budget, line-budget-test, memory-reset-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, reliability-faults, go, engine-rust, runtime-diagnostics, tauri-fmt, tauri-test, tauri-clippy.
 Shared contracts (`exec-protocol`, `migrations/`, IPC types) touch every consumer: run the full set, not `--only`.
-`tauri-clippy` is a focused opt-in check; the default `tauri-rust` gate still runs
-formatting, every workspace test, and workspace Clippy. Use it only after tests
-have passed and a change affects lint alone; it does not replace full verification.
+The Rust host checks are three independent gates (`tauri-fmt`, `tauri-test`, `tauri-clippy`)
+that run concurrently: Cargo holds its target-directory lock only while compiling, so Clippy
+compiles while the test binaries execute. `--only tauri-clippy` is a narrow iteration aid
+for a change that affects lint alone; it does not replace full verification.
 Add new gates to `scripts/agents/agent-verify`. Never add a separate serial path.
 
 ## What it guarantees (do not weaken)

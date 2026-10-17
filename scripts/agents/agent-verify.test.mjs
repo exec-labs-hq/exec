@@ -6,8 +6,14 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
 const runner = readFileSync(new URL('./agent-verify', import.meta.url), 'utf8');
-const command = runner.match(/^gate tauri-rust\s+(?:with_native_inputs )?in_dir apps\/desktop\/src-tauri '([^']+)'$/mu)?.[1];
-assert.ok(command, 'tauri-rust must have an inspectable Cargo gate');
+function cargoGate(name) {
+  const command = runner.match(new RegExp(`^gate ${name}\\s+(?:heavy )?(?:without_packaging_inputs )?in_dir apps/desktop/src-tauri '([^']+)'$`, 'mu'))?.[1];
+  assert.ok(command, `${name} must have an inspectable Cargo gate`);
+  return command;
+}
+const fmtCommand = cargoGate('tauri-fmt');
+const testCommand = cargoGate('tauri-test');
+const clippyCommand = cargoGate('tauri-clippy');
 
 // Test-only code proves --all-targets is covered as well as --workspace.
 const testOnlyWarning = `#[cfg(test)]
@@ -41,18 +47,21 @@ resolver = "2"
 `);
   writeFileSync(join(root, 'src/lib.rs'), 'pub fn default_member() {}\n');
   writeFileSync(join(root, 'member/Cargo.toml'), `[package]
-name = "nondefault-fixture"
+name = "exec-daemon"
 version = "0.0.0"
 edition = "2021"
+[features]
+remote-test-harness = []
 `);
   writeFileSync(join(root, 'member/src/lib.rs'), memberSource);
   return root;
 }
 
-function runGate(root, cargoCommand = command) {
+function runGate(root, cargoCommand) {
   let result;
   // Run the real gate's discrete Cargo arguments without executing a shell.
-  for (const part of cargoCommand.split(' && ')) {
+  // The fixture has no lockfile to enforce, so --locked is the one flag it cannot honor.
+  for (const part of cargoCommand.replace(' --locked', '').split(' && ')) {
     const [program, ...args] = part.split(' ');
     assert.equal(program, 'cargo');
     result = spawnSync(join(homedir(), '.cargo/bin/cargo'), args, {
@@ -67,14 +76,25 @@ function runGate(root, cargoCommand = command) {
   return result;
 }
 
-test('tauri-rust fails when a nondefault workspace member test fails', () => {
+test('tauri-fmt fails when a nondefault workspace member is unformatted', () => {
+  const root = fixture('pub fn   unformatted( ) {  }\n');
+  try {
+    const result = runGate(root, fmtCommand);
+    assert.notEqual(result.status, 0, 'the gate silently omitted the nondefault formatting diff');
+    assert.match(result.stdout + result.stderr, /unformatted/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('tauri-test fails when a nondefault workspace member test fails', () => {
   const root = fixture(`#[test]
 fn workspace_regression() {
     panic!("nondefault test must run");
 }
 `);
   try {
-    const result = runGate(root);
+    const result = runGate(root, testCommand);
     assert.notEqual(result.status, 0, 'the gate silently omitted the nondefault test');
     assert.match(result.stdout + result.stderr, /nondefault test must run/u);
   } finally {
@@ -82,10 +102,10 @@ fn workspace_regression() {
   }
 });
 
-test('tauri-rust denies a Clippy warning in a nondefault workspace member', () => {
+test('tauri-clippy denies a Clippy warning in a nondefault workspace member', () => {
   const root = fixture(testOnlyWarning);
   try {
-    const result = runGate(root);
+    const result = runGate(root, clippyCommand);
     assert.notEqual(result.status, 0, 'the gate silently omitted the nondefault Clippy warning');
     assert.match(result.stdout + result.stderr, /clippy::needless_bool/u);
   } finally {
@@ -93,103 +113,67 @@ test('tauri-rust denies a Clippy warning in a nondefault workspace member', () =
   }
 });
 
-test('focused tauri-clippy still denies nondefault workspace warnings', () => {
-  const focused = runner.match(/^\s*gate tauri-clippy\s+(?:with_native_inputs )?in_dir apps\/desktop\/src-tauri '([^']+)'$/mu)?.[1];
-  assert.ok(focused, 'focused Clippy verification must use the unified runner');
-  const root = fixture(testOnlyWarning);
-  try {
-    const result = runGate(root, focused);
-    assert.notEqual(result.status, 0, 'focused verification omitted the nondefault warning');
-    assert.match(result.stdout + result.stderr, /clippy::needless_bool/u);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+const packagingGates = ['tauri-test', 'tauri-clippy', 'reliability-faults'];
+
+test('every gate that builds app-native runs without packaging inputs', () => {
+  for (const name of packagingGates) {
+    assert.match(runner, new RegExp(`^gate ${name}\\s+(?:heavy )?without_packaging_inputs `, 'mu'),
+      `${name} must use without_packaging_inputs so all Rust gates share one build configuration`);
   }
 });
 
-function nativePrerequisiteFixture(failStage) {
-  const root = mkdtempSync(join(tmpdir(), 'exec-verify-native-'));
-  mkdirSync(join(root, 'apps/desktop/src-tauri'), { recursive: true });
-  try {
-    const functions = ['selected', 'gate', 'with_native_inputs', 'in_dir'].map((name) => {
-      const definition = runner.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'mu'))?.[0]
-        ?? runner.match(new RegExp(`^${name}\\(\\) \\{[^\\n]+\\}$`, 'mu'))?.[0];
-      assert.ok(definition, `missing prerequisite helper: ${name}`);
-      return definition;
-    }).join('\n');
-    const gates = ['native-inputs', 'tauri-rust', 'reliability-faults'].map((name) => {
-      const declaration = runner.match(new RegExp(`^gate ${name}\\s+[^\\n]+$`, 'mu'))?.[0];
-      assert.ok(declaration, `missing dependent gate: ${name}`);
-      return declaration;
-    }).join('\n');
-    const result = spawnSync('bash', [], {
-      cwd: root, encoding: 'utf8', timeout: 10_000,
-      env: { ...process.env, VERIFY_FIXTURE_ROOT: root },
-      input: `set -uo pipefail
-set -m
-LOG_DIR="$VERIFY_FIXTURE_ROOT"
-ONLY=",tauri-rust,reliability-faults,"; SKIP=""
-GATES=(); PIDS=()
-node() {
-  if [[ "$1" == scripts/build/build-execd-sidecars.mjs ]]; then
-    printf 'stage-start\\n' >>"$LOG_DIR/events"
-    sleep 0.1
-    ${failStage ? 'return 23' : 'touch "$LOG_DIR/ready"'}
-    printf 'stage-ready\\n' >>"$LOG_DIR/events"
-  else
-    printf 'faults\\n' >>"$LOG_DIR/events"
-    [ -e "$LOG_DIR/ready" ]
-  fi
-}
-cargo() {
-  printf 'cargo\\n' >>"$LOG_DIR/events"
-  [ -e "$LOG_DIR/ready" ]
-}
-${functions}
-${gates}
-wait
-`,
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return {
-      events: readFileSync(join(root, 'events'), 'utf8').trim().split('\n'),
-      results: Object.fromEntries(['native-inputs', 'tauri-rust', 'reliability-faults']
-        .map((name) => [name, readFileSync(join(root, `${name}.rc`), 'utf8').trim().split(' ')[0]])),
-    };
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
-
-test('parallel native gates stage sidecars once before invoking Cargo or fault suites', () => {
-  const { events, results } = nativePrerequisiteFixture(false);
-  assert.deepEqual(events.slice(0, 2), ['stage-start', 'stage-ready']);
-  assert.equal(events.filter((event) => event === 'stage-start').length, 1);
-  assert.equal(events.filter((event) => event === 'cargo').length, 3);
-  assert.equal(events.filter((event) => event === 'faults').length, 1);
-  assert.deepEqual(results, { 'native-inputs': '0', 'tauri-rust': '0', 'reliability-faults': '0' });
-});
-
-test('failed native staging blocks both dependent gates without launching their commands', () => {
-  const { events, results } = nativePrerequisiteFixture(true);
-  assert.deepEqual(events, ['stage-start']);
-  assert.deepEqual(results, { 'native-inputs': '1', 'tauri-rust': '1', 'reliability-faults': '1' });
-});
-
-test('native prerequisite selection follows dependents and permits explicit staging', () => {
-  const selected = runner.match(/^selected\(\) \{[\s\S]*?^\}/mu)?.[0];
-  assert.ok(selected);
+test('without_packaging_inputs drops sidecars and staged resources for its command only', () => {
+  const wrapper = runner.match(/^without_packaging_inputs\(\) \{[\s\S]*?^\}/mu)?.[0];
+  assert.ok(wrapper, 'missing without_packaging_inputs helper');
   const result = spawnSync('bash', [], {
     encoding: 'utf8', timeout: 10_000,
+    env: { ...process.env, TAURI_CONFIG: undefined },
     input: `set -uo pipefail
-${selected}
-SKIP=""
-ONLY=",desktop-ui,"; selected native-inputs && exit 1
-ONLY=",native-inputs,"; selected native-inputs || exit 2
-ONLY=",tauri-clippy,"; selected native-inputs || exit 3
-SKIP=",native-inputs,"; selected native-inputs || exit 4
-ONLY=""; SKIP=",tauri-rust,reliability-faults,"; selected native-inputs && exit 5
-exit 0
+${wrapper}
+without_packaging_inputs printenv TAURI_CONFIG
+printf '%s\\n' "\${TAURI_CONFIG:-unset}"
 `,
   });
   assert.equal(result.status, 0, result.stderr);
+  const [inside, outside] = result.stdout.trim().split('\n');
+  assert.deepEqual(JSON.parse(inside), {
+    bundle: { externalBin: [], resources: { 'resources/exec-harness': null } },
+  });
+  assert.equal(outside, 'unset', 'the override must not leak into later commands');
+});
+
+test('packaging gates are opt-in and no gate waits on them', () => {
+  assert.match(runner, /if \[ "\$WITH_BUILD" = 1 \] \|\| \[\[ "\$ONLY" == \*",native-inputs,"\* \]\]; then\n  gate native-inputs /u);
+  assert.doesNotMatch(runner, /with_native_inputs/u);
+});
+
+test('heavy gates share a bounded number of slots and always release them', () => {
+  const heavy = runner.match(/^heavy\(\) \{[\s\S]*?^\}/mu)?.[0];
+  assert.ok(heavy, 'missing heavy helper');
+  const dir = mkdtempSync(join(tmpdir(), 'exec-verify-heavy-'));
+  try {
+    const result = spawnSync('bash', [], {
+      encoding: 'utf8', timeout: 20_000,
+      input: `set -uo pipefail
+LOG_DIR='${dir}'; HEAVY_SLOTS=2
+${heavy}
+job() { echo "start $1" >>"$LOG_DIR/events"; sleep 0.4; echo "end $1" >>"$LOG_DIR/events"; return "$2"; }
+for i in 1 2 3 4; do ( heavy job $i $(( i == 1 ? 7 : 0 )); echo "rc$i=$?" >>"$LOG_DIR/events" ) & done
+wait
+ls "$LOG_DIR" | grep -c '^slot\\.' || true
+`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), '0', 'every slot must be released');
+    let running = 0;
+    let peak = 0;
+    for (const event of readFileSync(join(dir, 'events'), 'utf8').trim().split('\n')) {
+      if (event.startsWith('start')) peak = Math.max(peak, ++running);
+      if (event.startsWith('end')) running -= 1;
+    }
+    assert.equal(peak, 2, 'exactly the slot budget may run at once');
+    assert.match(readFileSync(join(dir, 'events'), 'utf8'), /rc1=7/u, 'the gate command status must pass through');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

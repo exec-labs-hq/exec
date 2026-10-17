@@ -43,7 +43,7 @@ impl CancellationRegistry {
     /// Signals cancellation to all active jobs matching source_id, or all jobs if None.
     pub fn cancel_source(&self, source_id: Option<&str>) {
         if let Ok(map) = self.tokens.read() {
-            for (_, (sid, token)) in map.iter() {
+            for (sid, token) in map.values() {
                 match (source_id, sid.as_deref()) {
                     (None, _) => token.store(true, Ordering::SeqCst),
                     (Some(target), Some(s)) if target == s => token.store(true, Ordering::SeqCst),
@@ -56,7 +56,7 @@ impl CancellationRegistry {
     /// Returns true if any active job for the given source is cancelled.
     pub fn is_source_cancelled(&self, source_id: Option<&str>) -> bool {
         if let Ok(map) = self.tokens.read() {
-            for (_, (sid, token)) in map.iter() {
+            for (sid, token) in map.values() {
                 match (source_id, sid.as_deref()) {
                     (None, _) if token.load(Ordering::SeqCst) => return true,
                     (Some(target), Some(s)) if target == s && token.load(Ordering::SeqCst) => {

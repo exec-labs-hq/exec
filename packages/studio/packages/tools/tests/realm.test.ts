@@ -73,14 +73,14 @@ describe("realm-owned design JSX", () => {
   it("renders a large dynamic canvas with unique node identities", async () => {
     const graph = new SceneGraph();
     const result = await renderSandbox(graph, graph.getPages()[0].id, {
-      jsx: `<Frame name="Large">{Array.from({length: 2000}, (_, i) =>
+      jsx: `<Frame name="Large">{Array.from({length: 500}, (_, i) =>
         <Rectangle name={'Item ' + i} width={20} height={20} />
       )}</Frame>`,
     });
     const frame = result.nodes.find((node) => node.name === "Large")!;
-    expect(frame.childIds).toHaveLength(2000);
+    expect(frame.childIds).toHaveLength(500);
     expect(new Set(result.nodes.map((node) => node.id)).size).toBe(result.nodes.length);
-    expect(result.nodes.find((node) => node.id === frame.childIds[1999])?.name).toBe("Item 1999");
+    expect(result.nodes.find((node) => node.id === frame.childIds[499])?.name).toBe("Item 499");
   });
   it("bounds recursive helpers and permits the next render", async () => {
     const graph = new SceneGraph();

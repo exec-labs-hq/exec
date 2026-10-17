@@ -35,6 +35,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends meson ninja-build cmake pkg-config libasound2-dev
 
       - name: Setup Rust toolchain
+        id: rust-toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -46,7 +47,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             packages/engine/target
-          key: cargo-engine-${{ runner.os }}-${{ hashFiles('packages/engine/Cargo.toml', 'packages/engine/Cargo.lock', 'packages/engine/execd/Cargo.toml') }}
+          key: cargo-engine-${{ github.repository }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('packages/engine/Cargo.toml', 'packages/engine/Cargo.lock', 'packages/engine/execd/Cargo.toml') }}
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check

@@ -68,7 +68,7 @@ pub(super) async fn resolve_worktree_base(
     .await
     {
         if matches!(failure.kind, ProcessFailureKind::Cancelled) {
-            return Err(failure.error);
+            return Err(*failure.error);
         }
     }
 
