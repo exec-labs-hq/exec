@@ -96,6 +96,10 @@ test('desktop-e2e shards run on the self-hosted Mac with isolated ports', () => 
   assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
   assert.equal(job.strategy['fail-fast'], false);
   assert.equal(job.env?.EXEC_E2E_PORT, '427${{ matrix.shard }}');
+  for (const script of ['typecheck:e2e', 'lint:e2e', 'test:e2e:contracts']) {
+    const check = job.steps.find((step) => step.run === `npm run ${script}`);
+    assert.equal(check?.if, 'matrix.shard == 1', `${script} is shard-independent and must run once`);
+  }
   const run = job.steps.find((step) => String(step.run ?? '').includes('npm run test:e2e --'));
   assert.match(run.run, /--shard=\$\{\{ matrix\.shard \}\}\/4/);
   const config = readFileSync(new URL('../../apps/desktop/playwright.config.ts', import.meta.url), 'utf8');
