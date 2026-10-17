@@ -15,7 +15,7 @@
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
     "test:e2e:contracts": "vitest run --config vitest.e2e-contracts.config.ts",
-    "typecheck:e2e": "tsc --project tsconfig.e2e.json --noEmit",
+    "typecheck:e2e": "npm --prefix ../../packages/studio run build && tsc --project tsconfig.e2e.json --noEmit",
     "lint:e2e": "node ../../packages/core/node_modules/eslint/bin/eslint.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint-e2e/ playwright.config.ts vitest.e2e-contracts.config.ts e2e",
     "lint": "node ../../packages/core/node_modules/eslint/bin/eslint.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ ui",
     "build": "npm run typecheck && vite build",
