@@ -35,8 +35,9 @@ function cargoArgs(command) {
 }
 
 for (const name of names) {
-  test(`${name} runs on every push and pull request`, () => {
-    for (const event of ['push', 'pull_request']) {
+  test(`${name} runs on pull requests and manual dispatch without duplicate push runs`, () => {
+    assert.equal(Object.hasOwn(workflows[name].on, 'push'), false, 'push duplicates the PR checks');
+    for (const event of ['pull_request', 'workflow_dispatch']) {
       assert.ok(Object.hasOwn(workflows[name].on, event), `${name} must handle ${event}`);
       const filters = workflows[name].on[event] ?? {};
       for (const filter of ['paths', 'paths-ignore', 'branches', 'branches-ignore', 'tags', 'tags-ignore']) {

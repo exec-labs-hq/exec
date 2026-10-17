@@ -1,7 +1,6 @@
 name: desktop-ui
 
 on:
-  push:
   pull_request:
   workflow_dispatch:
 
@@ -41,7 +40,7 @@ jobs:
           npm ci
 
       - name: Check CI workflow contracts
-        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-self-hosted.test.mjs
+        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-self-hosted.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs
 
       - name: Lint (strict zero-warnings)
         run: npm run lint

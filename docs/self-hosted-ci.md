@@ -2,20 +2,22 @@
 
 All seven CI workflows target `[self-hosted, macOS, ARM64, exec-ci]`.
 Their job names and verification commands remain the required branch checks.
-One runner executes one job at a time; the remaining jobs queue without using
-GitHub-hosted compute. Jobs send status and logs to GitHub; dependency caches
+Two registered runners execute up to two jobs concurrently; remaining jobs queue
+without using GitHub-hosted compute. Jobs send status and logs to GitHub; dependency caches
 and build outputs are not archived or uploaded.
 This replaces Linux CI coverage with macOS ARM64 coverage.
 
 ## Runner on this Mac
 
 - Repository: `Abdul-Maajith/exec` (private).
-- Runner name: `exec-macos-arm64`, custom label: `exec-ci`.
-- Installation: `~/.local/share/github-actions/exec`, outside the source checkout.
-- Work checkout: `~/.local/share/github-actions/exec/_work/exec/exec`.
-- Service: `actions.runner.Abdul-Maajith-exec.exec-macos-arm64` (LaunchAgent).
+- Runner names: `exec-macos-arm64` and `exec-macos-arm64-2`, label: `exec-ci`.
+- Installations: `~/.local/share/github-actions/exec` and `exec-2`, outside the source checkout.
+- Each installation owns its `_work/exec/exec` checkout and `_work/_tool` tool cache.
+- Each LaunchAgent sets `RUSTUP_HOME` to its own `_work/_tool/rustup`, keeping toolchain updates separate.
+- Services: `actions.runner.Abdul-Maajith-exec.exec-macos-arm64` and the `-2` variant (LaunchAgents).
+- Both services use CPU niceness 10. Rust jobs allow two build workers and two test threads.
 
-The LaunchAgent starts at login and runs while this macOS account is logged in.
+Each LaunchAgent starts at login and runs while this macOS account is logged in.
 The Mac must stay awake and connected to the internet. Logging out, shutting
 down, or sleeping takes the runner offline and leaves jobs queued.
 
@@ -28,6 +30,7 @@ cd ~/.local/share/github-actions/exec
 
 Runner diagnostics are in `_diag/` under the installation. Service logs are in
 `~/Library/Logs/actions.runner.Abdul-Maajith-exec.exec-macos-arm64/`.
+Use the same commands from `exec-2` to control the second worker.
 Check the repository's **Settings > Actions > Runners** for online/busy status,
 and the PR's **Checks** tab for results. Each job's setup log identifies the
 runner that executed it. Queued jobs need all four labels above to match.
@@ -39,6 +42,10 @@ Install Xcode Command Line Tools, Homebrew, and rustup first. Then install:
 ```bash
 brew install meson ninja cmake pkgconf ripgrep postgresql@16
 ```
+
+The shared Rust setup first requires `${CARGO_HOME:-$HOME/.cargo}/bin/rustup`
+and publishes that directory before configuring the toolchain. It does not
+invoke a profile-modifying installer when provisioning is missing.
 
 The workflows install Node 22, the Go version in `services/api/go.mod`, and
 stable Rust with Clippy and rustfmt. Studio installs its locked Playwright
@@ -71,7 +78,8 @@ Dependency and toolchain downloads still use their normal package registries.
 ## Changes from hosted CI
 
 - Every workflow selects this Mac, including the already-macOS desktop host job.
-- Same-repository PRs, pushes, and manual runs remain enabled. Fork PR jobs are
+- Same-repository PRs and manual runs remain enabled. Pushes do not duplicate
+  the PR checks, and merges do not trigger another set. Fork PR jobs are
   skipped before checkout. Checkout does not persist its GitHub token.
 - The audio build uses Homebrew instead of APT, CoreAudio instead of ALSA,
   and macOS `shasum` for the pinned Silero model's checksum verification.
@@ -110,3 +118,6 @@ Jobs keep queuing until a matching runner is available or workflows are changed.
 
 References: [GitHub runner setup](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners),
 [runner requirements and routing](https://docs.github.com/en/actions/reference/runners/self-hosted-runners).
+
+See the [RCA and reproduction evidence](self-hosted-ci-rca.md) for the original
+Rust PATH failure, duplicate triggers, and worker concurrency decisions.

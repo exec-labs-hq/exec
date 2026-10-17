@@ -1,7 +1,6 @@
 name: runtime-diagnostics
 
 on:
-  push:
   pull_request:
   workflow_dispatch:
 
@@ -14,6 +13,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 2
+  RUST_TEST_THREADS: 2
 
 jobs:
   runtime-diagnostics:
@@ -32,9 +33,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+        uses: ./.github/actions/setup-rust
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check

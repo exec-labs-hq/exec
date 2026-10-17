@@ -1,7 +1,6 @@
 name: desktop-rust
 
 on:
-  push:
   pull_request:
   workflow_dispatch:
 
@@ -14,6 +13,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 2
+  RUST_TEST_THREADS: 2
 
 jobs:
   desktop-rust:
@@ -40,9 +41,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+        uses: ./.github/actions/setup-rust
 
       # exec-audiod builds webrtc-audio-processing from source with meson and ninja,
       # which the macOS runner image does not ship.
