@@ -9,7 +9,8 @@ import test from 'node:test';
 
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse } = require('yaml');
-const names = ['api', 'core', 'desktop-rust', 'desktop-ui', 'studio'];
+const coreNames = ['api', 'core', 'desktop-rust', 'desktop-ui', 'studio'];
+const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'studio'];
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
 ]));
@@ -79,13 +80,27 @@ test('desktop-rust disables Homebrew auto-update', () => {
     'disable Homebrew auto-update in CI');
 });
 
-for (const name of ['core', 'desktop-ui', 'studio']) {
+for (const name of ['core', 'desktop-e2e', 'desktop-ui', 'studio']) {
   test(`${name} does not claim to validate a clean checkout with bare git diff`, () => {
     const lines = steps(name).flatMap((step) => String(step.run ?? '').split(/\r?\n|&&|\|\||;/));
     assert.ok(!lines.some((line) => /^\s*git\s+diff\s+--check\s*(?:#.*)?$/.test(line)),
       'git diff --check needs revision arguments to inspect a checked-out change');
   });
 }
+
+test('desktop-e2e shards run on the self-hosted Mac with isolated ports', () => {
+  const job = workflows['desktop-e2e'].jobs['desktop-e2e'];
+  assert.deepEqual(job['runs-on'], ['self-hosted', 'macOS', 'ARM64', 'exec-ci']);
+  assert.equal(job.if,
+    "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository");
+  assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.equal(job.env?.EXEC_E2E_PORT, '427${{ matrix.shard }}');
+  const run = job.steps.find((step) => String(step.run ?? '').includes('npm run test:e2e --'));
+  assert.match(run.run, /--shard=\$\{\{ matrix\.shard \}\}\/4/);
+  const config = readFileSync(new URL('../../apps/desktop/playwright.config.ts', import.meta.url), 'utf8');
+  assert.match(config, /reporter: process\.env\.CI\s*\? \[\['html', \{ outputFolder: 'playwright-report'/);
+});
 
 test('protected branches ruleset matches every core CI job context', () => {
   const ruleset = JSON.parse(
@@ -103,6 +118,6 @@ test('protected branches ruleset matches every core CI job context', () => {
   }
   const statusRule = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
   const contexts = new Set(statusRule.parameters.required_status_checks.map((check) => check.context));
-  const jobNames = names.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
+  const jobNames = coreNames.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
   assert.deepEqual(contexts, new Set(jobNames));
 });

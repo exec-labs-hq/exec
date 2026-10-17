@@ -5,6 +5,18 @@ import type { SettingsTab } from '../model/routes.js';
 import { SettingsNavigation } from './SettingsNavigation.js';
 import { SettingsSectionContent } from './SettingsSectionContent.js';
 
+function hasOpenModal(): boolean {
+  return [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"], [role="alertdialog"]')]
+    .some((element) => {
+      // Native dialogs remain mounted with their role after close().
+      if (element instanceof HTMLDialogElement) return element.open;
+      const style = getComputedStyle(element);
+      return !element.hidden && style.display !== 'none'
+        && style.visibility !== 'hidden' && style.visibility !== 'collapse'
+        && element.getClientRects().length > 0;
+    });
+}
+
 export interface SettingsOverlayProps {
   /** Keeps the full-window surface unmounted outside Settings routes. */
   visible?: boolean;
@@ -30,7 +42,7 @@ export function SettingsOverlay({
     if (!visible || !onClose) return;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
+      if (hasOpenModal()) return;
       onClose();
     };
     window.addEventListener('keydown', onKey);

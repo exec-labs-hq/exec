@@ -1,0 +1,91 @@
+import dtoGoldens from './dto-goldens.json' with { type: 'json' };
+import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
+import { MEMORY_SCHEMAS } from './memory-schemas.js';
+import { WORKSPACE_SCHEMAS } from './workspace-schemas.js';
+import { array, object, type Validator } from './schema.js';
+import {
+  validateStudioHistoryResult, validateStudioOpenResult, validateStudioProjectEditResult,
+} from './studio-validators.js';
+export {
+  validateStudioHistory, validateStudioConflict, validateStudioHistoryResult,
+  validateStudioOpenResult, validateStudioProjectEditResult, validateStudioSyncEvent,
+  validateStudioHistoryEvent, validateStudioConflictEvent,
+} from './studio-validators.js';
+
+export type GoldenKey = keyof typeof dtoGoldens;
+export const DTO_SCHEMAS: Record<GoldenKey, Validator> = {
+  ...AUTH_EXEC_SCHEMAS, ...WORKSPACE_SCHEMAS, ...MEMORY_SCHEMAS,
+};
+export function validateGoldenShape(key: GoldenKey, value: unknown): void {
+  DTO_SCHEMAS[key](value, key);
+}
+
+export function validateCommandResponse(command: string, result: unknown): void {
+  switch (command) {
+    case 'sync_clerk_session':
+      validateGoldenShape('ClerkSessionReceipt', result);
+      return;
+    case 'clerk_fapi_request':
+      validateGoldenShape('ClerkFapiResponse', result);
+      return;
+    case 'organization_bootstrap':
+      validateGoldenShape('OrganizationBootstrapPayload', result);
+      return;
+    case 'loop_list':
+      if (!Array.isArray(result)) throw new Error('loop_list must return an array');
+      for (const item of result) validateGoldenShape('LoopSummary', item);
+      return;
+    case 'loop_run_get':
+      validateGoldenShape('LoopRunDetail', result);
+      return;
+    case 'plan_board_list':
+      validateGoldenShape('PlanBoardSnapshot', result);
+      return;
+    case 'review_workspace_list':
+      validateGoldenShape('WorkspaceReviewSnapshot', result);
+      return;
+    case 'memory_overview':
+      validateGoldenShape('MemoryOverview', result);
+      return;
+    case 'memory_candidate_get':
+      validateGoldenShape('MemoryCandidateDetail', result);
+      return;
+    case 'memory_trajectory_get':
+      validateGoldenShape('TrajectoryDetail', result);
+      return;
+    case 'orchestration_get_thread':
+      if (result !== null) {
+        validateGoldenShape('OrchestrationThreadContext', result);
+      }
+      return;
+    case 'exec_list_notifications':
+      array(DTO_SCHEMAS.NotificationRecord)(result, command);
+      return;
+    case 'exec_notification_summary':
+      validateGoldenShape('NotificationSummary', result);
+      return;
+    case 'coding_harness_usage_report':
+      validateGoldenShape('UsageReport', result);
+      return;
+    case 'studio_project_open':
+      validateStudioOpenResult(result);
+      return;
+    case 'studio_sync_push':
+      validateStudioHistoryResult(result, false);
+      return;
+    case 'studio_undo':
+    case 'studio_redo':
+      validateStudioHistoryResult(result, true);
+      return;
+    case 'studio_project_edit':
+      validateStudioProjectEditResult(result);
+      return;
+    case 'studio_project_close':
+    case 'studio_viewport_report':
+    case 'studio_selection_report':
+      object({})(result, command);
+      return;
+    default:
+      return;
+  }
+}

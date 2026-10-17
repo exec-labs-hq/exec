@@ -25,7 +25,9 @@ export const getHarnessConversationPageBefore = (
     ? unavailable('Coding agents are unavailable in the browser preview.')
     : invokeFinite('harness_conversation_snapshot', {
       conversation_id: conversationId,
-      before_sequence: beforeSequence,
+      // Native null/omitted cursors select forward history. A concrete safe-integer
+      // ceiling selects the latest page and covers every sequence the UI can represent.
+      before_sequence: beforeSequence ?? Number.MAX_SAFE_INTEGER,
       limit,
     });
 

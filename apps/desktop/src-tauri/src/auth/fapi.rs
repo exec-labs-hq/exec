@@ -243,3 +243,7 @@ pub async fn clerk_fapi_request(
 fn url_host(key: &str) -> Result<String, crate::reliability::ServiceError> {
     clerk_frontend_api_host(key).ok_or_else(|| clerk_fapi_error("clerk_fapi_forbidden_host", false))
 }
+
+#[cfg(test)]
+#[path = "dto_goldens_test.rs"]
+mod dto_goldens_test;
