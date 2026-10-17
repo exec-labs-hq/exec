@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
 jobs:
   desktop-e2e:
     name: Desktop Browser UI Integration (Shard ${{ matrix.shard }}/4)

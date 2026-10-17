@@ -35,7 +35,7 @@ try {
     if (config.prebuilt) throw new Error('Prebuilt E2E bundle is missing or stale');
     if (cancelled) throw new Error('E2E build was cancelled');
     // Vite asset plugins also write here. Every build and snapshot runs under the canonical kernel lock.
-    builder = spawn(process.execPath, [join(config.desktopRoot, 'node_modules/vite/bin/vite.js'), 'build'], {
+    builder = spawn(process.execPath, ['--max-old-space-size=6144', join(config.desktopRoot, 'node_modules/vite/bin/vite.js'), 'build'], {
       cwd: config.desktopRoot, stdio: ['ignore', 'inherit', 'inherit'],
       env: { ...process.env, VITE_CLERK_PUBLISHABLE_KEY: config.clerkKey },
     });
