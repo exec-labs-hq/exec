@@ -44,23 +44,23 @@
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
-            "context": "api / API Gateway (Go)",
+            "context": "API Gateway (Go)",
             "integration_id": 15368
           },
           {
-            "context": "core / Core (TypeScript)",
+            "context": "Core (TypeScript)",
             "integration_id": 15368
           },
           {
-            "context": "desktop-ui / Desktop UI (React + TypeScript)",
+            "context": "Desktop UI (React + TypeScript)",
             "integration_id": 15368
           },
           {
-            "context": "studio / Studio (TypeScript)",
+            "context": "Studio (TypeScript)",
             "integration_id": 15368
           },
           {
-            "context": "desktop-rust / Desktop Host & Daemons (Rust)",
+            "context": "Desktop Host & Daemons (Rust)",
             "integration_id": 15368
           }
         ]

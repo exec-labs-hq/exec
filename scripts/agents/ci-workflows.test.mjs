@@ -15,8 +15,6 @@ const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
 ]));
 
-const ci = parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-
 function steps(name) {
   return Object.values(workflows[name].jobs).flatMap((job) => job.steps ?? []);
 }
@@ -38,27 +36,17 @@ function cargoArgs(command) {
 }
 
 for (const name of names) {
-  test(`${name} is called by ci.yml and cannot also run on its own PR events`, () => {
-    for (const event of ['push', 'pull_request']) {
-      assert.equal(Object.hasOwn(workflows[name].on, event), false, `${event} would run ${name} outside ci.yml's ordering`);
+  test(`${name} runs on pull requests and manual dispatch without duplicate push runs`, () => {
+    assert.equal(Object.hasOwn(workflows[name].on, 'push'), false, 'push duplicates the PR checks');
+    for (const event of ['pull_request', 'workflow_dispatch']) {
+      assert.ok(Object.hasOwn(workflows[name].on, event), `${name} must handle ${event}`);
+      const filters = workflows[name].on[event] ?? {};
+      for (const filter of ['paths', 'paths-ignore', 'branches', 'branches-ignore', 'tags', 'tags-ignore']) {
+        assert.equal(Object.hasOwn(filters, filter), false, `${name}.${event} must not filter ${filter}`);
+      }
     }
-    assert.ok(Object.hasOwn(workflows[name].on, 'workflow_call'), `${name} must be callable from ci.yml`);
-    assert.ok(Object.hasOwn(workflows[name].on, 'workflow_dispatch'), `${name} must stay manually runnable`);
-    // A called workflow shares its caller's concurrency group, so its own would cancel itself.
-    assert.equal(workflows[name].concurrency, undefined, `${name} must leave concurrency to ci.yml`);
   });
 }
-
-test('ci.yml runs on pull requests and manual dispatch, with desktop-rust first', () => {
-  const { on, jobs } = ci;
-  assert.equal(Object.hasOwn(on, 'push'), false, 'push duplicates the PR checks');
-  for (const event of ['pull_request', 'workflow_dispatch']) assert.ok(Object.hasOwn(on, event), `ci must handle ${event}`);
-  assert.deepEqual(Object.keys(jobs).sort(), [...names].sort(), 'every workflow must be called exactly once');
-  for (const [id, job] of Object.entries(jobs)) {
-    assert.equal(job.uses, `./.github/workflows/${id}.yml`);
-    assert.equal(job.needs, id === 'desktop-rust' ? undefined : 'desktop-rust', `${id} ordering`);
-  }
-});
 
 for (const name of ['desktop-rust']) {
   test(`${name} Clippy checks the committed dependency graph`, () => {
@@ -134,7 +122,6 @@ test('protected branches ruleset matches every core CI job context', () => {
   }
   const statusRule = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
   const contexts = new Set(statusRule.parameters.required_status_checks.map((check) => check.context));
-  // A called job reports as "<caller job id> / <job name>".
-  const jobNames = coreNames.flatMap((name) => Object.values(workflows[name].jobs).map((job) => `${name} / ${job.name}`));
+  const jobNames = coreNames.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
   assert.deepEqual(contexts, new Set(jobNames));
 });
