@@ -1,9 +1,8 @@
 name: ci
 
-# One entry point for every CI workflow, so a new push cancels the whole previous
-# run. Desktop Host & Daemons (Rust) is listed first so it is queued first, but
-# nothing waits on it: the other jobs use the remaining runners in parallel.
-# Each called job reports as "<job id> / <job name>".
+# One entry point so Desktop Host & Daemons (Rust) always runs first: GitHub can
+# only order jobs inside a single workflow, so every other workflow is called
+# from here and waits on it. Each called job reports as "<job id> / <job name>".
 on:
   pull_request:
   workflow_dispatch:
@@ -21,15 +20,20 @@ jobs:
 
   api:
     uses: ./.github/workflows/api.yml
+    needs: desktop-rust
 
   core:
     uses: ./.github/workflows/core.yml
+    needs: desktop-rust
 
   desktop-e2e:
     uses: ./.github/workflows/desktop-e2e.yml
+    needs: desktop-rust
 
   desktop-ui:
     uses: ./.github/workflows/desktop-ui.yml
+    needs: desktop-rust
 
   studio:
     uses: ./.github/workflows/studio.yml
+    needs: desktop-rust

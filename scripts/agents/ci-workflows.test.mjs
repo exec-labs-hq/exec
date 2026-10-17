@@ -49,15 +49,14 @@ for (const name of names) {
   });
 }
 
-test('ci.yml runs on pull requests and manual dispatch, queues desktop-rust first and gates nothing on it', () => {
+test('ci.yml runs on pull requests and manual dispatch, with desktop-rust first', () => {
   const { on, jobs } = ci;
   assert.equal(Object.hasOwn(on, 'push'), false, 'push duplicates the PR checks');
   for (const event of ['pull_request', 'workflow_dispatch']) assert.ok(Object.hasOwn(on, event), `ci must handle ${event}`);
   assert.deepEqual(Object.keys(jobs).sort(), [...names].sort(), 'every workflow must be called exactly once');
-  assert.equal(Object.keys(jobs)[0], 'desktop-rust', 'the first declared job is queued first');
   for (const [id, job] of Object.entries(jobs)) {
     assert.equal(job.uses, `./.github/workflows/${id}.yml`);
-    assert.equal(job.needs, undefined, `${id} must not wait on another job and leave runners idle`);
+    assert.equal(job.needs, id === 'desktop-rust' ? undefined : 'desktop-rust', `${id} ordering`);
   }
 });
 
