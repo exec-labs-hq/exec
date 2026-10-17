@@ -1,8 +1,10 @@
 name: ci
 
 # One entry point for every CI workflow, so a new push cancels the whole previous
-# run. Desktop Host & Daemons (Rust) is listed first so it is queued first, but
-# nothing waits on it: the other jobs use the remaining runners in parallel.
+# run. GitHub hands out runners in no fixed order, so `rust-started` holds the
+# other workflows back only until Desktop Host & Daemons (Rust) has been given a
+# runner, not until it finishes: Rust always starts first and the rest then use
+# the remaining runners in parallel.
 # Each called job reports as "<job id> / <job name>".
 on:
   pull_request:
@@ -19,17 +21,40 @@ jobs:
   desktop-rust:
     uses: ./.github/workflows/desktop-rust.yml
 
+  rust-started:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait for desktop-rust to be assigned a runner
+        run: |
+          # After 10 minutes proceed anyway: a busy runner pool must not block the other checks.
+          for _ in $(seq 120); do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+              --jq '.jobs[] | select(.name | startswith("desktop-rust / ")) | .status')
+            if [[ -n "$status" && "$status" != queued && "$status" != waiting && "$status" != pending ]]; then exit 0; fi
+            sleep 5
+          done
+
   api:
     uses: ./.github/workflows/api.yml
+    needs: rust-started
 
   core:
     uses: ./.github/workflows/core.yml
+    needs: rust-started
 
   desktop-e2e:
     uses: ./.github/workflows/desktop-e2e.yml
+    needs: rust-started
 
   desktop-ui:
     uses: ./.github/workflows/desktop-ui.yml
+    needs: rust-started
 
   studio:
     uses: ./.github/workflows/studio.yml
+    needs: rust-started
