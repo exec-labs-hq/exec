@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 
 import { HEADING_SCROLL_OFFSET, type CanvasStructure } from '../canvas/public.js';
 import { renderMarkdown } from './components/MarkdownRenderer.js';
 import { markdownStructure } from './model/markdown.js';
+
+const MarkdownLinkContext = createContext<((href: string) => void) | undefined>(undefined);
+
+/** Provides the built-in browser link opener to all descendant `MarkdownPreview` surfaces. */
+export const MarkdownLinkProvider = MarkdownLinkContext.Provider;
 
 /** Provides outline navigation without changing reader focus or selection. */
 export interface PreviewApi {
@@ -18,6 +23,8 @@ export interface MarkdownPreviewProps {
   className?: string;
   /** Where web links open; without it they open in the system browser. */
   onOpenLink?: (href: string) => void;
+  /** Optional document mutation callback for inline interactive blocks. */
+  onChange?: (content: string) => void;
 }
 
 /** Renders untrusted Markdown as React elements with editor-compatible section addresses. */
@@ -28,12 +35,15 @@ export function MarkdownPreview({
   onActiveHeadingChange,
   className,
   onOpenLink,
+  onChange,
 }: MarkdownPreviewProps): React.JSX.Element {
   const hostRef = useRef<HTMLElement | null>(null);
+  const inheritedOpenLink = useContext(MarkdownLinkContext);
+  const resolvedOpenLink = onOpenLink ?? inheritedOpenLink;
   const structure = useMemo(() => markdownStructure(content), [content]);
   const body = useMemo(
-    () => renderMarkdown(content, structure.headings, onOpenLink),
-    [content, structure, onOpenLink],
+    () => renderMarkdown(content, structure.headings, resolvedOpenLink, onChange),
+    [content, structure, resolvedOpenLink, onChange],
   );
 
   useEffect(() => onStructureChange?.(structure), [onStructureChange, structure]);

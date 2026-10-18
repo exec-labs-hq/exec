@@ -3,7 +3,8 @@ import { EditorView, keymap, placeholder as placeholderExtension } from '@codemi
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { GFM } from '@lezer/markdown';
+import { GFM, Subscript, Superscript } from '@lezer/markdown';
+import { mathMarkdownExtension } from '../../markdown/model/math-extension.js';
 import { canvasTheme } from '../theme/public.js';
 import { blockLayout } from '../decorations/blockLayout.js';
 import { concealMarkers } from '../decorations/concealMarkers.js';
@@ -65,7 +66,7 @@ export function buildExtensions(
   onSaveRequest?: () => void,
 ): Extension[] {
   return [
-    markdown({ base: markdownLanguage, extensions: [GFM] }),
+    markdown({ base: markdownLanguage, extensions: [GFM, Superscript, Subscript, mathMarkdownExtension] }),
     ...(protectChecklist ? [protectHarnessChecklist(onChecklistEditBlocked)] : []),
     appendHighlight(),
     EditorView.lineWrapping,

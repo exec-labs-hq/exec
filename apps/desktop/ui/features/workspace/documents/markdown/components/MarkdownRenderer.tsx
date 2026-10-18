@@ -4,9 +4,17 @@ import type { MouseEvent, ReactNode } from 'react';
 import { openExternalUrl } from '../../../../../platform/tauri/window.js';
 import type { CanvasStructure } from '../../canvas/public.js';
 import { MARKS, markdownTree, safeMarkdownHref } from '../model/markdown.js';
+import '../../canvas/blocks/katex.js';
 import { modalityFor } from '../../canvas/blocks/registry.js';
+import { MarkdownCodeBlock } from './MarkdownCodeBlock.js';
 import { MarkdownDiagram } from './MarkdownDiagram.js';
+import {
+  extractMathContent,
+  renderBlockquoteOrCallout,
+  renderExtendedInlineNode,
+} from './MarkdownExtensions.js';
 import { renderMarkdownList } from './MarkdownList.js';
+import { MarkdownMath } from './MarkdownMath.js';
 import { renderMarkdownTable } from './MarkdownTable.js';
 
 class MarkdownRenderer {
@@ -18,6 +26,7 @@ class MarkdownRenderer {
     private readonly headings: CanvasStructure['headings'] = [],
     private readonly interactive = true,
     private readonly onOpenLink: (href: string) => void = (href) => { void openExternalUrl(href); },
+    private readonly onChange?: (content: string) => void,
   ) {}
 
   text(from: number, to: number): string {
@@ -46,6 +55,8 @@ class MarkdownRenderer {
 
   private inlineNode(node: SyntaxNode): ReactNode {
     const key = this.nextKey();
+    const extended = renderExtendedInlineNode(node, key, this);
+    if (extended !== undefined) return extended;
     switch (node.name) {
       case 'StrongEmphasis': return <strong key={key}>{this.inline(node)}</strong>;
       case 'Emphasis': return <em key={key}>{this.inline(node)}</em>;
@@ -130,15 +141,61 @@ class MarkdownRenderer {
       case 'Paragraph': return <p key={key}>{this.inline(node)}</p>;
       case 'BulletList':
       case 'OrderedList': return renderMarkdownList(node, key, this);
-      case 'Blockquote': return <blockquote key={key}>{this.blocks(node)}</blockquote>;
+      case 'Blockquote': return renderBlockquoteOrCallout(node, key, this);
       case 'HorizontalRule': return <hr key={key} />;
+      case 'BlockMath': {
+        const { expr } = extractMathContent(this, node, 'block');
+        return <MarkdownMath key={key} value={expr} display="block" />;
+      }
       case 'FencedCode':
       case 'CodeBlock': {
-        const body = node.getChild('CodeText');
+        let source = '';
+        let firstBodyFrom: number | null = null;
+        let lastBodyTo: number | null = null;
+        for (let child = node.firstChild; child; child = child.nextSibling) {
+          if (child.name === 'CodeText') {
+            if (firstBodyFrom === null) firstBodyFrom = child.from;
+            lastBodyTo = child.to;
+            source += this.text(child.from, child.to);
+          }
+        }
         const infoNode = node.getChild('CodeInfo');
         const info = infoNode ? this.text(infoNode.from, infoNode.to) : '';
-        if (body && modalityFor(info)) return <MarkdownDiagram key={key} info={info} source={this.text(body.from, body.to)} />;
-        return <pre key={key}><code>{body ? this.text(body.from, body.to) : ''}</code></pre>;
+        const modality = modalityFor(info);
+        if (firstBodyFrom !== null && lastBodyTo !== null && modality) {
+          if (modality.id === 'math' || modality.id === 'chem') {
+            return (
+              <MarkdownMath
+                key={key}
+                value={source}
+                display="block"
+                chemical={modality.id === 'chem'}
+              />
+            );
+          }
+          const fenceText = this.text(node.from, node.to);
+          const bodyFrom = firstBodyFrom;
+          const bodyTo = lastBodyTo;
+          const onSourceChange = this.onChange
+            ? (nextFence: string) => {
+                const isFullFence = /^\s*(?:>\s*)*(?:`{3,}|~{3,})/.test(nextFence);
+                const updated = isFullFence
+                  ? `${this.documentText.slice(0, node.from)}${nextFence}${this.documentText.slice(node.to)}`
+                  : `${this.documentText.slice(0, bodyFrom)}${nextFence}${this.documentText.slice(bodyTo)}`;
+                this.onChange?.(updated);
+              }
+            : undefined;
+          return (
+            <MarkdownDiagram
+              key={key}
+              info={info}
+              source={source}
+              fenceText={fenceText}
+              onSourceChange={onSourceChange}
+            />
+          );
+        }
+        return <MarkdownCodeBlock key={key} info={info} source={source} />;
       }
       case 'Table': return renderMarkdownTable(node, key, this);
       case 'Comment': return null;
@@ -197,8 +254,9 @@ export function renderMarkdown(
   content: string,
   headings: CanvasStructure['headings'],
   onOpenLink?: (href: string) => void,
+  onChange?: (content: string) => void,
 ): ReactNode[] {
-  return new MarkdownRenderer(content, headings, true, onOpenLink).blocks(markdownTree(content));
+  return new MarkdownRenderer(content, headings, true, onOpenLink, onChange).blocks(markdownTree(content));
 }
 
 /** Titles contain phrasing content only; links and images become inert text. */

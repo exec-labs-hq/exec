@@ -1,6 +1,7 @@
 import { useConsoleDocumentTitle } from '../shell/useConsoleDocumentTitle.js';
 import { useTitleBarInteractions } from '../shell/useTitleBarInteractions.js';
 import { useTerminalTabCommands } from '../../../features/terminal/public.js';
+import { MarkdownLinkProvider } from '../../../features/workspace/public.js';
 import { ConsoleAppLayout } from './ConsoleAppLayout.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 import { useLiveTaskChatRenderer } from './render/useLiveTaskChatRenderer.js';
@@ -113,13 +114,13 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
   };
   return (
-    <>
+    <MarkdownLinkProvider value={workspaceCommands.openBrowserUrl}>
       <ConsoleAppLayout
         ports={ports}
         onTitleBarDoubleClick={handleTitleBarDoubleClick}
         onTitleBarMouseDown={handleTitleBarMouseDown}
       />
       {review.modal}
-    </>
+    </MarkdownLinkProvider>
   );
 }
