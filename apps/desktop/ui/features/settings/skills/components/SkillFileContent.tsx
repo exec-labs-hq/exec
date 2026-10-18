@@ -3,7 +3,7 @@ import { Markdown } from '@astryxdesign/core/Markdown';
 
 import { isExternalHttpUrl } from '../../../../entities/workspace/model/workspace-link.js';
 import { openExternalUrl } from '../../../../platform/tauri/window.js';
-import { MarkdownMath } from '../../../workspace/public.js';
+import { MarkdownMath } from '../../../workspace/documents/markdown/public.js';
 import { stripFrontmatter } from '../model/skill-files.js';
 
 function SkillMarkdownLink({ href, children }: { href: string; children: ReactNode }): React.JSX.Element {

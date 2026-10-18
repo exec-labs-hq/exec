@@ -11,7 +11,7 @@ import { ChevronRight } from 'lucide-react';
 import type { FileNode } from '../../../../entities/workspace/model/files.js';
 import { classifyWorkspaceLink } from '../../../../entities/workspace/model/workspace-link.js';
 import { openExternalUrl } from '../../../../platform/tauri/window.js';
-import { MarkdownMath } from '../../../workspace/public.js';
+import { MarkdownMath } from '../../../workspace/documents/markdown/public.js';
 import type { ThreadAssistantMessageProps, WorkspaceFileLinkPort } from '../model/thread-primitives.js';
 import { completedChecklist } from '../model/completed-checklist.js';
 
