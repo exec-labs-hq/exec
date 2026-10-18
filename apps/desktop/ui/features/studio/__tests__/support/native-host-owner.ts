@@ -145,19 +145,22 @@ export async function createHostOwner(start: typeof startChild, hostDir: string,
       if (state === "disposed") return Promise.resolve();
       disposeRequested = true;                                       // synchronous fence: disposal wins races
       if (!cleanup) {
-        const task: Promise<void> = (async () => {
+        const settledTask: Promise<void> = (async () => {
           await Promise.allSettled([restartFlight, killFlight]);
           const c = child;
           if (c) await retire(c, state === "running" || state === "restarting");
           child = null;
+        })();
+        const fullTask: Promise<void> = settledTask.then(async () => {
           await rm(rootPath, { recursive: true, force: true });      // only this owned directory, only after settlement
           live.delete(owner);
           state = "disposed";
-        })();
+        });
+        const task = within(settledTask, t.cleanupMs, "fixture cleanup").then(() => fullTask);
         cleanup = task;
-        void task.then(() => undefined, () => undefined).finally(() => { if (cleanup === task) cleanup = null; });
+        void fullTask.then(() => undefined, () => undefined).finally(() => { if (cleanup === task) cleanup = null; });
       }
-      return within(cleanup, t.cleanupMs, "fixture cleanup").catch((error) => {
+      return cleanup.catch((error) => {
         if (state !== "disposed") state = "uncertain";
         throw error instanceof Error && error.message.endsWith("timed out") ? new UncertainCleanupError("caller timeout; task retained") : error;
       });
