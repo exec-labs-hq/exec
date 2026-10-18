@@ -1,7 +1,8 @@
-/* Interactive Pele Mermaid diagram canvas and fullscreen overlay styles.
+/* Interactive Pele Mermaid diagram canvas, KaTeX math/chemistry, and Monaco code preview styles.
    All visual values reference canonical tokens declared in ui/styles/index.css. */
 
-.cm-mermaid-widget {
+.cm-mermaid-widget,
+.cm-math-widget {
   padding: 0;
 }
 
@@ -34,16 +35,12 @@
   outline: none;
 }
 
-.exec-doc-compact .cm-mermaid-canvas {
-  height: 280px;
-}
+.exec-doc-compact .cm-mermaid-canvas { height: 280px; }
 
 .cm-mermaid-canvas:focus,
 .cm-mermaid-canvas:focus-visible,
 .cm-mermaid-fullscreen:focus,
-.cm-mermaid-fullscreen:focus-visible {
-  outline: none;
-}
+.cm-mermaid-fullscreen:focus-visible { outline: none; }
 
 .cm-mermaid-canvas-viewport {
   position: absolute;
@@ -54,9 +51,7 @@
   user-select: none;
 }
 
-.cm-mermaid-canvas-viewport.is-dragging {
-  cursor: grabbing;
-}
+.cm-mermaid-canvas-viewport.is-dragging { cursor: grabbing; }
 
 .cm-mermaid-canvas-editor {
   position: absolute;
@@ -70,18 +65,11 @@
   display: none;
 }
 
-.cm-mermaid-canvas.is-editing .cm-mermaid-canvas-editor {
-  display: block;
-}
-
-.cm-mermaid-canvas.is-editing .cm-mermaid-canvas-viewport {
-  left: 34%;
-}
+.cm-mermaid-canvas.is-editing .cm-mermaid-canvas-editor { display: block; }
+.cm-mermaid-canvas.is-editing .cm-mermaid-canvas-viewport { left: 34%; }
 
 .cm-mermaid-canvas-editor .cm-editor,
-.cm-mermaid-canvas-editor .cm-scroller {
-  height: 100%;
-}
+.cm-mermaid-canvas-editor .cm-scroller { height: 100%; }
 
 .cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-scroller {
   overflow: auto !important;
@@ -97,9 +85,7 @@
   line-height: 1.5;
 }
 
-.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-line {
-  padding: 0 10px;
-}
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-line { padding: 0 10px; }
 
 .cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-selectionLayer {
   clip-path: none;
@@ -122,39 +108,14 @@
   transform-origin: 0 0;
 }
 
-.cm-mermaid-canvas-stage svg {
-  display: block;
-  max-width: none;
-}
-
-.cm-mermaid-canvas-stage .pele-marker[fill="var(--_l)"] {
-  fill: var(--pele-accent);
-}
-
-.cm-mermaid-canvas-stage :is(.pele-class, .pele-requirement) .pele-marker:not([fill]) {
-  stroke: var(--pele-accent);
-}
-
-.cm-mermaid-canvas-stage :is(.pele-class, .pele-requirement) .pele-marker:not([fill]):not([d*="Z"]) {
-  fill: var(--pele-accent);
-}
-
-.cm-mermaid-canvas-stage .pele-edge-label text {
-  fill: var(--pele-muted);
-}
-
-.cm-mermaid-canvas-stage .pele-flowchart .pele-edge-label rect {
-  stroke: var(--pele-border);
-}
-
-.cm-mermaid-canvas-stage .pele-lifeline {
-  stroke-dasharray: 6 4;
-}
-
-.cm-mermaid-canvas-stage .pele-flowchart .pele-cluster > rect {
-  fill: var(--pele-bg);
-  fill-opacity: 1;
-}
+.cm-mermaid-canvas-stage svg { display: block; max-width: none; }
+.cm-mermaid-canvas-stage .pele-marker[fill="var(--_l)"] { fill: var(--pele-accent); }
+.cm-mermaid-canvas-stage :is(.pele-class, .pele-requirement) .pele-marker:not([fill]) { stroke: var(--pele-accent); }
+.cm-mermaid-canvas-stage :is(.pele-class, .pele-requirement) .pele-marker:not([fill]):not([d*="Z"]) { fill: var(--pele-accent); }
+.cm-mermaid-canvas-stage .pele-edge-label text { fill: var(--pele-muted); }
+.cm-mermaid-canvas-stage .pele-flowchart .pele-edge-label rect { stroke: var(--pele-border); }
+.cm-mermaid-canvas-stage .pele-lifeline { stroke-dasharray: 6 4; }
+.cm-mermaid-canvas-stage .pele-flowchart .pele-cluster > rect { fill: var(--pele-bg); fill-opacity: 1; }
 
 .cm-mermaid-canvas-stage svg.pele-xychart .pele-grid {
   stroke: var(--pele-border);
@@ -228,12 +189,7 @@
   color: var(--color-foreground);
 }
 
-.cm-mermaid-canvas-button-icon {
-  width: 15px;
-  height: 15px;
-  stroke-width: 2;
-  flex: none;
-}
+.cm-mermaid-canvas-button-icon { width: 15px; height: 15px; stroke-width: 2; flex: none; }
 
 .cm-mermaid-canvas-zoom {
   position: absolute;
@@ -303,11 +259,69 @@
     opacity var(--duration-medium) var(--motion-ease-standard);
 }
 
-.cm-mermaid-fullscreen.is-open .cm-mermaid-fullscreen-canvas {
-  transform: scale(1);
-  opacity: 1;
-}
-
+.cm-mermaid-fullscreen.is-open .cm-mermaid-fullscreen-canvas { transform: scale(1); opacity: 1; }
 .cm-mermaid-fullscreen-canvas .cm-mermaid-canvas-top { top: 16px; right: 16px; }
 .cm-mermaid-fullscreen-canvas .cm-mermaid-canvas-zoom { bottom: 16px; right: 16px; }
 .cm-mermaid-fullscreen-canvas :is(.cm-mermaid-canvas-icon-btn, .cm-mermaid-canvas-zoom-btn) { opacity: 1; }
+
+/* KaTeX mathematical and mhchem chemical formula surfaces. */
+.exec-doc-math-block {
+  margin: 16px 0 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background-color: var(--color-card);
+  color: var(--color-foreground);
+}
+
+.exec-doc-math-block .katex-display { margin: 0; }
+.exec-doc-math-inline { color: var(--color-foreground); }
+.exec-doc-math-error { color: var(--color-danger); }
+
+/* Read-only Monaco code preview blocks inside Markdown documents. */
+.exec-doc-codeblock {
+  margin: 18px 0 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background-color: var(--color-card);
+}
+
+.exec-doc-codeblock-header {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-muted);
+  padding: 0 12px;
+}
+
+.exec-doc-codeblock-lang {
+  font-family: var(--font-mono-family);
+  font-size: 11px;
+  color: var(--color-muted-foreground);
+}
+
+.exec-doc-codeblock-copy {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  color: var(--color-muted-foreground);
+  cursor: pointer;
+}
+
+.exec-doc-codeblock-copy:hover { color: var(--color-foreground); }
+.exec-doc-codeblock-body { width: 100%; overflow: hidden; }
+.exec-doc-codeblock-pre { margin: 0; border: 0; border-radius: 0; }
+
+/* Extended Markdown inline and callout surfaces. */
+.exec-doc-mark { background-color: color-mix(in srgb, var(--color-primary) 22%, transparent); color: var(--color-foreground); border-radius: var(--radius-sm); padding: 0 3px; }
+.exec-doc-kbd { font-family: var(--font-mono-family); font-size: 0.85em; padding: 1px 5px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background-color: var(--color-muted); color: var(--color-foreground); }
+.exec-doc-footnote-ref { font-size: 0.78em; color: var(--color-primary); margin-left: 1px; }
+.exec-doc-callout { margin: 14px 0 0; padding: 10px 14px; border-left: 3px solid var(--color-primary); border-radius: var(--radius-sm); background-color: var(--color-muted); color: var(--color-foreground); }
+.exec-doc-callout[data-callout='warning'], .exec-doc-callout[data-callout='caution'] { border-left-color: var(--color-danger); }
+.exec-doc-callout-title { font-size: 12px; font-weight: 600; color: var(--color-foreground); margin-bottom: 4px; }

@@ -195,3 +195,62 @@ test('an invalid mermaid block renders its parse error as escaped text, never ma
   assert.ok(!html.includes('<img'), 'diagram source in error messages is never mounted as HTML');
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });
+
+test('inline and block mathematical formulas render via KaTeX without corrupting subscripts', () => {
+  const html = render([
+    'Inline $x_1 + x_2 = y_n$ and \\(a^2 + b^2 = c^2\\) while prices $100 and $200 stay text.',
+    '',
+    '$$',
+    '\\int_{-\\infty}^{\\infty} e^{-x^2} \\, dx = \\sqrt{\\pi}',
+    '$$',
+    '',
+    '```math',
+    '\\nabla \\times \\mathbf{E} = -\\frac{\\partial \\mathbf{B}}{\\partial t}',
+    '```',
+    '',
+  ].join('\n'));
+
+  assert.match(html, /class="exec-doc-math-inline"[^>]*aria-label="x_1 \+ x_2 = y_n"/);
+  assert.match(html, /class="exec-doc-math-inline"[^>]*aria-label="a\^2 \+ b\^2 = c\^2"/);
+  assert.match(html, /class="exec-doc-math-block"[^>]*data-math-kind="math"/);
+  assert.match(html, /class="katex-mathml"/);
+  assert.match(html, /\$100 and \$200 stay text/, 'currency values are never misparsed as math');
+});
+
+test('chemical formulas and equations render via mhchem across inline, block, and fenced syntax', () => {
+  const html = render([
+    'Combustion of methane: $\\ce{CH4 + 2O2 -> CO2 + 2H2O}$ and standalone \\ce{H2SO4} with \\pu{123 kJ/mol}.',
+    '',
+    'Bare inline molecule $C6H12O6$ and bare reaction $2H2 + O2 -> 2H2O$.',
+    '',
+    '```chem',
+    'N2 + 3H2 <-> 2NH3',
+    'SO4^2- + Ba^2+ -> BaSO4 v',
+    '```',
+    '',
+  ].join('\n'));
+
+  assert.match(html, /data-math-kind="chem"[^>]*aria-label="\\ce\{CH4 \+ 2O2 -&gt; CO2 \+ 2H2O\}"/);
+  assert.match(html, /data-math-kind="chem"[^>]*aria-label="\\ce\{H2SO4\}"/);
+  assert.match(html, /data-math-kind="chem"[^>]*aria-label="\\pu\{123 kJ\/mol\}"/);
+  assert.match(html, /class="exec-doc-math-block"[^>]*data-math-kind="chem"/);
+  assert.match(html, /BaSO/);
+});
+
+test('extended Markdown syntax renders superscript, subscript, highlight, kbd, footnotes, and callouts', () => {
+  const html = render([
+    'Water is H~2~O, area is r^2^, ==highlighted==, press ++Cmd+K++, see note[^1].',
+    '',
+    '> [!WARNING]',
+    '> Keep backups verified.',
+    '',
+  ].join('\n'));
+
+  assert.match(html, /H<sub>2<\/sub>O/);
+  assert.match(html, /r<sup>2<\/sup>/);
+  assert.match(html, /<mark class="exec-doc-mark">highlighted<\/mark>/);
+  assert.match(html, /<kbd class="exec-doc-kbd">Cmd\+K<\/kbd>/);
+  assert.match(html, /<sup class="exec-doc-footnote-ref" data-footnote-ref="1">\[1\]<\/sup>/);
+  assert.match(html, /<blockquote class="exec-doc-callout" data-callout="warning">/);
+  assert.match(html, /<div class="exec-doc-callout-title">Warning<\/div>/);
+});

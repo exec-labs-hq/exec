@@ -1,4 +1,4 @@
-import { GFM, parser } from '@lezer/markdown';
+import { GFM, Subscript, Superscript, parser } from '@lezer/markdown';
 import { EditorState } from '@codemirror/state';
 
 import {
@@ -6,20 +6,29 @@ import {
   EMPTY_STRUCTURE,
   type CanvasStructure,
 } from '../../canvas/public.js';
+import { mathMarkdownExtension } from './math-extension.js';
 
-const markdown = parser.configure(GFM);
+export const markdownExtensions = [GFM, Superscript, Subscript, mathMarkdownExtension] as const;
+
+const markdown = parser.configure(markdownExtensions);
 
 /** Syntax that is structural once its parent has been rendered. */
 export const MARKS = new Set([
   'HeaderMark',
   'EmphasisMark',
   'StrikethroughMark',
+  'SuperscriptMark',
+  'SubscriptMark',
+  'HighlightMark',
+  'KbdMark',
+  'FootnoteMark',
   'CodeMark',
   'QuoteMark',
   'ListMark',
   'LinkMark',
   'TaskMarker',
   'CodeInfo',
+  'MathMark',
   'URL',
   'Comment',
 ]);

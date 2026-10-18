@@ -200,3 +200,64 @@ test('publishes inline diagram edits synchronously before mode switch and preser
     '# Tilde Flow\n\n~~~mermaid\nflowchart LR\n  A[Client] --> B[Edge]\n~~~\n',
   );
 });
+
+test('renders mathematical formulas, chemical equations, and Monaco code preview in MarkdownDocumentView', async () => {
+  const content = [
+    '# Scientific & Code Notebook',
+    '',
+    'Euler identity: $e^{i\\pi} + 1 = 0$ and photosynthesis $\\ce{6CO2 + 6H2O -> C6H12O6 + 6O2}$.',
+    '',
+    '$$',
+    '\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}',
+    '$$',
+    '',
+    '```chem',
+    '2H2 + O2 -> 2H2O',
+    '```',
+    '',
+    '```ts',
+    'export const speedOfLight = 299_792_458;',
+    '```',
+    '',
+  ].join('\n');
+
+  const tab: MarkdownWorkspaceTab = {
+    id: 'tab_doc_math',
+    kind: 'markdown',
+    title: 'Notebook.md',
+    path: '/repo/Notebook.md',
+    threadId: 'th_1',
+    content,
+    savedContent: content,
+    metadata: null,
+  };
+
+  await act(async () => {
+    root.render(
+      <MarkdownDocumentView
+        tab={tab}
+        agentOwned={false}
+        bottomInset={0}
+        onChange={vi.fn()}
+        onSave={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+  });
+
+  // Flush the dynamic Monaco worker import so MarkdownCodeBlock upgrades to the Monaco preview card.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+
+  const inlineMaths = host.querySelectorAll('.exec-doc-math-inline .katex');
+  expect(inlineMaths.length).toBe(2);
+
+  const blockMaths = host.querySelectorAll('.exec-doc-math-block .katex');
+  expect(blockMaths.length).toBe(2);
+
+  const codeblock = host.querySelector<HTMLElement>('.exec-doc-codeblock');
+  expect(codeblock).not.toBeNull();
+  expect(codeblock?.dataset.language).toBe('typescript');
+  expect(codeblock?.querySelector('.exec-doc-codeblock-lang')?.textContent).toBe('TypeScript');
+  expect(codeblock?.querySelector('button[aria-label="Copy code"]')?.textContent).toBe('Copy');
+});

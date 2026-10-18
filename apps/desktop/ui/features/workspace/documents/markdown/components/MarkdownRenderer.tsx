@@ -4,9 +4,17 @@ import type { MouseEvent, ReactNode } from 'react';
 import { openExternalUrl } from '../../../../../platform/tauri/window.js';
 import type { CanvasStructure } from '../../canvas/public.js';
 import { MARKS, markdownTree, safeMarkdownHref } from '../model/markdown.js';
+import '../../canvas/blocks/katex.js';
 import { modalityFor } from '../../canvas/blocks/registry.js';
+import { MarkdownCodeBlock } from './MarkdownCodeBlock.js';
 import { MarkdownDiagram } from './MarkdownDiagram.js';
+import {
+  extractMathContent,
+  renderBlockquoteOrCallout,
+  renderExtendedInlineNode,
+} from './MarkdownExtensions.js';
 import { renderMarkdownList } from './MarkdownList.js';
+import { MarkdownMath } from './MarkdownMath.js';
 import { renderMarkdownTable } from './MarkdownTable.js';
 
 class MarkdownRenderer {
@@ -47,6 +55,8 @@ class MarkdownRenderer {
 
   private inlineNode(node: SyntaxNode): ReactNode {
     const key = this.nextKey();
+    const extended = renderExtendedInlineNode(node, key, this);
+    if (extended !== undefined) return extended;
     switch (node.name) {
       case 'StrongEmphasis': return <strong key={key}>{this.inline(node)}</strong>;
       case 'Emphasis': return <em key={key}>{this.inline(node)}</em>;
@@ -131,8 +141,12 @@ class MarkdownRenderer {
       case 'Paragraph': return <p key={key}>{this.inline(node)}</p>;
       case 'BulletList':
       case 'OrderedList': return renderMarkdownList(node, key, this);
-      case 'Blockquote': return <blockquote key={key}>{this.blocks(node)}</blockquote>;
+      case 'Blockquote': return renderBlockquoteOrCallout(node, key, this);
       case 'HorizontalRule': return <hr key={key} />;
+      case 'BlockMath': {
+        const { expr } = extractMathContent(this, node, 'block');
+        return <MarkdownMath key={key} value={expr} display="block" />;
+      }
       case 'FencedCode':
       case 'CodeBlock': {
         let source = '';
@@ -147,7 +161,18 @@ class MarkdownRenderer {
         }
         const infoNode = node.getChild('CodeInfo');
         const info = infoNode ? this.text(infoNode.from, infoNode.to) : '';
-        if (firstBodyFrom !== null && lastBodyTo !== null && modalityFor(info)) {
+        const modality = modalityFor(info);
+        if (firstBodyFrom !== null && lastBodyTo !== null && modality) {
+          if (modality.id === 'math' || modality.id === 'chem') {
+            return (
+              <MarkdownMath
+                key={key}
+                value={source}
+                display="block"
+                chemical={modality.id === 'chem'}
+              />
+            );
+          }
           const fenceText = this.text(node.from, node.to);
           const bodyFrom = firstBodyFrom;
           const bodyTo = lastBodyTo;
@@ -170,7 +195,7 @@ class MarkdownRenderer {
             />
           );
         }
-        return <pre key={key}><code>{source}</code></pre>;
+        return <MarkdownCodeBlock key={key} info={info} source={source} />;
       }
       case 'Table': return renderMarkdownTable(node, key, this);
       case 'Comment': return null;

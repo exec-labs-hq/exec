@@ -3,7 +3,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
-import { drawSelection, EditorView, keymap } from '@codemirror/view';
+import { drawSelection, EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { GFM, parser } from '@lezer/markdown';
 import { canvasHighlight } from '../theme/highlight.js';
@@ -152,16 +152,19 @@ export function createMermaidSourceEditor(
   initialSource: string,
   onChange: () => void,
 ): EditorView {
+  const isFenced = /^\s*(?:>\s*)*(?:`{3,}|~{3,})/.test(initialSource);
   return new EditorView({
     parent: panel,
     state: EditorState.create({
       doc: initialSource,
       extensions: [
-        markdown({
-          extensions: [GFM],
-          codeLanguages: (info) =>
-            info.trim().toLowerCase().startsWith('mermaid') ? mermaidStreamLang : null,
-        }),
+        lineNumbers(),
+        isFenced
+          ? markdown({
+              extensions: [GFM],
+              codeLanguages: () => mermaidStreamLang,
+            })
+          : mermaidStreamLang,
         syntaxHighlighting(canvasHighlight),
         syntaxHighlighting(mermaidHighlight),
         drawSelection(),
@@ -169,9 +172,22 @@ export function createMermaidSourceEditor(
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
         EditorView.theme({
-          '&': { height: '100%', fontSize: '12.5px', color: 'var(--color-foreground)' },
+          '&': { height: '100%', fontSize: '13px', color: 'var(--color-foreground)' },
           '.cm-scroller': {
             fontFamily: 'var(--font-mono-family)',
+            lineHeight: '21px',
+          },
+          '.cm-gutters': {
+            backgroundColor: 'transparent',
+            borderRight: 'none',
+            color: 'var(--color-muted-foreground)',
+            fontFamily: 'var(--font-mono-family)',
+            fontSize: '12px',
+            paddingLeft: '6px',
+          },
+          '.cm-activeLineGutter': {
+            backgroundColor: 'transparent',
+            color: 'var(--color-foreground)',
           },
           '&.cm-focused': { outline: 'none' },
         }),

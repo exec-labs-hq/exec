@@ -71,6 +71,20 @@ test.describe('Right Panel Files Tree, Monaco Code Editor, Diffs, Markdown Docum
       '',
       'See [Exec Architecture](https://docs.exec.test/architecture) for details.',
       '',
+      'Inline math $E = mc^2$ and chemical combustion $\\ce{CH4 + 2O2 -> CO2 + 2H2O}$.',
+      '',
+      '$$',
+      '\\int_{-\\infty}^{\\infty} e^{-x^2} \\, dx = \\sqrt{\\pi}',
+      '$$',
+      '',
+      '```chem',
+      '2H2 + O2 -> 2H2O',
+      '```',
+      '',
+      '```ts',
+      'export const PLANCK_CONSTANT = 6.626e-34;',
+      '```',
+      '',
       '~~~mermaid',
       'flowchart LR',
       '  A[Markdown Source] --> B[Pele SVG]',
@@ -129,6 +143,14 @@ test.describe('Right Panel Files Tree, Monaco Code Editor, Diffs, Markdown Docum
     await expect(errorStatus).toBeVisible();
     await expect(errorStatus).toContainText('Can’t draw this diagram');
     await expect(errorStatus).toContainText('Parse error');
+
+    await expect(page.locator('.exec-doc-math-inline .katex')).toHaveCount(2);
+    await expect(page.locator('.exec-doc-math-block .katex')).toHaveCount(2);
+    const codePreview = page.locator('.exec-doc-codeblock');
+    await expect(codePreview).toBeVisible();
+    await expect(codePreview.locator('.exec-doc-codeblock-lang')).toHaveText('TypeScript');
+    await expect(codePreview.locator('.monaco-editor')).toBeVisible();
+    await expect(codePreview.locator('.monaco-editor')).toContainText('PLANCK_CONSTANT');
 
     await page.getByRole('link', { name: 'Exec Architecture' }).click();
     await expect.poll(() => tauriHost.getInvocations('browser_create').length).toBe(1);

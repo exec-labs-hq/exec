@@ -9,6 +9,10 @@ export { useDocumentWriteRuntime } from './documents/hooks/useDocumentWriteRunti
 export type { DocumentAgent, DocumentAgentResult, DocumentAgentPhase } from './documents/agent/model/contracts.js';
 export { renderMarkdownInline } from './documents/markdown/components/MarkdownRenderer.js';
 export {
+  MarkdownMath,
+  type MarkdownMathProps,
+} from './documents/markdown/components/MarkdownMath.js';
+export {
   MarkdownLinkProvider,
   MarkdownPreview,
   type MarkdownPreviewProps,

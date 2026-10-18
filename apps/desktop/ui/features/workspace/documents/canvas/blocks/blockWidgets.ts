@@ -13,6 +13,7 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import './katex.js';
 import './mermaid.js';
 import {
   MERMAID_CANVAS_HEIGHT,
@@ -84,6 +85,9 @@ class BlockWidget extends WidgetType {
   }
 
   override get estimatedHeight(): number {
+    if (this.modality.id === 'math' || this.modality.id === 'chem') {
+      return 64;
+    }
     return MERMAID_CANVAS_HEIGHT + WIDGET_VERTICAL_PADDING;
   }
 
@@ -92,11 +96,40 @@ class BlockWidget extends WidgetType {
     return firstLine ? `Mermaid diagram: ${firstLine}` : 'Mermaid diagram';
   }
 
+  private renderHtmlInto(dom: HTMLElement): void {
+    const rendered = renderBlockSync(this.modality, this.source, { dark: this.dark });
+    dom.replaceChildren();
+    if (rendered.kind === 'svg') {
+      const container = document.createElement('div');
+      container.className = 'exec-doc-math-block';
+      container.dataset.mathKind = this.modality.id;
+      container.setAttribute('role', 'math');
+      container.setAttribute('aria-label', this.source.trim());
+      container.innerHTML = rendered.svg;
+      dom.append(container);
+      return;
+    }
+    const err = document.createElement('div');
+    err.className = 'exec-doc-math-block exec-doc-math-error';
+    err.setAttribute('role', 'math');
+    err.title = rendered.message;
+    const code = document.createElement('code');
+    code.textContent = this.source;
+    err.append(code);
+    dom.append(err);
+  }
+
   toDOM(view: EditorView): HTMLElement {
     const wrapper = document.createElement('div');
-    wrapper.className = 'cm-exec-block cm-mermaid-widget';
     wrapper.contentEditable = 'false';
 
+    if (this.modality.id === 'math' || this.modality.id === 'chem') {
+      wrapper.className = 'cm-exec-block cm-math-widget';
+      this.renderHtmlInto(wrapper);
+      return wrapper;
+    }
+
+    wrapper.className = 'cm-exec-block cm-mermaid-widget';
     const host = document.createElement('div');
     host.className = 'cm-mermaid-canvas';
     host.tabIndex = 0;
@@ -115,6 +148,11 @@ class BlockWidget extends WidgetType {
   }
 
   override updateDOM(dom: HTMLElement): boolean {
+    if (this.modality.id === 'math' || this.modality.id === 'chem') {
+      if (!dom.classList.contains('cm-math-widget')) return false;
+      this.renderHtmlInto(dom);
+      return true;
+    }
     const handle = widgetHandles.get(dom);
     if (!handle) return false;
     handle.updateSource(
