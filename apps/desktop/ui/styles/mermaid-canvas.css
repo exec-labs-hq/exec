@@ -1,0 +1,313 @@
+/* Interactive Pele Mermaid diagram canvas and fullscreen overlay styles.
+   All visual values reference canonical tokens declared in ui/styles/index.css. */
+
+.cm-mermaid-widget {
+  padding: 0;
+}
+
+.cm-mermaid-canvas {
+  --pele-bg: var(--color-card);
+  --pele-fg: var(--color-foreground);
+  --pele-muted: color-mix(in srgb, var(--color-foreground) 58%, var(--color-card));
+  --pele-line: color-mix(in srgb, var(--color-foreground) 45%, var(--color-card));
+  --pele-surface: color-mix(in srgb, var(--color-foreground) 8%, var(--color-card));
+  --pele-surface-alt: color-mix(in srgb, var(--color-foreground) 20%, var(--color-card));
+  --pele-border: color-mix(in srgb, var(--color-foreground) 38%, var(--color-card));
+  --pele-radius: var(--radius-compact-control);
+  --pele-accent: var(--color-primary);
+  --pele-critical: color-mix(in srgb, var(--color-danger) 85%, var(--color-foreground));
+  --pele-series-1: var(--color-primary);
+  --pele-series-2: color-mix(in srgb, var(--color-primary) 72%, var(--color-foreground));
+  --pele-series-3: color-mix(in srgb, var(--color-primary) 50%, var(--color-foreground));
+  --pele-series-4: color-mix(in srgb, var(--color-primary) 35%, var(--color-foreground));
+  --pele-series-5: color-mix(in srgb, var(--color-primary) 24%, var(--color-foreground));
+  --pele-series-6: color-mix(in srgb, var(--color-primary) 16%, var(--color-foreground));
+  --pele-series-7: color-mix(in srgb, var(--color-primary) 10%, var(--color-foreground));
+  --pele-series-8: color-mix(in srgb, var(--color-primary) 6%, var(--color-foreground));
+
+  position: relative;
+  height: 480px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background-color: var(--color-card);
+  overflow: hidden;
+  outline: none;
+}
+
+.exec-doc-compact .cm-mermaid-canvas {
+  height: 280px;
+}
+
+.cm-mermaid-canvas:focus,
+.cm-mermaid-canvas:focus-visible,
+.cm-mermaid-fullscreen:focus,
+.cm-mermaid-fullscreen:focus-visible {
+  outline: none;
+}
+
+.cm-mermaid-canvas-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.cm-mermaid-canvas-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.cm-mermaid-canvas-editor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  border-right: 1px solid var(--color-border);
+  background-color: var(--color-background);
+  overflow: hidden;
+  display: none;
+}
+
+.cm-mermaid-canvas.is-editing .cm-mermaid-canvas-editor {
+  display: block;
+}
+
+.cm-mermaid-canvas.is-editing .cm-mermaid-canvas-viewport {
+  left: 34%;
+}
+
+.cm-mermaid-canvas-editor .cm-editor,
+.cm-mermaid-canvas-editor .cm-scroller {
+  height: 100%;
+}
+
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-scroller {
+  overflow: auto !important;
+  clip-path: none;
+}
+
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-content {
+  padding: 8px 0;
+  max-width: none;
+  margin: 0;
+  font-family: var(--font-mono-family);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-line {
+  padding: 0 10px;
+}
+
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-selectionLayer {
+  clip-path: none;
+  width: auto;
+  height: auto;
+  contain: none;
+}
+
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-content::selection,
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-content ::selection,
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-line::selection,
+.cm-mermaid-canvas .cm-mermaid-canvas-editor .cm-line ::selection {
+  background-color: transparent !important;
+}
+
+.cm-mermaid-canvas-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.cm-mermaid-canvas-stage svg {
+  display: block;
+  max-width: none;
+}
+
+.cm-mermaid-canvas-stage .pele-marker[fill="var(--_l)"] {
+  fill: var(--pele-accent);
+}
+
+.cm-mermaid-canvas-stage :is(.pele-class, .pele-requirement) .pele-marker:not([fill]) {
+  stroke: var(--pele-accent);
+}
+
+.cm-mermaid-canvas-stage :is(.pele-class, .pele-requirement) .pele-marker:not([fill]):not([d*="Z"]) {
+  fill: var(--pele-accent);
+}
+
+.cm-mermaid-canvas-stage .pele-edge-label text {
+  fill: var(--pele-muted);
+}
+
+.cm-mermaid-canvas-stage .pele-flowchart .pele-edge-label rect {
+  stroke: var(--pele-border);
+}
+
+.cm-mermaid-canvas-stage .pele-lifeline {
+  stroke-dasharray: 6 4;
+}
+
+.cm-mermaid-canvas-stage .pele-flowchart .pele-cluster > rect {
+  fill: var(--pele-bg);
+  fill-opacity: 1;
+}
+
+.cm-mermaid-canvas-stage svg.pele-xychart .pele-grid {
+  stroke: var(--pele-border);
+  stroke-dasharray: 0 8;
+  stroke-linecap: round;
+  stroke-width: 2px;
+}
+
+.cm-mermaid-canvas-stage svg.pele-xychart {
+  --pele-series-1: color-mix(in srgb, var(--color-primary) 28%, var(--color-card));
+  --pele-series-2: color-mix(in srgb, var(--color-primary) 75%, var(--color-foreground));
+  --pele-series-3: color-mix(in srgb, var(--color-primary) 45%, var(--color-foreground));
+  --pele-series-4: color-mix(in srgb, var(--color-primary) 20%, var(--color-foreground));
+}
+
+.cm-mermaid-canvas-stage svg.pele-xychart .pele-bars rect {
+  stroke: var(--color-primary);
+  stroke-width: 1.5px;
+  rx: 4px;
+}
+
+.cm-mermaid-canvas-edit,
+.cm-mermaid-canvas-zoom-btn,
+.cm-mermaid-canvas-icon-btn {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-compact-control);
+  background-color: var(--color-card);
+  color: var(--color-muted-foreground);
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) var(--motion-ease-standard),
+    background-color var(--duration-fast) var(--motion-ease-standard),
+    color var(--duration-fast) var(--motion-ease-standard);
+}
+
+.cm-mermaid-canvas:hover :is(.cm-mermaid-canvas-edit, .cm-mermaid-canvas-zoom-btn, .cm-mermaid-canvas-icon-btn),
+.cm-mermaid-canvas:focus-within :is(.cm-mermaid-canvas-edit, .cm-mermaid-canvas-zoom-btn, .cm-mermaid-canvas-icon-btn) {
+  opacity: 1;
+}
+
+:is(.cm-mermaid-canvas-edit, .cm-mermaid-canvas-zoom-btn, .cm-mermaid-canvas-icon-btn):hover {
+  background-color: var(--color-muted);
+  color: var(--color-foreground);
+}
+
+.cm-mermaid-canvas-top {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-mermaid-canvas-icon-btn { font-size: 14px; }
+.cm-mermaid-canvas-zoom-btn { font-size: 16px; }
+
+.cm-mermaid-canvas-edit.is-active {
+  border-color: color-mix(in srgb, var(--color-primary) 32%, var(--color-border));
+  background-color: color-mix(in srgb, var(--color-primary) 10%, var(--color-card));
+  color: var(--color-foreground);
+}
+
+.cm-mermaid-canvas-button-icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+  flex: none;
+}
+
+.cm-mermaid-canvas-zoom {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cm-mermaid-canvas-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 1.5em 2em;
+  overflow: auto;
+}
+
+.cm-mermaid-canvas-error-title {
+  color: var(--pele-critical);
+  font-family: var(--font-sans-family);
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.cm-mermaid-canvas-error-msg {
+  margin: 0;
+  max-width: 100%;
+  color: var(--color-muted-foreground);
+  font-family: var(--font-mono-family);
+  font-size: 0.8em;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.cm-mermaid-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background-color: color-mix(in srgb, var(--color-background) 92%, transparent);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity var(--duration-medium) var(--motion-ease-standard);
+}
+
+.cm-mermaid-fullscreen.is-open { opacity: 1; }
+
+.cm-mermaid-fullscreen-canvas {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  transform: scale(0.95);
+  opacity: 0;
+  transition:
+    transform var(--duration-medium) var(--motion-ease-standard),
+    opacity var(--duration-medium) var(--motion-ease-standard);
+}
+
+.cm-mermaid-fullscreen.is-open .cm-mermaid-fullscreen-canvas {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.cm-mermaid-fullscreen-canvas .cm-mermaid-canvas-top { top: 16px; right: 16px; }
+.cm-mermaid-fullscreen-canvas .cm-mermaid-canvas-zoom { bottom: 16px; right: 16px; }
+.cm-mermaid-fullscreen-canvas :is(.cm-mermaid-canvas-icon-btn, .cm-mermaid-canvas-zoom-btn) { opacity: 1; }

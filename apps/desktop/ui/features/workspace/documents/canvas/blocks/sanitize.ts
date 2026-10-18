@@ -50,9 +50,5 @@ export function sanitizeSvg(svg: string): string | null {
   walk(root);
   for (const element of doomed) element.remove();
 
-  root.removeAttribute('width');
-  root.setAttribute('height', 'auto');
-  root.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-
   return new XMLSerializer().serializeToString(root);
 }

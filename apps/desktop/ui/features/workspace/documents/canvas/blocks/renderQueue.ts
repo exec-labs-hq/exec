@@ -1,22 +1,31 @@
-/** Bounded, cached rendering for diagram blocks. */
-import { contentHash } from '../structure/hash.js';
+/** Bounded synchronous LRU cache for diagram blocks. */
 import {
-  MAX_BLOCK_SOURCE_BYTES,
   type BlockModality,
   type BlockRenderContext,
   type BlockRenderResult,
 } from './registry.js';
 
-const MAX_CONCURRENT = 2;
-const RENDER_BUDGET_MS = 1200;
-const CACHE_LIMIT = 32;
+const CACHE_LIMIT = 50;
 
 const cache = new Map<string, BlockRenderResult>();
-const pending: (() => void)[] = [];
-let active = 0;
 
-function cacheKey(modality: BlockModality, source: string, dark: boolean): string {
-  return `${modality.id}:${dark ? 'd' : 'l'}:${contentHash(source)}`;
+export function diagramFonts(): { fontFamily?: string; fontFamilyMono?: string } {
+  if (typeof document === 'undefined') return {};
+  const style = document.documentElement.style;
+  const fontFamily =
+    style.getPropertyValue('--ui-font').trim()
+    || style.getPropertyValue('--font-sans-family').trim()
+    || undefined;
+  const fontFamilyMono =
+    style.getPropertyValue('--mono-font').trim()
+    || style.getPropertyValue('--font-mono-family').trim()
+    || undefined;
+  return { fontFamily, fontFamilyMono };
+}
+
+function cacheKey(modality: BlockModality, source: string): string {
+  const fonts = diagramFonts();
+  return `${modality.id}\0${fonts.fontFamily ?? ''}\0${fonts.fontFamilyMono ?? ''}\0${source}`;
 }
 
 function remember(key: string, result: BlockRenderResult): void {
@@ -29,75 +38,47 @@ function remember(key: string, result: BlockRenderResult): void {
   }
 }
 
-function pump(): void {
-  while (active < MAX_CONCURRENT && pending.length > 0) {
-    const start = pending.shift();
-    start?.();
-  }
-}
-
-function schedule<T>(work: () => Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    pending.push(() => {
-      active += 1;
-      work()
-        .then(resolve, reject)
-        .finally(() => {
-          active -= 1;
-          pump();
-        });
-    });
-    pump();
-  });
-}
-
 /** A result already in the cache, for painting without a placeholder frame. */
 export function cachedRender(
   modality: BlockModality,
   source: string,
-  context: BlockRenderContext,
+  _context?: BlockRenderContext,
 ): BlockRenderResult | null {
-  return cache.get(cacheKey(modality, source, context.dark)) ?? null;
+  const key = cacheKey(modality, source);
+  const hit = cache.get(key);
+  if (!hit) return null;
+  remember(key, hit);
+  return hit;
 }
 
-/** Render a bounded block and always return content or an explanatory error. */
-export async function renderBlock(
+/** Synchronously render a diagram block and cache both valid SVGs and errors. */
+export function renderBlockSync(
   modality: BlockModality,
   source: string,
-  context: BlockRenderContext,
-): Promise<BlockRenderResult> {
-  if (source.length > MAX_BLOCK_SOURCE_BYTES) {
-    return { kind: 'error', message: 'This diagram is too large to preview.' };
-  }
-
-  const key = cacheKey(modality, source, context.dark);
+  context?: BlockRenderContext,
+): BlockRenderResult {
+  const key = cacheKey(modality, source);
   const hit = cache.get(key);
   if (hit) {
     remember(key, hit);
     return hit;
   }
 
-  let timer = 0;
-  const budget = new Promise<BlockRenderResult>((resolve) => {
-    timer = window.setTimeout(
-      () => resolve({ kind: 'error', message: 'This diagram took too long to draw.' }),
-      RENDER_BUDGET_MS,
-    );
-  });
-
-  const result = await Promise.race([
-    schedule(() => modality.render(source, context)).catch(
-      (): BlockRenderResult => ({ kind: 'error', message: 'This diagram could not be drawn.' }),
-    ),
-    budget,
-  ]);
-  window.clearTimeout(timer);
-
-  if (result.kind === 'svg') remember(key, result);
+  const result = modality.render(source, context);
+  remember(key, result);
   return result;
 }
 
-/** Drop every cached render when the appearance changes. */
+/** Async wrapper around `renderBlockSync` for callers expecting a Promise. */
+export async function renderBlock(
+  modality: BlockModality,
+  source: string,
+  context?: BlockRenderContext,
+): Promise<BlockRenderResult> {
+  return renderBlockSync(modality, source, context);
+}
+
+/** Drop every cached render. */
 export function clearRenderCache(): void {
   cache.clear();
 }

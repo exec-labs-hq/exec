@@ -1,7 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { clearRenderCache } from '../blocks/renderQueue.js';
 import { resetMermaidTheme } from '../blocks/mermaid.js';
 import { harnessChecklistAnnotations } from '../checklist-guard.js';
 import type { CanvasRuntimeRefs } from '../model/refs.js';
@@ -82,7 +81,6 @@ export function useCanvasRuntime(
   }, [options.dark, readOnly, refs]);
 
   useEffect(() => {
-    clearRenderCache();
     resetMermaidTheme();
   }, [options.dark]);
 

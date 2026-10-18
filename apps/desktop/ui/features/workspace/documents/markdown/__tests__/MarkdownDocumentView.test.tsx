@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MarkdownWorkspaceTab } from '../../../../../entities/workspace-tab/model/types.js';
 import { EMPTY_TURN_ACTIVITY } from '../../../../conversations/transcript/agent-turn/public.js';
@@ -94,4 +95,108 @@ test('a background completion selects preview without duplicating the composer o
   expect(host.querySelector('h1')?.textContent).toBe('AI agents');
   expect(host.querySelector('button[aria-label="Edit"]')).not.toBeNull();
   for (const [emitted] of props.onChange.mock.calls) expect(emitted).toBe(content);
+});
+
+test('renders interactive Pele diagram canvas controls and respects agentOwned read-only state', async () => {
+  const content = '# System Flow\n\n```mermaid\nflowchart LR\n  A[Client] --> B[Server]\n```\n';
+  const tab: MarkdownWorkspaceTab = {
+    id: 'doc_diagram',
+    kind: 'markdown',
+    title: 'Flow.md',
+    path: '/worktree/Flow.md',
+    threadId: 'thread',
+    content,
+    savedContent: content,
+    metadata: null,
+  };
+  const onChange = vi.fn();
+  await act(async () => {
+    root.render(
+      <MarkdownDocumentView
+        tab={tab}
+        agentOwned={false}
+        bottomInset={0}
+        onChange={onChange}
+        onSave={vi.fn()}
+      />,
+    );
+  });
+
+  const canvas = host.querySelector<HTMLElement>('.cm-mermaid-canvas');
+  expect(canvas).not.toBeNull();
+  expect(canvas?.querySelector('svg.pele-flowchart')).not.toBeNull();
+  expect(canvas?.querySelector('button[aria-label="Edit code"]')).not.toBeNull();
+  expect(canvas?.querySelector('button[aria-label="Open in fullscreen"]')).not.toBeNull();
+  expect(canvas?.querySelector('button[aria-label="Reset zoom and pan"]')).not.toBeNull();
+  expect(canvas?.querySelector('button[aria-label="Zoom in"]')).not.toBeNull();
+  expect(canvas?.querySelector('button[aria-label="Zoom out"]')).not.toBeNull();
+
+  await act(async () => {
+    canvas?.querySelector<HTMLButtonElement>('button[aria-label="Edit code"]')?.click();
+  });
+  expect(canvas?.classList.contains('is-editing')).toBe(true);
+  expect(canvas?.querySelector('button[aria-label="Preview"]')?.getAttribute('aria-pressed')).toBe('true');
+
+  // While an agent turn owns the document, inline diagram editing is disabled.
+  await act(async () => {
+    root.render(
+      <MarkdownDocumentView
+        tab={tab}
+        agentOwned={true}
+        bottomInset={0}
+        onChange={onChange}
+        onSave={vi.fn()}
+      />,
+    );
+  });
+  expect(host.querySelector('.cm-mermaid-canvas button[aria-label="Edit code"]')).toBeNull();
+});
+
+test('publishes inline diagram edits synchronously before mode switch and preserves tilde fences', async () => {
+  const content = '# Tilde Flow\n\n~~~mermaid\nflowchart LR\n  A[Client] --> B[Server]\n~~~\n';
+  const tab: MarkdownWorkspaceTab = {
+    id: 'doc_tilde',
+    kind: 'markdown',
+    title: 'Tilde.md',
+    path: '/worktree/Tilde.md',
+    threadId: 'thread',
+    content,
+    savedContent: content,
+    metadata: null,
+  };
+  const onChange = vi.fn();
+  await act(async () => {
+    root.render(
+      <MarkdownDocumentView
+        tab={tab}
+        agentOwned={false}
+        bottomInset={0}
+        onChange={onChange}
+        onSave={vi.fn()}
+      />,
+    );
+  });
+
+  const canvas = host.querySelector<HTMLElement>('.cm-mermaid-canvas')!;
+  await act(async () => {
+    canvas.querySelector<HTMLButtonElement>('button[aria-label="Edit code"]')?.click();
+  });
+
+  const cmContent = canvas.querySelector<HTMLElement>('.cm-mermaid-canvas-editor .cm-content')!;
+  const view = EditorView.findFromDOM(cmContent)!;
+  expect(view).not.toBeNull();
+
+  await act(async () => {
+    const doc = view.state.doc.toString();
+    const at = doc.indexOf('B[Server]');
+    view.dispatch({
+      changes: { from: at, to: at + 'B[Server]'.length, insert: 'B[Edge]' },
+    });
+    // Immediately switch to the document-level Edit mode in the same tick (0ms).
+    host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')?.click();
+  });
+
+  expect(onChange).toHaveBeenCalledWith(
+    '# Tilde Flow\n\n~~~mermaid\nflowchart LR\n  A[Client] --> B[Edge]\n~~~\n',
+  );
 });

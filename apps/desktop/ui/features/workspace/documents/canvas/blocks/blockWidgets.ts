@@ -1,39 +1,75 @@
-/** Render registered fenced blocks as framed widgets. */
+/** Render registered fenced blocks as interactive canvas widgets. */
 import { syntaxTree } from '@codemirror/language';
-import { RangeSetBuilder, type Extension } from '@codemirror/state';
+import {
+  EditorState,
+  RangeSetBuilder,
+  StateField,
+  type Extension,
+} from '@codemirror/state';
 import {
   Decoration,
   EditorView,
-  ViewPlugin,
   WidgetType,
   type DecorationSet,
-  type ViewUpdate,
 } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import './mermaid.js';
+import {
+  MERMAID_CANVAS_HEIGHT,
+  mountMermaidCanvas,
+  type MermaidCanvasHandle,
+} from './mermaidCanvas.js';
+import { openMermaidFullscreen } from './mermaidFullscreen.js';
 import { languageOf, modalityFor, type BlockModality } from './registry.js';
-import { cachedRender, renderBlock } from './renderQueue.js';
+import { renderBlockSync } from './renderQueue.js';
+
+const WIDGET_VERTICAL_PADDING = 16;
+const widgetHandles = new WeakMap<HTMLElement, MermaidCanvasHandle>();
 
 interface FenceParts {
   info: string;
   source: string;
+  closed: boolean;
 }
 
 function fenceParts(node: SyntaxNode, read: (from: number, to: number) => string): FenceParts {
   let info = '';
   let source = '';
+  let marks = 0;
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (child.name === 'CodeInfo') info = read(child.from, child.to);
-    else if (child.name === 'CodeText') source = read(child.from, child.to);
+    else if (child.name === 'CodeText') source += read(child.from, child.to);
+    else if (child.name === 'CodeMark') marks += 1;
   }
-  return { info, source };
+  return { info, source, closed: marks >= 2 };
+}
+
+function findEnclosingFencedCode(view: EditorView, host: HTMLElement): SyntaxNode | null {
+  const pos = view.posAtDOM(host);
+  const tree = syntaxTree(view.state);
+  for (const side of [-1, 1] as const) {
+    let node: SyntaxNode | null = tree.resolveInner(pos, side);
+    while (node && node.name !== 'FencedCode' && node.parent) node = node.parent;
+    if (node?.name === 'FencedCode') return node;
+  }
+  return null;
+}
+
+function writeFenceText(view: EditorView, host: HTMLElement, next: string): void {
+  if (view.state.readOnly) return;
+  const fence = findEnclosingFencedCode(view, host);
+  if (!fence) return;
+  if (view.state.doc.sliceString(fence.from, fence.to) === next) return;
+  view.dispatch({
+    changes: { from: fence.from, to: fence.to, insert: next },
+  });
 }
 
 class BlockWidget extends WidgetType {
-  private disposed = false;
-
   constructor(
     private readonly modality: BlockModality,
     private readonly source: string,
+    private readonly fenceText: string,
     private readonly dark: boolean,
   ) {
     super();
@@ -42,122 +78,106 @@ class BlockWidget extends WidgetType {
   eq(other: BlockWidget): boolean {
     return (
       other.modality.id === this.modality.id
-      && other.source === this.source
+      && other.fenceText === this.fenceText
       && other.dark === this.dark
     );
   }
 
+  override get estimatedHeight(): number {
+    return MERMAID_CANVAS_HEIGHT + WIDGET_VERTICAL_PADDING;
+  }
+
+  private ariaLabel(): string {
+    const firstLine = this.source.trim().split('\n', 1)[0]?.trim() ?? '';
+    return firstLine ? `Mermaid diagram: ${firstLine}` : 'Mermaid diagram';
+  }
+
   toDOM(view: EditorView): HTMLElement {
-    const frame = document.createElement('div');
-    frame.className = 'cm-exec-block';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'cm-exec-block cm-mermaid-widget';
+    wrapper.contentEditable = 'false';
 
-    const header = document.createElement('div');
-    header.className = 'cm-exec-block-header';
-    const label = document.createElement('span');
-    label.className = 'cm-exec-block-label';
-    label.textContent = this.modality.label;
-    header.append(label, this.editButton(view, frame));
-    frame.append(header);
+    const host = document.createElement('div');
+    host.className = 'cm-mermaid-canvas';
+    host.tabIndex = 0;
+    wrapper.append(host);
 
-    const body = document.createElement('div');
-    frame.append(body);
-    const hit = cachedRender(this.modality, this.source, { dark: this.dark });
-    if (hit) {
-      this.paint(body, hit);
-      return frame;
-    }
-
-    body.className = 'cm-exec-block-message';
-    body.textContent = 'Drawing…';
-    void renderBlock(this.modality, this.source, { dark: this.dark }).then((result) => {
-      if (this.disposed || !body.isConnected) return;
-      this.paint(body, result);
-      view.requestMeasure();
+    const ariaLabel = this.ariaLabel();
+    const handle = mountMermaidCanvas(host, {
+      diagram: renderBlockSync(this.modality, this.source, { dark: this.dark }),
+      ariaLabel,
+      source: this.fenceText,
+      onSourceChange: view.state.readOnly ? undefined : (next) => writeFenceText(view, host, next),
+      onExpand: (latestSource, latestLabel) => openMermaidFullscreen(latestSource, latestLabel),
     });
-    return frame;
+    widgetHandles.set(wrapper, handle);
+    return wrapper;
   }
 
-  private editButton(view: EditorView, frame: HTMLElement): HTMLElement {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'cm-exec-block-action';
-    button.textContent = 'Edit';
-    button.addEventListener('click', (event) => {
-      event.preventDefault();
-      if (view.state.readOnly) return;
-      const at = view.posAtDOM(frame);
-      const line = view.state.doc.lineAt(at);
-      view.dispatch({ selection: { anchor: Math.min(line.to + 1, view.state.doc.length) } });
-      view.focus();
-    });
-    return button;
+  override updateDOM(dom: HTMLElement): boolean {
+    const handle = widgetHandles.get(dom);
+    if (!handle) return false;
+    handle.updateSource(
+      renderBlockSync(this.modality, this.source, { dark: this.dark }),
+      this.fenceText,
+      this.ariaLabel(),
+    );
+    return true;
   }
 
-  private paint(body: HTMLElement, result: { kind: 'svg'; svg: string } | { kind: 'error'; message: string }): void {
-    if (result.kind === 'error') {
-      body.className = 'cm-exec-block-message';
-      body.textContent = result.message;
-      return;
-    }
-    body.className = 'cm-exec-block-body';
-    body.innerHTML = result.svg;
+  override destroy(dom: HTMLElement): void {
+    const handle = widgetHandles.get(dom);
+    handle?.destroy();
+    widgetHandles.delete(dom);
   }
 
-  destroy(): void {
-    this.disposed = true;
-  }
-
-  ignoreEvent(): boolean {
-    return false;
+  override ignoreEvent(): boolean {
+    return true;
   }
 }
 
-function selectionTouches(view: EditorView, from: number, to: number): boolean {
-  return view.state.selection.ranges.some((range) => range.to >= from && range.from <= to);
-}
-
-function buildDecorations(view: EditorView, dark: boolean): DecorationSet {
+function buildDecorations(state: EditorState, dark: boolean): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
-  const read = (from: number, to: number): string => view.state.doc.sliceString(from, to);
-  const tree = syntaxTree(view.state);
+  const read = (from: number, to: number): string => state.doc.sliceString(from, to);
+  const tree = syntaxTree(state);
 
   for (let node: SyntaxNode | null = tree.topNode.firstChild; node; node = node.nextSibling) {
     if (node.name !== 'FencedCode') continue;
-    const { info, source } = fenceParts(node, read);
+    const { info, source, closed } = fenceParts(node, read);
     const modality = modalityFor(info);
-    if (!modality || !source.trim()) continue;
-    if (selectionTouches(view, node.from, node.to)) continue;
+    if (!modality || !closed || !source.trim()) continue;
 
-    const from = view.state.doc.lineAt(node.from).from;
-    const to = view.state.doc.lineAt(Math.max(node.from, node.to - 1)).to;
-    builder.add(from, to, Decoration.replace({ widget: new BlockWidget(modality, source, dark), block: true }));
+    const fenceText = read(node.from, node.to);
+    builder.add(
+      node.from,
+      node.to,
+      Decoration.replace({
+        widget: new BlockWidget(modality, source.trim(), fenceText, dark),
+        block: true,
+        inclusiveStart: true,
+      }),
+    );
   }
   return builder.finish();
 }
 
-/** Replace registered fenced blocks with a rendered card outside selection. */
+/** Replace registered fenced blocks with an interactive diagram canvas. */
 export function blockWidgets(dark: boolean): Extension {
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-
-      constructor(view: EditorView) {
-        this.decorations = buildDecorations(view, dark);
-      }
-
-      update(update: ViewUpdate): void {
-        if (
-          update.docChanged
-          || update.selectionSet
-          || update.viewportChanged
-          || syntaxTree(update.startState) !== syntaxTree(update.state)
-        ) {
-          this.decorations = buildDecorations(update.view, dark);
-        }
-      }
+  return StateField.define<DecorationSet>({
+    create(state) {
+      return buildDecorations(state, dark);
     },
-    { decorations: (plugin) => plugin.decorations },
-  );
+    update(decorations, transaction) {
+      if (
+        transaction.docChanged
+        || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
+      ) {
+        return buildDecorations(transaction.state, dark);
+      }
+      return decorations;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
 }
 
 /** Languages that currently render, for the insert menu and diagnostics. */

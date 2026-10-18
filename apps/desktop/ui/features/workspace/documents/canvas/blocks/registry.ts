@@ -6,7 +6,7 @@ export interface BlockRenderContext {
 }
 
 export type BlockRenderResult =
-  | { kind: 'svg'; svg: string }
+  | { kind: 'svg'; svg: string; width: number; height: number }
   | { kind: 'error'; message: string };
 
 export interface BlockModality {
@@ -14,12 +14,12 @@ export interface BlockModality {
   id: string;
   /** What the block header calls this, in the person's language. */
   label: string;
-  /** Render source to sanitised markup or a person-readable error. */
-  render(source: string, context: BlockRenderContext): Promise<BlockRenderResult>;
+  /** Render source synchronously to sanitised markup or a person-readable error. */
+  render(source: string, context?: BlockRenderContext): BlockRenderResult;
 }
 
-/** The maximum diagram source held and rendered in memory. */
-export const MAX_BLOCK_SOURCE_BYTES = 16 * 1024;
+/** The maximum diagram source held and rendered in memory (matches Pele's 50k limit). */
+export const MAX_BLOCK_SOURCE_BYTES = 50_000;
 
 const modalities = new Map<string, BlockModality>();
 

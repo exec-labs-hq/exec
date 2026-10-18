@@ -10,6 +10,7 @@
 @import '@astryxdesign/theme-neutral/theme.css';
 @import 'tailwindcss';
 @import './interaction.css';
+@import './mermaid-canvas.css';
 
 /**
  * index.css — the single source of truth for Exec desktop design values.
@@ -922,22 +923,10 @@
   border-radius: var(--radius-sm);
 }
 
-/* A fenced diagram fills its container; the SVG scales with it. */
+/* A fenced diagram hosts an interactive Pele canvas frame. */
 .exec-doc-diagram {
   margin: 18px 0 0;
-  padding: 14px;
   width: 100%;
-  overflow-x: auto;
-  background-color: var(--color-card);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-}
-
-.exec-doc-diagram > svg {
-  display: block;
-  width: 100%;
-  max-width: none !important;
-  height: auto;
 }
 
 .exec-doc-diagram-message {

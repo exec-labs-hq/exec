@@ -1,83 +1,78 @@
-/** Mermaid block modality, lazily loaded and configured from UI tokens. */
+/** Mermaid block modality powered synchronously by Pele and themed from CSS tokens. */
+import { PeleError, render } from 'pele';
+import { clearRenderCache, diagramFonts, renderBlockSync } from './renderQueue.js';
+import { registerModality, type BlockModality, type BlockRenderResult } from './registry.js';
 import { sanitizeSvg } from './sanitize.js';
-import { registerModality, type BlockRenderResult } from './registry.js';
 
-type MermaidApi = typeof import('mermaid')['default'];
+const RENDER_OPTIONS = {
+  // The canvas sizes the SVG itself for pan/zoom, so ask for the fixed pixel
+  // size instead of `max-width: 100%` and keep the layout independent of the
+  // widget width (no `maxWidth`, so no automatic switch to a vertical layout).
+  responsive: false,
+  // A link in the SVG would navigate the app's webview away from the editor,
+  // and a click is how the canvas starts a pan. Diagram links stay inert text.
+  links: false,
+  // Rendering runs on the main thread, in `toDOM` and on every debounced edit
+  // in the source panel. 1M caps dense diagrams while allowing 50k-character
+  // flowcharts (~600k characters of SVG).
+  outputLimit: 1_000_000,
+} as const;
 
-let loading: Promise<MermaidApi> | null = null;
-let loadedDark: boolean | null = null;
-let sequence = 0;
-
-function token(name: string): string {
-  if (typeof window === 'undefined') return '';
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+/** Deterministic FNV-1a prefix so two diagrams on a page never share `<title>`/`<desc>` IDs. */
+function idPrefix(source: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `pele-${(hash >>> 0).toString(36)}`;
 }
 
-function themeConfig(): Record<string, string> {
-  const foreground = token('--color-foreground');
-  const line = token('--color-border-strong');
-  const card = token('--color-card');
-  const muted = token('--color-muted');
-  const candidates: Record<string, string> = {
-    background: card,
-    primaryColor: muted,
-    primaryTextColor: foreground,
-    primaryBorderColor: line,
-    secondaryColor: token('--color-accent'),
-    tertiaryColor: card,
-    lineColor: line,
-    textColor: foreground,
-    mainBkg: muted,
-    nodeBorder: line,
-    clusterBkg: token('--color-background'),
-    clusterBorder: token('--color-border'),
-    titleColor: foreground,
-    edgeLabelBackground: card,
-  };
-  return Object.fromEntries(Object.entries(candidates).filter(([, value]) => value !== ''));
-}
-
-async function load(dark: boolean): Promise<MermaidApi> {
-  if (loading && loadedDark === dark) return loading;
-  loadedDark = dark;
-  loading = import('mermaid').then((module) => {
-    const mermaid = module.default;
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      htmlLabels: false,
-      flowchart: { htmlLabels: false, curve: 'basis' },
-      theme: 'base',
-      themeVariables: themeConfig(),
-      fontFamily: token('--font-sans-family') || undefined,
-      logLevel: 'fatal',
-    });
-    return mermaid;
-  });
-  return loading;
-}
-
-registerModality(['mermaid'], {
+const mermaidModality: BlockModality = {
   id: 'mermaid',
   label: 'Diagram',
-  async render(source, context): Promise<BlockRenderResult> {
-    const mermaid = await load(context.dark);
+  render(source): BlockRenderResult {
+    let rendered: ReturnType<typeof render>;
     try {
-      await mermaid.parse(source);
-    } catch {
-      return { kind: 'error', message: 'This diagram has a syntax error.' };
+      rendered = render(source, {
+        ...RENDER_OPTIONS,
+        ...diagramFonts(),
+        idPrefix: idPrefix(source),
+      });
+    } catch (error) {
+      if (error instanceof PeleError) {
+        return { kind: 'error', message: error.message };
+      }
+      console.error('Mermaid diagram failed to render', error);
+      const message = error instanceof Error ? error.message : String(error);
+      return { kind: 'error', message: `Unexpected error: ${message}` };
     }
 
-    sequence += 1;
-    const { svg } = await mermaid.render(`exec-diagram-${sequence}`, source);
-    const safe = sanitizeSvg(svg);
+    const safe = sanitizeSvg(rendered.svg);
     if (!safe) return { kind: 'error', message: 'This diagram could not be drawn.' };
-    return { kind: 'svg', svg: safe };
+    return {
+      kind: 'svg',
+      svg: safe,
+      width: rendered.width,
+      height: rendered.height,
+    };
   },
-});
+};
 
-/** Force the next render to initialise Mermaid for the current appearance. */
+registerModality(['mermaid'], mermaidModality);
+
+/** Synchronous cached Pele render for Mermaid diagrams. */
+export function renderMermaid(source: string): BlockRenderResult {
+  return renderBlockSync(mermaidModality, source);
+}
+
+/** Clear cached renders. */
+export function clearMermaidCache(): void {
+  clearRenderCache();
+}
+
+/** Force the next render to re-read diagram fonts if needed. */
 export function resetMermaidTheme(): void {
-  loading = null;
-  loadedDark = null;
+  // Pele colours diagrams with CSS custom properties (`var(--pele-*)`), so a
+  // theme switch recolours existing SVGs at paint time without invalidating the cache.
 }

@@ -140,7 +140,11 @@ export function MarkdownDocumentView({
         {mode === 'preview' ? (
           <div className="mx-auto flex min-h-full w-full flex-col pt-4" style={{ maxWidth: PROSE_WIDTH }}>
             {tab.content.trim().length > 0 ? (
-              <MarkdownPreview content={tab.content} onOpenLink={onOpenLink} />
+              <MarkdownPreview
+                content={tab.content}
+                onOpenLink={onOpenLink}
+                onChange={agentOwned ? undefined : onChange}
+              />
             ) : (
               <EmptyMarkdownDocument onEdit={() => setMode('developer')} />
             )}

@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
-import { MarkdownPreview } from '../MarkdownPreview.js';
+import { MarkdownLinkProvider, MarkdownPreview } from '../MarkdownPreview.js';
 
 const external = vi.hoisted(() => vi.fn());
 vi.mock('../../../../../platform/tauri/window.js', () => ({ openExternalUrl: external }));
@@ -39,4 +39,25 @@ test('without a browser port a link still opens externally', async () => {
     await click(host, 'Docs');
     expect(external).toHaveBeenCalledWith('https://example.com/a');
   } finally { await done(); }
+});
+
+test('MarkdownLinkProvider routes links to the built-in browser when onOpenLink prop is omitted', async () => {
+  external.mockClear();
+  const open = vi.fn();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(
+    <MarkdownLinkProvider value={open}>
+      <MarkdownPreview content="[Docs](https://example.com/a) and [Mail](mailto:a@b.co)" />
+    </MarkdownLinkProvider>,
+  ));
+  try {
+    await click(host, 'Docs');
+    expect(open).toHaveBeenCalledWith('https://example.com/a');
+    expect(external).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

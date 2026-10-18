@@ -162,3 +162,36 @@ test('a headless outline includes headings beyond the editor initial parse viewp
   assert.deepEqual(markdownStructure(content).headings.map((heading) => heading.address),
     ['s1', 's1/s1', 's1/s2', 's1/s2/s1']);
 });
+
+test('a fenced mermaid block renders synchronously through Pele without a placeholder', () => {
+  const html = render([
+    '# Architecture',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A[Markdown] --> B[Pele SVG]',
+    '```',
+    '',
+  ].join('\n'));
+
+  assert.match(html, /<figure class="exec-doc-diagram cm-mermaid-widget" aria-label="Diagram">/);
+  assert.match(html, /<svg[^>]*class="pele pele-flowchart"/);
+  assert.match(html, /Pele SVG/);
+  assert.ok(!html.includes('Drawing…'), 'synchronous Pele rendering never flashes a placeholder');
+});
+
+test('an invalid mermaid block renders its parse error as escaped text, never markup', () => {
+  const html = render([
+    '```mermaid',
+    'flowchart TD',
+    '  A --> B -->',
+    '  C[[[<img src=x onerror=alert(1)>',
+    '```',
+    '',
+  ].join('\n'));
+
+  assert.match(html, /Can\u2019t draw this diagram/);
+  assert.match(html, /Parse error on line 3/);
+  assert.ok(!html.includes('<img'), 'diagram source in error messages is never mounted as HTML');
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+});
