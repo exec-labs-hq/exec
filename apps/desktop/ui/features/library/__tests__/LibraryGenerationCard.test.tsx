@@ -37,6 +37,7 @@ test('clicking the image preview div triggers onOpen to open in workspace', asyn
     await act(async () => root.render(<LibraryGenerationCard item={item} location={undefined} opening={false} onOpen={onOpen} />));
     const imageContainer = host.querySelector<HTMLDivElement>('div[role="button"]');
     expect(imageContainer).not.toBeNull();
+    expect(imageContainer?.getAttribute('aria-label')).toBe('Preview image: Banner.png');
     await act(async () => imageContainer!.click());
     expect(onOpen).toHaveBeenCalledOnce();
   } finally { await act(async () => root.unmount()); host.remove(); }

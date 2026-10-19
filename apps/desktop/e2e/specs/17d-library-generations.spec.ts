@@ -23,6 +23,7 @@ test.describe('Library generated images', () => {
     const tabs = page.getByRole('tablist', { name: 'Library views' });
     await expect(tabs.getByRole('tab')).toHaveText(['Overview', /^Files/, 'Generations3', /^Artifacts/, /^Canvases/]);
     await expect(page.getByRole('button', { name: /^Open generation:/ })).toHaveCount(3);
+    await expect(page.getByRole('button', { name: /^Preview image:/ })).toHaveCount(3);
     const gallery = page.getByLabel('Generated media', { exact: true });
     await expect(gallery.locator('article')).toHaveCount(3);
     for (const image of await gallery.getByRole('img').all()) {
@@ -32,6 +33,7 @@ test.describe('Library generated images', () => {
     const projectName = tauriHost.state.workspace.repositories[0]!.name;
     await selectProject(page, projectName);
     await expect(page.getByRole('button', { name: /^Open generation:/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /^Preview image:/ })).toHaveCount(2);
     await expect(page.getByRole('radiogroup', { name: 'Filter by state' })).toHaveCount(0);
     const toggle = page.getByRole('button', { name: `Toggle ${projectName}`, exact: true });
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -40,17 +42,22 @@ test.describe('Library generated images', () => {
     await expect.poll(() => toggle.evaluate(element => getComputedStyle(element).backgroundImage)).toBe(background);
     await toggle.click();
     await expect(page.getByRole('button', { name: /^Open generation:/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Preview image:/ })).toHaveCount(0);
     await toggle.click();
     await expect(page.getByRole('button', { name: /^Open generation:/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /^Preview image:/ })).toHaveCount(2);
     await selectProject(page, 'All projects');
     const search = page.getByRole('searchbox', { name: 'Search Library', exact: true });
     await search.fill('mOuNtAiN');
     await expect(page.getByRole('button', { name: 'Open generation: mountain-poster.png, saved', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Preview image: mountain-poster.png', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Open generation:/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Preview image:/ })).toHaveCount(1);
     await search.fill('not-a-generated-image');
     await expect(page.getByText('No items match your search', { exact: true }).filter({ visible: true })).toBeVisible();
     await page.getByRole('button', { name: 'Clear search', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Open generation:/ })).toHaveCount(3);
+    await expect(page.getByRole('button', { name: /^Preview image:/ })).toHaveCount(3);
   });
 
   test('opens a saved output through the native image reader without changing the current chat', async ({ page, tauriHost }) => {
@@ -60,7 +67,7 @@ test.describe('Library generated images', () => {
     await openSeededWorkspace(page, 'Playwright Integration');
     await page.getByRole('button', { name: 'Library', exact: true }).click();
     await page.getByRole('tab', { name: /^Generations/ }).click();
-    await page.getByRole('button', { name: 'Open generation: coastal-sunrise.png, saved', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview image: coastal-sunrise.png', exact: true }).click();
     const image = page.getByRole('img', { name: 'coastal-sunrise.png', exact: true });
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => ({

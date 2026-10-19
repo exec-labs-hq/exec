@@ -20,7 +20,7 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
         ref={preview.ref}
         role={isInteractiveMedia ? undefined : 'button'}
         tabIndex={isSelectable ? 0 : undefined}
-        aria-label={isInteractiveMedia ? undefined : `Open generation: ${item.title}, ${item.state}`}
+        aria-label={isInteractiveMedia ? undefined : `Preview image: ${item.title}`}
         onClick={isSelectable ? onOpen : undefined}
         onKeyDown={isSelectable ? (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
