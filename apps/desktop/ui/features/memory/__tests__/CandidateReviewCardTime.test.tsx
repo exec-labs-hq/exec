@@ -37,5 +37,7 @@ describe('CandidateReviewCard', () => {
     }));
     expect(piHtml).toContain('alt="Pi"');
     expect(piHtml).toContain('pi.svg');
+    expect(piHtml).not.toContain('group-hover:text-primary');
+    expect(piHtml).toContain('type-caption font-semibold text-foreground');
   });
 });

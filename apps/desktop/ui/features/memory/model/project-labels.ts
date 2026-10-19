@@ -60,3 +60,12 @@ export function projectDisplayText(projects: readonly ProjectSummary[], projectI
   const label = projectLabels(projects).get(projectId);
   return label ? projectLabelText(label) : null;
 }
+
+/**
+ * The project's name alone, for a token on a row. Two projects can share a name; the row
+ * stays honest about that by showing the name, not by inventing an ID people never see.
+ */
+export function projectNameOf(projects: readonly ProjectSummary[], projectId: string | null | undefined): string | null {
+  if (!projectId) return null;
+  return projectLabels(projects).get(projectId)?.label ?? null;
+}

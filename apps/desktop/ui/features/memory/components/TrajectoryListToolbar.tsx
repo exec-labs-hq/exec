@@ -1,24 +1,7 @@
 import type { ReactNode } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { SearchGlyph, XGlyph } from '../../../components/icons/index.js';
-
-const AGENTS = [
-  { value: 'all', label: 'All agents' },
-  { value: 'claude_code', label: 'Claude Code' },
-  { value: 'codex', label: 'Codex' },
-  { value: 'pi', label: 'Pi' },
-  { value: 'opencode', label: 'OpenCode' },
-  { value: 'antigravity', label: 'Antigravity' },
-  { value: 'copilot', label: 'Copilot' },
-  { value: 'cursor', label: 'Cursor' },
-  { value: 'droid', label: 'Droid' },
-  { value: 'command_code', label: 'Command Code' },
-  { value: 'grok_build', label: 'Grok Build' },
-  { value: 'hermes', label: 'Hermes' },
-  { value: 'kimi_code', label: 'Kimi Code' },
-  { value: 'prime_agent', label: 'Prime Agent' },
-  { value: 'qwen_code', label: 'Qwen Code' },
-] as const;
+import { AgentFilter } from './AgentFilter.js';
 
 export interface TrajectoryListToolbarProps {
   projectSelector?: ReactNode;
@@ -36,19 +19,9 @@ export function TrajectoryListToolbar({
   onAgentFilterChange,
 }: TrajectoryListToolbarProps): React.JSX.Element {
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {projectSelector}
-        <select
-          value={agentFilter}
-          onChange={(event) => onAgentFilterChange(event.target.value)}
-          aria-label="Filter by agent"
-          className="h-9 cursor-pointer rounded-sm border border-border bg-card px-3 type-caption font-medium text-foreground shadow-panel outline-none transition-colors interactive-surface focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {AGENTS.map((agent) => <option key={agent.value} value={agent.value}>{agent.label}</option>)}
-        </select>
-      </div>
-      <div className="relative flex w-full items-center">
+    <div className="flex flex-wrap items-center gap-2.5 sm:flex-nowrap">
+      {projectSelector}
+      <div className="relative flex min-w-0 flex-1 items-center">
         <span className="pointer-events-none absolute left-3 text-muted-foreground">
           <Icon icon={SearchGlyph} size="xsm" color="inherit" />
         </span>
@@ -72,6 +45,7 @@ export function TrajectoryListToolbar({
           </button>
         )}
       </div>
+      <AgentFilter value={agentFilter} onChange={onAgentFilterChange} />
     </div>
   );
 }

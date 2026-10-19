@@ -1,6 +1,4 @@
 import { useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { BackGlyph } from '../../../components/icons/index.js';
 import type { ContentLevel, SourceDescriptor, SourceMcpConfigResult } from '../model/types.js';
 import {
   SettingsButton,
@@ -13,6 +11,7 @@ import { HarnessIcon } from '../../agents/HarnessIcon.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
 import { SourceMemoryTools } from '../components/SourceMemoryTools.js';
 import { formatBytes, formatCount } from '../model/format.js';
+import { BackLink } from '../components/BackLink.js';
 
 export interface SourceDetailScreenProps {
   source: SourceDescriptor;
@@ -71,14 +70,7 @@ export function SourceDetailScreen({
 
   return (
     <div className="flex flex-col gap-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="flex items-center gap-1.5 self-start type-button text-muted-foreground transition-colors interactive-surface hover:text-foreground"
-      >
-        <Icon icon={BackGlyph} size="xsm" color="inherit" />
-        Memory sources
-      </button>
+      <BackLink label="Memory sources" onClick={onBack} />
 
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">

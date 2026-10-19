@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::chat_processing::ChatProcessing;
 use crate::errors::MemoryProtocolError;
 use crate::events::MemoryEvent;
 use crate::processing::{ProcessingStatus, ProjectSummary};
@@ -37,6 +38,7 @@ pub enum MemoryResult {
     CurationStep(CurationStep),
     CurationWorkAvailable(bool),
     ProcessingStatus(ProcessingStatus),
+    ChatProcessing(Vec<ChatProcessing>),
     Ack,
     MemorySettings(MemorySettings),
 

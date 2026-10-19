@@ -23,7 +23,7 @@ const READY_AGENT = {
   models: [{ id: 'gpt-5', displayName: 'GPT-5', isDefault: true }],
 };
 const DISABLED_AGENT = { ...READY_AGENT, harnessId: 'claude', enabled: false };
-const NOT_READY_AGENT = { ...READY_AGENT, harnessId: 'droid', readiness: 'missing' };
+const NOT_READY_AGENT = { ...READY_AGENT, harnessId: 'hermes', readiness: 'missing' };
 
 /** What the host answers, read in order. `null` means it does not answer. */
 const state = vi.hoisted(() => ({ answers: [] as Array<unknown[] | null>, reads: 0 }));

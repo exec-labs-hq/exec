@@ -10,13 +10,11 @@ vi.mock('../runtime/useCandidateReview.js', () => ({
   useCandidateReview: () => ({ candidates: [], pendingCount: 0, loading: false, loadingMore: false, hasMore: false, error: null,
     refresh: vi.fn(), loadMore: vi.fn(), approve: vi.fn(), dismiss: vi.fn() }),
 }));
-vi.mock('../runtime/useProcessing.js', () => ({
-  useProcessing: () => ({ status: null, loading: false, error: null, process: vi.fn(), retry: vi.fn(), dismiss: vi.fn() }),
-}));
 vi.mock('../runtime/useSources.js', () => ({
   useSources: () => ({ sources: [], toggleSource: vi.fn(), setContentLevel: vi.fn(), purgeSource: vi.fn(), setupMcp: vi.fn(), syncSource: vi.fn() }),
 }));
 vi.mock('../screens/MemorySearchScreen.js', () => ({ MemorySearchScreen: ({ projectSelector }: { projectSelector?: ReactNode }) => <div>{projectSelector}</div> }));
+vi.mock('../screens/ProcessingScreen.js', () => ({ ProcessingScreen: ({ projectSelector }: { projectSelector?: ReactNode }) => <div>{projectSelector}</div> }));
 vi.mock('../screens/ReviewQueueScreen.js', () => ({ ReviewQueueScreen: ({ projectSelector }: { projectSelector?: ReactNode }) => <div>{projectSelector}</div> }));
 vi.mock('../screens/TrajectoryListScreen.js', () => ({ TrajectoryListScreen: ({ projectSelector }: { projectSelector?: ReactNode }) => <div>{projectSelector}</div> }));
 

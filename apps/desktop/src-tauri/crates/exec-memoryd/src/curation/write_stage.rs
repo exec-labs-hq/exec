@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::checkpoint::{self, Checkpoint};
 use super::gates::CurationGates;
-use super::{report_token, story, tagging, writer_request};
+use super::{report_token, story, tagging, terminal, writer_request};
 
 pub const L4: &str = "l4";
 
@@ -89,7 +89,8 @@ pub fn request_l4(
         .and_then(|value| value.data.get("story"))
         .cloned()
     else {
-        return invalid_stage(conn, job_id);
+        terminal::fail_invalid_stage(conn, job_id)?;
+        return Ok(CurationStep::Idle { retry_in_ms: 250 });
     };
     let settings = crate::db::queries_settings::get_settings(conn)?;
     let Some(request) = writer_request::build(conn, job_id.into(), story, &settings)? else {
@@ -129,16 +130,6 @@ fn project_scope(
         )
         .map_err(internal)?;
     Ok(project_id.filter(|id| !id.is_empty()))
-}
-
-fn invalid_stage(conn: &Connection, job_id: &str) -> Result<CurationStep, MemoryProtocolError> {
-    conn.execute(
-        "UPDATE sync_queue SET status = 'failed', diagnostic_code = 'invalid_curation_stage',
-                lease_owner = NULL, lease_expiry = NULL, updated_at = unixepoch() WHERE id = ?1",
-        [job_id],
-    )
-    .map_err(internal)?;
-    Ok(CurationStep::Idle { retry_in_ms: 250 })
 }
 
 fn internal(error: impl ToString) -> MemoryProtocolError {

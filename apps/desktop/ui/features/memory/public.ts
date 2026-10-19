@@ -29,6 +29,5 @@ export { useMemoryArchive } from './runtime/useMemoryArchive.js';
 export { useCandidateReview } from './runtime/useCandidateReview.js';
 export { useTrajectoryList } from './runtime/useTrajectoryList.js';
 export { useSources } from './runtime/useSources.js';
-export { useProcessing } from './runtime/useProcessing.js';
 export { MemoryListSkeleton, MemoryDetailSkeleton } from './components/MemoryListSkeleton.js';
 export type { MemoryListSkeletonProps } from './components/MemoryListSkeleton.js';

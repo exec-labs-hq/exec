@@ -1,5 +1,7 @@
 //! One bounded, read-only catalog for a Store-authorized checkout.
 mod directory;
+mod generations;
+pub use generations::{list_library_generations, LibraryGeneration, LibraryGenerations};
 #[cfg(test)]
 mod tests;
 

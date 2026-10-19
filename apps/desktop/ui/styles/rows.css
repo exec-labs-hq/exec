@@ -1,0 +1,9 @@
+/* A hairline between consecutive rows, none after the last.
+   Tailwind's divide-y counts every child, and Astryx renders each tooltip as a hidden
+   `role="tooltip"` sibling of the rows. That made the last real row look like it had a
+   second border under it. This rule skips those nodes, so only real rows are divided. */
+@utility divide-rows {
+  & > :not([role='tooltip']) ~ :not([role='tooltip']) {
+    border-top: 1px solid var(--color-border);
+  }
+}

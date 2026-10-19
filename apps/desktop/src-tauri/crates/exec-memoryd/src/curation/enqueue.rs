@@ -25,8 +25,6 @@ const LOOKAHEAD: usize = 200;
 struct SweepTrajectory {
     id: String,
     event_count: i64,
-    judged_at: Option<i64>,
-    judged_event_count: Option<i64>,
     judged_fingerprint: Option<String>,
 }
 
@@ -46,6 +44,8 @@ pub async fn run_sweeper(db: Arc<DbHandle>, mut shutdown: ShutdownSignal) {
 }
 
 /// Evaluates at most `LOOKAHEAD` quiet trajectories and fills only the available queue room.
+/// The window holds only chats that could be queued, so chats already judged and unchanged
+/// never push older unprocessed chats out of it.
 pub fn sweep_once(conn: &mut Connection, now: i64) -> Result<usize, MemoryProtocolError> {
     let active: i64 = conn
         .query_row(
@@ -67,29 +67,17 @@ pub fn sweep_once(conn: &mut Connection, now: i64) -> Result<usize, MemoryProtoc
         if trajectory.judged_fingerprint.as_deref() == Some(&fingerprint) {
             continue;
         }
-        if trajectory.judged_at.is_some()
-            && (now - trajectory.judged_at.unwrap_or(now) < REPROCESS_GAP
-                || trajectory.event_count - trajectory.judged_event_count.unwrap_or(0)
-                    < MIN_NEW_EVENTS)
-        {
-            continue;
-        }
         match evaluate(&events) {
             FilterResult::Skip(reason) => {
                 mark_skipped(conn, &trajectory, &fingerprint, reason, now)?
             }
-            FilterResult::Points(points) => scored.push((points, trajectory.id, fingerprint)),
+            FilterResult::Points(points) => scored.push((points, trajectory.id)),
         }
     }
 
     scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
-    for (points, trajectory_id, fingerprint) in scored.iter().take(room) {
-        let job_id = enqueue_curation(conn, trajectory_id, *points)?;
-        conn.execute(
-            "UPDATE sync_queue SET chat_fingerprint = ?1, updated_at = ?2 WHERE id = ?3",
-            params![fingerprint, now, job_id],
-        )
-        .map_err(internal)?;
+    for (points, trajectory_id) in scored.iter().take(room) {
+        enqueue_curation(conn, trajectory_id, *points)?;
         conn.execute(
             "UPDATE trajectories SET scan_points = ?1 WHERE id = ?2",
             params![points, trajectory_id],
@@ -171,11 +159,17 @@ fn select_candidates(
         .prepare(
             "SELECT id,
                     (SELECT COUNT(*) FROM trajectory_events e WHERE e.trajectory_id = t.id AND e.is_active = 1),
-                    last_event_at, completed_hint_at, judged_at, judged_event_count, judged_fingerprint
+                    judged_fingerprint
              FROM trajectories t
              WHERE last_event_at IS NOT NULL
+               AND processing_hold IS NULL
                AND ((completed_hint_at IS NOT NULL AND last_event_at <= ?1 - ?2)
                     OR last_event_at <= ?1 - ?3)
+               AND (judged_at IS NULL OR (
+                    last_event_at > judged_at AND judged_at <= ?1 - ?5
+                    AND (SELECT COUNT(*) FROM trajectory_events e
+                         WHERE e.trajectory_id = t.id AND e.is_active = 1)
+                        - COALESCE(judged_event_count, 0) >= ?6))
                AND NOT EXISTS (
                     SELECT 1 FROM sync_queue q WHERE q.subject_id = t.id
                       AND q.work_kind = 'curate_trajectory'
@@ -187,14 +181,19 @@ fn select_candidates(
         .map_err(internal)?;
     let trajectories = statement
         .query_map(
-            params![now, QUIET_AFTER_SIGNAL, IDLE_AFTER, LOOKAHEAD as i64],
+            params![
+                now,
+                QUIET_AFTER_SIGNAL,
+                IDLE_AFTER,
+                LOOKAHEAD as i64,
+                REPROCESS_GAP,
+                MIN_NEW_EVENTS
+            ],
             |row| {
                 Ok(SweepTrajectory {
                     id: row.get(0)?,
                     event_count: row.get(1)?,
-                    judged_at: row.get(4)?,
-                    judged_event_count: row.get(5)?,
-                    judged_fingerprint: row.get(6)?,
+                    judged_fingerprint: row.get(2)?,
                 })
             },
         )
@@ -247,7 +246,9 @@ fn mark_skipped(
     let result_json = serde_json::json!({ "gate_reason": reason }).to_string();
     conn.execute(
         "UPDATE trajectories SET judged_fingerprint = ?1, judged_event_count = ?2,
-                judged_at = ?3, judgement_json = ?4, scan_points = 0 WHERE id = ?5",
+                judged_at = ?3, judgement_json = ?4, scan_points = 0,
+                processing_hold = NULL, processing_hold_code = NULL, processing_hold_at = NULL
+          WHERE id = ?5",
         params![
             fingerprint,
             trajectory.event_count,

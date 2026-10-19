@@ -152,8 +152,8 @@ export function LibraryFilesExplorer({
           <>
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card/80 px-5 py-3">
               <div className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold tracking-tight text-foreground">{selectedItem.title}</span>
-                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground/80">{normalizeLibraryPath(selectedItem.relativePath) || 'Unsaved markdown draft'}</p>
+                <span className="block truncate type-caption font-semibold text-foreground">{selectedItem.title}</span>
+                <p className="mt-0.5 truncate type-hint normal-case tracking-normal text-muted-foreground">{normalizeLibraryPath(selectedItem.relativePath) || 'Unsaved markdown draft'}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {selectedLocation && (
@@ -173,7 +173,7 @@ export function LibraryFilesExplorer({
               ) : isMarkdownFile(selectedItem) ? (
                 <MarkdownPreview content={preview.previewText || `*${selectedItem.title}*`} onOpenLink={href => void openExternalUrl(href)} />
               ) : (
-                <pre className="overflow-x-auto rounded-sm border border-border bg-background/60 p-4 font-mono text-xs leading-relaxed text-foreground">
+                <pre className="overflow-x-auto rounded-sm border border-border bg-background/60 p-4 type-mono text-foreground">
                   {preview.previewText || `// ${normalizeLibraryPath(selectedItem.relativePath) || selectedItem.title}`}
                 </pre>
               )}

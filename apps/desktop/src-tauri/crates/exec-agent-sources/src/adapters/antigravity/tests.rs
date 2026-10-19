@@ -121,3 +121,95 @@ fn test_discover_and_scan_real_antigravity_brain_layout() {
     );
     assert!(cursor.is_some(), "Cursor must be produced");
 }
+
+/// `<root>/brain/<conversation>/.system_generated/logs/transcript.jsonl`, with the
+/// `conversation_summaries.db` Antigravity keeps beside `brain/`.
+mod workspace_from_summaries {
+    use rusqlite::Connection;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use tempfile::tempdir;
+
+    use super::super::parse::parse_transcript_file;
+
+    const CONVERSATION: &str = "01a071f4";
+    const TOOL_CALL: &str = r#"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","content":"Reading.","created_at":"2026-09-27T10:01:00Z","tool_calls":[{"name":"view_file","args":{"AbsolutePath":"/elsewhere/notes/todo.md"}}]}"#;
+    const PROMPT: &str = r#"{"step_index":0,"source":"USER","type":"USER_INPUT","content":"Fix the bug","created_at":"2026-09-27T10:00:00Z"}"#;
+
+    fn transcript(root: &Path, lines: &[&str]) -> PathBuf {
+        let dir = root
+            .join("brain")
+            .join(CONVERSATION)
+            .join(".system_generated")
+            .join("logs");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("transcript.jsonl");
+        fs::write(&file, lines.join("\n") + "\n").unwrap();
+        file
+    }
+
+    fn summaries(root: &Path, workspace_uris: &str) {
+        let conn = Connection::open(root.join("conversation_summaries.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT '', workspace_uris text NOT NULL);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO conversation_summaries (conversation_id, workspace_uris) VALUES (?1, ?2)",
+            rusqlite::params![CONVERSATION, workspace_uris],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_workspace_the_app_recorded_beats_a_guess_from_tool_paths() {
+        let dir = tempdir().unwrap();
+        summaries(dir.path(), r#"["file:///Users/me/Desktop/vox"]"#);
+        let file = transcript(dir.path(), &[PROMPT, TOOL_CALL]);
+        let (t, _) = parse_transcript_file(&file, CONVERSATION, 0).unwrap();
+        assert_eq!(t.project_hint.as_deref(), Some("/Users/me/Desktop/vox"));
+        assert_eq!(
+            t.workspace_paths,
+            vec!["/Users/me/Desktop/vox", "/elsewhere/notes"]
+        );
+    }
+
+    #[test]
+    fn a_recorded_workspace_is_decoded_from_its_file_uri() {
+        let dir = tempdir().unwrap();
+        summaries(
+            dir.path(),
+            r#"["file:///Users/me/Repo%27s/App","https://example.com/not-a-folder"]"#,
+        );
+        let file = transcript(dir.path(), &[PROMPT]);
+        let (t, _) = parse_transcript_file(&file, CONVERSATION, 0).unwrap();
+        assert_eq!(
+            t.workspace_paths,
+            vec!["/Users/me/Repo's/App"],
+            "only file URIs are folders"
+        );
+    }
+
+    #[test]
+    fn with_no_summary_the_tool_paths_are_still_the_fallback() {
+        let dir = tempdir().unwrap();
+        let file = transcript(dir.path(), &[PROMPT, TOOL_CALL]);
+        let (t, _) = parse_transcript_file(&file, CONVERSATION, 0).unwrap();
+        assert_eq!(t.project_hint.as_deref(), Some("/elsewhere/notes"));
+    }
+
+    #[test]
+    fn a_conversation_missing_from_the_summaries_falls_back_the_same_way() {
+        let dir = tempdir().unwrap();
+        summaries(dir.path(), "[]");
+        let conn = Connection::open(dir.path().join("conversation_summaries.db")).unwrap();
+        conn.execute(
+            "UPDATE conversation_summaries SET conversation_id = 'other'",
+            [],
+        )
+        .unwrap();
+        let file = transcript(dir.path(), &[PROMPT, TOOL_CALL]);
+        let (t, _) = parse_transcript_file(&file, CONVERSATION, 0).unwrap();
+        assert_eq!(t.project_hint.as_deref(), Some("/elsewhere/notes"));
+    }
+}

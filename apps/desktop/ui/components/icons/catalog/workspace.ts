@@ -1,5 +1,6 @@
 import type { IconType } from '@astryxdesign/core/Icon';
 import {
+  Activity,
   Archive,
   ArrowUp,
   AudioLines,
@@ -7,6 +8,7 @@ import {
   Boxes,
   CalendarClock,
   Check,
+  Clock,
   Code2,
   FastForward,
   FileCode,
@@ -71,6 +73,8 @@ export const CreatePullRequestGlyph: IconType = GitPullRequestCreate;
 export const GitHubGlyph: IconType = Github;
 export const ThreadsGlyph: IconType = Waypoints;
 export const RecentsGlyph: IconType = History;
+export const ClockGlyph: IconType = Clock;
+export const ActivityGlyph: IconType = Activity;
 export const TasksGlyph: IconType = ListTodo;
 export const PlanGlyph: IconType = ListTodo;
 export const LoopGlyph: IconType = Orbit;

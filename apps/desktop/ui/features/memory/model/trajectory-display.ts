@@ -1,6 +1,5 @@
 import type { SettingsStatusTone } from '../../settings/public.js';
 import { formatMemoryAgentName } from './agent-name.js';
-import { parseTrajectoryJudgement, skippedReasonTooltip } from './trajectory-judgement.js';
 import type { TrajectoryRecord } from './types.js';
 
 export interface TrajectoryOutcomeView {
@@ -60,25 +59,8 @@ export function trajectoryOutcome(outcome: string): TrajectoryOutcomeView {
   return OUTCOMES.find((entry) => entry.values.includes(value))?.view ?? NOT_REPORTED;
 }
 
-/** Resolves the honest single-word status token and tooltip description for a trajectory. */
-export function resolveTrajectoryStatus(
-  trajectory: Pick<TrajectoryRecord, 'judged_at' | 'judgement' | 'coverage' | 'outcome'>,
-): TrajectoryOutcomeView {
-  const judgement = parseTrajectoryJudgement(trajectory.judgement);
-  if (judgement?.gateReason !== undefined) {
-    return {
-      label: 'Skipped',
-      tone: 'neutral',
-      description: skippedReasonTooltip(judgement.gateReason),
-    };
-  }
-  if (trajectory.judged_at) {
-    return {
-      label: 'Reviewed',
-      tone: 'success',
-      description: 'This session has been reviewed for memory lessons.',
-    };
-  }
+/** How the session itself ended, or how much of it was collected. Processing state lives elsewhere. */
+export function sessionStatus(trajectory: Pick<TrajectoryRecord, 'coverage' | 'outcome'>): TrajectoryOutcomeView {
   if (trajectory.coverage === 'partial') {
     return { label: 'Partial', tone: 'attention', description: 'Only part of this session was collected.' };
   }

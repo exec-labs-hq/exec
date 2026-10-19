@@ -61,7 +61,7 @@ export function SettingsGroup({
           {action && <span className="shrink-0">{action}</span>}
         </div>
       )}
-      <div className={`${overflowVisible ? 'overflow-visible' : 'overflow-hidden'} rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border`}>
+      <div className={`${overflowVisible ? 'overflow-visible' : 'overflow-hidden'} rounded-card border border-border bg-card/60 shadow-inset-hairline divide-rows`}>
         {children}
       </div>
     </section>

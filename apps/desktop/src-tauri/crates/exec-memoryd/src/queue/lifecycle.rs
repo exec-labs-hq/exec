@@ -131,6 +131,8 @@ pub fn set_blocked(
 }
 
 /// Requeue malformed curation output without allowing a persistent bad chat to spin.
+/// Returns whether the attempt was queued again; an exhausted one fails and is
+/// held so the background scan leaves the chat alone.
 pub fn fail_or_requeue(
     conn: &mut Connection,
     job_id: &str,
@@ -149,21 +151,20 @@ pub fn fail_or_requeue(
         return Ok(false);
     };
     let next_attempt = attempts + 1;
-    let (status, not_before) = if next_attempt < maximum {
-        ("queued", now + 60)
-    } else {
-        ("failed", now)
-    };
+    if next_attempt >= maximum {
+        crate::curation::terminal::fail(conn, job_id, error, Some(next_attempt))?;
+        return Ok(false);
+    }
     let changed = conn
         .execute(
-            "UPDATE sync_queue SET status = ?1, attempt_count = ?2, not_before = ?3,
-                    diagnostic_code = ?4, last_error_at = ?5, lease_owner = NULL,
-                    lease_expiry = NULL, updated_at = ?5
-             WHERE id = ?6 AND status IN ('leased', 'running')",
-            params![status, next_attempt, not_before, error, now, job_id],
+            "UPDATE sync_queue SET status = 'queued', attempt_count = ?1, not_before = ?2,
+                    diagnostic_code = ?3, last_error_at = ?4, lease_owner = NULL,
+                    lease_expiry = NULL, updated_at = ?4
+             WHERE id = ?5 AND status IN ('leased', 'running')",
+            params![next_attempt, now + 60, error, now, job_id],
         )
         .map_err(|cause| MemoryProtocolError::Internal(cause.to_string()))?;
-    Ok(changed > 0 && status == "queued")
+    Ok(changed > 0)
 }
 
 pub fn mark_source_degraded(

@@ -12,7 +12,6 @@ export const HARNESS_DISPLAY_NAMES: Record<string, string> = {
   command_code: "Command Code",
   hermes: "Hermes",
   qwen_code: "Qwen Code",
-  droid: "Droid",
   prime_agent: "Prime Agent",
   mistral_vibe: "Mistral Vibe",
   cursor: "Cursor",

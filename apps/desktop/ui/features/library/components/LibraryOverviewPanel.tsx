@@ -6,6 +6,7 @@ import {
 } from '../../../components/SemanticToken.js';
 import {
   ArtifactsGlyph,
+  BrainstormModeGlyph,
   CanvasGlyph,
   ChevronRightGlyph,
   DocumentGlyph,
@@ -24,6 +25,7 @@ function buildStatCards(stats: LibraryOverviewStats): ReadonlyArray<{
   icon: typeof FolderGlyph;
   tokens: ReadonlyArray<{ label: string; tone: SemanticTokenTone }>;
 }> {
+  const savedGenerations = Math.max(0, stats.generationCount - stats.draftGenerationCount);
   const savedArtifacts = Math.max(0, stats.artifactCount - stats.draftArtifactCount);
   const savedCanvases = Math.max(0, stats.canvasCount - stats.draftCanvasCount);
   const otherFiles = Math.max(0, stats.fileCount - stats.markdownCount);
@@ -41,6 +43,15 @@ function buildStatCards(stats: LibraryOverviewStats): ReadonlyArray<{
       tokens: [
         { label: `${stats.markdownCount} markdown`, tone: 'neutral' },
         ...(otherFiles > 0 ? [{ label: `${otherFiles} config`, tone: 'neutral' as const }] : []),
+      ],
+    },
+    {
+      label: 'Generations',
+      value: stats.generationCount,
+      icon: BrainstormModeGlyph,
+      tokens: [
+        { label: `${savedGenerations} saved`, tone: 'neutral' },
+        ...(stats.draftGenerationCount > 0 ? [{ label: `${stats.draftGenerationCount} draft`, tone: 'warning' as const }] : []),
       ],
     },
     {
@@ -92,7 +103,7 @@ export function LibraryOverviewPanel({
 
   return (
     <div className="flex flex-col gap-6 [&>section]:mt-0">
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
         {statCards.map(card => (
           <div key={card.label} className="flex min-h-[112px] flex-col justify-between gap-3 rounded-card border border-border bg-card/60 p-4 shadow-inset-hairline">
             <div className="flex items-center justify-between gap-2 text-muted-foreground">
@@ -142,10 +153,10 @@ export function LibraryOverviewPanel({
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border/60 bg-muted/60 text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
                         <Icon icon={FolderGlyph} size="sm" color="inherit" />
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium tracking-tight text-foreground">{project.repositoryName}</span>
+                      <span className="min-w-0 flex-1 truncate type-caption font-semibold text-foreground">{project.repositoryName}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-                      {updated && <span className="text-xs tabular-nums text-muted-foreground/70">{updated}</span>}
+                      {updated && <span className="type-hint normal-case tracking-normal tabular-nums text-muted-foreground">{updated}</span>}
                       <span className="flex size-5 items-center justify-center text-muted-foreground/60 transition-transform duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
                         <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
                       </span>
@@ -153,6 +164,7 @@ export function LibraryOverviewPanel({
                   </span>
                   <span className="flex flex-wrap items-center gap-2">
                     <SemanticToken tone="neutral" icon={<Icon icon={DocumentGlyph} size="xsm" color="inherit" />} label={`${project.fileCount} ${project.fileCount === 1 ? 'file' : 'files'}`} />
+                    <SemanticToken tone="neutral" icon={<Icon icon={BrainstormModeGlyph} size="xsm" color="inherit" />} label={`${project.generationCount} ${project.generationCount === 1 ? 'generation' : 'generations'}`} />
                     <SemanticToken tone="neutral" icon={<Icon icon={ArtifactsGlyph} size="xsm" color="inherit" />} label={`${project.artifactCount} ${project.artifactCount === 1 ? 'artifact' : 'artifacts'}`} />
                     <SemanticToken tone="neutral" icon={<Icon icon={CanvasGlyph} size="xsm" color="inherit" />} label={`${project.canvasCount} ${project.canvasCount === 1 ? 'canvas' : 'canvases'}`} />
                   </span>
@@ -175,7 +187,7 @@ export function LibraryOverviewPanel({
             />
           ))
         ) : (
-          <SettingsEmpty title="No items in your Library yet" description="Artifacts, canvases, and project markdown files appear here as you work." />
+          <SettingsEmpty title="No items in your Library yet" description="Files, generations, artifacts, and canvases appear here as you work." />
         )}
       </SettingsGroup>
     </div>

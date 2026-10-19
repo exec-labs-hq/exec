@@ -1,12 +1,15 @@
 import { memo } from 'react';
-import type { ProcessingState } from '../model/processing.js';
+import type { ChatProcessing } from '../model/chat-processing.js';
 import type { TrajectoryRecord } from '../model/types.js';
 import { TrajectoryRow } from './TrajectoryRow.js';
 
 export interface TrajectoryListRowProps {
   trajectory: TrajectoryRecord;
+  /** Only in lists that span projects: the name, or `null` for a chat with none. */
   projectName?: string | null;
-  processingState?: ProcessingState | null;
+  processing?: ChatProcessing;
+  pending?: boolean;
+  disabled?: boolean;
   onOpen: (trajectoryId: string) => void;
   onProcess?: (trajectoryId: string) => void;
 }
@@ -19,7 +22,9 @@ export interface TrajectoryListRowProps {
 export const TrajectoryListRow = memo(function TrajectoryListRow({
   trajectory,
   projectName,
-  processingState,
+  processing,
+  pending,
+  disabled,
   onOpen,
   onProcess,
 }: TrajectoryListRowProps): React.JSX.Element {
@@ -27,7 +32,9 @@ export const TrajectoryListRow = memo(function TrajectoryListRow({
     <TrajectoryRow
       trajectory={trajectory}
       projectName={projectName}
-      processingState={processingState}
+      processing={processing}
+      pending={pending}
+      disabled={disabled}
       onClick={() => onOpen(trajectory.id)}
       onProcess={onProcess ? () => onProcess(trajectory.id) : undefined}
     />

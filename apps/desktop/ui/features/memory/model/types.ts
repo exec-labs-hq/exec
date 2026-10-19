@@ -1,4 +1,5 @@
 /** Domain types mirroring exec-memory-protocol models and operations. */
+import type { ChatProcessing } from './chat-processing.js';
 
 export type MemoryScopeKind = 'project' | 'user_global';
 
@@ -201,6 +202,8 @@ export interface TrajectoryRecord {
   scan_points?: number | null;
   judgement?: unknown | null;
   judged_at?: number | null;
+  /** Where memory processing stands for this chat. */
+  processing?: ChatProcessing | null;
 }
 
 export interface TrajectoryEventRecord {

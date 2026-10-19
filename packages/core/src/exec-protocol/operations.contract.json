@@ -879,6 +879,12 @@
       "area": "filesystem"
     },
     {
+      "name": "library_list_generations",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "load_tasks",
       "scope": "core",
       "lane": "unary",
@@ -975,6 +981,12 @@
       "area": "memory"
     },
     {
+      "name": "memory_chat_processing",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
       "name": "memory_conflict_resolve",
       "scope": "core",
       "lane": "unary",
@@ -1024,12 +1036,6 @@
     },
     {
       "name": "memory_overview",
-      "scope": "core",
-      "lane": "unary",
-      "area": "memory"
-    },
-    {
-      "name": "memory_processing_dismiss",
       "scope": "core",
       "lane": "unary",
       "area": "memory"
@@ -1144,6 +1150,12 @@
     },
     {
       "name": "memory_trajectory_process",
+      "scope": "core",
+      "lane": "unary",
+      "area": "memory"
+    },
+    {
+      "name": "memory_trajectory_skip",
       "scope": "core",
       "lane": "unary",
       "area": "memory"

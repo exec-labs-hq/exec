@@ -163,6 +163,9 @@ pub struct TrajectoryRecord {
     /// The completed L1-L3 result. It is already redacted before persistence.
     pub judgement: Option<serde_json::Value>,
     pub judged_at: Option<i64>,
+    /// Where memory processing stands for this chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processing: Option<crate::chat_processing::ChatProcessing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

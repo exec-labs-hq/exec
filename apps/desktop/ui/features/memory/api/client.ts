@@ -1,5 +1,5 @@
 /**
- * Typed Tauri IPC client wrappers for the 24 unary memory operations.
+ * Typed Tauri IPC client wrappers for the 27 unary memory operations.
  */
 
 import { invokeFinite } from '../../../platform/tauri/client.js';
@@ -29,6 +29,7 @@ import type {
   TrajectoryPage,
 } from '../model/types.js';
 import type { MemorySettings, MemorySettingsPatch } from '../model/settings.js';
+import type { ChatProcessing } from '../model/chat-processing.js';
 import type { ProcessingStatus } from '../model/processing.js';
 
 export const fetchMemoryOverview = (): Promise<MemoryOverview> =>
@@ -212,11 +213,15 @@ export const updateMemorySettings = (patch: MemorySettingsPatch): Promise<Memory
 export const getProcessingStatus = (projectId?: string | null): Promise<ProcessingStatus> =>
   invokeFinite<ProcessingStatus>('memory_processing_status', { project_id: projectId ?? null });
 
-export const retryProcessing = (jobId?: string | null): Promise<void> =>
-  invokeFinite<void>('memory_processing_retry', { job_id: jobId ?? null });
+export const retryIndexJob = (jobId: string): Promise<void> =>
+  invokeFinite<void>('memory_processing_retry', { job_id: jobId });
 
-export const dismissProcessing = (jobId: string): Promise<void> =>
-  invokeFinite<void>('memory_processing_dismiss', { job_id: jobId });
+export const getChatProcessing = (trajectoryIds: readonly string[]): Promise<ChatProcessing[]> =>
+  invokeFinite<ChatProcessing[]>('memory_chat_processing', { trajectory_ids: trajectoryIds });
 
-export const processTrajectory = (trajectoryId: string): Promise<void> =>
-  invokeFinite<void>('memory_trajectory_process', { trajectory_id: trajectoryId });
+/** Starts the chat now. The answer is the chat's new state, so callers never guess it. */
+export const processTrajectory = (trajectoryId: string): Promise<ChatProcessing> =>
+  invokeFinite<ChatProcessing>('memory_trajectory_process', { trajectory_id: trajectoryId });
+
+export const skipTrajectory = (trajectoryId: string): Promise<ChatProcessing> =>
+  invokeFinite<ChatProcessing>('memory_trajectory_skip', { trajectory_id: trajectoryId });

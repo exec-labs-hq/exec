@@ -20,7 +20,7 @@ export function LowConfidenceSection({ count, incomplete, children }: LowConfide
   const panelId = useId();
   return (
     <section>
-      <div className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
+      <div className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-rows">
         <button
           type="button"
           aria-expanded={open}
@@ -44,7 +44,7 @@ export function LowConfidenceSection({ count, incomplete, children }: LowConfide
             </span>
           </span>
         </button>
-        {open ? <div id={panelId} className="divide-y divide-border">{children}</div> : null}
+        {open ? <div id={panelId} className="divide-rows">{children}</div> : null}
       </div>
     </section>
   );

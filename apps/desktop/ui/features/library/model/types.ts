@@ -1,7 +1,7 @@
 import type { SemanticTokenTone } from '../../../components/SemanticToken.js';
 
-export type LibraryKind = 'file' | 'artifact' | 'canvas';
-export type LibraryTab = 'overview' | 'files' | 'artifact' | 'canvas';
+export type LibraryKind = 'file' | 'generation' | 'artifact' | 'canvas';
+export type LibraryTab = 'overview' | 'files' | 'generation' | 'artifact' | 'canvas';
 export type LibrarySaveState = 'saved' | 'draft';
 export type LibraryStateFilter = 'all' | LibrarySaveState;
 
@@ -25,6 +25,7 @@ export interface LibraryItem {
   path?: string;
   updatedAt: number;
   objectId?: string;
+  sourceCanvasId?: string;
   slug?: string;
   tabId?: string;
   ownerThreadId?: string;
@@ -43,6 +44,7 @@ export interface LibraryFilters {
 
 export interface LibraryTabCounts {
   files: number;
+  generation: number;
   artifact: number;
   canvas: number;
 }
@@ -59,6 +61,8 @@ export interface LibraryOverviewStats {
   fileCount: number;
   markdownCount: number;
   execCount: number;
+  generationCount: number;
+  draftGenerationCount: number;
   artifactCount: number;
   draftArtifactCount: number;
   canvasCount: number;
@@ -71,6 +75,7 @@ export interface LibraryProjectGroup {
   branchName: string;
   items: LibraryItem[];
   fileCount: number;
+  generationCount: number;
   artifactCount: number;
   canvasCount: number;
   updatedAt: number;
@@ -83,6 +88,7 @@ export interface LibrarySelection {
   projectSummaries: LibraryProjectGroup[];
   recentItems: LibraryItem[];
   fileGroups: LibraryProjectGroup[];
+  generationGroups: LibraryProjectGroup[];
   artifactGroups: LibraryProjectGroup[];
   canvasGroups: LibraryProjectGroup[];
 }

@@ -848,6 +848,7 @@
         "harness_thread_restore",
         "harness_transcript_integrity",
         "library_list_files",
+        "library_list_generations",
         "load_tasks",
         "load_workspace",
         "loop_archive",
@@ -863,6 +864,7 @@
         "memory_candidate_get",
         "memory_candidate_list",
         "memory_candidate_update",
+        "memory_chat_processing",
         "memory_conflict_resolve",
         "memory_create",
         "memory_feedback",
@@ -872,7 +874,6 @@
         "memory_import_status",
         "memory_list",
         "memory_overview",
-        "memory_processing_dismiss",
         "memory_processing_retry",
         "memory_processing_status",
         "memory_project_list",
@@ -892,6 +893,7 @@
         "memory_trajectory_get",
         "memory_trajectory_list",
         "memory_trajectory_process",
+        "memory_trajectory_skip",
         "memory_update",
         "open_path_external",
         "orchestration_ask_parent",
@@ -1095,6 +1097,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "e454a320fb7f5f174a23ffebeddf994c34e5f584eeef5302aed4991c0d8986ed",
-  "x-protocol-version": 3830752032
+  "x-protocol-hash": "30fc006425f8f94c4d7499a8a91c38ce34814fe02ea8c81ebf8a61109d0f0b5c",
+  "x-protocol-version": 821821540
 }

@@ -1,6 +1,7 @@
 //! `exec-memory-protocol`: Framing, types, requests, responses, and client for exec-memoryd.
 
 pub mod actor;
+pub mod chat_processing;
 pub mod client;
 pub mod draft;
 pub mod errors;
@@ -21,6 +22,7 @@ pub mod types;
 pub mod version;
 
 pub use actor::{Actor, ActorKind, Via};
+pub use chat_processing::*;
 pub use client::MemoryClient;
 pub use draft::{MemoryDraft, RawDraft};
 pub use errors::MemoryProtocolError;

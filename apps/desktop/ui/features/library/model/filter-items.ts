@@ -46,7 +46,7 @@ function groupByProject(items: readonly LibraryItem[], locations: readonly Libra
   const groups = new Map<string, LibraryProjectGroup>();
   for (const loc of locations) {
     if (!groups.has(loc.repositoryId)) groups.set(loc.repositoryId, {
-      repositoryId: loc.repositoryId, repositoryName: loc.repositoryName, branchName: loc.name, items: [], fileCount: 0, artifactCount: 0, canvasCount: 0, updatedAt: 0,
+      repositoryId: loc.repositoryId, repositoryName: loc.repositoryName, branchName: loc.name, items: [], fileCount: 0, generationCount: 0, artifactCount: 0, canvasCount: 0, updatedAt: 0,
     });
   }
   for (const item of items) {
@@ -55,6 +55,7 @@ function groupByProject(items: readonly LibraryItem[], locations: readonly Libra
     if (!group) continue;
     group.items.push(item);
     if (item.kind === 'file') group.fileCount += 1;
+    else if (item.kind === 'generation') group.generationCount += 1;
     else if (item.kind === 'artifact') group.artifactCount += 1;
     else group.canvasCount += 1;
     if (item.updatedAt > group.updatedAt) group.updatedAt = item.updatedAt;
@@ -83,14 +84,15 @@ export function selectLibraryItems(items: readonly LibraryItem[], locations: rea
     if (!loc || (filters.repositoryId && loc.repositoryId !== filters.repositoryId)) return false;
     return !query || [item.title, item.relativePath, loc.repositoryName, loc.name].some(v => v.toLocaleLowerCase().includes(query));
   });
-  const [files, artifacts, canvases] = [scoped.filter(i => i.kind === 'file'), scoped.filter(i => i.kind === 'artifact'), scoped.filter(i => i.kind === 'canvas')];
-  const tabPool = filters.tab === 'artifact' ? artifacts : filters.tab === 'canvas' ? canvases : [];
+  const [files, generations, artifacts, canvases] = [scoped.filter(i => i.kind === 'file'), scoped.filter(i => i.kind === 'generation'), scoped.filter(i => i.kind === 'artifact'), scoped.filter(i => i.kind === 'canvas')];
+  const tabPool = filters.tab === 'generation' ? generations : filters.tab === 'artifact' ? artifacts : filters.tab === 'canvas' ? canvases : [];
   const stateFilter = filters.state ?? 'all';
   return {
-    counts: { files: files.length, artifact: artifacts.length, canvas: canvases.length },
+    counts: { files: files.length, generation: generations.length, artifact: artifacts.length, canvas: canvases.length },
     stateCounts: { all: tabPool.length, saved: tabPool.filter(i => i.state === 'saved').length, draft: tabPool.filter(i => i.state === 'draft').length },
-    stats: { projectCount: projectSummaries.length, worktreeCount: locations.length, fileCount: all.filter(i => i.kind === 'file').length, markdownCount: all.filter(isMarkdownFile).length, execCount: all.filter(isExecFile).length, artifactCount: all.filter(i => i.kind === 'artifact').length, draftArtifactCount: all.filter(i => i.kind === 'artifact' && i.state === 'draft').length, canvasCount: all.filter(i => i.kind === 'canvas').length, draftCanvasCount: all.filter(i => i.kind === 'canvas' && i.state === 'draft').length },
+    stats: { projectCount: projectSummaries.length, worktreeCount: locations.length, fileCount: all.filter(i => i.kind === 'file').length, markdownCount: all.filter(isMarkdownFile).length, execCount: all.filter(isExecFile).length, generationCount: all.filter(i => i.kind === 'generation').length, draftGenerationCount: all.filter(i => i.kind === 'generation' && i.state === 'draft').length, artifactCount: all.filter(i => i.kind === 'artifact').length, draftArtifactCount: all.filter(i => i.kind === 'artifact' && i.state === 'draft').length, canvasCount: all.filter(i => i.kind === 'canvas').length, draftCanvasCount: all.filter(i => i.kind === 'canvas' && i.state === 'draft').length },
     projectSummaries, recentItems: sortItems(all).slice(0, 8), fileGroups: groupByProject(files, locations),
+    generationGroups: groupByProject(generations, locations),
     artifactGroups: groupByProject(artifacts.filter(i => stateFilter === 'all' || i.state === stateFilter), locations),
     canvasGroups: groupByProject(canvases.filter(i => stateFilter === 'all' || i.state === stateFilter), locations),
   };

@@ -2,6 +2,7 @@
 
 pub mod discover;
 pub mod identity;
+mod message;
 pub mod parse;
 
 #[cfg(test)]

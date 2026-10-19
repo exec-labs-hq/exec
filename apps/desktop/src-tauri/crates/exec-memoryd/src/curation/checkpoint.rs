@@ -74,6 +74,27 @@ pub fn clear(conn: &Connection, job_id: &str) -> Result<(), MemoryProtocolError>
     Ok(())
 }
 
+/// A checkpoint only describes the messages it was built from. When the chat
+/// changed since the attempt was queued, the attempt starts again from the top.
+pub fn reset_if_chat_changed(
+    conn: &mut Connection,
+    job_id: &str,
+) -> Result<(), MemoryProtocolError> {
+    let tx = conn.savepoint().map_err(internal)?;
+    let (trajectory_id, previous) = subject_and_fingerprint(&tx, job_id)?;
+    let current = super::chat_fingerprint::current(&tx, &trajectory_id)?;
+    if current != previous {
+        clear(&tx, job_id)?;
+        tx.execute(
+            "UPDATE sync_queue SET chat_fingerprint = ?1, stage = NULL, diagnostic_code = NULL,
+                    blocked_reason = NULL, report_token = NULL WHERE id = ?2",
+            params![current, job_id],
+        )
+        .map_err(internal)?;
+    }
+    tx.commit().map_err(internal)
+}
+
 pub fn finish_terminal(
     conn: &mut Connection,
     job_id: &str,
@@ -91,7 +112,9 @@ pub fn finish_terminal(
         .map_err(internal)?;
     tx.execute(
         "UPDATE trajectories SET judged_fingerprint = NULLIF(?1, ''), judged_event_count = ?2,
-                judged_at = ?3, judgement_json = ?4 WHERE id = ?5",
+                judged_at = ?3, judgement_json = ?4,
+                processing_hold = NULL, processing_hold_code = NULL, processing_hold_at = NULL
+          WHERE id = ?5",
         params![
             fingerprint,
             event_count,

@@ -21,7 +21,6 @@ const ICONS: Record<string, HarnessIconAsset> = {
   command_code: 'command-code.ico',
   hermes: 'hermes.ico',
   qwen_code: 'qwen-code.png',
-  droid: 'droid.svg',
   prime_agent: 'prime-agent.ico',
   mistral_vibe: 'mistral-vibe.png',
   cursor: 'cursor.ico',

@@ -26,6 +26,30 @@ const MAX_SESSION_RECORD_VERSION: u64 = 3;
 
 pub struct PiSource;
 
+/// Fold one record of Pi's session format into a header. Prime Agent and Command Code write
+/// the same format, so their providers call this too instead of copying it.
+pub(super) fn absorb_pi_format(record: &Value, header: &mut SessionHeader) {
+    if !has_type(record, "session") {
+        return;
+    }
+    let version = record.get("version").and_then(Value::as_u64).unwrap_or(0);
+    if version > MAX_SESSION_RECORD_VERSION {
+        return;
+    }
+    header.provider_session_id = string_field(record, "id").or(header.provider_session_id.take());
+    header.recorded_cwd = path_field(record, "cwd").or(header.recorded_cwd.take());
+    header.created_at = timestamp_field(record, "timestamp").or(header.created_at);
+}
+
+/// Pi nests an ordinary role message under `message`, and it injects no instruction replay
+/// ahead of it, so the first user message is the prompt.
+pub(super) fn pi_format_first_prompt(record: &Value) -> Option<String> {
+    if !has_type(record, "message") {
+        return None;
+    }
+    super::authored_user_text(record.get("message")?)
+}
+
 impl SessionSourceAdapter for PiSource {
     fn provider_id(&self) -> &'static str {
         // Matches `PI_HARNESS_ID`.
@@ -51,26 +75,11 @@ impl SessionSourceAdapter for PiSource {
     }
 
     fn absorb(&self, record: &Value, header: &mut SessionHeader) {
-        if !has_type(record, "session") {
-            return;
-        }
-        let version = record.get("version").and_then(Value::as_u64).unwrap_or(0);
-        if version > MAX_SESSION_RECORD_VERSION {
-            return;
-        }
-        header.provider_session_id =
-            string_field(record, "id").or(header.provider_session_id.take());
-        header.recorded_cwd = path_field(record, "cwd").or(header.recorded_cwd.take());
-        header.created_at = timestamp_field(record, "timestamp").or(header.created_at);
+        absorb_pi_format(record, header);
     }
 
-    /// Pi nests an ordinary role message under `message`, and it injects no
-    /// instruction replay ahead of it, so the first user message is the prompt.
     fn first_prompt(&self, record: &Value) -> Option<String> {
-        if !has_type(record, "message") {
-            return None;
-        }
-        super::authored_user_text(record.get("message")?)
+        pi_format_first_prompt(record)
     }
 
     fn resume_locator(&self, source_path: &Path, _provider_session_id: &str) -> Option<String> {

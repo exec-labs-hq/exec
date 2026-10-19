@@ -14,23 +14,46 @@ function seedConflict(host: PlaywrightTauriHost) {
   }] });
 }
 
-test('retry acknowledges and reschedules a failed job instead of removing it', async () => {
+test('a chat is identified by its session and carries the same state everywhere', async () => {
   const host = create();
-  const before = structuredClone(await call(host, 'memory_processing_status'));
-  await expect(call(host, 'memory_processing_retry', { job_id: 'job-1' })).resolves.toEqual({ accepted: true });
-  const after = await call(host, 'memory_processing_status');
-  expect(after.items).toEqual([{ ...before.items[0], state: 'queued', blocked_reason: null, next_try_at: host.state.nowSec }]);
-  expect(after.counts).toEqual({ running: 0, queued: 1, blocked: 0, failed: 0 });
-  await call(host, 'memory_processing_dismiss', { job_id: 'job-1' });
-  expect((await call(host, 'memory_processing_status')).items).toHaveLength(1); // Native dismiss only blocks/failed.
+  const { chats } = await call(host, 'memory_processing_status');
+  const { trajectory } = await call(host, 'memory_trajectory_get', { trajectory_id: chats[0].processing.trajectory_id });
+  expect(chats[0].native_session_id).toBe(trajectory.native_session_id);
+  expect(trajectory.processing).toEqual(chats[0].processing);
+  expect(await call(host, 'memory_chat_processing', { trajectory_ids: [trajectory.id, 'absent'] }))
+    .toEqual([chats[0].processing]);
 });
 
-test('unknown job retry preserves failures; dismiss cancels only the selected failure', async () => {
+test('process answers with the chat\'s new state and leaves a running chat alone', async () => {
   const host = create();
-  await expect(call(host, 'memory_processing_retry', { job_id: 'absent' })).resolves.toEqual({ accepted: true });
-  expect((await call(host, 'memory_processing_status')).counts.failed).toBe(1);
-  await expect(call(host, 'memory_processing_dismiss', { job_id: 'job-1' })).resolves.toEqual({ accepted: true });
-  expect((await call(host, 'memory_processing_status')).items).toEqual([]);
+  const started = await call(host, 'memory_trajectory_process', { trajectory_id: 'traj-1' });
+  expect(started).toMatchObject({ state: 'waiting', can_process: false, can_skip: true, reason: null });
+  expect(await call(host, 'memory_trajectory_process', { trajectory_id: 'traj-1' })).toEqual(started);
+  await expect(call(host, 'memory_trajectory_process', { trajectory_id: 'missing' })).rejects.toMatchObject({ code: 'not_found' });
+});
+
+test('skip answers with the new state, and an unconfirmed result stays protected', async () => {
+  const host = create();
+  const skipped = await call(host, 'memory_trajectory_skip', { trajectory_id: 'traj-1' });
+  expect(skipped).toMatchObject({ state: 'skipped', can_process: true, can_skip: false });
+  expect(await call(host, 'memory_trajectory_skip', { trajectory_id: 'traj-1' })).toEqual(skipped);
+  host.state.memory.processing.set('traj-1', 'couldnt_finish', { reason: 'idempotency_outcome_unknown' });
+  expect(await call(host, 'memory_trajectory_process', { trajectory_id: 'traj-1' })).toMatchObject({ state: 'couldnt_finish' });
+  expect(await call(host, 'memory_trajectory_skip', { trajectory_id: 'traj-1' })).toMatchObject({ state: 'skipped', can_process: false });
+});
+
+test('the status lists attention first, finished chats separately, and exec work for every project', async () => {
+  const host = create();
+  host.state.memory.processing.addBackground({ id: 'index', kind: 'index', title: 'Memory index', state: 'failed' });
+  const failing = await call(host, 'memory_processing_status', { project_id: 'repo-1' });
+  expect(failing.chats).toMatchObject([{ processing: { state: 'couldnt_finish' } }]);
+  expect(failing.background).toMatchObject([{ id: 'index', state: 'failed' }]);
+  await call(host, 'memory_processing_retry', { job_id: 'index' });
+  expect((await call(host, 'memory_processing_status', {})).background[0].state).toBe('queued');
+  host.state.memory.processing.set('traj-1', 'done', { result: { finished_at: 1, suggested: 1, already_known: false, blocked_by_archive: false } });
+  const settled = await call(host, 'memory_processing_status', {});
+  expect(settled.chats).toEqual([]);
+  expect(settled.recent).toMatchObject([{ processing: { state: 'done' } }]);
 });
 
 test('manual source sync queues work without pretending collection has completed', async () => {
@@ -140,12 +163,4 @@ test('source refresh and import enqueue work and cancellation settles that same 
     source_id: 'src-codex', phase: 'cancelled', completed_units: null, total_units: null, is_terminal: true, error: null,
   });
   expect((await call(host, 'memory_sync_status')).is_syncing).toBe(false);
-});
-
-test('process-now rejects missing chats and re-enqueues a dismissed existing chat', async () => {
-  const host = create();
-  await expect(call(host, 'memory_trajectory_process', { trajectory_id: 'missing' })).rejects.toMatchObject({ code: 'not_found' });
-  await call(host, 'memory_processing_dismiss', { job_id: 'job-1' });
-  await expect(call(host, 'memory_trajectory_process', { trajectory_id: 'traj-1' })).resolves.toEqual({ accepted: true });
-  expect((await call(host, 'memory_processing_status')).items).toMatchObject([{ trajectory_id: 'traj-1', state: 'queued' }]);
 });

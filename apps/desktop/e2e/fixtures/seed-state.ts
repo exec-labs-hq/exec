@@ -1,6 +1,7 @@
 import dtoGoldens from '../contracts/dto-goldens.json' with { type: 'json' };
 import type { ClerkFapiState } from './clerk-fapi.js';
 import { createSeedMemoryNotes } from './seed-memory-notes.js';
+import { MemoryProcessingFake } from '../host/memory-processing.js';
 import type { SeededMemoryConflict } from '../host/memory-recovery.js';
 
 /** Inline image so avatar rendering never makes a network request the fail-closed guard would flag. */
@@ -238,6 +239,8 @@ export function createSeedState(options: E2eSeedOptions = {}) {
       recoveryConflicts: [] as SeededMemoryConflict[],
       candidateDetail: structuredClone(dtoGoldens.MemoryCandidateDetail),
       trajectoryDetail: structuredClone(dtoGoldens.TrajectoryDetail),
+      /** The daemon's per-chat processing state; tests move chats along with `set`. */
+      processing: new MemoryProcessingFake(),
     },
     orchestration: {
       threadRun: structuredClone(dtoGoldens.OrchestrationThreadContext),

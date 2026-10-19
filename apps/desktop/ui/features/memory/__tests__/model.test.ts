@@ -2,11 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   isMemoryRoute,
   memoryRouteForDetail,
+  memoryRouteForProcessingSession,
   memoryRouteForTab,
   parseMemorySubRoute,
 } from '../model/routes.js';
 
 describe('Memory Routes Model', () => {
+  it('returns a session opened from learning to the learning view, without trusting arbitrary destinations', () => {
+    expect(parseMemorySubRoute(memoryRouteForProcessingSession('traj_1'))).toEqual({
+      tab: 'trajectories', trajectoryId: 'traj_1', returnToProcessing: true,
+    });
+    expect(parseMemorySubRoute('memory:trajectory:traj_1?from=other')).toEqual({
+      tab: 'trajectories', trajectoryId: 'traj_1',
+    });
+  });
   it('correctly detects memory routes', () => {
     expect(isMemoryRoute('memory')).toBe(true);
     expect(isMemoryRoute('memory:review')).toBe(true);

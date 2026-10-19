@@ -20,15 +20,15 @@ afterEach(async () => {
 });
 
 describe('ReviewQueueScreen', () => {
-  it.each(['suggested', 'processing'] as const)('places the project selector inside the Preview %s controls', async (view) => {
+  it('places the project selector inside the Preview controls', async () => {
     await act(async () => {
       root.render(<ReviewQueueScreen
         candidates={[]}
         loading={false}
-        view={view}
         projectSelector={<button type="button" aria-label="Select a preview project">All projects</button>}
         onOpenCandidate={vi.fn()}
         onViewMemories={vi.fn()}
+        onViewChange={vi.fn()}
       />);
     });
 
@@ -37,6 +37,22 @@ describe('ReviewQueueScreen', () => {
     expect(selector).not.toBeNull();
     expect(subview).not.toBeNull();
     expect(selector?.parentElement).toBe(subview?.parentElement?.parentElement);
+  });
+
+  it('switches to Processing from the view switch', async () => {
+    const onViewChange = vi.fn();
+    await act(async () => {
+      root.render(<ReviewQueueScreen
+        candidates={[]}
+        loading={false}
+        onOpenCandidate={vi.fn()}
+        onViewMemories={vi.fn()}
+        onViewChange={onViewChange}
+      />);
+    });
+    const processing = Array.from(host.querySelectorAll<HTMLElement>('[role="radio"]')).find((radio) => radio.textContent === 'Processing');
+    await act(async () => processing?.click());
+    expect(onViewChange).toHaveBeenCalledWith('processing');
   });
 
   it('renders quiet empty state when no proposals need review', async () => {
@@ -48,6 +64,7 @@ describe('ReviewQueueScreen', () => {
           loading={false}
           onOpenCandidate={vi.fn()}
           onViewMemories={onViewMemories}
+          onViewChange={vi.fn()}
         />,
       );
     });
@@ -66,7 +83,7 @@ describe('ReviewQueueScreen', () => {
 
   it('keeps the Preview subview switch compact', async () => {
     await act(async () => {
-      root.render(<ReviewQueueScreen candidates={[]} loading={false} onOpenCandidate={vi.fn()} onViewMemories={vi.fn()} />);
+      root.render(<ReviewQueueScreen candidates={[]} loading={false} onOpenCandidate={vi.fn()} onViewMemories={vi.fn()} onViewChange={vi.fn()} />);
     });
 
     expect(host.querySelector('[role="radiogroup"]')?.parentElement?.className).toContain('self-start');
@@ -99,12 +116,13 @@ describe('ReviewQueueScreen', () => {
           loading={false}
           onOpenCandidate={onOpen}
           onViewMemories={vi.fn()}
+          onViewChange={vi.fn()}
         />,
       );
     });
 
-    expect(host.textContent).toContain('Needs review');
-    expect(host.textContent).toContain('1 suggested lesson');
+    expect(host.textContent).not.toContain('suggested lesson');
+    expect(host.querySelector('section h2')).toBeNull();
     expect(host.textContent).toContain('Fix proxy in npm');
     expect(host.textContent).not.toContain('Identified from a session pattern');
     expect(host.textContent).toContain('failure fix');
@@ -129,6 +147,7 @@ describe('ReviewQueueScreen', () => {
           onRetry={onRetry}
           onOpenCandidate={vi.fn()}
           onViewMemories={vi.fn()}
+          onViewChange={vi.fn()}
         />,
       );
     });
@@ -155,6 +174,7 @@ describe('ReviewQueueScreen', () => {
           loading={true}
           onOpenCandidate={vi.fn()}
           onViewMemories={vi.fn()}
+          onViewChange={vi.fn()}
         />,
       );
     });
@@ -166,30 +186,34 @@ describe('ReviewQueueScreen', () => {
     expect(host.textContent).not.toContain('Loading proposals...');
   });
 
-  it('labels each project group with its own suggestion count', async () => {
+  it('names the project on each row across projects, with no headings, counts or IDs', async () => {
     const candidate = (id: string, projectId: string): MemoryCandidateRecord => ({
       id, labels: [], refs: [], scope_kind: 'project', scope_id: projectId,
       title: id, body: 'Check the project setup.', status: 'pending',
       origin: 'scan', relation: 'new', confidence_level: 'high', confidence: 1, created_at: 100,
     });
-    await act(async () => {
+    const project = (project_id: string, display_name: string) =>
+      ({ project_id, display_name, memory_count: 0, candidate_count: 1, trajectory_count: 0, processing_count: 0 });
+    const show = (projectId: string | null) => act(async () => {
       root.render(<ReviewQueueScreen
-        candidates={[candidate('a1', 'a'), candidate('a2', 'a'), candidate('b1', 'b')]}
-        projects={[
-          { project_id: 'a', display_name: 'App', memory_count: 0, candidate_count: 2, trajectory_count: 0, processing_count: 0 },
-          { project_id: 'b', display_name: 'Docs', memory_count: 0, candidate_count: 1, trajectory_count: 0, processing_count: 0 },
-        ]}
-        projectId={null}
+        candidates={[candidate('a1', 'proj_aaaaaaaa11'), candidate('a2', 'proj_bbbbbbbb22'), candidate('b1', 'proj_cccccccc33')]}
+        projects={[project('proj_aaaaaaaa11', 'vox'), project('proj_bbbbbbbb22', 'vox'), project('proj_cccccccc33', 'Docs')]}
+        projectId={projectId}
         loading={false}
         onOpenCandidate={vi.fn()}
         onViewMemories={vi.fn()}
+        onViewChange={vi.fn()}
       />);
     });
+    const tokens = () => Array.from(host.querySelectorAll('.astryx-token')).map((token) => token.textContent);
 
-    const groups = Array.from(host.querySelectorAll('section'));
-    const app = groups.find((group) => group.querySelector('h2')?.textContent === 'App');
-    const docs = groups.find((group) => group.querySelector('h2')?.textContent === 'Docs');
-    expect(app?.textContent).toContain('2 suggested lessons');
-    expect(docs?.textContent).toContain('1 suggested lesson');
+    await show(null);
+    expect(host.querySelector('section h2')).toBeNull();
+    expect(host.textContent).not.toMatch(/suggested lessons?|ID [0-9a-f]{8}/);
+    expect(tokens().filter((label) => label === 'vox' || label === 'Docs')).toEqual(['vox', 'vox', 'Docs']);
+
+    await show('proj_aaaaaaaa11');
+    expect(tokens()).not.toContain('Docs');
+    expect(tokens()).not.toContain('vox');
   });
 });

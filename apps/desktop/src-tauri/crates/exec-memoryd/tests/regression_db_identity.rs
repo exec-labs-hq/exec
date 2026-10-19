@@ -92,7 +92,7 @@ fn runtime_sql_writer_contention_is_bounded_and_preserves_both_ledgers() {
                 0
             ))
             .unwrap(),
-        3
+        5
     );
     assert_eq!(
         domain

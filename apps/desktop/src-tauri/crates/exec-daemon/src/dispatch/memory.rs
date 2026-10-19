@@ -24,8 +24,9 @@ const OPS: &[&str] = &[
     "memory_settings_update",
     "memory_processing_status",
     "memory_processing_retry",
-    "memory_processing_dismiss",
+    "memory_chat_processing",
     "memory_trajectory_process",
+    "memory_trajectory_skip",
     "memory_feedback",
     "memory_candidate_list",
     "memory_candidate_get",
@@ -211,20 +212,20 @@ pub(super) fn dispatch(
             }
         }
         "memory_processing_retry" => {
-            let args: RetryProcessingArgs = decode(payload)?;
-            match rt.block_on(mgr.query(MemoryOp::RetryProcessing {
+            let args: ProcessingJobArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::RetryIndexJob {
                 job_id: args.job_id,
             }))? {
                 MemoryResult::Ack => to_json(&json!({ "accepted": true })),
                 _ => Err(ServiceError::internal()),
             }
         }
-        "memory_processing_dismiss" => {
-            let args: ProcessingJobArgs = decode(payload)?;
-            match rt.block_on(mgr.query(MemoryOp::DismissJob {
-                job_id: args.job_id,
+        "memory_chat_processing" => {
+            let args: ChatProcessingArgs = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::GetChatProcessing {
+                trajectory_ids: args.trajectory_ids,
             }))? {
-                MemoryResult::Ack => to_json(&json!({ "accepted": true })),
+                MemoryResult::ChatProcessing(chats) => to_json(&chats),
                 _ => Err(ServiceError::internal()),
             }
         }
@@ -233,7 +234,16 @@ pub(super) fn dispatch(
             match rt.block_on(mgr.query(MemoryOp::ProcessChat {
                 trajectory_id: args.trajectory_id,
             }))? {
-                MemoryResult::Ack => to_json(&json!({ "accepted": true })),
+                MemoryResult::ChatProcessing(chats) => to_json(&chats.first()),
+                _ => Err(ServiceError::internal()),
+            }
+        }
+        "memory_trajectory_skip" => {
+            let args: TrajectoryIdArg = decode(payload)?;
+            match rt.block_on(mgr.query(MemoryOp::SkipChat {
+                trajectory_id: args.trajectory_id,
+            }))? {
+                MemoryResult::ChatProcessing(chats) => to_json(&chats.first()),
                 _ => Err(ServiceError::internal()),
             }
         }

@@ -3,12 +3,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TrajectoryListScreen } from '../screens/TrajectoryListScreen.js';
 
-const mocks = vi.hoisted(() => ({ listTrajectories: vi.fn(), renders: { count: 0 } }));
-vi.mock('../api/client.js', () => ({ listTrajectories: mocks.listTrajectories }));
+const mocks = vi.hoisted(() => ({ listTrajectories: vi.fn(), processTrajectory: vi.fn(), renders: { count: 0 } }));
+vi.mock('../api/client.js', () => ({ listTrajectories: mocks.listTrajectories, processTrajectory: mocks.processTrajectory }));
 vi.mock('../components/TrajectoryRow.js', () => ({
   TrajectoryRow: (props: { trajectory: { id: string }; onClick: () => void; onProcess?: () => void }) => {
     mocks.renders.count += 1;
-    return <button type="button" data-row={props.trajectory.id} onClick={props.onClick}>{props.trajectory.id}</button>;
+    return <button type="button" data-row={props.trajectory.id} onClick={props.onClick} onDoubleClick={props.onProcess}>{props.trajectory.id}</button>;
   },
 }));
 
@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 const render = (onOpen: (id: string) => void) => act(async () => {
-  root.render(<TrajectoryListScreen activeProjectId="p1" onOpenTrajectory={onOpen} onProcess={() => undefined} />);
+  root.render(<TrajectoryListScreen activeProjectId="p1" onOpenTrajectory={onOpen} />);
 });
 
 describe('A long list does not redraw every row for unrelated updates', () => {
@@ -57,5 +57,23 @@ describe('A long list does not redraw every row for unrelated updates', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('[data-row="b"]')?.click());
     expect(latest).toHaveBeenCalledWith('b');
     expect(stale).not.toHaveBeenCalled();
+  });
+
+  it('redraws only the rows that have an action button when Process starts on one row', async () => {
+    mocks.listTrajectories.mockResolvedValue({
+      trajectories: [
+        { ...row('a'), processing: { trajectory_id: 'a', state: 'skipped', can_process: true, can_skip: false, new_activity: false } },
+        { ...row('b'), processing: { trajectory_id: 'b', state: 'done', can_process: true, can_skip: false, new_activity: false } },
+        { ...row('c'), processing: { trajectory_id: 'c', state: 'done', can_process: true, can_skip: false, new_activity: false } },
+      ],
+      next_cursor: null,
+    });
+    await render(vi.fn());
+    const afterLoad = mocks.renders.count;
+    mocks.processTrajectory.mockReturnValue(new Promise(() => undefined));
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-row="a"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(mocks.renders.count).toBe(afterLoad + 1);
   });
 });

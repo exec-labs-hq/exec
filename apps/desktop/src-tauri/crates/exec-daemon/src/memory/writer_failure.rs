@@ -158,7 +158,7 @@ mod tests {
                 WriterUnavailable::NoCredits,
             ),
             (
-                "Error during droid execution: Exec failed",
+                "Error during execution: Exec failed",
                 WriterUnavailable::Failed,
             ),
         ] {

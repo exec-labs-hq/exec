@@ -1,6 +1,6 @@
 import dtoGoldens from './dto-goldens.json' with { type: 'json' };
 import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
-import { MEMORY_SCHEMAS } from './memory-schemas.js';
+import { chatProcessing, MEMORY_SCHEMAS, processingStatus, trajectoryPage } from './memory-schemas.js';
 import { WORKSPACE_SCHEMAS } from './workspace-schemas.js';
 import { array, object, type Validator } from './schema.js';
 import {
@@ -52,6 +52,19 @@ export function validateCommandResponse(command: string, result: unknown): void 
       return;
     case 'memory_trajectory_get':
       validateGoldenShape('TrajectoryDetail', result);
+      return;
+    case 'memory_trajectory_list':
+      trajectoryPage(result, command);
+      return;
+    case 'memory_processing_status':
+      processingStatus(result, command);
+      return;
+    case 'memory_chat_processing':
+      array(chatProcessing)(result, command);
+      return;
+    case 'memory_trajectory_process':
+    case 'memory_trajectory_skip':
+      chatProcessing(result, command);
       return;
     case 'orchestration_get_thread':
       if (result !== null) {

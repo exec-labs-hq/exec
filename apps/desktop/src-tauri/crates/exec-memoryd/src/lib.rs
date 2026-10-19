@@ -13,6 +13,7 @@ pub mod notes;
 pub mod operations;
 pub mod ownership;
 pub mod parent_lifetime;
+pub mod processing;
 pub mod projects;
 pub mod queue;
 pub mod scope;

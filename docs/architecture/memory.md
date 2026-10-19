@@ -25,6 +25,30 @@
 - Saved note content has no SQL authority or alias table. `memory_note_search` is a disposable FTS5 search corpus, rebuilt from Markdown.
 - Memory migration 2 adds this derived table without changing baseline 1 or Exec's migration ledger.
 - Memory migration 3 indexes operation state so recovery and ownership checks skip completed history. Migrations 1 and 2 retain their original checksums.
+- Migration 4 gives each chat its own hold: `processing_hold` (`skipped` or `failed`), a stable code, and a time.
+A hold lives on the chat, not in the queue, so pruning old queue rows cannot lose a failure or a person's Skip.
+Chats already in that state when the migration runs are carried over from their newest attempt, unless the chat was judged afterwards.
+- A code of `idempotency_outcome_unknown` additionally protects a chat from running again, because the earlier attempt may have spent credits.
+The protection survives Skip.
+Only new messages release it, because new messages are a new chat to process.
+- Every way a curation attempt can end without a result goes through `curation/terminal.rs`, which records the hold in the same savepoint.
+A failure is held only if the chat still matches what the attempt saw, so newer messages stay eligible.
+The background scan skips held chats with a plain column test and never hashes messages.
+- One function, `processing::derive`, turns stored facts into a chat's state: waiting, processing, needs you, couldn't finish, skipped or done.
+A chat nothing has run for is waiting, because the background sweep picks up every chat once it has been quiet for a while, so there is no "not processed" state.
+It also says whether Process or Skip would change anything.
+It reads no database, and codes the interface has no words for are withheld.
+`processing::store` loads the facts for a list of chats in one query, and every screen renders that result.
+- `memory_trajectory_get` and `memory_trajectory_list` carry each chat's state.
+`memory_chat_processing` answers for up to 100 chats and is what a screen polls, only while a chat on it is waiting or processing.
+`memory_trajectory_process` and `memory_trajectory_skip` answer with the chat's new state, and return it unchanged when they would do nothing, so no screen has to guess an outcome.
+- The background sweep looks at a bounded window of chats, so its query leaves out chats that are judged and unchanged.
+Otherwise they would fill the window and older unprocessed chats would never be reached.
+- The Processing view lists chats that need attention, are in progress or are waiting, attention first, plus recently finished chats.
+A finished chat says something only when it left suggestions or a known result, so "Done" is otherwise the whole message.
+- A session file over the import size limit or with a corrupt archive is skipped until it changes, and never stops the files after it from importing.
+Import and search-index work is shown separately and for every project, because it belongs to Exec and not to one chat.
+Rows and the chat's own page read the same state, so a reload or a return to the screen shows the same status.
 - `trajectory_fts` remains for captured-session search.
 - Connections use WAL, full durability, foreign keys and bounded busy waits.
 - File identity is pinned so a renamed or replaced database cannot redirect readers.
@@ -72,6 +96,41 @@
 - Search returns references to the current file snapshot, then freshly verifies selected Markdown files before returning lessons. Exact and recent reads bypass FTS ranking.
 - A missing search table is recreated lazily; full reindex drops the derived corpus. Neither operation changes Markdown or runtime state.
 - This implementation covers local execution. Host selection, remote VMs and cloud storage are outside its scope.
+
+## Agent session sources
+
+Each built-in agent keeps its own session files.
+The adapters in `exec-agent-sources` read them, and a chat gets a project only when the session names a folder that is a git checkout.
+
+| Agent | Where its sessions live | Where the project comes from |
+|---|---|---|
+| Claude Code | `~/.claude/projects/<folder>/<id>.jsonl` | `cwd` on each row |
+| Codex | `~/.codex/sessions/**/<name>.jsonl`, and `<name>.jsonl.zst` once Codex compresses it | `cwd` in `session_meta` |
+| Pi, Prime Agent, Command Code | `~/.pi/agent/sessions`, `~/.prime/agent/sessions`, `~/.commandcode/projects/<folder>` (`<id>.jsonl`, not `<id>.checkpoints.jsonl`) | `cwd` in the `session` row |
+| Cursor | `~/.cursor/projects/<folder>/agent-transcripts/<id>/<id>.jsonl` | the folder name, matched to a real folder, because rows carry none |
+| Qwen Code | `~/.qwen/projects/<folder>/chats/<id>.jsonl` | `cwd` on each row |
+| Kimi Code | `<home>/sessions/<workspace>/<session>/agents/main/wire.jsonl` | `cwd` in the session's `state.json` |
+| Grok Build | `~/.grok/sessions/<encoded folder>/<session>/chat_history.jsonl` | `info.cwd` in `summary.json` |
+| Copilot | `~/.copilot/session-state/<id>/events.jsonl` | `context` in the `session.start` row |
+| Antigravity | `brain/<id>/.system_generated/logs/transcript.jsonl` in each Antigravity root | `workspace_uris` in the root's `conversation_summaries.db` |
+| OpenCode | `opencode.db` in its data directory (SQLite) | `session.directory` |
+| Hermes | `state.db` (SQLite) | `sessions.cwd` and `sessions.git_repo_root` |
+
+Rules for an adapter:
+
+- Write its tests from records copied in shape from a real session, never from invented rows.
+  Most adapters once parsed a made-up format and imported nothing from real files.
+- Read JSONL through `jsonl::for_each_json_line` and build events with `session::SessionBuilder`.
+  They own resume offsets, oversized and half-written lines, event keys, titles and time bounds.
+- Keep only what was said or done: the person's prompts, the agent's replies, tool calls and their results.
+  System prompts, injected context, reasoning and an agent's own bookkeeping are not conversation.
+- Tool output is stored as a `tool_result` event with the tool's name, never as text under a `tool` role.
+  The content level that keeps only what was said drops tool events by kind, so output stored any other way would carry file contents past it.
+- Rows an agent or an extension injected are not conversation: Pi's bookkeeping rows, Prime Agent's memory digest, a commit hook's findings.
+  Only the session header and real messages are read.
+- A file that cannot be read is skipped and the scan goes on, so one bad file never blocks the rest.
+- Text stored in a database is cut inside the query, so a multi-megabyte row is never loaded whole.
+- A session's project is set when it is first imported and never changed after, so an agent that records its folder late should say so in its tests.
 
 ## Verification
 

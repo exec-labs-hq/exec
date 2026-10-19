@@ -54,10 +54,7 @@ impl SourceAdapter for CodexAdapter {
             cursor,
             cancelled,
             |file, offset| {
-                let session_id = file
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "unknown".into());
+                let session_id = discover::session_id(file);
                 parse::parse_codex_file(file, &session_id, offset)
             },
             on_trajectory,

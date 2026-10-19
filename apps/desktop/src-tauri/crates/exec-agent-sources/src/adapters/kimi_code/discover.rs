@@ -1,4 +1,8 @@
-//! Discovery for Kimi Code wire.jsonl logs.
+//! Discovery for Kimi Code sessions.
+//!
+//! Kimi Code keeps sessions at `<home>/sessions/<workspace>/<session>/`. Each has a
+//! `state.json` and one journal per agent at `agents/<agent>/wire.jsonl`. Only the `main`
+//! agent's journal is read: sub-agents report back to it as tool results.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,18 +10,11 @@ use std::path::{Path, PathBuf};
 use crate::path_policy::contains_symlink;
 
 pub fn detect_primary_root(user_home: &Path) -> Option<PathBuf> {
-    if let Ok(custom) = std::env::var("KIMI_CODE_HOME") {
-        let p = PathBuf::from(custom);
-        if p.is_dir() && !contains_symlink(&p) {
-            return Some(p);
-        }
-    }
-    let default_dir = user_home.join(".kimi-code").join("sessions");
-    if default_dir.is_dir() && !contains_symlink(&default_dir) {
-        Some(default_dir)
-    } else {
-        None
-    }
+    let home = std::env::var_os("KIMI_CODE_HOME")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| user_home.join(".kimi-code"), PathBuf::from);
+    let sessions = home.join("sessions");
+    (sessions.is_dir() && !contains_symlink(&sessions)).then_some(sessions)
 }
 
 pub fn discover_session_files(sessions_root: &Path) -> Vec<PathBuf> {
@@ -25,28 +22,29 @@ pub fn discover_session_files(sessions_root: &Path) -> Vec<PathBuf> {
     if !sessions_root.is_dir() || contains_symlink(sessions_root) {
         return files;
     }
-    collect_wire_recursive(sessions_root, &mut files, 0);
+    for workspace in subdirectories(sessions_root) {
+        for session in subdirectories(&workspace) {
+            let wire = session.join("agents").join("main").join("wire.jsonl");
+            if wire.is_file() && !contains_symlink(&wire) {
+                files.push(wire);
+            }
+        }
+    }
+    files.sort();
     files
 }
 
-fn collect_wire_recursive(dir: &Path, files: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 4 {
-        return;
-    }
-    let entries = match fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() && !contains_symlink(&path) {
-            collect_wire_recursive(&path, files, depth + 1);
-        } else if path.is_file()
-            && (path.file_name().and_then(|n| n.to_str()) == Some("wire.jsonl")
-                || path.extension().and_then(|e| e.to_str()) == Some("jsonl"))
-            && !contains_symlink(&path)
-        {
-            files.push(path);
-        }
-    }
+/// The session folder a main journal belongs to: `<session>/agents/main/wire.jsonl`.
+pub fn session_dir(wire: &Path) -> Option<&Path> {
+    wire.parent()?.parent()?.parent()
+}
+
+fn subdirectories(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && !contains_symlink(path))
+        .collect()
 }

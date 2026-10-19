@@ -21,6 +21,24 @@ const item = (id: string, change: Partial<LibraryItem> = {}): LibraryItem => ({
 });
 
 describe('Library selection and classification', () => {
+  it('scopes generations by project and search, ignoring stale state filters without counting them as files or canvases', () => {
+    const generations = [
+      item('hero', { kind: 'generation', title: 'Hero.png', relativePath: 'generations/hero.png', updatedAt: 30 }),
+      item('voice', { kind: 'generation', title: 'Voice.wav', relativePath: 'generations/voice.wav', state: 'draft', locationKey: 'one-feat' }),
+      item('other', { kind: 'generation', locationKey: 'two-main', relativePath: 'generations/hero.png' }),
+    ];
+    const all = selectLibraryItems(generations, locations, { ...filters, tab: 'generation' });
+    expect(all.counts).toEqual({ files: 0, generation: 3, artifact: 0, canvas: 0 });
+    expect(all.stats).toMatchObject({ generationCount: 3, fileCount: 0, canvasCount: 0 });
+    expect(all.projectSummaries[0]).toMatchObject({ generationCount: 2, canvasCount: 0 });
+    expect(all.generationGroups.map(group => [group.repositoryName, group.items.length])).toEqual([['One', 2], ['Two', 1]]);
+    const searched = selectLibraryItems(generations, locations, { ...filters, tab: 'generation', repositoryId: 'one', query: ' HERO ' });
+    expect(searched.generationGroups[0]?.items.map(value => value.id)).toEqual(['hero']);
+    expect(searched.counts.generation).toBe(1);
+    const drafts = selectLibraryItems(generations, locations, { ...filters, tab: 'generation', state: 'draft' });
+    expect(drafts.stateCounts).toEqual({ all: 3, saved: 2, draft: 1 });
+    expect(drafts.generationGroups.map(group => group.items.map(value => value.id))).toEqual([['hero', 'voice'], ['other']]);
+  });
   it('classifies markdown, .exec/.exe, and important files accurately', () => {
     const readme = item('readme', { title: 'README.md', relativePath: 'README.md' });
     const agents = item('agents', { title: 'AGENTS.md', relativePath: 'AGENTS.md' });
@@ -56,7 +74,7 @@ describe('Library selection and classification', () => {
     ];
 
     const all = selectLibraryItems(items, locations, filters);
-    expect(all.counts).toEqual({ files: 3, artifact: 3, canvas: 1 });
+    expect(all.counts).toEqual({ files: 3, generation: 0, artifact: 3, canvas: 1 });
     expect(all.stats).toMatchObject({
       projectCount: 2,
       worktreeCount: 3,
@@ -74,7 +92,7 @@ describe('Library selection and classification', () => {
     ]);
 
     const scoped = selectLibraryItems(items, locations, { ...filters, repositoryId: 'one' });
-    expect(scoped.counts).toEqual({ files: 3, artifact: 2, canvas: 1 });
+    expect(scoped.counts).toEqual({ files: 3, generation: 0, artifact: 2, canvas: 1 });
     expect(scoped.artifactGroups.map(g => g.repositoryName)).toEqual(['One']);
   });
 

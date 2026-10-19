@@ -1,112 +1,102 @@
-//! Parsing for Cursor transcripts.
+//! Parsing for Cursor agent transcripts.
+//!
+//! A transcript is one row per message (`role` plus typed `message.content` blocks) and
+//! nothing else: no ids, no timestamps and no folder. So rows are keyed by where they sit
+//! in the file, events take the file's modified time, and the project is found from the
+//! encoded name of the directory the transcript lives in. A person's request is the text
+//! inside `<user_query>`; other user text is context Cursor attached.
 
-use serde::Deserialize;
-use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
-use super::identity::{make_logical_key, HARNESS_ID};
-use crate::contracts::{NormalizedEvent, NormalizedTrajectory, SourceError};
-use crate::coverage::SourceCoverage;
-use crate::limits::MAX_JSONL_LINE_BYTES;
+use serde_json::Value;
 
-#[derive(Debug, Deserialize)]
-pub struct CursorRecord {
-    pub id: Option<String>,
-    pub timestamp: Option<i64>,
-    pub role: Option<String>,
-    pub text: Option<String>,
-}
+use super::identity::{DISPLAY_NAME, HARNESS_ID};
+use super::workspace::decode_workspace;
+use crate::blocks::{blocks, emit, Block};
+use crate::contracts::{NormalizedTrajectory, SourceError};
+use crate::jsonl::for_each_json_line;
+use crate::session::SessionBuilder;
+use crate::values::{read_json_file, unwrap_user_query};
 
 pub fn parse_cursor_file(
     path: &Path,
     session_id: &str,
     start_offset: u64,
 ) -> Result<(NormalizedTrajectory, u64), SourceError> {
-    let mut file = File::open(path)?;
-    crate::limits::check_file_size(&file, crate::limits::MAX_SOURCE_FILE_BYTES, path)?;
-    file.seek(SeekFrom::Start(start_offset))?;
-    let mut reader = BufReader::new(file);
+    parse_cursor_transcript(path, session_id, start_offset, Path::new("/"))
+}
 
-    let mut events = Vec::new();
-    let mut current_offset = start_offset;
-    let mut line_buf = String::new();
-    let mut sequence: u32 = 0;
-    let mut started_at: i64 = 0;
-    let mut ended_at: Option<i64> = None;
-    let mut title = format!("Cursor session {session_id}");
-
-    loop {
-        let bytes_read = match crate::limits::read_bounded_line(
-            &mut reader,
-            &mut line_buf,
-            MAX_JSONL_LINE_BYTES,
-        ) {
-            Ok(n) => n,
-            Err(SourceError::LineTooLarge(_, _)) => {
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        if bytes_read == 0 || !line_buf.ends_with('\n') {
-            break;
-        }
-        current_offset += bytes_read as u64;
-
-        let trimmed = line_buf.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if let Ok(rec) = serde_json::from_str::<CursorRecord>(trimmed) {
-            let ev_id = rec.id.unwrap_or_else(|| format!("ev-{sequence}"));
-            let logical_key = make_logical_key(session_id, &ev_id);
-            let ts = crate::limits::normalize_epoch_ms(rec.timestamp.unwrap_or(0));
-            if started_at == 0 && ts > 0 {
-                started_at = ts;
-            }
-            if ts > 0 {
-                ended_at = Some(ts);
-            }
-
-            if rec.role.as_deref() == Some("user") && title.starts_with("Cursor session") {
-                if let Some(t) = &rec.text {
-                    let first = t.lines().next().unwrap_or("").trim();
-                    if !first.is_empty() {
-                        title = first.chars().take(80).collect();
-                    }
-                }
-            }
-
-            sequence += 1;
-            events.push(NormalizedEvent {
-                logical_key,
-                sequence,
-                occurred_at: ts,
-                event_kind: "message".into(),
-                role: rec.role,
-                tool_name: None,
-                visible_content: rec.text,
-                result_summary: None,
-                outcome: None,
-                metadata_json: None,
-                truncated: false,
-            });
-        }
+/// [`parse_cursor_file`] resolving the project against the folders under `fs_root`.
+pub fn parse_cursor_transcript(
+    path: &Path,
+    session_id: &str,
+    start_offset: u64,
+    fs_root: &Path,
+) -> Result<(NormalizedTrajectory, u64), SourceError> {
+    let mut session =
+        SessionBuilder::new(HARNESS_ID, DISPLAY_NAME, session_id).default_time(modified_ms(path));
+    if let Some(folder) = trusted_workspace(path).or_else(|| {
+        project_directory(path)
+            .and_then(|dir| dir.file_name()?.to_str())
+            .and_then(|name| decode_workspace(fs_root, name))
+            .map(|folder| folder.to_string_lossy().to_string())
+    }) {
+        session.workspace(&folder);
     }
+    let mut previous_reply: Option<Value> = None;
+    let resume = for_each_json_line(path, start_offset, |offset, record| {
+        read_record(&mut session, &mut previous_reply, offset, record);
+    })?;
+    Ok((session.finish(), resume))
+}
 
-    let trajectory = NormalizedTrajectory {
-        harness_id: HARNESS_ID.into(),
-        native_session_id: session_id.into(),
-        project_hint: None,
-        workspace_paths: Vec::new(),
-        started_at,
-        ended_at,
-        outcome: "unknown".into(),
-        coverage: SourceCoverage::MetadataOnly, // PRD notes Cursor private storage is fragile
-        title,
-        events,
+fn read_record(
+    session: &mut SessionBuilder,
+    previous_reply: &mut Option<Value>,
+    offset: u64,
+    record: &Value,
+) {
+    let Some(role @ ("user" | "assistant")) = record.get("role").and_then(Value::as_str) else {
+        return;
     };
+    let Some(content) = record.pointer("/message/content") else {
+        return;
+    };
+    // Cursor sometimes writes the same reply twice in a row.
+    if role == "assistant" {
+        if previous_reply.as_ref() == Some(content) {
+            return;
+        }
+        *previous_reply = Some(content.clone());
+    } else {
+        *previous_reply = None;
+    }
+    let blocks = blocks(content)
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Text(text) if role == "user" => unwrap_user_query(&text).map(Block::Text),
+            other => Some(other),
+        })
+        .collect();
+    emit(session, &format!("o{offset}"), 0, role, blocks);
+}
 
-    Ok((trajectory, current_offset))
+/// `<project>` in `.../projects/<project>/agent-transcripts/<id>/<id>.jsonl`.
+fn project_directory(path: &Path) -> Option<&Path> {
+    path.ancestors().nth(3)
+}
+
+fn trusted_workspace(path: &Path) -> Option<String> {
+    let marker = read_json_file(&project_directory(path)?.join(".workspace-trusted"))?;
+    let folder = marker.get("workspacePath")?.as_str()?;
+    folder.starts_with('/').then(|| folder.to_string())
+}
+
+fn modified_ms(path: &Path) -> i64 {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }

@@ -1,4 +1,4 @@
-//! Exact 14 built-in agent identifiers and normalization rules.
+//! Exact 13 built-in agent identifiers and normalization rules.
 
 pub const HARNESS_CLAUDE_CODE: &str = "claude_code";
 pub const HARNESS_CODEX: &str = "codex";
@@ -8,7 +8,6 @@ pub const HARNESS_OPENCODE: &str = "opencode";
 pub const HARNESS_ANTIGRAVITY: &str = "antigravity";
 pub const HARNESS_COPILOT: &str = "copilot";
 pub const HARNESS_CURSOR: &str = "cursor";
-pub const HARNESS_DROID: &str = "droid";
 pub const HARNESS_COMMAND_CODE: &str = "command_code";
 pub const HARNESS_GROK_BUILD: &str = "grok_build";
 pub const HARNESS_HERMES: &str = "hermes";
@@ -16,7 +15,7 @@ pub const HARNESS_KIMI_CODE: &str = "kimi_code";
 pub const HARNESS_PRIME_AGENT: &str = "prime_agent";
 pub const HARNESS_QWEN_CODE: &str = "qwen_code";
 
-/// The exact 14 built-in agent identifiers accepted by Exec Memory.
+/// The exact 13 built-in agent identifiers accepted by Exec Memory.
 pub static CANONICAL_HARNESS_IDS: &[&str] = &[
     HARNESS_CLAUDE_CODE,
     HARNESS_CODEX,
@@ -25,7 +24,6 @@ pub static CANONICAL_HARNESS_IDS: &[&str] = &[
     HARNESS_ANTIGRAVITY,
     HARNESS_COPILOT,
     HARNESS_CURSOR,
-    HARNESS_DROID,
     HARNESS_COMMAND_CODE,
     HARNESS_GROK_BUILD,
     HARNESS_HERMES,
@@ -81,11 +79,6 @@ pub static BUILTIN_AGENT_CATALOG: &[AgentMeta] = &[
     AgentMeta {
         harness_id: HARNESS_CURSOR,
         display_name: "Cursor",
-        category: AgentCategory::Terminal,
-    },
-    AgentMeta {
-        harness_id: HARNESS_DROID,
-        display_name: "Droid",
         category: AgentCategory::Terminal,
     },
     AgentMeta {

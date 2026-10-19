@@ -1,136 +1,67 @@
 //! Parsing for Claude Code session JSONL.
+//!
+//! A session file mixes conversation rows (`user`, `assistant`) with bookkeeping rows
+//! (`attachment`, `system`, `mode`, `file-history-*`, `cost-state`, ...). Only the
+//! conversation is kept. Message text lives under `message.content`, as a string or typed
+//! blocks, and every row names the folder the session ran in as `cwd`.
 
-use serde::Deserialize;
-use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
 use std::path::Path;
 
-use super::identity::{make_logical_key, HARNESS_ID};
-use crate::contracts::{NormalizedEvent, NormalizedTrajectory, SourceError};
-use crate::coverage::SourceCoverage;
-use crate::limits::MAX_JSONL_LINE_BYTES;
+use serde_json::Value;
 
-#[derive(Debug, Deserialize)]
-pub struct ClaudeRecord {
-    pub id: Option<String>,
-    pub timestamp: Option<i64>,
-    pub r#type: Option<String>,
-    pub role: Option<String>,
-    pub content: Option<String>,
-    pub tool_use: Option<serde_json::Value>,
-    pub tool_result: Option<serde_json::Value>,
-}
+use super::identity::{DISPLAY_NAME, HARNESS_ID};
+use crate::blocks::add_message;
+use crate::contracts::{NormalizedTrajectory, SourceError};
+use crate::jsonl::for_each_json_line;
+use crate::session::SessionBuilder;
+use crate::values::timestamp_ms;
 
 pub fn parse_claude_file(
     path: &Path,
     session_id: &str,
     start_offset: u64,
 ) -> Result<(NormalizedTrajectory, u64), SourceError> {
-    let mut file = File::open(path)?;
-    crate::limits::check_file_size(&file, crate::limits::MAX_SOURCE_FILE_BYTES, path)?;
-    file.seek(SeekFrom::Start(start_offset))?;
-    let mut reader = BufReader::new(file);
+    let mut session = SessionBuilder::new(HARNESS_ID, DISPLAY_NAME, session_id);
+    let resume = for_each_json_line(path, start_offset, |offset, record| {
+        read_record(&mut session, offset, record);
+    })?;
+    Ok((session.finish(), resume))
+}
 
-    let mut events = Vec::new();
-    let mut current_offset = start_offset;
-    let mut line_buf = String::new();
-    let mut sequence: u32 = 0;
-    let mut started_at: i64 = 0;
-    let mut ended_at: Option<i64> = None;
-    let mut title = format!("Claude Code session {session_id}");
-
-    let project_hint = path
-        .parent()
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .map(String::from);
-
-    loop {
-        let bytes_read = match crate::limits::read_bounded_line(
-            &mut reader,
-            &mut line_buf,
-            MAX_JSONL_LINE_BYTES,
-        ) {
-            Ok(n) => n,
-            Err(SourceError::LineTooLarge(_, _)) => {
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        if bytes_read == 0 || !line_buf.ends_with('\n') {
-            break;
-        }
-        current_offset += bytes_read as u64;
-
-        let trimmed = line_buf.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if let Ok(rec) = serde_json::from_str::<ClaudeRecord>(trimmed) {
-            let ev_type = rec.r#type.unwrap_or_else(|| "message".into());
-            // Drop system prompts and hidden thinking records
-            if ev_type == "system" || ev_type == "thinking" {
-                current_offset += bytes_read as u64;
-                continue;
-            }
-
-            let ev_id = rec.id.unwrap_or_else(|| format!("ev-{sequence}"));
-            let logical_key = make_logical_key(session_id, &ev_id);
-            let ts = crate::limits::normalize_epoch_ms(rec.timestamp.unwrap_or(0));
-            if started_at == 0 && ts > 0 {
-                started_at = ts;
-            }
-            if ts > 0 {
-                ended_at = Some(ts);
-            }
-
-            if rec.role.as_deref() == Some("user") && title.starts_with("Claude Code session") {
-                if let Some(c) = &rec.content {
-                    let first = c.lines().next().unwrap_or("").trim();
-                    if !first.is_empty() {
-                        title = first.chars().take(80).collect();
-                    }
-                }
-            }
-
-            let tool_name = rec
-                .tool_use
-                .as_ref()
-                .and_then(|t| t.get("name"))
-                .and_then(|n| n.as_str())
-                .map(|s| s.to_string());
-            let result_str = rec.tool_result.as_ref().map(|r| r.to_string());
-
-            sequence += 1;
-            events.push(NormalizedEvent {
-                logical_key,
-                sequence,
-                occurred_at: ts,
-                event_kind: ev_type,
-                role: rec.role,
-                tool_name,
-                visible_content: rec.content,
-                result_summary: result_str,
-                outcome: None,
-                metadata_json: None,
-                truncated: false,
-            });
+fn read_record(session: &mut SessionBuilder, offset: u64, record: &Value) {
+    if !session.has_workspace() {
+        if let Some(cwd) = record.get("cwd").and_then(Value::as_str) {
+            session.workspace(cwd);
         }
     }
+    match record.get("type").and_then(Value::as_str) {
+        Some("ai-title") => {
+            if let Some(title) = record.get("aiTitle").and_then(Value::as_str) {
+                session.title(title);
+            }
+        }
+        Some(role @ ("user" | "assistant")) if is_conversation(record) => {
+            read_message(session, offset, record, role);
+        }
+        _ => {}
+    }
+}
 
-    let trajectory = NormalizedTrajectory {
-        harness_id: HARNESS_ID.into(),
-        native_session_id: session_id.into(),
-        project_hint,
-        workspace_paths: Vec::new(),
-        started_at,
-        ended_at,
-        outcome: "unknown".into(),
-        coverage: SourceCoverage::Complete,
-        title,
-        events,
+/// Rows the agent wrote about itself: injected caveats and sub-agent traffic.
+fn is_conversation(record: &Value) -> bool {
+    let flag = |name: &str| record.get(name).and_then(Value::as_bool).unwrap_or(false);
+    !flag("isMeta") && !flag("isSidechain")
+}
+
+fn read_message(session: &mut SessionBuilder, offset: u64, record: &Value, role: &str) {
+    let Some(content) = record.pointer("/message/content") else {
+        return;
     };
+    let id = record
+        .get("uuid")
+        .and_then(Value::as_str)
+        .map_or_else(|| format!("o{offset}"), str::to_string);
+    let at = timestamp_ms(record.get("timestamp"));
 
-    Ok((trajectory, current_offset))
+    add_message(session, &id, at, role, content);
 }

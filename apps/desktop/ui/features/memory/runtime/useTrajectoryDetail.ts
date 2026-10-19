@@ -70,6 +70,17 @@ export function useTrajectoryDetail(trajectoryId: string) {
     }
   }, [trajectoryId, nextCursor, loadingMore]);
 
+  /** Reloads the session's own details, such as its judgement, without disturbing the activity list. */
+  const refreshTrajectory = useCallback(async () => {
+    const mine = request.current;
+    try {
+      const page = await getTrajectory(trajectoryId, { limit: 1 });
+      if (mine === request.current && page.trajectory) setTrajectory(page.trajectory);
+    } catch {
+      // The page keeps what it already shows; the next visit loads it again.
+    }
+  }, [trajectoryId]);
+
   return {
     trajectory,
     events,
@@ -79,5 +90,6 @@ export function useTrajectoryDetail(trajectoryId: string) {
     error,
     moreError,
     loadMore,
+    refreshTrajectory,
   };
 }

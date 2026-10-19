@@ -3,7 +3,7 @@
 use chrono::Utc;
 use exec_memory_protocol::errors::MemoryProtocolError;
 use exec_memory_protocol::{CurationStep, JudgeAnswers, JudgeError, Stage, StageResult};
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 use serde_json::json;
 
 use crate::judge::budget;
@@ -14,6 +14,7 @@ use super::checkpoint;
 use super::gate;
 use super::gates::{initial_backoff_secs, CurationGates};
 use super::report_token;
+use super::terminal;
 use super::{tagging, triage, write_stage, writer};
 
 const LEASE_SECS: i64 = 60;
@@ -32,6 +33,7 @@ pub fn curation_next(
     let Some(job) = lease_next_job(conn, "curation", LEASE_SECS, QueueLane::Curation)? else {
         return Ok(CurationStep::Idle { retry_in_ms: 2_000 });
     };
+    checkpoint::reset_if_chat_changed(conn, &job.id)?;
     mark_running(conn, &job.id)?;
     let (trajectory_id, fingerprint) = checkpoint::subject_and_fingerprint(conn, &job.id)?;
     let checkpoint = checkpoint::load(conn, &job.id)?;
@@ -96,9 +98,17 @@ pub fn curation_report(
         }
         StageResult::Judge(Err(error)) => handle_judge_error(conn, gates, job_id, error, now),
         StageResult::Write(Ok(lesson)) => {
-            writer::commit_drafted_lesson(conn, job_id, &lesson, now)?;
-            gates.writer_ok();
-            Ok(())
+            match writer::commit_drafted_lesson(conn, job_id, &lesson, now) {
+                Ok(_) => {
+                    gates.writer_ok();
+                    Ok(())
+                }
+                Err(MemoryProtocolError::InvalidRequest(_)) => {
+                    let _ = fail_or_requeue(conn, job_id, "bad_output")?;
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
         }
         StageResult::Write(Err(error)) => {
             use exec_memory_protocol::WriterError;
@@ -238,15 +248,10 @@ fn report_l2(
 }
 
 fn fail_invalid_stage(
-    conn: &Connection,
+    conn: &mut Connection,
     job_id: &str,
 ) -> Result<CurationStep, MemoryProtocolError> {
-    conn.execute(
-        "UPDATE sync_queue SET status = 'failed', diagnostic_code = 'invalid_curation_stage',
-                lease_owner = NULL, lease_expiry = NULL, updated_at = ?1 WHERE id = ?2",
-        params![Utc::now().timestamp(), job_id],
-    )
-    .map_err(internal)?;
+    terminal::fail_invalid_stage(conn, job_id)?;
     Ok(CurationStep::Idle { retry_in_ms: 250 })
 }
 
@@ -270,15 +275,7 @@ fn handle_judge_error(
             "sign_in",
             gates.classifier_failed(now, Some(now + initial_backoff_secs())),
         ),
-        JudgeError::Invalid(message) => {
-            conn.execute(
-                "UPDATE sync_queue SET status = 'failed', diagnostic_code = ?1, last_error_at = ?2,
-                        lease_owner = NULL, lease_expiry = NULL, updated_at = ?2 WHERE id = ?3",
-                params![message, now, job_id],
-            )
-            .map_err(internal)?;
-            Ok(())
-        }
+        JudgeError::Invalid(message) => terminal::fail(conn, job_id, &message, None).map(|_| ()),
     }
 }
 

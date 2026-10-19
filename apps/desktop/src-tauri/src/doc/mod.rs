@@ -29,6 +29,7 @@ pub use capability::{DocumentRegistry, DocumentSource};
 #[tauri::command]
 pub async fn open_document(
     path: String,
+    generation: Option<GenerationIdentity>,
     registry: tauri::State<'_, Arc<DocumentRegistry>>,
     supervisor: tauri::State<'_, Arc<DaemonSupervisor>>,
     auth: tauri::State<'_, Arc<AuthService>>,
@@ -49,20 +50,35 @@ pub async fn open_document(
     crate::fs::run_finite_fs(move || {
         let grant: DocumentGrant = serde_json::from_value(supervisor.call(
             "authorize_document_path".to_owned(),
-            serde_json::json!({ "path": path }),
+            serde_json::json!({ "path": path, "generation": generation }),
         )?)
         .map_err(|_| ServiceError::internal())?;
         // `roots` travels with the path because the registry re-checks the
         // descriptor it actually opened, not the path it was asked for.
-        registry.mint(&grant.path, &grant.roots)
+        if grant.exact_path {
+            registry.mint_exact(&grant.path)
+        } else {
+            registry.mint(&grant.path, &grant.roots)
+        }
     })
     .await
+}
+
+/// Library identity carries no filesystem authority by itself.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationIdentity {
+    repository_id: String,
+    thread_id: Option<String>,
+    generation_id: String,
 }
 
 #[derive(serde::Deserialize)]
 struct DocumentGrant {
     path: std::path::PathBuf,
     roots: Vec<String>,
+    #[serde(default)]
+    exact_path: bool,
 }
 
 /// Closes a document.

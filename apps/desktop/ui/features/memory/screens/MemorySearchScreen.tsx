@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { SettingsButton, SettingsError, SettingsGroup } from '../../settings/public.js';
+import { SettingsButton, SettingsError } from '../../settings/public.js';
 import { MemoryGlyph, SearchGlyph } from '../../../components/icons/index.js';
+import { MemoryCollapsibleProjectGroup } from '../components/MemoryCollapsibleProjectGroup.js';
 import { MemoryCreatePanel } from '../components/MemoryCreatePanel.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
 import { MemoryRow } from '../components/MemoryRow.js';
@@ -56,12 +57,15 @@ export function MemorySearchScreen({
   const isEmpty = list.memories.length === 0;
   // A project filter also returns personal lessons; headings describe each note's own scope.
   const groups = groupByMemoryProject(
-    list.memories.map((memory) => ({ memory, projectId: memory.scope_kind === 'project' ? memory.scope_id ?? null : null })),
+    list.memories.map((memory) => ({
+      memory,
+      projectId: memory.scope_kind === 'project' ? memory.scope_id ?? null : null,
+      path: memory.path,
+    })),
     projects,
-  ).map(group => group.projectId !== null && group.projectId === activeProjectId && activeProjectName
-    && !projects.some(project => project.project_id === group.projectId)
-    ? { ...group, name: activeProjectName }
-    : group);
+    activeProjectId,
+    activeProjectName,
+  );
   const emptyCopy = memoryListEmptyCopy({
     status: list.status,
     query: list.query,
@@ -122,27 +126,34 @@ export function MemorySearchScreen({
           action={emptyAction}
         />
       ) : (
-        groups.map((group) => (
-          <SettingsGroup key={group.projectId ?? 'global'} title={group.name} note={String(group.items.length)}>
-            {group.items.map(({ memory }) => (
-              <MemoryRow
-                key={memory.id}
-                memory={memory}
-                userImageUrl={userImageUrl}
-                onOpen={() => onOpenMemory(memory.id, memory.scope_kind === 'project' ? memory.scope_id ?? null : null)}
-                onArchive={() => {
-                  if (recovery.needsRead || recovery.reading) return;
-                  setPendingArchive(memory);
-                }}
-                onRestore={() => {
-                  if (recovery.needsRead || recovery.reading) return;
-                  void archive.restore(memory.id, memory.read_ref);
-                }}
-                busyAction={archive.busyAction}
-              />
-            ))}
-          </SettingsGroup>
-        ))
+        <div className="flex flex-col gap-5">
+          {groups.map((group) => (
+            <MemoryCollapsibleProjectGroup
+              key={group.projectId === null ? 'global' : `project:${group.name.toLocaleLowerCase()}`}
+              name={group.name}
+              count={group.items.length}
+              isGlobal={group.projectId === null}
+            >
+              {group.items.map(({ memory }) => (
+                <MemoryRow
+                  key={memory.id}
+                  memory={memory}
+                  userImageUrl={userImageUrl}
+                  onOpen={() => onOpenMemory(memory.id, memory.scope_kind === 'project' ? memory.scope_id ?? null : null)}
+                  onArchive={() => {
+                    if (recovery.needsRead || recovery.reading) return;
+                    setPendingArchive(memory);
+                  }}
+                  onRestore={() => {
+                    if (recovery.needsRead || recovery.reading) return;
+                    void archive.restore(memory.id, memory.read_ref);
+                  }}
+                  busyAction={archive.busyAction}
+                />
+              ))}
+            </MemoryCollapsibleProjectGroup>
+          ))}
+        </div>
       )}
       {list.hasMore && (
         <div className="flex justify-center pt-2">

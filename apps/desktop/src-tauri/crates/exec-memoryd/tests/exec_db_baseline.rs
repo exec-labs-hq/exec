@@ -26,7 +26,7 @@ fn baseline_coexists_with_exec_domain_ledger_without_content_tables() {
             0
         ))
         .unwrap(),
-        3
+        5
     );
     for name in [
         "memories",

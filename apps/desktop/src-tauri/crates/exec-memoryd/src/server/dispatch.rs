@@ -209,9 +209,10 @@ pub async fn dispatch_op_with_runtime_gates(
         | MemoryOp::CurationHeartbeat { .. }
         | MemoryOp::MarkCompleted { .. }
         | MemoryOp::GetProcessingStatus { .. }
+        | MemoryOp::GetChatProcessing { .. }
         | MemoryOp::ProcessChat { .. }
-        | MemoryOp::RetryProcessing { .. }
-        | MemoryOp::DismissJob { .. } => {
+        | MemoryOp::SkipChat { .. }
+        | MemoryOp::RetryIndexJob { .. } => {
             dispatch_curation::dispatch_curation_op(db, curation_gates, op).await
         }
         MemoryOp::GetMemorySettings => {

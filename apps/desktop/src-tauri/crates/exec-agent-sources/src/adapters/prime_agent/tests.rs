@@ -1,54 +1,62 @@
+use std::fs;
 use std::io::Write;
-use tempfile::NamedTempFile;
+use tempfile::tempdir;
 
-use super::identity::make_logical_key;
 use super::parse::parse_prime_file;
 
-#[test]
-fn test_prime_agent_logical_key() {
-    let key = make_logical_key("session-pa", "ev-99");
-    assert_eq!(key, "session-pa:ev-99");
+/// A Prime Agent session in the shape it writes today, shortened: a `session` row naming
+/// the folder, settings rows, then nested `message` rows.
+const SESSION: &[&str] = &[
+    r#"{"type":"session","version":3,"id":"01a1","timestamp":"2026-10-11T18:30:36.908Z","cwd":"/Users/me/Desktop/vox","rlmDepth":0}"#,
+    r#"{"type":"model_change","id":"e2be6c7f","parentId":null,"timestamp":"2026-10-11T18:30:36.911Z","provider":"google","modelId":"gemini"}"#,
+    r#"{"type":"session_state","id":"4878faf4","parentId":"e2be6c7f","timestamp":"2026-10-11T18:30:36.911Z","state":{"status":"active"}}"#,
+    r#"{"type":"message","id":"03fec587","parentId":"4878faf4","timestamp":"2026-10-11T18:32:30.145Z","message":{"role":"user","content":[{"type":"text","text":"Rename the ledger writer"}],"timestamp":1791743550145}}"#,
+    r#"{"type":"message","id":"e66ac6a0","parentId":"03fec587","timestamp":"2026-10-11T18:32:31.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Renaming it now."}],"timestamp":1791743551000}}"#,
+];
+
+fn write(lines: &[&str]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("01a1.jsonl");
+    let mut f = fs::File::create(&file).unwrap();
+    for line in lines {
+        writeln!(f, "{line}").unwrap();
+    }
+    (dir, file)
 }
 
 #[test]
-fn test_parse_prime_agent_file() {
-    let mut temp = NamedTempFile::new().unwrap();
-    let row1 =
-        r#"{"id":"1","timestamp":1727400000,"role":"user","content":"Draft migration plan"}"#;
-    let row2 = r#"{"id":"2","timestamp":1727400005,"role":"assistant","content":"Plan generated"}"#;
-
-    writeln!(temp, "{row1}").unwrap();
-    writeln!(temp, "{row2}").unwrap();
-
-    let (traj, offset) = parse_prime_file(temp.path(), "sess-pa-1", 0).unwrap();
-    assert_eq!(traj.events.len(), 2);
+fn reads_a_real_shaped_prime_session_as_prime_agent() {
+    let (_dir, file) = write(SESSION);
+    let (t, offset) = parse_prime_file(&file, "01a1", 0).unwrap();
+    assert_eq!(t.harness_id, "prime_agent");
+    let texts: Vec<_> = t
+        .events
+        .iter()
+        .map(|e| (e.event_kind.as_str(), e.visible_content.as_deref()))
+        .collect();
     assert_eq!(
-        traj.events[0].visible_content.as_deref(),
-        Some("Draft migration plan")
+        texts,
+        vec![
+            ("user", Some("Rename the ledger writer")),
+            ("assistant", Some("Renaming it now."))
+        ]
     );
-    assert_eq!(traj.title, "Draft migration plan");
+    assert_eq!(t.title, "Rename the ledger writer");
     assert!(offset > 0);
 }
 
 #[test]
-fn test_parse_prime_agent_skips_oversized_line() {
-    let mut temp = NamedTempFile::new().unwrap();
-    let row1 = r#"{"id":"1","timestamp":1727400000,"role":"user","content":"Initial prompt"}"#;
-    let huge = "p".repeat(crate::limits::MAX_JSONL_LINE_BYTES + 1024);
-    let row_huge =
-        format!(r#"{{"id":"huge","timestamp":1727400001,"role":"assistant","content":"{huge}"}}"#);
-    let row2 = r#"{"id":"2","timestamp":1727400002,"role":"assistant","content":"Next step"}"#;
+fn the_project_is_the_folder_the_session_row_names() {
+    let (_dir, file) = write(SESSION);
+    let (t, _) = parse_prime_file(&file, "01a1", 0).unwrap();
+    assert_eq!(t.project_hint.as_deref(), Some("/Users/me/Desktop/vox"));
+    assert_eq!(t.workspace_paths, vec!["/Users/me/Desktop/vox"]);
+}
 
-    writeln!(temp, "{row1}").unwrap();
-    writeln!(temp, "{row_huge}").unwrap();
-    writeln!(temp, "{row2}").unwrap();
-
-    let (traj, offset) = parse_prime_file(temp.path(), "sess-pa-huge", 0).unwrap();
-    assert_eq!(traj.events.len(), 2);
-    assert_eq!(
-        traj.events[0].visible_content.as_deref(),
-        Some("Initial prompt")
-    );
-    assert_eq!(traj.events[1].visible_content.as_deref(), Some("Next step"));
-    assert!(offset > 0);
+#[test]
+fn a_session_with_no_messages_falls_back_to_a_named_default_title() {
+    let (_dir, file) = write(&SESSION[..3]);
+    let (t, _) = parse_prime_file(&file, "01a1", 0).unwrap();
+    assert!(t.events.is_empty());
+    assert_eq!(t.title, "Prime Agent session 01a1");
 }

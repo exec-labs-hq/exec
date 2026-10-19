@@ -10,7 +10,6 @@
 use std::fs;
 use std::path::Path;
 
-use chrono::Utc;
 use serde_json::{json, Value};
 
 use super::Cli;
@@ -29,7 +28,6 @@ const RETIRED_MEMORY_TOOLS: &[&str] = &[
 pub fn prepare_least_privilege_memory_tools(cli: Cli, user_home: &Path) -> Result<String, String> {
     match cli {
         Cli::Antigravity => configure_antigravity(user_home),
-        Cli::Droid => configure_droid(user_home),
         other => Err(format!(
             "Least-privilege MCP tool configuration is not supported for {other:?}"
         )),
@@ -57,26 +55,6 @@ pub fn is_least_privilege_configured(cli: Cli, user_home: &Path) -> bool {
                             .any(|value| value.as_str() == Some(&permission))
                     });
                     Some(current && !retired)
-                })
-                .unwrap_or(false)
-        }
-        Cli::Droid => {
-            let path = user_home.join(".factory/mcp.json");
-            fs::read_to_string(&path)
-                .ok()
-                .and_then(|c| serde_json::from_str::<Value>(&c).ok())
-                .and_then(|v| {
-                    let exec_tools = v
-                        .get("persistentPermissions")?
-                        .get("tools")?
-                        .get("exec")?
-                        .as_object()?;
-                    Some(
-                        MEMORY_TOOLS.iter().all(|t| exec_tools.contains_key(*t))
-                            && !RETIRED_MEMORY_TOOLS
-                                .iter()
-                                .any(|t| exec_tools.contains_key(*t)),
-                    )
                 })
                 .unwrap_or(false)
         }
@@ -143,80 +121,6 @@ fn configure_antigravity(user_home: &Path) -> Result<String, String> {
 
     Ok(format!(
         "Configured least-privilege permissions for {added} new Exec memory tool(s) in Antigravity"
-    ))
-}
-
-fn configure_droid(user_home: &Path) -> Result<String, String> {
-    let factory_dir = user_home.join(".factory");
-    let mcp_path = factory_dir.join("mcp.json");
-
-    if !factory_dir.is_dir() {
-        return Err(
-            "Factory Droid configuration not found. Run 'droid' first to initialize configuration."
-                .into(),
-        );
-    }
-
-    let mut data: Value = if mcp_path.is_file() {
-        let content =
-            fs::read_to_string(&mcp_path).map_err(|e| format!("Failed to read mcp.json: {e}"))?;
-        serde_json::from_str(&content).unwrap_or_else(|_| json!({}))
-    } else {
-        json!({})
-    };
-
-    let root = data
-        .as_object_mut()
-        .ok_or_else(|| "mcp.json root is not an object".to_string())?;
-
-    let persistent = root
-        .entry("persistentPermissions")
-        .or_insert_with(|| json!({ "tools": {} }));
-
-    let tools_obj = persistent.as_object_mut().and_then(|p| {
-        p.entry("tools")
-            .or_insert_with(|| json!({}))
-            .as_object_mut()
-    });
-
-    let tools = match tools_obj {
-        Some(t) => t,
-        None => {
-            persistent["tools"] = json!({});
-            persistent["tools"].as_object_mut().unwrap()
-        }
-    };
-
-    let exec_tools = tools
-        .entry("exec")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or_else(|| "persistentPermissions.tools.exec is not an object".to_string())?;
-
-    for tool in RETIRED_MEMORY_TOOLS {
-        exec_tools.remove(*tool);
-    }
-    let now_iso = Utc::now().to_rfc3339();
-    let mut added = 0;
-    for tool in MEMORY_TOOLS {
-        if !exec_tools.contains_key(*tool) {
-            exec_tools.insert(
-                (*tool).to_string(),
-                json!({
-                    "approvedAt": now_iso,
-                    "impactLevel": "low"
-                }),
-            );
-            added += 1;
-        }
-    }
-
-    let formatted = serde_json::to_string_pretty(&data)
-        .map_err(|e| format!("Failed to format mcp.json: {e}"))?;
-    fs::write(&mcp_path, formatted).map_err(|e| format!("Failed to write mcp.json: {e}"))?;
-
-    Ok(format!(
-        "Configured persistent permissions for {added} new Exec memory tool(s) in Droid"
     ))
 }
 

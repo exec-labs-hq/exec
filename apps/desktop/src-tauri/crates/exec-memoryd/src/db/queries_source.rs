@@ -256,7 +256,10 @@ pub fn delete_source_data(
     conn: &mut Connection,
     source_id: &str,
 ) -> Result<(), MemoryProtocolError> {
-    let harness_id: Option<String> = conn
+    let tx = conn
+        .savepoint()
+        .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+    let harness_id: Option<String> = tx
         .query_row(
             "SELECT harness_id FROM sources WHERE id = ?1",
             params![source_id],
@@ -266,22 +269,42 @@ pub fn delete_source_data(
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
 
     if let Some(hid) = harness_id {
-        conn.execute(
+        tx.execute(
+            "DELETE FROM sync_queue
+             WHERE subject_id IN (SELECT id FROM trajectories WHERE harness_id = ?1)",
+            params![hid],
+        )
+        .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+        tx.execute(
+            "UPDATE memory_candidates SET source_trajectory_id = NULL
+             WHERE source_trajectory_id IN (SELECT id FROM trajectories WHERE harness_id = ?1)",
+            params![hid],
+        )
+        .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+        tx.execute(
+            "DELETE FROM trajectory_fts
+             WHERE trajectory_id IN (SELECT id FROM trajectories WHERE harness_id = ?1)",
+            params![hid],
+        )
+        .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+        tx.execute(
             "DELETE FROM trajectories WHERE harness_id = ?1",
             params![hid],
         )
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
-        conn.execute(
+        tx.execute(
             "DELETE FROM source_cursors WHERE source_id = ?1",
             params![source_id],
         )
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
-        conn.execute(
+        tx.execute(
             "UPDATE source_status SET imported_count = 0, stored_bytes = 0 WHERE source_id = ?1",
             params![source_id],
         )
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
     }
+    tx.commit()
+        .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
     Ok(())
 }
 

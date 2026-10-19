@@ -25,7 +25,7 @@ agent ──stdio──▶ exec-mcp ──<data_root>/mcp.sock──▶ execd MC
 | ACP agents (Copilot, Grok, Kimi) | stdio server on `newSession` and `resumeSession` | same |
 | OpenCode | `OPENCODE_CONFIG_CONTENT` `mcp.servers.exec` (`type: local`) | same |
 | Pi | Core owns the SDK MCP client and `exec-mcp` child; a bundled extension forwards tools over a private inherited control channel | `packages/core/src/harness-host/packs/pi/` |
-| CLI agents (Antigravity, Copilot, Qwen, Grok, Command Code, Droid) | user-wide `mcp add exec <path>`, once per execd process | `exec-domain/src/mcp_registration.rs` |
+| CLI agents (Antigravity, Copilot, Qwen, Grok, Command Code) | user-wide `mcp add exec <path>`, once per execd process | `exec-domain/src/mcp_registration.rs` |
 | Cursor (terminal) | `.cursor/mcp.json` `exec` -> `exec-mcp` on the terminal's PATH | `exec-domain/src/pty/browser_mcp_config.rs` |
 
 execd receives `EXEC_MCP_COMMAND` (stub path) and `EXEC_MCP_SOCKET` from the app and passes them to every agent it launches.

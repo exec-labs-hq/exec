@@ -1,7 +1,7 @@
 import { artifactProjectList } from '../../../platform/tauri/artifacts.js';
 import { readWorkspaceFile } from '../../../platform/tauri/files/content.js';
 import { studioProjectList } from '../../../platform/tauri/studio/projects.js';
-import { listLibraryFiles } from '../../../platform/tauri/library.js';
+import { listLibraryFiles, listLibraryGenerations } from '../../../platform/tauri/library.js';
 import type { LibraryLocation } from '../model/types.js';
 import { libraryObjectKey, type LibraryCandidate } from '../model/merge-tabs.js';
 
@@ -59,6 +59,31 @@ export async function loadLibraryCatalogue(
         if (isCurrent()) error('Files');
       }
     });
+    jobs.push(async () => {
+      try {
+        const response = await listLibraryGenerations({ repositoryId: location.repositoryId, threadId: location.threadId });
+        if (!isCurrent()) return;
+        result.truncated ||= response.truncated;
+        if (response.unavailable) error('Generations');
+        for (const row of response.generations) {
+          result.items.push({
+            id: libraryObjectKey(location.key, 'generation', row.id),
+            kind: 'generation',
+            state: row.draft ? 'draft' : 'saved',
+            locationKey: location.key,
+            title: row.name,
+            relativePath: row.relativePath,
+            path: row.path,
+            updatedAt: row.updatedAt,
+            objectId: row.id,
+            ...(row.canvasId ? { sourceCanvasId: row.canvasId } : {}),
+            ...(row.threadId ? { ownerThreadId: row.threadId } : {}),
+          });
+        }
+      } catch {
+        if (isCurrent()) error('Generations');
+      }
+    });
     if (!location.threadId) continue;
     const threadId = location.threadId;
     for (const draft of [false, true]) {
@@ -114,7 +139,7 @@ export async function loadLibraryCatalogue(
   await runCatalogueJobs(jobs, isCurrent);
   const objectFolders = new Set(
     result.items
-      .filter(item => item.kind !== 'file' && item.state === 'saved' && item.slug)
+      .filter(item => (item.kind === 'artifact' || item.kind === 'canvas') && item.state === 'saved' && item.slug)
       .map(item => JSON.stringify([item.locationKey, `${item.kind === 'canvas' ? 'canvases' : 'artifacts'}/${item.slug}`])),
   );
   result.items = result.items.filter(item => {

@@ -531,3 +531,29 @@ fn a_retried_job_does_not_keep_the_reason_it_was_blocked_for() {
         .unwrap();
     assert_eq!(reason, None);
 }
+
+#[test]
+fn a_lesson_with_invalid_evidence_counts_as_bad_output_in_curation_report() {
+    let (mut conn, job_id) = running_writer_job();
+    let proj_writer = memory_v2::project(&conn, "proj_writer").project_id;
+    curation_report(
+        &mut conn,
+        &CurationGates::default(),
+        &job_id,
+        Stage::L4,
+        "writer-report",
+        StageResult::Write(Ok(lesson(&proj_writer, vec!["other-chat".into()]))),
+    )
+    .unwrap();
+    let (status, diagnostic): (String, String) = conn
+        .query_row(
+            "SELECT status, diagnostic_code FROM sync_queue WHERE id = ?1",
+            [&job_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (status.as_str(), diagnostic.as_str()),
+        ("queued", "bad_output")
+    );
+}

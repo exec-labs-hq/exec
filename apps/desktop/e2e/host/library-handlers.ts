@@ -1,6 +1,9 @@
 import type { PlaywrightTauriHost } from './tauri-host.js';
 
 export function registerLibraryHandlers(host: PlaywrightTauriHost): void {
+  host.registerHandler('library_list_generations', () => ({
+    generations: [], truncated: false, unavailable: false,
+  }));
   host.registerHandler('library_list_files', args => {
     if (Object.keys(args).some(key => key !== 'repository_id' && key !== 'thread_id')) {
       throw new Error('Invalid library request');

@@ -22,6 +22,7 @@ use crate::dispatch::RequestContext;
 use crate::services::Services;
 
 mod library;
+mod library_preview;
 mod studio;
 mod studio_mcp;
 
@@ -30,6 +31,7 @@ pub(super) fn supports(name: &str) -> bool {
         name,
         "get_file_metadata"
             | "library_list_files"
+            | "library_list_generations"
             | "read_file"
             | "read_file_range"
             | "search_large_file"
@@ -58,6 +60,7 @@ pub(super) fn dispatch(
     let user_id = &principal.user_id;
     match name {
         "library_list_files" => library::list(services, context, payload),
+        "library_list_generations" => library::generations(services, context, payload),
         "authorize_studio_worktree" => studio::authorize(services, context, payload),
         "authorize_studio_mcp" => studio_mcp::authorize_mcp(services, context, payload),
         "authorize_studio_worktrees" => studio_mcp::authorize_worktrees(services, context, payload),
@@ -116,18 +119,7 @@ pub(super) fn dispatch(
                 .map_err(|_| fs_error("The repository folder could not be read."))?;
             to_json(&entries)
         }
-        "authorize_document_path" => {
-            // The shell mints the descriptor capability itself, so it needs the
-            // validated path and the roots the opened handle is re-checked against.
-            let args: PathArgs = decode(payload)?;
-            let roots = services
-                .store
-                .registered_roots(user_id)
-                .map_err(|_| ServiceError::internal())?;
-            let path = ensure_registered_path(Path::new(&args.path), &roots)
-                .map_err(|_| ServiceError::new("io_failed", "This file is unavailable.", true))?;
-            to_json(&serde_json::json!({ "path": path, "roots": roots }))
-        }
+        "authorize_document_path" => library_preview::authorize(services, context, payload),
         "resolve_workspace_file_link" => {
             let args: ResolveLinkArgs = decode(payload)?;
             let worktree = workspace_worktree(&services.store, user_id, &args.thread_id)?;

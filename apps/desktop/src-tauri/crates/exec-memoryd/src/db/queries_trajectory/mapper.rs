@@ -49,5 +49,6 @@ pub(super) fn map_trajectory_row(row: &rusqlite::Row) -> rusqlite::Result<Trajec
         scan_points: row.get(11)?,
         judgement,
         judged_at: row.get(13)?,
+        processing: None,
     })
 }

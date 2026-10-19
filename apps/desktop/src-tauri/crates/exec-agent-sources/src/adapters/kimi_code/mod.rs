@@ -53,10 +53,9 @@ impl SourceAdapter for KimiCodeAdapter {
             cursor,
             cancelled,
             |file, offset| {
-                let session_id = file
-                    .parent()
-                    .and_then(|p| p.file_name())
-                    .map(|s| s.to_string_lossy().to_string())
+                let session_id = discover::session_dir(file)
+                    .and_then(|dir| dir.file_name())
+                    .map(|name| name.to_string_lossy().to_string())
                     .unwrap_or_else(|| "unknown".into());
                 parse::parse_kimi_file(file, &session_id, offset)
             },

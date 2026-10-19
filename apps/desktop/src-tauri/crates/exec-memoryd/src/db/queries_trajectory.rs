@@ -3,6 +3,7 @@
 mod events;
 mod filter;
 mod mapper;
+mod processing;
 mod summary;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -93,6 +94,7 @@ pub fn get_trajectory(
     .ok_or_else(|| MemoryProtocolError::NotFound(format!("Trajectory {trajectory_id} not found")))
     .and_then(|mut record| {
         summary::attach_summaries(conn, std::slice::from_mut(&mut record))?;
+        processing::attach_processing(conn, std::slice::from_mut(&mut record))?;
         Ok(record)
     })
 }
@@ -150,6 +152,7 @@ pub fn list_trajectories(
         None
     };
     summary::attach_summaries(conn, &mut result)?;
+    processing::attach_processing(conn, &mut result)?;
 
     Ok((result, next_cursor))
 }
@@ -211,6 +214,11 @@ pub fn insert_trajectory_event(
             params![trajectory_id, event_id, title, content],
         )
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+    }
+
+    if is_active {
+        // New messages are a new chat to process, so an earlier Skip or failure no longer applies.
+        crate::curation::holds::clear(&tx, trajectory_id)?;
     }
 
     tx.commit()

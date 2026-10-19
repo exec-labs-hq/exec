@@ -208,15 +208,17 @@ describe('Memory API Client', () => {
   it('invokes finite Processing operations', async () => {
     mocks.invokeFinite.mockResolvedValue({ accepted: true });
     await client.getProcessingStatus('p1');
-    await client.retryProcessing('job_1');
-    await client.dismissProcessing('job_1');
+    await client.retryIndexJob('job_1');
+    await client.getChatProcessing(['trajectory_1', 'trajectory_2']);
     await client.processTrajectory('trajectory_1');
+    await client.skipTrajectory('trajectory_1');
 
-    expect(mocks.invokeFinite.mock.calls.slice(-4)).toEqual([
+    expect(mocks.invokeFinite.mock.calls.slice(-5)).toEqual([
       ['memory_processing_status', { project_id: 'p1' }],
       ['memory_processing_retry', { job_id: 'job_1' }],
-      ['memory_processing_dismiss', { job_id: 'job_1' }],
+      ['memory_chat_processing', { trajectory_ids: ['trajectory_1', 'trajectory_2'] }],
       ['memory_trajectory_process', { trajectory_id: 'trajectory_1' }],
+      ['memory_trajectory_skip', { trajectory_id: 'trajectory_1' }],
     ]);
   });
 });

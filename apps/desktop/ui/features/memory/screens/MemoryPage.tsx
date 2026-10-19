@@ -7,14 +7,15 @@ import {
 } from '../model/routes.js';
 import { MemoryHeader } from '../components/MemoryHeader.js';
 import { MemoryTabBar } from '../components/MemoryTabBar.js';
+import type { ReviewView } from '../components/ReviewViewSwitch.js';
 import { ProjectSwitcher } from '../components/ProjectSwitcher.js';
 import { useCandidateReview } from '../runtime/useCandidateReview.js';
 import { useMemoryProject } from '../runtime/useMemoryProject.js';
-import { useProcessing } from '../runtime/useProcessing.js';
 import { useSources } from '../runtime/useSources.js';
 import { CandidateDetailScreen } from './CandidateDetailScreen.js';
 import { MemoryDetailScreen } from './MemoryDetailScreen.js';
 import { MemorySearchScreen } from './MemorySearchScreen.js';
+import { ProcessingScreen } from './ProcessingScreen.js';
 import { ReviewQueueScreen } from './ReviewQueueScreen.js';
 import { SourceDetailScreen } from './SourceDetailScreen.js';
 import { SourcesScreen } from './SourcesScreen.js';
@@ -55,13 +56,6 @@ export function MemoryPage({
     Boolean(parsed.trajectoryId) ||
     Boolean(parsed.sourceId) ||
     parsed.tab === 'sources';
-  const isProcessingOpen = parsed.tab === 'review' && parsed.reviewView === 'processing';
-
-  const processing = useProcessing({
-    projectId: project.projectId,
-    enabled: !isDrillDown && (activeTab === 'review' || activeTab === 'trajectories'),
-    isOpen: isProcessingOpen,
-  });
   const {
     candidates,
     pendingCount,
@@ -105,10 +99,11 @@ export function MemoryPage({
       onChange={project.selectProject}
     />
   );
+  const changeReviewView = (view: ReviewView) => onNavigate(view === 'processing' ? 'memory:review:processing' : 'memory:review');
 
   return (
     <div className="h-full overflow-y-auto bg-background">
-      <main className="mx-auto flex min-h-full w-full max-w-[880px] flex-col px-4 pb-16 pt-10 sm:px-6 md:px-8">
+      <main className="mx-auto flex min-h-full w-full max-w-[1120px] flex-col px-6 pb-16 pt-8 sm:px-8 md:px-10">
         {!isDrillDown && (
           <div className="mb-6 flex flex-col gap-4">
             <MemoryHeader
@@ -174,8 +169,10 @@ export function MemoryPage({
           <TrajectoryDetailScreen
             trajectoryId={parsed.trajectoryId}
             projectName={selectedProjectName}
-            onBack={() => onNavigate('memory:trajectories')}
-            onProcess={processing.process}
+            projects={project.projects}
+            onBack={() => onNavigate(parsed.returnToProcessing ? 'memory:review:processing' : 'memory:trajectories')}
+            backLabel={parsed.returnToProcessing ? 'Processing' : undefined}
+            onNavigate={onNavigate}
           />
         ) : parsed.sourceId && activeSource ? (
           <SourceDetailScreen
@@ -194,7 +191,15 @@ export function MemoryPage({
           />
         ) : (
           <div id="memory-tab-panel" role="tabpanel" aria-labelledby={`memory-tab-${activeTab}`} className="flex flex-1 flex-col">
-            {activeTab === 'review' ? (
+            {activeTab === 'review' && parsed.reviewView === 'processing' ? (
+              <ProcessingScreen
+                projectSelector={projectSelector}
+                projects={project.projects}
+                projectId={project.projectId}
+                onViewChange={changeReviewView}
+                onNavigate={onNavigate}
+              />
+            ) : activeTab === 'review' ? (
               <ReviewQueueScreen
                 projectSelector={projectSelector}
                 candidates={candidates}
@@ -208,25 +213,14 @@ export function MemoryPage({
                 onLoadMore={() => void loadMoreReview()}
                 onOpenCandidate={(cid) => onNavigate(memoryRouteForDetail('candidate', cid))}
                 onViewMemories={() => handleTabChange('memories')}
-                view={parsed.reviewView ?? 'suggested'}
-                processing={processing.status}
-                processingLoading={processing.loading}
-                processingError={processing.error}
-                onRefreshProcessing={() => void processing.refresh()}
-                onViewChange={(view) => onNavigate(view === 'processing' ? 'memory:review:processing' : 'memory:review')}
-                onRetryProcessing={(jobId) => void processing.retry(jobId)}
-                onDismissProcessing={(jobId) => void processing.dismiss(jobId)}
-                onProcessProcessing={(trajectoryId) => void processing.process(trajectoryId)}
+                onViewChange={changeReviewView}
               />
             ) : activeTab === 'trajectories' ? (
               <TrajectoryListScreen
                 projectSelector={projectSelector}
                 activeProjectId={project.projectId}
                 projects={project.projects}
-                activeProjectName={selectedProjectName}
-                processingItems={processing.status?.items}
                 onOpenTrajectory={(tid) => onNavigate(memoryRouteForDetail('trajectory', tid))}
-                onProcess={(trajectoryId) => void processing.process(trajectoryId)}
               />
             ) : (
               <MemorySearchScreen

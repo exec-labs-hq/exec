@@ -133,7 +133,7 @@ test.describe('Memory Search, CRUD, Optimistic Conflict Recovery, Review Queue &
 
     await page.getByRole('tab', { name: 'Trajectories' }).click();
     await expect.poll(() => tauriHost.getInvocations('memory_trajectory_list').length).toBeGreaterThan(0);
-    const trajRow = page.getByRole('button', { name: 'Ensure every unary IPC call uses invokeFinite.' });
+    const trajRow = page.getByRole('button', { name: 'Ensure every unary IPC call uses invokeFinite.', exact: true });
     await expect(trajRow).toBeVisible();
     await trajRow.click();
 
@@ -210,18 +210,17 @@ test.describe('Memory Search, CRUD, Optimistic Conflict Recovery, Review Queue &
     await expect(page.getByText(LESSON, { exact: true })).toBeVisible();
   });
 
-  test('retries failed processing and retains the chat as queued work', async ({ page, tauriHost }) => {
+  test('retries a failed chat from Processing and shows it waiting', async ({ page, tauriHost }) => {
     await page.goto('/console.html');
     await page.getByRole('button', { name: /^Memory/i }).click();
     await page.getByRole('tab', { name: /Preview/i }).click();
-    await page.getByRole('radio', { name: /Processing/ }).click();
-    await page.getByRole('button', { name: 'Retry: Audit IPC timeouts', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Process now: Audit IPC timeouts', exact: true })).toBeVisible();
-    await expect(page.getByText('Audit IPC timeouts', { exact: true })).toBeVisible();
-    await expect(page.getByText(/1 in the queue/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry: Audit IPC timeouts', exact: true })).toHaveCount(0);
-    expect(tauriHost.getInvocations('memory_processing_retry')).toHaveLength(1);
-    expect(tauriHost.getInvocations('memory_processing_retry')[0]!.args).toEqual({ job_id: 'job-1' });
+    await page.getByRole('radio', { name: 'Processing', exact: true }).click();
+    await page.getByRole('button', { name: 'Try again: Session sess-1', exact: true }).click();
+    await expect(page.getByText('Starts automatically.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open session sess-1', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again: Session sess-1', exact: true })).toHaveCount(0);
+    expect(tauriHost.getInvocations('memory_trajectory_process')).toHaveLength(1);
+    expect(tauriHost.getInvocations('memory_trajectory_process')[0]!.args).toEqual({ trajectory_id: 'traj-1' });
   });
 
   test('reviews an interrupted change and explicitly keeps the latest current files', async ({ page, tauriHost }) => {

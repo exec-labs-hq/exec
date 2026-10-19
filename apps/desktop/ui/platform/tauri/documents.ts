@@ -2,7 +2,13 @@ import type { DocumentSource } from '../../entities/workspace/model/documents.js
 import { invokeFinite } from './client.js';
 import { isBrowserPreview, mockCommand } from './runtime.js';
 
-export const openDocument = (path: string): Promise<DocumentSource> =>
+export interface GenerationDocumentIdentity {
+  repository_id: string;
+  thread_id: string | null;
+  generation_id: string;
+}
+
+export const openDocument = (path: string, generation?: GenerationDocumentIdentity): Promise<DocumentSource> =>
   isBrowserPreview
     ? Promise.resolve({
       capabilityId: 'mock',
@@ -12,7 +18,7 @@ export const openDocument = (path: string): Promise<DocumentSource> =>
       viewerKind: 'unsupported',
       sizeLimit: 0,
     })
-    : invokeFinite<DocumentSource>('open_document', { path });
+    : invokeFinite<DocumentSource>('open_document', { path, ...(generation ? { generation } : {}) });
 
 /** Closes a capability idempotently, so document teardown never has to probe it. */
 export const closeDocument = (capabilityId: string): Promise<void> =>

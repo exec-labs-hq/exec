@@ -25,7 +25,7 @@ const button = (label: string) => Array.from(host.querySelectorAll('button')).fi
 
 async function render() {
   await act(async () => {
-    root.render(<TrajectoryDetailScreen trajectoryId="t1" onBack={vi.fn()} />);
+    root.render(<TrajectoryDetailScreen trajectoryId="t1" onBack={vi.fn()} onNavigate={vi.fn()} />);
     await Promise.resolve();
   });
 }

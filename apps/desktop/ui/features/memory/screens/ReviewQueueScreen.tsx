@@ -1,16 +1,14 @@
 import React from 'react';
-import { SettingsButton } from '../../settings/public.js';
+import { SettingsButton, SettingsGroup } from '../../settings/public.js';
 import { CheckGlyph } from '../../../components/icons/index.js';
-import { CandidateGroups } from '../components/CandidateGroups.js';
 import { CandidateRows } from '../components/CandidateRows.js';
 import { LowConfidenceSection } from '../components/LowConfidenceSection.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
 import { MemoryListSkeleton } from '../components/MemoryListSkeleton.js';
-import { ProcessingList } from '../components/ProcessingList.js';
-import { ReviewViewSwitch, type ReviewView } from '../components/ReviewViewSwitch.js';
+import { ReviewToolbar } from '../components/ReviewToolbar.js';
+import type { ReviewView } from '../components/ReviewViewSwitch.js';
 import { confidenceRank, isLowConfidence } from '../model/candidate-confidence.js';
 import type { MemoryCandidateRecord, ProjectSummary } from '../model/types.js';
-import type { ProcessingStatus } from '../model/processing.js';
 
 export interface ReviewQueueScreenProps {
   projectSelector?: React.ReactNode;
@@ -25,15 +23,7 @@ export interface ReviewQueueScreenProps {
   onLoadMore?: () => void;
   onOpenCandidate: (candidateId: string) => void;
   onViewMemories: () => void;
-  view?: ReviewView;
-  processing?: ProcessingStatus | null;
-  processingLoading?: boolean;
-  processingError?: string | null;
-  onRefreshProcessing?: () => void;
-  onViewChange?: (view: ReviewView) => void;
-  onRetryProcessing?: (jobId?: string | null) => void;
-  onDismissProcessing?: (jobId: string) => void;
-  onProcessProcessing?: (trajectoryId: string) => void;
+  onViewChange: (view: ReviewView) => void;
 }
 
 export function ReviewQueueScreen({
@@ -49,44 +39,9 @@ export function ReviewQueueScreen({
   onLoadMore,
   onOpenCandidate,
   onViewMemories,
-  view = 'suggested',
-  processing,
-  processingLoading = false,
-  processingError,
-  onRefreshProcessing,
   onViewChange,
-  onRetryProcessing,
-  onDismissProcessing,
-  onProcessProcessing,
 }: ReviewQueueScreenProps): React.JSX.Element {
-  const processingCount = processing
-    ? processing.counts.running + processing.counts.queued + processing.counts.blocked + processing.counts.failed
-    : 0;
-  const toolbar = (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      {projectSelector}
-      <ReviewViewSwitch value={view} processingCount={processingCount} onChange={onViewChange ?? (() => {})} />
-    </div>
-  );
-
-  if (view === 'processing') {
-    return (
-      <div className="flex flex-1 flex-col gap-5">
-        {toolbar}
-        <ProcessingList
-          status={processing}
-          projects={projects}
-          projectId={projectId}
-          loading={processingLoading}
-          error={processingError}
-          onRefresh={onRefreshProcessing}
-          onRetry={onRetryProcessing ?? (() => {})}
-          onDismiss={onDismissProcessing ?? (() => {})}
-          onProcess={onProcessProcessing ?? (() => {})}
-        />
-      </div>
-    );
-  }
+  const toolbar = <ReviewToolbar projectSelector={projectSelector} view="suggested" onViewChange={onViewChange} />;
 
   if (loading && candidates.length === 0) {
     return (
@@ -139,7 +94,9 @@ export function ReviewQueueScreen({
       {candidates.length > 0 ? (
         <>
           {confident.length > 0 ? (
-            <CandidateGroups candidates={confident} projects={projects} projectId={projectId} singleGroupTitle="Needs review" onOpenCandidate={onOpenCandidate} />
+            <SettingsGroup>
+              <CandidateRows candidates={confident} projects={projects} projectId={projectId} onOpenCandidate={onOpenCandidate} />
+            </SettingsGroup>
           ) : (
             <p className="type-caption text-muted-foreground">Only Low lessons are waiting.</p>
           )}

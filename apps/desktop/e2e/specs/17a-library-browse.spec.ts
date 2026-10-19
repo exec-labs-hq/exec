@@ -96,15 +96,15 @@ test.describe('Library navigation, overview and catalogue filters', () => {
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
   });
 
-  test('switches all four tabs with keyboard and browses a project card into its files', async ({ page }) => {
+  test('switches all five tabs with keyboard and browses a project card into its files', async ({ page }) => {
     await openLibrary(page);
     const tabs = page.getByRole('tablist', { name: 'Library views' });
-    await expect(tabs.getByRole('tab')).toHaveCount(4);
+    await expect(tabs.getByRole('tab')).toHaveCount(5);
     await expect(tabs.getByRole('tab', { name: /^Files/ })).toHaveText('Files12');
     await expect(tabs.getByRole('tab', { name: /^Artifacts/ })).toHaveText('Artifacts3');
     await expect(tabs.getByRole('tab', { name: /^Canvases/ })).toHaveText('Canvases3');
     await tabs.getByRole('tab', { name: 'Overview', exact: true }).focus();
-    for (const label of ['Files', 'Artifacts', 'Canvases']) {
+    for (const label of ['Files', 'Generations', 'Artifacts', 'Canvases']) {
       await page.keyboard.press('ArrowRight');
       const selected = tabs.getByRole('tab', { name: new RegExp(`^${label}`) });
       await expect(selected).toHaveAttribute('aria-selected', 'true');
@@ -193,6 +193,6 @@ test.describe('Library navigation, overview and catalogue filters', () => {
     await page.reload();
     await page.getByRole('button', { name: 'Library', exact: true }).click();
     await expect(page.getByText('No project folders yet', { exact: true })).toBeVisible();
-    await expect(page.getByText('Add a project repository to browse its files, artifacts, and canvases here.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Add a project repository to browse its files, generations, artifacts, and canvases here.', { exact: true })).toBeVisible();
   });
 });

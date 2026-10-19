@@ -20,7 +20,10 @@ pub use entries::{
     rename_workspace_entry_in_place, workspace_file_entry,
 };
 pub use inspection::{inspect_file, language_for_path, EDITABLE_LIMIT};
-pub use library::{library_root, list_library_files, LibraryFile, LibraryFiles};
+pub use library::{
+    library_root, list_library_files, list_library_generations, LibraryFile, LibraryFiles,
+    LibraryGeneration, LibraryGenerations,
+};
 pub use markdown::{
     create_markdown_file_in_worktree, markdown_worktree, rename_markdown_file_in_thread,
 };

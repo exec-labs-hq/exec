@@ -204,16 +204,16 @@ fn a_ticket_for_the_same_session_is_reused() {
     let launch = ResolvedLaunch {
         program: PathBuf::from("/usr/bin/true"),
         args: vec!["--resume".into(), "abc".into()],
-        display_name: "Droid".into(),
+        display_name: "Antigravity".into(),
     };
-    let first = book.issue("user-1", "thread-1", "droid", "abc", launch.clone());
-    let second = book.issue("user-1", "thread-1", "droid", "abc", launch.clone());
+    let first = book.issue("user-1", "thread-1", "antigravity", "abc", launch.clone());
+    let second = book.issue("user-1", "thread-1", "antigravity", "abc", launch.clone());
     assert_eq!(first.ticket_id, second.ticket_id);
     assert!(book.redeem("user-1", &first.ticket_id).is_some());
     assert!(book.redeem("user-1", "at_unknown").is_none());
     // A ticket belongs to the account that minted it.
     assert!(book.redeem("user-2", &first.ticket_id).is_none());
-    let other = book.issue("user-2", "thread-1", "droid", "abc", launch);
+    let other = book.issue("user-2", "thread-1", "antigravity", "abc", launch);
     assert_ne!(first.ticket_id, other.ticket_id);
     book.forget_user("user-1");
     assert!(book.redeem("user-1", &first.ticket_id).is_none());

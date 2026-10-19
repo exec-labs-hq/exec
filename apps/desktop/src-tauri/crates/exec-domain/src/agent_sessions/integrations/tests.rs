@@ -30,26 +30,28 @@ fn unreviewed_integration_has_visibility_without_a_parser() {
         (SessionSourceKind::Unsupported, UsageSourceKind::Unsupported)
     );
     assert_eq!(
-        capabilities("copilot"),
-        (
-            SessionSourceKind::Unsupported,
-            UsageSourceKind::CopilotDatabase
-        )
-    );
-    assert_eq!(
         capabilities("hermes"),
         (
             SessionSourceKind::Unsupported,
             UsageSourceKind::HermesDatabase
         )
     );
-    assert_eq!(
-        capabilities("command_code"),
-        (
-            SessionSourceKind::Unsupported,
-            UsageSourceKind::CommandCodeJsonl
-        )
-    );
+}
+
+/// Reading an agent's sessions is separate from reading its usage: adding the first must not
+/// change the second.
+#[test]
+fn a_reviewed_session_source_leaves_the_usage_source_alone() {
+    for (id, usage) in [
+        ("copilot", UsageSourceKind::CopilotDatabase),
+        ("command_code", UsageSourceKind::CommandCodeJsonl),
+        ("prime_agent", UsageSourceKind::Unsupported),
+        ("qwen_code", UsageSourceKind::Unsupported),
+        ("grok_build", UsageSourceKind::Unsupported),
+        ("cursor", UsageSourceKind::Unsupported),
+    ] {
+        assert_eq!(capabilities(id), (SessionSourceKind::Transcript(id), usage));
+    }
 }
 
 #[test]

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { ChevronDownGlyph, ChevronRightGlyph, FolderGlyph } from '../../../components/icons/index.js';
 import type { LibraryProjectGroup } from '../model/filter-items.js';
@@ -9,10 +9,12 @@ export function LibraryCollapsibleProjectGroup({
   group,
   openingId,
   onOpen,
+  children,
 }: {
   group: LibraryProjectGroup;
   openingId: string | null;
   onOpen: (item: LibraryItem) => void;
+  children?: ReactNode;
 }): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -48,7 +50,7 @@ export function LibraryCollapsibleProjectGroup({
         </span>
       </button>
 
-      {!collapsed && (
+      {!collapsed && (children ?? (
         <div className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline">
           {group.items.map(item => (
             <LibraryItemRow
@@ -59,7 +61,7 @@ export function LibraryCollapsibleProjectGroup({
             />
           ))}
         </div>
-      )}
+      ))}
     </section>
   );
 }

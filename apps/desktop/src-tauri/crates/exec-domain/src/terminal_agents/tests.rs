@@ -138,7 +138,6 @@ fn an_initial_prompt_only_uses_a_reviewed_interactive_form() {
             PromptArg::Prompt
         ])
     );
-    assert_eq!(prompt_form("droid"), Some(vec![PromptArg::Prompt]));
     assert_eq!(prompt_form("command_code"), Some(vec![PromptArg::Prompt]));
     // Both document only non-interactive prompt modes, so both are typed.
     assert_eq!(prompt_form("kimi_code"), None);
@@ -202,10 +201,6 @@ fn a_one_shot_run_uses_only_a_reviewed_headless_form() {
             PromptArg::Literal("--trust"),
             PromptArg::Prompt
         ])
-    );
-    assert_eq!(
-        form("droid"),
-        Some(vec![PromptArg::Literal("exec"), PromptArg::Prompt])
     );
     // No documented one-prompt mode is known, so it cannot write lessons.
     assert_eq!(form("prime_agent"), None);

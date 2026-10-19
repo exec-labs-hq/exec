@@ -171,13 +171,18 @@ pub enum MemoryOp {
     GetProcessingStatus {
         project_id: Option<String>,
     },
+    /// Processing state for up to `MAX_CHAT_PROCESSING_IDS` chats.
+    GetChatProcessing {
+        trajectory_ids: Vec<String>,
+    },
     ProcessChat {
         trajectory_id: String,
     },
-    RetryProcessing {
-        job_id: Option<String>,
+    SkipChat {
+        trajectory_id: String,
     },
-    DismissJob {
+    /// Retries a failed search-index job.
+    RetryIndexJob {
         job_id: String,
     },
 

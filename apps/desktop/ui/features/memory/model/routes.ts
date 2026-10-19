@@ -1,6 +1,4 @@
-/**
- * Sub-route parsing and formatting for the Memory feature.
- */
+/** Sub-route parsing and formatting for the Memory feature. */
 
 export type MemoryTab = 'memories' | 'review' | 'trajectories' | 'sources';
 
@@ -11,6 +9,8 @@ export interface ParsedMemoryRoute {
   memoryProjectId?: string;
   candidateId?: string;
   trajectoryId?: string;
+  /** Opened from the Processing list, so Back returns there. */
+  returnToProcessing?: boolean;
   sourceId?: string;
   isFirstRun?: boolean;
 }
@@ -53,14 +53,20 @@ export function parseMemorySubRoute(route: string): ParsedMemoryRoute {
     return { tab: 'review', candidateId };
   }
   if (route.startsWith('memory:trajectory:')) {
-    const trajectoryId = route.slice('memory:trajectory:'.length);
-    return { tab: 'trajectories', trajectoryId };
+    const [trajectoryId, query] = route.slice('memory:trajectory:'.length).split('?', 2);
+    return { tab: 'trajectories', trajectoryId,
+      ...(new URLSearchParams(query).get('from') === 'processing' ? { returnToProcessing: true } : {}),
+    };
   }
   if (route.startsWith('memory:source:')) {
     const sourceId = route.slice('memory:source:'.length);
     return { tab: 'sources', sourceId };
   }
   return { tab: 'memories' };
+}
+
+export function memoryRouteForProcessingSession(trajectoryId: string): string {
+  return `${memoryRouteForDetail('trajectory', trajectoryId)}?from=processing`;
 }
 
 export function memoryRouteForTab(tab: MemoryTab): string {

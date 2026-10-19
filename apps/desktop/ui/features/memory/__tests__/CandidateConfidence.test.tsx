@@ -40,6 +40,7 @@ const queue = (candidates: MemoryCandidateRecord[], extra: { hasMore?: boolean }
     onLoadMore={vi.fn()}
     onOpenCandidate={vi.fn()}
     onViewMemories={vi.fn()}
+    onViewChange={vi.fn()}
   />);
 });
 
@@ -145,7 +146,7 @@ describe('Low rows across projects', () => {
   const allProjects = (candidates: MemoryCandidateRecord[]) => act(async () => {
     root.render(<ReviewQueueScreen
       candidates={candidates} projects={projects} projectId={null} loading={false}
-      onOpenCandidate={vi.fn()} onViewMemories={vi.fn()}
+      onOpenCandidate={vi.fn()} onViewMemories={vi.fn()} onViewChange={vi.fn()}
     />);
   });
   const rows = () => host.querySelectorAll('#' + CSS.escape(toggle()!.getAttribute('aria-controls')!) + ' > button');

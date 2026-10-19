@@ -219,7 +219,9 @@ fn finish_terminal(
         .map_err(internal)?;
     tx.execute(
         "UPDATE trajectories SET judged_fingerprint = NULLIF(?1, ''), judged_event_count = ?2,
-                judged_at = ?3, judgement_json = ?4 WHERE id = ?5",
+                judged_at = ?3, judgement_json = ?4,
+                processing_hold = NULL, processing_hold_code = NULL, processing_hold_at = NULL
+          WHERE id = ?5",
         params![
             fingerprint,
             event_count,

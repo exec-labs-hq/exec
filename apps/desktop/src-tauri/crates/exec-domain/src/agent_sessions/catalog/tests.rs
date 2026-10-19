@@ -41,7 +41,7 @@ fn context(conversations: Vec<ExecConversationRow>) -> RefreshContext {
         }],
         conversations,
         conversations_truncated: false,
-        launchable_terminal_agents: vec!["droid".into()],
+        launchable_terminal_agents: vec!["antigravity".into()],
         launchable_managed_resume_providers: vec!["codex".into()],
     }
 }
@@ -147,7 +147,7 @@ fn exec_conversations_are_listed_without_any_provider_files() {
 fn a_disabled_exec_harness_cannot_bypass_the_settings_scope() {
     let catalog = AgentSessionCatalog::new();
     let mut hidden = conversation("hidden", None, 100);
-    hidden.harness_id = "droid".into();
+    hidden.harness_id = "antigravity".into();
 
     let snapshot = catalog.refresh(context(vec![hidden]));
 
@@ -387,7 +387,7 @@ fn one_failed_provider_leaves_the_others_usable() {
 fn an_uninstalled_provider_never_produces_an_error_banner() {
     let (status, reason) = status_of(
         &[ProviderReport {
-            provider_id: "droid",
+            provider_id: "claude_code",
             outcome: ProviderOutcome::Absent,
             examined: 0,
             parsed: 0,

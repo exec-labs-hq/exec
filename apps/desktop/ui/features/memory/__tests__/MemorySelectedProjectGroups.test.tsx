@@ -42,8 +42,12 @@ it.each([null, 'proj_qa'])('keeps personal lessons in their own group with proje
   expect(selected?.textContent).not.toContain('user_global lesson');
   expect(personal?.firstElementChild?.textContent).toBe('Across projects1');
   expect(selected?.firstElementChild?.textContent).toBe('QA repository1');
-  await act(async () => personal?.querySelector<HTMLButtonElement>('button')?.click());
+  const personalRowButton = [...(personal?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    .find(button => button.textContent?.includes('user_global lesson'));
+  const selectedRowButton = [...(selected?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    .find(button => button.textContent?.includes('project lesson'));
+  await act(async () => personalRowButton?.click());
   expect(onOpen).toHaveBeenLastCalledWith('personal', null);
-  await act(async () => selected?.querySelector<HTMLButtonElement>('button')?.click());
+  await act(async () => selectedRowButton?.click());
   expect(onOpen).toHaveBeenLastCalledWith('project', 'proj_qa');
 });

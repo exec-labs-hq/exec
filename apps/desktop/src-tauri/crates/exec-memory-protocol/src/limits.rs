@@ -26,3 +26,6 @@ pub const SOFT_QUOTA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Directory hard quota pause threshold (5 GiB).
 pub const HARD_QUOTA_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+/// Most chats whose processing state one request may ask about.
+pub const MAX_CHAT_PROCESSING_IDS: usize = 100;

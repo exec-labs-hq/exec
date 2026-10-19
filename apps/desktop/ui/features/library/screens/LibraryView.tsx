@@ -7,6 +7,8 @@ import {
   SettingsError,
   SettingsGroup,
 } from '../../settings/public.js';
+import { LibraryGenerationSkeleton } from '../components/LibraryGenerationSkeleton.js';
+import { LibraryGenerationGallery } from '../components/LibraryGenerationGallery.js';
 import { LibraryCollapsibleProjectGroup } from '../components/LibraryCollapsibleProjectGroup.js';
 import { LibraryFilesExplorer } from '../components/LibraryFilesExplorer.js';
 import { LibraryOverviewPanel } from '../components/LibraryOverviewPanel.js';
@@ -50,7 +52,6 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
     onFiltersChange,
     loading,
     errors,
-    truncated,
     onRetry,
     openingId,
     error,
@@ -74,7 +75,7 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
   const hasStateFilter = (filters.tab === 'artifact' || filters.tab === 'canvas') && activeState !== 'all';
   const isFilesTab = filters.tab === 'files';
   const activeTabGroups =
-    filters.tab === 'artifact' ? selection.artifactGroups : filters.tab === 'canvas' ? selection.canvasGroups : selection.fileGroups;
+    filters.tab === 'generation' ? selection.generationGroups : filters.tab === 'artifact' ? selection.artifactGroups : filters.tab === 'canvas' ? selection.canvasGroups : selection.fileGroups;
   const activeTabItemCount = activeTabGroups.reduce((sum, group) => sum + group.items.length, 0);
   const filesScopeKey = `${filters.repositoryId ?? 'all'}:${filters.query.trim()}`;
 
@@ -100,7 +101,7 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
               </div>
               <h1 className="text-2xl font-semibold tracking-tight text-foreground">Library</h1>
             </div>
-            <p className="type-caption text-muted-foreground">Artifacts, canvases, and files across your projects.</p>
+            <p className="type-caption text-muted-foreground">Files, generations, artifacts, and canvases across your projects.</p>
           </div>
           <LibraryTabBar
             activeTab={filters.tab}
@@ -115,18 +116,13 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
 
         {error && <SettingsError message={error} />}
         {errors.length > 0 && <SettingsError message={errors[0]!} action={{ label: 'Retry', onClick: onRetry }} />}
-        {truncated && (
-          <p role="status" className="rounded-sm border border-border bg-card/50 px-3 py-2 type-hint normal-case tracking-normal text-muted-foreground">
-            Showing the first items found. Narrow by project or search to find a specific item.
-          </p>
-        )}
 
         {!hasLocations ? (
           <SettingsGroup>
-            <SettingsEmpty title="No project folders yet" description="Add a project repository to browse its files, artifacts, and canvases here." />
+            <SettingsEmpty title="No project folders yet" description="Add a project repository to browse its files, generations, artifacts, and canvases here." />
           </SettingsGroup>
         ) : loading && items.length === 0 ? (
-          filters.tab === 'overview' ? <LibraryOverviewSkeleton /> : isFilesTab ? <LibraryFilesSkeleton /> : <LibraryGroupListSkeleton />
+          filters.tab === 'overview' ? <LibraryOverviewSkeleton /> : isFilesTab ? <LibraryFilesSkeleton /> : filters.tab === 'generation' ? <LibraryGenerationSkeleton /> : <LibraryGroupListSkeleton />
         ) : (
           <>
             <div className={isFilesTab ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!isFilesTab}>
@@ -160,10 +156,13 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
                   action={hasQuery || hasStateFilter ? <SettingsButton label={hasQuery ? 'Clear search' : 'Show all'} onClick={() => onFiltersChange({ ...filters, query: '', state: 'all' })} /> : undefined}
                 >
                   <SettingsEmpty
-                    title={hasQuery ? 'No items match your search' : hasStateFilter ? `No ${activeState} ${filters.tab === 'artifact' ? 'artifacts' : 'canvases'}` : filters.tab === 'artifact' ? 'No artifacts found' : 'No canvases found'}
-                    description={hasQuery ? `Nothing matched "${filters.query.trim()}".` : hasStateFilter ? 'Switch the filter back to All to see every item in this tab.' : filters.tab === 'artifact' ? 'Self-contained HTML artifacts generated beside chat appear here.' : 'Design canvases created or saved in your projects appear here.'}
+                    title={hasQuery ? 'No items match your search' : hasStateFilter ? `No ${activeState} ${filters.tab === 'generation' ? 'generations' : filters.tab === 'artifact' ? 'artifacts' : 'canvases'}` : filters.tab === 'generation' ? 'No generations found' : filters.tab === 'artifact' ? 'No artifacts found' : 'No canvases found'}
+                    description={hasQuery ? `Nothing matched "${filters.query.trim()}".` : hasStateFilter ? 'Switch the filter back to All to see every item in this tab.' : filters.tab === 'generation' ? 'Generated images, videos, and audio from your projects appear here.' : filters.tab === 'artifact' ? 'Self-contained HTML artifacts generated beside chat appear here.' : 'Design canvases created or saved in your projects appear here.'}
                   />
                 </SettingsGroup>
+              ) : filters.tab === 'generation' ? (
+                <LibraryGenerationGallery groups={selection.generationGroups} locationByKey={locationByKey}
+                  openingId={openingId} onOpen={onOpen} />
               ) : (
                 <div className="flex flex-col gap-5">
                   {activeTabGroups.map(group => (

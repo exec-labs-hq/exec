@@ -24,7 +24,6 @@ pub(super) enum TerminalAgentKind {
     GrokBuild,
     CommandCode,
     Antigravity,
-    Droid,
     Hermes,
     PrimeAgent,
     KimiCode,
@@ -39,7 +38,6 @@ pub(super) fn detect_agent(program: &Path) -> Option<TerminalAgentKind> {
         "grok" => Some(TerminalAgentKind::GrokBuild),
         "command-code" => Some(TerminalAgentKind::CommandCode),
         "agy" | "antigravity" => Some(TerminalAgentKind::Antigravity),
-        "droid" => Some(TerminalAgentKind::Droid),
         "hermes" => Some(TerminalAgentKind::Hermes),
         "prime-agent" => Some(TerminalAgentKind::PrimeAgent),
         "kimi" => Some(TerminalAgentKind::KimiCode),
@@ -55,7 +53,6 @@ fn registration_for(agent: TerminalAgentKind) -> Option<Cli> {
         TerminalAgentKind::GrokBuild => Some(Cli::Grok),
         TerminalAgentKind::CommandCode => Some(Cli::CommandCode),
         TerminalAgentKind::Antigravity => Some(Cli::Antigravity),
-        TerminalAgentKind::Droid => Some(Cli::Droid),
         TerminalAgentKind::Cursor
         | TerminalAgentKind::Hermes
         | TerminalAgentKind::PrimeAgent
@@ -71,7 +68,6 @@ fn harness_id(agent: TerminalAgentKind) -> &'static str {
         TerminalAgentKind::GrokBuild => "grok_build",
         TerminalAgentKind::CommandCode => "command_code",
         TerminalAgentKind::Antigravity => "antigravity_cli",
-        TerminalAgentKind::Droid => "droid",
         TerminalAgentKind::Hermes => "hermes",
         TerminalAgentKind::PrimeAgent => "prime_agent",
         TerminalAgentKind::KimiCode => "kimi_code",

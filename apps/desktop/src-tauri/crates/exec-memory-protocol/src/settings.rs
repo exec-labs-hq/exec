@@ -92,6 +92,7 @@ fn is_well_formed_terminal_id(id: &str) -> bool {
         return false;
     };
     matches!(kind, "curated" | "custom")
+        && !(kind == "curated" && name == "droid")
         && !name.is_empty()
         && !name.contains(|c: char| c == ':' || c.is_whitespace())
 }
@@ -292,6 +293,7 @@ mod tests {
             ("terminal", "terminal:"),
             ("terminal", "terminal:curated:"),
             ("terminal", "terminal:bogus:agy"),
+            ("terminal", "terminal:curated:droid"),
             ("terminal", "terminal:curated:a b"),
             ("terminal", "terminal:curated:a:b"),
         ] {

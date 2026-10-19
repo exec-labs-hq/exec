@@ -113,26 +113,6 @@ export function gateReasonCopy(reason: unknown): string | null {
   return 'Nothing reusable here.';
 }
 
-export function skippedReasonTooltip(reason: unknown): string {
-  const code = typeof reason === 'string'
-    ? reason
-    : text(record(reason)?.kind) ?? text(record(reason)?.gate_reason);
-  if (!code) return 'Skipped: does not meet criteria for memory curation';
-  const normalized = code.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`).toLowerCase();
-  if (normalized === 'too_small') return 'Event count less than 6';
-  if (normalized === 'no_user_message') return 'No user message found';
-  if (normalized === 'not_enough_visible_events') return 'Less than 3 visible events';
-  if (normalized === 'insufficient_signal') return 'Insufficient signal points';
-  if (normalized.includes('task_not_succeeded')) return 'Task did not finish successfully';
-  if (normalized.includes('sensitive')) return 'Skipped: contains private details';
-  if (normalized.includes('reuse') || normalized.includes('evidence')) return 'Not enough reusable content or evidence';
-  if (normalized.includes('not_answered')) return 'Incomplete evaluation answers';
-  if (normalized.includes('missing_project_scope')) return 'Missing project scope';
-  if (normalized.includes('invalid_scope')) return 'Invalid project scope';
-  if (normalized.includes('no_writer')) return 'No lesson writer available';
-  return 'Skipped: does not meet curation criteria';
-}
-
 export function isWorthReviewing(judgement: TrajectoryJudgement | null): boolean {
   return Boolean(judgement?.passedGate && judgement.outcome && judgement.gateReason === undefined);
 }

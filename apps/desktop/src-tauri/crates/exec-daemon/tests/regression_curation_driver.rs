@@ -16,7 +16,7 @@ use exec_domain::cloud_api::{CloudGateway, Request};
 use exec_domain::harness_host::runtime::HarnessHostRuntime;
 use exec_domain::reliability::ServiceError;
 use exec_domain::store::Store;
-use exec_memory_protocol::{MemoryOp, MemoryProtocolError, MemoryResult, ProcessingKind};
+use exec_memory_protocol::{MemoryOp, MemoryProtocolError, MemoryResult};
 
 use support::memory_fixture::MemoryTestFixture;
 
@@ -91,9 +91,9 @@ async fn queued_curation_work_fetches_the_model_catalog() {
         panic!("expected processing status");
     };
     assert!(status
-        .items
+        .chats
         .iter()
-        .any(|item| item.kind == ProcessingKind::Chat));
+        .any(|chat| chat.processing.trajectory_id == fixture.traj_b_id));
     let writer_root = tempfile::tempdir().expect("writer root");
     let runtime = Arc::new(HarnessHostRuntime::new(
         Arc::new(Store::open_in_memory().expect("store")),

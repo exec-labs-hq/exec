@@ -11,6 +11,27 @@ const canvas: LibraryItem = { id: 'canvas', kind: 'canvas', state: 'draft', loca
   relativePath: '', updatedAt: 0, objectId: 'stable-id', slug: 'old-slug' };
 beforeEach(() => vi.resetAllMocks());
 
+test('generated media opens through file metadata without reading binary content', async () => {
+  const path = '/owning-tree/generations/hero.png';
+  mocks.metadata.mockResolvedValue({ path, name: 'hero.png', mode: 'preview', contentKind: 'image', size: 100, modifiedAt: 1 });
+  const tab = await resolveLibraryTab({ ...canvas, kind: 'generation', state: 'saved', title: 'hero.png', relativePath: 'generations/hero.png', path }, 'owning-tree');
+  expect(tab).toMatchObject({ kind: 'edit', path, readOnly: true, metadata: { contentKind: 'image' } });
+  expect(mocks.metadata).toHaveBeenCalledExactlyOnceWith(path);
+  expect(mocks.file).not.toHaveBeenCalled();
+  expect(mocks.read).not.toHaveBeenCalled();
+  expect(mocks.canvases).not.toHaveBeenCalled();
+});
+
+test('draft generation opens its source canvas without attempting private file access', async () => {
+  mocks.canvases.mockResolvedValueOnce({ projects: [] }).mockResolvedValueOnce({ projects: [
+    { projectId: 'source-id', slug: 'source', title: 'Source Canvas', missing: false },
+  ] });
+  const tab = await resolveLibraryTab({ ...canvas, kind: 'generation', sourceCanvasId: 'source-id', path: '/private/drafts/output.png' }, 'owning-tree');
+  expect(tab).toMatchObject({ kind: 'canvas', projectId: 'source-id', draft: true });
+  expect(mocks.metadata).not.toHaveBeenCalled();
+  expect(mocks.read).not.toHaveBeenCalled();
+});
+
 test('a stale draft row follows stable canvas identity after publishing and rename', async () => {
   mocks.canvases.mockResolvedValue({ projects: [{ projectId: 'stable-id', slug: 'saved-flow', title: 'Flow', missing: false }] });
   const tab = await resolveLibraryTab(canvas, 'owning-tree');

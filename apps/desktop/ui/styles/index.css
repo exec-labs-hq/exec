@@ -10,6 +10,7 @@
 @import '@astryxdesign/theme-neutral/theme.css';
 @import 'tailwindcss';
 @import './interaction.css';
+@import './rows.css';
 @import './mermaid-canvas.css';
 
 /**

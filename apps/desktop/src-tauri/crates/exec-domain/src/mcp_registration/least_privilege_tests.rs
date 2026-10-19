@@ -55,48 +55,6 @@ fn antigravity_refresh_removes_only_retired_exec_memory_grants() {
 }
 
 #[test]
-fn droid_refresh_removes_only_retired_exec_memory_grants() {
-    let temp = tempdir().unwrap();
-    let directory = temp.path().join(".factory");
-    fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("mcp.json");
-    let mut exec = serde_json::Map::new();
-    for name in RETIRED {
-        exec.insert(name.into(), json!({"approvedAt":"old"}));
-    }
-    for tool in ["memory_retrieve", "memory_overview", "memory_remember"] {
-        exec.insert(tool.into(), json!({"approvedAt":"preserve"}));
-    }
-    exec.insert("other_exec_tool".into(), json!({"approval":"preserve"}));
-    let original = json!({"persistentPermissions":{"tools":{
-        "exec":exec,"other":{"memory_get":{"approval":"preserve"}}
-    }},"theme":"dark"});
-    fs::write(&path, original.to_string()).unwrap();
-    assert!(!is_least_privilege_configured(Cli::Droid, temp.path()));
-    prepare_least_privilege_memory_tools(Cli::Droid, temp.path()).unwrap();
-    let data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    let tools = data["persistentPermissions"]["tools"]["exec"]
-        .as_object()
-        .unwrap();
-    for name in RETIRED {
-        assert!(!tools.contains_key(name));
-    }
-    assert_eq!(
-        tools["other_exec_tool"],
-        original["persistentPermissions"]["tools"]["exec"]["other_exec_tool"]
-    );
-    assert_eq!(
-        data["persistentPermissions"]["tools"]["other"],
-        original["persistentPermissions"]["tools"]["other"]
-    );
-    assert_eq!(data["theme"], "dark");
-    assert!(is_least_privilege_configured(Cli::Droid, temp.path()));
-    let once = fs::read_to_string(&path).unwrap();
-    prepare_least_privilege_memory_tools(Cli::Droid, temp.path()).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), once);
-}
-
-#[test]
 fn test_antigravity_least_privilege_setup() {
     let tmp = tempdir().unwrap();
     let agy_dir = tmp.path().join(".gemini").join("antigravity-cli");
@@ -119,27 +77,4 @@ fn test_antigravity_least_privilege_setup() {
         assert!(allow.iter().any(|v| v.as_str() == Some(&perm)));
     }
     assert!(!allow.iter().any(|v| v.as_str() == Some("mcp(*)")));
-}
-
-#[test]
-fn test_droid_least_privilege_setup() {
-    let tmp = tempdir().unwrap();
-    let factory_dir = tmp.path().join(".factory");
-    fs::create_dir_all(&factory_dir).unwrap();
-
-    assert!(!is_least_privilege_configured(Cli::Droid, tmp.path()));
-
-    let res = prepare_least_privilege_memory_tools(Cli::Droid, tmp.path()).unwrap();
-    assert!(res.contains("Configured"));
-
-    assert!(is_least_privilege_configured(Cli::Droid, tmp.path()));
-
-    // Check mcp.json format
-    let content = fs::read_to_string(factory_dir.join("mcp.json")).unwrap();
-    let val: Value = serde_json::from_str(&content).unwrap();
-    let exec_tools = &val["persistentPermissions"]["tools"]["exec"];
-
-    for tool in MEMORY_TOOLS {
-        assert_eq!(exec_tools[*tool]["impactLevel"], "low");
-    }
 }
