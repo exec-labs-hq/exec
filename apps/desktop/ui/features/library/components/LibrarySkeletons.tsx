@@ -25,25 +25,6 @@ export function LibraryItemRowSkeleton({ index = 0 }: { index?: number }): React
 export function LibraryOverviewSkeleton(): React.JSX.Element {
   return (
     <div role="status" aria-label="Loading Library overview" className="flex flex-col gap-6 [&>section]:mt-0">
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
-        {Array.from({ length: 5 }, (_, idx) => (
-          <div
-            key={idx}
-            className="flex min-h-[112px] flex-col justify-between gap-3 rounded-card border border-border bg-card/60 p-4 shadow-inset-hairline"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton width={64} height={11} radius={1} index={idx} />
-              <Skeleton width={14} height={14} radius={1} index={idx + 1} />
-            </div>
-            <Skeleton width={44} height={24} radius={1} index={idx + 2} />
-            <div className="flex items-center gap-1.5">
-              <Skeleton width={76} height={20} radius="rounded" index={idx + 3} />
-              {idx > 0 && <Skeleton width={58} height={20} radius="rounded" index={idx + 4} />}
-            </div>
-          </div>
-        ))}
-      </div>
-
       <section className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-3 px-1">
           <Skeleton width={56} height={11} radius={1} index={1} />
