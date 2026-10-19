@@ -1,0 +1,101 @@
+import { Icon, type IconType } from '@astryxdesign/core/Icon';
+import { SemanticToken } from '../../../components/SemanticToken.js';
+import {
+  ArtifactsGlyph,
+  CanvasGlyph,
+  ChevronRightGlyph,
+  CodeGlyph,
+  DocumentGlyph,
+  FolderGlyph,
+} from '../../../components/icons/index.js';
+import { isMarkdownFile, normalizeLibraryPath } from '../model/filter-items.js';
+import { resolveLibraryStateTokenTone, type LibraryItem } from '../model/types.js';
+
+export function formatLibraryTime(timestamp: number): string | null {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const milliseconds = timestamp < 1_000_000_000_000 ? timestamp * 1_000 : timestamp;
+  const diffMinutes = Math.floor((Date.now() - milliseconds) / 60_000);
+  if (diffMinutes < 1) return 'just now';
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  if (diffMinutes < 24 * 60) return `${Math.floor(diffMinutes / 60)}h ago`;
+  return new Date(milliseconds).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+export function iconForLibraryItem(item: LibraryItem): IconType {
+  if (item.kind === 'artifact') return ArtifactsGlyph;
+  if (item.kind === 'canvas') return CanvasGlyph;
+  return isMarkdownFile(item) ? DocumentGlyph : CodeGlyph;
+}
+
+export function LibraryItemRow({
+  item,
+  contextLabel,
+  contextIcon = FolderGlyph,
+  opening,
+  onOpen,
+}: {
+  item: LibraryItem;
+  contextLabel?: string | null;
+  contextIcon?: IconType;
+  opening: boolean;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const pathText =
+    normalizeLibraryPath(item.relativePath) ||
+    (item.state === 'draft' ? 'Unsaved workspace draft' : 'Workspace item');
+  const updated = formatLibraryTime(item.updatedAt);
+  const stateLabel = item.state === 'draft' ? 'Draft' : 'Saved';
+  const stateTone = resolveLibraryStateTokenTone(item.state);
+
+  return (
+    <button
+      type="button"
+      aria-label={`Open ${item.kind}: ${item.title}, ${item.state}`}
+      disabled={opening}
+      onClick={onOpen}
+      className="group flex w-full items-center justify-between gap-4 border-b border-border px-3.5 py-3 text-left outline-none transition-colors duration-(--duration-fast) last:border-b-0 interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60"
+    >
+      <span className="flex min-w-0 flex-1 items-center gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border/50 bg-muted/50 text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
+          <Icon icon={iconForLibraryItem(item)} size="sm" color="inherit" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium tracking-tight text-foreground">
+            {item.title}
+          </span>
+          <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground/80">
+            {pathText}
+          </span>
+        </span>
+      </span>
+
+      <span className="flex shrink-0 items-center gap-2">
+        {contextLabel && (
+          <span className="hidden sm:inline-flex">
+            <SemanticToken
+              tone="neutral"
+              icon={<Icon icon={contextIcon} size="xsm" color="inherit" />}
+              label={contextLabel}
+            />
+          </span>
+        )}
+        {item.modified && (
+          <span className="hidden sm:inline-flex">
+            <SemanticToken tone={resolveLibraryStateTokenTone('modified')} label="Modified" />
+          </span>
+        )}
+        <span className="inline-flex shrink-0">
+          <SemanticToken tone={stateTone} label={stateLabel} />
+        </span>
+        {updated && (
+          <span className="hidden w-14 text-right text-xs tabular-nums text-muted-foreground/70 sm:inline">
+            {opening ? 'Opening...' : updated}
+          </span>
+        )}
+        <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground/60 transition-transform duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
+          <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
+        </span>
+      </span>
+    </button>
+  );
+}

@@ -8,6 +8,7 @@ import { useLiveTaskChatRenderer } from './render/useLiveTaskChatRenderer.js';
 import { useWorkspaceTabContentRenderer } from './render/useWorkspaceTabContentRenderer.js';
 import { useWorkspaceTabStripRenderer } from './render/useWorkspaceTabStripRenderer.js';
 import { useConsoleCanvasComposer } from './runtime/useConsoleCanvasComposer.js';
+import { useConsoleLibrary } from './runtime/useConsoleLibrary.js';
 import { useConsoleComposerRuntime } from './runtime/useConsoleComposerRuntime.js';
 import { useConsoleConversationCore } from './runtime/useConsoleConversationCore.js';
 import { useConsoleConversationLifecycle } from './runtime/useConsoleConversationLifecycle.js';
@@ -56,6 +57,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     terminal,
     workspace,
   });
+  const library = useConsoleLibrary({ root, shell, workspace, commands: workspaceCommands, conversation });
   useConsoleDocumentTitle(composer.topBarFileName);
   const document = useConsoleDocumentRuntime({
     composer,
@@ -104,6 +106,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     document,
     home,
     lifecycle,
+    library,
     plans,
     render: { renderLiveTaskChat, renderWorkspaceTabContent, renderWorkspaceTabStrip },
     review,

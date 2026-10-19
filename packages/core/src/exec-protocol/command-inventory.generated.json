@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 348,
-  "core_command_count": 207,
+  "command_count": 349,
+  "core_command_count": 208,
   "shell_command_count": 141,
   "commands": [
     {
@@ -873,6 +873,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "harness"
+    },
+    {
+      "name": "library_list_files",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "load_tasks",

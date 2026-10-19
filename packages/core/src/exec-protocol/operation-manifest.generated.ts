@@ -63,6 +63,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_thread_current_conversations', area: 'harness', lane: 'unary' },
   { name: 'harness_thread_restore', area: 'harness', lane: 'unary' },
   { name: 'harness_transcript_integrity', area: 'harness', lane: 'unary' },
+  { name: 'library_list_files', area: 'filesystem', lane: 'unary' },
   { name: 'load_tasks', area: 'tasks', lane: 'unary' },
   { name: 'load_workspace', area: 'store', lane: 'unary' },
   { name: 'loop_archive', area: 'loops', lane: 'unary' },
@@ -273,6 +274,7 @@ export type CoreOperationName =
   | 'harness_thread_current_conversations'
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
+  | 'library_list_files'
   | 'load_tasks'
   | 'load_workspace'
   | 'loop_archive'
@@ -472,6 +474,7 @@ export type UnaryOperationName =
   | 'harness_thread_current_conversations'
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
+  | 'library_list_files'
   | 'load_tasks'
   | 'load_workspace'
   | 'loop_archive'

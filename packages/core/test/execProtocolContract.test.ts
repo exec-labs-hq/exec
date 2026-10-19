@@ -29,11 +29,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 348);
-  assert.equal(inventory.core_command_count, 207);
+  assert.equal(inventory.command_count, 349);
+  assert.equal(inventory.core_command_count, 208);
   assert.equal(inventory.shell_command_count, 141);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 207);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 208);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'authorize_studio_worktree'), {
     name: 'authorize_studio_worktree', scope: 'core', lane: 'unary', area: 'filesystem',
   });

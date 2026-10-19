@@ -2,6 +2,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { MarkdownLinkProvider } from '../../../../workspace/public.js';
+import { SkillRow } from '../SkillRow.js';
 import { SkillViewer } from '../SkillViewer.js';
 
 const mocks = vi.hoisted(() => ({
@@ -30,12 +32,15 @@ afterEach(async () => {
 });
 
 test('opens skill Markdown links through the native external browser adapter', async () => {
+  const inheritedOpener = vi.fn();
   await act(async () => {
     root.render(
-      <SkillViewer
-        target={{ kind: 'user', label: 'Example skill', body: '[Open documentation](https://exec.example/skills)' }}
-        onBack={vi.fn()}
-      />,
+      <MarkdownLinkProvider value={inheritedOpener}>
+        <SkillViewer
+          target={{ kind: 'user', label: 'Example skill', body: '[Open documentation](https://exec.example/skills)' }}
+          onBack={vi.fn()}
+        />
+      </MarkdownLinkProvider>,
     );
   });
 
@@ -48,6 +53,7 @@ test('opens skill Markdown links through the native external browser adapter', a
   });
 
   expect(event.defaultPrevented).toBe(true);
+  expect(inheritedOpener).not.toHaveBeenCalled();
   expect(mocks.openExternalUrl).toHaveBeenCalledOnce();
   expect(mocks.openExternalUrl).toHaveBeenCalledWith('https://exec.example/skills');
 });
@@ -65,4 +71,25 @@ test('renders unsupported skill targets as plain text', async () => {
   expect(host.querySelector('a')).toBeNull();
   expect(host.textContent).toContain('Do not open');
   expect(mocks.openExternalUrl).not.toHaveBeenCalled();
+});
+
+test('constrains the Skills back button width and applies interactive-surface to the full SkillRow container', async () => {
+  await act(async () => {
+    root.render(
+      <div>
+        <SkillViewer
+          target={{ kind: 'user', label: 'Example skill', body: 'Body' }}
+          onBack={vi.fn()}
+        />
+        <SkillRow title="Review" description="Run code review" onOpen={vi.fn()} />
+      </div>,
+    );
+  });
+
+  const backButton = [...host.querySelectorAll('button')].find(btn => btn.textContent?.includes('Skills'));
+  expect(backButton?.classList.contains('w-fit')).toBe(true);
+  expect(backButton?.classList.contains('self-start')).toBe(true);
+
+  const rowDiv = host.querySelector('.group.interactive-surface');
+  expect(rowDiv).not.toBeNull();
 });

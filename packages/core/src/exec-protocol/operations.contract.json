@@ -873,6 +873,12 @@
       "area": "harness"
     },
     {
+      "name": "library_list_files",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "load_tasks",
       "scope": "core",
       "lane": "unary",

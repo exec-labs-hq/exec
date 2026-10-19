@@ -847,6 +847,7 @@
         "harness_thread_current_conversations",
         "harness_thread_restore",
         "harness_transcript_integrity",
+        "library_list_files",
         "load_tasks",
         "load_workspace",
         "loop_archive",
@@ -1094,6 +1095,6 @@
     "file_control_plane"
   ],
   "type": "object",
-  "x-protocol-hash": "6c1590938db63c46800402d17689180015b865993461fdef076c0c1d76457be6",
-  "x-protocol-version": 1813352595
+  "x-protocol-hash": "e454a320fb7f5f174a23ffebeddf994c34e5f584eeef5302aed4991c0d8986ed",
+  "x-protocol-version": 3830752032
 }

@@ -23,6 +23,14 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 
 ### Modification Rule
 
+Library inventory uses `library_list_files` with strict snake_case arguments
+`{repository_id, thread_id: string | null}`. The authenticated Store owns the
+project and checkout paths. The read-only result is `{files: [{name, path,
+relativePath, updatedAt}], truncated, unavailable}`; timestamps are Unix
+milliseconds. Scans skip symlinks, Git metadata, dependencies and build outputs,
+and bound file count, entry count, depth and elapsed time. Available results
+survive partial read failures.
+
 `load_workspace` accepts an optional `include_archived: boolean` (default `false`).
 When enabled, the owned workspace response includes active and archived repository
 worktrees, excluding worktrees currently archiving and soft-deleted records.

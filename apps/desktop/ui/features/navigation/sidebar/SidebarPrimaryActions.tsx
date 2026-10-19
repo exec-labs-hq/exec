@@ -1,6 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { SquareKanban } from 'lucide-react';
+import { Library, SquareKanban } from 'lucide-react';
 import { isLoopsRoute } from '../../loops/public.js';
 import { isPlansRoute } from '../../plans/public.js';
 import {
@@ -98,6 +98,13 @@ export function SidebarPrimaryActions({
         label="Search"
         onClick={onOpenSearch}
         popup={{ expanded: searchOpen }}
+      />
+      <RailButton
+        active={activePage === 'library'}
+        collapsed={collapsed}
+        icon={<Library className="size-4" />}
+        label="Library"
+        onClick={() => onNavigate('library')}
       />
       <RailButton
         active={isMemoryRoute(activePage)}

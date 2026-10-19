@@ -31,6 +31,7 @@ export type ConsoleRoute =
   | { kind: 'session'; sessionId: string }
   | { kind: 'settings'; key: SettingsRouteKey }
   | { kind: 'plans'; key: 'plans' }
+  | { kind: 'library'; key: 'library' }
   | { kind: 'loops'; key: LoopsRouteKey }
   | { kind: 'memory'; key: MemoryRouteKey };
 
@@ -66,6 +67,7 @@ const STATIC_ROUTES = new Map<string, ConsoleRoute>([
   ['perms', { kind: 'settings', key: 'perms' }],
   ['notifications', { kind: 'settings', key: 'notifications' }],
   ['plans', { kind: 'plans', key: 'plans' }],
+  ['library', { kind: 'library', key: 'library' }],
   ['loops', { kind: 'loops', key: 'loops' }],
   ['loop-new', { kind: 'loops', key: 'loop-new' }],
   ['loop-templates', { kind: 'loops', key: 'loop-templates' }],

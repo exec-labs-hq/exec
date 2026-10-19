@@ -9,7 +9,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import { canvasQaBuildOptions } from './config/vite/canvas-performance-qa.js';
 import react from '@vitejs/plugin-react';
-import { devDependencyRevalidation } from './config/vite/dev-dependency-cache.js';
+import { devAllowedFsRoots, devDependencyRevalidation } from './config/vite/dev-dependency-cache.js';
 import { studioLayoutInitialization } from './config/vite/studio-layout.js';
 import tailwindcss from '@tailwindcss/vite';
 import fs from 'node:fs';
@@ -164,6 +164,7 @@ export default defineConfig(({ command }) => {
     hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
     // The Rust side rebuilds via cargo, not vite — watching it would loop dev restarts.
     watch: { ignored: ['**/src-tauri/**'] },
+    fs: { allow: devAllowedFsRoots(repoRoot) },
   },
   // Only these env vars leak into the webview bundle (no accidental secret exposure).
   envPrefix: ['VITE_', 'TAURI_ENV_*'],

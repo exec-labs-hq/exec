@@ -3,6 +3,7 @@ import { ConsoleRouteContent } from './ConsoleRouteContent.js';
 import { NotificationsPage } from '../../../features/notifications/public.js';
 import { PlansPage } from '../../../features/plans/public.js';
 import { MemoryPage } from '../../../features/memory/public.js';
+import { LibraryPage } from '../../../features/library/public.js';
 import { PlaceholderPage } from '../model/pages.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
@@ -10,7 +11,19 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
   const { conversation, plans, root, shell, workspace: workspaceRuntime } = ports;
   const { route, routeState, homeDraft, workspace } = root;
   const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigate, true);
-  return (
+  return (<>
+    <LibraryPage
+      key={root.currentUser?.id ?? 'signed-out'}
+      active={route === 'library'}
+      userId={root.currentUser?.id ?? null}
+      workspace={workspace}
+      activeThreadId={workspaceRuntime.activeThreadId}
+      workspaceTabs={workspaceRuntime.workspaceTabs}
+      workspaceTabsByThreadRef={workspaceRuntime.workspaceTabsByThreadRef}
+      onOpen={ports.library.open}
+      openingId={ports.library.openingId}
+      error={ports.library.error}
+    />
     <ConsoleRouteContent
       loops={{
         route: conversation.route,
@@ -59,9 +72,9 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
       }}
       placeholder={{
         visible: !(routeState.isHome || routeState.isLive || routeState.isSettingsRoute || route === 'notifications'
-          || routeState.plansRoute !== null || !!conversation.route || routeState.isMemoryRoute),
+          || routeState.plansRoute !== null || !!conversation.route || routeState.isMemoryRoute || route === 'library'),
         render: () => routeState.pageSpec ? <PlaceholderPage spec={routeState.pageSpec} /> : null,
       }}
     />
-  );
+  </>);
 }

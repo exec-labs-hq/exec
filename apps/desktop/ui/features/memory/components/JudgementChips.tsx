@@ -1,4 +1,4 @@
-import { Token } from '@astryxdesign/core/Token';
+import { SemanticToken } from '../../../components/SemanticToken.js';
 import { isWorthReviewing, outcomeLabel, parseTrajectoryJudgement } from '../model/trajectory-judgement.js';
 
 function isUnknownOutcome(outcome: string): boolean {
@@ -20,8 +20,8 @@ export function JudgementChips({
 
   return (
     <span className="flex shrink-0 items-center gap-2">
-      {shouldShowOutcome ? <Token size="sm" color="green" label={`${judgedOutcome} (judged)`} className="shrink-0" /> : null}
-      {isWorthReviewing(parsed) ? <Token size="sm" color="green" label="Worth reviewing" className="shrink-0" /> : null}
+      {shouldShowOutcome ? <SemanticToken tone="success" label={`${judgedOutcome} (judged)`} className="shrink-0" /> : null}
+      {isWorthReviewing(parsed) ? <SemanticToken tone="success" label="Worth reviewing" className="shrink-0" /> : null}
     </span>
   );
 }

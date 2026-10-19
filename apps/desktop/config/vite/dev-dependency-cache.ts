@@ -1,7 +1,35 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Plugin } from 'vite';
 
 const OPTIMIZED_DEP_PATH = '/node_modules/.vite/deps/';
 const VERSIONED_QUERY = /[?&]v=[0-9a-f]+/;
+
+/**
+ * Resolve both logical and symlink-target paths for workspace `node_modules`
+ * so Vite can serve CSS font assets (e.g. KaTeX) when developing in a git
+ * worktree that shares `node_modules` symlinks with the main checkout.
+ */
+export function devAllowedFsRoots(repositoryRoot: string): string[] {
+  const candidates = [
+    repositoryRoot,
+    path.join(repositoryRoot, 'node_modules'),
+    path.join(repositoryRoot, 'apps/desktop/node_modules'),
+    path.join(repositoryRoot, 'packages/core/node_modules'),
+    path.join(repositoryRoot, 'packages/studio/node_modules'),
+  ];
+  return Array.from(
+    new Set(
+      candidates.flatMap(candidate => {
+        try {
+          return [candidate, fs.realpathSync(candidate)];
+        } catch {
+          return [candidate];
+        }
+      }),
+    ),
+  );
+}
 
 /**
  * True for the pre-bundled dependency files Vite serves as `immutable`.

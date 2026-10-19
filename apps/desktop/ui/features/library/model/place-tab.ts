@@ -1,0 +1,31 @@
+import { createUntitledChat } from '../../../entities/workspace-tab/model/chat-tabs.js';
+import { openCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
+import { openArtifactTab } from '../../../entities/workspace-tab/model/artifact-tabs.js';
+import type { WorkspaceTab, WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+
+/** Opening from Library keeps the previous primary tab beside the selected item. */
+export function placeLibraryTab(state: WorkspaceTabsState, tab: WorkspaceTab, threadId: string): {
+  state: WorkspaceTabsState;
+  tabId: string;
+} {
+  const existing = state.tabs.find(candidate => candidate.id === tab.id
+    || (candidate.kind === 'canvas' && tab.kind === 'canvas' && candidate.projectId === tab.projectId)
+    || (candidate.kind === 'artifact' && tab.kind === 'artifact' && candidate.artifactId === tab.artifactId)
+    || ((candidate.kind === 'edit' || candidate.kind === 'markdown')
+      && (tab.kind === 'edit' || tab.kind === 'markdown') && tab.path !== null && candidate.path === tab.path));
+  const hydrate = existing?.kind === 'edit' && tab.kind === 'edit' && existing.content === null && tab.content !== null
+    || existing?.kind === 'markdown' && tab.kind === 'markdown' && existing.path !== null && existing.metadata === null && tab.metadata !== null;
+  const selected = existing ? hydrate ? { ...existing, ...tab, id: existing.id } : existing : tab;
+  const primary = state.tabs.find(candidate => candidate.id === state.activeId && candidate.id !== selected.id)
+    ?? state.tabs.find(candidate => candidate.kind === 'chat' && candidate.id !== selected.id)
+    ?? state.tabs.find(candidate => candidate.id !== selected.id)
+    ?? createUntitledChat(threadId);
+  const seeded = state.tabs.some(candidate => candidate.id === primary.id)
+    ? state : { ...state, tabs: [...state.tabs, primary] };
+  let opened = seeded;
+  if (selected.kind === 'canvas') opened = openCanvasTab(seeded, selected);
+  else if (selected.kind === 'artifact') opened = openArtifactTab(seeded, selected);
+  else if (!existing) opened = { ...seeded, tabs: [...seeded.tabs, selected] };
+  else if (hydrate) opened = { ...seeded, tabs: seeded.tabs.map(value => value.id === existing.id ? selected : value) };
+  return { state: { ...opened, activeId: primary.id }, tabId: selected.id };
+}

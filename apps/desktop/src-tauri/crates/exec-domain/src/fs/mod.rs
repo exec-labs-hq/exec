@@ -5,6 +5,7 @@ const MARKDOWN_EXTENSION: &str = "md";
 mod directory;
 mod entries;
 mod inspection;
+mod library;
 mod markdown;
 mod markdown_name;
 mod markdown_restore;
@@ -19,6 +20,7 @@ pub use entries::{
     rename_workspace_entry_in_place, workspace_file_entry,
 };
 pub use inspection::{inspect_file, language_for_path, EDITABLE_LIMIT};
+pub use library::{library_root, list_library_files, LibraryFile, LibraryFiles};
 pub use markdown::{
     create_markdown_file_in_worktree, markdown_worktree, rename_markdown_file_in_thread,
 };

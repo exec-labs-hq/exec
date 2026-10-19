@@ -28,11 +28,13 @@ test('expanded rail shows visible labels', () => {
 
 test('collapsed rail is icon-only with accessible names and navigation', () => {
   const { container, onNavigate } = render(true);
-  for (const label of ['Home', 'Search', 'Memory', 'Plans', 'Loops']) {
+  for (const label of ['Home', 'Search', 'Library', 'Memory', 'Plans', 'Loops']) {
     expect(container.querySelector(`button[aria-label="${label}"]`)).not.toBeNull();
   }
   const loops = container.querySelector<HTMLButtonElement>('button[aria-label="Loops"]');
   expect(loops).not.toBeNull();
   act(() => loops?.click());
   expect(onNavigate).toHaveBeenCalledWith('loops');
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Library"]')?.click());
+  expect(onNavigate).toHaveBeenLastCalledWith('library');
 });

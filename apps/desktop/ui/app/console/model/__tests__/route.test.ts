@@ -16,6 +16,7 @@ describe('parseConsoleRoute', () => {
     ['perms', { kind: 'settings', key: 'perms' }],
     ['notifications', { kind: 'settings', key: 'notifications' }],
     ['plans', { kind: 'plans', key: 'plans' }],
+    ['library', { kind: 'library', key: 'library' }],
     ['loops', { kind: 'loops', key: 'loops' }],
     ['loop-new', { kind: 'loops', key: 'loop-new' }],
     ['loop-templates', { kind: 'loops', key: 'loop-templates' }],

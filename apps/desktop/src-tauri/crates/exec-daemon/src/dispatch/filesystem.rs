@@ -21,6 +21,7 @@ use super::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
+mod library;
 mod studio;
 mod studio_mcp;
 
@@ -28,6 +29,7 @@ pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
         "get_file_metadata"
+            | "library_list_files"
             | "read_file"
             | "read_file_range"
             | "search_large_file"
@@ -55,6 +57,7 @@ pub(super) fn dispatch(
     let principal = &context.principal;
     let user_id = &principal.user_id;
     match name {
+        "library_list_files" => library::list(services, context, payload),
         "authorize_studio_worktree" => studio::authorize(services, context, payload),
         "authorize_studio_mcp" => studio_mcp::authorize_mcp(services, context, payload),
         "authorize_studio_worktrees" => studio_mcp::authorize_worktrees(services, context, payload),
