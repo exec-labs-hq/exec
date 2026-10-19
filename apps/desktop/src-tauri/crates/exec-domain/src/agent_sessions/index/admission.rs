@@ -39,10 +39,19 @@ fn evict_oldest(entries: &mut HashMap<PathBuf, IndexEntry>) {
 /// hard-capped by `take`, so a single enormous line cannot pull the file into
 /// memory. Parse failures are silent by design: the file's contents must never
 /// reach a log, and the caller only needs to know that no header was produced.
-fn read_header(adapter: &'static dyn SessionSourceAdapter, path: &Path) -> Option<SessionHeader> {
-    let file = File::open(path).ok()?;
+fn read_header(
+    adapter: &'static dyn SessionSourceAdapter,
+    path: &Path,
+) -> (Option<SessionHeader>, bool) {
+    let Ok(file) = File::open(path) else {
+        return (None, false);
+    };
     let mut reader = BufReader::new(file.take(MAX_HEADER_BYTES));
     let mut header = SessionHeader::default();
+    adapter.absorb_companion(path, &mut header);
+    if header.missing_companion {
+        return (None, true);
+    }
     let mut line = String::new();
 
     for _ in 0..MAX_HEADER_RECORDS {
@@ -50,7 +59,9 @@ fn read_header(adapter: &'static dyn SessionSourceAdapter, path: &Path) -> Optio
         // A file containing invalid UTF-8 - a binary file that happens to carry
         // a session-shaped name - stops here rather than being scanned byte by
         // byte for something that looks like JSON.
-        let read = reader.read_line(&mut line).ok()?;
+        let Ok(read) = reader.read_line(&mut line) else {
+            return (None, false);
+        };
         if read == 0 {
             break;
         }
@@ -69,7 +80,7 @@ fn read_header(adapter: &'static dyn SessionSourceAdapter, path: &Path) -> Optio
         // the name never does, so stopping at identity is what produced a list
         // of rows all called "Codex session".
         if header.is_settled() {
-            return Some(header);
+            return (Some(header), false);
         }
     }
     // Identity is the provider's definition of a session. A title is optional
@@ -78,7 +89,7 @@ fn read_header(adapter: &'static dyn SessionSourceAdapter, path: &Path) -> Optio
     // file loses a real session merely because its preferred title is outside
     // the title window. The catalog uses the provider's short native id when
     // `best_title` is absent, so the row is still distinct and tellable.
-    header.is_complete().then_some(header)
+    (header.is_complete().then_some(header), false)
 }
 
 impl SessionIndex {
@@ -113,7 +124,7 @@ impl SessionIndex {
         }
 
         report.parsed += 1;
-        let header = read_header(adapter, path);
+        let (header, missing_companion) = read_header(adapter, path);
         let entry = header.and_then(|header| {
             // Resolved before the header is taken apart, since it reads two of
             // the fields that are about to move out.
@@ -167,16 +178,18 @@ impl SessionIndex {
             }
             None => {
                 state.usable.remove(path);
-                if state.rejected.len() >= MAX_INDEX_ENTRIES {
-                    state.rejected.clear();
+                if !missing_companion {
+                    if state.rejected.len() >= MAX_INDEX_ENTRIES {
+                        state.rejected.clear();
+                    }
+                    state.rejected.insert(
+                        path.to_path_buf(),
+                        RejectedEntry {
+                            provider_id: adapter.provider_id(),
+                            fingerprint,
+                        },
+                    );
                 }
-                state.rejected.insert(
-                    path.to_path_buf(),
-                    RejectedEntry {
-                        provider_id: adapter.provider_id(),
-                        fingerprint,
-                    },
-                );
                 CandidateAdmission::Omitted
             }
         }

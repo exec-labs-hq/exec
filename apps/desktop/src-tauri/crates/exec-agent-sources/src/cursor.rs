@@ -208,7 +208,27 @@ where
             continue;
         }
 
-        let (traj, new_offset) = parse_file(&file, start_offset)?;
+        let (traj, new_offset) = match parse_file(&file, start_offset) {
+            Ok(parsed) => parsed,
+            // One file over the size limit, or one that cannot be decoded, is not imported,
+            // but it must not stop the sessions after it. Recording its size keeps later
+            // scans from reading or decompressing it again unless the file changes.
+            Err(error @ (SourceError::FileTooLarge(..) | SourceError::CorruptRecord(..))) => {
+                eprintln!("[exec-agent-sources] skipping {}: {error}", file.display());
+                checkpoints.insert(
+                    path_str,
+                    FileCheckpoint {
+                        byte_offset: current_size,
+                        last_modified: mtime,
+                        file_size: current_size,
+                        file_id: current_file_id,
+                        header_fingerprint: current_header_fp,
+                    },
+                );
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         let has_events = !traj.events.is_empty();
         if has_events {
             on_trajectory(traj)?;

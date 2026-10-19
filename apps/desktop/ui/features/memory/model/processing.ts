@@ -1,46 +1,27 @@
-/** Processing state returned by the finite Memory operations. */
+/** What the Processing screen shows: chats, plus Exec's own background work. */
+import { isFastProcessing, type ChatProcessing, type ProcessingProgress } from './chat-processing.js';
 
-export type ProcessingKind = 'chat' | 'source' | 'index';
-export type ProcessingState = 'running' | 'queued' | 'blocked' | 'failed';
-export type ProcessingStage = 'checking' | 'writing' | 'comparing';
+export type BackgroundKind = 'source' | 'index';
+export type BackgroundState = 'running' | 'queued' | 'blocked' | 'failed';
 
-export interface ProcessingProgress {
-  done: number;
-  total: number;
-}
-
-export interface ProcessingItem {
+/** One import or search-index job. */
+export interface BackgroundItem {
   id: string;
-  trajectory_id?: string | null;
-  kind: ProcessingKind;
+  kind: BackgroundKind;
   title: string;
   harness_id?: string | null;
-  project_id?: string | null;
-  state: ProcessingState;
-  stage?: ProcessingStage | null;
+  state: BackgroundState;
   progress?: ProcessingProgress | null;
   blocked_reason?: string | null;
   next_try_at?: number | null;
   last_error_at?: number | null;
 }
 
-export interface ProcessingResult {
-  id: string;
-  title: string;
-  finished_at: number;
-  suggested: number;
-  already_known: boolean;
-  blocked_by_archive: boolean;
-  nothing_reusable: boolean;
-  gate_reason?: string | null;
-  harness_id?: string | null;
-}
-
-export interface ProcessingCounts {
-  running: number;
-  queued: number;
-  blocked: number;
-  failed: number;
+export interface ProcessingChat {
+  native_session_id: string;
+  harness_id: string;
+  project_id?: string | null;
+  processing: ChatProcessing;
 }
 
 export interface ProcessingWriter {
@@ -54,25 +35,19 @@ export interface ProcessingLessonsToday {
 }
 
 export interface ProcessingStatus {
-  items: ProcessingItem[];
-  recent: ProcessingResult[];
-  counts: ProcessingCounts;
-  backlog_remaining?: number | null;
+  /** Needing attention, in progress or waiting to start, attention first. */
+  chats: ProcessingChat[];
+  /** Chats beyond the list's cap. */
+  more_chats: number;
+  recent: ProcessingChat[];
+  background: BackgroundItem[];
   writer?: ProcessingWriter | null;
   lessons_today?: ProcessingLessonsToday | null;
 }
 
-export function processingTotal(status: ProcessingStatus | null | undefined): number {
-  if (!status) return 0;
-  const { running, queued, blocked, failed } = status.counts;
-  return running + queued + blocked + failed;
-}
-
-export function hasProcessingWork(status: ProcessingStatus | null | undefined): boolean {
-  return processingTotal(status) > 0 || Boolean(status?.backlog_remaining);
-}
-
-export function hasProcessingAttention(status: ProcessingStatus | null | undefined): boolean {
+/** Whether anything is moving, which decides how often the screen asks again. */
+export function isProcessingBusy(status: ProcessingStatus | null | undefined): boolean {
   if (!status) return false;
-  return status.counts.blocked + status.counts.failed > 0;
+  return status.chats.some((chat) => isFastProcessing(chat.processing))
+    || status.background.some((item) => item.state === 'running' || item.state === 'queued');
 }

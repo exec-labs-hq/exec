@@ -151,7 +151,7 @@ export const TEXT_SELECTION_COLOR = { r: 0.26, g: 0.52, b: 0.96, a: 0.3 }
 export const TEXT_CARET_COLOR = BLACK
 export const TEXT_CARET_WIDTH = 1
 
-export type ACPAgentID = 'claude-code' | 'codex' | 'gemini-cli'
+export type ACPAgentID = 'claude-code' | 'codex'
 
 export interface ACPAgentDef {
   id: ACPAgentID
@@ -187,14 +187,6 @@ export const ACP_AGENTS: ACPAgentDef[] = [
     adapterPackage: '@agentclientprotocol/codex-acp',
     setupURL: 'https://developers.openai.com/codex/cli',
     installCommand: 'npm i -g @agentclientprotocol/codex-acp'
-  },
-  {
-    id: 'gemini-cli',
-    name: 'Gemini CLI',
-    command: 'gemini',
-    args: ['--acp'],
-    setupURL: 'https://geminicli.com/docs/get-started/installation/',
-    installCommand: 'npm i -g @google/gemini-cli'
   }
 ]
 

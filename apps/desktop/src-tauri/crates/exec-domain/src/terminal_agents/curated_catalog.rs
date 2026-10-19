@@ -29,7 +29,11 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         headless: Some(TerminalHeadlessProfile {
             args: &[PromptArg::Literal("-p"), PromptArg::Prompt],
         }),
-        resume: None,
+        // `copilot --help`: `-r, --resume [<value>]`. Verified on 2026-10-19: `copilot --resume <id>` resumed
+        // a real session and remembered its first message.
+        resume: Some(TerminalResumeProfile {
+            args: &[ResumeArg::Literal("--resume"), ResumeArg::SessionId],
+        }),
         // Not installed on any machine this table has been checked from, so no
         // interactive prompt form is claimed for it.
         prompt: None,
@@ -93,7 +97,10 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         headless: Some(TerminalHeadlessProfile {
             args: &[PromptArg::Literal("--approval-mode"), PromptArg::Literal("plan"), PromptArg::Prompt],
         }),
-        resume: None,
+        // `qwen --help`: `-r, --resume  Resume a specific session by its ID`.
+        resume: Some(TerminalResumeProfile {
+            args: &[ResumeArg::Literal("--resume"), ResumeArg::SessionId],
+        }),
         prompt: None,
     },
     CuratedTerminalAgent {
@@ -114,7 +121,11 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         headless: Some(TerminalHeadlessProfile {
             args: &[PromptArg::Literal("-p"), PromptArg::Prompt],
         }),
-        resume: None,
+        // `grok --help`: `-r, --resume [<SESSION_ID_OR_TITLE>]`. Verified on 2026-10-19: `grok --resume <id>`
+        // resumed a real session and remembered its first message.
+        resume: Some(TerminalResumeProfile {
+            args: &[ResumeArg::Literal("--resume"), ResumeArg::SessionId],
+        }),
         prompt: None,
     },
     CuratedTerminalAgent {
@@ -135,7 +146,10 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         headless: Some(TerminalHeadlessProfile {
             args: &[PromptArg::Literal("--print"), PromptArg::Literal("--permission-mode"), PromptArg::Literal("plan"), PromptArg::Literal("--max-turns"), PromptArg::Literal("10"), PromptArg::Literal("--skip-onboarding"), PromptArg::Prompt],
         }),
-        resume: None,
+        // `command-code --help`: `-r, --resume [name]  Resume a conversation by id or name`.
+        resume: Some(TerminalResumeProfile {
+            args: &[ResumeArg::Literal("--resume"), ResumeArg::SessionId],
+        }),
         // `command-code --help`: `command-code "message"  Start with initial
         // message`. Positional, and it starts the interactive session.
         prompt: Some(TerminalPromptProfile {
@@ -193,36 +207,12 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         headless: Some(TerminalHeadlessProfile {
             args: &[PromptArg::Literal("-p"), PromptArg::Literal("--trust"), PromptArg::Prompt],
         }),
-        resume: None,
-        prompt: None,
-    },
-    CuratedTerminalAgent {
-        id: "droid",
-        display_name: "Droid",
-        description: "Factory's coding CLI in its own terminal.",
-        executable_key: "droid",
-        program_candidates: &["droid"],
-        launch_args: &[],
-        probe_args: &["--version"],
-        installation_url: "https://docs.factory.ai/droid-cli/cli-reference",
-        platforms: &[Platform::MacOs, Platform::Linux],
-        order: 100,
-        // One prompt, one answer, then exit. `droid exec <prompt>` runs one prompt non-interactively.
-        headless: Some(TerminalHeadlessProfile {
-            args: &[PromptArg::Literal("exec"), PromptArg::Prompt],
-        }),
-        // `droid --help` on 2026-09-07: `-r, --resume [sessionId]`. The long
-        // spelling is used rather than `-r` so a future short-flag change
-        // cannot silently retarget it.
+        // `cursor-agent --help`: `--resume [chatId]`. Not verified by a run: on 2026-10-19 Cursor's service
+        // dropped the connection on most runs, fresh or resumed, so no resume could finish.
         resume: Some(TerminalResumeProfile {
             args: &[ResumeArg::Literal("--resume"), ResumeArg::SessionId],
         }),
-        // `droid --help`: `Usage: droid [options] [command] [prompt...]`, and
-        // the interactive session is the default with no subcommand. `droid
-        // exec` is the non-interactive form and is deliberately not used.
-        prompt: Some(TerminalPromptProfile {
-            args: &[PromptArg::Prompt],
-        }),
+        prompt: None,
     },
     CuratedTerminalAgent {
         id: "prime_agent",
@@ -237,7 +227,11 @@ pub static CURATED_TERMINAL_AGENTS: &[CuratedTerminalAgent] = &[
         order: 105,
         // No documented one-prompt mode is known, so it cannot write lessons.
         headless: None,
-        resume: None,
+        // `prime-agent --help`: `-r, --resume [path|id]`. Verified on 2026-10-19: `prime-agent --resume <id>`
+        // resumed a real session and remembered its first message.
+        resume: Some(TerminalResumeProfile {
+            args: &[ResumeArg::Literal("--resume"), ResumeArg::SessionId],
+        }),
         prompt: None,
     },
 ];

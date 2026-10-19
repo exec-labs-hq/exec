@@ -21,10 +21,11 @@ export async function resolveLibraryTab(item: LibraryItem, threadId: string): Pr
     if (!found || found.missing || !found.artifactId) throw new Error('Artifact unavailable');
     return newArtifactTab({ ...found, artifactId: found.artifactId, threadId });
   }
-  if (item.kind === 'canvas') {
+  if (item.kind === 'canvas' || (item.kind === 'generation' && item.state === 'draft')) {
+    const projectId = item.kind === 'generation' ? item.sourceCanvasId : item.objectId;
     for (const draft of [false, true]) {
       const result = await studioProjectList({ thread_id: threadId, draft });
-      const found = result.projects.find(value => value.projectId === item.objectId && !value.missing);
+      const found = result.projects.find(value => value.projectId === projectId && !value.missing);
       if (found?.projectId) return newCanvasTab({ ...found, projectId: found.projectId, threadId, draft });
     }
     throw new Error('Canvas unavailable');

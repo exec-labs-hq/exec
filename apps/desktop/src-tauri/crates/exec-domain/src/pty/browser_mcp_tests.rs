@@ -58,7 +58,7 @@ fn agent_detection_recognizes_all_curated_terminal_agents() {
         ("command-code", Some(TerminalAgentKind::CommandCode)),
         ("agy", Some(TerminalAgentKind::Antigravity)),
         ("antigravity", Some(TerminalAgentKind::Antigravity)),
-        ("droid", Some(TerminalAgentKind::Droid)),
+        ("droid", None),
         ("hermes", Some(TerminalAgentKind::Hermes)),
         ("prime-agent", Some(TerminalAgentKind::PrimeAgent)),
         ("kimi", Some(TerminalAgentKind::KimiCode)),

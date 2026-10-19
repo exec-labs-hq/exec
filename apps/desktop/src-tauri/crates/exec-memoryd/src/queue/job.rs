@@ -73,7 +73,28 @@ pub fn enqueue_curation(
     trajectory_id: &str,
     priority: i64,
 ) -> Result<String, MemoryProtocolError> {
+    let tx = conn
+        .savepoint()
+        .map_err(|error| MemoryProtocolError::Internal(error.to_string()))?;
+    let id = enqueue_curation_snapshot(&tx, trajectory_id, priority)?;
+    tx.commit()
+        .map_err(|error| MemoryProtocolError::Internal(error.to_string()))?;
+    Ok(id)
+}
+
+pub(crate) fn enqueue_curation_snapshot(
+    conn: &Connection,
+    trajectory_id: &str,
+    priority: i64,
+) -> Result<String, MemoryProtocolError> {
     let now = Utc::now().timestamp();
+    // Callers clear a hold they are entitled to clear before queueing the chat.
+    if crate::curation::holds::is_held(conn, trajectory_id)? {
+        return Err(MemoryProtocolError::InvalidRequest(
+            "This chat was skipped or could not be checked. Try again from Memory.".into(),
+        ));
+    }
+    let fingerprint = crate::curation::chat_fingerprint::current(conn, trajectory_id)?;
     let existing: Option<(String, i64)> = conn
         .query_row(
             "SELECT id, priority FROM sync_queue
@@ -98,9 +119,9 @@ pub fn enqueue_curation(
     conn.execute(
         "INSERT INTO sync_queue (
             id, work_kind, subject_id, reason, priority, status,
-            attempt_count, max_attempts, not_before, created_at, updated_at
-         ) VALUES (?1, 'curate_trajectory', ?2, 'background_curation', ?3, 'queued', 0, 3, 0, ?4, ?4)",
-        params![id, trajectory_id, priority, now],
+            attempt_count, max_attempts, not_before, created_at, updated_at, chat_fingerprint
+         ) VALUES (?1, 'curate_trajectory', ?2, 'background_curation', ?3, 'queued', 0, 3, 0, ?4, ?4, ?5)",
+        params![id, trajectory_id, priority, now, fingerprint],
     )
     .map_err(|error| MemoryProtocolError::Internal(error.to_string()))?;
     Ok(id)

@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 const BASELINE: &str = include_str!("../../migrations/0001_exec_db_baseline.sql");
 const NOTE_SEARCH: &str = include_str!("../../migrations/0002_note_search.sql");
 const RECOVERY_INDEX: &str = include_str!("../../migrations/0003_recovery_state_index.sql");
+const CHAT_PROCESSING_HOLD: &str = include_str!("../../migrations/0004_chat_processing_hold.sql");
+const REMOVE_DROID: &str = include_str!("../../migrations/0005_remove_droid.sql");
 
 pub fn run_runtime_migrations(conn: &mut Connection) -> Result<(), MigrationError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -20,10 +22,16 @@ pub fn run_runtime_migrations(conn: &mut Connection) -> Result<(), MigrationErro
         [],
         |r| r.get(0),
     )?;
-    if version > 3 {
-        return Err(MigrationError::NewerSchema(version, 3));
+    if version > 5 {
+        return Err(MigrationError::NewerSchema(version, 5));
     }
-    for (number, sql) in [(1, BASELINE), (2, NOTE_SEARCH), (3, RECOVERY_INDEX)] {
+    for (number, sql) in [
+        (1, BASELINE),
+        (2, NOTE_SEARCH),
+        (3, RECOVERY_INDEX),
+        (4, CHAT_PROCESSING_HOLD),
+        (5, REMOVE_DROID),
+    ] {
         let checksum = format!("{:x}", Sha256::digest(sql.as_bytes()));
         let applied: Option<String> = tx
             .query_row(

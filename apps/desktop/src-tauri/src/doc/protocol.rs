@@ -6,6 +6,9 @@
 //! malformed capability is refused, so a bug elsewhere degrades into a failed
 //! load rather than into arbitrary file access from the webview.
 
+#[path = "protocol_cors.rs"]
+mod cors;
+
 use std::sync::Arc;
 
 use tauri::http::{header, Request, Response, StatusCode};
@@ -36,6 +39,10 @@ const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// the cross-reference table at the end, then only the pages a person actually
 /// looks at, instead of the whole file.
 pub fn handle(registry: &Arc<DocumentRegistry>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    cors::handle(request, || read(registry, request))
+}
+
+fn read(registry: &Arc<DocumentRegistry>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let Some(capability_id) = capability_id_of(request) else {
         return refuse(StatusCode::BAD_REQUEST);
     };
@@ -177,6 +184,10 @@ fn parse_range(value: &str, size: u64) -> Option<(u64, u64)> {
         (start, capped_end)
     })
 }
+
+#[cfg(test)]
+#[path = "protocol_fetch_tests.rs"]
+mod fetch_tests;
 
 #[cfg(test)]
 mod tests {

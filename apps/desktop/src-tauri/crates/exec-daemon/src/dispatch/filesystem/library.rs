@@ -1,4 +1,4 @@
-use exec_domain::fs::{library_root, list_library_files};
+use exec_domain::fs::{library_root, list_library_files, list_library_generations};
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
@@ -42,4 +42,51 @@ pub(super) fn list(
         ));
     }
     to_json(&files)
+}
+
+/// Saved and draft generated images for one owned checkout. Same-checkout chats share its draft root.
+pub(super) fn generations(
+    services: &Services,
+    context: &RequestContext,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    let args: ListArgs = decode(payload)?;
+    let user = &context.principal.user_id;
+    let root = library_root(
+        &services.store,
+        user,
+        &args.repository_id,
+        args.thread_id.as_deref(),
+    )?;
+    let threads = services
+        .store
+        .repository_threads(user, &args.repository_id)
+        .map_err(|_| ServiceError::internal())?;
+    let owner = args.thread_id.as_deref().or_else(|| {
+        threads
+            .iter()
+            .find(|thread| {
+                std::path::Path::new(&thread.worktree_path)
+                    .canonicalize()
+                    .ok()
+                    .as_ref()
+                    == Some(&root)
+            })
+            .map(|thread| thread.id.as_str())
+    });
+    let images = list_library_generations(&root, owner);
+    let latest = library_root(
+        &services.store,
+        user,
+        &args.repository_id,
+        args.thread_id.as_deref(),
+    )?;
+    if latest != root {
+        return Err(ServiceError::new(
+            "workspace_unavailable",
+            "This workspace folder changed. Try again.",
+            true,
+        ));
+    }
+    to_json(&images)
 }

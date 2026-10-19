@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -96,4 +97,54 @@ pub fn has_type(record: &Value, expected: &str) -> bool {
 /// A JSONL transcript that is not one of the sidecars vendors keep beside it.
 pub fn is_jsonl_transcript(file_name: &str) -> bool {
     file_name.ends_with(".jsonl") && !file_name.contains(".settings.")
+}
+
+/// Largest companion metadata file read. These name a folder and a title; anything larger
+/// is not one, and a hostile file must not be pulled into memory.
+const MAX_COMPANION_BYTES: u64 = 64 * 1024;
+
+/// A small JSON document beside a transcript, or `None` when it is missing, too large or
+/// not JSON.
+pub fn read_companion_json(path: &Path) -> Option<Value> {
+    if !std::fs::symlink_metadata(path).ok()?.file_type().is_file() {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let mut text = String::new();
+    file.take(MAX_COMPANION_BYTES + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    if text.len() as u64 > MAX_COMPANION_BYTES {
+        return None;
+    }
+    serde_json::from_str(&text).ok()
+}
+
+/// What a person typed, from text an agent wrapped in `<user_query>` tags (Grok Build and
+/// Cursor). The wrapper's own surroundings, such as a timestamp tag, are dropped. Text with
+/// no wrapper counts only when it is not itself an injected tag.
+pub fn unwrap_user_query(text: &str) -> Option<String> {
+    const OPEN: &str = "<user_query>";
+    let request = match text.find(OPEN) {
+        Some(start) => {
+            let inner = &text[start + OPEN.len()..];
+            inner[..inner.find("</user_query>").unwrap_or(inner.len())].trim()
+        }
+        None => text.trim(),
+    };
+    is_authored_prompt(request).then(|| request.to_string())
+}
+
+/// The `text` of each part of a content array, or the string itself. Agents that write
+/// their own part format (`{"text": ...}` with or without a `type`) share this reader.
+pub fn text_parts(content: &Value) -> Vec<&str> {
+    match content {
+        Value::String(text) => vec![text.as_str()],
+        Value::Array(parts) => parts
+            .iter()
+            .take(MAX_CONTENT_PARTS)
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect(),
+        _ => Vec::new(),
+    }
 }

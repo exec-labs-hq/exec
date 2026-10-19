@@ -167,6 +167,20 @@ test('current active tab state replaces its cached version instead of resurrecti
   expect(libraryOpenTabs({ tabs: [], activeId: '' }, 'one', cached)).toEqual([artifact('two')]);
 });
 
+test('open generated media attaches to its exact catalogue path without becoming a file', () => {
+  const native: LibraryItem = {
+    id: 'generation', kind: 'generation', state: 'saved', locationKey: one.key,
+    title: 'hero.png', relativePath: 'generations/hero.png', path: '/tree/generations/hero.png', updatedAt: 42,
+  };
+  const edit: EditWorkspaceTab = {
+    id: 'image-tab', kind: 'edit', title: 'hero.png', path: native.path!, content: null, savedContent: null,
+    language: '', dirty: false, readOnly: true, metadata: null, error: null, hasErrors: false,
+  };
+  expect(mergeLibraryTabs([native], locations, [edit])).toEqual([
+    { ...native, tabId: 'image-tab', open: true, modified: false },
+  ]);
+});
+
 test('generic edit tabs attach only to exact native catalogue paths and preserve saved file identity', () => {
   const native: LibraryItem = {
     id: 'native-config',

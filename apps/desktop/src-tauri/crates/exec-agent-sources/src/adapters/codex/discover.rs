@@ -43,11 +43,43 @@ fn collect_jsonl_recursive(dir: &Path, files: &mut Vec<PathBuf>, depth: usize) {
         let path = entry.path();
         if path.is_dir() && !contains_symlink(&path) {
             collect_jsonl_recursive(&path, files, depth + 1);
-        } else if path.is_file()
-            && path.extension().and_then(|e| e.to_str()) == Some("jsonl")
-            && !contains_symlink(&path)
-        {
+        } else if path.is_file() && is_session_file(&path) && !contains_symlink(&path) {
             files.push(path);
         }
+    }
+}
+
+/// A rollout is `<name>.jsonl`. Codex later compresses old ones in place to
+/// `<name>.jsonl.zst`, which then hold the only copy of that session.
+fn is_session_file(path: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    name.ends_with(".jsonl") || name.ends_with(".jsonl.zst")
+}
+
+/// The session's id: the file name without `.jsonl` or `.jsonl.zst`, so a session keeps
+/// one id before and after Codex compresses it.
+pub fn session_id(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("unknown");
+    name.strip_suffix(".zst")
+        .unwrap_or(name)
+        .strip_suffix(".jsonl")
+        .unwrap_or(name.strip_suffix(".zst").unwrap_or(name))
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_has_the_same_id_plain_or_compressed() {
+        let plain = session_id(Path::new("/s/rollout-2026-10-03T22-33-28-01a1.jsonl"));
+        let packed = session_id(Path::new("/s/rollout-2026-10-03T22-33-28-01a1.jsonl.zst"));
+        assert_eq!(plain, "rollout-2026-10-03T22-33-28-01a1");
+        assert_eq!(packed, plain);
+        assert_eq!(session_id(Path::new("/s/odd.txt")), "odd.txt");
     }
 }

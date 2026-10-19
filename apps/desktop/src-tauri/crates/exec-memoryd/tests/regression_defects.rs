@@ -116,9 +116,9 @@ async fn test_queue_coalescing_and_crash_recovery() {
         // Insert dummy source
         let src_id = upsert_source(
             conn,
-            "droid",
+            "codex",
             "local_filesystem",
-            "harness_droid",
+            "harness_codex",
             true,
             "tools_and_output",
         )?;

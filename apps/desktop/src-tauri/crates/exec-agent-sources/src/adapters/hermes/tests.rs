@@ -172,6 +172,8 @@ fn test_read_hermes_db_supports_integer_ids_and_fractional_timestamps() {
             timestamp REAL NOT NULL
         );
         INSERT INTO messages (id, session_id, role, content, timestamp)
+        VALUES (0, 'sess-int', 'system', 'System prompt', 1727400000.25);
+        INSERT INTO messages (id, session_id, role, content, timestamp)
         VALUES (1, 'sess-int', 'user', 'Real session message', 1727400000.75);",
     )
     .unwrap();
@@ -179,9 +181,20 @@ fn test_read_hermes_db_supports_integer_ids_and_fractional_timestamps() {
     let (trajectories, cursor) = read_hermes_db_with_cursor(&db_path, None).unwrap();
 
     assert_eq!(trajectories.len(), 1);
+    assert_eq!(
+        trajectories[0].events.len(),
+        1,
+        "system rows are not conversation"
+    );
     assert_eq!(trajectories[0].events[0].logical_key, "sess-int:1");
     assert_eq!(trajectories[0].events[0].occurred_at, 1_727_400_000_750);
     assert!(matches!(cursor, Some(SourceCursor::SqliteHighWater { .. })));
+
+    let (second, _) = read_hermes_db_with_cursor(&db_path, cursor.as_ref()).unwrap();
+    assert!(
+        second.is_empty(),
+        "a fractional timestamp must not be read again on the next scan"
+    );
 }
 
 #[test]
@@ -269,4 +282,149 @@ fn test_read_hermes_db_invalid_cursor() {
         }
         other => panic!("Expected InvalidCursor error, got {other:?}"),
     }
+}
+
+/// Hermes keeps one row per session in `sessions`, with the folder it ran in, next to its
+/// `messages`. This is the shape of a current `state.db`, reduced to the columns used.
+fn database_with_sessions(dir: &std::path::Path) -> std::path::PathBuf {
+    let db_path = dir.join("state.db");
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE sessions (
+            id TEXT PRIMARY KEY,
+            source TEXT NOT NULL,
+            started_at REAL NOT NULL,
+            cwd TEXT,
+            git_repo_root TEXT,
+            title TEXT
+        );
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT,
+            timestamp REAL NOT NULL
+        );
+        INSERT INTO sessions VALUES ('s-cli', 'cli', 1790616202.3, '/Users/me/Desktop/vox/apps', '/Users/me/Desktop/vox', NULL);
+        INSERT INTO sessions VALUES ('s-bare', 'cli', 1790616300.0, NULL, NULL, NULL);
+        INSERT INTO sessions VALUES ('s-blank', 'desktop', 1790616400.0, '', '', NULL);
+        INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s-cli', 'user', 'hi', 1790616202.32);
+        INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s-bare', 'user', 'hello', 1790616300.5);
+        INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s-blank', 'user', 'hey', 1790616400.5);",
+    )
+    .unwrap();
+    db_path
+}
+
+#[test]
+fn a_sessions_folders_come_from_its_row_in_the_sessions_table() {
+    let tmp = tempdir().unwrap();
+    let db_path = database_with_sessions(tmp.path());
+    let (trajectories, _) = read_hermes_db_with_cursor(&db_path, None).unwrap();
+    let by_id = |id: &str| {
+        trajectories
+            .iter()
+            .find(|t| t.native_session_id == id)
+            .unwrap()
+    };
+
+    let cli = by_id("s-cli");
+    assert_eq!(
+        cli.project_hint.as_deref(),
+        Some("/Users/me/Desktop/vox/apps")
+    );
+    assert_eq!(
+        cli.workspace_paths,
+        vec!["/Users/me/Desktop/vox/apps", "/Users/me/Desktop/vox"]
+    );
+    assert_eq!(
+        by_id("s-bare").project_hint,
+        None,
+        "a session with no folder has no project"
+    );
+    assert!(
+        by_id("s-blank").workspace_paths.is_empty(),
+        "empty strings are not folders"
+    );
+}
+
+#[test]
+fn a_database_without_a_sessions_table_still_reads_and_has_no_project() {
+    let tmp = tempdir().unwrap();
+    let db_path = tmp.path().join("state.db");
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT, timestamp INTEGER NOT NULL);
+         INSERT INTO messages VALUES ('m1', 'sess-1', 'user', 'hi', 1727400000);",
+    )
+    .unwrap();
+    let (trajectories, _) = read_hermes_db_with_cursor(&db_path, None).unwrap();
+    assert_eq!(trajectories.len(), 1);
+    assert_eq!(trajectories[0].project_hint, None);
+}
+
+/// The four rows of a real Hermes run that read a file, in the shape `state.db` stores them.
+/// The call is a JSON column of the assistant row (OpenAI shape, `arguments` a JSON string)
+/// and the output is a `tool` row whose content is a JSON document.
+fn database_with_a_tool_turn(dir: &std::path::Path) -> std::path::PathBuf {
+    let db_path = dir.join("state.db");
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        r#"CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT,
+            tool_call_id TEXT,
+            tool_calls TEXT,
+            tool_name TEXT,
+            timestamp REAL NOT NULL
+        );
+        INSERT INTO messages (session_id, role, content, tool_calls, tool_name, timestamp) VALUES
+          ('local-1', 'user', 'Read README.md with your file tool.', NULL, NULL, 1792393424.1),
+          ('local-1', 'assistant', '', '[{"id":"call_1","call_id":"call_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"README.md\",\"limit\":1}"}}]', NULL, 1792393425.0),
+          ('local-1', 'tool', '{"content": "1|# probe", "total_lines": 1, "file_size": 8, "truncated": false}', NULL, 'read_file', 1792393426.0),
+          ('local-1', 'assistant', '# probe', NULL, NULL, 1792393427.0);"#,
+    )
+    .unwrap();
+    db_path
+}
+
+#[test]
+fn a_tool_call_and_its_output_are_recorded_as_tool_events() {
+    let tmp = tempdir().unwrap();
+    let db_path = database_with_a_tool_turn(tmp.path());
+    let (trajectories, _) = read_hermes_db_with_cursor(&db_path, None).unwrap();
+    let events = &trajectories[0].events;
+    let kinds: Vec<_> = events.iter().map(|e| e.event_kind.as_str()).collect();
+    assert_eq!(kinds, ["message", "tool_use", "tool_result", "message"]);
+
+    let call = &events[1];
+    assert_eq!(call.tool_name.as_deref(), Some("read_file"));
+    assert_eq!(call.visible_content.as_deref(), Some("README.md"));
+
+    // The output is a tool result, so a content level that keeps only what was said drops
+    // it. It was stored as ordinary text under the `tool` role, which that level keeps.
+    let result = &events[2];
+    assert_eq!(result.tool_name.as_deref(), Some("read_file"));
+    assert_eq!(result.result_summary.as_deref(), Some("1|# probe"));
+    assert_eq!(result.visible_content, None);
+    assert_eq!(result.outcome.as_deref(), Some("ok"));
+
+    let keys: std::collections::HashSet<_> = events.iter().map(|e| &e.logical_key).collect();
+    assert_eq!(keys.len(), events.len(), "every event has its own key");
+}
+
+#[test]
+fn an_assistant_row_that_only_calls_a_tool_is_not_an_empty_reply() {
+    let tmp = tempdir().unwrap();
+    let db_path = database_with_a_tool_turn(tmp.path());
+    let (trajectories, _) = read_hermes_db_with_cursor(&db_path, None).unwrap();
+    assert!(
+        trajectories[0]
+            .events
+            .iter()
+            .all(|e| e.event_kind != "message" || e.visible_content.as_deref() != Some("")),
+        "an empty assistant row would count as a visible event"
+    );
 }

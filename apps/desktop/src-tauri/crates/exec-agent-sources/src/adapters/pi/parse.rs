@@ -1,62 +1,51 @@
 //! Parsing for Pi JSONL sessions.
 
-use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
 use std::path::Path;
 
 use super::fields::{extract_text_content, parse_ts, PiRecord};
-use super::identity::{make_logical_key, HARNESS_ID};
+use super::identity::{make_logical_key, DISPLAY_NAME, HARNESS_ID};
 use crate::contracts::{NormalizedEvent, NormalizedTrajectory, SourceError};
 use crate::coverage::SourceCoverage;
-use crate::limits::MAX_JSONL_LINE_BYTES;
+use crate::jsonl::for_each_json_line;
+
+/// Who owns a session file. Pi, Prime Agent and Command Code all write Pi's session format,
+/// so one parser reads them and this says which agent the result belongs to.
+#[derive(Debug, Clone, Copy)]
+pub struct PiFlavor {
+    pub harness_id: &'static str,
+    pub display_name: &'static str,
+}
+
+pub const PI: PiFlavor = PiFlavor {
+    harness_id: HARNESS_ID,
+    display_name: DISPLAY_NAME,
+};
 
 pub fn parse_pi_file(
     path: &Path,
     session_id: &str,
     start_offset: u64,
 ) -> Result<(NormalizedTrajectory, u64), SourceError> {
-    let mut file = File::open(path)?;
-    crate::limits::check_file_size(&file, crate::limits::MAX_SOURCE_FILE_BYTES, path)?;
-    file.seek(SeekFrom::Start(start_offset))?;
-    let mut reader = BufReader::new(file);
+    parse_pi_format(path, session_id, start_offset, PI)
+}
 
+/// Parses a file in Pi's session format on behalf of `flavor`.
+pub fn parse_pi_format(
+    path: &Path,
+    session_id: &str,
+    start_offset: u64,
+    flavor: PiFlavor,
+) -> Result<(NormalizedTrajectory, u64), SourceError> {
     let mut events = Vec::new();
-    let mut current_offset = start_offset;
-    let mut line_buf = String::new();
     let mut sequence: u32 = 0;
     let mut started_at: i64 = 0;
     let mut ended_at: Option<i64> = None;
-    let mut title = format!("Pi session {session_id}");
+    let default_title_prefix = format!("{} session", flavor.display_name);
+    let mut title = format!("{default_title_prefix} {session_id}");
     let mut project_hint = None;
     let mut workspace_paths = Vec::new();
 
-    loop {
-        let bytes_read = match crate::limits::read_bounded_line(
-            &mut reader,
-            &mut line_buf,
-            MAX_JSONL_LINE_BYTES,
-        ) {
-            Ok(n) => n,
-            Err(SourceError::LineTooLarge(_, _)) => {
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        if bytes_read == 0 || !line_buf.ends_with('\n') {
-            break;
-        }
-        current_offset += bytes_read as u64;
-
-        let trimmed = line_buf.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        let val: serde_json::Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-
+    let current_offset = for_each_json_line(path, start_offset, |line_offset, val| {
         let row_type = val.get("type").and_then(|v| v.as_str());
 
         if row_type == Some("session") {
@@ -70,7 +59,7 @@ pub fn parse_pi_file(
             if started_at == 0 && ts > 0 {
                 started_at = ts;
             }
-            continue;
+            return;
         }
 
         if row_type == Some("message") {
@@ -78,7 +67,7 @@ pub fn parse_pi_file(
                 .get("id")
                 .and_then(|v| v.as_str())
                 .map(String::from)
-                .unwrap_or_else(|| format!("ev-{sequence}"));
+                .unwrap_or_else(|| format!("o{line_offset}"));
             let logical_key = make_logical_key(session_id, &ev_id);
 
             let inner_msg = val.get("message");
@@ -139,7 +128,7 @@ pub fn parse_pi_file(
                     (kind.to_string(), extracted_text, None, None)
                 }
                 Some("user") => {
-                    if title.starts_with("Pi session") {
+                    if title.starts_with(&default_title_prefix) {
                         if let Some(c) = &extracted_text {
                             let first = c.lines().next().unwrap_or("").trim();
                             if !first.is_empty() {
@@ -171,13 +160,21 @@ pub fn parse_pi_file(
                 metadata_json: None,
                 truncated: false,
             });
-            continue;
+            return;
+        }
+
+        // Every other typed row is Pi's own bookkeeping or text an extension injected: a
+        // model change, a compaction, Prime Agent's memory digest, a commit hook's findings.
+        // Nobody said any of it, so it is not part of the conversation. Only an untyped
+        // legacy record goes on to the fallback below.
+        if row_type.is_some() {
+            return;
         }
 
         // Fallback for legacy flat PiRecord
-        if let Ok(rec) = serde_json::from_value::<PiRecord>(val) {
+        if let Ok(rec) = serde_json::from_value::<PiRecord>(val.clone()) {
             if rec.role.is_some() || rec.content.is_some() {
-                let ev_id = rec.id.unwrap_or_else(|| format!("ev-{sequence}"));
+                let ev_id = rec.id.unwrap_or_else(|| format!("o{line_offset}"));
                 let logical_key = make_logical_key(session_id, &ev_id);
                 let ts = parse_ts(rec.timestamp.as_ref());
                 if started_at == 0 && ts > 0 {
@@ -192,7 +189,7 @@ pub fn parse_pi_file(
                     None => (None, None, false),
                 };
 
-                if rec.role.as_deref() == Some("user") && title.starts_with("Pi session") {
+                if rec.role.as_deref() == Some("user") && title.starts_with(&default_title_prefix) {
                     if let Some(c) = &visible_content {
                         let first = c.lines().next().unwrap_or("").trim();
                         if !first.is_empty() {
@@ -217,10 +214,10 @@ pub fn parse_pi_file(
                 });
             }
         }
-    }
+    })?;
 
     let trajectory = NormalizedTrajectory {
-        harness_id: HARNESS_ID.into(),
+        harness_id: flavor.harness_id.into(),
         native_session_id: session_id.into(),
         project_hint,
         workspace_paths,

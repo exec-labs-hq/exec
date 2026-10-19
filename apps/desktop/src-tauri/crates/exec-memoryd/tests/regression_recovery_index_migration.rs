@@ -62,7 +62,7 @@ fn version_two_upgrades_idempotently_and_preserves_existing_checksums() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 5);
     for filter in ["state='conflict'", "state IN ('prepared','conflict')"] {
         let plan: String = conn
             .query_row(

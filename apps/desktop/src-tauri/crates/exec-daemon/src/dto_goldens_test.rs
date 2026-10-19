@@ -95,6 +95,7 @@ fn canonical_rust_goldens() -> Value {
             scan_points: Some(85),
             judgement: None,
             judged_at: None,
+            processing: None,
         }),
         events: vec![TrajectoryEventRecord {
             id: "tev-1".into(),

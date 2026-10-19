@@ -6,7 +6,7 @@ describe('harnessIconKey', () => {
   it('resolves every curated terminal identifier to its vendor asset key', () => {
     for (const id of [
       'antigravity', 'copilot', 'kimi_code', 'hermes', 'qwen_code',
-      'grok_build', 'command_code', 'cursor', 'droid', 'prime_agent',
+      'grok_build', 'command_code', 'cursor', 'prime_agent',
     ]) {
       expect(harnessIconKey(`terminal:curated:${id}`)).toBe(id);
     }

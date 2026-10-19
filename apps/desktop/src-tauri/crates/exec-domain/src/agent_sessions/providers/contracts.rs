@@ -17,6 +17,8 @@ pub struct SessionHeader {
     pub first_prompt: Option<String>,
     /// Session start, in seconds since the Unix epoch.
     pub created_at: Option<i64>,
+    /// Identity depends on a companion file that has not been written yet.
+    pub missing_companion: bool,
 }
 
 impl SessionHeader {
@@ -66,6 +68,12 @@ pub trait SessionSourceAdapter: Send + Sync {
 
     /// Fold one record into the header being built.
     fn absorb(&self, record: &Value, header: &mut SessionHeader);
+
+    /// Facts the agent keeps in a file beside the transcript instead of in it, such as a
+    /// metadata file that names the working directory. Read once per candidate, before
+    /// its records. The default reads nothing, so a transcript that carries its own
+    /// identity needs no override.
+    fn absorb_companion(&self, _transcript: &Path, _header: &mut SessionHeader) {}
 
     /// The first message the person typed, if this record is that message.
     fn first_prompt(&self, record: &Value) -> Option<String>;

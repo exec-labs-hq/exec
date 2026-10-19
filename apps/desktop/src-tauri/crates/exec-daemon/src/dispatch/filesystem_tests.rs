@@ -7,6 +7,9 @@ use crate::dispatch::RequestContext;
 #[path = "filesystem/studio_tests.rs"]
 mod studio;
 
+#[path = "filesystem/library_preview_tests.rs"]
+mod library_preview;
+
 fn context(user: &str) -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
@@ -258,4 +261,63 @@ fn open_and_reveal_refuse_paths_the_user_does_not_own_before_any_native_effect()
         .unwrap_err(),
         "workspace_unavailable"
     );
+}
+
+#[test]
+fn library_generated_images_are_owned_read_only_and_not_imported_media() {
+    let fixture = seeded();
+    let root = fixture
+        ._guard
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("worktree");
+    let canvas = root.join("canvases/demo");
+    let hash = "a".repeat(40);
+    fs::create_dir_all(canvas.join("media/aa")).unwrap();
+    fs::write(canvas.join(format!("media/aa/{hash}.png")), b"image").unwrap();
+    fs::write(
+        canvas.join("canvas.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "id":"cp_abc", "title":"Demo", "media":[
+                {"hash":hash,"ext":"png","source":"generated"},
+                {"hash":"b".repeat(40),"ext":"png","source":"imported"}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let request = serde_json::json!({"repository_id":"repo-1","thread_id":"thread-1"});
+    let page = super::dispatch(
+        &fixture.daemon.services,
+        &context("user-1"),
+        "library_list_generations",
+        request.clone(),
+    )
+    .unwrap();
+    let images = page["generations"].as_array().unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(
+        images[0]["path"],
+        canvas
+            .join(format!("media/aa/{hash}.png"))
+            .to_string_lossy()
+            .as_ref()
+    );
+    assert!(images[0]["updatedAt"].as_u64().unwrap() > 0);
+    assert_eq!(page["unavailable"], false);
+    assert!(super::dispatch(
+        &fixture.daemon.services,
+        &context("user-2"),
+        "library_list_generations",
+        request
+    )
+    .is_err());
+    assert!(super::dispatch(
+        &fixture.daemon.services,
+        &context("user-1"),
+        "library_list_generations",
+        serde_json::json!({"repository_id":"repo-1","path":"/tmp"})
+    )
+    .is_err());
 }

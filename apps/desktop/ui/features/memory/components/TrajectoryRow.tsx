@@ -1,21 +1,27 @@
 import { Icon } from '@astryxdesign/core/Icon';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { SemanticToken } from '../../../components/SemanticToken.js';
-import { ChevronRightGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
+import { ChevronRightGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/HarnessIcon.js';
 import { SettingsButton } from '../../settings/public.js';
+import type { ChatProcessing } from '../model/chat-processing.js';
+import { listProcessLabel, processingView } from '../model/processing-view.js';
 import type { TrajectoryRecord } from '../model/types.js';
-import type { ProcessingState } from '../model/processing.js';
 import { formatDuration, formatTimeOnly } from '../model/time.js';
-import { resolveTrajectoryStatus, trajectoryTitle } from '../model/trajectory-display.js';
-import { resolveTrajectoryTokenTone } from '../model/token-tone.js';
+import { sessionStatus, trajectoryTitle } from '../model/trajectory-display.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 import { JudgementChips } from './JudgementChips.js';
+import { ProcessingToken } from './ProcessingToken.js';
+import { ProjectLabel } from './ProjectLabel.js';
+import { SessionStats } from './SessionStats.js';
 
 export interface TrajectoryRowProps {
   trajectory: TrajectoryRecord;
+  /** Set only when the list spans projects: the project's name, or `null` when the chat has none. */
   projectName?: string | null;
-  processingState?: ProcessingState | null;
+  processing?: ChatProcessing;
+  /** This chat's action is in flight. */
+  pending?: boolean;
+  /** Another chat's action is in flight; only one runs at a time. */
+  disabled?: boolean;
   onClick: () => void;
   onProcess?: () => void;
 }
@@ -23,42 +29,22 @@ export interface TrajectoryRowProps {
 export function TrajectoryRow({
   trajectory,
   projectName,
-  processingState,
+  processing,
+  pending = false,
+  disabled = false,
   onClick,
   onProcess,
 }: TrajectoryRowProps): React.JSX.Element {
-  const status = resolveTrajectoryStatus(trajectory);
   const title = trajectoryTitle(trajectory);
   const agentName = formatMemoryAgentName(trajectory.harness_id);
   const duration = formatDuration(trajectory.started_at, trajectory.ended_at);
-  const time = formatTimeOnly(trajectory.started_at);
-
-  const metaParts: string[] = [];
-  if (projectName) metaParts.push(projectName);
-  metaParts.push(
-    `${trajectory.visible_event_count} ${
-      trajectory.visible_event_count === 1 ? 'visible event' : 'visible events'
-    }`,
-  );
-  if (duration) metaParts.push(duration);
-
-  const queue = processingState === 'queued'
-    ? { label: 'Queued', tone: 'neutral' as const }
-    : processingState === 'running'
-      ? { label: 'Running', tone: 'attention' as const }
-      : processingState
-        ? { label: 'Error', tone: 'danger' as const }
-        : null;
-
-  const activeLabel = queue?.label ?? status.label;
-  const activeTone = queue?.tone ?? status.tone;
-  const isError = activeTone === 'danger'
-    || activeLabel.toLowerCase() === 'failed'
-    || activeLabel.toLowerCase() === 'error';
+  const view = processing ? processingView(processing) : null;
+  const processLabel = processing ? listProcessLabel(processing) : null;
+  const inFlight = processing?.state === 'waiting' || processing?.state === 'processing';
 
   return (
-    <div className="group relative flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors duration-(--duration-fast) interactive-surface has-[:focus-visible]:bg-overlay-hover">
-      <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border/50 bg-muted/50">
+    <div className="group relative flex min-w-0 items-center gap-3 px-3.5 py-3 transition-colors duration-(--duration-fast) interactive-surface has-[:focus-visible]:bg-overlay-hover">
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-sm border border-border/60 bg-muted/50">
         <HarnessIcon harnessId={trajectory.harness_id} label={agentName} size="md" />
       </div>
       <div className="min-w-0 flex-1">
@@ -68,42 +54,32 @@ export function TrajectoryRow({
           type="button"
           onClick={onClick}
           title={`${title}\n${agentName} session ${trajectory.native_session_id}`}
-          className="block w-full truncate text-left text-sm font-medium tracking-tight text-foreground after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring forced-colors:focus-visible:after:outline"
+          className="block w-full truncate text-left type-caption font-semibold text-foreground after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring forced-colors:focus-visible:after:outline"
         >
           {title}
         </button>
         </h3>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground/80">{metaParts.join(' · ')}</p>
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 type-hint normal-case tracking-normal text-muted-foreground">
+          {projectName !== undefined && <ProjectLabel name={projectName} />}
+          <SessionStats outcome={sessionStatus(trajectory)} eventCount={trajectory.visible_event_count} duration={duration} />
+        </div>
       </div>
 
-      <div className="relative z-10 flex shrink-0 items-center gap-2.5">
-        <span className="hidden w-[4.5rem] text-right text-xs tabular-nums text-muted-foreground/70 sm:inline">{time}</span>
-        {!queue ? <JudgementChips judgement={trajectory.judgement} recordedOutcome={trajectory.outcome} /> : null}
-        {status.description && !queue ? (
-          <Tooltip content={status.description} hasHoverIndication={false}>
-            <span tabIndex={0} className="inline-flex shrink-0 outline-none">
-              <SemanticToken
-                tone={resolveTrajectoryTokenTone(activeTone, activeLabel)}
-                label={activeLabel}
-                icon={isError ? <Icon icon={PriorityUrgentGlyph} size="xsm" color="inherit" /> : undefined}
-                className="shrink-0"
-              />
-            </span>
-          </Tooltip>
-        ) : (
-          <span className="inline-flex shrink-0">
-            <SemanticToken
-              tone={resolveTrajectoryTokenTone(activeTone, activeLabel)}
-              label={activeLabel}
-              icon={isError ? <Icon icon={PriorityUrgentGlyph} size="xsm" color="inherit" /> : undefined}
-              className="shrink-0"
-            />
-          </span>
-        )}
-        {onProcess && !queue ? (
-          <SettingsButton label="Process" ariaLabel={`Process now: ${title}`} variant="quiet" onClick={onProcess} />
+      <div className="relative z-10 flex shrink-0 items-center gap-2">
+        {!inFlight ? <JudgementChips judgement={trajectory.judgement} recordedOutcome={trajectory.outcome} /> : null}
+        {view ? <ProcessingToken view={view} explain /> : null}
+        {processLabel && onProcess ? (
+          <SettingsButton
+            label={processLabel}
+            ariaLabel={`${processLabel}: ${title}`}
+            variant="quiet"
+            busy={pending}
+            disabled={disabled}
+            onClick={onProcess}
+          />
         ) : null}
-        <span className="text-muted-foreground/60 transition-transform duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
+        <span className="hidden w-16 text-right type-hint normal-case tracking-normal tabular-nums text-muted-foreground sm:inline">{formatTimeOnly(trajectory.started_at)}</span>
+        <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
           <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
         </span>
       </div>

@@ -1,13 +1,17 @@
 //! `exec-agent-sources`: Built-in agent adapters, history discovery, and parsers.
 
 pub mod adapters;
+pub mod blocks;
 pub mod contracts;
 pub mod coverage;
 pub mod cursor;
+pub mod jsonl;
 pub mod limits;
 pub mod mcp_config;
 pub mod path_policy;
 pub mod registry;
+pub mod session;
+pub mod values;
 
 pub use adapters::{adapter_for, all_adapters};
 pub use contracts::{NormalizedEvent, NormalizedTrajectory, SourceAdapter, SourceError};

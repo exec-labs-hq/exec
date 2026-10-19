@@ -64,6 +64,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_thread_restore', area: 'harness', lane: 'unary' },
   { name: 'harness_transcript_integrity', area: 'harness', lane: 'unary' },
   { name: 'library_list_files', area: 'filesystem', lane: 'unary' },
+  { name: 'library_list_generations', area: 'filesystem', lane: 'unary' },
   { name: 'load_tasks', area: 'tasks', lane: 'unary' },
   { name: 'load_workspace', area: 'store', lane: 'unary' },
   { name: 'loop_archive', area: 'loops', lane: 'unary' },
@@ -79,6 +80,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'memory_candidate_get', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_list', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_update', area: 'memory', lane: 'unary' },
+  { name: 'memory_chat_processing', area: 'memory', lane: 'unary' },
   { name: 'memory_conflict_resolve', area: 'memory', lane: 'unary' },
   { name: 'memory_create', area: 'memory', lane: 'unary' },
   { name: 'memory_feedback', area: 'memory', lane: 'unary' },
@@ -88,7 +90,6 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'memory_import_status', area: 'memory', lane: 'unary' },
   { name: 'memory_list', area: 'memory', lane: 'unary' },
   { name: 'memory_overview', area: 'memory', lane: 'unary' },
-  { name: 'memory_processing_dismiss', area: 'memory', lane: 'unary' },
   { name: 'memory_processing_retry', area: 'memory', lane: 'unary' },
   { name: 'memory_processing_status', area: 'memory', lane: 'unary' },
   { name: 'memory_project_list', area: 'memory', lane: 'unary' },
@@ -108,6 +109,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'memory_trajectory_get', area: 'memory', lane: 'unary' },
   { name: 'memory_trajectory_list', area: 'memory', lane: 'unary' },
   { name: 'memory_trajectory_process', area: 'memory', lane: 'unary' },
+  { name: 'memory_trajectory_skip', area: 'memory', lane: 'unary' },
   { name: 'memory_update', area: 'memory', lane: 'unary' },
   { name: 'open_path_external', area: 'filesystem', lane: 'unary' },
   { name: 'orchestration_ask_parent', area: 'orchestration', lane: 'unary' },
@@ -275,6 +277,7 @@ export type CoreOperationName =
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
   | 'library_list_files'
+  | 'library_list_generations'
   | 'load_tasks'
   | 'load_workspace'
   | 'loop_archive'
@@ -290,6 +293,7 @@ export type CoreOperationName =
   | 'memory_candidate_get'
   | 'memory_candidate_list'
   | 'memory_candidate_update'
+  | 'memory_chat_processing'
   | 'memory_conflict_resolve'
   | 'memory_create'
   | 'memory_feedback'
@@ -299,7 +303,6 @@ export type CoreOperationName =
   | 'memory_import_status'
   | 'memory_list'
   | 'memory_overview'
-  | 'memory_processing_dismiss'
   | 'memory_processing_retry'
   | 'memory_processing_status'
   | 'memory_project_list'
@@ -319,6 +322,7 @@ export type CoreOperationName =
   | 'memory_trajectory_get'
   | 'memory_trajectory_list'
   | 'memory_trajectory_process'
+  | 'memory_trajectory_skip'
   | 'memory_update'
   | 'open_path_external'
   | 'orchestration_ask_parent'
@@ -475,6 +479,7 @@ export type UnaryOperationName =
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
   | 'library_list_files'
+  | 'library_list_generations'
   | 'load_tasks'
   | 'load_workspace'
   | 'loop_archive'
@@ -490,6 +495,7 @@ export type UnaryOperationName =
   | 'memory_candidate_get'
   | 'memory_candidate_list'
   | 'memory_candidate_update'
+  | 'memory_chat_processing'
   | 'memory_conflict_resolve'
   | 'memory_create'
   | 'memory_feedback'
@@ -499,7 +505,6 @@ export type UnaryOperationName =
   | 'memory_import_status'
   | 'memory_list'
   | 'memory_overview'
-  | 'memory_processing_dismiss'
   | 'memory_processing_retry'
   | 'memory_processing_status'
   | 'memory_project_list'
@@ -519,6 +524,7 @@ export type UnaryOperationName =
   | 'memory_trajectory_get'
   | 'memory_trajectory_list'
   | 'memory_trajectory_process'
+  | 'memory_trajectory_skip'
   | 'memory_update'
   | 'open_path_external'
   | 'orchestration_ask_parent'

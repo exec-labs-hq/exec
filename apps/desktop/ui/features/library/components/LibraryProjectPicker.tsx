@@ -126,7 +126,7 @@ export function LibraryProjectPicker({
             openMenu();
           }
         }}
-        className="flex h-9 shrink-0 min-w-0 max-w-60 items-center gap-2 rounded-sm border border-border bg-card px-3 type-caption font-medium text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-7 shrink-0 min-w-0 max-w-60 items-center gap-1.5 rounded-sm border border-border bg-card px-2.5 type-button text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Icon icon={FolderGlyph} size="xsm" color="inherit" />
         <span className="max-w-36 truncate sm:max-w-44">{selectedOption.name}</span>
@@ -175,7 +175,7 @@ export function LibraryProjectPicker({
                   aria-selected={selected}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => choose(option.id)}
-                  className={`flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-sm px-2.5 py-1.5 type-caption text-foreground ${
+                  className={`flex min-h-7 cursor-pointer items-center justify-between gap-3 rounded-sm px-2.5 py-1 type-caption text-foreground ${
                     index === activeIndex ? 'bg-muted' : 'interactive-surface'
                   }`}
                 >

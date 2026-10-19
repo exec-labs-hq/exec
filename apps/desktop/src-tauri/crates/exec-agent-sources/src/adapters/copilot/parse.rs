@@ -4,14 +4,12 @@ use chrono::DateTime;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
 use std::path::Path;
 
 use super::identity::{make_logical_key, HARNESS_ID};
 use crate::contracts::{NormalizedEvent, NormalizedTrajectory, SourceError};
 use crate::coverage::SourceCoverage;
-use crate::limits::MAX_JSONL_LINE_BYTES;
+use crate::jsonl::for_each_json_line;
 
 #[derive(Debug, Deserialize)]
 pub struct CopilotRecord {
@@ -34,48 +32,28 @@ pub fn parse_copilot_file(
     session_id: &str,
     start_offset: u64,
 ) -> Result<(NormalizedTrajectory, u64), SourceError> {
-    let mut file = File::open(path)?;
-    crate::limits::check_file_size(&file, crate::limits::MAX_SOURCE_FILE_BYTES, path)?;
-    file.seek(SeekFrom::Start(start_offset))?;
-    let mut reader = BufReader::new(file);
-
     let mut events = Vec::new();
-    let mut current_offset = start_offset;
-    let mut line_buf = String::new();
     let mut sequence: u32 = 0;
     let mut started_at: i64 = 0;
     let mut ended_at: Option<i64> = None;
     let mut title = format!("Copilot session {session_id}");
     let mut tool_names = HashMap::new();
+    let mut workspace_paths: Vec<String> = Vec::new();
 
-    loop {
-        let bytes_read = match crate::limits::read_bounded_line(
-            &mut reader,
-            &mut line_buf,
-            MAX_JSONL_LINE_BYTES,
-        ) {
-            Ok(n) => n,
-            Err(SourceError::LineTooLarge(_, _)) => continue,
-            Err(e) => return Err(e),
-        };
-        if bytes_read == 0 || !line_buf.ends_with('\n') {
-            break;
-        }
-        current_offset += bytes_read as u64;
-
-        let trimmed = line_buf.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Ok(rec) = serde_json::from_str::<CopilotRecord>(trimmed) else {
-            continue;
+    let current_offset = for_each_json_line(path, start_offset, |line_offset, raw| {
+        let Ok(rec) = serde_json::from_value::<CopilotRecord>(raw.clone()) else {
+            return;
         };
         let Some(event_type) = rec.r#type.as_deref() else {
-            continue;
+            return;
         };
         let data = rec.data.as_ref().unwrap_or(&Value::Null);
+        if event_type == "session.start" {
+            add_session_folders(data, &mut workspace_paths);
+            return;
+        }
         let Some(mapped) = map_event(event_type, data, &mut tool_names) else {
-            continue;
+            return;
         };
         let ts = timestamp_from_value(rec.timestamp.as_ref());
         if started_at == 0 && ts > 0 {
@@ -95,7 +73,7 @@ pub fn parse_copilot_file(
         }
 
         sequence += 1;
-        let ev_id = rec.id.unwrap_or_else(|| format!("ev-{sequence}"));
+        let ev_id = rec.id.unwrap_or_else(|| format!("o{line_offset}"));
         events.push(NormalizedEvent {
             logical_key: make_logical_key(session_id, &ev_id),
             sequence,
@@ -109,14 +87,14 @@ pub fn parse_copilot_file(
             metadata_json: None,
             truncated: false,
         });
-    }
+    })?;
 
     Ok((
         NormalizedTrajectory {
             harness_id: HARNESS_ID.into(),
             native_session_id: session_id.into(),
-            project_hint: None,
-            workspace_paths: Vec::new(),
+            project_hint: workspace_paths.first().cloned(),
+            workspace_paths,
             started_at,
             ended_at,
             outcome: "unknown".into(),
@@ -126,6 +104,22 @@ pub fn parse_copilot_file(
         },
         current_offset,
     ))
+}
+
+/// The folders a session ran in, from `session.start`'s `context`: the working folder
+/// first, then the git root when it is a different folder.
+fn add_session_folders(start: &Value, paths: &mut Vec<String>) {
+    for field in ["cwd", "gitRoot"] {
+        let Some(path) = start
+            .pointer(&format!("/context/{field}"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        if !path.is_empty() && !paths.iter().any(|known| known == path) {
+            paths.push(path.to_string());
+        }
+    }
 }
 
 fn map_event(
@@ -184,22 +178,30 @@ fn map_event(
         });
     }
 
+    // `system.message` is Copilot's own prompt and `model.*` are its internal calls to small
+    // models (session titles, frustration checks). Neither was said in the conversation.
+    if event_type == "system.message" || event_type.starts_with("model.") {
+        return None;
+    }
     let (event_kind, role, content) = match event_type {
         "user.message" => ("user", Some("user".to_string()), content_from_data(data)),
-        "assistant.message" | "model.message" => (
+        "assistant.message" => (
             "assistant",
             Some("assistant".to_string()),
             content_from_data(data),
         ),
         _ => {
+            // Older flat rows name the speaker in `role`. Only the two real speakers count.
             let message = data.get("message").unwrap_or(data);
             let role = message
                 .get("role")
                 .or_else(|| data.get("role"))
-                .and_then(Value::as_str)?
-                .to_string();
+                .and_then(Value::as_str)?;
+            if role != "user" && role != "assistant" {
+                return None;
+            }
             let event_kind = if role == "user" { "user" } else { "assistant" };
-            (event_kind, Some(role), content_from_data(data))
+            (event_kind, Some(role.to_string()), content_from_data(data))
         }
     };
     Some(MappedEvent {

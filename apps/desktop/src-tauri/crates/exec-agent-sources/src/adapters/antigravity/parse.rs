@@ -2,14 +2,12 @@
 
 use chrono::DateTime;
 use serde::Deserialize;
-use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
 use std::path::Path;
 
 use super::identity::{make_logical_key, HARNESS_ID};
 use crate::contracts::{NormalizedEvent, NormalizedTrajectory, SourceError};
 use crate::coverage::SourceCoverage;
-use crate::limits::MAX_JSONL_LINE_BYTES;
+use crate::jsonl::for_each_json_line;
 
 #[derive(Debug, Deserialize)]
 pub struct AntigravityLine {
@@ -29,14 +27,7 @@ pub fn parse_transcript_file(
     conversation_id: &str,
     start_offset: u64,
 ) -> Result<(NormalizedTrajectory, u64), SourceError> {
-    let mut file = File::open(path)?;
-    crate::limits::check_file_size(&file, crate::limits::MAX_SOURCE_FILE_BYTES, path)?;
-    file.seek(SeekFrom::Start(start_offset))?;
-    let mut reader = BufReader::new(file);
-
     let mut events = Vec::new();
-    let mut current_offset = start_offset;
-    let mut line_buf = String::new();
     let mut sequence: u32 = 0;
     let mut started_at: i64 = 0;
     let mut ended_at: Option<i64> = None;
@@ -45,35 +36,9 @@ pub fn parse_transcript_file(
     let mut workspace_paths: Vec<String> = Vec::new();
     let mut pending_tool_name: Option<String> = None;
 
-    loop {
-        let bytes_read = match crate::limits::read_bounded_line(
-            &mut reader,
-            &mut line_buf,
-            MAX_JSONL_LINE_BYTES,
-        ) {
-            Ok(n) => n,
-            Err(SourceError::LineTooLarge(_, _)) => {
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        if bytes_read == 0 {
-            break;
-        }
-
-        // Detect incomplete line at EOF (no trailing newline)
-        if !line_buf.ends_with('\n') {
-            break;
-        }
-        current_offset += bytes_read as u64;
-
-        let trimmed = line_buf.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if let Ok(raw) = serde_json::from_str::<AntigravityLine>(trimmed) {
-            let step_index = raw.step_index.unwrap_or(sequence as u64);
+    let current_offset = for_each_json_line(path, start_offset, |line_offset, value| {
+        if let Ok(raw) = serde_json::from_value::<AntigravityLine>(value.clone()) {
+            let step_index = raw.step_index.unwrap_or(line_offset);
             let source = raw.source.unwrap_or_else(|| "UNKNOWN".into());
             let ev_type = raw.event_type.unwrap_or_else(|| "UNKNOWN".into());
             let logical_key = make_logical_key(conversation_id, step_index, &source, &ev_type);
@@ -165,7 +130,17 @@ pub fn parse_transcript_file(
                 truncated: false,
             });
         }
+    })?;
+
+    // The folders the app recorded come first; the ones tool calls touched are a fallback.
+    let mut folders = super::workspace::summary_folders(path, conversation_id);
+    for folder in workspace_paths {
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
     }
+    let project_hint = folders.first().cloned().or(project_hint);
+    let workspace_paths = folders;
 
     let trajectory = NormalizedTrajectory {
         harness_id: HARNESS_ID.into(),

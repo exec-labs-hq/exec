@@ -36,7 +36,8 @@ export function mergeLibraryTabs(
   for (const tab of tabs) {
     if (tab.kind === 'edit') {
       for (const [key, item] of items) {
-        if (item.kind !== 'file' || item.state !== 'saved') continue;
+        if (item.kind !== 'file' && item.kind !== 'generation') continue;
+        if (item.state !== 'saved') continue;
         const location = byLocation.get(item.locationKey);
         if (!location) continue;
         const path = item.path ?? `${location.path === '/' ? '' : location.path}/${item.relativePath}`;

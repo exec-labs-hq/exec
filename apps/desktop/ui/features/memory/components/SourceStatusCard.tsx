@@ -72,10 +72,10 @@ export function SourceStatusCard({
           />
         </div>
         <div className="min-w-0">
-          <h3 className="text-sm font-medium text-foreground tracking-tight group-hover:text-primary transition-colors">
+          <h3 className="truncate type-caption font-semibold text-foreground">
             {source.display_name}
           </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground/80">
+          <p className="mt-0.5 type-hint normal-case tracking-normal text-muted-foreground/80">
             {label}
           </p>
         </div>

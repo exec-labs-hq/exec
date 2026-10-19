@@ -5,11 +5,12 @@ import { TrajectoryListScreen } from '../screens/TrajectoryListScreen.js';
 
 const mocks = vi.hoisted(() => ({
   listTrajectories: vi.fn(),
+  getChatProcessing: vi.fn(),
+  processTrajectory: vi.fn(),
+  skipTrajectory: vi.fn(),
 }));
 
-vi.mock('../api/client.js', () => ({
-  listTrajectories: mocks.listTrajectories,
-}));
+vi.mock('../api/client.js', () => mocks);
 
 let host: HTMLDivElement;
 let root: Root;
@@ -19,7 +20,7 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  mocks.listTrajectories.mockReset();
+  for (const mock of Object.values(mocks)) mock.mockReset();
 });
 
 afterEach(async () => {
@@ -39,10 +40,10 @@ describe('TrajectoryListScreen', () => {
     });
 
     const selector = host.querySelector('[aria-label="Select a trajectory project"]');
-    const agentFilter = host.querySelector('select[aria-label="Filter by agent"]');
+    const agentFilter = host.querySelector('button[aria-label^="Filter by agent"]');
     expect(selector).not.toBeNull();
     expect(agentFilter).not.toBeNull();
-    expect(selector?.parentElement).toBe(agentFilter?.parentElement);
+    expect(selector?.parentElement).toBe(agentFilter?.parentElement?.parentElement);
   });
 
   it('shows a retryable error rather than an empty state when loading fails', async () => {
@@ -85,7 +86,6 @@ describe('TrajectoryListScreen', () => {
       root.render(
         <TrajectoryListScreen
           activeProjectId="p1"
-          activeProjectName="Vox"
           onOpenTrajectory={onOpen}
         />,
       );
@@ -97,14 +97,14 @@ describe('TrajectoryListScreen', () => {
     });
 
     expect(host.querySelector('input[type="search"]')).not.toBeNull();
-    expect(host.querySelectorAll('select').length).toBe(1);
+    expect(host.querySelectorAll('button[aria-label^="Filter by agent"]').length).toBe(1);
     expect(host.textContent).toContain('Fix package installation');
-    expect(host.textContent).toContain('42 visible events');
+    expect(host.textContent).toContain('42 events');
     expect(host.textContent).toContain('Succeeded');
     expect(host.textContent).toContain('Worth reviewing');
 
     // Click the trajectory row
-    const rowButton = host.querySelectorAll('button')[0];
+    const rowButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Fix package installation');
     await act(async () => {
       rowButton?.click();
     });
@@ -120,7 +120,6 @@ describe('TrajectoryListScreen', () => {
       root.render(
         <TrajectoryListScreen
           activeProjectId="p1"
-          activeProjectName="Vox"
           onOpenTrajectory={vi.fn()}
         />,
       );
@@ -137,7 +136,6 @@ describe('TrajectoryListScreen', () => {
       root.render(
         <TrajectoryListScreen
           activeProjectId="p1"
-          activeProjectName="Vox"
           onOpenTrajectory={vi.fn()}
         />,
       );
@@ -172,5 +170,76 @@ describe('TrajectoryListScreen', () => {
     } finally {
       warnings.mockRestore();
     }
+  });
+
+  describe('processing from a row', () => {
+    const chat = (state: string, extra: Record<string, unknown> = {}) => ({
+      trajectory_id: 't1', state, can_process: true, can_skip: false, new_activity: false, ...extra,
+    });
+    const listed = (processing: unknown) => mocks.listTrajectories.mockResolvedValue({
+      trajectories: [{
+        id: 't1', harness_id: 'codex', native_session_id: 's1', project_id: 'p1', started_at: Date.now(),
+        outcome: 'success', coverage: 'complete', title: 'Fix package installation', visible_event_count: 1, processing,
+      }],
+      next_cursor: null,
+    });
+    const show = async (onOpen = vi.fn()) => {
+      await act(async () => root.render(<TrajectoryListScreen activeProjectId="p1" onOpenTrajectory={onOpen} />));
+      await act(async () => { await Promise.resolve(); });
+    };
+    const process = () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Process');
+    const token = () => host.querySelector('.astryx-token')?.textContent;
+
+    it('shows Waiting in place when Process is clicked on a skipped chat, without opening the chat', async () => {
+      listed(chat('skipped'));
+      mocks.processTrajectory.mockResolvedValue(chat('waiting', { can_process: false, can_skip: true }));
+      const onOpen = vi.fn();
+      await show(onOpen);
+      expect(token()).toBe('Skipped');
+
+      await act(async () => process()?.click());
+
+      expect(mocks.processTrajectory).toHaveBeenCalledExactlyOnceWith('t1');
+      expect(token()).toBe('Waiting');
+      expect(process()).toBeUndefined();
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('explains a failed start above the list and keeps the row as it was', async () => {
+      listed(chat('skipped'));
+      mocks.processTrajectory.mockRejectedValue(new Error('private detail'));
+      await show();
+      await act(async () => process()?.click());
+      expect(host.textContent).toContain("Couldn't start processing. Please try again.");
+      expect(host.textContent).not.toContain('private detail');
+      expect(token()).toBe('Skipped');
+    });
+
+    it('lists every project together under day headings, each chat naming its project and no IDs or counts', async () => {
+      mocks.listTrajectories.mockResolvedValue({
+        trajectories: ['p1', 'p2'].map((project, index) => ({
+          id: `t${index}`, harness_id: 'codex', native_session_id: `s${index}`, project_id: project, started_at: Date.now(),
+          outcome: 'success', coverage: 'complete', title: `Chat ${index}`, visible_event_count: 1, processing: chat('waiting'),
+        })),
+        next_cursor: null,
+      });
+      const projects = ['p1', 'p2'].map((project_id) => (
+        { project_id, display_name: 'vox', memory_count: 0, candidate_count: 0, trajectory_count: 1, processing_count: 0 }));
+      await act(async () => root.render(<TrajectoryListScreen activeProjectId={null} projects={projects} onOpenTrajectory={vi.fn()} />));
+      await act(async () => { await Promise.resolve(); });
+      expect(host.querySelectorAll('[title="vox"]')).toHaveLength(2);
+      const labels = Array.from(host.querySelectorAll('.astryx-token')).map((node) => node.textContent);
+      expect(labels.filter((label) => label === 'Waiting')).toHaveLength(2);
+      expect(host.textContent).not.toMatch(/ID [0-9a-f]{4}|\d+\+? sessions?/);
+      expect(process()).toBeUndefined();
+    });
+
+    it('shows a chat the daemon is already working on as moving, with nothing to click', async () => {
+      listed(chat('processing', { can_process: false, can_skip: true }));
+      mocks.getChatProcessing.mockResolvedValue([chat('processing', { can_process: false })]);
+      await show();
+      expect(token()).toBe('Processing');
+      expect(process()).toBeUndefined();
+    });
   });
 });

@@ -1,112 +1,106 @@
-//! Parsing for Kimi Code wire logs.
+//! Parsing for Kimi Code `wire.jsonl` journals.
+//!
+//! The journal records everything that happens in a session. The conversation is the
+//! user's prompts (`turn.prompt`) and, inside `context.append_loop_event` rows, each loop
+//! step's text, tool calls and tool results. The same prompt is also appended to the
+//! context as a message, which is why prompts are read from `turn.prompt` alone.
 
-use serde::Deserialize;
-use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
 use std::path::Path;
 
-use super::identity::{make_logical_key, HARNESS_ID};
-use crate::contracts::{NormalizedEvent, NormalizedTrajectory, SourceError};
-use crate::coverage::SourceCoverage;
-use crate::limits::MAX_JSONL_LINE_BYTES;
+use serde_json::Value;
 
-#[derive(Debug, Deserialize)]
-pub struct KimiRecord {
-    pub id: Option<String>,
-    pub timestamp: Option<i64>,
-    pub role: Option<String>,
-    pub content: Option<String>,
-}
+use super::discover::session_dir;
+use super::identity::{DISPLAY_NAME, HARNESS_ID};
+use crate::contracts::{NormalizedTrajectory, SourceError};
+use crate::jsonl::for_each_json_line;
+use crate::session::SessionBuilder;
+use crate::values::{read_json_file, timestamp_ms, tool_input_summary};
 
 pub fn parse_kimi_file(
     path: &Path,
     session_id: &str,
     start_offset: u64,
 ) -> Result<(NormalizedTrajectory, u64), SourceError> {
-    let mut file = File::open(path)?;
-    crate::limits::check_file_size(&file, crate::limits::MAX_SOURCE_FILE_BYTES, path)?;
-    file.seek(SeekFrom::Start(start_offset))?;
-    let mut reader = BufReader::new(file);
-
-    let mut events = Vec::new();
-    let mut current_offset = start_offset;
-    let mut line_buf = String::new();
-    let mut sequence: u32 = 0;
-    let mut started_at: i64 = 0;
-    let mut ended_at: Option<i64> = None;
-    let mut title = format!("Kimi Code session {session_id}");
-
-    loop {
-        let bytes_read = match crate::limits::read_bounded_line(
-            &mut reader,
-            &mut line_buf,
-            MAX_JSONL_LINE_BYTES,
-        ) {
-            Ok(n) => n,
-            Err(SourceError::LineTooLarge(_, _)) => {
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        if bytes_read == 0 || !line_buf.ends_with('\n') {
-            break;
-        }
-        current_offset += bytes_read as u64;
-
-        let trimmed = line_buf.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if let Ok(rec) = serde_json::from_str::<KimiRecord>(trimmed) {
-            let ev_id = rec.id.unwrap_or_else(|| format!("ev-{sequence}"));
-            let logical_key = make_logical_key(session_id, &ev_id);
-            let ts = crate::limits::normalize_epoch_ms(rec.timestamp.unwrap_or(0));
-            if started_at == 0 && ts > 0 {
-                started_at = ts;
-            }
-            if ts > 0 {
-                ended_at = Some(ts);
-            }
-
-            if rec.role.as_deref() == Some("user") && title.starts_with("Kimi Code session") {
-                if let Some(c) = &rec.content {
-                    let first = c.lines().next().unwrap_or("").trim();
-                    if !first.is_empty() {
-                        title = first.chars().take(80).collect();
-                    }
-                }
-            }
-
-            sequence += 1;
-            events.push(NormalizedEvent {
-                logical_key,
-                sequence,
-                occurred_at: ts,
-                event_kind: "message".into(),
-                role: rec.role,
-                tool_name: None,
-                visible_content: rec.content,
-                result_summary: None,
-                outcome: None,
-                metadata_json: None,
-                truncated: false,
-            });
-        }
+    let mut session = SessionBuilder::new(HARNESS_ID, DISPLAY_NAME, session_id);
+    let cwd = session_dir(path)
+        .and_then(|dir| read_json_file(&dir.join("state.json")))
+        .and_then(|state| state.get("cwd").and_then(Value::as_str).map(str::to_string));
+    if let Some(cwd) = cwd {
+        session.workspace(&cwd);
     }
+    let resume = for_each_json_line(path, start_offset, |offset, record| {
+        read_record(&mut session, offset, record);
+    })?;
+    Ok((session.finish(), resume))
+}
 
-    let trajectory = NormalizedTrajectory {
-        harness_id: HARNESS_ID.into(),
-        native_session_id: session_id.into(),
-        project_hint: None,
-        workspace_paths: Vec::new(),
-        started_at,
-        ended_at,
-        outcome: "unknown".into(),
-        coverage: SourceCoverage::Complete,
-        title,
-        events,
+fn read_record(session: &mut SessionBuilder, offset: u64, record: &Value) {
+    let at = timestamp_ms(record.get("time"));
+    match record.get("type").and_then(Value::as_str) {
+        Some("turn.prompt")
+            if record.pointer("/origin/kind").and_then(Value::as_str) == Some("user") =>
+        {
+            let key = record
+                .get("promptId")
+                .and_then(Value::as_str)
+                .map_or_else(|| format!("o{offset}"), str::to_string);
+            session.user(&key, at, &prompt_text(record));
+        }
+        Some("context.append_loop_event") => {
+            if let Some(event) = record.get("event") {
+                read_loop_event(session, offset, at, event);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn prompt_text(record: &Value) -> String {
+    record
+        .get("input")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|part| part.get("text").and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn read_loop_event(session: &mut SessionBuilder, offset: u64, at: i64, event: &Value) {
+    let id = |field: &str| {
+        event
+            .get(field)
+            .and_then(Value::as_str)
+            .map_or_else(|| format!("o{offset}"), str::to_string)
     };
-
-    Ok((trajectory, current_offset))
+    match event.get("type").and_then(Value::as_str) {
+        Some("content.part")
+            if event.pointer("/part/type").and_then(Value::as_str) == Some("text") =>
+        {
+            if let Some(text) = event.pointer("/part/text").and_then(Value::as_str) {
+                session.assistant(&id("uuid"), at, text);
+            }
+        }
+        Some("tool.call") => {
+            let Some(name) = event.get("name").and_then(Value::as_str) else {
+                return;
+            };
+            let summary = event.get("args").and_then(tool_input_summary);
+            session.tool_use(&id("uuid"), at, name, summary.as_deref());
+        }
+        Some("tool.result") => {
+            let result = event.get("result");
+            let error = result.and_then(|r| r.get("error")).and_then(Value::as_str);
+            let output = result.and_then(|r| r.get("output")).and_then(Value::as_str);
+            let text = error.or(output).filter(|text| !text.trim().is_empty());
+            session.tool_result(
+                &format!("result:{}", id("toolCallId")),
+                at,
+                text,
+                error.is_some(),
+            );
+        }
+        _ => {}
+    }
 }

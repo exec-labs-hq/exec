@@ -46,18 +46,10 @@ impl SourceAdapter for OpenCodeAdapter {
         cancelled: &std::sync::atomic::AtomicBool,
         on_trajectory: &mut dyn FnMut(NormalizedTrajectory) -> Result<(), SourceError>,
     ) -> Result<Option<SourceCursor>, SourceError> {
-        let files = discover::discover_session_files(root);
-        crate::cursor::scan_files_with_manifest_streaming(
-            files,
+        parse::read_opencode_db(
+            &root.join(discover::DATABASE_FILE),
             cursor,
             cancelled,
-            |file, offset| {
-                let session_id = file
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "unknown".into());
-                parse::parse_opencode_file(file, &session_id, offset)
-            },
             on_trajectory,
         )
     }

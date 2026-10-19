@@ -3,14 +3,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCandidateReview } from '../runtime/useCandidateReview.js';
 import { useMemoryList } from '../runtime/useMemoryList.js';
-import { useProcessing } from '../runtime/useProcessing.js';
 import { useTrajectoryList } from '../runtime/useTrajectoryList.js';
 
 const mocks = vi.hoisted(() => ({
   listMemories: vi.fn(),
   listCandidates: vi.fn(),
   listTrajectories: vi.fn(),
-  getProcessingStatus: vi.fn(),
 }));
 
 vi.mock('../api/client.js', () => mocks);
@@ -104,22 +102,5 @@ describe('Memory project-switch isolation', () => {
     expect(host.textContent).toBe('current-trajectory');
     await act(async () => old.resolve({ trajectories: [{ id: 'old-trajectory', started_at: 1 }], next_cursor: null }));
     expect(host.textContent).toBe('current-trajectory');
-  });
-
-  it('never renders an old Processing response after the new project resolves', async () => {
-    const old = deferred<unknown>();
-    const current = deferred<unknown>();
-    mocks.getProcessingStatus.mockImplementation((projectId) => (projectId === 'old' ? old.promise : current.promise));
-    function Probe({ projectId }: { projectId: string }) {
-      const result = useProcessing({ projectId, enabled: true, isOpen: false });
-      return <output>{result.status?.items.map((item) => item.id).join(',') ?? ''}</output>;
-    }
-    const status = (id: string) => ({ items: [{ id, state: 'queued' }], recent: [], counts: { running: 0, queued: 1, blocked: 0, failed: 0 } });
-    await act(async () => root.render(<Probe projectId="old" />));
-    await act(async () => root.render(<Probe projectId="current" />));
-    await act(async () => current.resolve(status('current-job')));
-    expect(host.textContent).toBe('current-job');
-    await act(async () => old.resolve(status('old-job')));
-    expect(host.textContent).toBe('current-job');
   });
 });

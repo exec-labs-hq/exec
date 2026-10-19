@@ -10,7 +10,6 @@
 use std::fs;
 use std::path::Path;
 
-use chrono::Utc;
 use exec_memory_protocol::types::{SourceMcpConfigResult, SourceMcpToolsStatus};
 use serde_json::{json, Value};
 
@@ -77,26 +76,6 @@ pub fn antigravity_memory_tools_status(user_home: &Path) -> SourceMcpToolsStatus
     )
 }
 
-/// Read-only probe of Factory Droid's pre-approved Exec memory tools.
-pub fn droid_memory_tools_status(user_home: &Path) -> SourceMcpToolsStatus {
-    let factory_dir = user_home.join(".factory");
-    if !factory_dir.is_dir() {
-        return SourceMcpToolsStatus::AgentNotInitialized;
-    }
-    let data = read_json(&factory_dir.join("mcp.json"));
-    let tools = data
-        .pointer("/persistentPermissions/tools/exec")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    tools_status(
-        |tool| tools.contains_key(tool),
-        RETIRED_MEMORY_TOOLS
-            .iter()
-            .any(|tool| tools.contains_key(*tool)),
-    )
-}
-
 pub fn configure_antigravity_memory_tools(
     user_home: &Path,
 ) -> Result<SourceMcpConfigResult, SourceError> {
@@ -159,85 +138,6 @@ pub fn configure_antigravity_memory_tools(
         source_id: "antigravity".into(),
         details: Some(format!(
             "Configured least-privilege permissions for {added} new Exec memory tool(s)"
-        )),
-    })
-}
-
-pub fn configure_droid_memory_tools(
-    user_home: &Path,
-) -> Result<SourceMcpConfigResult, SourceError> {
-    let factory_dir = user_home.join(".factory");
-    let mcp_path = factory_dir.join("mcp.json");
-
-    if !factory_dir.is_dir() {
-        return Ok(SourceMcpConfigResult::NeedsUserApproval {
-            source_id: "droid".into(),
-            guidance: "Factory Droid configuration not found. Run 'droid' first to initialize configuration.".into(),
-        });
-    }
-
-    let mut data: Value = if mcp_path.is_file() {
-        let content = fs::read_to_string(&mcp_path)?;
-        serde_json::from_str(&content).unwrap_or_else(|_| json!({}))
-    } else {
-        json!({})
-    };
-
-    let root = data
-        .as_object_mut()
-        .ok_or_else(|| SourceError::InvalidCursor("mcp.json root is not an object".into()))?;
-
-    let persistent = root
-        .entry("persistentPermissions")
-        .or_insert_with(|| json!({ "tools": {} }));
-
-    let tools_obj = persistent.as_object_mut().and_then(|p| {
-        p.entry("tools")
-            .or_insert_with(|| json!({}))
-            .as_object_mut()
-    });
-
-    let tools = match tools_obj {
-        Some(t) => t,
-        None => {
-            persistent["tools"] = json!({});
-            persistent["tools"].as_object_mut().unwrap()
-        }
-    };
-
-    let exec_tools = tools
-        .entry("exec")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or_else(|| {
-            SourceError::InvalidCursor("persistentPermissions.tools.exec is not an object".into())
-        })?;
-
-    for tool in RETIRED_MEMORY_TOOLS {
-        exec_tools.remove(*tool);
-    }
-    let now_iso = Utc::now().to_rfc3339();
-    let mut added = 0;
-    for tool in MEMORY_TOOLS {
-        if !exec_tools.contains_key(*tool) {
-            exec_tools.insert(
-                (*tool).to_string(),
-                json!({
-                    "approvedAt": now_iso,
-                    "impactLevel": "low"
-                }),
-            );
-            added += 1;
-        }
-    }
-
-    let formatted = serde_json::to_string_pretty(&data)?;
-    fs::write(&mcp_path, formatted)?;
-
-    Ok(SourceMcpConfigResult::Configured {
-        source_id: "droid".into(),
-        details: Some(format!(
-            "Configured persistent permissions for {added} new Exec memory tool(s)"
         )),
     })
 }

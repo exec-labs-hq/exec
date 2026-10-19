@@ -23,7 +23,7 @@ fn an_untitled_session_is_named_by_its_own_identity() {
     // Separators are not identity, so they do not eat the budget.
     assert_eq!(fallback_title("Pi", "--01-a0-7b"), "Pi 01a07b");
     // A provider that recorded an unusable id still gets something sayable.
-    assert_eq!(fallback_title("Droid", "///"), "Droid session");
+    assert_eq!(fallback_title("Copilot", "///"), "Copilot session");
 }
 
 /// The renderer reads these keys by name, and TypeScript cannot check the
@@ -37,14 +37,14 @@ fn a_resume_outcome_serializes_the_keys_the_renderer_reads() {
         ticket_id: "at_1".into(),
         thread_id: "thread-1".into(),
         title: "Fix the layout".into(),
-        agent_id: "droid".into(),
-        agent_name: "Droid".into(),
-        icon: "droid".into(),
+        agent_id: "antigravity".into(),
+        agent_name: "Antigravity".into(),
+        icon: "antigravity".into(),
     })
     .expect("terminal serializes");
     assert_eq!(terminal["kind"], "terminal");
     assert_eq!(terminal["ticketId"], "at_1");
-    assert_eq!(terminal["agentName"], "Droid");
+    assert_eq!(terminal["agentName"], "Antigravity");
     assert!(terminal.get("ticket_id").is_none());
 
     let page = serde_json::to_value(AgentSessionCatalogPage {
@@ -96,15 +96,18 @@ fn a_resume_outcome_serializes_the_keys_the_renderer_reads() {
     assert_eq!(continued["displayText"], "Continuing");
 
     let terminal_continuation = serde_json::to_value(AgentSessionContinueOutcome::Terminal {
-        agent_id: "terminal:curated:droid".into(),
-        agent_name: "Droid".into(),
-        icon: "droid".into(),
+        agent_id: "terminal:curated:antigravity".into(),
+        agent_name: "Antigravity".into(),
+        icon: "antigravity".into(),
         ticket_id: "ac_2".into(),
     })
     .expect("terminal continuation serializes");
     assert_eq!(terminal_continuation["kind"], "terminal");
-    assert_eq!(terminal_continuation["agentId"], "terminal:curated:droid");
-    assert_eq!(terminal_continuation["agentName"], "Droid");
+    assert_eq!(
+        terminal_continuation["agentId"],
+        "terminal:curated:antigravity"
+    );
+    assert_eq!(terminal_continuation["agentName"], "Antigravity");
     assert_eq!(terminal_continuation["ticketId"], "ac_2");
 }
 

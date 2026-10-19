@@ -117,17 +117,13 @@ describe('Session search is answered by the server', () => {
   });
 });
 
-describe('Counts say what is loaded', () => {
-  it('marks a group as a lower bound while more sessions remain', async () => {
+describe('Group headings stay plain', () => {
+  it('shows a day heading with no session count, whether or not more sessions remain', async () => {
     mocks.listTrajectories.mockResolvedValueOnce(page([row('a'), row('b')], 'more'));
     await act(async () => {
       root.render(<TrajectoryListScreen activeProjectId="p2" onOpenTrajectory={vi.fn()} />);
     });
-    expect(host.textContent).toContain('2+ sessions');
-  });
-
-  it('shows an exact count once everything is loaded', async () => {
-    expect(host.textContent).toContain('1 session');
-    expect(host.textContent).not.toContain('1+ session');
+    expect(host.querySelector('section h2')).not.toBeNull();
+    expect(host.textContent).not.toMatch(/\d+\+? sessions?/);
   });
 });

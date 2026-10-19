@@ -22,7 +22,6 @@ const MCP_TERMINAL_HARNESSES = new Set([
   'terminal:curated:grok_build',
   'terminal:curated:command_code',
   'terminal:curated:antigravity',
-  'terminal:curated:droid',
 ]);
 
 /** This map follows explicit injection routes, never broad capability flags. */

@@ -31,6 +31,28 @@ milliseconds. Scans skip symlinks, Git metadata, dependencies and build outputs,
 and bound file count, entry count, depth and elapsed time. Available results
 survive partial read failures.
 
+`library_list_generations` accepts the same owned repository and optional thread
+arguments and returns `{generations: [{id, name, path, relativePath, updatedAt,
+draft, canvasId, threadId}], truncated, unavailable}`. Generated images, video,
+and audio come only from Canvas manifests with `source: "generated"`; imported
+media is excluded.
+Saved canvases and the checkout's derived private drafts are scanned read-only,
+with descriptor-relative no-symlink access and bounded entries, bytes and time.
+Same-checkout chats share one draft root. `threadId` names an owned active chat
+for opening a draft, or is null. Opening a draft in the workspace selects its
+owning Canvas by `canvasId`.
+
+Gallery previews call `open_document` with an optional strict `generation`
+identity `{repository_id, thread_id, generation_id}`. Native authorization checks
+ownership and exact manifest membership and grants only that generated file,
+including private draft media. Descriptor-path equality prevents redirecting the
+grant through a replacement symlink. The renderer receives an opaque capability,
+reads bounded ranges, and releases it after creating a preview Blob. Document
+responses permit ranged GET/OPTIONS from the configured Console and QA origins
+and expose Content-Range; explicit foreign origins are refused. At most three
+preview reads run concurrently; files over 32 MiB remain available through the
+workspace action but are not downloaded for gallery previews.
+
 `load_workspace` accepts an optional `include_archived: boolean` (default `false`).
 When enabled, the owned workspace response includes active and archived repository
 worktrees, excluding worktrees currently archiving and soft-deleted records.

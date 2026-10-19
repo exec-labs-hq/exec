@@ -75,7 +75,7 @@ pub struct NormalizedEvent {
 
 /// Trait implemented by every built-in agent source adapter.
 pub trait SourceAdapter: Send + Sync {
-    /// Canonical harness identifier (one of the exact 14).
+    /// Canonical harness identifier (one of the exact 13).
     fn harness_id(&self) -> &'static str;
 
     /// Human-facing display name.

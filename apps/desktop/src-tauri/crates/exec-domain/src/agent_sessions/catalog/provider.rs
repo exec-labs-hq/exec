@@ -18,10 +18,7 @@ pub fn provider_key(harness_id: &str) -> &'static str {
     // Harnesses Exec can own conversations for without a session source.
     match harness_id {
         "opencode" => "opencode",
-        "copilot" => "copilot",
         "kimi_code" => "kimi_code",
-        "command_code" => "command_code",
-        "grok_build" => "grok_build",
         "antigravity" | "antigravity_cli" => "antigravity",
         _ => "unknown",
     }

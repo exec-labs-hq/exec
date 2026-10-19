@@ -2,10 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::chat_processing::ChatProcessing;
+
+/// Background work that is not tied to one chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProcessingKind {
-    Chat,
     Source,
     Index,
 }
@@ -33,44 +35,27 @@ pub struct Progress {
     pub total: usize,
 }
 
+/// One import or search-index job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessingItem {
     pub id: String,
-    /// The underlying trajectory for chat work. Queue jobs may be retried or
-    /// replaced, so callers must not infer this from `id`.
-    pub trajectory_id: Option<String>,
     pub kind: ProcessingKind,
     pub title: String,
     pub harness_id: Option<String>,
-    pub project_id: Option<String>,
     pub state: ProcessingState,
-    pub stage: Option<ProcessingStage>,
     pub progress: Option<Progress>,
     pub blocked_reason: Option<String>,
     pub next_try_at: Option<i64>,
     pub last_error_at: Option<i64>,
 }
 
+/// A chat with its identity and processing state, for list screens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProcessingResult {
-    pub id: String,
-    pub title: String,
-    pub finished_at: i64,
-    pub suggested: usize,
-    pub already_known: bool,
-    pub blocked_by_archive: bool,
-    pub nothing_reusable: bool,
-    pub gate_reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub harness_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProcessingCounts {
-    pub running: usize,
-    pub queued: usize,
-    pub blocked: usize,
-    pub failed: usize,
+pub struct ProcessingChat {
+    pub native_session_id: String,
+    pub harness_id: String,
+    pub project_id: Option<String>,
+    pub processing: ChatProcessing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,10 +72,13 @@ pub struct LessonsToday {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessingStatus {
-    pub items: Vec<ProcessingItem>,
-    pub recent: Vec<ProcessingResult>,
-    pub counts: ProcessingCounts,
-    pub backlog_remaining: Option<usize>,
+    /// Chats needing attention, in progress or waiting to start, attention first, capped.
+    pub chats: Vec<ProcessingChat>,
+    /// Chats beyond the cap, so the list can say how many it left out.
+    pub more_chats: usize,
+    /// The most recently finished chats.
+    pub recent: Vec<ProcessingChat>,
+    pub background: Vec<ProcessingItem>,
     pub writer: Option<WriterSummary>,
     pub lessons_today: Option<LessonsToday>,
 }

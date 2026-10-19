@@ -28,7 +28,7 @@ async fn test_runtime_baseline_reuses_the_exec_database() {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(count, 3);
+        assert_eq!(count, 5);
         Ok(())
     })
     .await

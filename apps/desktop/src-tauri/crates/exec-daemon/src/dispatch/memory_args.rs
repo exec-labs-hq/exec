@@ -206,10 +206,10 @@ pub(super) struct ProcessingStatusArgs {
     pub project_id: Option<String>,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(super) struct RetryProcessingArgs {
-    pub job_id: Option<String>,
+pub(super) struct ChatProcessingArgs {
+    pub trajectory_ids: Vec<String>,
 }
 
 #[derive(Deserialize)]

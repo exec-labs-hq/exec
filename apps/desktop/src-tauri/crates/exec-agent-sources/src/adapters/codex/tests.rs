@@ -57,7 +57,32 @@ fn test_parse_codex_file_skips_oversized_line() {
         traj.events[1].visible_content.as_deref(),
         Some("Second line")
     );
-    assert!(offset > 0);
+    let (second, _) = parse_codex_file(temp.path(), "sess-huge", offset).unwrap();
+    assert!(
+        second.events.is_empty(),
+        "resume offset must move past the skipped oversized line"
+    );
+}
+
+#[test]
+fn test_parse_codex_incremental_append_keeps_distinct_keys() {
+    let mut temp = NamedTempFile::new().unwrap();
+    writeln!(
+        temp,
+        r#"{{"timestamp":"2026-10-03T17:03:30.000Z","type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"First turn"}}]}}}}"#
+    )
+    .unwrap();
+    let (first, offset) = parse_codex_file(temp.path(), "sess-inc", 0).unwrap();
+    writeln!(
+        temp,
+        r#"{{"timestamp":"2026-10-03T17:03:35.000Z","type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"Second turn"}}]}}}}"#
+    )
+    .unwrap();
+    let (second, _) = parse_codex_file(temp.path(), "sess-inc", offset).unwrap();
+    assert_ne!(
+        first.events[0].logical_key, second.events[0].logical_key,
+        "an appended message without an id must not overwrite the first message's key"
+    );
 }
 
 #[test]

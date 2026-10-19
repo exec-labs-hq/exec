@@ -1,8 +1,4 @@
-import { useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { SemanticToken } from '../../../components/SemanticToken.js';
-import { BackGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
+import { useMemo, useState } from 'react';
 import {
   SettingsButton,
   SettingsError,
@@ -10,33 +6,45 @@ import {
   SettingsRow,
 } from '../../settings/public.js';
 import { HarnessIcon } from '../../agents/HarnessIcon.js';
+import { ChatProcessingPanel } from '../components/ChatProcessingPanel.js';
+import { SessionOutcomeToken } from '../components/SessionOutcomeToken.js';
 import { TrajectoryEventRow } from '../components/TrajectoryEventRow.js';
 import { JudgementSummary } from '../components/JudgementSummary.js';
 import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
 import { TRAJECTORY_EVENT_PAGE_SIZE, useTrajectoryDetail } from '../runtime/useTrajectoryDetail.js';
+import { useChatProcessing } from '../runtime/useChatProcessing.js';
+import { processingById } from '../model/chat-processing.js';
 import { formatDateRange } from '../model/time.js';
-import { resolveTrajectoryStatus, trajectoryTitle } from '../model/trajectory-display.js';
-import { resolveTrajectoryTokenTone } from '../model/token-tone.js';
+import { projectDisplayText } from '../model/project-labels.js';
+import type { ProjectSummary } from '../model/types.js';
+import { sessionStatus, trajectoryTitle } from '../model/trajectory-display.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
+import { BackLink } from '../components/BackLink.js';
 
 export interface TrajectoryDetailScreenProps {
   trajectoryId: string;
   projectName?: string | null;
+  projects?: readonly ProjectSummary[];
   onBack: () => void;
-  onProcess?: (trajectoryId: string) => Promise<void>;
+  backLabel?: string;
+  /** Follows a link such as Open settings or Review. */
+  onNavigate: (route: string) => void;
 }
 
 export function TrajectoryDetailScreen({
   trajectoryId,
   projectName,
+  projects = [],
   onBack,
-  onProcess,
+  backLabel = 'Trajectories',
+  onNavigate,
 }: TrajectoryDetailScreenProps): React.JSX.Element {
-  const { trajectory, events, hasMore, loading, loadingMore, error, moreError, loadMore } =
+  const { trajectory, events, hasMore, loading, loadingMore, error, moreError, loadMore, refreshTrajectory } =
     useTrajectoryDetail(trajectoryId);
   const [expandedEventIds, setExpandedEventIds] = useState<Set<string>>(new Set());
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [processError, setProcessError] = useState<string | null>(null);
+  const loadedProcessing = useMemo(() => processingById(trajectory ? [trajectory] : []), [trajectory]);
+  const chats = useChatProcessing({ loaded: loadedProcessing, onSettled: () => void refreshTrajectory() });
+  const processing = chats.current(trajectoryId);
 
   const toggleEventExpand = (eventId: string) => {
     setExpandedEventIds((curr) => {
@@ -59,19 +67,6 @@ export function TrajectoryDetailScreen({
     }
   };
 
-  const handleProcess = async () => {
-    if (!onProcess) return;
-    try {
-      setIsProcessing(true);
-      setProcessError(null);
-      await onProcess(trajectoryId);
-    } catch (cause) {
-      setProcessError(cause instanceof Error ? cause.message : 'Could not process this session.');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
   if (loading && !trajectory) {
     return <MemoryDetailSkeleton />;
   }
@@ -88,19 +83,12 @@ export function TrajectoryDetailScreen({
   }
 
   const coverageLabel = trajectory.coverage === 'complete' ? 'Complete' : 'Partial';
-  const outcome = resolveTrajectoryStatus(trajectory);
   const agentName = formatMemoryAgentName(trajectory.harness_id);
+  const resolvedProjectName = projectDisplayText(projects, trajectory.project_id) ?? projectName;
 
   return (
     <div className="flex flex-col gap-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="flex items-center gap-1.5 self-start type-button text-muted-foreground transition-colors interactive-surface hover:text-foreground"
-      >
-        <Icon icon={BackGlyph} size="xsm" color="inherit" />
-        Trajectories
-      </button>
+      <BackLink label={backLabel} onClick={onBack} />
 
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -110,42 +98,31 @@ export function TrajectoryDetailScreen({
           <div>
             <h1 className="type-display text-foreground">{trajectoryTitle(trajectory)}</h1>
             <p className="mt-1 type-caption text-muted-foreground">
-              {projectName ? `${projectName} · ` : ''}
+              {resolvedProjectName ? `${resolvedProjectName} · ` : ''}
               {formatDateRange(trajectory.started_at, trajectory.ended_at)}
             </p>
           </div>
         </div>
-
-        {onProcess && (
-          <SettingsButton
-            label="Process now"
-            variant="secondary"
-            onClick={() => void handleProcess()}
-            busy={isProcessing}
-          />
-        )}
       </div>
 
-      {processError ? <p role="alert" className="type-caption text-danger">{processError}</p> : null}
+      {processing ? (
+        <ChatProcessingPanel
+          chat={processing}
+          nativeSessionId={trajectory.native_session_id}
+          pending={chats.pendingId === trajectoryId}
+          error={chats.error}
+          onProcess={() => void chats.process(trajectoryId)}
+          onSkip={() => void chats.skip(trajectoryId)}
+          onOpen={onNavigate}
+          onDismissError={chats.clearError}
+        />
+      ) : null}
 
       <SettingsGroup title="Coverage">
         <SettingsRow
           title={coverageLabel}
           description={`${trajectory.visible_event_count} visible events`}
-          control={(
-            <Tooltip content={outcome.description} hasHoverIndication={false}>
-              <span tabIndex={0} className="inline-flex shrink-0 outline-none">
-                <SemanticToken
-                  tone={resolveTrajectoryTokenTone(outcome.tone, outcome.label)}
-                  label={outcome.label}
-                  icon={outcome.tone === 'danger' || outcome.label.toLowerCase() === 'failed' || outcome.label.toLowerCase() === 'error'
-                    ? <Icon icon={PriorityUrgentGlyph} size="xsm" color="inherit" />
-                    : undefined}
-                  className="shrink-0"
-                />
-              </span>
-            </Tooltip>
-          )}
+          control={<SessionOutcomeToken outcome={sessionStatus(trajectory)} />}
         />
         <SettingsRow
           title="Session ID"

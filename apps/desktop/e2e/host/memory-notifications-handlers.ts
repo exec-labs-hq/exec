@@ -27,7 +27,8 @@ export function registerMemoryAndNotificationsHandlers(host: PlaywrightTauriHost
     version: SETTINGS_VERSION, agent_session_write_cap: 5, lessons_per_day: 10,
     writer_route: { candidates: [{ interface_mode: 'managed' as const, harness_id: 'codex', model_id: 'gpt-5.2-codex', model_effort: 'high' }] },
   };
-  const processingStatus = registerMemoryProcessing(host, trajectoriesList);
+  const processing = registerMemoryProcessing(host, trajectoriesList);
+  processing.set('traj-1', 'couldnt_finish', { reason: 'bad_output' });
   const sync = registerMemorySync(host, sourcesList);
 
   const memoriesList = memory.notes;
@@ -41,7 +42,7 @@ export function registerMemoryAndNotificationsHandlers(host: PlaywrightTauriHost
   host.registerHandler('memory_project_list', async () => [{
     project_id: 'repo-1', scope_aliases: ['repo-1'], display_name: 'exec-monorepo',
     memory_count: memoriesList.length, candidate_count: candidatesList.length,
-    trajectory_count: trajectoriesList.length, processing_count: processingStatus.items.length,
+    trajectory_count: trajectoriesList.length, processing_count: processing.status(null).chats.length,
   }]);
   host.registerHandler('memory_candidate_list', async (args) => ({
     candidates: candidatesList.filter((c) => !args?.status || c.status === args.status), next_cursor: null,
@@ -70,12 +71,16 @@ export function registerMemoryAndNotificationsHandlers(host: PlaywrightTauriHost
     return { dismissed: true };
   });
 
-  host.registerHandler('memory_trajectory_list', async () => ({ trajectories: trajectoriesList, next_cursor: null }));
+  host.registerHandler('memory_trajectory_list', async () => ({
+    trajectories: trajectoriesList.map((trajectory) => ({ ...trajectory, processing: processing.get(trajectory.id) })),
+    next_cursor: null,
+  }));
   host.registerHandler('memory_trajectory_get', async (args) => {
     if (!trajectoriesList.some((trajectory) => trajectory.id === args.trajectory_id)) {
       throw { code: 'not_found', message: 'Trajectory not found', retryable: false };
     }
-    return memory.trajectoryDetail;
+    const { trajectory } = memory.trajectoryDetail;
+    return { ...memory.trajectoryDetail, trajectory: { ...trajectory!, processing: processing.get(trajectory!.id) } };
   });
 
   host.registerHandler('memory_source_list', async () => sourcesList);

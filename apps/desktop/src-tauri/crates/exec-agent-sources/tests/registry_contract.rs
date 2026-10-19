@@ -2,9 +2,9 @@ use exec_agent_sources::adapters::adapter_for;
 use exec_agent_sources::registry::*;
 
 #[test]
-fn test_exact_fourteen_canonical_agents() {
-    assert_eq!(CANONICAL_HARNESS_IDS.len(), 14);
-    assert_eq!(BUILTIN_AGENT_CATALOG.len(), 14);
+fn test_exact_thirteen_canonical_agents() {
+    assert_eq!(CANONICAL_HARNESS_IDS.len(), 13);
+    assert_eq!(BUILTIN_AGENT_CATALOG.len(), 13);
 
     let expected = [
         "claude_code",
@@ -14,7 +14,6 @@ fn test_exact_fourteen_canonical_agents() {
         "antigravity",
         "copilot",
         "cursor",
-        "droid",
         "command_code",
         "grok_build",
         "hermes",
@@ -49,6 +48,8 @@ fn test_refuse_unknown_harness_ids() {
     assert_eq!(normalize_harness_id("unknown_bot"), None);
     assert_eq!(normalize_harness_id("custom_terminal"), None);
     assert_eq!(normalize_harness_id("bash"), None);
+    // Droid was a built-in agent and was removed; its id must not come back through ingest.
+    assert_eq!(normalize_harness_id("droid"), None);
     assert!(!is_valid_harness("unknown_bot"));
     assert!(adapter_for("unknown_bot").is_none());
 }

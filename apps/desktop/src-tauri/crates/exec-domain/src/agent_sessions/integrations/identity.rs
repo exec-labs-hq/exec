@@ -37,10 +37,6 @@ pub fn capabilities(id: &str) -> (SessionSourceKind, UsageSourceKind) {
             SessionSourceKind::Transcript("pi"),
             UsageSourceKind::PiJsonl,
         ),
-        "droid" => (
-            SessionSourceKind::Transcript("droid"),
-            UsageSourceKind::Unsupported,
-        ),
         "opencode" => (
             SessionSourceKind::OpenCodeDatabase,
             UsageSourceKind::OpenCodeDatabase,
@@ -50,7 +46,7 @@ pub fn capabilities(id: &str) -> (SessionSourceKind, UsageSourceKind) {
             UsageSourceKind::Antigravity,
         ),
         "copilot" => (
-            SessionSourceKind::Unsupported,
+            SessionSourceKind::Transcript("copilot"),
             UsageSourceKind::CopilotDatabase,
         ),
         "hermes" => (
@@ -58,8 +54,24 @@ pub fn capabilities(id: &str) -> (SessionSourceKind, UsageSourceKind) {
             UsageSourceKind::HermesDatabase,
         ),
         "command_code" => (
-            SessionSourceKind::Unsupported,
+            SessionSourceKind::Transcript("command_code"),
             UsageSourceKind::CommandCodeJsonl,
+        ),
+        "prime_agent" => (
+            SessionSourceKind::Transcript("prime_agent"),
+            UsageSourceKind::Unsupported,
+        ),
+        "qwen_code" => (
+            SessionSourceKind::Transcript("qwen_code"),
+            UsageSourceKind::Unsupported,
+        ),
+        "grok_build" => (
+            SessionSourceKind::Transcript("grok_build"),
+            UsageSourceKind::Unsupported,
+        ),
+        "cursor" => (
+            SessionSourceKind::Transcript("cursor"),
+            UsageSourceKind::Unsupported,
         ),
         _ => (SessionSourceKind::Unsupported, UsageSourceKind::Unsupported),
     }

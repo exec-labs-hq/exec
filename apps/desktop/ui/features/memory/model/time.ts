@@ -27,7 +27,13 @@ export function formatDuration(startedMs: number, endedMs?: number | null): stri
   const diffSec = Math.floor((end - start) / 1000);
   const min = Math.floor(diffSec / 60);
   if (min === 0) return `${diffSec}s`;
-  return `${min}m`;
+  if (min < 60) return `${min}m`;
+  const hours = Math.floor(min / 60);
+  const remMin = min % 60;
+  if (hours < 24) return remMin > 0 ? `${hours}h ${remMin}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
 }
 
 export function formatDateRange(startedMs: number, endedMs?: number | null): string {

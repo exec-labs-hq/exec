@@ -10,12 +10,13 @@ import { assessCandidate } from '../model/candidate-review.js';
 import { ConfidenceBadge } from './ConfidenceBadge.js';
 import { RelationBadge } from './RelationBadge.js';
 import { MemoryTitle } from './MemoryTitle.js';
+import { ProjectToken } from './ProjectToken.js';
 
 export interface CandidateReviewCardProps {
   candidate: MemoryCandidateRecord;
   onClick: () => void;
-  /** Names the project when the card sits in a list that does not group by project. */
-  projectLabel?: string;
+  /** Set only in a list that spans projects. */
+  projectName?: string | null;
   /** Turn off where the surrounding card already names the level, so it is not repeated. */
   showLevel?: boolean;
 }
@@ -39,7 +40,7 @@ function formatRelativeTime(timestamp: number): string {
 export function CandidateReviewCard({
   candidate,
   onClick,
-  projectLabel,
+  projectName,
   showLevel = true,
 }: CandidateReviewCardProps): React.JSX.Element {
   const { needsRewrite } = assessCandidate(candidate);
@@ -48,10 +49,10 @@ export function CandidateReviewCard({
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors duration-(--duration-fast) interactive-surface active:bg-muted/60 focus-visible:outline-none"
+      className="group flex w-full flex-col gap-1.5 px-3.5 py-3 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="text-sm font-medium text-foreground tracking-tight group-hover:text-primary transition-colors line-clamp-1">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <h3 className="min-w-0 truncate type-caption font-semibold text-foreground">
           <MemoryTitle>{candidate.title}</MemoryTitle>
         </h3>
         <div className="flex shrink-0 items-center gap-2">
@@ -59,7 +60,7 @@ export function CandidateReviewCard({
           {needsRewrite && <SettingsStatus label="Needs rewrite" tone="attention" />}
           {candidate.labels.slice(0, 1).map((label) => <SettingsStatus key={label} label={label} tone="neutral" />)}
           <RelationBadge relation={candidate.relation} />
-          <span className="text-muted-foreground/60 transition-transform duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
+          <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
             <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
           </span>
         </div>
@@ -70,9 +71,9 @@ export function CandidateReviewCard({
           <span title={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'}>
             <HarnessIcon harnessId={candidate.writer_harness_id ?? 'agent'} label={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'} size="sm" />
           </span>
-          {projectLabel ? <span className="truncate">{projectLabel}</span> : null}
+          {projectName ? <ProjectToken name={projectName} /> : null}
         </span>
-        <span className="shrink-0 text-muted-foreground/80">
+        <span className="shrink-0 tabular-nums text-muted-foreground/80">
           {formatRelativeTime(candidate.created_at)}
         </span>
       </div>

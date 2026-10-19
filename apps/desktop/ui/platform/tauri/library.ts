@@ -26,3 +26,27 @@ export const listLibraryFiles = (args: {
     repository_id: args.repositoryId,
     thread_id: args.threadId ?? null,
   });
+
+export interface LibraryGeneration extends LibraryFile {
+  id: string;
+  draft: boolean;
+  canvasId: string;
+  threadId: string | null;
+}
+
+export interface LibraryGenerations {
+  generations: LibraryGeneration[];
+  truncated: boolean;
+  unavailable: boolean;
+}
+
+/** Generated image references from owned saved and draft Canvas manifests. */
+export const listLibraryGenerations = (args: {
+  repositoryId: string;
+  threadId?: string | null;
+}): Promise<LibraryGenerations> => isBrowserPreview
+  ? Promise.resolve({ generations: [], truncated: false, unavailable: false })
+  : invokeFinite('library_list_generations', {
+    repository_id: args.repositoryId,
+    thread_id: args.threadId ?? null,
+  });

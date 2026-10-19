@@ -3,7 +3,6 @@ import {
   gateReasonCopy,
   parseTrajectoryJudgement,
   scoreBand,
-  skippedReasonTooltip,
 } from '../model/trajectory-judgement.js';
 
 describe('trajectory judgement', () => {
@@ -30,15 +29,5 @@ describe('trajectory judgement', () => {
     expect(gateReasonCopy({ kind: 'task_not_succeeded' })).toBe("The task didn't finish.");
     expect(gateReasonCopy('low_reuse_or_evidence')).toBe('Not enough to back a lesson.');
     expect(gateReasonCopy('too_small')).toBe('Event count less than 6.');
-  });
-
-  it('provides concise tooltip descriptions for skipped reasons', () => {
-    expect(skippedReasonTooltip('too_small')).toBe('Event count less than 6');
-    expect(skippedReasonTooltip('no_user_message')).toBe('No user message found');
-    expect(skippedReasonTooltip('not_enough_visible_events')).toBe('Less than 3 visible events');
-    expect(skippedReasonTooltip('insufficient_signal')).toBe('Insufficient signal points');
-    expect(skippedReasonTooltip({ kind: 'task_not_succeeded' })).toBe('Task did not finish successfully');
-    expect(skippedReasonTooltip('low_reuse_or_evidence')).toBe('Not enough reusable content or evidence');
-    expect(skippedReasonTooltip('sensitive')).toBe('Skipped: contains private details');
   });
 });

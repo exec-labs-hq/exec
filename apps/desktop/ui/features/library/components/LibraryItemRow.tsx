@@ -2,6 +2,7 @@ import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { SemanticToken } from '../../../components/SemanticToken.js';
 import {
   ArtifactsGlyph,
+  BrainstormModeGlyph,
   CanvasGlyph,
   ChevronRightGlyph,
   CodeGlyph,
@@ -22,6 +23,7 @@ export function formatLibraryTime(timestamp: number): string | null {
 }
 
 export function iconForLibraryItem(item: LibraryItem): IconType {
+  if (item.kind === 'generation') return BrainstormModeGlyph;
   if (item.kind === 'artifact') return ArtifactsGlyph;
   if (item.kind === 'canvas') return CanvasGlyph;
   return isMarkdownFile(item) ? DocumentGlyph : CodeGlyph;
@@ -60,11 +62,11 @@ export function LibraryItemRow({
           <Icon icon={iconForLibraryItem(item)} size="sm" color="inherit" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium tracking-tight text-foreground">
+          <span className="block truncate type-caption font-semibold text-foreground">
             {item.title}
           </span>
-          <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground/80">
-            {pathText}
+          <span className="mt-0.5 block truncate type-hint normal-case tracking-normal text-muted-foreground">
+            {item.kind === 'generation' && item.state === 'draft' ? `Open source canvas · ${pathText}` : pathText}
           </span>
         </span>
       </span>
@@ -88,7 +90,7 @@ export function LibraryItemRow({
           <SemanticToken tone={stateTone} label={stateLabel} />
         </span>
         {updated && (
-          <span className="hidden w-14 text-right text-xs tabular-nums text-muted-foreground/70 sm:inline">
+          <span className="hidden w-14 text-right type-hint normal-case tracking-normal tabular-nums text-muted-foreground sm:inline">
             {opening ? 'Opening...' : updated}
           </span>
         )}

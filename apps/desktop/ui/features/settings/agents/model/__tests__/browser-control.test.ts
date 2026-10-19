@@ -33,7 +33,6 @@ describe('managedBrowserControlState', () => {
       'grok_build',
       'command_code',
       'antigravity',
-      'droid',
     ]) {
       expect(terminalBrowserControlState(`terminal:curated:${agent}`, true).label).toBe('On');
       expect(terminalBrowserControlState(`terminal:curated:${agent}`, false).label).toBe('Unavailable');

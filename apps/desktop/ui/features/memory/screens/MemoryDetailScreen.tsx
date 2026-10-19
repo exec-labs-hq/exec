@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { BackGlyph } from '../../../components/icons/index.js';
 import { getMemory, updateMemory } from '../api/client.js';
 import { ArchivedNotice } from '../components/ArchivedNotice.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
@@ -25,6 +23,7 @@ import { useMemoryWriteIntent } from '../runtime/useMemoryWriteIntent.js';
 import { useMemoryConflictRecovery } from '../runtime/useMemoryConflictRecovery.js';
 import { useMemoryArchive } from '../runtime/useMemoryArchive.js';
 import { usePersonMemoryFeedback } from '../runtime/usePersonMemoryFeedback.js';
+import { BackLink } from '../components/BackLink.js';
 import {
   SettingsError,
   SettingsGroup,
@@ -165,10 +164,7 @@ export function MemoryDetailScreen({
 
   return (
     <div className="flex flex-col gap-4 [&>section]:mt-0">
-      <button type="button" onClick={onBack} className="flex items-center gap-1.5 self-start type-button text-muted-foreground interactive-surface hover:text-foreground">
-        <Icon icon={BackGlyph} size="xsm" color="inherit" />
-        Memories
-      </button>
+      <BackLink label="Memories" onClick={onBack} />
 
       <MemoryDetailHeader memory={memory} userImageUrl={userImageUrl} editing={isEditing} onEdit={() => setIsEditing(true)} />
 

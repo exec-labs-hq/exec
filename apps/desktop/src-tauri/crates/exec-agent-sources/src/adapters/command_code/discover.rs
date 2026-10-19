@@ -27,10 +27,7 @@ pub fn discover_session_files(projects_root: &Path) -> Vec<PathBuf> {
                 if let Ok(sub_entries) = fs::read_dir(&project_dir) {
                     for sub in sub_entries.flatten() {
                         let path = sub.path();
-                        if path.is_file()
-                            && path.extension().and_then(|e| e.to_str()) == Some("jsonl")
-                            && !contains_symlink(&path)
-                        {
+                        if path.is_file() && is_session_file(&path) && !contains_symlink(&path) {
                             files.push(path);
                         }
                     }
@@ -39,4 +36,11 @@ pub fn discover_session_files(projects_root: &Path) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+/// A conversation is `<id>.jsonl`. Command Code keeps `<id>.checkpoints.jsonl` beside it,
+/// which is bookkeeping and would otherwise be read as a session of its own.
+fn is_session_file(path: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    name.ends_with(".jsonl") && !name.ends_with(".checkpoints.jsonl")
 }

@@ -397,7 +397,7 @@ flowchart LR
 | **ACP Agents** (Copilot, Grok, Kimi) | stdio server attached via `newSession` and `resumeSession` | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | **OpenCode** | `OPENCODE_CONFIG_CONTENT` environment configuration (`type: local`) | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | **Pi** | Dedicated Core MCP client with bundled control extension | `packages/core/src/harness-host/packs/pi/` |
-| **CLI Agents** (Antigravity, Droid, Command Code) | Automatic global registration (`mcp add exec <path>`) | `apps/desktop/src-tauri/crates/exec-domain/src/mcp_registration.rs` |
+| **CLI Agents** (Antigravity, Command Code) | Automatic global registration (`mcp add exec <path>`) | `apps/desktop/src-tauri/crates/exec-domain/src/mcp_registration.rs` |
 | **Cursor Terminal** | `.cursor/mcp.json` workspace mapping pointing to `exec-mcp` | `apps/desktop/src-tauri/crates/exec-domain/src/pty/browser_mcp_config.rs` |
 
 ---

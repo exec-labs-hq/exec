@@ -1,12 +1,13 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
-import { ArtifactsGlyph, CanvasGlyph, DocumentGlyph, HomeGlyph } from '../../../components/icons/index.js';
+import { ArtifactsGlyph, BrainstormModeGlyph, CanvasGlyph, DocumentGlyph, HomeGlyph } from '../../../components/icons/index.js';
 import type { LibraryTabCounts } from '../model/filter-items.js';
 import type { LibraryTab } from '../model/types.js';
 
 const TABS: ReadonlyArray<{ id: LibraryTab; label: string; icon: IconType; countKey?: keyof LibraryTabCounts }> = [
   { id: 'overview', label: 'Overview', icon: HomeGlyph },
   { id: 'files', label: 'Files', icon: DocumentGlyph, countKey: 'files' },
+  { id: 'generation', label: 'Generations', icon: BrainstormModeGlyph, countKey: 'generation' },
   { id: 'artifact', label: 'Artifacts', icon: ArtifactsGlyph, countKey: 'artifact' },
   { id: 'canvas', label: 'Canvases', icon: CanvasGlyph, countKey: 'canvas' },
 ];

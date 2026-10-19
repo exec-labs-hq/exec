@@ -8,7 +8,6 @@ const AGENT_NAMES: Record<string, string> = {
   command_code: 'Command Code',
   copilot: 'GitHub Copilot',
   cursor: 'Cursor',
-  droid: 'Droid',
   grok_build: 'Grok Build',
   hermes: 'Hermes',
   kimi_code: 'Kimi Code',

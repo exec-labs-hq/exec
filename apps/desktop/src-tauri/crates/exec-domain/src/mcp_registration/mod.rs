@@ -43,17 +43,15 @@ pub enum Cli {
     Grok,
     CommandCode,
     Antigravity,
-    Droid,
 }
 
 impl Cli {
-    pub const ALL: [Cli; 6] = [
+    pub const ALL: [Cli; 5] = [
         Cli::Copilot,
         Cli::Qwen,
         Cli::Grok,
         Cli::CommandCode,
         Cli::Antigravity,
-        Cli::Droid,
     ];
 
     pub fn programs(self) -> &'static [&'static str] {
@@ -63,7 +61,6 @@ impl Cli {
             Cli::Grok => &["grok"],
             Cli::CommandCode => &["command-code"],
             Cli::Antigravity => &["agy", "antigravity"],
-            Cli::Droid => &["droid"],
         }
     }
 
@@ -72,7 +69,7 @@ impl Cli {
         let args: Vec<&str> = match self {
             Cli::Copilot => vec!["mcp", "add", SERVER_NAME, "--", stub],
             Cli::Qwen | Cli::Grok => vec!["mcp", "add", "-s", "user", SERVER_NAME, stub],
-            Cli::Antigravity | Cli::Droid => vec!["mcp", "add", SERVER_NAME, stub],
+            Cli::Antigravity => vec!["mcp", "add", SERVER_NAME, stub],
             Cli::CommandCode => {
                 let json = serde_json::json!({ "type": "stdio", "command": stub, "args": [] });
                 return owned(&["mcp", "add-json", "-s", "user", SERVER_NAME])
@@ -87,7 +84,7 @@ impl Cli {
     /// Arguments that remove `name` from the user's own configuration.
     fn remove(self, name: &str) -> Vec<String> {
         match self {
-            Cli::Copilot | Cli::Antigravity | Cli::Droid => owned(&["mcp", "remove", name]),
+            Cli::Copilot | Cli::Antigravity => owned(&["mcp", "remove", name]),
             Cli::Qwen | Cli::Grok | Cli::CommandCode => {
                 owned(&["mcp", "remove", "-s", "user", name])
             }

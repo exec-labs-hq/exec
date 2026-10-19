@@ -78,10 +78,54 @@ afterEach(async () => {
 });
 
 describe('LibraryView', () => {
+  it('uses a generation gallery and does not show the truncated-results notice', async () => {
+    const generated = item('hero-grid', { kind: 'generation', title: 'Hero.png', relativePath: 'generations/hero.png', path: '/exec/generations/hero.png' });
+    await render({ items: [generated], filters: { ...filters, tab: 'generation' }, truncated: true });
+    expect(host.querySelector('[aria-label="Generated media"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('Showing the first items found');
+    expect(host.querySelector('[aria-label="Open generation: Hero.png, saved"]')).not.toBeNull();
+  });
+
+  it('shows generations between Files and Artifacts with project groups and workspace opening', async () => {
+    const generated = item('hero', { kind: 'generation', title: 'Hero.png', relativePath: 'generations/hero.png', path: '/exec/generations/hero.png' });
+    await render({ items: [...items, generated], filters: { ...filters, tab: 'generation' } });
+    expect([...host.querySelectorAll('[role="tab"]')].map(el => el.textContent)).toEqual(['Overview', 'Files4', 'Generations1', 'Artifacts3', 'Canvases1']);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Search Library"]')?.placeholder).toContain('Search generations');
+    expect(host.querySelector('[aria-label="Project: All projects"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Filter by state"]')).toBeNull();
+    const toggle = button('Toggle Exec');
+    expect(toggle.classList.contains('interactive-surface')).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => toggle.click());
+    expect(host.querySelector('[aria-label="Open generation: Hero.png, saved"]')).toBeNull();
+    await act(async () => toggle.click());
+    await act(async () => button('Open generation: Hero.png, saved').click());
+    expect(props.onOpen).toHaveBeenCalledWith(generated);
+    expect(host.querySelector('[aria-label="Generated media"]')).not.toBeNull();
+    expect(host.querySelector('article img')).toBeNull();
+  });
+
+  it('ignores a saved state filter for generations and keeps project groups independent', async () => {
+    const saved = item('saved', { kind: 'generation', path: '/exec/saved.png', relativePath: 'saved.png' });
+    const draft = item('draft', { kind: 'generation', state: 'draft', path: '/studio/draft.png', relativePath: 'draft.png', locationKey: 'other' });
+    await render({ items: [saved, draft], filters: { ...filters, tab: 'generation', state: 'saved' } });
+    expect(host.querySelectorAll('article')).toHaveLength(2);
+    await act(async () => button('Toggle Exec').click());
+    expect(host.querySelectorAll('article')).toHaveLength(1);
+    expect(button('Toggle Studio').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('shows generation-specific empty copy and preserves project scope when clearing search', async () => {
+    await render({ filters: { ...filters, tab: 'generation', repositoryId: 'repo' } });
+    expect(host.textContent).toContain('No generations found');
+    await render({ filters: { ...filters, tab: 'generation', repositoryId: 'repo', query: 'missing' } });
+    await act(async () => button('Clear search').click());
+    expect(props.onFiltersChange).toHaveBeenLastCalledWith({ ...filters, tab: 'generation', repositoryId: 'repo', query: '' });
+  });
   it('renders Overview with stats, project cards, and recent items without a search bar or project selector', async () => {
     await render();
     const tabs = [...host.querySelectorAll('[role="tab"]')].map(el => el.textContent);
-    expect(tabs).toEqual(['Overview', 'Files4', 'Artifacts3', 'Canvases1']);
+    expect(tabs).toEqual(['Overview', 'Files4', 'Generations0', 'Artifacts3', 'Canvases1']);
     expect(host.querySelector('[aria-label="Search Library"]')).toBeNull();
     expect(host.querySelector('[aria-label^="Project:"]')).toBeNull();
     expect(host.textContent).toContain('Projects');

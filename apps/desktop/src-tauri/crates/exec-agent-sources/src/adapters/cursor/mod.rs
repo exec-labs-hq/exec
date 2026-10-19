@@ -3,6 +3,7 @@
 pub mod discover;
 pub mod identity;
 pub mod parse;
+pub mod workspace;
 
 #[cfg(test)]
 mod tests;

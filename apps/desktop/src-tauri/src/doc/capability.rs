@@ -210,6 +210,11 @@ impl DocumentRegistry {
         Arc::new(Self::default())
     }
 
+    /// Opens one authorized generated file without granting its parent directory.
+    pub fn mint_exact(&self, path: &Path) -> Result<DocumentSource, ServiceError> {
+        self.mint_checked(path, &[], true)
+    }
+
     /// Opens a document and returns a capability for it.
     ///
     /// The caller has already checked the path against the registered
@@ -217,6 +222,15 @@ impl DocumentRegistry {
     /// known from the opened handle, so a path that passed the allowlist and
     /// then changed underneath cannot slip through.
     pub fn mint(&self, path: &Path, roots: &[String]) -> Result<DocumentSource, ServiceError> {
+        self.mint_checked(path, roots, false)
+    }
+
+    fn mint_checked(
+        &self,
+        path: &Path,
+        roots: &[String],
+        exact: bool,
+    ) -> Result<DocumentSource, ServiceError> {
         let mut file = File::open(path).map_err(|_| unavailable())?;
 
         // Re-validate the descriptor, not the path.
@@ -229,7 +243,15 @@ impl DocumentRegistry {
         // A platform that will not name the descriptor is refused rather than
         // trusted, so an unknown answer can never become an allowed one.
         let opened = path_of_open_file(&file).ok_or_else(unavailable)?;
-        ensure_registered_path(&opened, roots).map_err(|_| unavailable())?;
+        if exact {
+            // The daemon supplied a canonical file name. Resolving it again would
+            // let a replacement symlink redefine the authority we were granted.
+            if opened != path {
+                return Err(unavailable());
+            }
+        } else {
+            ensure_registered_path(&opened, roots).map_err(|_| unavailable())?;
+        }
 
         let metadata = file.metadata().map_err(|_| unavailable())?;
 
@@ -417,6 +439,10 @@ fn read_exact_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "capability_exact_tests.rs"]
+mod exact_tests;
 
 #[cfg(test)]
 mod tests {

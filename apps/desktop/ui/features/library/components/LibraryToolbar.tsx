@@ -17,11 +17,13 @@ export function LibraryToolbar({
   onFiltersChange: (next: LibraryFilters) => void;
 }): React.JSX.Element {
   const placeholder =
-    filters.tab === 'artifact'
-      ? 'Search artifacts by title, path, or project...'
-      : filters.tab === 'canvas'
-        ? 'Search canvases by title, path, or project...'
-        : 'Search files by name, path, or project...';
+    filters.tab === 'generation'
+      ? 'Search generations by name, path, or project...'
+      : filters.tab === 'artifact'
+        ? 'Search artifacts by title, path, or project...'
+        : filters.tab === 'canvas'
+          ? 'Search canvases by title, path, or project...'
+          : 'Search files by name, path, or project...';
   const showStateFilter = filters.tab === 'artifact' || filters.tab === 'canvas';
   const activeState: LibraryStateFilter = filters.state ?? 'all';
 

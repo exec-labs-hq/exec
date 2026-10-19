@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { SearchGlyph } from '../../../components/icons/index.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import {
   SettingsButton,
   SettingsError,
@@ -9,36 +10,26 @@ import { TrajectoryListRow } from '../components/TrajectoryListRow.js';
 import { TrajectoryListToolbar } from '../components/TrajectoryListToolbar.js';
 import { MemoryListSkeleton } from '../components/MemoryListSkeleton.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
-import { sessionCountLabel } from '../model/session-count.js';
-import { groupByMemoryProject, type MemoryProjectGroup } from '../model/project-groups.js';
+import { projectNameOf } from '../model/project-labels.js';
+import { useChatProcessing } from '../runtime/useChatProcessing.js';
 import { useLatestCallback } from '../runtime/useLatestCallback.js';
 import { useTrajectoryList } from '../runtime/useTrajectoryList.js';
-import type { ProjectSummary, TrajectoryRecord } from '../model/types.js';
-import type { ProcessingItem } from '../model/processing.js';
+import type { ProjectSummary } from '../model/types.js';
+import { processingById } from '../model/chat-processing.js';
+import { listProcessLabel } from '../model/processing-view.js';
 
 export interface TrajectoryListScreenProps {
   projectSelector?: React.ReactNode;
   activeProjectId?: string | null;
-  activeProjectName?: string | null;
   projects?: readonly ProjectSummary[];
-  processingItems?: readonly ProcessingItem[];
   onOpenTrajectory: (trajectoryId: string) => void;
-  onProcess?: (trajectoryId: string) => void;
-}
-
-interface TrajectoryProjectItem {
-  trajectory: TrajectoryRecord;
-  projectId: string | null;
 }
 
 export function TrajectoryListScreen({
   projectSelector,
   activeProjectId,
-  activeProjectName,
   projects = [],
-  processingItems = [],
   onOpenTrajectory,
-  onProcess,
 }: TrajectoryListScreenProps): React.JSX.Element {
   const {
     trajectories,
@@ -55,24 +46,9 @@ export function TrajectoryListScreen({
   } = useTrajectoryList({ activeProjectId });
   // Rows are memoized, so they must not see a new handler each time the parent re-renders.
   const open = useLatestCallback((trajectoryId: string) => onOpenTrajectory(trajectoryId));
-  const process = useLatestCallback((trajectoryId: string) => onProcess?.(trajectoryId));
-  const canProcess = onProcess !== undefined;
-  const trajectoryItems: TrajectoryProjectItem[] = trajectories.map((trajectory) => ({
-    trajectory,
-    projectId: trajectory.project_id ?? null,
-  }));
-  const projectGroups: MemoryProjectGroup<TrajectoryProjectItem>[] = activeProjectId === null
-    ? groupByMemoryProject(trajectoryItems, projects)
-    : grouped.map(({ group, trajectories: items }) => ({
-      projectId: activeProjectId ?? null,
-      name: group,
-      items: items.map((trajectory) => ({ trajectory, projectId: trajectory.project_id ?? null })),
-    }));
-  const processingByTrajectory = new Map(
-    processingItems
-      .filter((item) => item.trajectory_id)
-      .map((item) => [item.trajectory_id!, item]),
-  );
+  const loadedProcessing = useMemo(() => processingById(trajectories), [trajectories]);
+  const chats = useChatProcessing({ loaded: loadedProcessing });
+  const process = useLatestCallback((trajectoryId: string) => void chats.process(trajectoryId));
 
   return (
     <div className="flex flex-1 flex-col gap-5 [&>section]:mt-0">
@@ -84,33 +60,32 @@ export function TrajectoryListScreen({
         onAgentFilterChange={setAgentFilter}
       />
 
-      {/* Date-grouped Trajectories, Loading Skeleton, or Centered Empty State */}
+      {chats.error && <ErrorNotice title={chats.error} onDismiss={chats.clearError} />}
+
+      {/* Trajectories grouped by day, a loading skeleton, or an empty state */}
       {error ? (
         <div className="flex items-center justify-between gap-3">
           <SettingsError message="Memory is unavailable right now." />
           <SettingsButton label="Try again" variant="secondary" onClick={() => void refresh()} />
         </div>
-      ) : projectGroups.length > 0 ? (
-        projectGroups.map((group, index) => (
-          <SettingsGroup
-            key={`${group.projectId ?? 'global'}:${group.name}`}
-            title={group.name}
-            // Newest first: only the last date group can still grow. Project groups interleave.
-            note={sessionCountLabel(
-              group.items.length,
-              hasMore && (activeProjectId === null || index === projectGroups.length - 1),
-            )}
-          >
-            {group.items.map(({ trajectory: t }) => (
-              <TrajectoryListRow
-                key={t.id}
-                trajectory={t}
-                projectName={activeProjectName}
-                processingState={processingByTrajectory.get(t.id)?.state}
-                onOpen={open}
-                onProcess={canProcess ? process : undefined}
-              />
-            ))}
+      ) : grouped.length > 0 ? (
+        grouped.map(({ group, trajectories: items }) => (
+          <SettingsGroup key={group} title={group}>
+            {items.map((t) => {
+              const processing = chats.current(t.id);
+              return (
+                <TrajectoryListRow
+                  key={t.id}
+                  trajectory={t}
+                  projectName={activeProjectId === null ? projectNameOf(projects, t.project_id) : undefined}
+                  processing={processing}
+                  pending={chats.pendingId === t.id}
+                  disabled={chats.pendingId !== null && Boolean(processing && listProcessLabel(processing))}
+                  onOpen={open}
+                  onProcess={process}
+                />
+              );
+            })}
           </SettingsGroup>
         ))
       ) : loading ? (
