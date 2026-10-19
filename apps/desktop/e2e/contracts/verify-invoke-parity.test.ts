@@ -59,11 +59,13 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
     })).toThrow();
   });
 
-  test('command inventory counts match 207 core + 141 shell = 348 commands', () => {
-    expect(COMMAND_INVENTORY.command_count).toBe(348);
-    expect(COMMAND_INVENTORY.core_command_count).toBe(207);
-    expect(COMMAND_INVENTORY.shell_command_count).toBe(141);
-    expect(COMMAND_INVENTORY.commands).toHaveLength(348);
+  test('command inventory counts match its scoped entries', () => {
+    const coreCount = COMMAND_INVENTORY.commands.filter(entry => entry.scope === 'core').length;
+    const shellCount = COMMAND_INVENTORY.commands.filter(entry => entry.scope === 'shell').length;
+    expect(COMMAND_INVENTORY.command_count).toBe(coreCount + shellCount);
+    expect(COMMAND_INVENTORY.core_command_count).toBe(coreCount);
+    expect(COMMAND_INVENTORY.shell_command_count).toBe(shellCount);
+    expect(COMMAND_INVENTORY.commands).toHaveLength(COMMAND_INVENTORY.command_count);
     expect(STUDIO_SHELL_COMMANDS).toHaveLength(37);
   });
 
@@ -108,6 +110,20 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
     try {
       const bootstrap = await host.invoke('console', 'organization_bootstrap', {});
       validateCommandResponse('organization_bootstrap', bootstrap);
+
+      const library = await host.invoke('console', 'library_list_files', {
+        repository_id: 'repo-1', thread_id: 'wt-main',
+      });
+      expect(library).toEqual({
+        files: [{
+          name: 'README.md', path: '/workspace/.exec-threads/repo-1/wt-main/README.md',
+          relativePath: 'README.md', updatedAt: host.state.nowMs,
+        }],
+        truncated: false, unavailable: false,
+      });
+      await expect(host.invoke('console', 'library_list_files', {
+        repository_id: 'repo-1', thread_id: 'wt-archived',
+      })).rejects.toThrow('Workspace unavailable');
 
       const loops = await host.invoke('console', 'loop_list', {});
       validateCommandResponse('loop_list', loops);

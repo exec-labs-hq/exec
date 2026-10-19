@@ -10,6 +10,34 @@ use exec_memoryd::sources::scheduler::scan_all_sources_at;
 
 #[tokio::test]
 async fn test_periodic_sync_scheduling_controlled_time() {
+    const ISOLATED: &str = "EXEC_SCHEDULER_TEST_ISOLATED";
+    if std::env::var_os(ISOLATED).is_none() {
+        // Discovery overrides belong to the agent running Cargo, not this fixture.
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "test_periodic_sync_scheduling_controlled_time",
+                "--nocapture",
+            ])
+            .env(ISOLATED, "1");
+        for variable in [
+            "CODEX_HOME",
+            "PI_CODING_AGENT_SESSION_DIR",
+            "PRIME_AGENT_CODING_AGENT_DIR",
+            "KIMI_CODE_HOME",
+            "GROK_HOME",
+            "HERMES_HOME",
+        ] {
+            child.env_remove(variable);
+        }
+        assert!(
+            child.status().unwrap().success(),
+            "isolated scheduler test failed"
+        );
+        return;
+    }
+
     let tmp = tempdir().unwrap();
     let root = fs::canonicalize(tmp.path()).unwrap();
     let home = root.join("home");
