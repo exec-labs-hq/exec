@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import type { WorkspaceSplit, WorkspaceRailVisibility } from '../../workspace/public.js';
+import type { LibraryItem, LibraryLocation } from '../model/types.js';
+import { placeLibraryTab } from '../model/place-tab.js';
+import { resolveLibraryTab } from './resolve-library-tab.js';
+
+export interface LibraryOpenPorts {
+  userId: string | null;
+  route: string;
+  activeThreadIdRef: { current: string | null };
+  workspaceTabsRef: { current: WorkspaceTabsState };
+  workspaceTabsByThreadRef: { current: Record<string, WorkspaceTabsState> };
+  setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
+  setWorkspaceSplit: Dispatch<SetStateAction<WorkspaceSplit | null>>;
+  setWorkspaceRailVisibility: Dispatch<SetStateAction<WorkspaceRailVisibility>>;
+  confirmLeave: () => Promise<boolean>;
+  navigateAfterLeaveConfirmed: (route: string) => void;
+  pinCanvas: (tabId: string) => void;
+  returnCanvasTab: (tabId: string) => Promise<void>;
+}
+
+function destinationIsVisible(ports: LibraryOpenPorts, userId: string | null, threadId: string): boolean {
+  return ports.userId === userId && ports.route === 'live' && ports.activeThreadIdRef.current === threadId;
+}
+
+/** Native lookups finish before ownership changes; no command captures the previous worktree. */
+export function useLibraryOpen(ports: LibraryOpenPorts) {
+  const latest = useRef(ports);
+  latest.current = ports;
+  const request = useRef<symbol | null>(null);
+  const scope = useRef({ userId: ports.userId, route: ports.route });
+  if (scope.current.userId !== ports.userId || scope.current.route !== ports.route) {
+    scope.current = { userId: ports.userId, route: ports.route };
+    request.current = null;
+  }
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; request.current = null; };
+  }, []);
+  type Scope = typeof scope.current;
+  const [opening, setOpening] = useState<{ id: string; scope: Scope } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; scope: Scope } | null>(null);
+
+  const open = useCallback(async (item: LibraryItem, location: LibraryLocation): Promise<void> => {
+    if (request.current || latest.current.route !== 'library' || !latest.current.userId
+      || item.locationKey !== location.key || item.missing) return;
+    const ticket = Symbol('library-open');
+    request.current = ticket;
+    const userId = latest.current.userId;
+    const capturedScope = scope.current;
+    const current = () => mounted.current && request.current === ticket && scope.current === capturedScope;
+    setOpening({ id: item.id, scope: capturedScope });
+    setFailure(null);
+    try {
+      if (!(await latest.current.confirmLeave()) || !current()) return;
+      const ownerId = item.ownerThreadId ?? location.threadId;
+      if (!ownerId) throw new Error('Open a workspace in this project before opening its files.');
+      const p = latest.current;
+      const cached = p.activeThreadIdRef.current === ownerId
+        ? p.workspaceTabsRef.current
+        : p.workspaceTabsByThreadRef.current[ownerId];
+      const existing = cached?.tabs.find(tab => tab.id === item.tabId);
+      const unloaded = (existing?.kind === 'edit' && existing.content === null)
+        || (existing?.kind === 'markdown' && existing.path !== null && existing.metadata === null);
+      const tab = existing && !unloaded ? existing : await resolveLibraryTab(item, ownerId);
+      if (!current()) return;
+      const destination = latest.current;
+      destination.navigateAfterLeaveConfirmed(`thread:${ownerId}`);
+      if (destination.activeThreadIdRef.current !== ownerId) return;
+      const placed = placeLibraryTab(destination.workspaceTabsRef.current, tab, ownerId);
+      destination.workspaceTabsRef.current = placed.state;
+      destination.setWorkspaceTabs(placed.state);
+      destination.setWorkspaceSplit({
+        tabId: placed.tabId,
+        side: 'right',
+        ...(tab.kind === 'canvas'
+          ? { group: 'canvas' as const }
+          : tab.kind === 'artifact'
+            ? { group: 'artifact' as const }
+            : {}),
+      });
+      destination.setWorkspaceRailVisibility({ sidebarOpen: false, filesPanelOpen: false });
+      if (tab.kind === 'canvas') {
+        if (tab.detached) {
+          await destination.returnCanvasTab(tab.id);
+          if (!mounted.current || !destinationIsVisible(latest.current, userId, ownerId)) return;
+        }
+        destination.pinCanvas(placed.tabId);
+      }
+    } catch {
+      if (current()) {
+        setFailure({
+          message: 'This item could not be opened. Refresh the library and try again.',
+          scope: capturedScope,
+        });
+      }
+    } finally {
+      if (request.current === ticket) {
+        request.current = null;
+        setOpening(null);
+      }
+    }
+  }, []);
+
+  return {
+    open,
+    openingId: opening?.scope === scope.current ? opening.id : null,
+    error: failure?.scope === scope.current ? failure.message : null,
+  };
+}

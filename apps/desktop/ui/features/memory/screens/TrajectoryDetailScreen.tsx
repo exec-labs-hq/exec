@@ -1,34 +1,14 @@
 import { useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Token, type TokenColor } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { SemanticToken } from '../../../components/SemanticToken.js';
 import { BackGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
 import {
   SettingsButton,
   SettingsError,
   SettingsGroup,
   SettingsRow,
-  type SettingsStatusTone,
 } from '../../settings/public.js';
-
-function statusTokenColor(tone: SettingsStatusTone, label?: string): TokenColor {
-  const normalized = label?.trim().toLowerCase();
-  if (normalized === 'reviewed' || normalized === 'succeeded' || normalized === 'completed') return 'green';
-  if (normalized === 'running') return 'yellow';
-  if (normalized === 'failed' || normalized === 'error') return 'red';
-  if (normalized === 'ended' || normalized === 'stopped' || normalized === 'queued' || normalized === 'partial' || normalized === 'metadata' || normalized === 'skipped') return 'gray';
-  switch (tone) {
-    case 'success':
-      return 'green';
-    case 'attention':
-      return 'yellow';
-    case 'danger':
-      return 'red';
-    case 'neutral':
-    default:
-      return 'gray';
-  }
-}
 import { HarnessIcon } from '../../agents/HarnessIcon.js';
 import { TrajectoryEventRow } from '../components/TrajectoryEventRow.js';
 import { JudgementSummary } from '../components/JudgementSummary.js';
@@ -36,6 +16,7 @@ import { MemoryDetailSkeleton } from '../components/MemoryListSkeleton.js';
 import { TRAJECTORY_EVENT_PAGE_SIZE, useTrajectoryDetail } from '../runtime/useTrajectoryDetail.js';
 import { formatDateRange } from '../model/time.js';
 import { resolveTrajectoryStatus, trajectoryTitle } from '../model/trajectory-display.js';
+import { resolveTrajectoryTokenTone } from '../model/token-tone.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 
 export interface TrajectoryDetailScreenProps {
@@ -154,9 +135,8 @@ export function TrajectoryDetailScreen({
           control={(
             <Tooltip content={outcome.description} hasHoverIndication={false}>
               <span tabIndex={0} className="inline-flex shrink-0 outline-none">
-                <Token
-                  size="sm"
-                  color={statusTokenColor(outcome.tone, outcome.label)}
+                <SemanticToken
+                  tone={resolveTrajectoryTokenTone(outcome.tone, outcome.label)}
                   label={outcome.label}
                   icon={outcome.tone === 'danger' || outcome.label.toLowerCase() === 'failed' || outcome.label.toLowerCase() === 'error'
                     ? <Icon icon={PriorityUrgentGlyph} size="xsm" color="inherit" />

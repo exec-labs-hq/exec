@@ -71,6 +71,70 @@ fn resolve(
     .map_err(|error| error.code.to_string())
 }
 
+#[test]
+fn library_inventory_is_read_only_owned_and_rejects_renderer_paths() {
+    let fixture = seeded();
+    let services = &fixture.daemon.services;
+    let request = serde_json::json!({"repository_id":"repo-1","thread_id":"thread-1"});
+    let page = super::dispatch(
+        services,
+        &context("user-1"),
+        "library_list_files",
+        request.clone(),
+    )
+    .unwrap();
+    assert_eq!(page["files"].as_array().unwrap().len(), 2);
+    assert_eq!(page["truncated"], false);
+    let envelope = serde_json::json!({ "id": 1, "result": page });
+    let mut wire = Vec::new();
+    crate::transport::frame::write_frame(&mut wire, &envelope).unwrap();
+    let mut cursor = std::io::Cursor::new(wire);
+    assert_eq!(
+        crate::transport::frame::read_frame(&mut cursor)
+            .unwrap()
+            .as_ref(),
+        Some(&envelope)
+    );
+    let worktree = fixture
+        ._guard
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("worktree");
+    let deep_dir = worktree.join("docs").join("a".repeat(120));
+    fs::create_dir_all(&deep_dir).unwrap();
+    for idx in 0..520 {
+        fs::write(deep_dir.join(format!("note-{idx:04}.md")), "# Note\n").unwrap();
+    }
+    let capped = super::dispatch(
+        services,
+        &context("user-1"),
+        "library_list_files",
+        request.clone(),
+    )
+    .unwrap();
+    assert_eq!(capped["files"].as_array().unwrap().len(), 500);
+    assert_eq!(capped["truncated"], true);
+    let capped_envelope = serde_json::json!({ "id": 2, "result": capped });
+    let mut capped_wire = Vec::new();
+    crate::transport::frame::write_frame(&mut capped_wire, &capped_envelope).unwrap();
+    let mut capped_cursor = std::io::Cursor::new(capped_wire);
+    assert_eq!(
+        crate::transport::frame::read_frame(&mut capped_cursor)
+            .unwrap()
+            .as_ref(),
+        Some(&capped_envelope)
+    );
+    assert!(super::dispatch(services, &context("user-2"), "library_list_files", request).is_err());
+    assert!(super::dispatch(
+        services,
+        &context("user-1"),
+        "library_list_files",
+        serde_json::json!({"repository_id":"repo-1","path":"/tmp"})
+    )
+    .is_err());
+}
+
 /// Regression: this operation used to be a shell command that read a Store the
 /// shell never owns, so every call failed before reaching the filesystem and a
 /// review finding could not open its file.

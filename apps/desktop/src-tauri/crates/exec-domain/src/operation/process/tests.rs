@@ -243,10 +243,14 @@ async fn timeout_kills_a_descendant_that_outlives_its_exiting_leader() {
         .parse::<i32>()
         .unwrap();
     let _ = std::fs::remove_file(pid_file);
-    time::sleep(Duration::from_millis(50)).await;
-    let alive = unsafe { libc::kill(descendant_id, 0) } == 0;
-    assert!(
-        !alive,
-        "descendant process {descendant_id} survived the timeout"
-    );
+    // An orphan can remain a zombie briefly after its process group is gone.
+    // Allow bounded time for the OS to reap it, as exit teardown does above.
+    let deadline = time::Instant::now() + Duration::from_secs(1);
+    while unsafe { libc::kill(descendant_id, 0) } == 0 {
+        assert!(
+            time::Instant::now() < deadline,
+            "descendant process {descendant_id} survived the timeout"
+        );
+        time::sleep(Duration::from_millis(20)).await;
+    }
 }

@@ -98,10 +98,13 @@ fn run(root: &Path, lane: &Path, scope: &str, commands: &str) -> String {
     .unwrap();
     let mut command = Command::new("/bin/sh");
     command.arg(&script);
-    let result = run_bounded(command, Duration::from_secs(5), 64 * 1024).unwrap();
+    // Each recipe scans many notes through separate awk and rg processes.
+    let result = run_bounded(command, Duration::from_secs(30), 64 * 1024).unwrap();
     assert!(
         result.is_success(),
-        "{}",
+        "recipe command failed: timed_out={}, exit_code={:?}, stderr={}",
+        result.timed_out,
+        result.exit_code,
         String::from_utf8_lossy(&result.stderr)
     );
     String::from_utf8(result.stdout).unwrap()

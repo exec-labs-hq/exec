@@ -12,6 +12,7 @@ import { registerLoopsPlansAndReviewsHandlers } from './loops-plans-reviews-hand
 import { registerMemoryAndNotificationsHandlers } from './memory-notifications-handlers.js';
 import { registerOrchestrationAndSettingsHandlers } from './orchestration-settings-handlers.js';
 import { registerProjectAndGitHandlers } from './project-git-handlers.js';
+import { registerLibraryHandlers } from './library-handlers.js';
 import { registerStudioCommandHandlers } from './studio-commands-handlers.js';
 import { StudioHostAdapter } from './studio-host-adapter.js';
 
@@ -53,6 +54,7 @@ export class PlaywrightTauriHost {
     registerAuthAndOrgHandlers(this);
     registerStudioCommandHandlers(this);
     registerProjectAndGitHandlers(this);
+    registerLibraryHandlers(this);
     registerHarnessAndTaskHandlers(this);
     registerLoopsPlansAndReviewsHandlers(this);
     registerMemoryAndNotificationsHandlers(this);

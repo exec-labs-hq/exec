@@ -1,34 +1,16 @@
 import { Icon } from '@astryxdesign/core/Icon';
-import { Token, type TokenColor } from '@astryxdesign/core/Token';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { SemanticToken } from '../../../components/SemanticToken.js';
 import { ChevronRightGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/HarnessIcon.js';
-import { SettingsButton, type SettingsStatusTone } from '../../settings/public.js';
+import { SettingsButton } from '../../settings/public.js';
 import type { TrajectoryRecord } from '../model/types.js';
 import type { ProcessingState } from '../model/processing.js';
 import { formatDuration, formatTimeOnly } from '../model/time.js';
 import { resolveTrajectoryStatus, trajectoryTitle } from '../model/trajectory-display.js';
+import { resolveTrajectoryTokenTone } from '../model/token-tone.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
 import { JudgementChips } from './JudgementChips.js';
-
-function statusTokenColor(tone: SettingsStatusTone, label?: string): TokenColor {
-  const normalized = label?.trim().toLowerCase();
-  if (normalized === 'reviewed' || normalized === 'succeeded' || normalized === 'completed') return 'green';
-  if (normalized === 'running') return 'yellow';
-  if (normalized === 'failed' || normalized === 'error') return 'red';
-  if (normalized === 'ended' || normalized === 'stopped' || normalized === 'queued' || normalized === 'partial' || normalized === 'metadata' || normalized === 'skipped') return 'gray';
-  switch (tone) {
-    case 'success':
-      return 'green';
-    case 'attention':
-      return 'yellow';
-    case 'danger':
-      return 'red';
-    case 'neutral':
-    default:
-      return 'gray';
-  }
-}
 
 export interface TrajectoryRowProps {
   trajectory: TrajectoryRecord;
@@ -100,9 +82,8 @@ export function TrajectoryRow({
         {status.description && !queue ? (
           <Tooltip content={status.description} hasHoverIndication={false}>
             <span tabIndex={0} className="inline-flex shrink-0 outline-none">
-              <Token
-                size="sm"
-                color={statusTokenColor(activeTone, activeLabel)}
+              <SemanticToken
+                tone={resolveTrajectoryTokenTone(activeTone, activeLabel)}
                 label={activeLabel}
                 icon={isError ? <Icon icon={PriorityUrgentGlyph} size="xsm" color="inherit" /> : undefined}
                 className="shrink-0"
@@ -111,9 +92,8 @@ export function TrajectoryRow({
           </Tooltip>
         ) : (
           <span className="inline-flex shrink-0">
-            <Token
-              size="sm"
-              color={statusTokenColor(activeTone, activeLabel)}
+            <SemanticToken
+              tone={resolveTrajectoryTokenTone(activeTone, activeLabel)}
               label={activeLabel}
               icon={isError ? <Icon icon={PriorityUrgentGlyph} size="xsm" color="inherit" /> : undefined}
               className="shrink-0"

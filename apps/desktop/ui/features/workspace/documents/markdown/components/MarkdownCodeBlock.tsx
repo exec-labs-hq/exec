@@ -130,7 +130,9 @@ export interface MarkdownCodeBlockProps {
  */
 export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): React.JSX.Element {
   const instanceId = useId().replace(/[:]/g, '-');
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined');
   const [workerReady, setWorkerReady] = useState(false);
   const [monaco, setMonaco] = useState<Monaco | null>(null);
   const [copied, setCopied] = useState(false);
@@ -157,7 +159,7 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
   useEffect(() => {
     setMounted(true);
     let active = true;
-    if (isRealBrowserDom()) {
+    if (isRealBrowserDom() && inView) {
       void ensureMonacoWorkers().then(() => {
         if (active) setWorkerReady(true);
       });
@@ -166,7 +168,24 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
       active = false;
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
-  }, []);
+  }, [inView]);
+
+  useEffect(() => {
+    if (inView || !mounted || typeof IntersectionObserver === 'undefined') return;
+    const node = sectionRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '400px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [inView, mounted]);
 
   useEffect(() => {
     if (!monaco) return;
@@ -200,6 +219,7 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
 
   return (
     <section
+      ref={sectionRef}
       className="exec-doc-codeblock"
       data-language={monacoId}
       aria-label={`${label} code preview`}
@@ -216,7 +236,7 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
         </button>
       </header>
       <div className="exec-doc-codeblock-body" style={{ height: `${editorHeight}px` }}>
-        {workerReady ? (
+        {inView && workerReady ? (
           <Editor
             path={`inmemory://markdown-preview/${instanceId}.${extension}`}
             language={monacoId}

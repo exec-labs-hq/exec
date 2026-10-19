@@ -13,8 +13,14 @@ interface SkillRowProps {
 /** Skill title, status, and open action used by bundled and authored entries. */
 export function SkillRow({ title, description, status, onOpen, actions }: SkillRowProps): React.JSX.Element {
   return (
-    <div className="group flex items-center gap-2.5 px-3.5 py-3">
-      <button type="button" onClick={onOpen} className="interactive-surface flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm">
+    <div className="group flex items-center gap-2.5 px-3.5 py-3 transition-colors duration-(--duration-fast) interactive-surface">
+      <button
+        type="button"
+        onClick={onOpen}
+        className={`-my-3 -ml-3.5 flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-3 pl-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          actions ? '' : '-mr-3.5 pr-3.5'
+        }`}
+      >
         <span className="min-w-0 flex-1">
           <span className="block truncate type-caption font-medium text-foreground">{title}</span>
           <span className="block truncate type-hint normal-case tracking-normal text-muted-foreground">{description}</span>

@@ -32,6 +32,7 @@ function page(
 export const DESTINATION_ITEMS: readonly PaletteItem[] = [
   page('new', 'New task', 'Actions', NewGlyph, ['create', 'start', 'prompt']),
   page('home', 'Home', 'Go to', WorkspaceGlyph),
+  page('library', 'Library', 'Go to', WorkspaceGlyph, ['files', 'documents', 'artifacts', 'canvases', 'drafts']),
   page('memory', 'Memory', 'Go to', MemoryGlyph, ['remember', 'notes']),
   page('plans', 'Plans', 'Go to', PlanGlyph),
   page('loops', 'Loops', 'Go to', LoopGlyph, ['schedule', 'automation']),

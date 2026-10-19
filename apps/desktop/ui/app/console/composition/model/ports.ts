@@ -1,4 +1,5 @@
 import type { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
+import type { useConsoleLibrary } from '../runtime/useConsoleLibrary.js';
 import type { useConsoleComposerRuntime } from '../runtime/useConsoleComposerRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleConversationLifecycle } from '../runtime/useConsoleConversationLifecycle.js';
@@ -23,6 +24,7 @@ export interface ConsoleCompositionPorts {
   document: ReturnType<typeof useConsoleDocumentRuntime>;
   home: ReturnType<typeof useConsoleHomeFlows>;
   lifecycle: ReturnType<typeof useConsoleConversationLifecycle>;
+  library: ReturnType<typeof useConsoleLibrary>;
   plans: ReturnType<typeof usePlansAssembly>;
   root: ReturnType<typeof useConsoleRootState>;
   render: {

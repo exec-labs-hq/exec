@@ -198,6 +198,19 @@ This triggers the height-fix rules in `hub.css` that prevent the Astryx Layout f
 <Dialog className="exec-modal" ...>
 ```
 
+### Semantic Tokens (`SemanticToken`)
+
+Never import `@astryxdesign/core/Token` directly in feature code or pick arbitrary palette colors (`cyan`, `orange`, `purple`, `pink`).
+Always use `<SemanticToken>` from `apps/desktop/ui/components/SemanticToken.tsx`, which maps 5 universal semantic intents to Astryx token colors:
+
+| Tone (`SemanticTokenTone`) | Astryx Color | Use Case |
+|---|---|---|
+| `neutral` | `gray` | Context (project/branch), counts, resting `Saved` state, and `Queued` / `Idle` / `Stopped` / `Ended`. |
+| `active` | `blue` | Live in-flight work (`Working`, `Waiting`, `Starting`). |
+| `success` | `green` | Verified completion or high-confidence signal (`Done`, `Reviewed`, `Succeeded`, `High`). |
+| `warning` | `yellow` | Uncommitted work (`Draft`, `Modified`), needs human review (`Review`), or medium confidence. |
+| `danger` | `red` | Terminal error or failed run (`Failed`, `Error`, `Low` confidence warning). |
+
 ## Modal Patterns
 
 **Form modals:** Use the `Modal` component from `hub/modals/Modal.tsx`.

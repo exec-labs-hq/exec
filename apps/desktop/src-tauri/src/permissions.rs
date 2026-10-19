@@ -87,6 +87,7 @@ impl PermissionSnapshot {
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     static kAXTrustedCheckOptionPrompt: CFStringRef;
+    fn AXIsProcessTrusted() -> core_foundation::base::Boolean;
     fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> core_foundation::base::Boolean;
 }
 
@@ -366,12 +367,12 @@ fn request_accessibility() {
 /// Read Accessibility trust without prompting.
 #[cfg(target_os = "macos")]
 fn is_accessibility_trusted() -> bool {
-    // SAFETY: The documented call with an empty options dictionary is a pure
-    // current-process trust read. The dictionary reference outlives the call.
-    unsafe {
-        let options: CFDictionary<CFString, CFBoolean> = CFDictionary::from_CFType_pairs(&[]);
-        AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) != 0
-    }
+    // SAFETY: `AXIsProcessTrusted` is a pure current-process trust read with no
+    // options dictionary. Passing a non-null empty CFDictionary to
+    // `AXIsProcessTrustedWithOptions` causes HIServices to look up
+    // `kAXTrustedCheckOptionPrompt`, receive NULL, and pass NULL to
+    // `CFGetTypeID` when the responsible process is not yet trusted.
+    unsafe { AXIsProcessTrusted() != 0 }
 }
 
 #[cfg(test)]
@@ -411,5 +412,11 @@ mod tests {
             MicrophoneAuthorization::from_raw(99).state(),
             PermissionState::Unknown,
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn non_prompting_accessibility_read_is_safe_when_untrusted() {
+        let _ = super::is_accessibility_trusted();
     }
 }

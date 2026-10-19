@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { Token, type TokenColor } from '@astryxdesign/core/Token';
+import {
+  SemanticToken,
+  type SemanticTokenTone,
+} from '../../../components/SemanticToken.js';
 import { HarnessIcon } from '../../agents/HarnessIcon.js';
 
 export interface PopoverWorkerItem {
@@ -22,11 +25,11 @@ export interface SidebarAgentPopoverProps {
   onSelectWorker?: (conversationId: string) => void;
 }
 
-function tokenColorForStatus(status: PopoverWorkerItem['status'], statusLabel: string): TokenColor {
-  if (status === 'needs_input' || statusLabel.toLowerCase().includes('approval')) return 'yellow';
-  if (status === 'working') return 'blue';
-  if (statusLabel.toLowerCase() === 'done' || statusLabel.toLowerCase() === 'ready') return 'green';
-  return 'gray';
+function tokenToneForStatus(status: PopoverWorkerItem['status'], statusLabel: string): SemanticTokenTone {
+  if (status === 'needs_input' || statusLabel.toLowerCase().includes('approval')) return 'warning';
+  if (status === 'working') return 'active';
+  if (statusLabel.toLowerCase() === 'done' || statusLabel.toLowerCase() === 'ready') return 'success';
+  return 'neutral';
 }
 
 /**
@@ -102,9 +105,8 @@ export function SidebarAgentPopover({
             </div>
 
             <div className="shrink-0 pl-1.5">
-              <Token
-                size="sm"
-                color={tokenColorForStatus(worker.status, worker.statusLabel)}
+              <SemanticToken
+                tone={tokenToneForStatus(worker.status, worker.statusLabel)}
                 label={worker.statusLabel}
                 className="shrink-0 font-medium"
               />

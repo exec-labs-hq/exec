@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Token } from '@astryxdesign/core/Token';
 
+import { SemanticToken } from '../../../components/SemanticToken.js';
 import {
   OrchestrationGlyph,
   RunGlyph,
@@ -11,6 +11,7 @@ import { HarnessIcon } from '../../agents/public.js';
 import type { WorkerView } from '../model/contracts.js';
 import type { OrchestrationTreeContext } from '../model/tree.js';
 import { treeLivenessLabel } from '../model/tree.js';
+import { resolveWorkerLivenessToken } from '../model/worker-token.js';
 
 export interface ContextDetailModalProps {
   context: OrchestrationTreeContext;
@@ -98,7 +99,7 @@ function WorkerDetailContent({
   worker: WorkerView;
   onOpenParent?: () => void;
 }): React.JSX.Element {
-  const tokenProps = livenessTokenProps(worker.liveness);
+  const tokenProps = resolveWorkerLivenessToken(worker.liveness);
   const fullDescription =
     worker.latestReport ||
     worker.task ||
@@ -134,9 +135,8 @@ function WorkerDetailContent({
               <Icon icon={RunGlyph} size="xsm" color="inherit" />
             </button>
           )}
-          <Token
-            size="sm"
-            color={tokenProps.color}
+          <SemanticToken
+            tone={tokenProps.tone}
             label={tokenProps.label}
             className="shrink-0 font-medium"
           />
@@ -164,7 +164,7 @@ function OrchestratorDetailContent({
   onOpenWorker?: (worker: WorkerView) => void;
 }): React.JSX.Element {
   const orchestrator = context.node.worker;
-  const tokenProps = livenessTokenProps(orchestrator.liveness);
+  const tokenProps = resolveWorkerLivenessToken(orchestrator.liveness);
   const fullObjective =
     orchestrator.latestReport ||
     orchestrator.task ||
@@ -190,9 +190,8 @@ function OrchestratorDetailContent({
             </span>
           </div>
         </div>
-        <Token
-          size="sm"
-          color={tokenProps.color}
+        <SemanticToken
+          tone={tokenProps.tone}
           label={tokenProps.label === 'Stopping' || tokenProps.label === 'Waiting'
             ? tokenProps.label
             : `${context.children.length} Delegated`}
@@ -220,7 +219,7 @@ function OrchestratorDetailContent({
         </div>
         <div className="flex max-h-52 flex-col gap-1 overflow-y-auto pr-0.5">
           {context.children.map((child) => {
-            const childToken = livenessTokenProps(child.worker.liveness);
+            const childToken = resolveWorkerLivenessToken(child.worker.liveness);
             const childHeadline = child.headline || child.worker.headline || child.worker.lastActivity || treeLivenessLabel(child.worker.liveness);
             return (
               <div
@@ -235,9 +234,8 @@ function OrchestratorDetailContent({
                       {child.worker.title}
                     </span>
                   </div>
-                  <Token
-                    size="sm"
-                    color={childToken.color}
+                  <SemanticToken
+                    tone={childToken.tone}
                     label={childToken.label}
                     className="shrink-0 font-medium"
                   />
@@ -252,23 +250,4 @@ function OrchestratorDetailContent({
       </div>
     </div>
   );
-}
-
-function livenessTokenProps(liveness: WorkerView['liveness']): {
-  label: string;
-  color: 'green' | 'blue' | 'yellow' | 'red' | 'cyan' | 'gray' | 'default';
-} {
-  const map: Record<WorkerView['liveness'], { label: string; color: 'green' | 'blue' | 'yellow' | 'red' | 'cyan' | 'gray' }> = {
-    ready: { label: 'Done', color: 'green' },
-    working: { label: 'Working', color: 'blue' },
-    waiting_for_children: { label: 'Waiting', color: 'blue' },
-    needs_parent: { label: 'Review', color: 'yellow' },
-    starting: { label: 'Starting', color: 'cyan' },
-    queued: { label: 'Queued', color: 'gray' },
-    quiet: { label: 'Idle', color: 'gray' },
-    stopping: { label: 'Stopping', color: 'yellow' },
-    stopped: { label: 'Stopped', color: 'gray' },
-    failed: { label: 'Failed', color: 'red' },
-  };
-  return map[liveness] ?? { label: 'Unknown', color: 'gray' };
 }

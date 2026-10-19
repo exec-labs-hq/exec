@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Token } from '@astryxdesign/core/Token';
+import { SemanticToken } from '../../../components/SemanticToken.js';
 import { ChevronDownGlyph } from '../../../components/icons/index.js';
 
 export interface LowConfidenceSectionProps {
@@ -35,7 +35,7 @@ export function LowConfidenceSection({ count, incomplete, children }: LowConfide
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-2">
-            <Token size="sm" color="gray" label={`${count}${incomplete ? '+' : ''}`} />
+            <SemanticToken tone="neutral" label={`${count}${incomplete ? '+' : ''}`} />
             <span
               aria-hidden="true"
               className={`text-muted-foreground transition-transform duration-(--duration-fast) group-hover:text-foreground ${open ? 'rotate-0' : '-rotate-90'}`}

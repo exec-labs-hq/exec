@@ -192,6 +192,9 @@ gate core-test          heavy npm --prefix packages/core test
 gate desktop-lint       npm --prefix apps/desktop run lint
 gate desktop-typecheck  npm --prefix apps/desktop run typecheck
 gate desktop-ui         heavy npm --prefix apps/desktop run test:ui
+gate desktop-contracts  heavy npm --prefix apps/desktop run test:e2e:contracts
+gate desktop-e2e-lint   npm --prefix apps/desktop run lint:e2e
+gate desktop-e2e-types  npm --prefix apps/desktop run typecheck:e2e
 gate reliability-faults heavy without_packaging_inputs node scripts/ci/reliability-faults.mjs
 gate go                 in_dir services/api 'go vet ./... && go test ./...'
 # Opt-in packaging checks. CI's desktop-rust job also builds and stages the release sidecars.
