@@ -13,6 +13,7 @@ export interface LibraryPageProps {
   workspaceTabs: WorkspaceTabsState;
   workspaceTabsByThreadRef: { current: Record<string, WorkspaceTabsState> };
   onOpen: (item: LibraryItem, location: LibraryLocation) => Promise<void>;
+  onOpenBrowserUrl?: (item: LibraryItem, location: LibraryLocation, url: string) => Promise<void>;
   openingId: string | null;
   error: string | null;
 }
@@ -74,6 +75,9 @@ function LibraryPageContent(props: LibraryPageProps): React.JSX.Element {
           const location = locationFor(item);
           if (!location) return;
           void props.onOpen(item, location);
+        }}
+        onOpenBrowserUrl={(item, location, url) => {
+          void props.onOpenBrowserUrl?.(item, location, url);
         }}
       />
     </section>

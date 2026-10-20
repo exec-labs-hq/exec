@@ -47,6 +47,7 @@ export interface LibraryViewProps {
   scrollTop?: number;
   onScrollTopChange?: (scrollTop: number) => void;
   onOpen: (item: LibraryItem) => void;
+  onOpenBrowserUrl?: (item: LibraryItem, location: LibraryLocation, url: string) => void;
 }
 
 export function LibraryView(props: LibraryViewProps): React.JSX.Element {
@@ -63,6 +64,7 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
     scrollTop = 0,
     onScrollTopChange,
     onOpen,
+    onOpenBrowserUrl,
   } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const locationByKey = useMemo(() => new Map(locations.map(l => [l.key, l])), [locations]);
@@ -152,6 +154,7 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
                   scopeKey={filesScopeKey}
                   openingId={openingId}
                   onOpenInWorkspace={onOpen}
+                  onOpenBrowserUrl={onOpenBrowserUrl}
                 />
               )}
             </div>

@@ -151,3 +151,25 @@ test('opens an item in its owning location', async () => {
   });
   expect(props.onOpen).toHaveBeenCalledWith(item, location);
 });
+
+test('opens a browser url in its item owning location', async () => {
+  const onOpenBrowserUrl = vi.fn().mockResolvedValue(undefined);
+  const item: LibraryItem = {
+    id: 'readme',
+    kind: 'file',
+    state: 'saved',
+    locationKey: location.key,
+    title: 'README.md',
+    relativePath: 'README.md',
+    updatedAt: 10,
+  };
+  snapshot.items = [item];
+  props.active = true;
+  props.onOpenBrowserUrl = onOpenBrowserUrl;
+  await render();
+
+  await act(async () => {
+    view.onOpenBrowserUrl?.(item, location, 'https://example.com');
+  });
+  expect(onOpenBrowserUrl).toHaveBeenCalledWith(item, location, 'https://example.com');
+});

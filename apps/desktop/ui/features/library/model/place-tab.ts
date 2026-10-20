@@ -28,6 +28,7 @@ export function placeLibraryTab(
   const existing = state.tabs.find(candidate => candidate.id === tab.id
     || (candidate.kind === 'canvas' && tab.kind === 'canvas' && candidate.projectId === tab.projectId)
     || (candidate.kind === 'artifact' && tab.kind === 'artifact' && candidate.artifactId === tab.artifactId)
+    || (candidate.kind === 'browser' && tab.kind === 'browser' && candidate.url === tab.url)
     || ((candidate.kind === 'edit' || candidate.kind === 'markdown')
       && (tab.kind === 'edit' || tab.kind === 'markdown') && tab.path !== null && candidate.path === tab.path));
   const hydrate = existing?.kind === 'edit' && tab.kind === 'edit' && existing.content === null && tab.content !== null

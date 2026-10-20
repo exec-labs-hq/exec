@@ -781,9 +781,13 @@
 
 .exec-doc a {
   color: var(--color-primary);
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--motion-ease-standard);
+  background-color: transparent;
+  outline: none;
+  border-radius: var(--radius-sm);
+  transition: color var(--duration-fast) var(--motion-ease-standard);
 }
 
 .exec-doc a:hover {
@@ -791,13 +795,8 @@
 }
 
 .exec-doc a:focus-visible {
-  background-color: var(--interaction-wash);
-}
-
-@media (hover: hover) {
-  .exec-doc a:hover {
-    background-color: var(--interaction-wash);
-  }
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .exec-doc ul,
