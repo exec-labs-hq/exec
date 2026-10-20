@@ -205,6 +205,7 @@ export function MemoryPage({
                 candidates={candidates}
                 projects={project.projects}
                 projectId={project.projectId}
+                activeProjectName={selectedProjectName}
                 loading={reviewLoading}
                 loadingMore={reviewLoadingMore}
                 hasMore={reviewHasMore}

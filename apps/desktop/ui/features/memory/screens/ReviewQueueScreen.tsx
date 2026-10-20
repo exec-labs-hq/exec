@@ -1,13 +1,16 @@
 import React from 'react';
-import { SettingsButton, SettingsGroup } from '../../settings/public.js';
+import { SettingsButton } from '../../settings/public.js';
 import { CheckGlyph } from '../../../components/icons/index.js';
+import { CandidateReviewCard } from '../components/CandidateReviewCard.js';
 import { CandidateRows } from '../components/CandidateRows.js';
 import { LowConfidenceSection } from '../components/LowConfidenceSection.js';
+import { MemoryCollapsibleProjectGroup } from '../components/MemoryCollapsibleProjectGroup.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
 import { MemoryListSkeleton } from '../components/MemoryListSkeleton.js';
 import { ReviewToolbar } from '../components/ReviewToolbar.js';
 import type { ReviewView } from '../components/ReviewViewSwitch.js';
 import { confidenceRank, isLowConfidence } from '../model/candidate-confidence.js';
+import { groupByMemoryProject } from '../model/project-groups.js';
 import type { MemoryCandidateRecord, ProjectSummary } from '../model/types.js';
 
 export interface ReviewQueueScreenProps {
@@ -15,6 +18,7 @@ export interface ReviewQueueScreenProps {
   candidates: MemoryCandidateRecord[];
   projects?: readonly ProjectSummary[];
   projectId?: string | null;
+  activeProjectName?: string | null;
   loading: boolean;
   loadingMore?: boolean;
   hasMore?: boolean;
@@ -31,6 +35,7 @@ export function ReviewQueueScreen({
   candidates,
   projects = [],
   projectId,
+  activeProjectName,
   loading,
   loadingMore = false,
   hasMore = false,
@@ -88,15 +93,40 @@ export function ReviewQueueScreen({
     .filter((candidate) => !isLowConfidence(candidate))
     .sort((a, b) => confidenceRank(a) - confidenceRank(b));
 
+  const groups = groupByMemoryProject(
+    confident.map((candidate) => ({
+      candidate,
+      projectId: candidate.scope_kind === 'project' ? candidate.scope_id ?? null : null,
+    })),
+    projects,
+    projectId,
+    activeProjectName,
+  );
+
   return (
     <div className="flex flex-1 flex-col gap-6 [&>section]:mt-0">
       {toolbar}
       {candidates.length > 0 ? (
         <>
           {confident.length > 0 ? (
-            <SettingsGroup>
-              <CandidateRows candidates={confident} projects={projects} projectId={projectId} onOpenCandidate={onOpenCandidate} />
-            </SettingsGroup>
+            <div className="flex flex-col gap-5">
+              {groups.map((group) => (
+                <MemoryCollapsibleProjectGroup
+                  key={group.projectId === null ? 'global' : `project:${group.name.toLocaleLowerCase()}`}
+                  name={group.name}
+                  count={group.items.length}
+                  isGlobal={group.projectId === null}
+                >
+                  {group.items.map(({ candidate }) => (
+                    <CandidateReviewCard
+                      key={candidate.id}
+                      candidate={candidate}
+                      onClick={() => onOpenCandidate(candidate.id)}
+                    />
+                  ))}
+                </MemoryCollapsibleProjectGroup>
+              ))}
+            </div>
           ) : (
             <p className="type-caption text-muted-foreground">Only Low lessons are waiting.</p>
           )}

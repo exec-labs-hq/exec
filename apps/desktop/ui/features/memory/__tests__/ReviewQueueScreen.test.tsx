@@ -122,7 +122,7 @@ describe('ReviewQueueScreen', () => {
     });
 
     expect(host.textContent).not.toContain('suggested lesson');
-    expect(host.querySelector('section h2')).toBeNull();
+    expect(host.querySelector('section h2')?.textContent).toBe('Unnamed project');
     expect(host.textContent).toContain('Fix proxy in npm');
     expect(host.textContent).not.toContain('Identified from a session pattern');
     expect(host.textContent).toContain('failure fix');
@@ -186,7 +186,7 @@ describe('ReviewQueueScreen', () => {
     expect(host.textContent).not.toContain('Loading proposals...');
   });
 
-  it('names the project on each row across projects, with no headings, counts or IDs', async () => {
+  it('groups proposals into collapsible project sections with headings and counts', async () => {
     const candidate = (id: string, projectId: string): MemoryCandidateRecord => ({
       id, labels: [], refs: [], scope_kind: 'project', scope_id: projectId,
       title: id, body: 'Check the project setup.', status: 'pending',
@@ -194,9 +194,10 @@ describe('ReviewQueueScreen', () => {
     });
     const project = (project_id: string, display_name: string) =>
       ({ project_id, display_name, memory_count: 0, candidate_count: 1, trajectory_count: 0, processing_count: 0 });
-    const show = (projectId: string | null) => act(async () => {
+    const allCandidates = [candidate('a1', 'proj_aaaaaaaa11'), candidate('a2', 'proj_bbbbbbbb22'), candidate('b1', 'proj_cccccccc33')];
+    const show = (projectId: string | null, list = allCandidates) => act(async () => {
       root.render(<ReviewQueueScreen
-        candidates={[candidate('a1', 'proj_aaaaaaaa11'), candidate('a2', 'proj_bbbbbbbb22'), candidate('b1', 'proj_cccccccc33')]}
+        candidates={list}
         projects={[project('proj_aaaaaaaa11', 'vox'), project('proj_bbbbbbbb22', 'vox'), project('proj_cccccccc33', 'Docs')]}
         projectId={projectId}
         loading={false}
@@ -205,15 +206,17 @@ describe('ReviewQueueScreen', () => {
         onViewChange={vi.fn()}
       />);
     });
-    const tokens = () => Array.from(host.querySelectorAll('.astryx-token')).map((token) => token.textContent);
 
     await show(null);
-    expect(host.querySelector('section h2')).toBeNull();
+    const headings = Array.from(host.querySelectorAll('section h2')).map((h2) => h2.textContent);
+    expect(headings).toEqual(['vox', 'Docs']);
     expect(host.textContent).not.toMatch(/suggested lessons?|ID [0-9a-f]{8}/);
-    expect(tokens().filter((label) => label === 'vox' || label === 'Docs')).toEqual(['vox', 'vox', 'Docs']);
 
-    await show('proj_aaaaaaaa11');
-    expect(tokens()).not.toContain('Docs');
-    expect(tokens()).not.toContain('vox');
+    const counts = Array.from(host.querySelectorAll('section span.rounded-pill')).map((span) => span.textContent);
+    expect(counts).toEqual(['2', '1']);
+
+    await show('proj_aaaaaaaa11', [candidate('a1', 'proj_aaaaaaaa11'), candidate('a2', 'proj_bbbbbbbb22')]);
+    const filteredHeadings = Array.from(host.querySelectorAll('section h2')).map((h2) => h2.textContent);
+    expect(filteredHeadings).toEqual(['vox']);
   });
 });

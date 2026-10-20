@@ -44,9 +44,9 @@ export function LibraryCollapsibleProjectGroup({
           <span className="truncate type-caption font-medium text-foreground">
             {group.repositoryName}
           </span>
-          <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-pill bg-muted px-1.5 py-0.5 tabular-nums text-[10px] font-medium leading-none text-muted-foreground">
-            {group.items.length}
-          </span>
+        </span>
+        <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-pill bg-muted px-1.5 py-0.5 tabular-nums text-[10px] font-medium leading-none text-muted-foreground">
+          {group.items.length}
         </span>
       </button>
 
