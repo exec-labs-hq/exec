@@ -78,16 +78,21 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
     );
     const placedTab = existing?.kind === 'canvas' ? existing : tab;
     const tabId = placedTab.id;
+    const isPrimary = (item: WorkspaceTabsState['tabs'][number]) =>
+      item.kind !== 'canvas' && item.kind !== 'browser' && item.kind !== 'artifact';
     const needsPrimary = (state: WorkspaceTabsState) =>
-      !state.activeId || !state.tabs.some((item) => item.kind !== 'canvas' && item.kind !== 'browser');
+      !state.activeId || !state.tabs.some(isPrimary);
     const seed = needsPrimary(current.workspaceTabsRef.current)
       ? createUntitledChat(current.activeThreadId) : null;
     const update = (state: WorkspaceTabsState): WorkspaceTabsState => {
       const seeded = seed && needsPrimary(state)
         ? { tabs: [...state.tabs, seed], activeId: seed.id } : state;
+      const primaryTab = seeded.tabs.find((item) => item.id === seeded.activeId && isPrimary(item))
+        ?? seeded.tabs.find(isPrimary);
+      const activeId = primaryTab?.id ?? seeded.activeId;
       const opened = addCanvasTab(seeded, placedTab);
       // Keep the other pane's current tab while the Canvas group is selected.
-      return opened.activeId === seeded.activeId ? opened : { ...opened, activeId: seeded.activeId };
+      return opened.activeId === activeId ? opened : { ...opened, activeId };
     };
     // Publish the same projection to the existing command snapshot before React batches another Open.
     current.workspaceTabsRef.current = update(current.workspaceTabsRef.current);

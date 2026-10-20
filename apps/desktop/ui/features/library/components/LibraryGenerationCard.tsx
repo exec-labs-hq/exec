@@ -15,7 +15,7 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
   const isSelectable = !isInteractiveMedia && !opening && !item.missing;
 
   return (
-    <article className="group min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-inset-hairline">
+    <article className="group flex min-w-0 flex-col overflow-hidden rounded-sm border border-border bg-card shadow-inset-hairline transition-colors duration-(--duration-fast) hover:border-border-strong">
       <div
         ref={preview.ref}
         role={isInteractiveMedia ? undefined : 'button'}
@@ -28,7 +28,7 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
             onOpen();
           }
         } : undefined}
-        className={`relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-muted ${
+        className={`relative flex aspect-video items-center justify-center overflow-hidden border-b border-border/60 bg-muted/40 ${
           isInteractiveMedia
             ? ''
             : opening || item.missing
@@ -41,28 +41,35 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
         ) : preview.kind === 'video' ? (
           <video src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" playsInline className="h-full w-full object-contain" />
         ) : (
-          <div className="flex w-full flex-col items-center gap-5 px-4">
-            <Music2 className="size-10 text-muted-foreground" aria-hidden="true" />
-            <audio src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" className="w-full" />
+          <div className="flex w-full flex-col items-center gap-2 px-2">
+            <Music2 className="size-5 text-muted-foreground" aria-hidden="true" />
+            <audio src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" className="h-7 w-full" />
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-2 text-muted-foreground">
-            <Glyph className="size-8" aria-hidden="true" />
+          <div className="flex flex-col items-center gap-1 px-2 text-center text-muted-foreground">
+            <Glyph className="size-4" aria-hidden="true" />
             <span className="type-hint normal-case tracking-normal">{preview.error || decodeFailed ? 'Preview unavailable' : 'Loading preview...'}</span>
           </div>
         )}
       </div>
-      <div className="space-y-2.5 p-3">
-        <button type="button" disabled={opening || item.missing} onClick={onOpen}
-          aria-label={`Open generation: ${item.title}, ${item.state}`}
-          className="flex w-full items-center justify-between gap-2 rounded-sm text-left type-caption font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
-          <span className="truncate">{item.title}</span><ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </button>
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate type-hint normal-case tracking-normal text-muted-foreground">{location?.repositoryName ?? 'Project'}</span>
-          <SemanticToken tone={resolveLibraryStateTokenTone(item.state)} label={item.state === 'draft' ? 'Draft' : 'Saved'} />
-        </div>
-      </div>
+      <button
+        type="button"
+        disabled={opening || item.missing}
+        onClick={onOpen}
+        aria-label={`Open generation: ${item.title}, ${item.state}`}
+        className="flex w-full items-center justify-between gap-1.5 px-2.5 py-1.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60"
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <Glyph className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate type-hint normal-case tracking-normal font-medium text-foreground">{item.title}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
+          {item.state === 'draft' && (
+            <SemanticToken tone={resolveLibraryStateTokenTone(item.state)} label="Draft" />
+          )}
+          <ExternalLink className="size-3 shrink-0 text-muted-foreground/70 opacity-0 transition-opacity duration-(--duration-fast) group-hover:opacity-100 group-focus-within:opacity-100" aria-hidden="true" />
+        </span>
+      </button>
     </article>
   );
 }

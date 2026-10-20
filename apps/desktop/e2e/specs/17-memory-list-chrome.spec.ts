@@ -39,3 +39,28 @@ test('hovering Back shows a rounded chip with room around the label, not a bare 
   expect(parseFloat(style.radius)).toBeGreaterThan(0);
   expect(style.wash).toContain('linear-gradient');
 });
+
+test('trajectory event inspector uses sentence-case labels and light-theme surface tokens instead of uppercase or dark-only fills', async ({ page }) => {
+  await page.goto('/console.html');
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-theme', 'light');
+  });
+  await page.getByRole('button', { name: /^Memory/i }).click();
+  await page.getByRole('tab', { name: 'Trajectories', exact: true }).click();
+  await page.locator('h3 button').first().click();
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click();
+
+  const heading = page.getByText('Assistant response', { exact: true });
+  await expect(heading).toBeVisible();
+  const inspectorChrome = await heading.evaluate((element) => {
+    const pre = element.closest('div')?.parentElement?.querySelector('pre');
+    return {
+      textTransform: getComputedStyle(element).textTransform,
+      preBackground: pre ? getComputedStyle(pre).backgroundColor : null,
+      expectedSidebar: getComputedStyle(document.documentElement).getPropertyValue('--sidebar').trim(),
+    };
+  });
+  expect(inspectorChrome.textTransform).toBe('none');
+  // Light theme --sidebar is #f4f2ec -> rgb(244, 242, 236), never a dark-only black/40 wash.
+  expect(inspectorChrome.preBackground).toBe('rgb(244, 242, 236)');
+});

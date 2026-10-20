@@ -29,12 +29,12 @@ export function MemoryCollapsibleProjectGroup({
         aria-expanded={!collapsed}
         aria-label={`Toggle ${name}`}
         onClick={() => setCollapsed((current) => !current)}
-        className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex min-w-0 items-center gap-2">
           <span
             data-toggle-icon
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
+            className="flex size-6 shrink-0 items-center justify-center rounded-sm border border-border/60 bg-muted/60 text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:border-border hover:bg-accent hover:text-foreground group-hover:border-border group-hover:bg-accent group-hover:text-foreground"
           >
             <Icon
               icon={collapsed ? ChevronRightGlyph : ChevronDownGlyph}

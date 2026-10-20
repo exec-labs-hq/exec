@@ -1,11 +1,12 @@
 import type { UIEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
 import { SemanticToken } from '../../../components/SemanticToken.js';
 import {
   ChevronDownGlyph, ChevronRightGlyph, CodeGlyph, DocumentGlyph, FolderGlyph, OpenRefGlyph,
 } from '../../../components/icons/index.js';
 import { openExternalUrl } from '../../../platform/tauri/window.js';
-import { SettingsButton, SettingsEmpty, SettingsError } from '../../settings/public.js';
+import { SettingsButton, SettingsError } from '../../settings/public.js';
 import { MarkdownPreview } from '../../workspace/public.js';
 import {
   isExecFile, isImportantFile, isMarkdownFile, normalizeLibraryPath, type LibraryProjectGroup,
@@ -44,9 +45,13 @@ export function LibraryFilesExplorer({
 
   if (allFiles.length === 0) {
     return (
-      <div className="rounded-card border border-border bg-card/60 shadow-inset-hairline">
-        <SettingsEmpty title="No project files found" description="Markdown documentation, .exec files, and important project files appear here." />
-      </div>
+      <EmptyStateCard
+        variant="hero"
+        icon={DocumentGlyph}
+        title="No project files found"
+        description="Markdown documentation, .exec files, and important project files appear here."
+        className="min-h-[340px] w-full flex-1"
+      />
     );
   }
 

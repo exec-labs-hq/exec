@@ -3,8 +3,25 @@ import { openCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs
 import { openArtifactTab } from '../../../entities/workspace-tab/model/artifact-tabs.js';
 import type { WorkspaceTab, WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 
+function isPrimaryCandidate(
+  candidate: WorkspaceTab,
+  selectedId: string,
+  splitTabIds?: ReadonlySet<string>,
+): boolean {
+  return candidate.id !== selectedId
+    && !splitTabIds?.has(candidate.id)
+    && candidate.kind !== 'canvas'
+    && candidate.kind !== 'artifact'
+    && candidate.kind !== 'browser';
+}
+
 /** Opening from Library keeps the previous primary tab beside the selected item. */
-export function placeLibraryTab(state: WorkspaceTabsState, tab: WorkspaceTab, threadId: string): {
+export function placeLibraryTab(
+  state: WorkspaceTabsState,
+  tab: WorkspaceTab,
+  threadId: string,
+  splitTabIds?: ReadonlySet<string>,
+): {
   state: WorkspaceTabsState;
   tabId: string;
 } {
@@ -16,9 +33,9 @@ export function placeLibraryTab(state: WorkspaceTabsState, tab: WorkspaceTab, th
   const hydrate = existing?.kind === 'edit' && tab.kind === 'edit' && existing.content === null && tab.content !== null
     || existing?.kind === 'markdown' && tab.kind === 'markdown' && existing.path !== null && existing.metadata === null && tab.metadata !== null;
   const selected = existing ? hydrate ? { ...existing, ...tab, id: existing.id } : existing : tab;
-  const primary = state.tabs.find(candidate => candidate.id === state.activeId && candidate.id !== selected.id)
-    ?? state.tabs.find(candidate => candidate.kind === 'chat' && candidate.id !== selected.id)
-    ?? state.tabs.find(candidate => candidate.id !== selected.id)
+  const primary = state.tabs.find(candidate => candidate.id === state.activeId && isPrimaryCandidate(candidate, selected.id, splitTabIds))
+    ?? state.tabs.find(candidate => candidate.kind === 'chat' && isPrimaryCandidate(candidate, selected.id, splitTabIds))
+    ?? state.tabs.find(candidate => isPrimaryCandidate(candidate, selected.id, splitTabIds))
     ?? createUntitledChat(threadId);
   const seeded = state.tabs.some(candidate => candidate.id === primary.id)
     ? state : { ...state, tabs: [...state.tabs, primary] };

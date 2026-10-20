@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
-import type { WorkspaceSplit, WorkspaceRailVisibility } from '../../workspace/public.js';
+import { mergeWorkspaceSplit, type WorkspaceSplit, type WorkspaceRailVisibility } from '../../workspace/public.js';
 import type { LibraryItem, LibraryLocation } from '../model/types.js';
 import { placeLibraryTab } from '../model/place-tab.js';
 import { resolveLibraryTab } from './resolve-library-tab.js';
@@ -12,6 +12,7 @@ export interface LibraryOpenPorts {
   activeThreadIdRef: { current: string | null };
   workspaceTabsRef: { current: WorkspaceTabsState };
   workspaceTabsByThreadRef: { current: Record<string, WorkspaceTabsState> };
+  workspaceSplit?: WorkspaceSplit | null;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
   setWorkspaceSplit: Dispatch<SetStateAction<WorkspaceSplit | null>>;
   setWorkspaceRailVisibility: Dispatch<SetStateAction<WorkspaceRailVisibility>>;
@@ -68,20 +69,34 @@ export function useLibraryOpen(ports: LibraryOpenPorts) {
       const tab = existing && !unloaded ? existing : await resolveLibraryTab(item, ownerId);
       if (!current()) return;
       const destination = latest.current;
+      const sameThread = destination.activeThreadIdRef.current === ownerId;
+      const previousSplit = sameThread ? destination.workspaceSplit ?? null : null;
+      const splitTabIds = previousSplit
+        ? new Set([previousSplit.tabId, ...(previousSplit.tabIds ?? [])])
+        : undefined;
       destination.navigateAfterLeaveConfirmed(`thread:${ownerId}`);
       if (destination.activeThreadIdRef.current !== ownerId) return;
-      const placed = placeLibraryTab(destination.workspaceTabsRef.current, tab, ownerId);
+      const placed = placeLibraryTab(destination.workspaceTabsRef.current, tab, ownerId, splitTabIds);
       destination.workspaceTabsRef.current = placed.state;
+      destination.workspaceTabsByThreadRef.current[ownerId] = placed.state;
       destination.setWorkspaceTabs(placed.state);
-      destination.setWorkspaceSplit({
+      const existingGroupTab = placed.state.tabs.find(
+        (candidate): candidate is Extract<typeof candidate, { kind: 'canvas' | 'artifact' | 'browser' }> =>
+          candidate.kind === 'canvas' || candidate.kind === 'artifact' || candidate.kind === 'browser',
+      );
+      const group = tab.kind === 'canvas'
+        ? 'canvas' as const
+        : tab.kind === 'artifact'
+          ? 'artifact' as const
+          : existingGroupTab?.kind;
+      const nextSplit: WorkspaceSplit = {
         tabId: placed.tabId,
         side: 'right',
-        ...(tab.kind === 'canvas'
-          ? { group: 'canvas' as const }
-          : tab.kind === 'artifact'
-            ? { group: 'artifact' as const }
-            : {}),
-      });
+        ...(group ? { group } : {}),
+      };
+      destination.setWorkspaceSplit(
+        previousSplit ? mergeWorkspaceSplit(previousSplit, nextSplit) : nextSplit,
+      );
       destination.setWorkspaceRailVisibility({ sidebarOpen: false, filesPanelOpen: false });
       if (tab.kind === 'canvas') {
         if (tab.detached) {

@@ -25,12 +25,12 @@ export function LibraryCollapsibleProjectGroup({
         aria-expanded={!collapsed}
         aria-label={`Toggle ${group.repositoryName}`}
         onClick={() => setCollapsed(current => !current)}
-        className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-1 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex min-w-0 items-center gap-2">
           <span
             data-toggle-icon
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
+            className="flex size-5 shrink-0 items-center justify-center rounded-sm border border-border/60 bg-muted/60 text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:border-border hover:bg-accent hover:text-foreground group-hover:border-border group-hover:bg-accent group-hover:text-foreground"
           >
             <Icon
               icon={collapsed ? ChevronRightGlyph : ChevronDownGlyph}
@@ -38,15 +38,15 @@ export function LibraryCollapsibleProjectGroup({
               color="inherit"
             />
           </span>
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-sm border border-border/60 bg-muted/60 text-muted-foreground">
+          <span className="flex shrink-0 items-center justify-center text-muted-foreground">
             <Icon icon={FolderGlyph} size="xsm" color="inherit" />
           </span>
-          <span className="truncate type-caption font-semibold text-foreground">
+          <span className="truncate type-caption font-medium text-foreground">
             {group.repositoryName}
           </span>
-        </span>
-        <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-pill bg-muted px-2 py-0.5 tabular-nums type-hint normal-case tracking-normal text-muted-foreground">
-          {group.items.length}
+          <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-pill bg-muted px-1.5 py-0.5 tabular-nums text-[10px] font-medium leading-none text-muted-foreground">
+            {group.items.length}
+          </span>
         </span>
       </button>
 
