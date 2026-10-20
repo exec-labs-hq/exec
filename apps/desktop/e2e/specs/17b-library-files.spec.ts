@@ -4,7 +4,7 @@ import { openSeededWorkspace } from './support/open-workspace.js';
 const ROOT = '/workspace/.exec-threads/repo-1/wt-main';
 
 test.describe('Library Files reader and workspace integration', () => {
-  test('previews native files, opens external links, and restores selection and inner scroll after workspace opening', async ({ page, tauriHost }) => {
+  test('previews native files, opens links in workspace browser, and restores selection and inner scroll after workspace opening', async ({ page, tauriHost }) => {
     const content = '# Library guide\n\n[Documentation](https://docs.exec.test/library)\n\n'
       + Array.from({ length: 90 }, (_, index) => `Paragraph ${index}: Library reader body.
 
@@ -21,8 +21,13 @@ test.describe('Library Files reader and workspace integration', () => {
     const reader = page.locator('div[aria-label="Document preview"]');
     await expect(reader.getByRole('heading', { name: 'Library guide' })).toBeVisible();
     await reader.getByRole('link', { name: 'Documentation', exact: true }).click();
-    await expect.poll(() => tauriHost.getOpenedExternalUrls()).toContain('https://docs.exec.test/library');
-    expect(tauriHost.getInvocations('browser_create')).toHaveLength(0);
+    await expect.poll(() => tauriHost.getInvocations('browser_create').length).toBe(1);
+    expect(tauriHost.getInvocations('browser_create')[0]!.args).toMatchObject({
+      url: 'https://docs.exec.test/library',
+    });
+    expect(tauriHost.getOpenedExternalUrls()).toHaveLength(0);
+    await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('https://docs.exec.test/library');
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
     await reader.evaluate(element => { element.scrollTop = 350; });
     await expect.poll(() => reader.evaluate(element => element.scrollTop)).toBeGreaterThan(250);
     await page.getByRole('button', { name: 'Open file: guide.md', exact: true }).click();
@@ -148,20 +153,28 @@ test.describe('Library Files reader and workspace integration', () => {
     expect(tauriHost.getInvocations('get_file_metadata').at(-1)?.args.path).toBe(`${ROOT}/docs\\guide.md`);
   });
 
-  test('opens a file from another project in its owner and preserves the original workspace chat', async ({ page, tauriHost }) => {
+  test('opens a file and links from another project in its owner worktree workspace and preserves the original workspace chat', async ({ page, tauriHost }) => {
     const workspace = tauriHost.state.workspace;
     workspace.repositories.push({ ...workspace.repositories[0]!, id: 'repo-other', name: 'Other project', path: '/workspace/other' });
     workspace.threads.push({ ...workspace.threads[0]!, id: 'wt-other', repositoryId: 'repo-other', title: 'Other workspace', worktreePath: '/workspace/other/checkout' });
     const path = '/workspace/other/checkout/owner.md';
     workspace.files.set(path, {
-      name: 'owner.md', path, kind: 'file', content: '# Other project document', language: 'markdown', modifiedAt: tauriHost.state.nowMs,
+      name: 'owner.md', path, kind: 'file', content: '# Other project document\n\n[Other Docs](https://docs.exec.test/other)\n', language: 'markdown', modifiedAt: tauriHost.state.nowMs,
     });
     await page.goto('/console.html');
     await openSeededWorkspace(page, 'Playwright Integration');
     await page.getByRole('button', { name: 'Library', exact: true }).click();
     await page.getByRole('tab', { name: /^Files/ }).click();
     await page.getByRole('button', { name: 'Preview file: owner.md', exact: true }).click();
-    await expect(page.locator('div[aria-label="Document preview"]').getByRole('heading', { name: 'Other project document' })).toBeVisible();
+    const reader = page.locator('div[aria-label="Document preview"]');
+    await expect(reader.getByRole('heading', { name: 'Other project document' })).toBeVisible();
+    await reader.getByRole('link', { name: 'Other Docs', exact: true }).click();
+    await expect.poll(() => tauriHost.getInvocations('browser_create').length).toBe(1);
+    expect(tauriHost.getInvocations('browser_create')[0]!.args).toMatchObject({
+      url: 'https://docs.exec.test/other',
+    });
+    await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('https://docs.exec.test/other');
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
     await page.getByRole('button', { name: 'Open file: owner.md', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Right workspace split' }).getByRole('heading', { name: 'Other project document' })).toBeVisible();
     expect(tauriHost.getInvocations('get_file_metadata').at(-1)?.args.path).toBe(path);

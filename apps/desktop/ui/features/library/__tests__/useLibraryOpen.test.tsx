@@ -278,3 +278,14 @@ test('opening a second canvas, artifact, or markdown when the first split tab wa
   expect(markdownLayout.splitWorkspaceTabs.map(t => t.id)).toEqual([firstCanvas.id, secondCanvas.id, artifact.id, markdown.id]);
   expect(markdownLayout.primaryWorkspaceTab?.kind).toBe('chat');
 });
+
+test('openBrowserUrl navigates to the item worktree and opens the link in an inbuilt browser tab in split', async () => {
+  await render();
+  await act(async () => {
+    await hook.openBrowserUrl(item, location, 'https://docs.exec.test/inbuilt');
+  });
+  expect(ports.navigateAfterLeaveConfirmed).toHaveBeenCalledWith('thread:target');
+  const browser = ports.workspaceTabsRef.current.tabs.find(t => t.kind === 'browser');
+  expect(browser).toMatchObject({ kind: 'browser', url: 'https://docs.exec.test/inbuilt' });
+  expect(ports.setWorkspaceSplit).toHaveBeenCalledWith({ tabId: browser!.id, side: 'right', group: 'browser' });
+});

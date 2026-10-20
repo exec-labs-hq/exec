@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { newBrowserTab } from '../../../entities/workspace-tab/model/browser-tabs.js';
+import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { mergeWorkspaceSplit, type WorkspaceSplit, type WorkspaceRailVisibility } from '../../workspace/public.js';
 import type { LibraryItem, LibraryLocation } from '../model/types.js';
 import { placeLibraryTab } from '../model/place-tab.js';
@@ -120,8 +122,61 @@ export function useLibraryOpen(ports: LibraryOpenPorts) {
     }
   }, []);
 
+  const openBrowserUrl = useCallback(async (item: LibraryItem, location: LibraryLocation, url: string): Promise<void> => {
+    const trimmed = url.trim();
+    if (!trimmed || request.current || latest.current.route !== 'library' || !latest.current.userId
+      || item.locationKey !== location.key || item.missing) return;
+    const ownerId = item.ownerThreadId ?? location.threadId;
+    if (!ownerId) return;
+    const ticket = Symbol('library-open-browser');
+    request.current = ticket;
+    const capturedScope = scope.current;
+    const current = () => mounted.current && request.current === ticket && scope.current === capturedScope;
+    try {
+      if (!(await latest.current.confirmLeave()) || !current()) return;
+      const destination = latest.current;
+      const sameThread = destination.activeThreadIdRef.current === ownerId;
+      const previousSplit = sameThread ? destination.workspaceSplit ?? null : null;
+      const splitTabIds = previousSplit
+        ? new Set([previousSplit.tabId, ...(previousSplit.tabIds ?? [])])
+        : undefined;
+      destination.navigateAfterLeaveConfirmed(`thread:${ownerId}`);
+      if (destination.activeThreadIdRef.current !== ownerId) return;
+      const cached = destination.workspaceTabsRef.current;
+      const existing = cached.tabs.find(
+        (tab): tab is BrowserWorkspaceTab => tab.kind === 'browser' && tab.url === trimmed,
+      );
+      const tab = existing ?? newBrowserTab(trimmed);
+      const placed = placeLibraryTab(destination.workspaceTabsRef.current, tab, ownerId, splitTabIds);
+      destination.workspaceTabsRef.current = placed.state;
+      destination.workspaceTabsByThreadRef.current[ownerId] = placed.state;
+      destination.setWorkspaceTabs(placed.state);
+      const nextSplit: WorkspaceSplit = {
+        tabId: placed.tabId,
+        side: 'right',
+        group: 'browser',
+      };
+      destination.setWorkspaceSplit(
+        previousSplit ? mergeWorkspaceSplit(previousSplit, nextSplit) : nextSplit,
+      );
+      destination.setWorkspaceRailVisibility({ sidebarOpen: false, filesPanelOpen: false });
+    } catch {
+      if (current()) {
+        setFailure({
+          message: 'This link could not be opened. Refresh the library and try again.',
+          scope: capturedScope,
+        });
+      }
+    } finally {
+      if (request.current === ticket) {
+        request.current = null;
+      }
+    }
+  }, []);
+
   return {
     open,
+    openBrowserUrl,
     openingId: opening?.scope === scope.current ? opening.id : null,
     error: failure?.scope === scope.current ? failure.message : null,
   };

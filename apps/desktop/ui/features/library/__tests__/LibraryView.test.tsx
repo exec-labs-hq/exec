@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryView, type LibraryViewProps } from '../screens/LibraryView.js';
 import type { LibraryFilters, LibraryItem, LibraryLocation } from '../model/types.js';
 
+const external = vi.hoisted(() => vi.fn());
+vi.mock('../../../platform/tauri/window.js', () => ({ openExternalUrl: external }));
+
 vi.mock('../../../platform/tauri/files/content.js', () => ({
   readWorkspaceFile: vi.fn().mockResolvedValue({ content: '# Guide Content\n\nBody text.', language: 'markdown', readOnly: false }),
 }));
@@ -30,7 +33,7 @@ const items: LibraryItem[] = [
   item('draft-artifact', { kind: 'artifact', state: 'draft', title: 'Draft Metrics', relativePath: '.exec/artifacts/draft-metrics', open: true }),
   item('studio-artifact', { kind: 'artifact', locationKey: 'other', title: 'Studio Timeline', relativePath: 'artifacts/timeline' }),
   item('design-canvas', { kind: 'canvas', title: 'System Flow Canvas', relativePath: 'canvases/system-flow' }),
-  item('guide-doc', { kind: 'file', title: 'guide.md', relativePath: 'docs/guide.md', modified: true, content: '# Architecture Guide\n\nDetailed documentation.' }),
+  item('guide-doc', { kind: 'file', title: 'guide.md', relativePath: 'docs/guide.md', modified: true, content: '# Architecture Guide\n\nDetailed [documentation](https://docs.exec.test/online).' }),
   item('plan-doc', { kind: 'file', title: 'plan.md', relativePath: '.exec/plans/auth/plan.md', content: '# Auth Plan' }),
   item('readme-doc', { kind: 'file', title: 'README.md', relativePath: 'README.md', content: '# Exec Readme' }),
   item('package-json', { kind: 'file', title: 'package.json', relativePath: 'package.json', content: '{"name":"exec"}' }),
@@ -188,14 +191,24 @@ describe('LibraryView', () => {
     });
   });
 
-  it('renders the 2-pane Files explorer with main workspace MarkdownPreview and Open in Workspace button', async () => {
-    await render({ filters: { ...filters, tab: 'files' } });
+  it('renders the 2-pane Files explorer with main workspace MarkdownPreview, opens links via onOpenBrowserUrl with the file location, and Open in Workspace button', async () => {
+    const onOpenBrowserUrl = vi.fn();
+    props = { ...props, filters: { ...filters, tab: 'files' }, onOpenBrowserUrl };
+    await act(async () => root.render(<LibraryView {...props} />));
     expect(host.textContent).toContain('Important files');
     expect(host.textContent).toContain('Documentation');
     expect(host.textContent).toContain('.exec');
 
     await act(async () => button('Preview file: guide.md').click());
-    expect(host.querySelector('[aria-label="Document preview"]')?.textContent).toContain('Architecture Guide');
+    const preview = host.querySelector('[aria-label="Document preview"]');
+    expect(preview?.textContent).toContain('Architecture Guide');
+
+    const link = preview?.querySelector('a');
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toBe('documentation');
+    await act(async () => link!.click());
+    expect(onOpenBrowserUrl).toHaveBeenCalledWith(items[4], locations[0], 'https://docs.exec.test/online');
+    expect(external).not.toHaveBeenCalled();
 
     await render({ filters: { ...filters, tab: 'artifact' } });
     await render({ filters: { ...filters, tab: 'files' } });

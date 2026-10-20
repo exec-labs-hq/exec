@@ -5,7 +5,6 @@ import { SemanticToken } from '../../../components/SemanticToken.js';
 import {
   ChevronDownGlyph, ChevronRightGlyph, CodeGlyph, DocumentGlyph, FolderGlyph, OpenRefGlyph,
 } from '../../../components/icons/index.js';
-import { openExternalUrl } from '../../../platform/tauri/window.js';
 import { SettingsButton, SettingsError } from '../../settings/public.js';
 import { MarkdownPreview } from '../../workspace/public.js';
 import {
@@ -32,12 +31,16 @@ export function LibraryFilesExplorer({
   scopeKey,
   openingId,
   onOpenInWorkspace,
+  onOpenBrowserUrl,
+  onOpenLink,
 }: {
   groups: readonly LibraryProjectGroup[];
   locationByKey: ReadonlyMap<string, LibraryLocation>;
   scopeKey: string;
   openingId: string | null;
   onOpenInWorkspace: (item: LibraryItem) => void;
+  onOpenBrowserUrl?: (item: LibraryItem, location: LibraryLocation, url: string) => void;
+  onOpenLink?: (href: string) => void;
 }): React.JSX.Element {
   const preview = useLibraryFilePreview(groups, locationByKey, scopeKey);
   const { allFiles, selectedItem, visibleLimit } = preview;
@@ -176,7 +179,16 @@ export function LibraryFilesExplorer({
               ) : preview.previewError ? (
                 <SettingsError message={preview.previewError} action={{ label: 'Retry', onClick: preview.retry }} />
               ) : isMarkdownFile(selectedItem) ? (
-                <MarkdownPreview content={preview.previewText || `*${selectedItem.title}*`} onOpenLink={href => void openExternalUrl(href)} />
+                <MarkdownPreview
+                  content={preview.previewText || `*${selectedItem.title}*`}
+                  onOpenLink={href => {
+                    if (selectedItem && selectedLocation && onOpenBrowserUrl) {
+                      onOpenBrowserUrl(selectedItem, selectedLocation, href);
+                    } else if (onOpenLink) {
+                      onOpenLink(href);
+                    }
+                  }}
+                />
               ) : (
                 <pre className="overflow-x-auto rounded-sm border border-border bg-background/60 p-4 type-mono text-foreground">
                   {preview.previewText || `// ${normalizeLibraryPath(selectedItem.relativePath) || selectedItem.title}`}

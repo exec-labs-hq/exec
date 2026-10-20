@@ -21,6 +21,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
       workspaceTabs={workspaceRuntime.workspaceTabs}
       workspaceTabsByThreadRef={workspaceRuntime.workspaceTabsByThreadRef}
       onOpen={ports.library.open}
+      onOpenBrowserUrl={ports.library.openBrowserUrl}
       openingId={ports.library.openingId}
       error={ports.library.error}
     />
