@@ -55,9 +55,8 @@ export function MemoryTabBar({
   };
 
   return (
-    <div className="w-full border-b border-border">
-      <div className="overflow-x-auto">
-        <div role="tablist" aria-label="Memory views" className="flex w-max min-w-full items-center justify-start gap-6">
+    <div className="w-full overflow-x-auto">
+      <div role="tablist" aria-label="Memory views" className="flex w-max min-w-full items-center justify-start gap-6 border-b border-border">
           {TABS.map((tab, idx) => {
             const isSelected = activeTab === tab.id;
             return (
@@ -74,10 +73,10 @@ export function MemoryTabBar({
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => onTabChange(tab.id)}
                 onKeyDown={(e) => handleKeyDown(e, idx)}
-                className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-1 pb-3 pt-1 text-sm font-medium outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-1 pb-3 pt-1 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isSelected
                     ? 'border-primary text-foreground'
-                    : 'border-transparent text-muted-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
               >
                 <Icon icon={tab.icon} size="xsm" color="inherit" />
@@ -93,7 +92,6 @@ export function MemoryTabBar({
               </button>
             );
           })}
-        </div>
       </div>
     </div>
   );

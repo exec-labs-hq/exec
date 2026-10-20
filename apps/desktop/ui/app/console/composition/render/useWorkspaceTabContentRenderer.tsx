@@ -143,6 +143,10 @@ export function useWorkspaceTabContentRenderer({
         onOpenCanvas={workspaceCommands.openCanvasTab}
         onActivateCanvas={(id) => {
           conversation.pinCanvas(id);
+          if (workspace.hasWorkspaceSplit && workspace.splitWorkspaceTabs.some((item) => item.id === id)) {
+            workspace.setWorkspaceSplit((current) => (current ? { ...current, tabId: id } : current));
+            return;
+          }
           conversation.activateWorkspaceTab(id);
         }}
         onCloseCanvas={document.closeWorkspaceTab}

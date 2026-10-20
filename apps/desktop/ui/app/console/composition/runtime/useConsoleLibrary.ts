@@ -21,6 +21,7 @@ export function useConsoleLibrary({ root, workspace, shell, commands, conversati
     activeThreadIdRef: workspace.activeThreadIdRef,
     workspaceTabsRef: workspace.workspaceTabsRef,
     workspaceTabsByThreadRef: workspace.workspaceTabsByThreadRef,
+    workspaceSplit: workspace.workspaceSplit,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     setWorkspaceSplit: workspace.setWorkspaceSplit,
     setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,

@@ -35,7 +35,7 @@ export function LibraryToolbar({
         onChange={repositoryId => onFiltersChange({ ...filters, repositoryId })}
       />
       <div className="relative flex min-w-0 flex-1 items-center">
-        <span className="pointer-events-none absolute left-3 text-muted-foreground">
+        <span className="pointer-events-none absolute left-2.5 text-muted-foreground">
           <Icon icon={SearchGlyph} size="xsm" color="inherit" />
         </span>
         <input
@@ -45,14 +45,14 @@ export function LibraryToolbar({
           onChange={event => onFiltersChange({ ...filters, query: event.target.value })}
           placeholder={placeholder}
           spellCheck={false}
-          className="h-9 w-full appearance-none rounded-sm border border-border bg-card pl-9 pr-8 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden type-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-7 w-full appearance-none rounded-sm border border-border bg-card pl-8 pr-7 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden type-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
         {filters.query && (
           <button
             type="button"
             aria-label="Clear search query"
             onClick={() => onFiltersChange({ ...filters, query: '' })}
-            className="absolute right-2 rounded-sm p-1 text-muted-foreground interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute right-1.5 rounded-sm p-0.5 text-muted-foreground interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Icon icon={XGlyph} size="xsm" color="inherit" />
           </button>

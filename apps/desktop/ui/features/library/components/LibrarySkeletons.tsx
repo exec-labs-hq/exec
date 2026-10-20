@@ -3,20 +3,20 @@ import { SettingsGroup } from '../../settings/public.js';
 
 export function LibraryItemRowSkeleton({ index = 0 }: { index?: number }): React.JSX.Element {
   return (
-    <div className="flex w-full items-center justify-between gap-4 border-b border-border px-3.5 py-3 last:border-b-0">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border/50 bg-muted/50">
-          <Skeleton width={16} height={16} radius={1} index={index} />
+    <div className="flex w-full items-center justify-between gap-3 border-b border-border px-3 py-2 last:border-b-0">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <div className="flex size-7 shrink-0 items-center justify-center rounded-compact-control border border-border/50 bg-muted/40">
+          <Skeleton width={14} height={14} radius={1} index={index} />
         </div>
-        <div className="min-w-0 flex-1 space-y-2">
-          <Skeleton width={`${52 + (index % 3) * 14}%`} height={13} radius={1} index={index + 1} />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <Skeleton width={`${52 + (index % 3) * 14}%`} height={12} radius={1} index={index + 1} />
           <Skeleton width={`${36 + (index % 2) * 18}%`} height={10} radius={1} index={index + 2} />
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <Skeleton width={84} height={20} radius="rounded" index={index + 3} />
-        <Skeleton width={52} height={20} radius="rounded" index={index + 4} />
-        <Skeleton width={40} height={11} radius={1} index={index + 5} />
+        <Skeleton width={76} height={18} radius="rounded" index={index + 3} />
+        <Skeleton width={48} height={18} radius="rounded" index={index + 4} />
+        <Skeleton width={36} height={11} radius={1} index={index + 5} />
       </div>
     </div>
   );
@@ -24,32 +24,28 @@ export function LibraryItemRowSkeleton({ index = 0 }: { index?: number }): React
 
 export function LibraryOverviewSkeleton(): React.JSX.Element {
   return (
-    <div role="status" aria-label="Loading Library overview" className="flex flex-col gap-6 [&>section]:mt-0">
-      <section className="flex flex-col gap-2.5">
+    <div role="status" aria-label="Loading Library overview" className="flex flex-col gap-5 [&>section]:mt-0">
+      <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3 px-1">
           <Skeleton width={56} height={11} radius={1} index={1} />
           <Skeleton width={20} height={11} radius={1} index={2} />
         </div>
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }, (_, idx) => (
             <div
               key={idx}
-              className="flex min-h-[108px] flex-col justify-between gap-3.5 rounded-card border border-border bg-card/60 p-4 shadow-inset-hairline"
+              className="flex items-center justify-between gap-2.5 rounded-sm border border-border bg-card/60 px-3 py-2.5 shadow-inset-hairline"
             >
-              <div className="flex w-full items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border/60 bg-muted/60">
-                    <Skeleton width={16} height={16} radius={1} index={idx} />
-                  </div>
-                  <Skeleton width={`${44 + (idx % 2) * 18}%`} height={12} radius={1} index={idx + 1} />
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <div className="flex size-7 shrink-0 items-center justify-center rounded-compact-control border border-border/60 bg-muted/60">
+                  <Skeleton width={14} height={14} radius={1} index={idx} />
                 </div>
-                <Skeleton width={46} height={11} radius={1} index={idx + 2} />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton width={`${54 + (idx % 2) * 16}%`} height={12} radius={1} index={idx + 1} />
+                  <Skeleton width={`${68 + (idx % 2) * 12}%`} height={10} radius={1} index={idx + 2} />
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Skeleton width={64} height={20} radius="rounded" index={idx + 3} />
-                <Skeleton width={80} height={20} radius="rounded" index={idx + 4} />
-                <Skeleton width={74} height={20} radius="rounded" index={idx + 5} />
-              </div>
+              <Skeleton width={14} height={14} radius={1} index={idx + 3} />
             </div>
           ))}
         </div>

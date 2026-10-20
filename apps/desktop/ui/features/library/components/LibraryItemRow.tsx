@@ -55,17 +55,17 @@ export function LibraryItemRow({
       aria-label={`Open ${item.kind}: ${item.title}, ${item.state}`}
       disabled={opening}
       onClick={onOpen}
-      className="group flex w-full items-center justify-between gap-4 border-b border-border px-3.5 py-3 text-left outline-none transition-colors duration-(--duration-fast) last:border-b-0 interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60"
+      className="group flex w-full items-center justify-between gap-3 border-b border-border px-3 py-2 text-left outline-none transition-colors duration-(--duration-fast) last:border-b-0 interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60"
     >
-      <span className="flex min-w-0 flex-1 items-center gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border/50 bg-muted/50 text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
-          <Icon icon={iconForLibraryItem(item)} size="sm" color="inherit" />
+      <span className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-compact-control border border-border/50 bg-muted/40 text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
+          <Icon icon={iconForLibraryItem(item)} size="xsm" color="inherit" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate type-caption font-semibold text-foreground">
+          <span className="block truncate type-caption font-medium text-foreground">
             {item.title}
           </span>
-          <span className="mt-0.5 block truncate type-hint normal-case tracking-normal text-muted-foreground">
+          <span className="block truncate type-hint normal-case tracking-normal text-muted-foreground">
             {item.kind === 'generation' && item.state === 'draft' ? `Open source canvas · ${pathText}` : pathText}
           </span>
         </span>
@@ -94,7 +94,7 @@ export function LibraryItemRow({
             {opening ? 'Opening...' : updated}
           </span>
         )}
-        <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground/60 transition-transform duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
+        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground/60 transition-transform duration-(--duration-fast) group-hover:translate-x-0.5 group-hover:text-foreground">
           <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
         </span>
       </span>

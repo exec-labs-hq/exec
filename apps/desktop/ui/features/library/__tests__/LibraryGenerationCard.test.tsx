@@ -38,7 +38,12 @@ test('clicking the image preview div triggers onOpen to open in workspace', asyn
     const imageContainer = host.querySelector<HTMLDivElement>('div[role="button"]');
     expect(imageContainer).not.toBeNull();
     expect(imageContainer?.getAttribute('aria-label')).toBe('Preview image: Banner.png');
+    expect(imageContainer?.className).toContain('aspect-video');
+    expect(host.querySelector('.astryx-token')).toBeNull();
     await act(async () => imageContainer!.click());
     expect(onOpen).toHaveBeenCalledOnce();
+
+    await act(async () => root.render(<LibraryGenerationCard item={{ ...item, state: 'draft' }} location={undefined} opening={false} onOpen={onOpen} />));
+    expect(host.querySelector('.astryx-token')?.textContent).toBe('Draft');
   } finally { await act(async () => root.unmount()); host.remove(); }
 });

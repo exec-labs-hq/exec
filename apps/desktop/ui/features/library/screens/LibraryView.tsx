@@ -1,11 +1,16 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { ArtifactsGlyph } from '../../../components/icons/index.js';
+import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
+import {
+  ArtifactsGlyph,
+  BrainstormModeGlyph,
+  CanvasGlyph,
+  FolderGlyph,
+  SearchGlyph,
+} from '../../../components/icons/index.js';
 import {
   SettingsButton,
-  SettingsEmpty,
   SettingsError,
-  SettingsGroup,
 } from '../../settings/public.js';
 import { LibraryGenerationSkeleton } from '../components/LibraryGenerationSkeleton.js';
 import { LibraryGenerationGallery } from '../components/LibraryGenerationGallery.js';
@@ -74,6 +79,7 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
   const activeState: LibraryStateFilter = filters.state ?? 'all';
   const hasStateFilter = (filters.tab === 'artifact' || filters.tab === 'canvas') && activeState !== 'all';
   const isFilesTab = filters.tab === 'files';
+  const isFilesSplitView = isFilesTab && hasLocations && (selection.fileGroups.length > 0 || (loading && items.length === 0));
   const activeTabGroups =
     filters.tab === 'generation' ? selection.generationGroups : filters.tab === 'artifact' ? selection.artifactGroups : filters.tab === 'canvas' ? selection.canvasGroups : selection.fileGroups;
   const activeTabItemCount = activeTabGroups.reduce((sum, group) => sum + group.items.length, 0);
@@ -85,16 +91,16 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
       aria-busy={loading}
       onScroll={event => onScrollTopChange?.(event.currentTarget.scrollTop)}
       className={`flex h-full min-h-0 flex-1 flex-col bg-background text-foreground ${
-        isFilesTab ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'
+        isFilesSplitView ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain'
       }`}
     >
       <main
         className={`mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-6 pt-8 sm:px-8 md:px-10 ${
-          isFilesTab ? 'min-h-0 flex-1 pb-6' : 'min-h-full pb-16'
+          isFilesSplitView ? 'min-h-0 flex-1 pb-6' : 'min-h-full pb-16'
         } [&>section]:mt-0`}
       >
         <header className="flex shrink-0 flex-col gap-4">
-          <div className="flex flex-col items-start gap-2 pb-1 text-left">
+          <div className="flex flex-col items-start gap-2 pb-2 text-left">
             <div className="flex items-center gap-2.5">
               <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-primary/20 bg-primary/10 text-primary">
                 <Icon icon={ArtifactsGlyph} size="md" color="inherit" />
@@ -118,18 +124,27 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
         {errors.length > 0 && <SettingsError message={errors[0]!} action={{ label: 'Retry', onClick: onRetry }} />}
 
         {!hasLocations ? (
-          <SettingsGroup>
-            <SettingsEmpty title="No project folders yet" description="Add a project repository to browse its files, generations, artifacts, and canvases here." />
-          </SettingsGroup>
+          <EmptyStateCard
+            variant="hero"
+            icon={FolderGlyph}
+            title="No project folders yet"
+            description="Add a project repository to browse its files, generations, artifacts, and canvases here."
+            className="min-h-[340px] w-full flex-1"
+          />
         ) : loading && items.length === 0 ? (
           filters.tab === 'overview' ? <LibraryOverviewSkeleton /> : isFilesTab ? <LibraryFilesSkeleton /> : filters.tab === 'generation' ? <LibraryGenerationSkeleton /> : <LibraryGroupListSkeleton />
         ) : (
           <>
             <div className={isFilesTab ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!isFilesTab}>
               {hasQuery && selection.fileGroups.length === 0 ? (
-                <SettingsGroup action={<SettingsButton label="Clear search" onClick={() => onFiltersChange({ ...filters, query: '' })} />}>
-                  <SettingsEmpty title="No items match your search" description={`Nothing matched "${filters.query.trim()}".`} />
-                </SettingsGroup>
+                <EmptyStateCard
+                  variant="hero"
+                  icon={SearchGlyph}
+                  title="No items match your search"
+                  description={`Nothing matched "${filters.query.trim()}".`}
+                  action={<SettingsButton label="Clear search" variant="secondary" onClick={() => onFiltersChange({ ...filters, query: '' })} />}
+                  className="min-h-[340px] w-full flex-1"
+                />
               ) : (
                 <LibraryFilesExplorer
                   groups={selection.fileGroups}
@@ -152,14 +167,14 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
                   onOpenItem={onOpen}
                 />
               ) : activeTabItemCount === 0 ? (
-                <SettingsGroup
-                  action={hasQuery || hasStateFilter ? <SettingsButton label={hasQuery ? 'Clear search' : 'Show all'} onClick={() => onFiltersChange({ ...filters, query: '', state: 'all' })} /> : undefined}
-                >
-                  <SettingsEmpty
-                    title={hasQuery ? 'No items match your search' : hasStateFilter ? `No ${activeState} ${filters.tab === 'generation' ? 'generations' : filters.tab === 'artifact' ? 'artifacts' : 'canvases'}` : filters.tab === 'generation' ? 'No generations found' : filters.tab === 'artifact' ? 'No artifacts found' : 'No canvases found'}
-                    description={hasQuery ? `Nothing matched "${filters.query.trim()}".` : hasStateFilter ? 'Switch the filter back to All to see every item in this tab.' : filters.tab === 'generation' ? 'Generated images, videos, and audio from your projects appear here.' : filters.tab === 'artifact' ? 'Self-contained HTML artifacts generated beside chat appear here.' : 'Design canvases created or saved in your projects appear here.'}
-                  />
-                </SettingsGroup>
+                <EmptyStateCard
+                  variant="hero"
+                  icon={hasQuery ? SearchGlyph : filters.tab === 'generation' ? BrainstormModeGlyph : filters.tab === 'artifact' ? ArtifactsGlyph : CanvasGlyph}
+                  title={hasQuery ? 'No items match your search' : hasStateFilter ? `No ${activeState} ${filters.tab === 'generation' ? 'generations' : filters.tab === 'artifact' ? 'artifacts' : 'canvases'}` : filters.tab === 'generation' ? 'No generations found' : filters.tab === 'artifact' ? 'No artifacts found' : 'No canvases found'}
+                  description={hasQuery ? `Nothing matched "${filters.query.trim()}".` : hasStateFilter ? 'Switch the filter back to All to see every item in this tab.' : filters.tab === 'generation' ? 'Generated images, videos, and audio from your projects appear here.' : filters.tab === 'artifact' ? 'Self-contained HTML artifacts generated beside chat appear here.' : 'Design canvases created or saved in your projects appear here.'}
+                  action={hasQuery || hasStateFilter ? <SettingsButton label={hasQuery ? 'Clear search' : 'Show all'} variant="secondary" onClick={() => onFiltersChange({ ...filters, query: '', state: 'all' })} /> : undefined}
+                  className="min-h-[340px] w-full flex-1"
+                />
               ) : filters.tab === 'generation' ? (
                 <LibraryGenerationGallery groups={selection.generationGroups} locationByKey={locationByKey}
                   openingId={openingId} onOpen={onOpen} />

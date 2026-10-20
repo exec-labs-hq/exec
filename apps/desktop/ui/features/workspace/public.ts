@@ -76,7 +76,11 @@ export type {
   WorkspaceSplitRuntime,
   WorkspaceSplitStatePort,
 } from './tabs/runtime/useWorkspaceSplit.js';
-export type { WorkspaceSplit } from './tabs/model/selectWorkspaceLayout.js';
+export {
+  mergeWorkspaceSplit,
+  selectWorkspaceLayout,
+  type WorkspaceSplit,
+} from './tabs/model/selectWorkspaceLayout.js';
 export { WorkspaceTabStrip } from './tabs/WorkspaceTabStrip.js';
 export type { WorkspaceTabStripProps } from './tabs/WorkspaceTabStrip.js';
 export { WorkspaceComposerDock } from './layout/WorkspaceComposerDock.js';

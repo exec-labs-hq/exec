@@ -27,13 +27,14 @@ test('preserves unsaved Markdown text when reopening its draft from Library', ()
   expect(placed.state.activeId).not.toBe(draft.id);
 });
 
-test('same slug with different artifact identities remains two separate items', () => {
+test('same slug with different artifact identities remains two separate items alongside a primary chat tab', () => {
   const first = newArtifactTab({ threadId: 'tree-a', artifactId: 'saved', slug: 'demo', title: 'Saved' });
   const second = newArtifactTab({ threadId: 'tree-a', artifactId: 'draft', slug: 'demo', title: 'Draft', draft: true });
   const placed = placeLibraryTab({ tabs: [first], activeId: first.id }, second, 'tree-a');
   expect(placed.state.tabs.filter(tab => tab.kind === 'artifact')).toHaveLength(2);
   expect(placed.tabId).toBe(second.id);
-  expect(placed.state.activeId).toBe(first.id);
+  const primary = placed.state.tabs.find(tab => tab.id === placed.state.activeId);
+  expect(primary?.kind).toBe('chat');
 });
 
 test('hydrates a restored file in the secondary pane while retaining the existing tab identity', () => {

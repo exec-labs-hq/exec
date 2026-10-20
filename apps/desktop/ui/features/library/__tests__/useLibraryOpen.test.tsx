@@ -3,10 +3,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useLibraryOpen, type LibraryOpenPorts } from '../runtime/useLibraryOpen.js';
 import { createUntitledChat } from '../../../entities/workspace-tab/model/chat-tabs.js';
+import { newArtifactTab } from '../../../entities/workspace-tab/model/artifact-tabs.js';
 import { newCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import { openDraftMarkdownTab } from '../../../entities/workspace-tab/model/markdown-tabs.js';
 import { emptyWorkspaceTabs } from '../../../entities/workspace-tab/model/state.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
+import { selectWorkspaceLayout } from '../../workspace/public.js';
 import type { LibraryItem, LibraryLocation } from '../model/types.js';
 
 const mocks = vi.hoisted(() => ({ resolve: vi.fn() }));
@@ -212,4 +214,67 @@ test('switching away from an account and back cannot revive its old pending open
   });
   expect(ports.navigateAfterLeaveConfirmed).not.toHaveBeenCalled();
   expect(hook.openingId).toBeNull();
+});
+
+test('opening a second canvas, artifact, or markdown when the first split tab was activeId opens the clicked item in the split screen instead of showing the first tab', async () => {
+  const firstCanvas = newCanvasTab({ projectId: 'first-canvas', threadId: 'target', slug: 'first', title: 'First Canvas' });
+  ports.workspaceTabsByThreadRef.current.target = {
+    tabs: [firstCanvas],
+    activeId: firstCanvas.id,
+  };
+  const secondCanvas = newCanvasTab({ projectId: 'second-canvas', threadId: 'target', slug: 'second', title: 'Second Canvas' });
+  mocks.resolve.mockResolvedValueOnce(secondCanvas);
+  await render();
+  await act(async () => {
+    await hook.open({ ...item, id: 'second', objectId: 'second-canvas', slug: 'second', title: 'Second Canvas' }, location);
+  });
+  expect(ports.workspaceTabsRef.current.activeId).not.toBe(firstCanvas.id);
+  expect(ports.workspaceTabsRef.current.tabs.some(tab => tab.kind === 'chat')).toBe(true);
+  expect(ports.setWorkspaceSplit).toHaveBeenLastCalledWith({
+    tabId: secondCanvas.id,
+    side: 'right',
+    group: 'canvas',
+  });
+
+  // Now simulate having the split open on First Canvas and opening an Artifact and then a Markdown file in the same thread.
+  ports = {
+    ...ports,
+    workspaceSplit: { tabId: firstCanvas.id, side: 'right', group: 'canvas' },
+  };
+  const artifact = newArtifactTab({ artifactId: 'art-1', threadId: 'target', slug: 'overview', title: 'Overview Artifact' });
+  mocks.resolve.mockResolvedValueOnce(artifact);
+  await render();
+  await act(async () => {
+    await hook.open({ ...item, id: 'art-1', kind: 'artifact', objectId: 'art-1', slug: 'overview', title: 'Overview Artifact' }, location);
+  });
+  const afterArtifactSplit = vi.mocked(ports.setWorkspaceSplit).mock.calls.at(-1)?.[0];
+  expect(afterArtifactSplit).toMatchObject({ tabId: artifact.id, side: 'right', group: 'artifact' });
+  const artifactLayout = selectWorkspaceLayout(ports.workspaceTabsRef.current, afterArtifactSplit as never);
+  expect(artifactLayout.splitWorkspaceTab?.id).toBe(artifact.id);
+  expect(artifactLayout.splitWorkspaceTabs.map(t => t.id)).toEqual([firstCanvas.id, secondCanvas.id, artifact.id]);
+
+  ports = {
+    ...ports,
+    workspaceSplit: afterArtifactSplit as never,
+  };
+  const markdown: WorkspaceTab = {
+    id: 'md-guide',
+    kind: 'markdown',
+    title: 'guide.md',
+    threadId: 'target',
+    path: '/target/docs/guide.md',
+    content: '# Guide',
+    savedContent: '# Guide',
+    metadata: { name: 'guide.md', path: '/target/docs/guide.md', size: 7, modifiedAt: 1, language: 'markdown', mode: 'editable', contentKind: 'text' },
+  };
+  mocks.resolve.mockResolvedValueOnce(markdown);
+  await render();
+  await act(async () => {
+    await hook.open({ ...item, id: 'md-guide', kind: 'file', state: 'saved', title: 'guide.md', relativePath: 'docs/guide.md', path: '/target/docs/guide.md' }, location);
+  });
+  const afterMarkdownSplit = vi.mocked(ports.setWorkspaceSplit).mock.calls.at(-1)?.[0];
+  const markdownLayout = selectWorkspaceLayout(ports.workspaceTabsRef.current, afterMarkdownSplit as never);
+  expect(markdownLayout.splitWorkspaceTab?.id).toBe(markdown.id);
+  expect(markdownLayout.splitWorkspaceTabs.map(t => t.id)).toEqual([firstCanvas.id, secondCanvas.id, artifact.id, markdown.id]);
+  expect(markdownLayout.primaryWorkspaceTab?.kind).toBe('chat');
 });

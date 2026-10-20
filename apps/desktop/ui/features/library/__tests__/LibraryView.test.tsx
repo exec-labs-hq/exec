@@ -81,7 +81,9 @@ describe('LibraryView', () => {
   it('uses a generation gallery and does not show the truncated-results notice', async () => {
     const generated = item('hero-grid', { kind: 'generation', title: 'Hero.png', relativePath: 'generations/hero.png', path: '/exec/generations/hero.png' });
     await render({ items: [generated], filters: { ...filters, tab: 'generation' }, truncated: true });
-    expect(host.querySelector('[aria-label="Generated media"]')).not.toBeNull();
+    const gallery = host.querySelector('[aria-label="Generated media"]');
+    expect(gallery).not.toBeNull();
+    expect(gallery?.querySelector('.grid')?.className).toContain('lg:grid-cols-4');
     expect(host.textContent).not.toContain('Showing the first items found');
     expect(host.querySelector('[aria-label="Open generation: Hero.png, saved"]')).not.toBeNull();
   });
@@ -115,12 +117,27 @@ describe('LibraryView', () => {
     expect(button('Toggle Studio').getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('shows generation-specific empty copy and preserves project scope when clearing search', async () => {
+  it('shows generation-specific empty copy inside a hero EmptyStateCard and preserves project scope when clearing search', async () => {
     await render({ filters: { ...filters, tab: 'generation', repositoryId: 'repo' } });
     expect(host.textContent).toContain('No generations found');
+    expect(host.querySelector('.border-dashed')).not.toBeNull();
     await render({ filters: { ...filters, tab: 'generation', repositoryId: 'repo', query: 'missing' } });
     await act(async () => button('Clear search').click());
     expect(props.onFiltersChange).toHaveBeenLastCalledWith({ ...filters, tab: 'generation', repositoryId: 'repo', query: '' });
+  });
+
+  it('renders hero EmptyStateCard when no projects or no items exist across Overview, Files, Artifacts, and Canvases', async () => {
+    await render({ locations: [], items: [] });
+    expect(host.textContent).toContain('No project folders yet');
+    expect(host.querySelector('.border-dashed')).not.toBeNull();
+
+    await render({ locations, items: [], filters: { ...filters, tab: 'overview' } });
+    expect(host.textContent).toContain('No items in your Library yet');
+    expect(host.querySelector('.border-dashed')).not.toBeNull();
+
+    await render({ locations, items: [], filters: { ...filters, tab: 'files' } });
+    expect(host.textContent).toContain('No project files found');
+    expect(host.querySelector('.border-dashed')).not.toBeNull();
   });
   it('renders Overview with stats, project cards, and recent items without a search bar or project selector', async () => {
     await render();
@@ -130,8 +147,10 @@ describe('LibraryView', () => {
     expect(host.querySelector('[aria-label^="Project:"]')).toBeNull();
     expect(host.textContent).toContain('Projects');
     expect(host.textContent).toContain('Recently updated');
+    const execCard = button('Browse project: Exec');
+    expect(execCard.textContent).toContain('4 files · 2 artifacts · 1 canvas');
 
-    await act(async () => button('Browse project: Exec').click());
+    await act(async () => execCard.click());
     expect(props.onFiltersChange).toHaveBeenLastCalledWith({
       repositoryId: 'repo',
       tab: 'files',

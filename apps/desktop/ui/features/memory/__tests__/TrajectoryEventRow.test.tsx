@@ -89,7 +89,7 @@ describe('TrajectoryEventRow', () => {
     expect(host.textContent).toContain('bash');
     expect(host.textContent).toContain('$ npm run test:ui');
     expect(host.textContent).toContain('success');
-    expect(host.textContent).not.toContain('Tool Call Arguments');
+    expect(host.textContent).not.toContain('Tool call arguments');
 
     // Click row to expand
     const row = host.querySelector('[role="button"]') as HTMLElement;
@@ -97,7 +97,7 @@ describe('TrajectoryEventRow', () => {
     await act(async () => row.click());
 
     // When expanded, check the inspector card with formatted json
-    expect(host.textContent).toContain('Tool Call Arguments');
+    expect(host.textContent).toContain('Tool call arguments');
     expect(host.textContent).toContain('"CommandLine": "npm run test:ui"');
     expect(host.textContent).toContain('"WaitMsBeforeAsync": 5000');
     expect(host.textContent).toContain('Copy');
@@ -133,15 +133,52 @@ describe('TrajectoryEventRow', () => {
     // Check collapsed preview: first line only
     expect(host.textContent).toContain('You');
     expect(host.textContent).toContain('In the memories page, we have memories, review, and trajectories.');
-    expect(host.textContent).not.toContain('User Prompt');
+    expect(host.textContent).not.toContain('User prompt');
 
     // Expand
     const expandBtn = host.querySelector('[role="button"]') as HTMLElement | null;
     await act(async () => expandBtn?.click());
 
     // Check expanded content
-    expect(host.textContent).toContain('User Prompt');
+    expect(host.textContent).toContain('User prompt');
     expect(host.textContent).toContain('Please make it look sleek and modern.');
+  });
+
+  it('uses sentence-case inspector headings and theme-adaptive surface tokens without uppercase or dark-only fills', async () => {
+    await act(async () => {
+      root.render(
+        <TrajectoryEventRow
+          event={{
+            id: 'event-assistant-1',
+            trajectory_id: 'trajectory-1',
+            logical_key: 'event-assistant-1',
+            sequence: 4,
+            occurred_at: Date.now(),
+            event_kind: 'assistant_message',
+            role: 'assistant',
+            tool_name: null,
+            content_redacted: 'When a skill is created in Settings > Skills, it follows a two-step lifecycle.',
+            result_summary: 'Explained skill lifecycle.',
+            outcome: null,
+            truncated: false,
+          }}
+          isSelectMode={false}
+          isSelected={false}
+          onToggleSelect={() => undefined}
+          expanded
+        />,
+      );
+    });
+
+    expect(host.textContent).toContain('Assistant response');
+    expect(host.textContent).not.toContain('Assistant Response');
+    expect(host.textContent).toContain('Summary');
+
+    const pre = host.querySelector('pre');
+    expect(pre).not.toBeNull();
+    expect(pre?.className).toContain('bg-sidebar');
+    expect(pre?.className).not.toContain('bg-black');
+    expect(host.querySelector('.uppercase')).toBeNull();
   });
 });
 

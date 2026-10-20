@@ -127,9 +127,9 @@ export function useConsoleNavigation({
     if (parsed.kind === 'thread') {
       view = { route: 'live', threadId: parsed.threadId };
     } else if (parsed.kind === 'session') {
-      view = { route: 'live', threadId: current.threadId };
+      view = { route: 'live', threadId: activeThreadIdRef.current ?? current.threadId };
     } else {
-      view = { route: routeKeyFor(parsed), threadId: current.threadId };
+      view = { route: routeKeyFor(parsed), threadId: activeThreadIdRef.current ?? current.threadId };
     }
     if (parsed.kind === 'thread' && view.threadId) {
       openThreadWorkspace(view.threadId);

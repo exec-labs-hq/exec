@@ -52,11 +52,13 @@ function seedLibrary(host: PlaywrightTauriHost): void {
   });
 }
 
-async function openLibrary(page: Page): Promise<void> {
+async function openLibrary(page: Page, expectProjects = true): Promise<void> {
   await page.goto('/console.html');
   await page.getByRole('button', { name: 'Library', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Browse project: Atlas', exact: true })).toBeVisible();
+  if (expectProjects) {
+    await expect(page.getByRole('button', { name: 'Browse project: Atlas', exact: true })).toBeVisible();
+  }
 }
 
 async function selectProject(page: Page, name: string): Promise<void> {
@@ -172,9 +174,14 @@ test.describe('Library navigation, overview and catalogue filters', () => {
     tauriHost.state.workspace.files.clear();
     tauriHost.overrideCommand('artifact_project_list', () => ({ artifacts: [] }));
     tauriHost.overrideCommand('studio_project_list', () => ({ projects: [] }));
-    await openLibrary(page);
+    await openLibrary(page, false);
     await expect(page.getByText('No items in your Library yet', { exact: true })).toBeVisible();
-    for (const [tab, title] of [['Files', 'No project files found'], ['Artifacts', 'No artifacts found'], ['Canvases', 'No canvases found']]) {
+    for (const [tab, title] of [
+      ['Files', 'No project files found'],
+      ['Generations', 'No generations found'],
+      ['Artifacts', 'No artifacts found'],
+      ['Canvases', 'No canvases found'],
+    ]) {
       await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
       await expect(page.getByText(title!, { exact: true })).toBeVisible();
     }

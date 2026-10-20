@@ -9,10 +9,10 @@ export function LibraryGenerationGallery({ groups, locationByKey, openingId, onO
   onOpen: (item: LibraryItem) => void;
 }): React.JSX.Element {
   return (
-    <div aria-label="Generated media" className="space-y-7">
+    <div aria-label="Generated media" className="space-y-4">
       {groups.map(group => (
         <LibraryCollapsibleProjectGroup key={group.repositoryId} group={group} openingId={openingId} onOpen={onOpen}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {group.items.map(item => (
               <LibraryGenerationCard key={item.id} item={item} location={locationByKey.get(item.locationKey)}
                 opening={openingId === item.id} onOpen={() => onOpen(item)} />

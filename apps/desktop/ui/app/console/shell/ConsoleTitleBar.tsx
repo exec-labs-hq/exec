@@ -77,17 +77,6 @@ export function ConsoleTitleBar({
       onDoubleClick={onDoubleClick}
     >
       <div className="flex items-center gap-1">
-        <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} hasHoverIndication={false}>
-          <button
-            type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
-            aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-            onClick={onToggleSidebar}
-          >
-            <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
-          </button>
-        </Tooltip>
-        <span aria-hidden="true" className="h-4 w-px bg-border" />
         <Tooltip content="Back" hasHoverIndication={false}>
           <button
             type="button"
@@ -108,6 +97,17 @@ export function ConsoleTitleBar({
             onClick={onForward}
           >
             <Icon icon={ForwardGlyph} size="sm" color="inherit" />
+          </button>
+        </Tooltip>
+        <span aria-hidden="true" className="h-4 w-px bg-border" />
+        <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} hasHoverIndication={false}>
+          <button
+            type="button"
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
+            aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+            onClick={onToggleSidebar}
+          >
+            <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
           </button>
         </Tooltip>
       </div>

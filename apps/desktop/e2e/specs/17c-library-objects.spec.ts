@@ -140,4 +140,67 @@ test.describe('Library artifacts and canvases use workspace viewers', () => {
     await expect(page.getByRole('tablist', { name: 'Open chats and files' }).first()).toContainText('Playwright Integration');
     await expect(page.getByRole('tab', { name: 'Other project canvas, canvas', exact: true })).toHaveCount(0);
   });
+
+  test('opening rows from Overview, Artifacts, and Canvases activates the clicked markdown, artifact, or canvas in the split screen instead of sticking on the first split tab', async ({ page, tauriHost }) => {
+    const guidePath = '/workspace/.exec-threads/repo-1/wt-main/docs/guide.md';
+    tauriHost.state.workspace.files.set(guidePath, {
+      name: 'guide.md',
+      path: guidePath,
+      kind: 'file',
+      content: '# Split Screen Markdown Guide',
+      language: 'markdown',
+      modifiedAt: tauriHost.state.nowMs + 1000,
+    });
+    for (const title of ['First split canvas', 'Second split canvas']) {
+      await tauriHost.invoke('console', 'studio_project_create', {
+        thread_id: 'wt-main',
+        title,
+        draft: false,
+      });
+    }
+
+    await openMainWorktree(page);
+    const rightSplit = page.getByRole('region', { name: 'Right workspace split' });
+
+    // 1. Open a Markdown row from Overview first
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+    await page.getByRole('button', { name: 'Open file: guide.md, saved', exact: true }).click();
+    await expect(rightSplit.getByRole('heading', { name: 'Split Screen Markdown Guide', exact: true })).toBeVisible();
+
+    // 2. Open First split canvas from Canvases tab and interact with it
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: /^Canvases/ }).click();
+    await page.getByRole('button', { name: 'Open canvas: First split canvas, saved', exact: true }).click();
+    await expect(rightSplit.getByRole('region', { name: 'First split canvas', exact: true })).toBeVisible();
+    await rightSplit.getByRole('region', { name: 'Empty canvas', exact: true }).click();
+
+    // 3. Open an Artifact row from Artifacts tab while First split canvas is in the split screen
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: /^Artifacts/ }).click();
+    await page.getByRole('button', { name: 'Open artifact: Architecture Overview, saved', exact: true }).click();
+    await expect(rightSplit.getByRole('button', { name: 'Artifact actions', exact: true })).toBeVisible();
+
+    // 4. Open Second split canvas from Canvases tab
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: /^Canvases/ }).click();
+    await page.getByRole('button', { name: 'Open canvas: Second split canvas, saved', exact: true }).click();
+    await expect(rightSplit.getByRole('region', { name: 'Second split canvas', exact: true })).toBeVisible();
+
+    // 5. Re-open already-open Markdown, Artifact, and Canvas rows from Overview
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+    await page.getByRole('button', { name: 'Open file: guide.md, saved', exact: true }).click();
+    await expect(rightSplit.getByRole('heading', { name: 'Split Screen Markdown Guide', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('button', { name: 'Open artifact: Architecture Overview, saved', exact: true }).click();
+    await expect(rightSplit.getByRole('button', { name: 'Artifact actions', exact: true })).toBeVisible();
+
+    // 6. Reload (restoring persisted split tabs from localStorage) and open Second split canvas from Overview
+    await page.reload();
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('button', { name: 'Open canvas: Second split canvas, saved', exact: true }).click();
+    await expect(rightSplit.getByRole('region', { name: 'Second split canvas', exact: true })).toBeVisible();
+  });
 });
