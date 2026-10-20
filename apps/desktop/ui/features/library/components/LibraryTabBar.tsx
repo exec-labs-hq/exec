@@ -62,17 +62,19 @@ export function LibraryTabBar({
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => onTabChange(tab.id)}
                 onKeyDown={event => handleKeyDown(event, index)}
-                className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-1 pb-3 pt-1 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`-mb-px inline-flex shrink-0 items-center justify-between gap-2 border-b-2 px-1 pb-3 pt-1 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isSelected
                     ? 'border-primary text-foreground'
                     : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <Icon icon={tab.icon} size="xsm" color="inherit" />
-                <span>{tab.label}</span>
+                <span className="inline-flex items-center gap-2">
+                  <Icon icon={tab.icon} size="xsm" color="inherit" />
+                  <span>{tab.label}</span>
+                </span>
                 {!hideCounts && count !== undefined && (
                   <span
-                    className={`inline-flex min-w-4 items-center justify-center rounded-pill px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums ${
+                    className={`ml-auto inline-flex min-w-4 items-center justify-center rounded-pill px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums ${
                       isSelected ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
                     }`}
                   >

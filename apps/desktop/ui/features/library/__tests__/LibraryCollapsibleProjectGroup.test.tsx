@@ -57,6 +57,12 @@ test('renders toggle button with default background, border radius, and lighter 
   expect(toggleIcon?.classList.contains('interactive-surface')).toBe(true);
 
   expect(host.textContent).toContain('custom children');
+  expect(toggleBtn?.classList.contains('justify-between')).toBe(true);
+  const countBadge = toggleBtn?.querySelector('span.rounded-pill');
+  expect(countBadge).not.toBeNull();
+  expect(countBadge?.parentElement).toBe(toggleBtn);
+  expect(countBadge?.textContent).toBe('0');
+
   await act(async () => (toggleBtn as HTMLButtonElement).click());
   expect(host.textContent).not.toContain('custom children');
   await act(async () => (toggleBtn as HTMLButtonElement).click());

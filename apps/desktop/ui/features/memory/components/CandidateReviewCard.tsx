@@ -9,6 +9,7 @@ import { normalizeEpochMs } from '../model/time.js';
 import { assessCandidate } from '../model/candidate-review.js';
 import { ConfidenceBadge } from './ConfidenceBadge.js';
 import { RelationBadge } from './RelationBadge.js';
+import { MemoryLines } from './MemoryLines.js';
 import { MemoryTitle } from './MemoryTitle.js';
 import { ProjectToken } from './ProjectToken.js';
 
@@ -58,7 +59,6 @@ export function CandidateReviewCard({
         <div className="flex shrink-0 items-center gap-2">
           {showLevel ? <ConfidenceBadge candidate={candidate} /> : null}
           {needsRewrite && <SettingsStatus label="Needs rewrite" tone="attention" />}
-          {candidate.labels.slice(0, 1).map((label) => <SettingsStatus key={label} label={label} tone="neutral" />)}
           <RelationBadge relation={candidate.relation} />
           <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground">
             <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
@@ -67,12 +67,13 @@ export function CandidateReviewCard({
       </div>
 
       <div className="flex items-center justify-between gap-2 type-hint normal-case tracking-normal text-muted-foreground">
-        <span className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span title={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'}>
             <HarnessIcon harnessId={candidate.writer_harness_id ?? 'agent'} label={candidate.writer_harness_id ? formatMemoryAgentName(candidate.writer_harness_id) : 'Coding agent'} size="sm" />
           </span>
           {projectName ? <ProjectToken name={projectName} /> : null}
-        </span>
+          <MemoryLines lines={candidate.labels.slice(0, 3)} />
+        </div>
         <span className="shrink-0 tabular-nums text-muted-foreground/80">
           {formatRelativeTime(candidate.created_at)}
         </span>

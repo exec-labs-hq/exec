@@ -41,7 +41,6 @@ export function MemoryRow({ memory, userImageUrl, onOpen, onArchive, onRestore, 
       >
         <div className="min-w-0 flex-1">
           <h3 className={`truncate type-caption font-semibold ${archived ? 'text-muted-foreground' : 'text-foreground'}`}><MemoryTitle>{memory.title}</MemoryTitle></h3>
-          <p className="mt-0.5 line-clamp-1 type-caption text-muted-foreground">{memory.body}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <MemoryActor
               actor={memory.created_by}
