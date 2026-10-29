@@ -38,7 +38,6 @@ impl HarnessHostRuntime {
             events: capabilities.events,
             secrets: capabilities.secrets,
             request_diagnostics: capabilities.request_diagnostics,
-            worker_capability_revoker: capabilities.worker_capability_revoker,
             diagnostics_directory,
             diagnostic_channel,
             admission_gates: Mutex::new(HashMap::new()),
@@ -144,7 +143,6 @@ impl HarnessHostRuntime {
                 scoped_session_watchers: self.scoped_session_watchers.clone(),
                 retired_scoped_sessions: self.retired_scoped_sessions.clone(),
                 background_liveness: self.background_liveness.clone(),
-                worker_capability_revoker: self.worker_capability_revoker.clone(),
                 canvas_mcp: self.canvas_mcp.clone(),
             });
             HarnessHostBridge::spawn(

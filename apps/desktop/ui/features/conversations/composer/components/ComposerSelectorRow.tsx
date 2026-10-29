@@ -11,6 +11,7 @@ import { useCompactRow } from '../hooks/useCompactRow.js';
 import type { ComposerSelectorAccessory } from '../model/composer-ports.js';
 import { LocalHostSelector } from '../../../home/public.js';
 import { ComposerRepositoryPicker } from './ComposerRepositoryPicker.js';
+import { ComposerSwarmChip } from './ComposerSwarmChip.js';
 
 type ComposerPicker = 'accessory' | 'destination' | 'harness' | 'model' | 'repository' | null;
 
@@ -26,6 +27,8 @@ interface ComposerSelectorRowProps {
   modelsLoadFailed: boolean;
   modelsLoading: boolean;
   onDestinationOpeningChange: (opening: boolean) => void;
+  /** Present while Swarm is on for this chat; turns it off. */
+  onDisableSwarm?: (() => void) | undefined;
   onHarnessChange: (harnessId: string) => void;
   onModelChange: (modelId: string) => void;
   onOpenAgentSettings: () => void;
@@ -62,6 +65,7 @@ export function ComposerSelectorRow({
   modelsLoadFailed,
   modelsLoading,
   onDestinationOpeningChange,
+  onDisableSwarm,
   onHarnessChange,
   onModelChange,
   onOpenAgentSettings,
@@ -123,24 +127,29 @@ export function ComposerSelectorRow({
         compact={compact}
       />
       {selectorAccessory?.({ open: picker === 'accessory', onOpenChange: (open) => onPickerChange(open ? 'accessory' : null), compact })}
-      {destination && (
-        <div className="ml-auto flex min-w-0 shrink items-center gap-1 flex-wrap sm:flex-nowrap">
-          <PromptDestinationPicker
-            options={destination}
-            open={picker === 'destination'}
-            onOpenChange={(open) => onPickerChange(open ? 'destination' : null)}
-            onOpeningChange={onDestinationOpeningChange}
-          />
+      {(destination || showWorkModeSelector || onDisableSwarm) && (
+        <div className="ml-auto flex min-w-0 shrink items-center gap-1">
+          {onDisableSwarm && <ComposerSwarmChip onDisable={onDisableSwarm} />}
+          {destination && (
+            <div className="flex min-w-0 shrink items-center gap-1 flex-wrap sm:flex-nowrap">
+              <PromptDestinationPicker
+                options={destination}
+                open={picker === 'destination'}
+                onOpenChange={(open) => onPickerChange(open ? 'destination' : null)}
+                onOpeningChange={onDestinationOpeningChange}
+              />
+            </div>
+          )}
+          {showWorkModeSelector && (
+            <ModeToggle
+              ariaLabel="Work mode"
+              value={homeWorkMode}
+              items={workModes}
+              onChange={onWorkModeChange}
+              className="shrink-0 w-[90px]"
+            />
+          )}
         </div>
-      )}
-      {showWorkModeSelector && (
-        <ModeToggle
-          ariaLabel="Work mode"
-          value={homeWorkMode}
-          items={workModes}
-          onChange={onWorkModeChange}
-          className="ml-auto shrink-0 w-[90px]"
-        />
       )}
     </div>
   );

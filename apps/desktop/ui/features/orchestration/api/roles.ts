@@ -26,3 +26,13 @@ export const orchestrationSaveRole = (role: RoleInput): Promise<Role> =>
 
 export const orchestrationDeleteRole = (roleId: string): Promise<void> =>
   invokeFinite('orchestration_delete_role', { role_id: roleId });
+
+/** Save an on-the-fly worker as a reusable organization role. */
+export const orchestrationSaveAdhocAsRole = (args: {
+  workerId: string;
+  name?: string;
+}): Promise<Role> =>
+  invokeFinite('orchestration_save_adhoc_as_role', {
+    worker_id: args.workerId,
+    ...(args.name ? { name: args.name } : {}),
+  });

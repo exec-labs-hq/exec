@@ -20,6 +20,7 @@ import { ComputerView } from '../computer/public.js';
 import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
 import { CanvasView, type CanvasViewProps } from '../../studio/public.js';
 import { ArtifactView } from '../../artifacts/public.js';
+import { ManagedWorkerState } from '../../orchestration/public.js';
 import type {
   DiffWorkspaceTab,
   EditWorkspaceTab,
@@ -40,6 +41,7 @@ export interface WorkspaceTabContentAdapterProps {
   onReconnect: (conversationId: string) => Promise<void>;
   onStartNewChat: (harnessId: string, modelId: string | null) => void;
   onCloseConversation?: (tabId: string) => void;
+  onOpenConversation?: (conversationId: string) => void;
   onCompose?: (prompt: string) => void;
   onOpenOutput: (conversationId: string, output: WorkspaceOutputOpen) => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
@@ -90,6 +92,7 @@ export function WorkspaceTabContentAdapter({
   onReconnect,
   onStartNewChat,
   onCloseConversation,
+  onOpenConversation,
   onCompose,
   onOpenOutput,
   workspaceFileLinks,
@@ -129,6 +132,9 @@ export function WorkspaceTabContentAdapter({
   onForkToTerminal,
 }: WorkspaceTabContentAdapterProps): React.JSX.Element {
   if (tab.kind === 'chat') {
+    if (!tab.sessionId && tab.delegation) {
+      return <ManagedWorkerState tab={tab} onClose={onCloseConversation ? () => onCloseConversation(tab.id) : undefined} onOpenConversation={onOpenConversation} />;
+    }
     if (!tab.sessionId) {
       return <div className="flex h-full min-h-0 min-w-0 overflow-y-auto px-6" style={{ paddingBottom: surfaceBottomInset(bottomInset) }}><ConversationWelcome onCompose={onCompose} /></div>;
     }
@@ -193,7 +199,7 @@ export function WorkspaceTabContentAdapter({
     if (tab.detached) {
       return <DetachedWindowPane detail={tab.title} onReturn={() => onReturnCanvas?.(tab.id)} />;
     }
-    return <CanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />;
+    return <CanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onCompose={onCompose} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />;
   }
   if (tab.kind === 'computer') return <ComputerView key={tab.id} tab={tab} />;
   if (tab.kind === 'artifact') {
@@ -202,6 +208,7 @@ export function WorkspaceTabContentAdapter({
         key={tab.id}
         tab={tab}
         onOpenArtifact={onOpenArtifact}
+        onCompose={onCompose}
         onRenameArtifact={onRenameArtifact}
         onSaveDraft={onSaveArtifactDraft}
         onDuplicate={onDuplicateArtifact}

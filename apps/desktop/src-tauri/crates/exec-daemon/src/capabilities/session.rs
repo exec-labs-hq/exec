@@ -130,6 +130,11 @@ impl SessionAuthority {
         state.connection_id.as_deref() == Some(connection_id) && epoch >= state.session_epoch
     }
 
+    /// Proof of the physical native channel remains valid while the person is signed out.
+    pub(crate) fn is_native_connection(&self, connection_id: &str) -> bool {
+        lock(&self.state).connection_id.as_deref() == Some(connection_id)
+    }
+
     pub fn principal(&self) -> Option<VerifiedPrincipal> {
         lock(&self.state).principal.clone()
     }
@@ -142,6 +147,27 @@ impl SessionAuthority {
         (state.connection_id.as_deref() == Some(connection_id))
             .then(|| state.principal.clone())
             .flatten()
+    }
+
+    pub(crate) fn with_native_principal<T>(
+        &self,
+        connection_id: &str,
+        principal: &VerifiedPrincipal,
+        work: impl FnOnce() -> Result<T, ServiceError>,
+    ) -> Result<T, ServiceError> {
+        let state = self.state.try_lock().map_err(|_| {
+            ServiceError::new(
+                "native_settings_busy",
+                "Exec is applying another change. Try again.",
+                true,
+            )
+        })?;
+        if state.connection_id.as_deref() != Some(connection_id)
+            || state.principal.as_ref() != Some(principal)
+        {
+            return Err(signed_out());
+        }
+        work()
     }
 
     pub fn accept_credential(

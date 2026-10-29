@@ -1,13 +1,18 @@
 export { useDelegatedWorkerTabs } from './workspace/useDelegatedWorkerTabs.js';
+export { workerTerminalTabInput } from './workspace/workerTerminalTab.js';
+export { bindWorkerChatTab, openWorkerChatTab } from './workspace/workerChatTab.js';
+export { ManagedWorkerState } from './components/ManagedWorkerState.js';
+export { WorkerOutcomeCard, type WorkerOutcomeCardProps } from './components/WorkerOutcomeCard.js';
 export { ActivityCard } from './components/ActivityCard.js';
-export { workingCount } from './model/contracts.js';
+export { workerChatSessionId, workingCount } from './model/contracts.js';
 export { OrchestrationContextBar } from './components/OrchestrationContextBar.js';
 export { OrchestrationContextBarHost } from './components/OrchestrationContextBarHost.js';
 export { ContextDetailModal } from './components/ContextDetailModal.js';
 export { StopConfirmationDialog } from './components/StopConfirmationDialog.js';
 export { OrchestrationTreePanel } from './components/OrchestrationTreePanel.js';
+export { OrchestrationPanelSlot } from './components/OrchestrationPanelSlot.js';
 export { TreeRow } from './components/TreeRow.js';
-export { WorkerDelegationPopover } from './components/WorkerDelegationPopover.js';
+export { WorkerListPopover } from './components/WorkerListPopover.js';
 export { WorkerTabBadge } from './components/WorkerTabBadge.js';
 export { WorkerTabParentLink } from './components/WorkerTabParentLink.js';
 export type { OrchestrationContextBarHostProps } from './components/OrchestrationContextBarHost.js';
@@ -22,6 +27,7 @@ export {
   useWorkerForConversation,
 } from './runtime/useOrchestration.js';
 export type { WorkerParentLink } from './runtime/useOrchestration.js';
+export { useConversationSwarm } from './runtime/useConversationSwarm.js';
 export {
   orchestrationBuiltinRoles,
   orchestrationDeleteRole,
@@ -31,6 +37,15 @@ export {
   orchestrationSaveRole,
 } from './api/roles.js';
 export { orchestrationGetSettings, orchestrationUpdateSettings } from './api/settings.js';
+export {
+  orchestrationChildrenPage,
+  orchestrationMessagesList,
+  orchestrationRaiseRunBudget,
+  orchestrationSendMessage,
+} from './api/messages.js';
+export { orchestrationSaveAdhocAsRole } from './api/roles.js';
+export { orchestrationThreadSessions, orchestrationThreadSessionSeen } from './api/sessions.js';
+export type { SessionCounts, SessionRow, SessionStatus, ThreadSessions } from './model/sessions.js';
 export {
   orchestrationDeleteSkill,
   orchestrationInstallSkills,

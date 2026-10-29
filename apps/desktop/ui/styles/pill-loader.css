@@ -1,0 +1,76 @@
+/* Pill loader: the app icon's pill with two eyes, used while an agent works.
+   One 7.2s loop: the eyes look around together, both blink once, the right eye winks,
+   then the left eye winks. Motion is transform-only. Under reduced motion the pill
+   rests with its eyes open. */
+.pill-loader-eyes,
+.pill-loader-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.pill-loader-eyes {
+  animation: pill-loader-look 7200ms var(--motion-ease-standard) infinite;
+}
+.pill-loader-eye-left {
+  animation: pill-loader-wink-left 7200ms ease-in-out infinite;
+}
+.pill-loader-eye-right {
+  animation: pill-loader-wink-right 7200ms ease-in-out infinite;
+}
+@keyframes pill-loader-look {
+  0%,
+  6% {
+    transform: translate(0, 0);
+  }
+  12%,
+  22% {
+    transform: translate(-2.6px, 0);
+  }
+  28%,
+  38% {
+    transform: translate(2.6px, -1px);
+  }
+  44%,
+  50% {
+    transform: translate(0, 1.2px);
+  }
+  56%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+/* Both eyes blink at 52%, the left eye winks alone at 86%. */
+@keyframes pill-loader-wink-left {
+  0%,
+  50%,
+  54%,
+  82%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+  52%,
+  86% {
+    transform: scaleY(0.1);
+  }
+}
+/* Both eyes blink at 52%, the right eye winks alone at 68%. */
+@keyframes pill-loader-wink-right {
+  0%,
+  50%,
+  54%,
+  64%,
+  72%,
+  100% {
+    transform: scaleY(1);
+  }
+  52%,
+  68% {
+    transform: scaleY(0.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-loader-eyes,
+  .pill-loader-eye {
+    animation: none;
+  }
+}

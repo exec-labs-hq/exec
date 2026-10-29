@@ -11,6 +11,7 @@ export const CORE_EVENT_MANIFEST = [
   { event: "harness:storage-health", delivery: 'owner-stream', scope: 'principal' },
   { event: "exec://loop-run-changed", delivery: 'durable-state', scope: 'principal' },
   { event: "exec://orchestration-changed", delivery: 'durable-state', scope: 'principal' },
+  { event: "exec://orchestration-message", delivery: 'durable-state', scope: 'principal' },
   { event: "pty-exit", delivery: 'owner-stream', scope: 'owner' },
   { event: "pty-data", delivery: 'owner-stream', scope: 'owner' },
 ] as const;

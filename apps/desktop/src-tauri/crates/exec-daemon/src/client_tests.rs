@@ -12,13 +12,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use exec_domain::event_sink::{EventScope, EventSink};
-use exec_domain::orchestration::delegation::WorkerDelegationRequest;
 use exec_domain::store::orchestration::{
     AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
 };
 use exec_domain::SubscriberId;
 
-use crate::client::{connect, connect_delegated, DaemonClientError};
+use crate::client::{connect, DaemonClientError};
 use crate::supervise::Shutdown;
 use crate::wire::WirePrincipal;
 
@@ -206,7 +205,7 @@ fn the_client_reports_an_unauthorized_channel() {
 }
 
 #[test]
-fn a_user_stop_scope_returns_durable_stopping_before_the_scheduler_settles_the_target() {
+fn a_user_stop_scope_returns_durable_stopping_before_the_sweeper_settles_the_target() {
     let root = scratch_root();
     let daemon = crate::boot::boot(&root).expect("boot");
     let socket_path = daemon.socket_path.clone();
@@ -261,10 +260,10 @@ fn a_user_stop_scope_returns_durable_stopping_before_the_scheduler_settles_the_t
             .expect("pending operations")
             .len(),
         1,
-        "the accepted command remains observable until the daemon scheduler executes it"
+        "the accepted command remains observable until the daemon sweeper executes it"
     );
 
-    crate::dispatch::orchestration::wake::pump_wakes(&services);
+    crate::dispatch::orchestration::lifecycle::pump_stop_operations(&services);
     assert_eq!(
         services
             .store
@@ -281,80 +280,6 @@ fn a_user_stop_scope_returns_durable_stopping_before_the_scheduler_settles_the_t
         .is_empty());
 
     drop(client);
-    shutdown.request();
-    server.join().expect("server drains and returns");
-}
-
-#[test]
-fn a_delegated_client_can_inspect_only_its_own_worker() {
-    let root = scratch_root();
-    let daemon = crate::boot::boot(&root).expect("boot");
-    let socket_path = daemon.socket_path.clone();
-    let token = daemon.token.value().to_owned();
-    let services = daemon.services.clone();
-    let (worker_id, run_id) = seed_delegated_worker(services.store.as_ref());
-    let issued = services
-        .delegations
-        .issuer(principal().into_verified(), None)
-        .issue(WorkerDelegationRequest {
-            user_id: "user-1".to_owned(),
-            worker_id: worker_id.clone(),
-            generation: 1,
-            run_id,
-            run_dir: "/tmp/exec-run-1".to_owned(),
-            thread_id: "thread-1".to_owned(),
-            parent_conversation_id: "parent-1".to_owned(),
-            conversation_id: Some("worker-1".to_owned()),
-            may_delegate: false,
-        })
-        .expect("issue capability");
-
-    let shutdown = Shutdown::new();
-    let serve_shutdown = shutdown.clone();
-    let server = thread::spawn(move || {
-        crate::transport::local::serve(daemon, serve_shutdown).expect("serve");
-    });
-
-    wait_for_socket(&socket_path);
-    let shell = connect(&socket_path, &token, principal()).expect("shell connects");
-    let worker = connect_delegated(&socket_path, &issued.capability).expect("worker connects");
-    let status = worker
-        .call(
-            "orchestration_get_thread",
-            serde_json::json!({}),
-            "status",
-            5000,
-        )
-        .expect("worker status succeeds");
-    assert_eq!(status["worker"]["id"], worker_id);
-    assert!(status.get("workers").is_none());
-    let forged = worker
-        .call(
-            "orchestration_stop_worker",
-            serde_json::json!({ "worker_id": "another-worker" }),
-            "forged-stop",
-            5000,
-        )
-        .expect_err("a worker id in a payload cannot choose the stop target");
-    assert_eq!(error_code(&forged), "unauthorized");
-    for (operation, payload) in [
-        (
-            "orchestration_stop_preview",
-            serde_json::json!({ "worker_id": worker_id.clone() }),
-        ),
-        (
-            "orchestration_stop_scope",
-            serde_json::json!({ "worker_id": worker_id.clone(), "tree_version": "forged" }),
-        ),
-    ] {
-        let refusal = worker
-            .call(operation, payload, operation, 5000)
-            .expect_err("a delegated worker cannot issue a broad stop command");
-        assert_eq!(error_code(&refusal), "unauthorized");
-    }
-
-    drop(worker);
-    drop(shell);
     shutdown.request();
     server.join().expect("server drains and returns");
 }

@@ -43,7 +43,6 @@ test('Tauri declares every staged executable input', async () => {
   const config = JSON.parse(await readFile(pathname, 'utf8'));
   assert.deepEqual(config.bundle.externalBin, [
     'binaries/execd',
-    'binaries/execctl',
     'binaries/exec-mcp',
     'binaries/exec-memoryd',
     'binaries/exec-memory-ingest',

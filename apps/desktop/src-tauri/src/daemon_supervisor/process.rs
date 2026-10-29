@@ -9,10 +9,18 @@ use tauri::{Emitter, Manager};
 
 use super::{
     effects, engine_unavailable, incompatible_engine, DaemonSupervisor, NativeCredentials,
-    CONNECT_RETRY, CONNECT_TIMEOUT,
+    CONNECT_RETRY, CONNECT_TIMEOUT, UPGRADE_CONNECT_TIMEOUT,
 };
 
 const INCOMPATIBLE_PEER_GRACE: Duration = Duration::from_secs(3);
+
+fn connect_budget(requires_upgrade: bool) -> Duration {
+    if requires_upgrade {
+        UPGRADE_CONNECT_TIMEOUT
+    } else {
+        CONNECT_TIMEOUT
+    }
+}
 
 enum ConnectionFailure {
     Unavailable,
@@ -41,8 +49,11 @@ impl DaemonSupervisor {
             },
             Err(ConnectionFailure::Unavailable) => {}
         }
+        let upgrading =
+            exec_domain::store::Store::requires_upgrade(&self.data_root.join("exec.db"))
+                .unwrap_or(false);
         self.start_process()?;
-        let deadline = Instant::now() + CONNECT_TIMEOUT;
+        let deadline = Instant::now() + connect_budget(upgrading);
         while Instant::now() < deadline {
             match self.connect_live() {
                 Ok(()) => return Ok(()),
@@ -189,7 +200,10 @@ mod tests {
     use exec_daemon::client::DaemonClientError;
     use exec_protocol::{TerminalError, TerminalErrorCode};
 
-    use super::{classify_connection_error, ConnectionFailure};
+    use super::{
+        classify_connection_error, connect_budget, ConnectionFailure, CONNECT_TIMEOUT,
+        UPGRADE_CONNECT_TIMEOUT,
+    };
 
     #[test]
     fn a_protocol_mismatch_has_a_distinct_recovery_path() {
@@ -210,5 +224,12 @@ mod tests {
             classify_connection_error(DaemonClientError::Transport("closed".into())),
             ConnectionFailure::Unavailable
         ));
+    }
+
+    #[test]
+    fn store_upgrades_receive_extended_daemon_connect_budget() {
+        assert_eq!(connect_budget(false), CONNECT_TIMEOUT);
+        assert_eq!(connect_budget(true), UPGRADE_CONNECT_TIMEOUT);
+        assert!(connect_budget(true) > connect_budget(false));
     }
 }

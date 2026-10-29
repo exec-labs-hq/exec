@@ -13,7 +13,7 @@ import type {
  *    on send.
  * 2. Otherwise the open conversation's agent, which is immutable once bound.
  * 3. Otherwise, for an unbound draft only, the agent this person last sent to,
- *    and failing that the first available one. Someone who configured an agent
+ *    and failing that OpenCode when available, then the first available one. Someone who configured an agent
  *    has already made this choice; making them make it again on every new chat
  *    is the bug, not the safeguard.
  *
@@ -42,6 +42,7 @@ export function resolveHarnessId({
   // A remembered agent is a hint, never an authority: a tool can be uninstalled
   // between sessions, and a stored id is not evidence that it still exists.
   if (available(lastUsedHarnessId)) return lastUsedHarnessId;
+  if (available('opencode')) return 'opencode';
   return inventory[0]?.harnessId ?? null;
 }
 

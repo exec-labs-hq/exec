@@ -21,6 +21,7 @@ import { ArtifactStatusStrip } from './ArtifactStatusStrip.js';
 export function ArtifactView({
   tab,
   onOpenArtifact,
+  onCompose,
   onRenameArtifact,
   onSaveDraft,
   onDuplicate,
@@ -138,7 +139,7 @@ export function ArtifactView({
           />
         </div>
       )}
-      {isEmpty && <ArtifactEmptyState onOpenPicker={openPicker} />}
+      {isEmpty && <ArtifactEmptyState onOpenPicker={openPicker} onCompose={onCompose} />}
       {hasContent && snapshot && selectedFile && (
         <ArtifactFileViewer folder={snapshot.folder} path={selectedFile} readFile={session.readFile} onClose={() => setSelectedFile(null)} />
       )}

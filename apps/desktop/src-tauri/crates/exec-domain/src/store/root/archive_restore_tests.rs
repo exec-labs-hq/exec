@@ -1,6 +1,4 @@
-use crate::orchestration::wake::{
-    decide, WakeDecision, WakeReason, WakeSkip, MAX_AUTONOMOUS_WAKES,
-};
+use crate::orchestration::wake::MAX_AUTONOMOUS_WAKES;
 use crate::store::tests::store_with_conversation;
 
 #[test]
@@ -24,25 +22,25 @@ fn restored_runs_require_human_resume_even_with_outstanding_workers() {
         store
             .restore_archived_thread("user-1", "thread-1", "snapshot", "/tmp/thread-1")
             .unwrap();
-        let now = chrono::Utc::now().timestamp_millis();
-        let candidates = store.wake_candidates(10, now).unwrap();
-        assert_eq!(candidates.len(), 1);
-        let candidate = &candidates[0];
-        assert!(candidate.inputs.has_outstanding_work);
-        assert!(candidate.inputs.parent_gone);
-        assert!(candidate.paused_at_ms.is_some());
-        assert!(candidate.inputs.autonomous_wakes >= MAX_AUTONOMOUS_WAKES);
-        assert_eq!(
-            decide(&candidate.inputs),
-            WakeDecision::Skip(WakeSkip::AwaitingHuman)
-        );
+        let paused = || -> (Option<i64>, i64) {
+            store
+                .lock_connection()
+                .unwrap()
+                .query_row(
+                    "SELECT paused_at_ms,wakes_in_window FROM orchestration_parent_wakes
+                     WHERE run_id='run-1'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+        };
+        let (paused_at_ms, wakes_in_window) = paused();
+        assert!(paused_at_ms.is_some());
+        assert!(wakes_in_window >= MAX_AUTONOMOUS_WAKES);
 
         // The ordinary human resume action releases the existing wake gate.
-        store.resume_parent_wakes("run-1", now + 1).unwrap();
-        let resumed = store.wake_candidates(10, now + 1).unwrap();
-        assert_eq!(
-            decide(&resumed[0].inputs),
-            WakeDecision::Wake(WakeReason::ParentGone)
-        );
+        let now = chrono::Utc::now().timestamp_millis();
+        assert!(store.resume_parent_wakes("run-1", now).unwrap());
+        assert_eq!(paused(), (None, 0));
     }
 }

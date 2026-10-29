@@ -99,13 +99,14 @@ test('keeps scroll semantics, slots, paging anchor, jump, and recovery callbacks
 
 test('keeps recovery, loading, working, and empty presentation distinct', async () => {
   await render({ resumeState: 'failed', onStartNewChat: callbacks.onStartNewChat });
-  expect(host.textContent).toContain('This chat is still available to read. Send a message to try again.');
+  expect(host.textContent).not.toContain('This chat is still available to read. Send a message to try again.');
 
   await render({ initialLoading: true });
   expect(host.textContent).not.toContain('Ready when you are');
 
   await render({ isWorking: true });
-  expect(host.textContent).toContain('Working');
+  expect(host.querySelector('[role="status"]')?.textContent).toBe('Working');
+  expect(host.querySelector('[role="status"] svg')?.getAttribute('aria-hidden')).toBe('true');
   expect(host.textContent).not.toContain('Ready when you are');
 
   await render();

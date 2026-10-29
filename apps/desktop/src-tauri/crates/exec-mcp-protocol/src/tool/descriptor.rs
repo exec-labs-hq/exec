@@ -28,6 +28,33 @@ pub enum Effect {
 pub enum Scope {
     /// Only a conversation whose capability names a Run.
     LoopRun,
+    /// Only a conversation that may take part in a swarm: message, read status,
+    /// and wait. A finished worker keeps only [`ORCHESTRATION_READBACK_TOOL`].
+    OrchestrationMember,
+    /// Only a conversation that may also start, stop, and lease for workers.
+    OrchestrationDelegate,
+}
+
+/// The one orchestration tool a finished worker's `readback` access still permits,
+/// so a repeat of its own result finds its stored receipt and nothing else.
+pub const ORCHESTRATION_READBACK_TOOL: &str = "orchestration_send";
+
+/// How a call is admitted. A tool is one or the other for its whole life.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolClass {
+    /// Runs briefly and counts against the hub's in-flight limit.
+    #[default]
+    Call,
+    /// Blocks for a long time doing nothing, such as waiting for a message. It
+    /// draws from its own pool, so agents that wait never starve ordinary tools.
+    Parked,
+}
+
+impl ToolClass {
+    pub fn is_call(&self) -> bool {
+        *self == Self::Call
+    }
 }
 
 /// One tool, as a provider declares it.
@@ -48,6 +75,9 @@ pub struct ToolDescriptor {
     /// Calls of this tool the hub runs at once across all sessions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_in_flight: Option<u32>,
+    /// Which pool admits a call of this tool; ordinary calls when absent.
+    #[serde(default, skip_serializing_if = "ToolClass::is_call")]
+    pub class: ToolClass,
     /// `None` is a tool any local agent session may call.
     #[serde(skip)]
     pub scope: Option<Scope>,

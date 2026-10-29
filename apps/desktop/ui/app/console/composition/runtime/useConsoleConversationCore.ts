@@ -53,6 +53,9 @@ export function useConsoleConversationCore({ root, shell, workspace }: ConsoleCo
     setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,
     setRouteDirect: root.setRouteDirect,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    setWorkspaceSplit: workspace.setWorkspaceSplit,
+    setActiveTaskConversationId: root.taskRuntimeState.setActiveTaskConversationId,
     warmManagedConversationWhenIdle,
   });
   // The conversation, not the tab, owns its agent and model. This also repairs

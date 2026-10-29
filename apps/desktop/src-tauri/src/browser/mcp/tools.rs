@@ -47,6 +47,7 @@ pub(super) fn call(
         return Err("Tool arguments must be an object.".to_owned().into());
     };
     reject_extra_arguments(name, arguments)?;
+    crate::mcp_effect::check().map_err(|error| error.message)?;
     match name {
         "browser_open" => tabs::open(app, agent_tabs, session, required_string(arguments, "url")?)
             .map_err(|error| match error {
@@ -62,6 +63,7 @@ pub(super) fn call(
                     .map_err(BrowserToolError::from);
             }
             let _turn = tab.take_turn();
+            crate::mcp_effect::check().map_err(|error| error.message)?;
             on_page(app, &tab.label, name, arguments).map_err(BrowserToolError::from)
         }
     }

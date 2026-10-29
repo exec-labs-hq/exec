@@ -133,9 +133,11 @@ impl Store {
     ) -> Result<Vec<LedgerItem>, LedgerError> {
         let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let mut statement = guard.prepare(
+            // The columns of `LedgerItem::COLUMNS`, qualified because the joins below share names.
             "SELECT item.id, item.sequence, item.source, item.kind, item.turn_id, \
                     item.parent_item_id, item.text_content, item.payload_json, \
-                    item.content_sha256, item.created_at,item.recovered,item.post_settlement \
+                    item.content_sha256, item.created_at, item.recovered, \
+                    item.post_settlement, item.content_origin \
              FROM conversation_search_fts AS fts \
              JOIN conversation_items AS item ON item.rowid = fts.rowid \
              JOIN conversations AS conversation ON conversation.id = item.conversation_id \
@@ -151,24 +153,7 @@ impl Store {
              LIMIT ?3",
         )?;
         let items = statement
-            .query_map(params![query, user_id, limit], |row| {
-                Ok(LedgerItem {
-                    id: row.get(0)?,
-                    sequence: row.get(1)?,
-                    source: row.get(2)?,
-                    kind: row.get(3)?,
-                    turn_id: row.get(4)?,
-                    parent_item_id: row.get(5)?,
-                    text_content: row.get(6)?,
-                    payload_json: row.get(7)?,
-                    content_sha256: row.get(8)?,
-                    created_at: row.get(9)?,
-                    recovered: row.get::<_, i64>(10)? == 1,
-                    post_settlement: row.get::<_, i64>(11)? == 1,
-                    content_blocks: Vec::new(),
-                    content_blocks_truncated: false,
-                })
-            })?
+            .query_map(params![query, user_id, limit], LedgerItem::from_row)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(items)
     }

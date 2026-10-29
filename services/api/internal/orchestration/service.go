@@ -27,15 +27,14 @@ func (s *Service) GetSettings(ctx context.Context, orgID string) (Settings, erro
 	if !found {
 		return DefaultSettings(), nil
 	}
-	return settings.clamp(), nil
+	return settings, nil
 }
 
 func (s *Service) SaveSettings(ctx context.Context, orgID string, in Settings) (Settings, error) {
-	clamped := in.clamp()
-	if err := s.repo.UpsertSettings(ctx, orgID, clamped); err != nil {
+	if err := s.repo.UpsertSettings(ctx, orgID, in); err != nil {
 		return Settings{}, err
 	}
-	return clamped, nil
+	return in, nil
 }
 
 // ListRoles returns the worker roles this organization created. The built-in

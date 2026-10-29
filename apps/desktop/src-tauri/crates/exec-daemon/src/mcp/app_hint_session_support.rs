@@ -59,6 +59,15 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn start(hub: &Arc<Hub>, capture: &Started, workspace: Option<&str>) -> Self {
+        Self::start_with_token(hub, capture, workspace, None)
+    }
+
+    pub(crate) fn start_with_token(
+        hub: &Arc<Hub>,
+        capture: &Started,
+        workspace: Option<&str>,
+        token: Option<&str>,
+    ) -> Self {
         let (mut agent, server) = UnixStream::pair().unwrap();
         agent
             .set_read_timeout(Some(Duration::from_secs(2)))
@@ -86,7 +95,7 @@ impl Session {
             result.unwrap();
         });
         let mut hello = serde_json::to_vec(&json!({
-            "t": "hello", "v": 1, "workspace_path": workspace,
+            "t": "hello", "v": 1, "workspace_path": workspace, "token": token,
         }))
         .unwrap();
         hello.push(b'\n');

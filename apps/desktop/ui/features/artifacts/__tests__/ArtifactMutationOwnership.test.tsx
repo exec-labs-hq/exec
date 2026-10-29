@@ -20,8 +20,7 @@ let commands: ReturnType<typeof useArtifactTabCommands>;
 const original = newArtifactTab({ artifactId: 'art_1', slug: 'flow', threadId: 'a', title: 'Flow', versionId: 'v1' });
 
 function Harness({ accountId = 'one' }: { accountId?: string }) {
-  tabs = useWorkspaceTabsRuntime({ navigation: { setRouteDirect: vi.fn(), setActiveTaskConversationId: vi.fn() },
-    workspace: { setValue: vi.fn() } });
+  tabs = useWorkspaceTabsRuntime({ navigation: { setRouteDirect: vi.fn(), setActiveTaskConversationId: vi.fn() } });
   const options = { ...tabs, accountId, setRouteDirect: vi.fn(), setWorkspaceRailVisibility: vi.fn(),
     setWorkspaceSplit: vi.fn(), onError: vi.fn() };
   commands = useArtifactTabCommands(options);

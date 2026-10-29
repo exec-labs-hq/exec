@@ -25,7 +25,7 @@ pub(super) async fn register_path(
     .map_err(|_| db_error())?
     .map_err(|_| db_error())?
     {
-        prepare_file_control_files(canonical.clone()).await?;
+        prepare_runs_ignore_rule(canonical.clone()).await?;
         return Ok(existing);
     }
 
@@ -87,7 +87,7 @@ pub(super) async fn build_and_persist_repository(
     )
     .await
     .map_err(|failure| *failure.error)?;
-    prepare_file_control_files(canonical.to_path_buf()).await?;
+    prepare_runs_ignore_rule(canonical.to_path_buf()).await?;
     let now = chrono::Utc::now().timestamp();
     let repository = Repository {
         id: uuid::Uuid::new_v4().to_string(),
@@ -116,14 +116,12 @@ pub(super) async fn build_and_persist_repository(
     Ok(repository)
 }
 
-async fn prepare_file_control_files(root: PathBuf) -> Result<(), ServiceError> {
-    tokio::task::spawn_blocking(move || {
-        crate::exec::file_channel::ensure_file_control_ignore_rule(&root)
-    })
-    .await
-    .map_err(|_| ServiceError::internal())?
-    .map(|_| ())
-    .map_err(|_| io_error("Exec could not prepare the repository files."))
+async fn prepare_runs_ignore_rule(root: PathBuf) -> Result<(), ServiceError> {
+    tokio::task::spawn_blocking(move || crate::exec::runs::ignore::ensure_runs_ignore_rule(&root))
+        .await
+        .map_err(|_| ServiceError::internal())?
+        .map(|_| ())
+        .map_err(|_| io_error("Exec could not prepare the repository files."))
 }
 
 #[cfg(test)]
@@ -136,7 +134,7 @@ mod tests {
         std::fs::create_dir_all(root.join(".exec")).unwrap();
         std::fs::write(root.join(".exec/.gitignore"), "user-owned/\n").unwrap();
 
-        prepare_file_control_files(root.clone())
+        prepare_runs_ignore_rule(root.clone())
             .await
             .expect("registration bootstrap");
 

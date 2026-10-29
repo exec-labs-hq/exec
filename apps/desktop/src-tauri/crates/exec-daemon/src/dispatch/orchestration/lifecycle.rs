@@ -1,4 +1,4 @@
-//! Worker recovery, stop, messaging, and parent-controlled run decisions.
+//! Worker recovery, stop, and parent-controlled run decisions.
 
 use exec_domain::cloud_api::orchestration as cloud;
 use exec_domain::orchestration::{self, events::notify_changed_with_sink};
@@ -6,12 +6,9 @@ use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::{StopOperation, STOP_OPERATION_STALE};
 use serde::{Deserialize, Serialize};
 
-use super::support::{active_org, limits_from, resolve_role, skill_body_for, store_error};
+use super::support::{active_org, limits_from, resolve_role, store_error};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
-
-#[path = "lifecycle/delivery.rs"]
-mod delivery;
 
 pub(super) fn dispatch(
     services: &Services,
@@ -24,13 +21,6 @@ pub(super) fn dispatch(
         "orchestration_stop_preview" => stop_preview(services, context, decode(payload)?),
         "orchestration_stop_scope" => stop_scope(services, context, decode(payload)?),
         "orchestration_stop_worker" => stop_worker(services, context, decode(payload)?),
-        "orchestration_send_worker_message" => {
-            delivery::send_worker_message(services, context, decode(payload)?)
-        }
-        "orchestration_report_worker" => {
-            delivery::report_worker(services, context, decode(payload)?)
-        }
-        "orchestration_ask_parent" => delivery::ask_parent(services, context, decode(payload)?),
         "run_acknowledge" => acknowledge_run(services, context, decode(payload)?),
         "run_resume_wakes" => resume_wakes(services, context, decode(payload)?),
         other => Err(super::super::support::unsupported(other)),
@@ -49,32 +39,30 @@ fn retry_worker(
         .worker_scope(&user_id, &args.worker_id)
         .map_err(store_error)?
         .ok_or_else(worker_unavailable)?;
-    let role =
-        resolve_role(services, organization_id, &scope.role_id)?.ok_or_else(role_unavailable)?;
+    let role = match services
+        .store
+        .worker_snapshot_role(&args.worker_id)
+        .map_err(store_error)?
+    {
+        Some(role) => role,
+        None => {
+            resolve_role(services, organization_id, &scope.role_id)?.ok_or_else(role_unavailable)?
+        }
+    };
     let settings = services.runtime.block_on(cloud::get_settings(
         services.cloud.as_ref(),
         organization_id,
     ))?;
-    let skill_body = skill_body_for(services, organization_id, role.skill_id.as_deref())?;
-    to_json(
-        &services.runtime.block_on(orchestration::retry_worker(
-            services.events.as_ref(),
-            services.harness.clone(),
-            services.store.clone(),
-            services.tasks.clone(),
-            Some(
-                services
-                    .delegations
-                    .issuer(context.principal.clone(), context.delegated_actor.clone()),
-            ),
-            user_id,
-            args.worker_id,
-            role,
-            limits_from(settings),
-            skill_body,
-            args.candidate_position,
-        ))?,
-    )
+    to_json(&services.runtime.block_on(orchestration::retry_worker(
+        services.events.as_ref(),
+        &services.swarm,
+        services.store.clone(),
+        user_id,
+        args.worker_id,
+        role,
+        limits_from(settings),
+        args.candidate_position,
+    ))?)
 }
 
 fn stop_worker(
@@ -91,16 +79,6 @@ fn stop_worker(
         context.principal.user_id.clone(),
         worker_id.clone(),
     ))?;
-    if let Some(scope) = services
-        .store
-        .worker_scope(&context.principal.user_id, &worker_id)
-        .map_err(store_error)?
-    {
-        services
-            .delegations
-            .revoke_worker(&worker_id, scope.generation);
-    }
-    super::delegation::pump_queue(services, context);
     pump_stop_operations(services);
     to_json(&())
 }
@@ -134,7 +112,7 @@ fn stop_scope(
     // The accepted intent is the durable user-visible boundary.  Return it
     // before the bounded executor runs so every reader can project `stopping`
     // from the operation rather than jumping optimistically from working to
-    // stopped.  The daemon-owned wake scheduler pumps this operation even if
+    // stopped.  The daemon-owned stop sweeper pumps this operation even if
     // the requester disconnects or the process restarts.
     notify_changed_with_sink(services.events.as_ref(), &started.operation.thread_id);
     to_json(&started)
@@ -173,15 +151,13 @@ fn execute_stop_operation(services: &Services, operation: &StopOperation) {
             }
         };
         if scope.generation != target.generation
-            || !matches!(scope.attempt_state.as_str(), "admitting" | "running")
+            || !matches!(
+                scope.attempt_state.as_str(),
+                "admitting" | "running" | "failed"
+            )
         {
             continue;
         }
-        // Revoke before the bounded runtime close so a worker cannot issue a
-        // later durable command during the cancellation grace period.
-        services
-            .delegations
-            .revoke_worker(&target.worker_id, target.generation);
         if let Err(error) = services.runtime.block_on(orchestration::stop_worker(
             services.events.as_ref(),
             services.harness.clone(),
@@ -200,7 +176,18 @@ fn execute_stop_operation(services: &Services, operation: &StopOperation) {
         .store
         .complete_stop_operation(&operation.operation_id, services.now_ms())
     {
-        Ok(true) => notify_changed_with_sink(services.events.as_ref(), &operation.thread_id),
+        Ok(true) => {
+            // What the stopped agents held is free, so whatever waited for it may start.
+            let _ = services.swarm.reap_worktrees(services.now_ms());
+            if services
+                .swarm
+                .dispatch(&operation.run_id, services.now_ms())
+                .is_err()
+            {
+                eprintln!("[execd] dispatch after a stop failed");
+            }
+            notify_changed_with_sink(services.events.as_ref(), &operation.thread_id)
+        }
         Ok(false) => {}
         Err(_) => eprintln!("[execd] durable stop operation completion failed"),
     }
@@ -260,10 +247,6 @@ fn resume_wakes(
         .map_err(store_error)?;
     if resumed {
         notify_changed_with_sink(services.events.as_ref(), &args.thread_id);
-        // Continue is an explicit approval for another bounded batch. Run a
-        // pass now so a Loop whose parent disappeared starts recovery without
-        // waiting for the next heartbeat.
-        super::wake::pump_wakes(services);
     }
     to_json(&resumed)
 }

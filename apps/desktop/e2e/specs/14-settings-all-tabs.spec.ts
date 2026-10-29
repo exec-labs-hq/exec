@@ -81,6 +81,12 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     await expect(settingsRegion.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('harness_inventory').length).toBeGreaterThan(0);
 
+    await settingsRegion.getByRole('tab', { name: 'MCP connections', exact: true }).click();
+    await expect(settingsRegion.getByRole('heading', { name: 'MCP connections', exact: true })).toBeVisible();
+    await expect.poll(() => tauriHost.getInvocations('user_mcp_server_list').length).toBeGreaterThan(0);
+    await settingsRegion.getByRole('radio', { name: 'Exec in other apps', exact: true }).click();
+    await expect.poll(() => tauriHost.getInvocations('mcp_client_list').length).toBeGreaterThan(0);
+
     // Generation tab
     await settingsRegion.getByRole('tab', { name: 'Generation', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: /Image & Video|Generation/i }).first()).toBeVisible();

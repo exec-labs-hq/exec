@@ -13,6 +13,7 @@ impl Store {
         include_archived: bool,
     ) -> Result<WorkspaceStore, String> {
         let connection = self.lock_connection()?;
+        let _ = crate::store::conversations::heal_attached_placeholder_titles(&connection);
         let mut repositories_statement = connection
             .prepare(
                 "SELECT id,name,path,base_branch,origin,remote_url,color,avatar_url,created_at,updated_at \

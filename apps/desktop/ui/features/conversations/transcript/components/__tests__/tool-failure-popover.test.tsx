@@ -35,7 +35,7 @@ test('the error control opens actual output beyond the preview without toggling 
     const dialog = document.querySelector('[role="dialog"][aria-label="Tool error"]');
     expect(dialog?.textContent).toContain('Recorded output');
     expect(dialog?.textContent).toContain('cat: contract.md: No such file or directory');
-    expect(disclosure?.getAttribute('aria-expanded')).toBe('true');
+    expect(disclosure?.getAttribute('aria-expanded')).toBe('false');
     const original = block().storage;
     expect(dialog?.querySelector('pre')?.textContent).toBe(original.kind === 'inline_text' ? original.text : '');
     expect(dialog?.querySelector('[aria-label="Error content"]')?.getAttribute('tabindex')).toBe('0');

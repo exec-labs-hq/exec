@@ -44,6 +44,7 @@
 mod agent_tools;
 mod artifacts;
 mod auth;
+mod mcp_effect;
 // Native child-webview surface behind the built-in Browser tab.
 mod browser;
 // Computer Use mirror surface, screen capture, and telemetry.

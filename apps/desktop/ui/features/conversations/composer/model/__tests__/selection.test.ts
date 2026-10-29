@@ -43,6 +43,16 @@ test('model selection uses the catalog default before its first available model'
   expect(defaultModel(null)).toBeNull();
 });
 
+test('new chats prefer OpenCode while explicit choices and saved conversations retain their agent', () => {
+  const inventory = [harness('codex'), harness('opencode'), harness('pi')];
+  const input = { picked: null, conversationHarnessId: null, lastUsedHarnessId: null, boundToConversation: false, inventory };
+  expect(resolveHarnessId(input)).toBe('opencode');
+  expect(resolveHarnessId({ ...input, picked: 'pi' })).toBe('pi');
+  expect(resolveHarnessId({ ...input, lastUsedHarnessId: 'pi' })).toBe('pi');
+  expect(resolveHarnessId({ ...input, conversationHarnessId: 'codex', boundToConversation: true })).toBe('codex');
+  expect(resolveHarnessId({ ...input, inventory: [harness('pi')] })).toBe('pi');
+});
+
 test('slash matching is case-insensitive and closes after an argument begins', () => {
   const commands = [command('/status', 'Status'), command('/restart', 'Restart session')];
 

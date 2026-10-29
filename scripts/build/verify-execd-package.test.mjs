@@ -23,7 +23,6 @@ test('package verification uses only the signed bundle locations', () => {
   assert.deepEqual(paths.executables, [
     '/Applications/Exec.app/Contents/MacOS/app-native',
     '/Applications/Exec.app/Contents/MacOS/execd',
-    '/Applications/Exec.app/Contents/MacOS/execctl',
     '/Applications/Exec.app/Contents/MacOS/exec-mcp',
     '/Applications/Exec.app/Contents/MacOS/exec-memoryd',
     '/Applications/Exec.app/Contents/MacOS/exec-memory-ingest',

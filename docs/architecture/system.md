@@ -43,7 +43,6 @@ Exec is an AI-first native desktop execution environment designed for developers
   - `exec-domain`: Core business domain models, SQLite ledger, transaction history, and event bus.
   - `exec-daemon`: Local process supervisor and daemon coordinator.
   - `exec-protocol`: Generated serde schemas for IPC contracts between TypeScript and Rust.
-  - `exec-cli`: Local developer CLI (`execctl`).
   - `exec-fatal-record`: High-reliability crash recording and fatal diagnostic reporting.
   - `exec-mcp-protocol`, `exec-mcp-hub`, `exec-mcp`: Agent tools over MCP (wire contract, execd's hub, and the stdio program every agent launches). See `docs/contracts/mcp.md`.
   - `exec-memoryd`, `exec-memory-protocol`: Supervised memory child, file-authoritative notes and memory runtime tables in the existing `exec.db`. See [`memory.md`](memory.md).

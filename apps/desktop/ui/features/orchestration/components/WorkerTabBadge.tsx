@@ -14,7 +14,7 @@ import { OrchestrationGlyph } from '../../../components/icons/index.js';
 import { type RunView, type WorkerView } from '../model/contracts.js';
 import { orchestrationRunTree } from '../model/tree.js';
 import { useRunForParent, useWorkerForConversation } from '../runtime/useOrchestration.js';
-import { WorkerDelegationPopover } from './WorkerDelegationPopover.js';
+import { WorkerListPopover } from './WorkerListPopover.js';
 
 const HOVER_CLOSE_DELAY_MS = 120;
 
@@ -119,7 +119,7 @@ export function WorkerTabBadge({
           <span className="sr-only">{workerList.length}</span>
         </button>
       </Tooltip>
-      <WorkerDelegationPopover
+      <WorkerListPopover
         open={open}
         anchor={triggerRef.current}
         workers={workerList}

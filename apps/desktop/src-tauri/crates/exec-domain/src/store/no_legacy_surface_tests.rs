@@ -22,7 +22,12 @@ const ABSENT_TABLES: &[&str] = &[
     "loop_runs",
     "loop_sync_outbox",
     "loop_workspaces",
+    "orchestration_mailbox",
+    "orchestration_processed_requests",
     "orchestration_runs",
+    "orchestration_worker_delivery_outcomes",
+    "orchestration_worker_questions",
+    "orchestration_worker_reports",
     "plan_implementation_worktrees",
     "plan_worktree_bindings",
 ];
@@ -62,6 +67,16 @@ const REMOVED_OPERATIONS: &[&str] = &[
     "orchestration_get_delegation_status",
     "orchestration_list_workers",
     "orchestration_resume_wakes",
+    "orchestration_ask_parent",
+    "orchestration_delegation_catalog",
+    "orchestration_report_worker",
+    "orchestration_send_worker_message",
+    "orchestration_start_delegated_worker",
+    "orchestration_start_ephemeral_worker",
+    "orchestration_start_terminal_worker",
+    "orchestration_start_worker",
+    "orchestration_thread_agents",
+    "run_delegation_status",
 ];
 
 const RETIRED_PHRASES: &[&str] = &[
@@ -92,6 +107,27 @@ const DELETED_PATHS: &[&str] = &[
     "apps/desktop/ui/features/loops/screens/TeamLoops.tsx",
     "apps/desktop/ui/features/plans/api/projector.ts",
     "apps/desktop/ui/features/plans/api/worktrees.ts",
+    // Swarm demolition: the `execctl` CLI, the signed file channel, in-memory
+    // HMAC delegation grants, and the legacy mailbox ledger never return.
+    "apps/desktop/src-tauri/crates/exec-cli",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/delegation",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/delegation.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/harness_stream/session_delegation.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/orchestration/delegation",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/orchestration/delegation.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/orchestration/file_channel",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/orchestration/file_channel.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/dispatch/orchestration/workers.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/file_signing.rs",
+    "apps/desktop/src-tauri/crates/exec-daemon/src/offline_delegation_tests.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/exec/file_channel.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/orchestration/delegation.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/orchestration/managed.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/orchestration/file_channel",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/orchestration/file_channel.rs",
+    "apps/desktop/src-tauri/crates/exec-domain/src/store/orchestration/mailbox.rs",
+    "packages/core/src/harness-host/transport/delegationEnvironment.ts",
+    "packages/core/test/harnessDelegationEnvironment.test.ts",
 ];
 
 const PROTOCOL_ARTIFACTS: &[&str] = &[

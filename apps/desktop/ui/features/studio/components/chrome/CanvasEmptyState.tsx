@@ -3,7 +3,9 @@ import { CanvasGlyph } from "../../../../components/icons/index.js";
 import { ChromeButton } from "./ChromeButton.js";
 
 /** The blank document's small starting point; canvas gestures remain available around it. */
-export function CanvasEmptyState({ onOpen }: { onOpen?: () => void }) {
+export const CANVAS_STARTER_PROMPT = "Design a canvas for ";
+
+export function CanvasEmptyState({ onOpen, onCompose }: { onOpen?: () => void; onCompose?: (prompt: string) => void }) {
   return (
     <section
       aria-label="Empty canvas"
@@ -18,8 +20,13 @@ export function CanvasEmptyState({ onOpen }: { onOpen?: () => void }) {
       <p className="mt-1 type-caption text-muted-foreground">Describe your idea in chat.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {onOpen && (
-          <ChromeButton tone="primary" tooltip="Open a saved canvas" onClick={onOpen}>
+          <ChromeButton tone="primary" size="barText" className="px-3" tooltip="Open a saved canvas" onClick={onOpen}>
             Open Canvas
+          </ChromeButton>
+        )}
+        {onCompose && (
+          <ChromeButton size="barText" className="border border-border px-3 text-foreground interactive-surface" tooltip="Fill the prompt box with an example" onClick={() => onCompose(CANVAS_STARTER_PROMPT)}>
+            Try a prompt
           </ChromeButton>
         )}
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap type-hint normal-case tracking-normal text-muted-foreground">

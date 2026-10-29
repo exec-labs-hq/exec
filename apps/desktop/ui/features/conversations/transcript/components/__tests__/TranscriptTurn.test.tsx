@@ -131,7 +131,7 @@ test('keeps lifecycle, materialized, and legacy outcome copy distinct', () => {
       outputDisposition: 'partial',
     }),
   });
-  expect(catchingUp).not.toContain('Catching up on recent activity');
+  expect(catchingUp).not.toMatch(/catching\s+up/i);
   expect(catchingUp).toContain('Task could not finish');
   expect(catchingUp).toContain('Some saved output is incomplete.');
 

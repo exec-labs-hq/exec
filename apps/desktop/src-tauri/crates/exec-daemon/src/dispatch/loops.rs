@@ -30,7 +30,6 @@ pub(super) fn supports(name: &str) -> bool {
             | "loop_list"
             | "loop_save"
             | "run_acknowledge"
-            | "run_delegation_status"
             | "loop_run_list"
             | "loop_run_get"
             | "run_list_workers"
@@ -63,7 +62,7 @@ pub(super) fn dispatch(
 fn is_orchestration_run_operation(name: &str) -> bool {
     matches!(
         name,
-        "run_acknowledge" | "run_delegation_status" | "run_list_workers" | "run_resume_wakes"
+        "run_acknowledge" | "run_list_workers" | "run_resume_wakes"
     )
 }
 
@@ -79,7 +78,6 @@ mod tests {
             "loop_list",
             "loop_save",
             "run_acknowledge",
-            "run_delegation_status",
             "loop_run_list",
             "loop_run_get",
             "run_list_workers",
@@ -92,16 +90,9 @@ mod tests {
 
     #[test]
     fn run_operations_dispatch_without_legacy_aliases() {
-        for operation in [
-            "run_acknowledge",
-            "run_resume_wakes",
-            "run_delegation_status",
-            "run_list_workers",
-        ] {
+        for operation in ["run_acknowledge", "run_resume_wakes", "run_list_workers"] {
             assert!(is_orchestration_run_operation(operation));
         }
-        assert!(!is_orchestration_run_operation(
-            "orchestration_start_worker"
-        ));
+        assert!(!is_orchestration_run_operation("loop_run_start"));
     }
 }

@@ -57,13 +57,21 @@ fn send_open_result(
     }
 }
 
-fn close_on_main(app: &AppHandle, label: &str) -> Result<(), String> {
+fn close_on_main(
+    app: &AppHandle,
+    label: &str,
+    permit: Option<crate::mcp_effect::Permit>,
+) -> Result<(), String> {
     let (work_app, work_label) = (app.clone(), label.to_owned());
     on_main_and_wait(
         app,
         MAIN_THREAD_WAIT,
         "The built-in browser did not close the tab in time.",
         move |done| {
+            if let Err(error) = crate::mcp_effect::queued_check(&permit) {
+                let _ = done.send(Err(error));
+                return;
+            }
             let state = work_app.state::<BrowserState>();
             let _ = done.send(close_tab(&work_app, &state, &work_label));
         },
@@ -97,6 +105,7 @@ pub(super) fn open(
     let abandoned = Arc::new(AtomicBool::new(false));
     let (work_app, work_label, work_url) = (app.clone(), label.clone(), url.to_owned());
     let work_abandoned = abandoned.clone();
+    let permit = crate::mcp_effect::capture();
     let created = on_main_and_wait(
         app,
         MAIN_THREAD_WAIT,
@@ -105,8 +114,14 @@ pub(super) fn open(
             if work_abandoned.load(Ordering::Acquire) {
                 return;
             }
+            if let Err(error) = crate::mcp_effect::queued_check(&permit) {
+                let _ = done.send(Err(error));
+                return;
+            }
             let result = open_agent_tab(&work_app, &work_label, &work_url);
-            if work_abandoned.load(Ordering::Acquire) {
+            if work_abandoned.load(Ordering::Acquire)
+                || crate::mcp_effect::queued_check(&permit).is_err()
+            {
                 let _ = close_tab(&work_app, &work_app.state::<BrowserState>(), &work_label);
                 return;
             }
@@ -122,7 +137,7 @@ pub(super) fn open(
         return Err(error.into());
     }
     if !tabs.opened(session, number) {
-        close_on_main(app, &label)?;
+        close_on_main(app, &label, None)?;
         return Err("The browser session ended before the tab was ready."
             .to_owned()
             .into());
@@ -163,7 +178,8 @@ pub(super) fn close(
     found: &AgentTab,
 ) -> Result<Value, String> {
     let _turn = found.take_turn();
-    close_on_main(app, &found.label)?;
+    crate::mcp_effect::check().map_err(|error| error.message)?;
+    close_on_main(app, &found.label, crate::mcp_effect::capture())?;
     tabs.forget(session, tab);
     let _ = app.emit(CLOSED_EVENT, json!({ "label": found.label }));
     Ok(json!({ "closed": tab }))

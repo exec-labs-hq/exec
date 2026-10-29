@@ -2,7 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::super::db_error;
 use super::super::runs::{ensure_chat_run, ChatRunAdmission};
-use super::types::{AdmitWorker, InterfaceMode};
+use super::types::AdmitWorker;
 
 /// Active workers for one person across every run on this machine.
 ///
@@ -83,18 +83,6 @@ pub fn count_active_mutation_workers(
             |row| row.get(0),
         )
         .map_err(db_error)
-}
-
-pub fn lease_held(connection: &Connection, thread_id: &str) -> Result<bool, String> {
-    let held: Option<i64> = connection
-        .query_row(
-            "SELECT 1 FROM worktree_write_leases WHERE thread_id = ?1",
-            params![thread_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(db_error)?;
-    Ok(held.is_some())
 }
 
 pub fn worker_has_live_attempt(connection: &Connection, worker_id: &str) -> Result<bool, String> {
@@ -184,46 +172,4 @@ pub fn record_observation(
         )
         .map_err(db_error)?;
     Ok(())
-}
-
-/// Take the one write lease for a worktree, on a fence that only ever rises.
-pub fn acquire_lease(
-    connection: &Connection,
-    thread_id: &str,
-    worker_id: &str,
-    generation: i64,
-    kind: InterfaceMode,
-    now_ms: i64,
-) -> Result<i64, String> {
-    connection
-        .execute(
-            "INSERT INTO worktree_write_lease_fences(thread_id, next_fence)
-             VALUES(?1, 1)
-             ON CONFLICT(thread_id) DO UPDATE SET next_fence = next_fence + 1",
-            params![thread_id],
-        )
-        .map_err(db_error)?;
-    let fence: i64 = connection
-        .query_row(
-            "SELECT next_fence FROM worktree_write_lease_fences WHERE thread_id = ?1",
-            params![thread_id],
-            |row| row.get(0),
-        )
-        .map_err(db_error)?;
-    connection
-        .execute(
-            "INSERT INTO worktree_write_leases(
-               thread_id, holder_worker_id, holder_generation, holder_kind, fence, acquired_at_ms
-             ) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                thread_id,
-                worker_id,
-                generation,
-                kind.as_str(),
-                fence,
-                now_ms
-            ],
-        )
-        .map_err(db_error)?;
-    Ok(fence)
 }

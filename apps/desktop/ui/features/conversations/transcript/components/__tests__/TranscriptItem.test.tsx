@@ -198,3 +198,22 @@ test('a pending denial is explicit and only submits after confirmation', async (
   await act(async () => submit.click());
   expect(mocks.onRespond).toHaveBeenCalledWith('request_1', { decision: 'deny', allow: false });
 });
+
+test('shows a message Exec wrote as quiet history, never as the person\'s bubble', async () => {
+  const text = 'EXEC MESSAGE msg_1\nfrom: /root/reviewer';
+  await render(item({ textContent: text, contentOrigin: 'system_generated' }));
+
+  expect(host.querySelector('.bg-user-message')).toBeNull();
+  const details = host.querySelector<HTMLDetailsElement>('[aria-label="Message from Exec"] details');
+  expect(details?.open).toBe(false);
+  expect(host.textContent).toContain('Message from Exec');
+  expect(host.querySelector('pre')?.textContent).toBe(text);
+});
+
+test('keeps a person\'s own message as their bubble, with or without a recorded origin', async () => {
+  for (const origin of [{}, { contentOrigin: 'human_provided' as const }]) {
+    await render(item({ textContent: 'Fix the login bug', ...origin }));
+    expect(host.querySelector('.bg-user-message')?.textContent).toBe('Fix the login bug');
+    expect(host.querySelector('[aria-label="Message from Exec"]')).toBeNull();
+  }
+});

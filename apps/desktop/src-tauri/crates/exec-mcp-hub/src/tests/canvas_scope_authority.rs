@@ -1,7 +1,8 @@
 use crate::{
-    CanvasScope, CapabilityAuthority, ConversationScope, Hub, Principal, Provider, ToolCall,
+    CanvasScope, CapabilityAuthority, ConversationScope, Hub, OrchestrationAccess, Principal,
+    Provider, ToolCall,
 };
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor, ToolOutcome};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor, ToolOutcome};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,6 +26,7 @@ pub(super) fn conversation_scope() -> ConversationScope {
         thread_id: "thread".into(),
         conversation_id: "conversation".into(),
         run_id: None,
+        orchestration: OrchestrationAccess::None,
         capability_id: "conversation-capability".into(),
     }
 }
@@ -37,6 +39,10 @@ pub(super) struct Authority {
     pub(super) ended: AtomicUsize,
 }
 impl CapabilityAuthority for Authority {
+    fn permits_loop_run(&self, _scope: &ConversationScope) -> bool {
+        false
+    }
+
     fn verify(&self, token: &str) -> Option<ConversationScope> {
         self.verify_conversation.fetch_add(1, Ordering::SeqCst);
         (self.conversation && token == TOKEN).then(conversation_scope)
@@ -77,6 +83,7 @@ impl Provider for Catalog {
                 scope: None,
                 timeout_ms: None,
                 max_in_flight: None,
+                class: ToolClass::Call,
             })
             .collect()
     }

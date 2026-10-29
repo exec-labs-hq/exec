@@ -62,35 +62,15 @@ function openWith(extra: Partial<CreateSessionRequest>) {
   };
 }
 
-test('Claude Code child receives the plan folder without any delegation', async () => {
+test('Claude Code child receives the plan folder', async () => {
   const { sdkOptions, spawnedEnv } = await openWith({
     planningEnvironment: { directory: PLAN_DIR },
   }).create();
   assert.equal(spawnedEnv?.EXEC_PLANNING_DIR, PLAN_DIR);
   assert.equal(sdkOptions?.env?.EXEC_PLANNING_DIR, PLAN_DIR);
-  assert.equal(spawnedEnv?.EXEC_DELEGATION_CAP, undefined);
-});
-
-test('Claude Code child receives the delegation controls and the plan folder', async () => {
-  const { spawnedEnv } = await openWith({
-    delegationEnvironment: {
-      capability: 'cap-1',
-      daemonEndpoint: '/tmp/execd.sock',
-      runDir: '/workspace/.exec/runs/run-1/workers/worker-1',
-      runId: 'run-1',
-      workerId: 'worker-1',
-      generation: 1,
-    },
-    planningEnvironment: { directory: PLAN_DIR },
-  }).create();
-  assert.equal(spawnedEnv?.EXEC_DELEGATION_CAP, 'cap-1');
-  assert.equal(spawnedEnv?.EXEC_DAEMON_ENDPOINT, '/tmp/execd.sock');
-  assert.equal(spawnedEnv?.EXEC_RUN_ID, 'run-1');
-  assert.equal(spawnedEnv?.EXEC_PLANNING_DIR, PLAN_DIR);
 });
 
 test('Claude Code child gets no Exec controls when none were issued', async () => {
   const { spawnedEnv } = await openWith({}).create();
   assert.equal(spawnedEnv?.EXEC_PLANNING_DIR, undefined);
-  assert.equal(spawnedEnv?.EXEC_DELEGATION_CAP, undefined);
 });

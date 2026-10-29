@@ -11,6 +11,7 @@ import {
   onHarnessPersistenceFailure,
   onHarnessResynchronise,
 } from '../../../../platform/tauri/harness/events.js';
+import { on } from '../../../../platform/tauri/events.js';
 import {
   getHarnessConversationPageBefore,
   getHarnessConversationSnapshot,
@@ -207,6 +208,7 @@ export function useConversationSync({
     let unlisten: (() => void) | undefined;
     let unlistenResynchronise: (() => void) | undefined;
     let unlistenPersistenceFailure: (() => void) | undefined;
+    let unlistenCoreHealth: (() => void) | undefined;
     void onHarnessEvent((event) => {
       if (event.sessionId !== conversationId) return;
       const delta = eventDeltaFragment(event);
@@ -225,6 +227,15 @@ export function useConversationSync({
     }).then((stop) => {
       if (cancelled) stop();
       else unlistenResynchronise = stop;
+    });
+    // Events are not replayed to a restarted engine, so a turn that ended while the engine was
+    // down would otherwise keep showing as working. Once the engine is healthy again, re-read the
+    // durable conversation. The refresh is incremental and coalesced, so a spurious one is cheap.
+    void on('service:health', (health) => {
+      if (health.service === 'core' && health.state === 'healthy') scheduleRefresh();
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlistenCoreHealth = stop;
     });
     void onHarnessPersistenceFailure((failure) => {
       if (failure.conversationId !== conversationId) return;
@@ -247,6 +258,7 @@ export function useConversationSync({
       pendingDeltasRef.current = [];
       unlisten?.();
       unlistenResynchronise?.();
+      unlistenCoreHealth?.();
       unlistenPersistenceFailure?.();
       if (conversationId && (itemsRef.current.length > 0 || subagentTasksRef.current.length > 0)) {
         onSnapshotLoadedRef.current?.(snapshotForConversationCache(

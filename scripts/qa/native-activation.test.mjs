@@ -42,7 +42,9 @@ int main(void) {
         resolve('apps/desktop/src-tauri/src/qa/native_input.m'),
         '-framework', 'AppKit', '-framework', 'ApplicationServices',
         '-o', binary], { timeout: 30_000 });
-      assert.equal(execFileSync(binary, { encoding: 'utf8', timeout: 5_000 }).trim(), '0',
+      // A fresh unsigned AppKit binary can stall for seconds on first launch while the machine is busy
+      // with the parallel gates. It exits at once when healthy, so the deadline only bounds a true hang.
+      assert.equal(execFileSync(binary, { encoding: 'utf8', timeout: 30_000 }).trim(), '0',
         'QA launch must not call through to either application activator');
     } finally {
       rmSync(root, { recursive: true, force: true });

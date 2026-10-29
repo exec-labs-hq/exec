@@ -65,9 +65,6 @@ pub enum ClientTransportFrame {
         #[serde(default)]
         session_epoch: u64,
     },
-    /// A signed, daemon-issued worker capability. It deliberately carries no
-    /// desktop channel token and no caller-chosen principal.
-    DelegationAuth { capability: String },
     /// Replaces or clears the native shell's current session without placing a
     /// bearer credential in daemon state. The epoch rejects late replies from
     /// an account that has since changed or signed out.
@@ -222,21 +219,5 @@ impl WireEventFrame {
             cursor: cursor.to_string(),
             delivery,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ClientTransportFrame;
-
-    #[test]
-    fn delegation_auth_rejects_a_caller_supplied_actor() {
-        let frame = serde_json::json!({
-            "t": "delegation_auth",
-            "capability": "delegation-capability",
-            "actor": "another-worker",
-        });
-
-        assert!(serde_json::from_value::<ClientTransportFrame>(frame).is_err());
     }
 }

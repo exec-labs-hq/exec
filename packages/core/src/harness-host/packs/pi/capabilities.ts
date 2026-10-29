@@ -24,6 +24,7 @@ export const PI_CAPABILITIES: HarnessCapabilities = {
   // stable vendor IDs matching on-disk logs. Replaying would create duplicate
   // ledger items and violate idempotency. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
+  midTurnInput: 'steer',
 };
 
 /** The ephemeral RPC process launched solely to return a lesson answer. */
@@ -33,4 +34,5 @@ export const PI_TOOL_FREE_CAPABILITIES: HarnessCapabilities = {
   executableCommands: false,
   persistentSessions: false,
   pluginsOrExtensions: false,
+  midTurnInput: 'none',
 };

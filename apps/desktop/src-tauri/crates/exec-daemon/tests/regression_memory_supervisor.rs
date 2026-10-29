@@ -10,6 +10,11 @@ use uuid::Uuid;
 use exec_daemon::memory::MemorySupervisor;
 use exec_memoryd::shutdown::ShutdownSignal;
 
+/// How long a launched child has to report healthy. Health returns the moment the child is ready, so
+/// a long deadline costs nothing; it only has to outlast the first launch of a freshly written
+/// script on a busy machine, which at 3 seconds failed the suite whenever the gates ran in parallel.
+const HEALTH_DEADLINE: Duration = Duration::from_secs(10);
+
 #[path = "support/memory_supervisor_fixture.rs"]
 mod memory_supervisor_fixture;
 
@@ -123,7 +128,7 @@ async fn supervisor_restarts_a_child_that_exits_after_becoming_healthy() {
     fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).expect("chmod +x");
 
     let supervisor = Arc::new(
-        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(3))
+        MemorySupervisor::with_config(tmp.path(), fake_bin, HEALTH_DEADLINE)
             .expect("supervisor initialized"),
     );
     let shutdown = start_healthy_memory_fixture(&supervisor).await;
@@ -163,7 +168,7 @@ async fn explicit_stop_does_not_restart_the_memory_child() {
     fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).expect("chmod +x");
 
     let supervisor = Arc::new(
-        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(3))
+        MemorySupervisor::with_config(tmp.path(), fake_bin, HEALTH_DEADLINE)
             .expect("supervisor initialized"),
     );
     let shutdown = start_healthy_memory_fixture(&supervisor).await;
@@ -206,9 +211,8 @@ async fn explicit_restart_restores_post_boot_crash_recovery() {
     fs::write(&fake_bin, "#!/bin/sh\nprintf '%s' \"$4\" > \"$2/child-owner\"\ncount=0\n[ -f \"$2/launches\" ] && count=$(cat \"$2/launches\")\ncount=$((count + 1))\nprintf '%s' $count > \"$2/launches\"\n[ $count -eq 1 ] && sleep 5 || sleep 0.2\n")
         .unwrap();
     fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).unwrap();
-    let supervisor = Arc::new(
-        MemorySupervisor::with_config(tmp.path(), fake_bin, Duration::from_secs(3)).unwrap(),
-    );
+    let supervisor =
+        Arc::new(MemorySupervisor::with_config(tmp.path(), fake_bin, HEALTH_DEADLINE).unwrap());
     let shutdown = start_healthy_memory_fixture(&supervisor).await;
     supervisor.start().await.unwrap();
     wait_for_launches(tmp.path(), 1).await;

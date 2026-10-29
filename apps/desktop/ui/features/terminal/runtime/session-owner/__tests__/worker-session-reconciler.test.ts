@@ -71,4 +71,39 @@ describe('worker terminal session lifecycle and failure mapping', () => {
     expect(changed).toHaveBeenCalledTimes(1);
     unsubscribe();
   });
+
+  describe('dismissing the view', () => {
+    const worker = { kind: 'worker' as const, workerId: 'worker-1', roleId: 'r', roleName: 'R', ptyId: 'worker-pty' };
+    const open = async (launch: Parameters<TerminalSessionOwner['retain']>[3]) => {
+      const runtime: TerminalRuntime = { start: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined) };
+      const owner = new TerminalSessionOwner(runtime, () => 'wire-1');
+      owner.retain('thread-1', 'slot-1', '/tmp', launch);
+      await owner.reveal('thread-1', 'slot-1', '/tmp', launch);
+      return { owner, runtime };
+    };
+
+    it('leaves a running worker alive so reopening reaches the same session', async () => {
+      const { owner, runtime } = await open(worker);
+      owner.release('thread-1', 'slot-1');
+      await owner.whenSettled('thread-1', 'slot-1');
+      expect(runtime.close).toHaveBeenCalledWith('worker-pty', 'detach');
+
+      owner.retain('thread-1', 'slot-1', '/tmp', worker);
+      await owner.reveal('thread-1', 'slot-1', '/tmp', worker);
+      expect(runtime.start).toHaveBeenLastCalledWith(expect.objectContaining({ wireId: 'worker-pty' }));
+    });
+
+    it('still ends the worker when its thread shuts down', async () => {
+      const { owner, runtime } = await open(worker);
+      await owner.closeThread('thread-1');
+      expect(runtime.close).toHaveBeenCalledWith('worker-pty', 'terminate');
+    });
+
+    it('still ends an ordinary terminal when its view is dismissed', async () => {
+      const { owner, runtime } = await open({ kind: 'shell' });
+      owner.release('thread-1', 'slot-1');
+      await owner.whenSettled('thread-1', 'slot-1');
+      expect(runtime.close).toHaveBeenCalledWith('wire-1', 'terminate');
+    });
+  });
 });

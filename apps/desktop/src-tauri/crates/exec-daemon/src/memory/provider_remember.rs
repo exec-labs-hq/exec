@@ -101,6 +101,14 @@ impl MemoryProvider {
                 reason: RefusedReason::SessionCap,
             });
         }
+        let judge_model = if self
+            .external_policy(&call)
+            .is_some_and(|policy| !policy.allow_external)
+        {
+            None
+        } else {
+            self.resolved_judge_model()
+        };
         let operation = MemoryOp::IntakePrepare {
             context: Some(context),
             draft: RawDraft {
@@ -115,9 +123,9 @@ impl MemoryProvider {
             actor: Actor::agent(self.get_session_harness(&call.session)),
             via: Via::Mcp,
             decision,
-            judge_model: self.resolved_judge_model(),
+            judge_model,
         };
-        let outcome = self.drive_intake(operation);
+        let outcome = self.drive_intake(operation, &call);
         if reserving {
             self.finish_session_write(&call.session, outcome.as_ref().is_ok_and(successful_write));
         }

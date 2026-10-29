@@ -4,7 +4,7 @@
 //! M6 runs against a temporary data root so it never contends with the desktop
 //! app's production lock. M7 points it at the production root and makes the GUI
 //! a client of it. The crate is a library plus a thin binary so a future client
-//! (exec-cli, app-native) can reuse the wire types and framing without a fork.
+//! (app-native) can reuse the wire types and framing without a fork.
 
 pub mod accounts;
 pub mod assets;
@@ -12,15 +12,14 @@ pub mod boot;
 pub mod boot_status;
 pub mod capabilities;
 pub mod client;
-pub mod delegation;
 pub mod dispatch;
-pub mod file_signing;
 pub mod lifecycle;
 pub mod lock;
 mod loop_engine;
 pub mod mcp;
 pub mod memory;
 pub mod operations;
+pub mod orchestration_engine;
 pub mod protocol_io;
 pub mod services;
 pub mod subscribers;
@@ -35,8 +34,6 @@ mod client_tests;
 mod conformance_tests;
 #[cfg(test)]
 mod dto_goldens_test;
-#[cfg(test)]
-mod offline_delegation_tests;
 #[cfg(test)]
 mod tests_e2e;
 

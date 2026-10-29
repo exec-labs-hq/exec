@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::run_read::read_run;
 use super::types::{RunView, WorkerScope};
-use super::WorkerRole;
+use crate::orchestration::types::WorkerRole;
 
 impl Store {
     /// Everything the parent, the card, and the strip read, for one worktree.
@@ -28,7 +28,7 @@ impl Store {
             .prepare(
                 "SELECT id, thread_id, parent_conversation_id, created_at_ms FROM runs
                  WHERE user_id = ?1 AND phase <> 'settled'
-                   AND parent_conversation_id IS NOT NULL
+                   AND (parent_conversation_id IS NOT NULL OR trigger='external_mcp')
                  ORDER BY created_at_ms ASC",
             )
             .map_err(db_error)?;
@@ -37,7 +37,7 @@ impl Store {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(2)?,
                     row.get::<_, i64>(3)?,
                 ))
             })
@@ -47,7 +47,8 @@ impl Store {
         drop(statement);
         let mut runs = Vec::with_capacity(run_rows.len());
         for (run_id, thread_id, parent_conversation_id, created_at_ms) in run_rows {
-            let queued = super::run_read::read_queued_workers(&guard, user_id, &thread_id)?;
+            let queued =
+                super::run_read::read_queued_workers(&guard, user_id, &thread_id, Some(&run_id))?;
             let run = super::run_read::read_run_details(
                 &guard,
                 run_id,
@@ -78,6 +79,29 @@ impl Store {
             .optional()
             .map_err(db_error)?;
         Ok(found.is_some())
+    }
+
+    /// The workspace of the open Run `conversation_id` belongs to, as the chat that leads it or
+    /// as the chat of one of its workers. Nothing when it belongs to none.
+    pub fn open_run_thread_for_conversation(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<String>, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT run.thread_id FROM runs AS run
+                  WHERE run.parent_conversation_id = ?1 AND run.phase <> 'settled'
+                 UNION
+                 SELECT run.thread_id FROM orchestration_worker_attempts AS attempt
+                   JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
+                   JOIN runs AS run ON run.id = worker.run_id
+                  WHERE attempt.child_conversation_id = ?1 AND run.phase <> 'settled'
+                 LIMIT 1",
+                params![conversation_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)
     }
 
     pub fn acknowledge_run(
@@ -125,6 +149,9 @@ impl Store {
                      version = version + 1,
                      updated_at_ms = ?3
                  WHERE id = ?1 AND user_id = ?2 AND phase <> 'settled'
+                   AND NOT EXISTS(SELECT 1 FROM mcp_external_work WHERE run_id=?1 AND finished_at_ms IS NULL)
+                   AND NOT EXISTS(SELECT 1 FROM worktree_write_leases WHERE run_id=?1)
+                   AND NOT EXISTS(SELECT 1 FROM orchestration_queued_requests WHERE parent_run_id=?1)
                    AND NOT EXISTS (
                      SELECT 1 FROM orchestration_workers AS worker
                      JOIN orchestration_worker_attempts AS attempt
@@ -148,7 +175,7 @@ impl Store {
         let guard = self.lock_connection()?;
         guard
             .query_row(
-                "SELECT worker.run_id, run.thread_id, run.parent_conversation_id,
+                "SELECT worker.run_id, run.thread_id, COALESCE(run.parent_conversation_id,''),
                          worker.role_id, worker.current_generation, worker.task,
                         attempt.child_conversation_id,
                         attempt.interface_mode, attempt.terminal_slot_id, attempt.state,

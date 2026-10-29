@@ -39,7 +39,7 @@ export function useSubmitHarnessText({
       delete next[ready.binding.sessionId];
       return next;
     });
-    setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayText));
+    setWorkspaceTabs((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayText, pastedText));
   }, [setConversationResumeStates, setWorkspaceTabs]);
 
   return { submitHarnessText };

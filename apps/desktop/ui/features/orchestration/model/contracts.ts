@@ -37,8 +37,8 @@ export interface WorkerView {
   mutationCapability: MutationCapability;
   liveness: WorkerLiveness;
   generation: number;
-  interfaceMode: InterfaceMode;
-  harnessId: string;
+  interfaceMode: InterfaceMode | 'external';
+  harnessId: string | null;
   modelId: string | null;
   modelEffort?: string | null;
   conversationId: string | null;
@@ -58,6 +58,18 @@ export interface WorkerView {
   mayHaveMutated: boolean;
   failureCode: string | null;
   holdsWriteLease: boolean;
+  /** Where the agent sits in the tree. Messages are addressed by it. */
+  path?: string | null;
+  /** `worktree` when the agent works in its own temporary worktree. */
+  isolation?: 'shared' | 'worktree';
+  worktreeId?: string | null;
+  /** `adhoc` for a worker made on the fly. */
+  roleSource?: 'builtin' | 'settings' | 'adhoc';
+  savedRoleId?: string | null;
+  /** Questions this agent asked that still wait for an answer. */
+  openQuestions?: number;
+  /** True when this isolated worker's changes were promoted to the parent worktree. */
+  promoted?: boolean;
 }
 
 /** Daemon-calculated scope shown before a person confirms a destructive stop. */
@@ -104,7 +116,10 @@ export interface DelegationReceiptView {
 export interface RunView {
   runId: string;
   threadId: string;
-  parentConversationId: string;
+  parentConversationId: string | null;
+  externalSessionId?: string | null;
+  externalClientLabel?: string | null;
+  externalConnectionState?: string | null;
   parentTitle: string;
   createdAtMs: number;
   planDecision: PlanDecisionView | null;
@@ -119,10 +134,9 @@ export interface RunView {
 }
 
 export interface OrchestrationSettings {
-  maxActiveWorkers: number;
-  maxActiveMutationWorkers: number;
   openTabsInBackground: boolean;
   delegationEnabled: boolean;
+  rsiSwarmEnabled?: boolean;
 }
 
 export interface RoleCandidate {
@@ -142,6 +156,7 @@ export interface Role {
   instructions: string;
   mutationCapability: MutationCapability;
   plannerCapability: boolean;
+  canDelegate?: boolean;
   skillId: string | null;
   candidates: RoleCandidate[];
 }
@@ -153,7 +168,9 @@ export interface RoleInput {
   instructions: string;
   mutationCapability: MutationCapability;
   plannerCapability: boolean;
+  canDelegate?: boolean;
   skillId: string | null;
+  clientRequestId?: string | null;
   candidates: Array<Omit<RoleCandidate, 'position'>>;
 }
 
@@ -257,9 +274,21 @@ export function workingCount(run: RunView): number {
   return run.workers.filter((worker) => isWorking(worker.liveness)).length;
 }
 
+/**
+ * The chat session a worker's tab shows, or null when it has none.
+ *
+ * A terminal worker also carries a conversation id, but only as the internal identity of its tool
+ * capability and transcript. Its tab is the live terminal, so that id must never open a chat.
+ */
+export function workerChatSessionId(
+  worker: Pick<WorkerView, 'interfaceMode' | 'conversationId'>,
+): string | null {
+  return worker.interfaceMode === 'managed' ? worker.conversationId : null;
+}
+
 /** A terminal worker opens its durable terminal tab, not a chat conversation. */
 export function openableWorker(run: RunView): WorkerView | null {
-  return run.workers.find((worker) => worker.conversationId || worker.terminalSlotId) ?? null;
+  return run.workers.find((worker) => workerChatSessionId(worker) || worker.terminalSlotId) ?? null;
 }
 
 export function livenessLabel(worker: WorkerView): string {

@@ -1,3 +1,5 @@
+import { mcpClientConnection, mcpClientConfig } from './mcp-client-schemas.js';
+import { userMcpServersSnapshot } from './user-mcp-schemas.js';
 import dtoGoldens from './dto-goldens.json' with { type: 'json' };
 import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
 import { chatProcessing, MEMORY_SCHEMAS, processingStatus, trajectoryPage } from './memory-schemas.js';
@@ -15,6 +17,7 @@ export {
 export type GoldenKey = keyof typeof dtoGoldens;
 export const DTO_SCHEMAS: Record<GoldenKey, Validator> = {
   ...AUTH_EXEC_SCHEMAS, ...WORKSPACE_SCHEMAS, ...MEMORY_SCHEMAS,
+  UserMcpServersSnapshot: userMcpServersSnapshot,
 };
 export function validateGoldenShape(key: GoldenKey, value: unknown): void {
   DTO_SCHEMAS[key](value, key);
@@ -22,6 +25,15 @@ export function validateGoldenShape(key: GoldenKey, value: unknown): void {
 
 export function validateCommandResponse(command: string, result: unknown): void {
   switch (command) {
+    case 'mcp_client_list': array(mcpClientConnection)(result, command); return;
+    case 'mcp_client_create': mcpClientConnection(result, command); return;
+    case 'mcp_client_config': mcpClientConfig(result, command); return;
+    case 'user_mcp_server_list':
+    case 'user_mcp_server_upsert':
+    case 'user_mcp_server_remove':
+    case 'user_mcp_server_reset':
+      validateGoldenShape('UserMcpServersSnapshot', result);
+      return;
     case 'sync_clerk_session':
       validateGoldenShape('ClerkSessionReceipt', result);
       return;

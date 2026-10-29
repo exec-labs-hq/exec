@@ -6,6 +6,8 @@
  * teardown are exact rather than shared across unrelated worktrees.
  */
 
+import { customAcpMcp } from '../../mcp/customMcpShapes.js';
+
 import * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
@@ -181,6 +183,7 @@ export class CopilotAdapter implements HarnessAdapter {
       steered: false,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      ...(request.filePolicy ? { filePolicy: request.filePolicy } : {}),
     };
     // Canvas keeps its provisional owner in the adapter map until physical close succeeds.
     const canvas = isCanvasSession(session);
@@ -200,14 +203,14 @@ export class CopilotAdapter implements HarnessAdapter {
       if (nativeSessionId === null) {
         const result = await connection.client.newSession({
           cwd: request.worktreePath,
-          mcpServers: acpMcpServers(execMcp),
+          mcpServers: [...acpMcpServers(execMcp), ...customAcpMcp(request, 'copilot')],
         });
         session.nativeSessionId = result.sessionId;
       } else {
         const result = await connection.client.resumeSession({
           sessionId: nativeSessionId,
           cwd: request.worktreePath,
-          mcpServers: acpMcpServers(execMcp),
+          mcpServers: [...acpMcpServers(execMcp), ...customAcpMcp(request, 'copilot')],
         });
         if (!result) throw new AcpTransportError('GitHub Copilot did not reopen this conversation.');
       }
@@ -327,10 +330,7 @@ export class CopilotAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'copilot',
       args: COPILOT_ACP_COMMAND,
       cwd: request.worktreePath,
-      env: sessionEnvironmentForChild(
-        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
-        globalThis.process.env.PATH,
-      ),
+      env: sessionEnvironmentForChild(request.planningEnvironment),
       logTag: COPILOT_HARNESS_ID,
       ...(exitRequired ? { exitRequired: true as const } : {}),
     });

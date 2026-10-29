@@ -41,7 +41,7 @@ impl Store {
         let ordinal = begin_turn_in_transaction(&transaction, &input.turn)?;
         insert_user_attachments_in_transaction(&transaction, &input.item, attachments)?;
         if ordinal == 1 {
-            name_conversation_from_first_task(&transaction, &input)?;
+            name_conversation_from_first_task(&transaction, &input, attachments)?;
         }
         transaction.commit()?;
         Ok(ordinal)

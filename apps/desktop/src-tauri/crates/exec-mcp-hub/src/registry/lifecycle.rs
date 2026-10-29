@@ -12,6 +12,7 @@ impl Registry {
             .get(session)
     }
 
+    #[cfg(test)]
     pub(crate) fn session_started(
         &self,
         session: &str,
@@ -19,12 +20,26 @@ impl Registry {
         workspace: Option<&str>,
         harness: Option<&str>,
     ) {
+        self.session_started_owned(session, project, workspace, harness, None);
+    }
+
+    pub(crate) fn session_started_owned(
+        &self,
+        session: &str,
+        project: Option<&str>,
+        workspace: Option<&str>,
+        harness: Option<&str>,
+        external_owner: Option<&str>,
+    ) {
         let (metadata, providers) = {
             let mut state = self
                 .state
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let metadata = state.admissions.admit(session, project, workspace, harness);
+            let metadata =
+                state
+                    .admissions
+                    .admit_owned(session, project, workspace, harness, external_owner);
             let providers = state
                 .providers
                 .values()
@@ -47,6 +62,9 @@ impl Registry {
                 .state
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.admissions.get(session).is_none() {
+                return;
+            }
             state.admissions.remove(session);
             state
                 .providers
@@ -56,6 +74,20 @@ impl Registry {
         };
         for provider in providers {
             end(&provider, session);
+        }
+    }
+
+    pub(crate) fn external_session_ended(&self, owner: &str) {
+        let sessions = self
+            .state
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .admissions
+            .snapshot();
+        for (session, metadata) in sessions {
+            if session == owner || metadata.external_owner.as_deref() == Some(owner) {
+                self.session_ended(&session);
+            }
         }
     }
 

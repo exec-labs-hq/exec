@@ -119,23 +119,23 @@ fn conversation_only_token_still_uses_conversation_after_canvas_returns_none() {
 }
 
 #[test]
-fn tokenless_local_user_is_unchanged() {
+fn tokenless_local_user_requires_explicit_approval() {
     let (hub, authority, catalog) = hub(true, true, usize::MAX);
     let mut peer = Peer::connect(hub, Principal::LocalUser);
     peer.send(ordinary(None));
     assert_eq!(peer.receive(), json!({"t":"welcome","v":1}));
-    assert_eq!(
-        peer.request(1, "initialize")["result"]["instructions"],
-        GUIDANCE
-    );
+    assert!(peer.request(1, "initialize")["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .contains("MCP connections"));
     peer.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
         "params":{"name":"browser_open","arguments":{}}}));
-    assert_eq!(peer.receive()["result"]["isError"], false);
-    peer.finish().unwrap();
     assert_eq!(
-        catalog.seen.lock().unwrap().as_slice(),
-        [Principal::LocalUser]
+        peer.receive()["result"]["structuredContent"]["code"],
+        "not_allowed"
     );
+    peer.finish().unwrap();
+    assert!(catalog.seen.lock().unwrap().is_empty());
     assert_eq!(authority.verify_conversation.load(Ordering::SeqCst), 0);
 }
 

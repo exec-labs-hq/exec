@@ -246,7 +246,6 @@ Internal crates within `apps/desktop/src-tauri/crates/`:
 - `exec-agent-sources`: Built-in coding agent adapters, trajectory history discovery, and log parsers.
 - `exec-daemon`: Background daemon supervisor implementation (`execd`).
 - `exec-protocol`: Serde-derived wire format definitions shared between TypeScript and Rust.
-- `exec-cli`: Local developer command-line interface (`execctl`).
 - `exec-fatal-record`: High-reliability, async-independent panic logger that dumps fatal crashes to disk before process termination.
 - `exec-mcp-protocol`, `exec-mcp-hub`, `exec-mcp`: Agent tools infrastructure implementing JSON-RPC 2.0 over stdio and local Unix sockets.
 - `exec-memory-protocol`: Typed IPC socket contracts for the memory daemon.
@@ -567,7 +566,6 @@ vox/
 │               ├── exec-agent-sources/# Built-in agent adapters, trajectory discovery & parsers
 │               ├── exec-daemon/      # Standalone process supervisor (execd)
 │               ├── exec-protocol/    # Wire protocols & serde schema generators
-│               ├── exec-cli/         # Local CLI utility (execctl)
 │               ├── exec-fatal-record/# Async-independent panic & crash logger
 │               ├── exec-mcp-protocol/# Wire contracts for agent tools
 │               ├── exec-mcp-hub/     # MCP admission, routing & session supervisor
@@ -716,7 +714,7 @@ make qa-stop            # Stop QA window and clean build artifacts
 ### Packaging & Distribution
 
 ```bash
-make desktop-sidecars   # Compile and stage execd, execctl, and exec-mcp sidecars
+make desktop-sidecars   # Compile and stage execd and exec-mcp sidecars
 make desktop-app        # Build standalone macOS Exec.app in apps/desktop/release/
 make desktop-dmg        # Build production macOS installable DMG image
 ```

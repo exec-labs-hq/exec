@@ -3,6 +3,7 @@ export const SETTINGS_TAB_IDS = [
   'general',
   'agents',
   'orchestration',
+  'mcp',
   'browser',
   'generation',
   'notifications',

@@ -5,6 +5,7 @@
 
 mod artifacts_guide;
 mod browse;
+mod builtin_metadata;
 mod canvas_guide;
 mod catalog;
 mod computer_use;
@@ -12,6 +13,7 @@ mod discovery;
 mod files;
 mod loops_guide;
 mod memory_guide;
+mod orchestrator;
 mod planner_guide;
 mod planning_driver;
 mod planning_py_commands;
@@ -29,6 +31,8 @@ mod memory_guide_contract_tests;
 #[cfg(test)]
 mod memory_guide_tests;
 #[cfg(test)]
+mod orchestrator_tests;
+#[cfg(test)]
 mod planning_driver_edge_tests;
 #[cfg(test)]
 mod planning_driver_flow_tests;
@@ -40,9 +44,9 @@ mod retired_skills_tests;
 mod tests;
 
 pub use browse::{list_skill_files, read_skill_file, BrowseError, SkillFileEntry};
-pub use catalog::{builtin_protocol_body, skill_body, skill_files, SkillFile};
+pub use catalog::{skill_body, skill_files, SkillFile};
 pub use discovery::{discover_all_skills, find_skill_body, DiscoveredSkill};
 pub use publish::{
     publish_computer_use_skill, publish_first_use, publish_planner_guide, publish_reviewer_guide,
-    publish_user_skill, publish_worker_skill, repair,
+    publish_user_skill, repair,
 };

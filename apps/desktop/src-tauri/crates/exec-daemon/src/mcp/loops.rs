@@ -12,7 +12,9 @@ use exec_domain::store::loops::{NextStep, ReportOutcome, ReportRequest};
 use exec_domain::store::Store;
 use exec_domain::{Clock, SystemClock};
 use exec_mcp_hub::{Principal, Provider, ToolCall};
-use exec_mcp_protocol::tool::{Effect, ErrorCode, Scope, ToolDescriptor, ToolError, ToolOutcome};
+use exec_mcp_protocol::tool::{
+    Effect, ErrorCode, Scope, ToolClass, ToolDescriptor, ToolError, ToolOutcome,
+};
 use serde_json::{json, Value};
 
 #[path = "loops_arguments.rs"]
@@ -22,9 +24,11 @@ pub(crate) struct LoopsProvider {
     store: Arc<Store>,
     clock: Arc<SystemClock>,
     events: Arc<dyn EventSink>,
+    swarm: Option<exec_domain::orchestration::service::OrchestrationService>,
 }
 
 impl LoopsProvider {
+    #[cfg(test)]
     pub(crate) fn new(
         store: Arc<Store>,
         clock: Arc<SystemClock>,
@@ -34,6 +38,21 @@ impl LoopsProvider {
             store,
             clock,
             events,
+            swarm: None,
+        })
+    }
+
+    pub(crate) fn with_swarm(
+        store: Arc<Store>,
+        clock: Arc<SystemClock>,
+        events: Arc<dyn EventSink>,
+        swarm: exec_domain::orchestration::service::OrchestrationService,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            store,
+            clock,
+            events,
+            swarm: Some(swarm),
         })
     }
 }
@@ -54,6 +73,7 @@ fn tool(
         scope: Some(Scope::LoopRun),
         timeout_ms: Some(10_000),
         max_in_flight: Some(1),
+        class: ToolClass::Call,
     }
 }
 
@@ -113,6 +133,15 @@ impl Provider for LoopsProvider {
                 "This tool is not available to this session.",
             ));
         };
+        if !self.store.conversation_controls_loop_run(
+            &super::authority::stored_scope(scope),
+            self.clock.now_millis(),
+        ) {
+            return Err(ToolError::new(
+                ErrorCode::NotAllowed,
+                "This tool is not available to this session.",
+            ));
+        }
         let Some(run_id) = scope.run_id.as_deref() else {
             return Err(ToolError::new(
                 ErrorCode::NotAllowed,
@@ -166,6 +195,9 @@ impl LoopsProvider {
         let args = input::report(arguments)?;
         let status = Verdict::parse(&args.status)
             .ok_or_else(|| invalid("status must be achieved, continue, or blocked."))?;
+        if let Some(swarm) = &self.swarm {
+            swarm.settle_workers();
+        }
         let summary = args.summary.as_str();
         let report = args.report.as_deref();
         let outcome = self

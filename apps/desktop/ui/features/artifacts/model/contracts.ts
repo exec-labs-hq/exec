@@ -9,6 +9,8 @@ export type { ArtifactListEntry, ArtifactOpenSnapshot, ArtifactVersionEntry };
 
 export interface ArtifactViewProps {
   tab: ArtifactWorkspaceTab;
+  /** Fills the prompt box with starter text. */
+  onCompose?: (prompt: string) => void;
   onOpenArtifact?: (slug: string, artifactId?: string, draft?: boolean) => Promise<string | null>;
   onRenameArtifact?: (tabId: string, title: string) => Promise<void>;
   onSaveDraft?: (tabId: string, title?: string) => Promise<unknown>;

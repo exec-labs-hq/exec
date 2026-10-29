@@ -7,22 +7,20 @@
 
 #[path = "orchestration/configuration.rs"]
 mod configuration;
-#[path = "orchestration/delegation.rs"]
-pub(crate) mod delegation;
-#[path = "orchestration/file_channel.rs"]
-pub(crate) mod file_channel;
 #[path = "orchestration/lifecycle.rs"]
 pub(crate) mod lifecycle;
+#[path = "orchestration/messages.rs"]
+mod messages;
 #[path = "orchestration/reads.rs"]
 mod reads;
+#[path = "orchestration/roles_adhoc.rs"]
+mod roles_adhoc;
 #[path = "orchestration/skills.rs"]
 mod skills;
 #[path = "orchestration/support.rs"]
-mod support;
-#[path = "orchestration/wake.rs"]
-pub(crate) mod wake;
-#[path = "orchestration/workers.rs"]
-mod workers;
+pub(crate) mod support;
+#[path = "orchestration/swarm_switch.rs"]
+mod swarm_switch;
 
 use exec_domain::reliability::ServiceError;
 
@@ -32,12 +30,12 @@ use crate::services::Services;
 pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
-        "orchestration_ask_parent"
-            | "orchestration_builtin_roles"
-            | "orchestration_delegation_catalog"
+        "orchestration_builtin_roles"
+            | "orchestration_children_page"
             | "orchestration_delete_role"
             | "orchestration_delete_skill"
             | "orchestration_get_settings"
+            | "orchestration_get_swarm"
             | "orchestration_get_thread"
             | "orchestration_install_skills"
             | "orchestration_known_models"
@@ -48,26 +46,25 @@ pub(super) fn supports(name: &str) -> bool {
             | "orchestration_read_skill_file"
             | "orchestration_list_roles"
             | "orchestration_list_skills"
+            | "orchestration_messages_list"
             | "orchestration_publish_skill"
+            | "orchestration_raise_run_budget"
             | "orchestration_read_skill"
-            | "orchestration_report_worker"
             | "run_acknowledge"
-            | "run_delegation_status"
             | "run_list_workers"
             | "run_resume_wakes"
             | "orchestration_retry_worker"
+            | "orchestration_save_adhoc_as_role"
             | "orchestration_save_role"
             | "orchestration_save_skill"
-            | "orchestration_send_worker_message"
+            | "orchestration_send"
+            | "orchestration_set_swarm"
             | "orchestration_skill_status"
-            | "orchestration_start_delegated_worker"
-            | "orchestration_start_ephemeral_worker"
-            | "orchestration_start_terminal_worker"
-            | "orchestration_start_worker"
             | "orchestration_stop_preview"
             | "orchestration_stop_scope"
             | "orchestration_stop_worker"
-            | "orchestration_thread_agents"
+            | "orchestration_thread_session_seen"
+            | "orchestration_thread_sessions"
             | "orchestration_update_settings"
     )
 }
@@ -87,6 +84,15 @@ pub(super) fn dispatch(
         | "orchestration_worker_models"
         | "orchestration_save_role"
         | "orchestration_delete_role" => configuration::dispatch(services, context, name, payload),
+        "orchestration_messages_list"
+        | "orchestration_send"
+        | "orchestration_thread_sessions"
+        | "orchestration_thread_session_seen" => {
+            messages::dispatch(services, context, name, payload)
+        }
+        "orchestration_save_adhoc_as_role" | "orchestration_raise_run_budget" => {
+            roles_adhoc::dispatch(services, context, name, payload)
+        }
         "orchestration_list_all_skills"
         | "orchestration_list_skill_files"
         | "orchestration_read_skill_file"
@@ -97,25 +103,17 @@ pub(super) fn dispatch(
         | "orchestration_skill_status"
         | "orchestration_read_skill"
         | "orchestration_install_skills" => skills::dispatch(services, context, name, payload),
-        "orchestration_get_thread"
-        | "orchestration_list_active"
-        | "orchestration_thread_agents"
-        | "orchestration_delegation_catalog"
-        | "run_delegation_status"
-        | "run_list_workers" => reads::dispatch(services, context, name, payload),
-        "orchestration_start_worker"
-        | "orchestration_start_delegated_worker"
-        | "orchestration_start_terminal_worker"
-        | "orchestration_start_ephemeral_worker" => {
-            workers::dispatch(services, context, name, payload)
+        "orchestration_get_swarm" | "orchestration_set_swarm" => {
+            swarm_switch::dispatch(services, context, name, payload)
         }
+        "orchestration_children_page"
+        | "orchestration_get_thread"
+        | "orchestration_list_active"
+        | "run_list_workers" => reads::dispatch(services, context, name, payload),
         "orchestration_retry_worker"
         | "orchestration_stop_preview"
         | "orchestration_stop_scope"
         | "orchestration_stop_worker"
-        | "orchestration_send_worker_message"
-        | "orchestration_report_worker"
-        | "orchestration_ask_parent"
         | "run_acknowledge"
         | "run_resume_wakes" => lifecycle::dispatch(services, context, name, payload),
         other => Err(super::support::unsupported(other)),
@@ -129,12 +127,12 @@ mod tests {
     #[test]
     fn exposes_the_complete_orchestration_unary_inventory() {
         let expected = [
-            "orchestration_ask_parent",
             "orchestration_builtin_roles",
-            "orchestration_delegation_catalog",
+            "orchestration_children_page",
             "orchestration_delete_role",
             "orchestration_delete_skill",
             "orchestration_get_settings",
+            "orchestration_get_swarm",
             "orchestration_get_thread",
             "orchestration_install_skills",
             "orchestration_known_models",
@@ -143,26 +141,25 @@ mod tests {
             "orchestration_list_roles",
             "orchestration_list_skill_files",
             "orchestration_list_skills",
+            "orchestration_messages_list",
             "orchestration_read_skill_file",
             "orchestration_publish_skill",
+            "orchestration_raise_run_budget",
             "orchestration_read_skill",
-            "orchestration_report_worker",
             "orchestration_retry_worker",
+            "orchestration_save_adhoc_as_role",
             "orchestration_save_role",
             "orchestration_save_skill",
-            "orchestration_send_worker_message",
+            "orchestration_send",
+            "orchestration_set_swarm",
             "orchestration_skill_status",
-            "orchestration_start_delegated_worker",
-            "orchestration_start_ephemeral_worker",
-            "orchestration_start_terminal_worker",
-            "orchestration_start_worker",
             "orchestration_stop_preview",
             "orchestration_stop_scope",
             "orchestration_stop_worker",
-            "orchestration_thread_agents",
+            "orchestration_thread_session_seen",
+            "orchestration_thread_sessions",
             "orchestration_update_settings",
             "run_acknowledge",
-            "run_delegation_status",
             "run_list_workers",
             "run_resume_wakes",
         ];

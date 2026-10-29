@@ -35,7 +35,7 @@ function render(status: ThreadActivityStatus, blocks: readonly HarnessContentBlo
 test.each(['working', 'completed', 'waiting', 'needs_attention'] as const)(
   '%s activity uses the file icon without failure treatment', (status) => {
     const host = render(status);
-    expect(host.querySelector('.lucide-file-text')).not.toBeNull();
+    expect(host.querySelector('.lucide-square-terminal')).not.toBeNull();
     expect(host.querySelector('.bg-destructive')).toBeNull();
     expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     expect(host.querySelector('.text-destructive')).toBeNull();
@@ -48,7 +48,7 @@ test('a persisted cancellation is stopped, never rendered as a failed tool call'
   expect(parsed?.status).toBe('cancelled');
   if (!parsed) throw new Error('missing activity');
   const host = render(parsed.status);
-  expect(host.querySelector('.lucide-file-text')).not.toBeNull();
+  expect(host.querySelector('.lucide-square-terminal')).not.toBeNull();
   expect(host.querySelector('.bg-destructive')).toBeNull();
   expect(host.querySelector('.text-destructive')).toBeNull();
   expect(host.textContent).toContain('Stopped');
@@ -79,7 +79,7 @@ test('unrecognized activity status stays working without claiming success or fai
 test('a completed tool remains file icon even if exit metadata is inconsistent', () => {
   const host = render('completed', [block({ semanticType: 'tool.exit',
     storage: { kind: 'inline_json', value: { exitCode: 1 } } })]);
-  expect(host.querySelector('.lucide-file-text')).not.toBeNull();
+  expect(host.querySelector('.lucide-square-terminal')).not.toBeNull();
   expect(host.textContent).not.toContain('Exit code');
   expect(host.querySelector('.text-destructive')).toBeNull();
 });
@@ -113,10 +113,9 @@ test('the reported partial cat failure exposes its recorded exit code and detail
   const parsed = parseHarnessActivity(activity('failed'));
   if (!parsed) throw new Error('missing activity');
   const host = render(parsed.status, [output, exit]);
-  expect(host.querySelector('.lucide-file-text')).toBeNull();
+  expect(host.querySelector('.lucide-square-terminal')).toBeNull();
   expect(host.querySelector('[aria-label="View error details (Exit code 1)"]')).not.toBeNull();
-  expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
-  expect(host.textContent).toContain('Show all 53 lines');
+  expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
 });
 
 test.each([null, 0, '1', 1.5, Number.MAX_SAFE_INTEGER + 1])(
@@ -143,7 +142,7 @@ test('command arguments remain neutral when only the result failed', () => {
   expect(lines[1]?.querySelector('.text-destructive')).not.toBeNull();
 });
 
-test('an arriving failure opens once and respects a subsequent manual collapse', async () => {
+test('an arriving failure stays collapsed and respects a manual expand', async () => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div');
   document.body.append(host);
@@ -155,14 +154,13 @@ test('an arriving failure opens once and respects a subsequent manual collapse',
     await show('working');
     expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     await show('failed');
-    expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
-    const output = [...host.querySelectorAll('button[aria-expanded]')].find((button) => button.textContent === 'Output');
-    expect(output?.getAttribute('aria-expanded')).toBe('true');
-    await act(async () => (output as HTMLButtonElement).click());
-    await act(async () => host.querySelector('button')?.click());
-    await show('failed');
     expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+    const output = [...host.querySelectorAll('button[aria-expanded]')].find((button) => button.textContent === 'Output');
     expect(output?.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => host.querySelector('button')?.click());
+    expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
+    await show('failed');
+    expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
   } finally {
     await act(async () => root.unmount());
     host.remove();

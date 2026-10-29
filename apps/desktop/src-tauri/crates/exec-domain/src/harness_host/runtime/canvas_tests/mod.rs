@@ -15,3 +15,5 @@ mod helpers;
 mod host_script;
 mod open_tests;
 mod support;
+
+mod native_close_tests;

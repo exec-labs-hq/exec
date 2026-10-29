@@ -21,6 +21,7 @@ pub const HELLO_VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum PrincipalRestriction {
     Canvas,
+    External,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -30,6 +31,8 @@ pub enum HelloFrame {
         v: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        external: Option<crate::external::ExternalRequest>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -105,6 +108,7 @@ mod tests {
         let hello = HelloFrame::Hello {
             v: HELLO_VERSION,
             token: None,
+            external: None,
             required_principal: None,
             client: Some("exec-mcp/0.1.0".into()),
             project_id: None,
@@ -118,6 +122,7 @@ mod tests {
         let hello_with_proj = HelloFrame::Hello {
             v: HELLO_VERSION,
             token: None,
+            external: None,
             required_principal: None,
             client: Some("exec-mcp/0.1.0".into()),
             project_id: Some("proj_123".into()),
@@ -131,6 +136,7 @@ mod tests {
         let hello_with_ws = HelloFrame::Hello {
             v: HELLO_VERSION,
             token: None,
+            external: None,
             required_principal: None,
             client: Some("exec-mcp/0.1.0".into()),
             project_id: None,

@@ -3,9 +3,9 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { FolderPlus } from 'lucide-react';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../components/icons/index.js';
 import { RepositoryMenu } from '../../projects/public.js';
-import type { RunView } from '../../orchestration/model/contracts.js';
 import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import { COLLAPSED_COUNT, PANEL_HEADER, PANEL_SECTION, type RepositoryAction, type SidebarPanels, type SidebarProps } from './model.js';
+import { isTemporaryRsiWorktree } from './model/worktree-activity.js';
 import { SidebarEmptyActionSlot } from './SidebarEmptyActionSlot.js';
 import { SidebarRepositoryGroup } from './SidebarRepositoryGroup.js';
 
@@ -18,8 +18,6 @@ export function SidebarRepositoryPanel({
   onRepositoryAction,
   onRemoveThread,
   openRepositoryTarget,
-  orchestrationAgents,
-  orchestrationRuns,
   panels,
   repositoryMenuAnchor,
   repositoryMenuOpen,
@@ -30,8 +28,6 @@ export function SidebarRepositoryPanel({
 }: Pick<SidebarProps, 'activeThreadId' | 'onDeleteRepository' | 'onOpenLoopRun' | 'onOpenOrchestrationConversation' | 'onRepositoryAction' | 'onRemoveThread' | 'workspace'> & {
   onOpenSearch?: () => void;
   openRepositoryTarget: (target: string) => void;
-  orchestrationAgents: Map<string, string[]>;
-  orchestrationRuns: Map<string, RunView>;
   panels: SidebarPanels;
   repositoryMenuAnchor: React.RefObject<HTMLButtonElement | null>;
   repositoryMenuOpen: boolean;
@@ -40,7 +36,8 @@ export function SidebarRepositoryPanel({
   startRepositoryWork: (repositoryId: string) => void;
 }): React.JSX.Element {
   const threadsFor = (repositoryId: string): Thread[] => workspace.threads
-    .filter((thread) => thread.repositoryId === repositoryId)
+    // A temporary RSI child worktree is part of its parent's row, never a row of its own.
+    .filter((thread) => thread.repositoryId === repositoryId && !isTemporaryRsiWorktree(thread.worktreePath))
     .sort((left, right) => right.lastActive - left.lastActive);
 
   return (
@@ -103,8 +100,6 @@ export function SidebarRepositoryPanel({
                 onCreateThread={() => _startRepositoryWork(repository.id)}
                 onRemoveThread={onRemoveThread}
                 onDeleteRepository={() => onDeleteRepository(repository.id)}
-                orchestrationRuns={orchestrationRuns}
-                orchestrationAgents={orchestrationAgents}
                 onOpenLoopRun={onOpenLoopRun}
                 onOpenOrchestrationConversation={onOpenOrchestrationConversation}
               />

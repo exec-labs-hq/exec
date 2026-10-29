@@ -1,13 +1,12 @@
-//! Registering Exec's MCP server in command-line agents' own configuration.
+//! Safe discovery of Exec's MCP entry in command-line agents' configuration.
 //!
-//! Agents Exec drives through the harness host receive the server with each
-//! launch. Command-line agents read only their own configuration, so each gets
-//! one entry, written once per execd process and never removed:
-//!
-//! ```text
-//!   exec ─▶ <install>/exec-mcp      stdio; a path only, no port, no secret
-//! ```
+//! Harness-host sessions receive their server per launch. Terminal agents may
+//! receive a command-only entry only when a bounded, read-only CLI probe proves
+//! absence. Existing and unrecognized configurations stay untouched, including
+//! person-approved external connections. Managed workers supply session proof
+//! separately; top-level agents require approval in Exec Settings.
 
+mod install_policy;
 pub mod least_privilege;
 pub mod probe;
 
@@ -23,7 +22,8 @@ use crate::common::bounded_command::run_bounded;
 use crate::common::login_env::{resolve_program_in, static_path_set};
 
 pub use least_privilege::{
-    is_least_privilege_configured, prepare_least_privilege_memory_tools, MEMORY_TOOLS,
+    allow_worker_tools, is_least_privilege_configured, prepare_least_privilege_memory_tools,
+    MEMORY_TOOLS, WORKER_TOOLS,
 };
 pub use probe::{evaluate_antigravity_mcp_output, probe_antigravity_mcp_readiness, McpReadiness};
 
@@ -31,7 +31,6 @@ pub use probe::{evaluate_antigravity_mcp_output, probe_antigravity_mcp_readiness
 pub const SERVER_NAME: &str = "exec";
 /// Where the Exec app tells execd the stub is installed.
 pub const COMMAND_ENV: &str = "EXEC_MCP_COMMAND";
-const LEGACY_NAME: &str = "exec-browser";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 
@@ -82,6 +81,7 @@ impl Cli {
     }
 
     /// Arguments that remove `name` from the user's own configuration.
+    #[cfg(test)]
     fn remove(self, name: &str) -> Vec<String> {
         match self {
             Cli::Copilot | Cli::Antigravity => owned(&["mcp", "remove", name]),
@@ -97,24 +97,31 @@ impl Cli {
     }
 }
 
-/// Make sure `cli` (the binary at `program`) lists `exec` -> `stub`.
+/// Add a command-only entry only after proving that no existing entry can be overwritten.
 pub fn ensure(cli: Cli, program: &Path, stub: &Path) {
     static DONE: [OnceLock<()>; Cli::ALL.len()] = [const { OnceLock::new() }; Cli::ALL.len()];
     let slot = Cli::ALL.iter().position(|each| *each == cli).unwrap_or(0);
     DONE[slot].get_or_init(|| {
         let stub = stub.to_string_lossy();
-        if !cli.legacy_in_worktree() {
-            run(program, &cli.remove(LEGACY_NAME), None);
-        }
-        run(program, &cli.remove(SERVER_NAME), None);
-        if !run(program, &cli.add(&stub), None) {
-            eprintln!("[execd] agent tools: could not register with {cli:?}");
+        let mut command=Command::new(program);
+        command.args(["mcp","list"]);
+        if let Some(path)=tool_path() {command.env("PATH",path);}
+        let absent=run_bounded(command,TIMEOUT,MAX_OUTPUT_BYTES).ok()
+            .filter(|output|output.is_success() && !output.truncated)
+            .is_some_and(|output|install_policy::classify(
+                &String::from_utf8_lossy(&output.stdout),&String::from_utf8_lossy(&output.stderr))==install_policy::InstallPolicy::Absent);
+        if absent {
+            if !run(program,&cli.add(&stub),None) {
+                eprintln!("[execd] agent tools: configure the connection in Exec Settings for {cli:?}");
+            }
+        } else {
+            eprintln!("[execd] agent tools: existing or unknown configuration preserved for {cli:?}; setup is available in Exec Settings");
         }
     });
 }
 
-/// Remove the legacy entry an older Exec may have left in `worktree`.
-pub fn remove_legacy_from_worktree(cli: Cli, program: &Path, worktree: &Path) {
+/// Preserve legacy-named entries until the person reviews their ownership in Settings.
+pub fn preserve_legacy_from_worktree(cli: Cli, _program: &Path, worktree: &Path) {
     static CLEANED: Mutex<Option<HashSet<(Cli, PathBuf)>>> = Mutex::new(None);
     if !cli.legacy_in_worktree() {
         return;
@@ -125,8 +132,7 @@ pub fn remove_legacy_from_worktree(cli: Cli, program: &Path, worktree: &Path) {
         .get_or_insert_with(HashSet::new)
         .insert((cli, worktree.to_path_buf()));
     if first_time {
-        let args = owned(&["mcp", "remove", "-s", "project", LEGACY_NAME]);
-        run(program, &args, Some(worktree));
+        eprintln!("[execd] agent tools: project configuration preserved for {cli:?}; review legacy entries in Exec Settings");
     }
 }
 
@@ -139,11 +145,27 @@ pub fn register_installed(stub: PathBuf) {
             for cli in Cli::ALL {
                 if let Some(program) = resolve_program_in(&directories, cli.programs()) {
                     ensure(cli, &program, &stub);
+                    allow_worker_tools_for(cli);
                 }
             }
         });
     if let Err(error) = spawned {
         eprintln!("[execd] agent tools: registration did not start: {error}");
+    }
+}
+
+/// Lets `cli` call the tools an Exec worker reports through without stopping at a permission menu.
+/// Only Antigravity asks, and only when its settings file exists: a person who never ran it has
+/// nothing to change.
+fn allow_worker_tools_for(cli: Cli) {
+    if cli != Cli::Antigravity {
+        return;
+    }
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return;
+    };
+    if let Err(error) = allow_worker_tools(cli, &home) {
+        eprintln!("[execd] agent tools: could not allow worker tools in {cli:?}: {error}");
     }
 }
 
@@ -222,3 +244,6 @@ mod tests {
         assert_eq!(Cli::Copilot.remove("exec"), ["mcp", "remove", "exec"]);
     }
 }
+
+#[cfg(test)]
+mod preservation_tests;

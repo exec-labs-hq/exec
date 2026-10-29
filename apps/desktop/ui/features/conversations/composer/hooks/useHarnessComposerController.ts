@@ -13,6 +13,7 @@ import { useComposerExternalRequests } from './useComposerExternalRequests.js';
 import { useComposerPresentationState } from './useComposerPresentationState.js';
 import { useComposerSubmission } from './useComposerSubmission.js';
 import { useComposerSubmissionState } from './useComposerSubmissionState.js';
+import { useComposerTools } from './useComposerTools.js';
 import { useComposerTarget } from './useComposerTarget.js';
 import { useInterruptIntent } from './useInterruptIntent.js';
 /** Composes the existing Composer state owners and exposes ready-to-render leaf props. */
@@ -90,6 +91,8 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     setAttachments,
     setText,
   });
+  const swarm = scopedTarget ? undefined : props.swarm;
+  const tools = useComposerTools({ addPaths: attachmentInput.addPaths, swarm, onError: setSendError });
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
   const disabled = props.isSubmitDisabled === true || submitting || commands.preparing || presentation.conversationOpening
     || (props.isUnavailable && !target.terminalDestination)
@@ -122,6 +125,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     onContextConsumed: props.onContextConsumed,
     onInvokeCommand: props.onInvokeCommand,
     onSubmitText: props.onSubmitText,
+    applySwarm: swarm?.applyToSession,
     onSubmitToTerminalAgent: props.onSubmitToTerminalAgent,
     onSubmitToTerminalTab: props.onSubmitToTerminalTab,
     selectedEffort,
@@ -222,6 +226,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       terminalDestinationTitle: target.terminalDestination?.title ?? null,
       text,
     },
+    tools: scopedTarget ? null : tools,
     notice: composerNotice(presentation.homeNotice, target.terminalAgent?.name),
     selector: {
       aimedTerminalAgent: target.aimedTerminalAgent,
@@ -249,6 +254,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       repositorySearch: presentation.repositorySearch,
       selectedModel: target.selectedModel,
       selectorAccessory: props.selectorAccessory,
+      onDisableSwarm: scopedTarget ? undefined : tools.disableSwarm,
       selectedRepository,
       selectedRepositoryId,
       selectorRef: presentation.selectorRef,
@@ -263,6 +269,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       onConfirmSwitch: target.confirmSwitch,
       onDismissError: () => {
         setSendError(null);
+        tools.dismissSwarmError();
         interrupt.clearFailure();
       },
       onKeepThisChat: target.keepThisChat,
@@ -270,7 +277,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       pendingSwitch: scopedTarget ? null : target.pendingSwitch,
       sendError: interrupt.failure
         ? { message: interrupt.failure, text: '', title: 'Could not stop the task' }
-        : sendError,
+        : sendError ?? tools.swarmError,
     },
   };
 }

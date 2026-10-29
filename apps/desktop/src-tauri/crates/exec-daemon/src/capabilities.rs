@@ -6,10 +6,12 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, PoisonError, RwLock, TryLockError};
+use std::time::Duration;
 
 use exec_domain::cloud_api::{send_authorized, CloudApiClient, CloudGateway, Request};
-use exec_domain::harness_host::runtime::{HarnessRequestDiagnostics, HarnessSecrets};
+use exec_domain::harness_host::runtime::{user_mcp, HarnessRequestDiagnostics, HarnessSecrets};
 use exec_domain::loops::schedule::runner::CurrentUser;
 use exec_domain::reliability::ServiceError;
 
@@ -21,6 +23,78 @@ mod tests;
 const KEYCHAIN_SERVICE: &str = "com.exec.app";
 
 pub struct DaemonHarnessSecrets;
+
+const USER_MCP_SERVICE: &str = "com.exec.user-mcp";
+const USER_MCP_DEADLINE: Duration = Duration::from_secs(5);
+/// Set while a Settings Keychain call is outstanding. It may be waiting on a prompt.
+static USER_MCP_BUSY: AtomicBool = AtomicBool::new(false);
+/// Separate, so an unanswered Settings prompt never blocks the reads chats and terminals make.
+static USER_MCP_UNPROMPTED_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Every Keychain call in this process holds this lock. Calls that may prompt share it, and the
+/// one read that must never prompt takes it alone, because the switch that silences prompts
+/// is process-wide and must not apply to another call.
+static KEYCHAIN: RwLock<()> = RwLock::new(());
+
+/// A call that may show an access prompt, so a person can answer it.
+fn prompting<T>(call: impl FnOnce() -> T) -> T {
+    let _shared = KEYCHAIN.read().unwrap_or_else(PoisonError::into_inner);
+    call()
+}
+
+/// Reads while the Keychain is forbidden to prompt: an item that needs one fails, and the
+/// caller treats it as unavailable. It never waits for a call that may be sitting on a prompt;
+/// it declines instead.
+fn read_without_prompt(service: &str, account: &str) -> Result<Option<String>, ServiceError> {
+    let _exclusive = match KEYCHAIN.try_write() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err(user_mcp::unavailable()),
+    };
+    #[cfg(target_os = "macos")]
+    let _silent = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction()
+        .map_err(|_| user_mcp::unavailable())?;
+    read_with_keyring(service, account)
+}
+
+/// The ordinary read, which may prompt where the platform does.
+fn read_with_keyring(service: &str, account: &str) -> Result<Option<String>, ServiceError> {
+    let entry = keyring::Entry::new(service, account).map_err(|_| user_mcp::unavailable())?;
+    match entry.get_password() {
+        Ok(value) => Ok(Some(value)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err(user_mcp::unavailable()),
+    }
+}
+
+/// Saved-tools settings are read when a chat starts, so a locked Keychain or an unanswered
+/// access prompt must not hold it up. A call that outlives its deadline still owns its
+/// thread, so while one is outstanding every later call fails at once instead of adding
+/// another blocked thread.
+fn bounded<T: Send + 'static>(
+    busy: &'static AtomicBool,
+    deadline: Duration,
+    operation: impl FnOnce() -> Result<T, ServiceError> + Send + 'static,
+) -> Result<T, ServiceError> {
+    if busy.swap(true, Ordering::SeqCst) {
+        return Err(user_mcp::unavailable());
+    }
+    let (sender, receiver) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("exec-user-mcp-keychain".into())
+        .spawn(move || {
+            let result = operation();
+            busy.store(false, Ordering::SeqCst);
+            let _ = sender.send(result);
+        });
+    if spawned.is_err() {
+        busy.store(false, Ordering::SeqCst);
+        return Err(user_mcp::unavailable());
+    }
+    receiver
+        .recv_timeout(deadline)
+        .map_err(|_| user_mcp::unavailable())?
+}
 
 /// QA must never query the person's Keychain, even when an agent asks for a key.
 pub struct QaHarnessSecrets;
@@ -59,14 +133,39 @@ impl DaemonHarnessSecrets {
 }
 
 impl HarnessSecrets for DaemonHarnessSecrets {
+    fn user_mcp_config(&self, user_id: &str) -> Result<Option<String>, ServiceError> {
+        let user_id = user_id.to_owned();
+        bounded(&USER_MCP_BUSY, USER_MCP_DEADLINE, move || {
+            prompting(|| read_with_keyring(USER_MCP_SERVICE, &user_id))
+        })
+    }
+    fn user_mcp_config_unprompted(&self, user_id: &str) -> Result<Option<String>, ServiceError> {
+        let user_id = user_id.to_owned();
+        bounded(&USER_MCP_UNPROMPTED_BUSY, USER_MCP_DEADLINE, move || {
+            read_without_prompt(USER_MCP_SERVICE, &user_id)
+        })
+    }
+    fn set_user_mcp_config(&self, user_id: &str, config: &str) -> Result<(), ServiceError> {
+        let (user_id, config) = (user_id.to_owned(), config.to_owned());
+        bounded(&USER_MCP_BUSY, USER_MCP_DEADLINE, move || {
+            prompting(|| {
+                keyring::Entry::new(USER_MCP_SERVICE, &user_id)
+                    .and_then(|entry| entry.set_password(&config))
+                    .map_err(|_| user_mcp::unavailable())
+            })
+        })
+    }
+
     fn harness_api_key(&self, user_id: &str, harness_id: &str) -> Result<Option<String>, String> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &Self::account(user_id, harness_id))
-            .map_err(|_| "credential store unavailable".to_string())?;
-        match entry.get_password() {
-            Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err("credential store unavailable".into()),
-        }
+        prompting(|| {
+            let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &Self::account(user_id, harness_id))
+                .map_err(|_| "credential store unavailable".to_string())?;
+            match entry.get_password() {
+                Ok(value) => Ok(Some(value)),
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(_) => Err("credential store unavailable".into()),
+            }
+        })
     }
 
     fn set_harness_api_key(
@@ -75,15 +174,17 @@ impl HarnessSecrets for DaemonHarnessSecrets {
         harness_id: &str,
         api_key: Option<&str>,
     ) -> Result<(), ServiceError> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &Self::account(user_id, harness_id))
-            .map_err(|_| Self::unavailable())?;
-        match api_key {
-            Some(api_key) => entry.set_password(api_key).map_err(|_| Self::unavailable()),
-            None => match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(_) => Err(Self::unavailable()),
-            },
-        }
+        prompting(|| {
+            let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &Self::account(user_id, harness_id))
+                .map_err(|_| Self::unavailable())?;
+            match api_key {
+                Some(api_key) => entry.set_password(api_key).map_err(|_| Self::unavailable()),
+                None => match entry.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                    Err(_) => Err(Self::unavailable()),
+                },
+            }
+        })
     }
 }
 

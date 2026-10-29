@@ -6,6 +6,17 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WireToolPrincipal {
     LocalUser,
+    ExternalClient {
+        connection_id: String,
+        user_id: String,
+        account_epoch: u64,
+        grant_revision: u64,
+        session_id: String,
+        thread_id: String,
+        project_id: String,
+        workspace_path: String,
+        run_id: Option<String>,
+    },
     Conversation {
         user_id: String,
         thread_id: String,
@@ -38,6 +49,8 @@ pub struct WireToolContext {
     pub principal: WireToolPrincipal,
     pub account: WireToolAccount,
     pub workspace_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_owner: Option<String>,
 }
 
 impl WireToolContext {
@@ -45,6 +58,10 @@ impl WireToolContext {
         if self.call_id != call_id
             || !identity(&self.call_id)
             || !identity(&self.account.user_id)
+            || self
+                .external_owner
+                .as_ref()
+                .is_some_and(|owner| !identity(owner))
             || self
                 .workspace_path
                 .as_ref()
@@ -54,6 +71,26 @@ impl WireToolContext {
         }
         match &self.principal {
             WireToolPrincipal::LocalUser => true,
+            WireToolPrincipal::ExternalClient {
+                connection_id,
+                user_id,
+                account_epoch,
+                grant_revision,
+                session_id,
+                thread_id,
+                project_id,
+                workspace_path,
+                run_id,
+            } => {
+                user_id == &self.account.user_id
+                    && *account_epoch == self.account.epoch
+                    && *grant_revision > 0
+                    && [connection_id, user_id, session_id, thread_id, project_id]
+                        .into_iter()
+                        .all(|value| identity(value))
+                    && self.workspace_path.as_deref() == Some(workspace_path.as_str())
+                    && run_id.as_ref().is_none_or(|value| identity(value))
+            }
             WireToolPrincipal::Conversation {
                 user_id,
                 thread_id,

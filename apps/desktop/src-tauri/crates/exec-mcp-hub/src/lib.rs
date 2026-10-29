@@ -11,7 +11,10 @@
 
 mod admission;
 mod authority;
+mod decorator;
 mod dispatch;
+mod dispatch_policy;
+mod external;
 mod limits;
 mod outbox;
 mod provider;
@@ -29,7 +32,8 @@ use std::sync::{Arc, RwLock};
 
 use exec_mcp_protocol::limits::MAX_SESSIONS;
 
-pub use authority::{CanvasScope, CapabilityAuthority, ConversationScope};
+pub use authority::{CanvasScope, CapabilityAuthority, ConversationScope, OrchestrationAccess};
+pub use external::ExternalScope;
 pub use provider::{Principal, Provider, ToolCall};
 pub use registry::{Registry, SessionMetadata};
 
@@ -73,15 +77,33 @@ impl Hub {
     /// handle. LocalUser needs none; a scoped principal fails closed when no
     /// authority is installed.
     pub fn authorizes(&self, principal: &Principal) -> bool {
+        dispatch_policy::authorized(principal, self.authority().as_deref())
+    }
+
+    /// Retained native work rechecks the original tool, including inherited ceilings.
+    pub fn authorizes_tool(&self, principal: &Principal, name: &str) -> bool {
+        self.registry.resolve(name).is_some_and(|(_, tool)| {
+            dispatch_policy::permits_with_authority(principal, &tool, self.authority().as_deref())
+        })
+    }
+
+    pub fn external_policy_for(
+        &self,
+        principal: &Principal,
+    ) -> Option<exec_mcp_protocol::external::ExternalPolicy> {
         match principal {
-            Principal::LocalUser => true,
+            Principal::ExternalClient(scope) => Some(scope.policy.clone()),
             Principal::Conversation(scope) => self
                 .authority()
-                .is_some_and(|authority| authority.still_valid(scope)),
-            Principal::Canvas(scope) => self
-                .authority()
-                .is_some_and(|authority| authority.still_valid_canvas(scope)),
+                .and_then(|owner| owner.external_policy_for_conversation(scope)),
+            Principal::LocalUser | Principal::Canvas(_) => None,
         }
+    }
+
+    /// After a durable fence, retire native resources before the approval reply.
+    /// The socket owner separately observes the fence and cancels its calls.
+    pub fn retire_external_session(&self, session_id: &str) {
+        self.registry.external_session_ended(session_id);
     }
 
     pub fn registry(&self) -> &Arc<Registry> {

@@ -93,36 +93,18 @@ pub fn conversation_timeline_from_connection(
     after_sequence: i64,
     limit: i64,
 ) -> Result<Vec<LedgerItem>, LedgerError> {
-    let mut statement = connection.prepare(
-        "SELECT id, sequence, source, kind, turn_id, parent_item_id, \
-                text_content, payload_json, content_sha256, created_at,recovered,post_settlement \
-         FROM conversation_items \
+    let mut statement = connection.prepare(&format!(
+        "SELECT {} FROM conversation_items \
          WHERE conversation_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
            AND sequence > ?3 \
          ORDER BY sequence \
          LIMIT ?4",
-    )?;
+        LedgerItem::COLUMNS
+    ))?;
     let mut items = statement
         .query_map(
             params![conversation_id, user_id, after_sequence, limit],
-            |row| {
-                Ok(LedgerItem {
-                    id: row.get(0)?,
-                    sequence: row.get(1)?,
-                    source: row.get(2)?,
-                    kind: row.get(3)?,
-                    turn_id: row.get(4)?,
-                    parent_item_id: row.get(5)?,
-                    text_content: row.get(6)?,
-                    payload_json: row.get(7)?,
-                    content_sha256: row.get(8)?,
-                    created_at: row.get(9)?,
-                    recovered: row.get::<_, i64>(10)? == 1,
-                    post_settlement: row.get::<_, i64>(11)? == 1,
-                    content_blocks: Vec::new(),
-                    content_blocks_truncated: false,
-                })
-            },
+            LedgerItem::from_row,
         )?
         .collect::<Result<Vec<_>, _>>()?;
     content_blocks::attach_content_blocks(connection, &mut items)?;
@@ -138,33 +120,18 @@ pub fn conversation_timeline_tail_from_connection(
     conversation_id: &str,
     limit: i64,
 ) -> Result<Vec<LedgerItem>, LedgerError> {
-    let mut statement = connection.prepare(
-        "SELECT id, sequence, source, kind, turn_id, parent_item_id, \
-                text_content, payload_json, content_sha256, created_at,recovered,post_settlement \
-         FROM conversation_items \
+    let mut statement = connection.prepare(&format!(
+        "SELECT {} FROM conversation_items \
          WHERE conversation_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
          ORDER BY sequence DESC \
          LIMIT ?3",
-    )?;
+        LedgerItem::COLUMNS
+    ))?;
     let mut items = statement
-        .query_map(params![conversation_id, user_id, limit], |row| {
-            Ok(LedgerItem {
-                id: row.get(0)?,
-                sequence: row.get(1)?,
-                source: row.get(2)?,
-                kind: row.get(3)?,
-                turn_id: row.get(4)?,
-                parent_item_id: row.get(5)?,
-                text_content: row.get(6)?,
-                payload_json: row.get(7)?,
-                content_sha256: row.get(8)?,
-                created_at: row.get(9)?,
-                recovered: row.get::<_, i64>(10)? == 1,
-                post_settlement: row.get::<_, i64>(11)? == 1,
-                content_blocks: Vec::new(),
-                content_blocks_truncated: false,
-            })
-        })?
+        .query_map(
+            params![conversation_id, user_id, limit],
+            LedgerItem::from_row,
+        )?
         .collect::<Result<Vec<_>, _>>()?;
     items.reverse();
     content_blocks::attach_content_blocks(connection, &mut items)?;
@@ -179,36 +146,18 @@ pub fn conversation_timeline_before_from_connection(
     limit: i64,
 ) -> Result<Vec<LedgerItem>, LedgerError> {
     let boundary = before_sequence.unwrap_or(i64::MAX);
-    let mut statement = connection.prepare(
-        "SELECT id, sequence, source, kind, turn_id, parent_item_id, \
-                text_content, payload_json, content_sha256, created_at,recovered,post_settlement \
-         FROM conversation_items \
+    let mut statement = connection.prepare(&format!(
+        "SELECT {} FROM conversation_items \
          WHERE conversation_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
            AND sequence < ?3 \
          ORDER BY sequence DESC \
          LIMIT ?4",
-    )?;
+        LedgerItem::COLUMNS
+    ))?;
     let mut items = statement
         .query_map(
             params![conversation_id, user_id, boundary, limit.clamp(1, 500)],
-            |row| {
-                Ok(LedgerItem {
-                    id: row.get(0)?,
-                    sequence: row.get(1)?,
-                    source: row.get(2)?,
-                    kind: row.get(3)?,
-                    turn_id: row.get(4)?,
-                    parent_item_id: row.get(5)?,
-                    text_content: row.get(6)?,
-                    payload_json: row.get(7)?,
-                    content_sha256: row.get(8)?,
-                    created_at: row.get(9)?,
-                    recovered: row.get::<_, i64>(10)? == 1,
-                    post_settlement: row.get::<_, i64>(11)? == 1,
-                    content_blocks: Vec::new(),
-                    content_blocks_truncated: false,
-                })
-            },
+            LedgerItem::from_row,
         )?
         .collect::<Result<Vec<_>, _>>()?;
     items.reverse();

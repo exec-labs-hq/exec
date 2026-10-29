@@ -18,7 +18,6 @@ test('browser preview preserves empty orchestration snapshots', async () => {
 
   await expect(api.orchestrationGetThread('thread_1')).resolves.toBeNull();
   await expect(api.orchestrationListActive()).resolves.toEqual([]);
-  await expect(api.orchestrationThreadAgents()).resolves.toEqual([]);
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 
@@ -29,12 +28,10 @@ test('native orchestration snapshot API preserves command literals and wire payl
 
   await api.orchestrationGetThread('thread_1');
   await api.orchestrationListActive();
-  await api.orchestrationThreadAgents();
 
   expect(mocks.invokeFinite.mock.calls).toEqual([
     ['orchestration_get_thread', { thread_id: 'thread_1' }],
     ['orchestration_list_active'],
-    ['orchestration_thread_agents'],
   ]);
 });
 
@@ -42,8 +39,6 @@ test('orchestration settings API preserves finite commands and the settings payl
   mocks.invokeFinite.mockResolvedValue({});
   const api = await import('../api/settings.js');
   const settings = {
-    maxActiveWorkers: 4,
-    maxActiveMutationWorkers: 1,
     openTabsInBackground: true,
     delegationEnabled: true,
   };

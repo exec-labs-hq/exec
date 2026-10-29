@@ -45,6 +45,7 @@ export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   'exec://loops-changed': empty,
   'exec://loop-run-changed': object({ runId: id }),
   'exec://orchestration-changed': object({ threadId: id }),
+  'exec://orchestration-message': object({ threadId: id, runId: id }),
   'exec://notifications-changed': empty,
   'exec://notification-activation': object({ id }),
   'terminal-agents-changed': count,

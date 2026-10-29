@@ -7,6 +7,8 @@ use super::*;
 pub(crate) struct RequestTicket {
     connection: Arc<Connection>,
     id: Option<u64>,
+    confirmed: bool,
+    receipt: Option<Arc<crate::studio::mcp::work::Receipt>>,
     reply: tokio::sync::oneshot::Receiver<Reply>,
 }
 
@@ -40,14 +42,17 @@ impl Connection {
         duration: Duration,
     ) -> Result<RequestTicket, ServiceError> {
         let reply = self.pending.register(id, &self.alive)?;
-        let ticket = RequestTicket {
+        let mut ticket = RequestTicket {
             connection: self.clone(),
             id: Some(id),
+            confirmed: false,
+            receipt: crate::studio::mcp::work::current(),
             reply,
         };
         let frame = json!({"t":"req","id":id,"op":operation,"args":args,
             "deadlineMs":duration.as_millis().min(30_000) as u64});
         if self.send(frame, false)? == WriteAcceptance::Rejected {
+            ticket.confirmed = true; // The host never accepted this operation.
             return Err(errors::busy());
         }
         Ok(ticket)
@@ -81,7 +86,7 @@ impl RequestTicket {
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => None,
         };
         self.id = None;
-        Some(match reply {
+        let settled = match reply {
             Some(Reply::Response(result)) => Settlement {
                 result,
                 confirmed: true,
@@ -102,13 +107,15 @@ impl RequestTicket {
                 confirmed: false,
                 conflict: None,
             },
-        })
+        };
+        self.confirmed = settled.confirmed;
+        Some(settled)
     }
 
     pub(crate) async fn settle(&mut self) -> Settlement {
         let reply = (&mut self.reply).await;
         self.id = None;
-        match reply {
+        let settled = match reply {
             Ok(Reply::Response(result)) => Settlement {
                 result,
                 confirmed: true,
@@ -129,7 +136,9 @@ impl RequestTicket {
                 confirmed: false,
                 conflict: None,
             },
-        }
+        };
+        self.confirmed = settled.confirmed;
+        settled
     }
 
     pub(crate) async fn wait_for_exit(&self, duration: Duration) -> bool {
@@ -139,6 +148,11 @@ impl RequestTicket {
 
 impl Drop for RequestTicket {
     fn drop(&mut self) {
+        if !self.confirmed {
+            if let Some(receipt) = self.receipt.take() {
+                crate::studio::mcp::work::await_host_exit(receipt, self.connection.clone());
+            }
+        }
         if let Some(id) = self.id.take() {
             self.connection.pending.abandon(id);
         }

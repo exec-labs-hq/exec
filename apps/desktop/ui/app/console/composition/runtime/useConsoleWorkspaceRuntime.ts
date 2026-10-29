@@ -20,7 +20,6 @@ export function useConsoleWorkspaceRuntime({ root }: ConsoleWorkspaceRuntimeInpu
       setActiveTaskConversationId: root.taskRuntimeState.setActiveTaskConversationId,
       setRouteDirect: root.setRouteDirect,
     },
-    workspace: { setValue: root.setWorkspace },
   });
   const { activeRepository, activeThread } = selectActiveWorkspace(root.workspace, tabs.activeThreadId);
   const layout = useWorkspaceLayout({

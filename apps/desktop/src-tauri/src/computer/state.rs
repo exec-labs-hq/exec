@@ -1,6 +1,8 @@
 //! Session authority and display ownership for Computer use.
 use super::display::{ComputerDisplayManager, DisplayGeometry};
+use super::lease::{Lease, Turn};
 use std::sync::Mutex;
+use std::time::Instant;
 
 pub const MAX_COMPUTER_SURFACES: usize = 1;
 const CHANGED: &str = "Computer use changed.";
@@ -9,6 +11,9 @@ struct Session {
     revision: u64,
     taken_over: bool,
     target: Option<String>,
+    lease: Lease,
+    /// How many times the person has closed Computer use.
+    closes: u64,
 }
 #[derive(Default)]
 pub struct ComputerState {
@@ -41,7 +46,13 @@ impl ComputerState {
             Self::refusal(&session)
         }
     }
-    pub fn start_session(&self, revision: u64, target: String) -> Result<(), &'static str> {
+    pub fn start_session(
+        &self,
+        revision: u64,
+        target: String,
+        owner: &str,
+        now: Instant,
+    ) -> Result<(), &'static str> {
         let mut session = self.session.lock().map_err(|_| CHANGED)?;
         if session.revision != revision || session.target.is_some() {
             return Err(CHANGED);
@@ -49,6 +60,7 @@ impl ComputerState {
         session.revision = session.revision.wrapping_add(1);
         session.target = Some(target);
         session.taken_over = false;
+        session.lease.grant(owner, now);
         Ok(())
     }
     pub fn resume(&self, revision: u64) -> Result<(), &'static str> {
@@ -95,11 +107,56 @@ impl ComputerState {
     pub fn active_surface_count(&self) -> usize {
         usize::from(self.is_active())
     }
+    /// The person closed Computer use: nobody owns it, and agents waiting for it are told.
     pub fn end_session(&self) -> u64 {
         self.change(|s| {
             s.target = None;
             s.taken_over = false;
+            s.lease.clear_owner();
+            s.closes = s.closes.wrapping_add(1);
         })
+    }
+    pub fn person_closes(&self) -> u64 {
+        self.session.lock().map_or(u64::MAX, |s| s.closes)
+    }
+    /// Ask for the slot on `session`'s behalf. An application left behind by an ended
+    /// or idle owner is cleared first, so the caller opens onto a clean session.
+    pub(super) fn request_turn(&self, session: &str, now: Instant) -> Turn {
+        let Ok(mut guard) = self.session.lock() else {
+            return Turn::Full;
+        };
+        let current = &mut *guard;
+        let open = current.target.is_some();
+        let turn = current.lease.decide(session, now, open, current.taken_over);
+        if turn == Turn::Granted && open {
+            current.revision = current.revision.wrapping_add(1);
+            current.target = None;
+            current.lease.clear_owner();
+        }
+        turn
+    }
+    /// Whether `session` may use an open application. Using it counts as activity.
+    /// With nothing open there is nothing to refuse: the caller is told to open one.
+    pub fn may_drive(&self, session: &str, now: Instant) -> bool {
+        self.session
+            .lock()
+            .is_ok_and(|mut s| s.target.is_none() || s.lease.touch(session, now))
+    }
+    pub fn stop_waiting(&self, session: &str) {
+        if let Ok(mut s) = self.session.lock() {
+            s.lease.stop_waiting(session);
+        }
+    }
+    /// `session` ended. Its application stays open for the next agent or the person.
+    pub fn release_session(&self, session: &str) {
+        if let Ok(mut s) = self.session.lock() {
+            s.lease.release(session);
+        }
+    }
+    pub fn release_all_sessions(&self) {
+        if let Ok(mut s) = self.session.lock() {
+            s.lease.release_all();
+        }
     }
     fn refusal(session: &Session) -> Option<&'static str> {
         if session.taken_over {
@@ -204,14 +261,16 @@ mod transition_tests {
         let state = ComputerState::default();
         let opening = state.revision();
         state.end_session();
-        assert!(state.start_session(opening, "Calculator".into()).is_err());
+        assert!(state
+            .start_session(opening, "Calculator".into(), "a", Instant::now())
+            .is_err());
         assert!(!state.is_active());
     }
     #[test]
     fn takeover_during_window_return_prevents_resume() {
         let state = ComputerState::default();
         state
-            .start_session(state.revision(), "Calculator".into())
+            .start_session(state.revision(), "Calculator".into(), "a", Instant::now())
             .unwrap();
         let returning = state.take_over();
         state.take_over();
@@ -222,7 +281,9 @@ mod transition_tests {
     fn successful_open_and_return_invalidate_previous_revisions() {
         let state = ComputerState::default();
         let opening = state.revision();
-        state.start_session(opening, "Calculator".into()).unwrap();
+        state
+            .start_session(opening, "Calculator".into(), "a", Instant::now())
+            .unwrap();
         assert!(!state.is_current(opening));
         let takeover = state.take_over();
         state.resume(takeover).unwrap();

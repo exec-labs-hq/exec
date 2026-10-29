@@ -10,10 +10,10 @@ use crate::capabilities::SessionControl;
 use crate::services::Services;
 use crate::supervise::Shutdown;
 use crate::transport::connection::model::{
-    AuthenticatedConnection, ConnectionAccess, ConnectionControls, ConnectionIo, FrameContext,
+    AuthenticatedConnection, ConnectionControls, ConnectionIo, FrameContext,
 };
 use crate::transport::connection::outbound::{
-    channels, flush_outbound, send_control, spawn_event_writer, OutboundChannels,
+    channels, flush_outbound_guarded, send_control, spawn_event_writer, OutboundChannels,
 };
 use crate::transport::stream::StreamRequests;
 use crate::wire::ServerTransportFrame;
@@ -97,9 +97,8 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
         },
     )?;
 
-    let is_native_shell = authenticated.supports_native_session
-        && matches!(authenticated.access, ConnectionAccess::Shell);
-    if is_native_shell {
+    let authenticated_native_session = authenticated.supports_native_session;
+    if authenticated_native_session {
         services.session.bind(
             connection_id.clone(),
             authenticated
@@ -130,7 +129,6 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
         services: &services,
         connection_id: &connection_id,
         subscriber_id: &authenticated.subscriber_id,
-        access: authenticated.access,
         principal: authenticated.principal,
         supports_native_session: authenticated.supports_native_session,
         remote_test: authenticated.remote_test,
@@ -150,10 +148,13 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
     // Connection teardown: running requests see their flag set and queued ones never start.
     stream_requests.cancel_all();
     drop(jobs);
-    if is_native_shell {
+    if authenticated_native_session {
         services.session.unbind(&connection_id);
     }
     services.app_tools.detach(&connection_id);
+    let _ = services
+        .store
+        .mark_external_mcp_work_owner_lost(&connection_id, services.now_ms());
     services
         .subscribers
         .unregister_if_same(&authenticated.subscriber_id, &subscriber);
@@ -172,7 +173,7 @@ fn serve_frames<I: ConnectionIo>(
 ) -> io::Result<()> {
     let mut stream_ready = false;
     while !context.shutdown.is_requested() {
-        flush_outbound(io, session_ends, controls, events)?;
+        flush_outbound_guarded(io, session_ends, controls, events, terminal_delivery_failed)?;
         if terminal_delivery_failed.load(Ordering::Acquire) {
             return Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
@@ -192,7 +193,7 @@ fn serve_frames<I: ConnectionIo>(
             Err(error) => return Err(error),
         }
     }
-    flush_outbound(io, session_ends, controls, events)
+    flush_outbound_guarded(io, session_ends, controls, events, terminal_delivery_failed)
 }
 
 /// Drains the daemon after a listener stops accepting new connections.

@@ -12,6 +12,7 @@ import { installClerkFapiTransport } from "../platform/clerk/clerk-fapi-transpor
 import { TauriClerkProvider } from "../app/providers/TauriClerkProvider.js";
 import { ExecWordmark } from "../components/ExecWordmark.js";
 import { LoadingIndicator } from "../components/LoadingIndicator.js";
+import { PillLoaderStatus } from "../components/PillLoaderStatus.js";
 import {
   clerkOAuthFlowParams,
   createClerkOAuthTransport,
@@ -76,7 +77,7 @@ function AuthApp(): React.JSX.Element {
       </Show>
       <Show when="signed-in">
         <main className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
-          <LoadingIndicator label="Opening Exec" />
+          <PillLoaderStatus label="Opening Exec" />
         </main>
       </Show>
     </TauriClerkProvider>

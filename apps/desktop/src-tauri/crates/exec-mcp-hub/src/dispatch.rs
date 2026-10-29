@@ -17,15 +17,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use exec_mcp_protocol::canvas::CANVAS_TOOLS;
 use exec_mcp_protocol::jsonrpc::{self, code};
 use exec_mcp_protocol::limits::MAX_IN_FLIGHT_PER_SESSION;
-use exec_mcp_protocol::tool::{
-    call_result, ErrorCode, Scope, ToolDescriptor, ToolError, ToolOutcome,
-};
+use exec_mcp_protocol::tool::{call_result, ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
 use serde_json::{json, Value};
 
 use crate::authority::CapabilityAuthority;
+use crate::decorator::Trailer;
+#[cfg(test)]
+pub(crate) use crate::dispatch_policy::permits;
+use crate::dispatch_policy::permits_with_authority;
 use crate::limits::{lock, Gate};
 use crate::outbox::Outbox;
 use crate::provider::{Principal, Provider, ToolCall};
@@ -43,6 +44,7 @@ pub(crate) struct Calls {
     authority: Option<Arc<dyn CapabilityAuthority>>,
     pub(crate) outbox: Arc<Outbox>,
     in_flight: Mutex<HashMap<String, InFlight>>,
+    trailer: Trailer,
 }
 
 struct InFlight {
@@ -68,6 +70,7 @@ impl Calls {
             authority,
             outbox,
             in_flight: Mutex::new(HashMap::new()),
+            trailer: Trailer::default(),
         })
     }
 
@@ -89,7 +92,9 @@ impl Calls {
         let Some((provider, tool)) = self.registry.resolve(name) else {
             return self.fail(&id, code::INVALID_PARAMS, &format!("Unknown tool: {name}"));
         };
-        if !permits(&self.principal, &tool) || !self.still_authorized() {
+        if !permits_with_authority(&self.principal, &tool, self.authority.as_deref())
+            || !self.still_authorized()
+        {
             return self.reply(&id, &Err(refused(ErrorCode::NotAllowed)));
         }
         self.start(id, provider, tool, arguments);
@@ -97,18 +102,8 @@ impl Calls {
 
     /// A conversation's capability can be revoked while its session is open.
     /// Every call asks again, so a closed session stops being able to act.
-    fn still_authorized(&self) -> bool {
-        match &self.principal {
-            Principal::LocalUser => true,
-            Principal::Conversation(scope) => self
-                .authority
-                .as_ref()
-                .is_some_and(|authority| authority.still_valid(scope)),
-            Principal::Canvas(scope) => self
-                .authority
-                .as_ref()
-                .is_some_and(|authority| authority.still_valid_canvas(scope)),
-        }
+    pub(crate) fn still_authorized(&self) -> bool {
+        crate::dispatch_policy::authorized(&self.principal, self.authority.as_deref())
     }
 
     /// `notifications/cancelled`: stop the call and never answer it.
@@ -160,7 +155,7 @@ impl Calls {
                 },
             );
         }
-        let Some(permit) = self.gate.acquire(&tool.name, tool.max_in_flight) else {
+        let Some(permit) = self.gate.admit(&self.session, &tool) else {
             self.forget(&key, &call_id);
             return self.reply(&id, &Err(refused(ErrorCode::Busy)));
         };
@@ -171,6 +166,7 @@ impl Calls {
         let waiter_provider = provider.clone();
         let waiter_call_id = call_id.clone();
         let (waiter_key, waiter_id) = (key.clone(), id.clone());
+        let provider_cancelled = cancelled.clone();
         let waiter = thread::Builder::new()
             .name("mcp-call-wait".to_owned())
             .spawn(move || {
@@ -212,13 +208,15 @@ impl Calls {
             .name("mcp-call".to_owned())
             .spawn(move || {
                 let _permit = permit;
-                let result =
-                    catch_unwind(AssertUnwindSafe(|| provider.call(call))).unwrap_or_else(|_| {
-                        Err(ToolError::new(
-                            ErrorCode::Internal,
-                            "The tool failed unexpectedly.",
-                        ))
-                    });
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    provider.call_with_cancellation(call, provider_cancelled)
+                }))
+                .unwrap_or_else(|_| {
+                    Err(ToolError::new(
+                        ErrorCode::Internal,
+                        "The tool failed unexpectedly.",
+                    ))
+                });
                 let _ = done.send(result);
             });
     }
@@ -234,25 +232,14 @@ impl Calls {
     }
 
     fn reply(&self, id: &Value, outcome: &ToolOutcome) {
-        self.outbox.send(jsonrpc::success(id, call_result(outcome)));
+        let mut result = call_result(outcome);
+        self.trailer
+            .decorate(self.authority.as_deref(), &self.principal, &mut result);
+        self.outbox.send(jsonrpc::success(id, result));
     }
 
     fn fail(&self, id: &Value, code: i64, message: &str) {
         self.outbox.send(jsonrpc::failure(id, code, message));
-    }
-}
-
-/// Whether `principal` may call `tool`. Exhaustive on purpose: a new kind of
-/// caller does not compile until this decides what it may reach.
-pub(crate) fn permits(principal: &Principal, tool: &ToolDescriptor) -> bool {
-    match (principal, tool.scope) {
-        (Principal::Canvas(_), scope) => {
-            scope.is_none() && CANVAS_TOOLS.contains(&tool.name.as_str())
-        }
-        (Principal::LocalUser, None) => true,
-        (Principal::LocalUser, Some(_)) => false,
-        (Principal::Conversation(_), None) => true,
-        (Principal::Conversation(scope), Some(Scope::LoopRun)) => scope.run_id.is_some(),
     }
 }
 

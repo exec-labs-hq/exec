@@ -11,36 +11,17 @@ pub async fn resume_harness_session_serialized(
     tasks: Arc<TaskService>,
     user_id: String,
     conversation_id: String,
+    native_caller: Option<UserMcpCaller>,
 ) -> Result<SessionReadyResult, ServiceError> {
-    resume_harness_session_serialized_with_delegation(
-        runtime,
-        tasks,
-        user_id,
-        conversation_id,
-        None,
-    )
-    .await
-}
-
-/// Resume under the per-conversation attachment gate while replacing a
-/// daemon-lifetime root capability when one was issued for this attachment.
-pub async fn resume_harness_session_serialized_with_delegation(
-    runtime: Arc<HarnessHostRuntime>,
-    tasks: Arc<TaskService>,
-    user_id: String,
-    conversation_id: String,
-    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
-) -> Result<SessionReadyResult, ServiceError> {
+    super::user_mcp_admission::require_caller(
+        &runtime.store,
+        &user_id,
+        &conversation_id,
+        native_caller.as_ref(),
+    )?;
     let gate = runtime.attachment_gate(&user_id, &conversation_id);
     let _preparing = gate.lock().await;
-    resume_harness_session_with_delegation(
-        runtime,
-        tasks,
-        user_id,
-        conversation_id,
-        delegation_environment,
-    )
-    .await
+    resume_harness_session(runtime, tasks, user_id, conversation_id, native_caller).await
 }
 
 /// Restore the native attachment for one durable conversation.
@@ -52,19 +33,14 @@ pub async fn resume_harness_session(
     tasks: Arc<TaskService>,
     user_id: String,
     conversation_id: String,
+    native_caller: Option<UserMcpCaller>,
 ) -> Result<SessionReadyResult, ServiceError> {
-    resume_harness_session_with_delegation(runtime, tasks, user_id, conversation_id, None).await
-}
-
-/// Restore one durable conversation, optionally replacing daemon-lifetime
-/// credentials for a recovered orchestration parent.
-async fn resume_harness_session_with_delegation(
-    runtime: Arc<HarnessHostRuntime>,
-    tasks: Arc<TaskService>,
-    user_id: String,
-    conversation_id: String,
-    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
-) -> Result<SessionReadyResult, ServiceError> {
+    super::user_mcp_admission::require_caller(
+        &runtime.store,
+        &user_id,
+        &conversation_id,
+        native_caller.as_ref(),
+    )?;
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
     let native_session_id = match binding.native_session_id.clone() {
@@ -91,28 +67,66 @@ async fn resume_harness_session_with_delegation(
     )
     .await?;
 
-    let delegation_environment = match delegation_environment {
-        Some(environment) => Some(
-            super::conversation_create::attach_control_run_identity(
-                &runtime,
-                &user_id,
-                &binding.thread_id,
-                &conversation_id,
-                &binding.title,
-                environment,
-            )
-            .await?,
-        ),
-        None => None,
-    };
-
     let planning_environment = super::conversation_create::recover_planning_environment(
         &runtime,
         &user_id,
         &conversation_id,
     )
     .await?;
+    let worktree_path = resolve_conversation_worktree(
+        runtime.store.clone(),
+        user_id.clone(),
+        conversation_id.clone(),
+        scope.working_directory,
+    )
+    .await?;
+    let control_store = runtime.store.clone();
+    let (control_user, control_thread, control_conversation) = (
+        user_id.clone(),
+        binding.thread_id.clone(),
+        conversation_id.clone(),
+    );
+    let _ = run_ledger(move || {
+        if control_store
+            .control_run_for_conversation(&control_user, &control_thread, &control_conversation)
+            .map_err(LedgerError::Database)?
+            .is_some()
+        {
+            let _ = control_store
+                .ensure_control_run(crate::store::orchestration::ControlRunRequest {
+                    user_id: &control_user,
+                    thread_id: &control_thread,
+                    conversation_id: &control_conversation,
+                    objective: "Chat",
+                    now_ms: chrono::Utc::now().timestamp_millis(),
+                })
+                .map_err(LedgerError::Database)?;
+        }
+        Ok(())
+    })
+    .await;
 
+    let mcp_token = prepare_resume_capability(
+        &runtime,
+        &user_id,
+        &binding.thread_id,
+        &conversation_id,
+        &binding.harness_id,
+        planning_environment.is_some(),
+    )
+    .await?;
+    let file_policy =
+        resolve_conversation_file_policy(runtime.store.clone(), conversation_id.clone()).await?;
+    let custom_mcp_config = super::user_mcp_admission::configuration(
+        &runtime,
+        &user_id,
+        &conversation_id,
+        &binding.harness_id,
+        &file_policy,
+        native_caller.is_none(),
+        native_caller.clone(),
+    )
+    .await?;
     let response = runtime
         .clone()
         .request(
@@ -124,10 +138,11 @@ async fn resume_harness_session_with_delegation(
                 op: "session.resume".into(),
                 session_id: conversation_id.clone(),
                 thread_id: binding.thread_id,
-                worktree_path: scope.working_directory,
-                delegation_environment: delegation_environment
-                    .map(super::conversation_create::delegation_for_host),
+                worktree_path,
                 planning_environment,
+                mcp_token,
+                file_policy,
+                custom_mcp_config,
                 transcript_protocol: Some(match binding.transcript_protocol.as_str() {
                     "v1" => SessionResumeRequestTranscriptProtocol::V1,
                     "v2" => SessionResumeRequestTranscriptProtocol::V2,
@@ -256,23 +271,14 @@ pub async fn ensure_harness_session_connected(
     tasks: Arc<TaskService>,
     user_id: String,
     conversation_id: String,
+    native_caller: Option<UserMcpCaller>,
 ) -> Result<(), ServiceError> {
-    ensure_harness_session_connected_with_delegation(runtime, tasks, user_id, conversation_id, None)
-        .await
-}
-
-/// Connect a durable parent using a capability minted for the current daemon.
-///
-/// The capability is only passed when this Host has no live attachment. Once a
-/// session is connected, this preserves its current native process and avoids
-/// replacing credentials during ordinary turns.
-pub async fn ensure_harness_session_connected_with_delegation(
-    runtime: Arc<HarnessHostRuntime>,
-    tasks: Arc<TaskService>,
-    user_id: String,
-    conversation_id: String,
-    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
-) -> Result<(), ServiceError> {
+    super::user_mcp_admission::require_caller(
+        &runtime.store,
+        &user_id,
+        &conversation_id,
+        native_caller.as_ref(),
+    )?;
     let gate = runtime.attachment_gate(&user_id, &conversation_id);
     let _preparing = gate.lock().await;
     let connected = runtime
@@ -286,13 +292,7 @@ pub async fn ensure_harness_session_connected_with_delegation(
     if connected {
         return Ok(());
     }
-    resume_harness_session_with_delegation(
-        runtime,
-        tasks,
-        user_id,
-        conversation_id,
-        delegation_environment,
-    )
-    .await
-    .map(|_| ())
+    resume_harness_session(runtime, tasks, user_id, conversation_id, native_caller)
+        .await
+        .map(|_| ())
 }

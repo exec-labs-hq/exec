@@ -40,3 +40,32 @@ pub async fn pick_folder(
         )
     })?
 }
+
+/// Opens the operating system's file chooser so the person can attach files and images to a prompt.
+/// Only the chosen paths come back; nothing is read here. An attachment is read later, by the agent,
+/// under the same rules as a path that was dropped on the prompt box.
+#[tauri::command]
+pub async fn pick_attachments(app: AppHandle) -> Result<Vec<String>, ServiceError> {
+    // Same bridge as the folder picker: the blocking API can starve the main loop that delivers the
+    // selection, so selecting or cancelling must settle this command through the callback.
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Add files and images")
+        .pick_files(move |paths| {
+            let result = paths
+                .unwrap_or_default()
+                .into_iter()
+                .map(|path| {
+                    path.into_path()
+                        .map(|value| value.to_string_lossy().into_owned())
+                        .map_err(|_| super::super::fs_error("A selected file is unavailable."))
+                })
+                .collect::<Result<Vec<_>, _>>();
+            let _ = sender.send(result);
+        });
+
+    receiver.await.map_err(|_| {
+        ServiceError::new("unavailable", "The file picker closed unexpectedly.", true)
+    })?
+}

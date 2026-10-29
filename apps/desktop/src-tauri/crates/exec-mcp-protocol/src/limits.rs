@@ -13,7 +13,13 @@ pub const MAX_IMAGE_BYTES: usize = 640 * 1024;
 // A result's text and image, plus its JSON-RPC envelope, fit one message.
 const _: () = assert!(MAX_RESULT_BYTES + MAX_IMAGE_BYTES + 64 * 1024 <= MAX_MESSAGE_BYTES);
 /// Agent sessions the hub serves at once.
-pub const MAX_SESSIONS: usize = 64;
+pub const MAX_SESSIONS: usize = 256;
+/// Parked calls (an agent waiting for a message) the hub holds at once across all
+/// sessions. They count apart from `MAX_IN_FLIGHT_TOTAL`, so waiting agents never
+/// take a slot a browser, Canvas, or Loop tool needs.
+pub const MAX_PARKED_TOTAL: usize = 256;
+/// Parked calls one session may hold at once.
+pub const MAX_PARKED_PER_SESSION: usize = 1;
 /// Tool calls one session may have in flight at once.
 pub const MAX_IN_FLIGHT_PER_SESSION: usize = 8;
 /// Tool calls the hub runs at once across all sessions.

@@ -47,6 +47,7 @@ pub(crate) fn exec_mcp_available() -> bool {
 }
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const UPGRADE_CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
 const CONNECT_RETRY: Duration = Duration::from_millis(100);
 
 /// One publishable core-health snapshot. The message is dynamic so a boot that
@@ -154,11 +155,13 @@ impl DaemonSupervisor {
     pub(crate) fn start(self: &Arc<Self>) -> Result<(), ServiceError> {
         let _guard = self.lifecycle.lock().map_err(|_| engine_unavailable())?;
         if self.client().is_some() {
+            self.reconnecting.store(false, Ordering::Release);
             return Ok(());
         }
         self.publish_health(ServiceHealth::starting());
-        self.connect_or_spawn()?;
+        let result = self.connect_or_spawn();
         self.reconnecting.store(false, Ordering::Release);
+        result?;
         self.publish_health(ServiceHealth::ready());
         Ok(())
     }
@@ -167,10 +170,12 @@ impl DaemonSupervisor {
     /// window and recovery surface remain responsive while a large local store
     /// opens or upgrades in the daemon process.
     pub(crate) fn start_in_background(self: &Arc<Self>) {
+        self.reconnecting.store(true, Ordering::Release);
         self.publish_health(ServiceHealth::starting());
         let supervisor = self.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Err(error) = supervisor.start() {
+                supervisor.reconnecting.store(false, Ordering::Release);
                 supervisor.publish_failure_health(&error);
             }
         });
@@ -183,10 +188,7 @@ impl DaemonSupervisor {
         operation: String,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, ServiceError> {
-        let Some(client) = self.client() else {
-            self.reconnect_in_background();
-            return Err(engine_unavailable());
-        };
+        let client = self.connected_client()?;
         let idempotency_key = request_key(&payload);
         match client.call(&operation, payload, &idempotency_key, 45_000) {
             Ok(value) => Ok(value),

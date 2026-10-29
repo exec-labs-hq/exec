@@ -30,13 +30,6 @@ pub(super) fn dispatch_create(
     rt: &tokio::runtime::Handle,
     payload: Value,
 ) -> Result<Value, ServiceError> {
-    if context.delegated_actor.is_some() {
-        return Err(ServiceError::new(
-            "unauthorized",
-            "Direct memory creation is only available in the Console.",
-            false,
-        ));
-    }
     let (mut draft, operation_id) = decode::<CreateArgs>(payload)?.into_draft();
     let owned = if draft.scope_kind == MemoryScopeKind::Project {
         let raw_scope = draft

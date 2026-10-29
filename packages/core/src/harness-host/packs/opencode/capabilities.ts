@@ -20,4 +20,5 @@ export const OPENCODE_CAPABILITIES: HarnessCapabilities = {
   // OpenCode's bounded message snapshot is authoritative for a turn because
   // Exec supplies the native user-message id derived from the durable turn id.
   nativeReconciliation: 'snapshot',
+  midTurnInput: 'none',
 };

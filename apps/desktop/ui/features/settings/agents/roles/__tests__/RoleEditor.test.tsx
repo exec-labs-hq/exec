@@ -36,6 +36,7 @@ describe('RoleEditor and BuiltinRoleRouteEditor effort preservation on save', ()
       instructions: 'Do planning.',
       mutationCapability: 'read_only',
       plannerCapability: true,
+      canDelegate: true,
       skillId: null,
       candidates: [
         {
@@ -71,6 +72,7 @@ describe('RoleEditor and BuiltinRoleRouteEditor effort preservation on save', ()
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'builtin_planner',
+        canDelegate: true,
         candidates: [
           {
             interfaceMode: 'managed',

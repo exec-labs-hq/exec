@@ -5,27 +5,23 @@ use crate::execution_context::AppContext;
 use crate::pty::{spawn_supervised_worker, PtyManager};
 use crate::reliability::ServiceError;
 use crate::store::orchestration::{
-    Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, WorkerRole,
+    Admission, AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode,
 };
 use crate::store::Store;
 use crate::terminal_agents::TerminalAgentService;
 use crate::SubscriberId;
 
-use super::artifacts::materialize_before_work;
-use super::delegation::{WorkerDelegationIssuer, WorkerDelegationRequest};
-use super::delegation_policy::production_may_delegate;
 use super::events::notify_changed_with_sink;
-use super::routes::{effective_skill_body, role_mutation, terminal_route, worker_opening_message};
+use super::routes::{role_mutation, terminal_route, worker_opening_message};
 use super::support::{blocking, now_ms, pre_start_failure_code, refusal_error};
 use super::terminal::launch_prompt;
-use super::types::{StartedWorker, WorkerStartRequest};
+use super::types::{StartedWorker, TerminalWorkerStart};
 
 /// Start one terminal worker: admit it, launch a supervised PTY, and fall
 /// through the role's ordered Terminal candidates if an earlier one cannot
 /// start.
 ///
-/// This is the terminal sibling of [`super::start_worker`]. The worker is not a
-/// conversation; it is an app-owned agent process in the shared worktree, whose
+/// The worker is not a conversation; it is an app-owned agent process in the shared worktree, whose
 /// phase is derived from the durable facts its supervisor writes from real
 /// output and a real exit. The attempt is bound to its PTY before the process
 /// is spawned, so every supervised write lands on a running attempt.
@@ -37,12 +33,10 @@ pub async fn start_terminal_worker(
     agents: Arc<TerminalAgentService>,
     role: Role,
     limits: AdmissionLimits,
-    skill_body: Option<String>,
     owner: SubscriberId,
-    delegation_issuer: Option<Arc<dyn WorkerDelegationIssuer>>,
-    request: WorkerStartRequest,
+    request: TerminalWorkerStart,
 ) -> Result<StartedWorker, ServiceError> {
-    let WorkerStartRequest {
+    let TerminalWorkerStart {
         user_id,
         thread_id,
         parent_conversation_id,
@@ -52,15 +46,6 @@ pub async fn start_terminal_worker(
         delegation_receipt_id,
         tree_placement,
     } = request;
-    let tree_role = tree_placement
-        .as_ref()
-        .map(|placement| placement.role)
-        .unwrap_or(WorkerRole::Worker);
-    let uses_builtin_worker_skill = tree_role == WorkerRole::Worker
-        && skill_body
-            .as_deref()
-            .is_none_or(|body| body.trim().is_empty());
-    let effective_skill = effective_skill_body(skill_body.as_deref(), tree_role);
     let route = terminal_route(&role, from_position);
     if route.is_empty() {
         return Err(ServiceError::new(
@@ -121,25 +106,10 @@ pub async fn start_terminal_worker(
         AdmissionOutcome::Refused(reason) => return Err(refusal_error(reason)),
     };
 
-    let materialized = materialize_before_work(
-        context.events().as_ref(),
-        &store,
-        &user_id,
-        &thread_id,
-        &admission,
-    )
-    .await?;
-    let run_dir = materialized.run_dir;
-    let worker_skill_on_disk = materialized.worker_skill_published && uses_builtin_worker_skill;
-
     // The task is delivered on the command line where the vendor documents an
     // interactive prompt form. An agent without one falls through as a pre-start
     // failure rather than launching without its task.
-    let prompt = launch_prompt(&worker_opening_message(
-        &role.instructions,
-        (!worker_skill_on_disk).then_some(effective_skill.as_str()),
-        &task,
-    ));
+    let prompt = launch_prompt(&worker_opening_message(&role.instructions, &task));
 
     let mut current: Option<Admission> = Some(admission);
     let mut index = 0usize;
@@ -148,42 +118,6 @@ pub async fn start_terminal_worker(
         let candidate = &route[index];
         let generation = admission.generation;
         let pty_id = format!("worker-{}-g{}", admission.worker_id, generation);
-        let delegation = match delegation_issuer
-            .as_ref()
-            .map(|issuer| {
-                issuer.issue(WorkerDelegationRequest {
-                    user_id: user_id.clone(),
-                    worker_id: admission.worker_id.clone(),
-                    generation,
-                    run_id: admission.run_id.clone(),
-                    run_dir: run_dir.clone(),
-                    thread_id: thread_id.clone(),
-                    parent_conversation_id: parent_conversation_id.clone(),
-                    conversation_id: None,
-                    may_delegate: production_may_delegate(role.planner_capability),
-                })
-            })
-            .transpose()
-        {
-            Ok(delegation) => delegation,
-            Err(error) => {
-                let settle_store = store.clone();
-                let settle_worker = admission.worker_id.clone();
-                let _ = blocking(move || {
-                    settle_store.settle_worker_attempt(
-                        &settle_worker,
-                        generation,
-                        "failed",
-                        Some("delegation_unavailable"),
-                        now_ms(),
-                    )
-                })
-                .await;
-                notify_changed_with_sink(context.events().as_ref(), &thread_id);
-                return Err(error);
-            }
-        };
-
         // Bind before spawn: the supervisor starts reading the instant the
         // process is live, and its writes must find a running attempt.
         let bind_store = store.clone();
@@ -212,23 +146,10 @@ pub async fn start_terminal_worker(
             let prompt = prompt.clone();
             let worker_id = admission.worker_id.clone();
             let owner = owner.clone();
-            let delegation_issuer = delegation_issuer.clone();
             tokio::task::spawn_blocking(move || {
                 spawn_supervised_worker(
-                    &context,
-                    &manager,
-                    store,
-                    &agents,
-                    user_id,
-                    thread_id,
-                    pty_id,
-                    harness_id,
-                    prompt,
-                    worker_id,
-                    generation,
-                    owner,
-                    delegation,
-                    delegation_issuer,
+                    &context, &manager, store, &agents, user_id, thread_id, pty_id, harness_id,
+                    prompt, worker_id, generation, owner,
                 )
             })
             .await
@@ -255,9 +176,6 @@ pub async fn start_terminal_worker(
                 // The process never started, so the worktree is untouched and the
                 // next terminal candidate is a safe automatic fallback.
                 let failure_code = pre_start_failure_code(&error);
-                if let Some(issuer) = &delegation_issuer {
-                    issuer.revoke(&admission.worker_id, generation);
-                }
                 let settle_store = store.clone();
                 let settle_worker = admission.worker_id.clone();
                 let _ = blocking(move || {

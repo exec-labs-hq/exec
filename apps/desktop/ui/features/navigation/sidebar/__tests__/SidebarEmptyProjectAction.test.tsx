@@ -27,8 +27,6 @@ test('the empty project action and plus button share creation, and the action di
       onCreateThread={onCreate}
       onRemoveThread={vi.fn()}
       onDeleteRepository={vi.fn()}
-      orchestrationRuns={new Map()}
-      orchestrationAgents={new Map()}
     />,
   ));
   try {

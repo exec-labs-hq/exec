@@ -27,6 +27,34 @@ impl Pass<'_> {
                     },
                 )
             }
+            Workspace::Worker {
+                thread_id,
+                worktree_override,
+                ..
+            } => {
+                let branch = thread_id.clone();
+                let path = match worktree_override.as_deref() {
+                    Some(override_path) => override_path.to_string(),
+                    None => {
+                        self.effects
+                            .existing_workspace(
+                                self.user(),
+                                &self.request.repository_id,
+                                &branch,
+                                None,
+                            )?
+                            .path
+                    }
+                };
+                self.advance(
+                    StartState::WorkspaceReady,
+                    &StartPatch {
+                        worktree_path: Some(&path),
+                        branch_name: Some(&branch),
+                        base_sha: None,
+                    },
+                )
+            }
             Workspace::New { .. } => {
                 let base = self.effects.resolve_base(
                     self.user(),

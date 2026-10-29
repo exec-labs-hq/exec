@@ -10,6 +10,7 @@ function connectionFixture() {
   let createFails = true;
   const connection: OpenCodeConnection = {
     health: async () => ({ healthy: true }),
+    attachMcp: async () => {},
     createSession: async () => {
       if (createFails) throw new Error('Owned fixture refuses session creation');
       return { id: 'native' };

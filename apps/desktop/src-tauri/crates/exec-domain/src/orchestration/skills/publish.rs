@@ -3,19 +3,23 @@ use std::path::{Path, PathBuf};
 
 use crate::store::Store;
 
-use super::catalog::{
-    computer_use_skill, planner_guide, reviewer_guide, skills, worker_skill, MANAGED_MARKER,
-};
+use super::catalog::{computer_use_skill, planner_guide, reviewer_guide, skills, MANAGED_MARKER};
 use super::files::{
     destinations, is_managed_directory, publish_one, sanitize_slug, skill_fingerprint,
     write_atomic, write_skill, write_user_skill, Outcome,
 };
 
-const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &["exec-mcp-tools", "exec-review", "exec-planning"];
+const WITHDRAWN_BUILTIN_SKILLS: &[&str] = &[
+    "exec-mcp-tools",
+    "exec-review",
+    "exec-planning",
+    "exec-orchestrator",
+    "exec-worker",
+];
 
 /// Worktree skill directories an older Exec published, removed only when Exec
 /// still manages them.
-const RETIRED_WORKTREE_SKILLS: &[&str] = &["exec-review", "exec-planning"];
+const RETIRED_WORKTREE_SKILLS: &[&str] = &["exec-review", "exec-planning", "exec-worker"];
 
 /// Destinations an older Exec published into, as `(label, home-relative parent)`.
 const WITHDRAWN_DESTINATIONS: &[(&str, &str)] = &[("codex", ".codex")];
@@ -241,23 +245,6 @@ pub fn publish_planner_guide(worktree: &Path) -> io::Result<()> {
         )),
         Outcome::Unavailable => Err(io::Error::other("planning skill is unavailable")),
     }
-}
-
-/// Install the canonical worker reporting skill in one worktree.
-///
-/// A conflict or an unsafe parent is deliberately a soft failure. The worker
-/// launcher retains the inline protocol in that case, so a user-owned skill
-/// can never suppress the reporting instructions or block the worker.
-pub fn publish_worker_skill(worktree: &Path) -> bool {
-    let _ = publish_computer_use_skill(worktree);
-    let directory = worktree.join(".agents/skills/exec-worker");
-    if ensure_worktree_skill_parent(&directory).is_err() {
-        return false;
-    }
-    matches!(
-        publish_one(&directory, &worker_skill()),
-        Outcome::Installed | Outcome::AlreadyManaged
-    )
 }
 
 /// Install the canonical computer use skill in one worktree.

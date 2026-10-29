@@ -15,6 +15,7 @@ pub mod ledger;
 pub mod lifecycle;
 pub mod loops;
 pub mod mcp_capabilities;
+pub mod mcp_clients;
 pub mod memory_outbox;
 mod migration_sql;
 pub mod runs;

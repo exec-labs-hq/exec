@@ -3,13 +3,13 @@ use std::sync::{Arc, Mutex};
 use crate::event_sink::EventSink;
 use crate::execution_context::Clock;
 use crate::harness_host::deadlines;
-use crate::orchestration::delegation::WorkerDelegationIssuer;
 use crate::orchestration::events::notify_changed_with_sink;
 use crate::pty::PtyManager;
 use crate::reliability::ServiceError;
 
 use super::{Supervisor, TerminalWatchdogOutcome};
 
+// Keep the lifecycle dependencies explicit, as in the supervised PTY spawn boundary.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn(
     manager: Arc<PtyManager>,
@@ -18,20 +18,48 @@ pub(crate) fn spawn(
     events: Arc<dyn EventSink>,
     thread_id: String,
     clock: Arc<dyn Clock>,
-    delegation_issuer: Option<Arc<dyn WorkerDelegationIssuer>>,
     worker_id: String,
-    generation: i64,
+    observer: Option<Arc<Mutex<Box<dyn crate::pty::PtyObserver>>>>,
+) -> Result<(), ServiceError> {
+    spawn_with_tick(
+        manager,
+        pty_id,
+        supervisor,
+        events,
+        thread_id,
+        clock,
+        worker_id,
+        observer,
+        deadlines::HARNESS_TURN_WATCHDOG_TICK,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_with_tick(
+    manager: Arc<PtyManager>,
+    pty_id: String,
+    supervisor: Arc<Mutex<Supervisor>>,
+    events: Arc<dyn EventSink>,
+    thread_id: String,
+    clock: Arc<dyn Clock>,
+    worker_id: String,
+    observer: Option<Arc<Mutex<Box<dyn crate::pty::PtyObserver>>>>,
+    tick: std::time::Duration,
 ) -> Result<(), ServiceError> {
     std::thread::Builder::new()
         .name(format!("terminal-turn-watchdog-{worker_id}"))
         .spawn(move || loop {
-            std::thread::sleep(deadlines::HARNESS_TURN_WATCHDOG_TICK);
+            std::thread::sleep(tick);
             if !manager.is_live(&pty_id) {
                 return;
             }
-            let outcome = match supervisor.lock() {
-                Ok(mut supervisor) => supervisor.watchdog_at(clock.now_millis()),
-                Err(poisoned) => poisoned.into_inner().watchdog_at(clock.now_millis()),
+            let outcome = {
+                let mut supervisor = supervisor.lock().unwrap_or_else(|p| p.into_inner());
+                if observer.is_some() {
+                    supervisor.watchdog_due_at(clock.now_millis())
+                } else {
+                    supervisor.watchdog_at(clock.now_millis())
+                }
             };
             match outcome {
                 TerminalWatchdogOutcome::Pending => {}
@@ -40,12 +68,23 @@ pub(crate) fn spawn(
                 | TerminalWatchdogOutcome::IdleTimeout
                 | TerminalWatchdogOutcome::CeilingTimeout
                 | TerminalWatchdogOutcome::PersistenceFailed => {
-                    if let Some(issuer) = &delegation_issuer {
-                        issuer.revoke(&worker_id, generation);
-                    }
                     // Every terminal watchdog outcome retires the process. A
                     // later reader exit is fenced by the supervisor/store.
-                    manager.close_supervised(&pty_id);
+                    if manager.close_supervised_confirmed(&pty_id).is_err() {
+                        continue;
+                    }
+                    if let Some(observer) = observer.as_ref() {
+                        if !manager.is_live(&pty_id) {
+                            let _ = supervisor
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .observe_exit(None, clock.now_millis());
+                            observer
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .on_exit(None, clock.now_millis());
+                        }
+                    }
                     notify_changed_with_sink(events.as_ref(), &thread_id);
                     return;
                 }
@@ -68,7 +107,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::execution_context::{AppContext, PrincipalProvider, SystemClock, VerifiedPrincipal};
+    use crate::execution_context::{AppContext, PrincipalProvider, VerifiedPrincipal};
     use crate::orchestration::terminal::fixture::started_terminal_attempt;
     use crate::pty::{spawn_pty, PtyLaunch, DEFAULT_COLS, DEFAULT_ROWS};
     use crate::{NullEventSink, SubscriberId};
@@ -81,11 +120,25 @@ mod tests {
         }
     }
 
-    fn context() -> AppContext {
-        AppContext::new(
-            Arc::new(NoPrincipal),
-            Arc::new(NullEventSink),
-            Arc::new(SystemClock),
+    struct TestClock(std::sync::atomic::AtomicI64);
+
+    impl Clock for TestClock {
+        fn now_millis(&self) -> i64 {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    fn context() -> (AppContext, Arc<TestClock>) {
+        let clock = Arc::new(TestClock(std::sync::atomic::AtomicI64::new(
+            1_700_000_000_000,
+        )));
+        (
+            AppContext::new(
+                Arc::new(NoPrincipal),
+                Arc::new(NullEventSink),
+                clock.clone(),
+            ),
+            clock,
         )
     }
 
@@ -123,7 +176,7 @@ mod tests {
     #[test]
     fn prompt_return_closes_the_pty_after_persisting_one_stopped_attempt() {
         let (store, worker_id, user_id) = started_terminal_attempt();
-        let context = context();
+        let (context, clock) = context();
         let manager = PtyManager::new();
         spawn_live_pty(&context, &manager);
         let now = context.clock().now_millis();
@@ -141,16 +194,22 @@ mod tests {
             .on_output("› \n gpt-5-codex · ~/repo", now)
             .expect("runtime output persists"));
 
-        spawn(
+        // Advance the domain deadline explicitly; polling need not consume a
+        // real five-second tick before this test can exercise PTY cleanup.
+        clock.0.store(
+            now + deadlines::HARNESS_TURN_WATCHDOG_TICK.as_millis() as i64,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        spawn_with_tick(
             manager.clone(),
             "pty-1".into(),
             supervisor,
             context.events(),
             "thread-1".into(),
             context.clock(),
-            None,
             worker_id.clone(),
-            1,
+            None,
+            Duration::from_millis(20),
         )
         .expect("watchdog starts");
 
@@ -175,7 +234,7 @@ mod tests {
     #[test]
     fn a_persistence_fault_closes_the_live_pty_instead_of_retrying_forever() {
         let (store, worker_id, _) = started_terminal_attempt();
-        let context = context();
+        let (context, clock) = context();
         let manager = PtyManager::new();
         spawn_live_pty(&context, &manager);
         let now = context.clock().now_millis();
@@ -198,16 +257,20 @@ mod tests {
             .execute_batch("DROP TABLE orchestration_worker_attempts")
             .expect("fault injection");
 
-        spawn(
+        clock.0.store(
+            now + deadlines::HARNESS_TURN_WATCHDOG_TICK.as_millis() as i64,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        spawn_with_tick(
             manager.clone(),
             "pty-1".into(),
             supervisor,
             context.events(),
             "thread-1".into(),
             context.clock(),
-            None,
             worker_id,
-            1,
+            None,
+            Duration::from_millis(20),
         )
         .expect("watchdog starts");
 

@@ -14,7 +14,6 @@ const REMOTE_SAFE_UNARY: &[&str] = &[
     "orchestration_builtin_roles",
     "orchestration_get_thread",
     "orchestration_list_active",
-    "orchestration_thread_agents",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

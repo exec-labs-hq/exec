@@ -256,7 +256,7 @@ test('the request parameters the adapter sends are still required or optional as
   assert.ok(threadStart.properties?.model, 'thread/start no longer takes model');
   assert.ok(
     threadStart.properties?.developerInstructions,
-    'thread/start no longer accepts Exec managed-delegation instructions',
+    'thread/start no longer accepts Exec tool instructions',
   );
 
   const threadResume = read('v2', 'ThreadResumeParams.json');
@@ -266,7 +266,7 @@ test('the request parameters the adapter sends are still required or optional as
   );
   assert.ok(
     threadResume.properties?.developerInstructions,
-    'thread/resume no longer accepts Exec managed-delegation instructions',
+    'thread/resume no longer accepts Exec tool instructions',
   );
 });
 

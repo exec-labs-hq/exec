@@ -59,6 +59,7 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
         }
         case 'chat': {
           const delegation = deserializeDelegation(item.delegation);
+          const workerOutcome = delegation && !item.sessionId ? deserializeWorkerOutcome(item.workerOutcome) : undefined;
           tabs.push({
             id: item.id,
             kind: 'chat',
@@ -70,6 +71,7 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
             harnessId: item.harnessId ?? null,
             selectedModelId: item.selectedModelId ?? null,
             ...(delegation ? { delegation } : {}),
+            ...(workerOutcome ? { workerOutcome } : {}),
           });
           break;
         }

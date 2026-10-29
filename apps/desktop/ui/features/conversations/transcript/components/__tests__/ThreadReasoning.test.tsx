@@ -39,22 +39,15 @@ test('live reasoning streams open as Thinking, apart from the answer', async () 
   expect(details?.textContent).not.toContain('All done');
 });
 
-test('saved reasoning rests collapsed as Thought', async () => {
+test('saved reasoning is expanded by default as Thought', async () => {
   await act(async () => root.render(<ThreadReasoning text="Reading the file" />));
 
   const details = host.querySelector('details');
-  expect(details?.open).toBe(false);
+  expect(details?.open).toBe(true);
   expect(details?.querySelector('summary')?.textContent).toBe('Thought');
 });
 
-test('a saved thought is not rendered until it is opened', async () => {
+test('a saved thought shows its text by default', async () => {
   await act(async () => root.render(<ThreadReasoning text="Reading the file" />));
-  expect(host.textContent).not.toContain('Reading the file');
-
-  const details = host.querySelector('details')!;
-  await act(async () => {
-    details.open = true;
-    details.dispatchEvent(new Event('toggle'));
-  });
   expect(host.textContent).toContain('Reading the file');
 });

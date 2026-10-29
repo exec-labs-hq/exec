@@ -17,7 +17,7 @@ export default defineConfig({
   },
   reporter: process.env.CI
     ? [['html', { outputFolder: 'playwright-report', open: 'never' }], ['list']]
-    : [['html', { open: 'never' }], ['list']],
+    : [['list']],
   use: {
     baseURL: BASE_URL,
     serviceWorkers: 'block',

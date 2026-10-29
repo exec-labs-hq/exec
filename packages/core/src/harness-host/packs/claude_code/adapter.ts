@@ -7,6 +7,8 @@
  * only a user's explicit approval to `canUseTool`.
  */
 
+import { attachClaudeCustomMcp, usesPrivateClaudeMcp } from './customMcp.js';
+
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -38,6 +40,8 @@ import type {
   DetectRequest,
   HarnessAdapter,
   FlowControlledAdapterEventSink,
+  InjectOptions,
+  InjectOutcome,
   ResumeSessionRequest,
   TurnDispatchContext,
 } from '../../adapter.js';
@@ -119,7 +123,8 @@ interface ClaudeCodeSession extends AdapterSession {
   nativeSessionId: string | null;
   query: Query | null;
   readonly execMcp: ExecMcpServer | null | undefined;
-  readonly canvasOwner?: ClaudeCanvasOwner;
+  readonly privateDiagnostics?: true;
+  readonly processOwner?: ClaudeCanvasOwner;
   readonly input: AsyncInputQueue<SDKUserMessage>;
   readonly commands: Map<string, HarnessCommand>;
   readonly pendingApprovals: Map<string, PendingApproval>;
@@ -200,6 +205,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     resumeSessionId: string | null,
   ): Promise<AdapterSessionReady> {
     const execMcp = execMcpForSession(request, CLAUDE_CODE_HARNESS_ID);
+    const privateMcp = usesPrivateClaudeMcp(request, execMcp);
     const executablePath = await this.resolveExecutable();
     if (!executablePath) {
       throw new AdapterError(
@@ -228,7 +234,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         ? this.onPermissionRequest(active, toolName, toolInput, permission)
         : Promise.resolve(denyPermission('Claude Code session is not ready.'));
     };
-    const canvasOwner = execMcp?.canvasOnly ? new ClaudeCanvasOwner() : undefined;
+    const processOwner = execMcp?.canvasOnly || privateMcp
+      ? new ClaudeCanvasOwner(privateMcp ? 'custom' : 'canvas') : undefined;
     const session: ClaudeCodeSession = {
       sessionId: request.sessionId,
       bindingGeneration: request.bindingGeneration,
@@ -238,7 +245,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       effort: null,
       query: null,
       execMcp,
-      ...(canvasOwner ? { canvasOwner } : {}),
+      ...(privateMcp ? { privateDiagnostics: true as const } : {}),
+      ...(processOwner ? { processOwner } : {}),
       input,
       commands: new Map(),
       pendingApprovals: new Map(),
@@ -250,9 +258,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       activeExecTurnId: null,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      ...(request.filePolicy ? { filePolicy: request.filePolicy } : {}),
       toolFree: request.sessionMode === 'tool_free_output',
     };
-    if (canvasOwner) {
+    if (processOwner) {
       if (this.sessions.has(session.sessionId)) {
         throw new AdapterError('invalid_request', 'This Claude Code conversation is already connecting or connected.', true);
       }
@@ -262,15 +271,16 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       const initialize = async (): Promise<AdapterSessionReady> => {
         const query = (this.options.queryFactory ?? sdkQuery)({
           prompt: input,
-          options: this.sdkOptions(request, resumeSessionId, nativeSessionId, executablePath, canUseTool, execMcp, canvasOwner),
+          options: this.sdkOptions(request, resumeSessionId, nativeSessionId, executablePath, canUseTool, execMcp, processOwner),
         });
         session.query = query;
-        canvasOwner?.attachQuery(query);
+        processOwner?.attachQuery(query);
         sessionRef.current = session;
         // Drain before control requests so the SDK init event can confirm identity.
         void this.consume(session, query);
         const initialization = await query.initializationResult();
         if (execMcp?.canvasOnly) await attachClaudeCanvasMcp(query, execMcp);
+        else if (privateMcp) await attachClaudeCustomMcp(query, request, execMcp);
         const [models, commands] = await Promise.all([
           Promise.resolve(mapModels(initialization.models, await persistedEffortLevel())),
           Promise.resolve(request.sessionMode === 'tool_free_output' ? [] : mapCommands(initialization.commands)),
@@ -279,7 +289,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           session.modelId = models.find((model) => model.isDefault)?.id ?? null;
         }
         for (const command of commands) session.commands.set(command.id, command);
-        if (canvasOwner && session.closed) {
+        if (processOwner && session.closed) {
           throw new AdapterError('native_protocol_error', 'Claude Code stopped while this conversation was connecting.', true);
         }
         this.sessions.set(session.sessionId, session);
@@ -292,14 +302,14 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           commands,
         };
       };
-      return canvasOwner ? await canvasOwner.setup(initialize) : await initialize();
+      return processOwner ? await processOwner.setup(initialize) : await initialize();
     } catch (error) {
       session.closed = true;
       input.close();
       session.toolSnapshots.clear();
       this.rejectApprovals(session, 'Claude Code session closed before the decision was made.');
-      if (canvasOwner) {
-        const cleanupAttempt = canvasOwner.close();
+      if (processOwner) {
+        const cleanupAttempt = processOwner.close();
         try { await cleanupAttempt; }
         catch {
           throw new AdapterStartupCleanupError(
@@ -311,6 +321,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       } else {
         session.query?.close();
       }
+      if (privateMcp) throw new AdapterError(
+        'native_protocol_error', 'Claude Code could not connect the configured tools. Check their settings and try again.', true,
+      );
       throw this.toAdapterError(
         error,
         'Exec could not start a Claude Code session in this worktree.',
@@ -326,17 +339,16 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     executablePath: string,
     canUseTool: CanUseTool,
     execMcp: ExecMcpServer | null | undefined,
-    canvasOwner?: ClaudeCanvasOwner,
+    processOwner?: ClaudeCanvasOwner,
   ): Options {
     const restricted = request.sessionMode === 'tool_free_output';
     const canvas = execMcp?.canvasOnly === true;
+    const privateMcp = usesPrivateClaudeMcp(request, execMcp);
     const instructions = restricted ? null : browserToolDeveloperInstructions(execMcp);
-    const sessionEnvironment = sessionEnvironmentForChild(
-      { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
-      globalThis.process.env.PATH,
-    );
+    const sessionEnvironment = sessionEnvironmentForChild(request.planningEnvironment);
     return {
       cwd: request.worktreePath,
+      ...(privateMcp ? { stderr: () => undefined } : {}),
       ...(request.modelId ? { model: request.modelId } : {}),
       ...(resumeSessionId ? { resume: resumeSessionId } : nativeSessionId ? { sessionId: nativeSessionId } : {}),
       persistSession: !restricted,
@@ -352,6 +364,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         skills: [],
         plugins: [],
         agents: {},
+      } : request.filePolicy === 'read_only' ? {
+        disallowedTools: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'],
       } : {}),
       pathToClaudeCodeExecutable: executablePath,
       // Preserve Claude Code's own coding behavior. When browser MCP is active,
@@ -363,7 +377,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           : { type: 'preset', preset: 'claude_code' },
       ...(canvas ? {
         mcpServers: {}, strictMcpConfig: true, settingSources: [], plugins: [],
-      } : restricted ? {} : { mcpServers: claudeMcpServers(execMcp) }),
+      } : restricted ? {} : { mcpServers: privateMcp ? {} : claudeMcpServers(execMcp) }),
       // The SDK otherwise inherits the entire desktop environment. Keeping an
       // explicit base prevents unrelated desktop secrets from crossing into a
       // vendor child. T7 will inject a selected API key from the OS keychain.
@@ -371,10 +385,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         ...this.sdkEnvironment(restricted || canvas),
         ...(restricted || canvas ? {} : execMcpChildEnvironment(execMcp)),
         ...sessionEnvironment,
-        ...(canvas ? { EXEC_MCP_TOKEN: undefined } : {}),
+        ...(canvas || privateMcp ? { EXEC_MCP_TOKEN: undefined } : {}),
       },
       spawnClaudeCodeProcess: (spawnOptions) => {
-        canvasOwner?.assertSpawnAllowed();
+        processOwner?.assertSpawnAllowed();
         const spawnFn = this.options.spawnFn ?? spawn;
         const environment = {
           ...this.sdkEnvironment(restricted || canvas),
@@ -382,14 +396,14 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           ...sessionEnvironment,
           ...(spawnOptions.env ?? {}),
         };
-        if (canvas) delete environment.EXEC_MCP_TOKEN;
+        if (canvas || privateMcp) delete environment.EXEC_MCP_TOKEN;
         const child = spawnFn(spawnOptions.command, spawnOptions.args, {
           cwd: spawnOptions.cwd,
           env: environment,
           stdio: ['pipe', 'pipe', 'pipe'],
           detached: false,
         });
-        canvasOwner?.captureChild(child);
+        processOwner?.captureChild(child);
         return child as ReturnType<NonNullable<Options['spawnClaudeCodeProcess']>>;
       },
     };
@@ -426,7 +440,28 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     } catch (error) {
       bound.activeTurnId = null;
       bound.activeExecTurnId = null;
-      throw this.toAdapterError(error, 'Claude Code could not start that task.', bound.execMcp);
+      throw this.toAdapterError(error, 'Claude Code could not start that task.', bound.execMcp, bound.privateDiagnostics);
+    }
+  }
+
+  /** Queue a boundary user message into a running Claude Code SDK query (`O4.4`). */
+  async inject(
+    session: AdapterSession,
+    exactText: string,
+    options?: InjectOptions,
+  ): Promise<InjectOutcome> {
+    const bound = this.require(session);
+    if (bound.activeTurnId === null) {
+      return { injected: false, reason: 'no_active_turn' };
+    }
+    try {
+      if (options?.interrupt === true) {
+        await bound.query.interrupt();
+      }
+      bound.input.push(userMessage(exactText));
+      return { injected: true };
+    } catch (error) {
+      throw this.toAdapterError(error, 'Claude Code could not queue the injected message.', bound.execMcp, bound.privateDiagnostics);
     }
   }
 
@@ -480,23 +515,23 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     try {
       await bound.query.interrupt();
     } catch (error) {
-      throw this.toAdapterError(error, 'Claude Code could not stop the current task.', bound.execMcp);
+      throw this.toAdapterError(error, 'Claude Code could not stop the current task.', bound.execMcp, bound.privateDiagnostics);
     }
   }
 
   async close(session: AdapterSession): Promise<void> {
     const bound = this.sessions.get(session.sessionId);
-    if (!bound || (bound.closed && !bound.canvasOwner)) return;
+    if (!bound || (bound.closed && !bound.processOwner)) return;
     if (bound !== session) return;
     bound.closed = true;
     bound.activeTurnId = null;
     bound.activeExecTurnId = null;
-    if (!bound.canvasOwner) this.sessions.delete(bound.sessionId);
+    if (!bound.processOwner) this.sessions.delete(bound.sessionId);
     this.rejectApprovals(bound, 'Claude Code session closed before the decision was made.');
     bound.toolSnapshots.clear();
     bound.input.close();
-    if (bound.canvasOwner) {
-      await bound.canvasOwner.close();
+    if (bound.processOwner) {
+      await bound.processOwner.close();
       bound.query = null;
       if (this.sessions.get(bound.sessionId) === bound) this.sessions.delete(bound.sessionId);
     } else {
@@ -809,6 +844,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     permission: Parameters<CanUseTool>[2],
   ): Promise<PermissionResult> {
     if (session.closed) return Promise.resolve(denyPermission('Claude Code session is closed.'));
+    if (
+      session.filePolicy === 'read_only'
+      && ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName)
+    ) {
+      return Promise.resolve(denyPermission('Read-only workers cannot modify files.'));
+    }
     const nativeRequestId = `approval:${permission.requestId}`;
     return new Promise<PermissionResult>((resolve) => {
       const abort = () => {
@@ -840,10 +881,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     session.closed = true;
     session.activeTurnId = null;
     session.activeExecTurnId = null;
-    if (!session.canvasOwner) this.sessions.delete(session.sessionId);
+    if (!session.processOwner) this.sessions.delete(session.sessionId);
     this.rejectApprovals(session, 'Claude Code stopped before the decision was made.');
     session.toolSnapshots.clear();
-    this.log(session.execMcp?.canvasOnly ? 'Canvas Claude Code stopped.' : `session ${session.sessionId} ended: ${describe(error)}`);
+    this.log(session.privateDiagnostics ? 'Claude Code stopped.' : session.execMcp?.canvasOnly ? 'Canvas Claude Code stopped.' : `session ${session.sessionId} ended: ${describe(error)}`);
     this.emit(session, this.nextEventId(session, 'closed'), {
       kind: 'error',
       failure: {
@@ -886,7 +927,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       await query.applyFlagSettings({ effortLevel: effort as EffortLevel });
       session.effort = effort;
     } catch (error) {
-      this.log(session.execMcp?.canvasOnly ? 'Canvas Claude Code could not change effort.'
+      this.log(session.privateDiagnostics ? 'Claude Code could not change effort.' : session.execMcp?.canvasOnly ? 'Canvas Claude Code could not change effort.'
         : `applyFlagSettings(effortLevel) failed: ${describe(error)}`);
     }
   }
@@ -957,8 +998,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     noteUnknownVendorEvent(this.harnessId, 'vendor_notification', type);
   }
 
-  private toAdapterError(error: unknown, fallback: string, server?: ExecMcpServer | null): AdapterError {
-    if (server?.canvasOnly) {
+  private toAdapterError(error: unknown, fallback: string, server?: ExecMcpServer | null, privateDiagnostics = false): AdapterError {
+    if (server?.canvasOnly || privateDiagnostics) {
       return new AdapterError(error instanceof AdapterError ? error.code : 'native_protocol_error', fallback,
         error instanceof AdapterError ? error.retryable : true);
     }

@@ -5,8 +5,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use exec_domain::VerifiedPrincipal;
-use exec_mcp_hub::{Principal, Provider, ToolCall};
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor};
+use exec_mcp_hub::{CapabilityAuthority, Principal, Provider, ToolCall};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::{json, Value};
 
 use super::super::hint_sessions::{Session, Started};
@@ -16,7 +16,7 @@ use crate::dispatch::RequestContext;
 use crate::wire::{ServerTransportFrame, WireShellEffect};
 
 pub(super) const NATIVE: &str = "test-subscriber";
-const TOOLS: [&str; 20] = [
+const TOOLS: [&str; 22] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -34,6 +34,8 @@ const TOOLS: [&str; 20] = [
     "canvas_variables",
     "canvas_export_code",
     "canvas_models",
+    "canvas_tools",
+    "canvas_tool_schema",
     "canvas_generate_image",
     "canvas_generation_status",
     "browser_read",
@@ -64,6 +66,7 @@ impl AppChannel for Hold {
 /// Fields drop in order: session and daemon release sockets/files before the directory goes.
 pub(super) struct Lab {
     pub(super) session: Option<Session>,
+    pub(super) principal: Principal,
     _started: Arc<Started>,
     provider: Arc<dyn Provider>,
     pub(super) daemon: crate::boot::Daemon,
@@ -80,7 +83,6 @@ fn ctx(subscriber: &str) -> RequestContext {
             organization_role: None,
         },
         subscriber_id: subscriber.into(),
-        delegated_actor: None,
         control: None,
     }
 }
@@ -97,6 +99,7 @@ pub(super) fn catalog() -> Vec<ToolDescriptor> {
             scope: None,
             timeout_ms: None,
             max_in_flight: None,
+            class: ToolClass::Call,
         })
         .collect()
 }
@@ -126,7 +129,8 @@ pub(super) fn lab_with(announced: Hello) -> Lab {
          INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
            VALUES('repo-1','user-1','Exec','local','{a}','main',1,1),('repo-2','user-2','Other','local','{b}','main',1,1);
          INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path)
-           VALUES('thread-1','repo-1','user-1','Chat',1,1,1,'main','{a}'),('thread-2','repo-2','user-2','Chat',1,1,1,'main','{b}');",
+           VALUES('thread-1','repo-1','user-1','Chat',1,1,1,'main','{a}'),('thread-2','repo-2','user-2','Chat',1,1,1,'main','{b}');
+         INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updated_at) VALUES('conv-auth','thread-1','user-1','Test','codex',1,1);",
         a = worktree.display(), b = foreign.display()
     )).unwrap();
     let services = &daemon.services;
@@ -156,9 +160,33 @@ pub(super) fn lab_with(announced: Hello) -> Lab {
         Hello::Foreign => Some(foreign.to_string_lossy().into_owned()),
         Hello::Absent => None,
     };
-    let session = Session::start(&services.mcp, &started, announced.as_deref());
+    let now = services.now_ms();
+    let token = services
+        .store
+        .issue_conversation_capability(
+            "user-1",
+            "thread-1",
+            "conv-auth",
+            &exec_domain::store::mcp_capabilities::CapabilityGrant {
+                run_id: None,
+                orchestration: exec_domain::orchestration::types::OrchestrationAccess::None,
+                deadline_at_ms: now + 60_000,
+            },
+            now,
+        )
+        .unwrap();
+    let authority = crate::mcp::StoreAuthority::with_native_accounts(
+        services.store.clone(),
+        Arc::new(exec_domain::SystemClock),
+        services.accounts.clone(),
+        services.session.clone(),
+    );
+    let principal = Principal::Conversation(authority.verify(&token).unwrap());
+    let session =
+        Session::start_with_token(&services.mcp, &started, announced.as_deref(), Some(&token));
     Lab {
         session: Some(session),
+        principal,
         _started: started,
         provider,
         daemon,
@@ -245,7 +273,7 @@ pub(super) fn open_create(lab: &Lab, call: &str) -> Held {
     lab.hold(
         call,
         "canvas_open",
-        Principal::LocalUser,
+        lab.principal.clone(),
         json!({"create": {"title": "T", "worktree": lab.worktree}}),
     )
 }

@@ -136,7 +136,10 @@ pub(crate) async fn begin_and_spawn(
             };
             // A timeout may hide an accepted begin: settle it as failed so no placeholder strands.
             if matches!(error.code.as_str(), "timeout" | "unavailable") {
-                tauri::async_runtime::spawn(runner::settle_unknown(job.clone(), error.clone()));
+                tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+                    crate::studio::mcp::work::current(),
+                    runner::settle_unknown(job.clone(), error.clone()),
+                ));
             }
             return Err(error);
         }
@@ -144,7 +147,10 @@ pub(crate) async fn begin_and_spawn(
     let (placeholders, held) = match confirm(&reply, usize::from(count), refs.len()) {
         Ok(confirmed) => confirmed,
         Err(error) => {
-            tauri::async_runtime::spawn(runner::settle_unknown(job.clone(), error.clone()));
+            tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+                crate::studio::mcp::work::current(),
+                runner::settle_unknown(job.clone(), error.clone()),
+            ));
             return Err(error);
         }
     };
@@ -156,7 +162,10 @@ pub(crate) async fn begin_and_spawn(
         params: resolved.params,
         refs: held,
     };
-    tauri::async_runtime::spawn(runner::run(job, plan));
+    tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+        crate::studio::mcp::work::current(),
+        runner::run(job, plan),
+    ));
     Ok(json!({"generationId":id,"placeholders":placeholders,"filled":filled}))
 }
 

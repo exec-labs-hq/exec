@@ -35,13 +35,28 @@ impl TrustedToolCall {
                 .flatten()
                 .map(|account| WireToolContext {
                     call_id: call.call_id.clone(),
+                    external_owner: metadata.external_owner,
                     account: WireToolAccount {
                         user_id: account.user_id,
                         epoch: account.epoch,
                     },
-                    workspace_path: metadata.workspace_path,
+                    workspace_path: match &call.principal {
+                        Principal::ExternalClient(scope) => Some(scope.workspace_path.clone()),
+                        _ => metadata.workspace_path,
+                    },
                     principal: match &call.principal {
                         Principal::LocalUser => WireToolPrincipal::LocalUser,
+                        Principal::ExternalClient(scope) => WireToolPrincipal::ExternalClient {
+                            connection_id: scope.connection_id.clone(),
+                            user_id: scope.user_id.clone(),
+                            account_epoch: scope.account_epoch,
+                            grant_revision: scope.grant_revision,
+                            session_id: scope.session_id.clone(),
+                            thread_id: scope.thread_id.clone(),
+                            project_id: scope.project_id.clone(),
+                            workspace_path: scope.workspace_path.clone(),
+                            run_id: scope.run_id.clone(),
+                        },
                         Principal::Conversation(scope) => WireToolPrincipal::Conversation {
                             user_id: scope.user_id.clone(),
                             thread_id: scope.thread_id.clone(),
@@ -64,7 +79,11 @@ impl TrustedToolCall {
         if context
             .as_ref()
             .is_some_and(|context| !context.valid_for(&call.call_id))
-            || (call.tool.starts_with("canvas_") || matches!(call.principal, Principal::Canvas(_)))
+            || (call.tool.starts_with("canvas_")
+                || matches!(
+                    call.principal,
+                    Principal::Canvas(_) | Principal::ExternalClient(_)
+                ))
                 && context.is_none()
         {
             return None;

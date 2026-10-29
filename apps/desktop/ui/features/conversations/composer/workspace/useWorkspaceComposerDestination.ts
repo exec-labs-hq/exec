@@ -86,11 +86,12 @@ export function useWorkspaceComposerDestination(
     threadId: state.activeThreadId,
     refreshToken: state.conversationsVersion,
     openChatTabs: state.workspaceTabs.tabs.filter(
-      (tab) => tab.kind === 'chat' && tab.threadId === state.activeThreadId,
+      (tab) => tab.kind === 'chat' && tab.threadId === state.activeThreadId && (!tab.delegation || tab.sessionId !== null),
     ).length,
     hasUnsentDraft: composerOwnerTab?.kind === 'chat' && !composerOwnerTab.sessionId,
   });
   const tabNavigation = useWorkspaceTabNavigation({
+    setWorkspaceSplit: actions.setWorkspaceSplit,
     setActiveThreadId: actions.setActiveThreadId,
     setWorkspaceTabs: actions.setWorkspaceTabs,
     workspaceTabs: state.workspaceTabs,

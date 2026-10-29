@@ -1,18 +1,32 @@
-import type { FetchFn, OpenCodeLocalMcpConfig } from './opencode.js';
+import { EXEC_MCP_SERVER_NAME } from '../mcp/execMcpServer.js';
+import type { FetchFn, OpenCodeMcpConfig, OpenCodeMcpKind } from './opencode.js';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const ATTACH_TIMEOUT_MS = 10_000;
 const SCOPED_NAME = /^exec-canvas-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+// The native settings and parseCustomMcpConfig already reserve Exec's own names.
+const SAVED_NAME = /^(?!exec(?:$|_|-canvas-))[A-Za-z][A-Za-z0-9_-]{0,63}$/i;
 
-/** One private authenticated server, one attachment, and fresh exact-name proof. */
+const ALLOWED_NAME: Record<OpenCodeMcpKind, (name: string) => boolean> = {
+  canvas: (name) => SCOPED_NAME.test(name),
+  exec: (name) => name === EXEC_MCP_SERVER_NAME,
+  saved: (name) => SAVED_NAME.test(name),
+};
+
+/**
+ * One private authenticated server, one attachment, and fresh exact-name proof. The
+ * configuration travels in this request, never in the child's environment, so no other
+ * server's process can read it.
+ */
 export async function attachOpenCodeMcp(
   baseUrl: string,
   authorization: string,
   fetchFn: FetchFn,
   name: string,
-  config: OpenCodeLocalMcpConfig,
+  config: OpenCodeMcpConfig,
+  kind: OpenCodeMcpKind,
 ): Promise<void> {
-  if (!SCOPED_NAME.test(name)) throw refused();
+  if (!ALLOWED_NAME[kind](name)) throw refused();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ATTACH_TIMEOUT_MS);
   try {
@@ -33,8 +47,8 @@ export async function attachOpenCodeMcp(
       }
       return boundedObject(response, controller.signal);
     };
-    const existing = await request('GET');
-    if (Object.hasOwn(existing, name)) throw refused();
+    // A Canvas descriptor must be new. Exec's own and saved servers replace a same-name one.
+    if (kind === 'canvas' && Object.hasOwn(await request('GET'), name)) throw refused();
     await request('POST');
     const status = await request('GET');
     const target = status[name];

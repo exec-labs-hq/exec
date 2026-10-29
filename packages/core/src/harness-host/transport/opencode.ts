@@ -39,9 +39,21 @@ export interface OpenCodeLocalMcpConfig {
   readonly cwd?: string;
 }
 
+export interface OpenCodeRemoteMcpConfig {
+  readonly type: 'remote';
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly oauth: false;
+}
+
+export type OpenCodeMcpConfig = OpenCodeLocalMcpConfig | OpenCodeRemoteMcpConfig;
+/** `canvas` is a fresh, exactly named Exec descriptor. `exec` is Exec's own server. `saved` is
+ * a person's own server. The last two replace a same-name server for this child only. */
+export type OpenCodeMcpKind = 'canvas' | 'exec' | 'saved';
+
 /** A small, explicit representation of the OpenCode endpoints this product uses. */
 export interface OpenCodeConnection {
-  attachMcp?(name: string, config: OpenCodeLocalMcpConfig): Promise<void>;
+  attachMcp?(name: string, config: OpenCodeMcpConfig, kind?: OpenCodeMcpKind): Promise<void>;
   health(): Promise<{ healthy: boolean; version?: string }>;
   createSession(): Promise<OpenCodeSession>;
   getSession(sessionId: string): Promise<OpenCodeSession>;
@@ -196,8 +208,8 @@ export class OpenCodeServer implements OpenCodeConnection {
     );
   }
 
-  attachMcp(name: string, config: OpenCodeLocalMcpConfig): Promise<void> {
-    return this.client.attachMcp(name, config);
+  attachMcp(name: string, config: OpenCodeMcpConfig, kind?: OpenCodeMcpKind): Promise<void> {
+    return this.client.attachMcp(name, config, kind);
   }
   health(): Promise<{ healthy: boolean; version?: string }> { return this.client.health(); }
   createSession(): Promise<OpenCodeSession> { return this.client.createSession(); }
@@ -303,9 +315,9 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
 
   private readonly authorization: string;
 
-  async attachMcp(name: string, config: OpenCodeLocalMcpConfig): Promise<void> {
+  async attachMcp(name: string, config: OpenCodeMcpConfig, kind: OpenCodeMcpKind = 'canvas'): Promise<void> {
     try {
-      await attachOpenCodeMcp(this.baseUrl, this.authorization, this.fetchFn, name, config);
+      await attachOpenCodeMcp(this.baseUrl, this.authorization, this.fetchFn, name, config, kind);
     } catch {
       throw new OpenCodeTransportError('OpenCode could not connect its Exec tools.');
     }

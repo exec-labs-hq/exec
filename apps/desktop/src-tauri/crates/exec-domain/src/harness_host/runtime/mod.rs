@@ -30,11 +30,13 @@ mod events;
 mod idle_reaper;
 mod inventory;
 mod lifecycle;
+mod native_close;
 mod observer;
 pub mod operations;
 mod reconciliation;
 mod requests;
 mod resume;
+mod resume_capability;
 mod scoped_session_control;
 mod scoped_session_open;
 mod scopes;
@@ -42,6 +44,11 @@ mod session_support;
 mod settlement;
 mod support;
 mod types;
+pub mod user_mcp;
+mod user_mcp_admission;
+mod user_mcp_caller;
+pub use user_mcp_admission::require_caller as require_user_mcp_caller;
+pub use user_mcp_caller::UserMcpCaller;
 
 use background_liveness::BackgroundLiveness;
 use common::*;
@@ -50,6 +57,7 @@ use events::{
     validate_content_identity,
 };
 use inventory::*;
+use resume_capability::*;
 use scopes::*;
 use session_support::*;
 use settlement::*;
@@ -65,7 +73,7 @@ pub use canvas_types::{
 };
 pub use conversation_create::{
     create_thread_conversation_with_capability, create_thread_conversation_with_id,
-    send_conversation_text, send_conversation_text_with_recovery_delegation,
+    send_conversation_text,
 };
 pub use diagnostics::HarnessTranscriptDiagnostics;
 pub use document_decisions::{respond_document_session, DocumentDecision, PendingDocumentDecision};
@@ -78,9 +86,7 @@ pub use events::{
 };
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
 pub use resume::{
-    ensure_harness_session_connected, ensure_harness_session_connected_with_delegation,
-    resume_harness_session, resume_harness_session_serialized,
-    resume_harness_session_serialized_with_delegation,
+    ensure_harness_session_connected, resume_harness_session, resume_harness_session_serialized,
 };
 pub use scoped_session_control::{
     close_scoped_session, interrupt_scoped_session, read_scoped_session_output,
@@ -107,6 +113,19 @@ use configuration::{probe_configuration, validate_configuration_ids, validate_ex
 /// workflows. Values are used only to construct the supervised child process
 /// environment and are never written to the Store or emitted as events.
 pub trait HarnessSecrets: Send + Sync {
+    fn user_mcp_config(&self, _user_id: &str) -> Result<Option<String>, ServiceError> {
+        Ok(None)
+    }
+    fn set_user_mcp_config(&self, _user_id: &str, _config: &str) -> Result<(), ServiceError> {
+        Err(user_mcp::unavailable())
+    }
+    /// A read made when a chat or terminal starts, not at Settings. It must never show an
+    /// access prompt, and an item that would need one reads as absent. The default suits
+    /// stores that never prompt.
+    fn user_mcp_config_unprompted(&self, user_id: &str) -> Result<Option<String>, ServiceError> {
+        self.user_mcp_config(user_id)
+    }
+
     fn harness_api_key(&self, user_id: &str, harness_id: &str) -> Result<Option<String>, String>;
 
     /// Persists a provider credential at the native boundary.
@@ -127,12 +146,6 @@ pub trait HarnessRequestDiagnostics: Send + Sync {
     fn request_admitted(&self);
 }
 
-/// Revokes a worker's delegated command capability when its managed process
-/// reaches a terminal state. The runtime never interprets the capability.
-pub trait WorkerCapabilityRevoker: Send + Sync {
-    fn revoke_conversation(&self, conversation_id: &str);
-}
-
 /// Capability set required by the portable runtime.
 ///
 /// This is intentionally not an application context: the runtime receives only
@@ -143,7 +156,6 @@ pub struct HarnessRuntimeCapabilities {
     pub events: Arc<dyn EventSink>,
     pub secrets: Arc<dyn HarnessSecrets>,
     pub request_diagnostics: Arc<dyn HarnessRequestDiagnostics>,
-    pub worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
     /// Canvas grant issue/revoke. `NoCanvasMcp` refuses to issue.
     pub canvas_mcp: Arc<dyn CanvasMcpCapabilityPort>,
 }
@@ -154,7 +166,6 @@ impl HarnessRuntimeCapabilities {
             events: Arc::new(NullEventSink),
             secrets: Arc::new(NoHarnessSecrets),
             request_diagnostics: Arc::new(NoHarnessRequestDiagnostics),
-            worker_capability_revoker: Arc::new(NoWorkerCapabilityRevoker),
             canvas_mcp: Arc::new(NoCanvasMcp),
         }
     }
@@ -182,15 +193,13 @@ impl HarnessRequestDiagnostics for NoHarnessRequestDiagnostics {
     fn request_admitted(&self) {}
 }
 
-struct NoWorkerCapabilityRevoker;
-
-impl WorkerCapabilityRevoker for NoWorkerCapabilityRevoker {
-    fn revoke_conversation(&self, _: &str) {}
-}
-
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
+mod file_policy_tests;
+#[cfg(test)]
 mod plan_mode_session_tests;
+#[cfg(test)]
+mod resume_capability_tests;
 #[cfg(test)]
 mod tests;

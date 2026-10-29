@@ -3,8 +3,9 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
 import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import { openStoredChatTab } from '../../../entities/workspace-tab/model/chat-tabs.js';
-import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { revealTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { openHarnessConversation } from '../../../platform/tauri/harness/conversations.js';
+import { revealWorkspaceSplitTab, type WorkspaceSplit } from '../../workspace/tabs/public.js';
 
 interface UseOpenSavedConversationOptions {
   activeThread: Thread | null;
@@ -13,6 +14,9 @@ interface UseOpenSavedConversationOptions {
   setRestoredConversationSnapshots: Dispatch<SetStateAction<Record<string, HarnessConversationSnapshot>>>;
   setRouteDirect: (route: string) => void;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
+  workspaceTabsRef: MutableRefObject<WorkspaceTabsState>;
+  setWorkspaceSplit: Dispatch<SetStateAction<WorkspaceSplit | null>>;
+  setActiveTaskConversationId: Dispatch<SetStateAction<string | null>>;
   warmManagedConversationWhenIdle: (conversationId: string) => void;
 }
 
@@ -24,6 +28,9 @@ export function useOpenSavedConversation({
   setRestoredConversationSnapshots,
   setRouteDirect,
   setWorkspaceTabs,
+  workspaceTabsRef,
+  setWorkspaceSplit,
+  setActiveTaskConversationId,
   warmManagedConversationWhenIdle,
 }: UseOpenSavedConversationOptions): {
   openSavedConversation: (item: { conversationId: string }) => Promise<boolean>;
@@ -33,9 +40,21 @@ export function useOpenSavedConversation({
   ): Promise<boolean> => {
     if (!activeThread) return false;
     const threadId = activeThread.id;
-    setRouteDirect('live');
+    const reveal = (tabId: string): void => {
+      setActiveTaskConversationId(null);
+      setWorkspaceSplit((current) => revealWorkspaceSplitTab(current, workspaceTabsRef.current, tabId));
+      setRouteDirect('live');
+    };
+    const existing = workspaceTabsRef.current.tabs.find((tab) => tab.kind === 'chat' && tab.sessionId === item.conversationId);
+    if (existing) {
+      setWorkspaceTabs((current) => revealTab(current, existing.id));
+      reveal(existing.id);
+      return true;
+    }
     try {
       const snapshot = await openHarnessConversation(item.conversationId);
+      if (activeThreadIdRef.current !== threadId) return false;
+      const restored = workspaceTabsRef.current.tabs.find((tab) => tab.kind === 'chat' && tab.sessionId === snapshot.binding.id);
       setRestoredConversationSnapshots((current) => ({
         ...current,
         [snapshot.binding.id]: snapshot,
@@ -47,6 +66,7 @@ export function useOpenSavedConversation({
         harnessId: snapshot.binding.harnessId,
         selectedModelId: snapshot.binding.selectedModelId,
       }));
+      reveal(restored?.id ?? snapshot.binding.id);
       warmManagedConversationWhenIdle(snapshot.binding.id);
       return true;
     } catch {
@@ -65,6 +85,9 @@ export function useOpenSavedConversation({
     setRestoredConversationSnapshots,
     setRouteDirect,
     setWorkspaceTabs,
+    workspaceTabsRef,
+    setWorkspaceSplit,
+    setActiveTaskConversationId,
     warmManagedConversationWhenIdle,
   ]);
 

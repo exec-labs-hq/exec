@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor, ToolImage, ToolOutcome, ToolOutput};
+use exec_mcp_protocol::tool::{
+    Effect, ToolClass, ToolDescriptor, ToolImage, ToolOutcome, ToolOutput,
+};
 use serde_json::{json, Value};
 
 use crate::client::{connect_with, ConnectionOptions, ToolProvider};
@@ -31,6 +33,7 @@ impl ToolProvider for ShellTools {
             scope: None,
             timeout_ms: Some(5_000),
             max_in_flight: None,
+            class: ToolClass::Call,
         }]
     }
 
@@ -64,7 +67,7 @@ struct Agent {
 }
 
 impl Agent {
-    fn connect(socket: &Path) -> Self {
+    fn connect(socket: &Path, token: &str) -> Self {
         let output = UnixStream::connect(socket).expect("mcp.sock accepts");
         output
             .set_read_timeout(Some(Duration::from_secs(5)))
@@ -74,7 +77,7 @@ impl Agent {
             output,
             next_id: 0,
         };
-        agent.write(json!({"t":"hello","v":1}));
+        agent.write(json!({"t":"hello","v":1,"token":token}));
         assert_eq!(agent.read()["t"], "welcome");
         agent
     }
@@ -123,7 +126,35 @@ fn an_agent_calls_a_tool_the_native_shell_offers() {
         chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
     ));
     std::fs::create_dir_all(&root).unwrap();
-    let daemon = crate::boot::boot(&root).expect("boot");
+    let daemon = crate::boot::boot_test_fixture(&root).expect("boot");
+    daemon.services.store.lock_connection().unwrap().execute_batch(
+        "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@example.test',1,1);
+         INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
+           VALUES('repo-1','user-1','Exec','local','/tmp/exec','main',1,1);
+         INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path)
+           VALUES('thread-1','repo-1','user-1','One',1,1,1,'main','/tmp/exec');
+         INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updated_at)
+           VALUES('conv-1','thread-1','user-1','One','codex',1,1);"
+    ).unwrap();
+    daemon.services.accounts.attest_fixture(Some("user-1"));
+    use exec_domain::auth_session::AuthSessionPort;
+    daemon.services.accounts.current_account().unwrap();
+    let now = daemon.services.now_ms();
+    let capability = daemon
+        .services
+        .store
+        .issue_conversation_capability(
+            "user-1",
+            "thread-1",
+            "conv-1",
+            &exec_domain::store::mcp_capabilities::CapabilityGrant {
+                run_id: None,
+                orchestration: exec_domain::orchestration::types::OrchestrationAccess::None,
+                deadline_at_ms: now + 60_000,
+            },
+            now,
+        )
+        .unwrap();
     let socket = daemon.socket_path.clone();
     let mcp_socket = socket.with_file_name(super::SOCKET_NAME);
     let token = daemon.token.value().to_owned();
@@ -151,7 +182,7 @@ fn an_agent_calls_a_tool_the_native_shell_offers() {
     )
     .expect("the shell connects");
 
-    let mut agent = Agent::connect(&mcp_socket);
+    let mut agent = Agent::connect(&mcp_socket, &capability);
     wait_until("the shell's tools to be listed", || {
         let tools = agent.request("tools/list", json!({}));
         tools["result"]["tools"]
@@ -176,7 +207,7 @@ fn an_agent_calls_a_tool_the_native_shell_offers() {
         .as_str()
         .expect("the call names its agent session")
         .to_owned();
-    let second = Agent::connect(&mcp_socket);
+    let second = Agent::connect(&mcp_socket, &capability);
     drop(agent);
     wait_until("the shell to hear the session ended", || {
         !shell_tools.ended.lock().unwrap().is_empty()

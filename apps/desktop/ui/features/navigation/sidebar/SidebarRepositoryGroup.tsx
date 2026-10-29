@@ -9,7 +9,6 @@ import {
   ForgetGlyph,
   NewGlyph,
 } from '../../../components/icons/index.js';
-import type { RunView } from '../../orchestration/model/contracts.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
 import { SidebarDevWorkspace } from './SidebarDevWorkspace.js';
 import { SidebarEmptyActionSlot } from './SidebarEmptyActionSlot.js';
@@ -23,8 +22,6 @@ export function SidebarRepositoryGroup({
   onCreateThread,
   onRemoveThread,
   onDeleteRepository,
-  orchestrationRuns,
-  orchestrationAgents,
   onOpenLoopRun,
   onOpenOrchestrationConversation,
 }: {
@@ -35,8 +32,6 @@ export function SidebarRepositoryGroup({
   onCreateThread: () => void;
   onRemoveThread: (threadId: string) => void;
   onDeleteRepository: () => void;
-  orchestrationRuns: Map<string, RunView>;
-  orchestrationAgents: Map<string, string[]>;
   onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
 }): React.JSX.Element {
@@ -101,8 +96,6 @@ export function SidebarRepositoryGroup({
           onNavigate={onNavigate}
           onCreateThread={onCreateThread}
           onRemoveThread={onRemoveThread}
-          orchestrationRuns={orchestrationRuns}
-          orchestrationAgents={orchestrationAgents}
           onOpenLoopRun={onOpenLoopRun}
           onOpenOrchestrationConversation={onOpenOrchestrationConversation}
         />

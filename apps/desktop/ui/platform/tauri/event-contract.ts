@@ -236,10 +236,16 @@ export interface EventPayloadMap {
   // Delegation events are hints to refetch, never carriers of content. They
   // hold only the affected thread; the renderer re-reads its narrow snapshot.
   'exec://orchestration-changed': OrchestrationChangedPayload;
+  'exec://orchestration-message': OrchestrationMessagePayload;
 }
 
 export interface OrchestrationChangedPayload {
   threadId: string;
+}
+
+export interface OrchestrationMessagePayload {
+  threadId: string;
+  runId: string;
 }
 
 export interface LoopRunChangedPayload {

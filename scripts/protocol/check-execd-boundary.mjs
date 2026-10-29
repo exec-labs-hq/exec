@@ -17,11 +17,11 @@ const fixtureManifest = join(
   repoRoot,
   'apps/desktop/src-tauri/crates/exec-domain/fixtures/non-tauri-adapter/Cargo.toml',
 );
-// The daemon and its CLI must run headless (cloud sandbox), so they are held
+// The daemon must run headless (cloud sandbox), so they are held
 // to the same dependency-graph law as the domain and protocol crates, not just
 // a source scan. Tauri must never enter any of these graphs.
-const protectedCrates = ['exec-domain', 'exec-protocol', 'exec-daemon', 'exec-cli'];
-const sourceCheckedCrates = ['exec-domain', 'exec-protocol', 'exec-daemon', 'exec-cli'];
+const protectedCrates = ['exec-domain', 'exec-protocol', 'exec-daemon'];
+const sourceCheckedCrates = ['exec-domain', 'exec-protocol', 'exec-daemon'];
 const CARGO_TIMEOUT_MS = 60_000;
 
 function isForbiddenPackage(name) {

@@ -9,8 +9,7 @@ let host: HTMLDivElement;
 let root: Root;
 let runtime: ReturnType<typeof useWorkspaceTabsRuntime>;
 const navigation = { setRouteDirect: vi.fn(), setActiveTaskConversationId: vi.fn() };
-const workspace = { setValue: vi.fn() };
-function Harness() { runtime = useWorkspaceTabsRuntime({ navigation, workspace }); return null; }
+function Harness() { runtime = useWorkspaceTabsRuntime({ navigation }); return null; }
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

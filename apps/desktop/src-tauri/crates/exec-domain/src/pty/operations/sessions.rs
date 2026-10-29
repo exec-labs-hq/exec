@@ -19,12 +19,20 @@ pub async fn create_agent(
     manager: Arc<PtyManager>,
     store: Arc<Store>,
     agents: Arc<TerminalAgentService>,
+    user_mcp: Option<TerminalUserMcp>,
 ) -> Result<(), ServiceError> {
     tokio::task::spawn_blocking(move || {
         let cwd = validate_thread_worktree(&user_id, &thread_id, None, &store)?;
         let launch = agents.resolve_launch(&store, &user_id, &agent_id, prompt.as_deref())?;
         let launch = PtyLaunch::agent(launch.program, launch.args)
             .with_workspace_registration(&agent_id, &cwd);
+
+        let launch = match user_mcp {
+            Some(capability) => {
+                capability.apply(launch, &store, &user_id, &thread_id, &id, &agent_id)?
+            }
+            None => launch,
+        };
 
         // Admit the board Run before the process is live, so the observer's first
         // transition lands on an existing Run. A launch prompt is the objective;
@@ -84,6 +92,7 @@ pub async fn create_agent_session(
     manager: Arc<PtyManager>,
     store: Arc<Store>,
     sessions: Arc<crate::agent_sessions::AgentSessionService>,
+    user_mcp: Option<TerminalUserMcp>,
 ) -> Result<(), ServiceError> {
     tokio::task::spawn_blocking(move || {
         let ticket = sessions
@@ -109,19 +118,27 @@ pub async fn create_agent_session(
             ));
         }
 
-        let started = spawn_pty(
-            &context,
-            owner,
-            id.clone(),
-            ticket.thread_id.clone(),
-            user_id,
-            cwd,
-            cols,
-            rows,
-            launch,
-            &manager,
-            None,
-        );
+        let started = (|| {
+            let launch = match user_mcp {
+                Some(capability) => {
+                    capability.apply(launch, &store, &user_id, &ticket.thread_id, &id, &agent_id)?
+                }
+                None => launch,
+            };
+            spawn_pty(
+                &context,
+                owner,
+                id.clone(),
+                ticket.thread_id.clone(),
+                user_id,
+                cwd,
+                cols,
+                rows,
+                launch,
+                &manager,
+                None,
+            )
+        })();
         if started.is_err() {
             sessions.release_terminal_session(&id);
         }

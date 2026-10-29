@@ -93,10 +93,38 @@ impl TerminalRuntimePublisher {
         Ok(changed)
     }
 
+    pub(super) fn observe_exit(&mut self, code: Option<i32>, now_ms: i64) -> Result<bool, String> {
+        self.store.append_terminal_runtime_events(
+            &self.worker_id,
+            self.generation,
+            &[self.event(
+                "terminal",
+                if code == Some(0) {
+                    HarnessRuntimeEventType::TurnAborted
+                } else {
+                    HarnessRuntimeEventType::RuntimeError
+                },
+                HarnessRuntimeEventPayload {
+                    status: Some(
+                        if code == Some(0) {
+                            "interrupted"
+                        } else {
+                            "failed"
+                        }
+                        .into(),
+                    ),
+                    ..Default::default()
+                },
+                now_ms,
+            )],
+        )
+    }
+
     pub(super) fn settle(
         &mut self,
         state: &str,
         failure_code: Option<&str>,
+        fallback_summary: Option<&str>,
         now_ms: i64,
     ) -> Result<bool, String> {
         let (type_, status) = match state {
@@ -131,6 +159,7 @@ impl TerminalRuntimePublisher {
             self.generation,
             state,
             failure_code,
+            fallback_summary,
             now_ms,
             &events,
         )?;

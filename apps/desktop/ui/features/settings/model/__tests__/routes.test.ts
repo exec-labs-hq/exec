@@ -10,7 +10,7 @@ test('Settings routes retain their legacy aliases and safe fallback', () => {
   expect(settingsTabForRoute('voice')).toBe('voice');
   expect(settingsTabForRoute('perms')).toBe('permissions');
   expect(settingsTabForRoute('settings:privacy')).toBe('privacy');
-  expect(settingsTabForRoute('settings:mcp')).toBe('general');
+  expect(settingsTabForRoute('settings:mcp')).toBe('mcp');
   expect(settingsTabForRoute('settings:orchestration')).toBe('orchestration');
   expect(settingsTabForRoute('settings:generation')).toBe('generation');
   expect(settingsTabForRoute('settings:memory')).toBe('memory');

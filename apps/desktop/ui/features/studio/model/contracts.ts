@@ -12,6 +12,7 @@ export interface CanvasViewProps {
   isFocused: () => boolean;
   /** Optional owner ports; a surface whose owner has not connected them omits every control that would call them. */
   onFocusPrompt?: CanvasChromeProps['onFocusPrompt'];
+  onCompose?: CanvasChromeProps['onCompose'];
   onOpenCanvas?: CanvasChromeProps['onOpenCanvas'];
   /** Moves this canvas into its own window. Omitted where the owner has no window to offer (the window itself). */
   onOpenWindow?: CanvasChromeProps['onOpenWindow'];

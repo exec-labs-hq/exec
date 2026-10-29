@@ -55,6 +55,8 @@ mod validation;
 #[cfg(test)]
 mod harness_event_outbox_tests;
 #[cfg(test)]
+mod item_origin_tests;
+#[cfg(test)]
 mod reasoning_tests;
 #[cfg(test)]
 mod schema_contract_tests;

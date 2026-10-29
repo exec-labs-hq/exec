@@ -168,7 +168,17 @@ fn seed_live(authority: &AccountAuthority, at: i64) -> String {
     ).unwrap();
     authority
         .store
-        .issue_conversation_capability("user-1", "thread-1", "conv-1", None, at + 60_000, at)
+        .issue_conversation_capability(
+            "user-1",
+            "thread-1",
+            "conv-1",
+            &exec_domain::store::mcp_capabilities::CapabilityGrant {
+                run_id: None,
+                orchestration: exec_domain::orchestration::types::OrchestrationAccess::None,
+                deadline_at_ms: at + 60_000,
+            },
+            at,
+        )
         .unwrap()
 }
 

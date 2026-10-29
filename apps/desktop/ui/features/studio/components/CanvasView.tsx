@@ -155,6 +155,7 @@ export function CanvasView(props: CanvasViewProps) {
       onSettle={async () => { await latest.current.session?.settle(); }}
       onFocusPrompt={props.onFocusPrompt}
       onOpenCanvas={props.onOpenCanvas}
+      onCompose={props.onCompose}
       onOpenWindow={props.onOpenWindow}
       onClose={() => props.onClose(props.tab.id)}
       onObstaclesChange={setObstacles} />}

@@ -62,6 +62,7 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             harnessId: tab.harnessId,
             selectedModelId: tab.selectedModelId,
             delegation: tab.delegation,
+            workerOutcome: tab.workerOutcome,
           };
         case 'terminal': {
           let launch = tab.launch;

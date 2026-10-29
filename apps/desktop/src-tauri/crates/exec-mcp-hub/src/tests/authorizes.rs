@@ -1,6 +1,8 @@
 //! Hub::authorizes: the retained-call recheck delegates the hub's current
 //! authority (contracts 12.2). Pure synchronous checks; synthetic scopes only.
-use crate::{CanvasScope, CapabilityAuthority, ConversationScope, Hub, Principal};
+use crate::{
+    CanvasScope, CapabilityAuthority, ConversationScope, Hub, OrchestrationAccess, Principal,
+};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -10,6 +12,7 @@ fn conversation() -> Principal {
         thread_id: "thread".into(),
         conversation_id: "conversation".into(),
         run_id: None,
+        orchestration: OrchestrationAccess::None,
         capability_id: "conversation-capability".into(),
     })
 }
@@ -42,6 +45,10 @@ impl Authority {
     }
 }
 impl CapabilityAuthority for Authority {
+    fn permits_loop_run(&self, _scope: &ConversationScope) -> bool {
+        false
+    }
+
     fn verify(&self, _: &str) -> Option<ConversationScope> {
         None
     }
@@ -58,6 +65,10 @@ impl CapabilityAuthority for Authority {
 /// Implements only the pre-Canvas required methods; Canvas defaults must fail closed.
 struct ConversationOnly;
 impl CapabilityAuthority for ConversationOnly {
+    fn permits_loop_run(&self, _scope: &ConversationScope) -> bool {
+        false
+    }
+
     fn verify(&self, _: &str) -> Option<ConversationScope> {
         None
     }
@@ -67,12 +78,12 @@ impl CapabilityAuthority for ConversationOnly {
 }
 
 #[test]
-fn local_user_passes_with_and_without_an_authority() {
+fn installed_authority_denies_unpaired_local_user() {
     let hub = Hub::new();
     assert!(hub.authorizes(&Principal::LocalUser));
     let authority = Authority::new(false, false);
     hub.set_authority(authority.clone());
-    assert!(hub.authorizes(&Principal::LocalUser));
+    assert!(!hub.authorizes(&Principal::LocalUser));
     assert_eq!(authority.conversation_checks.load(Ordering::SeqCst), 0);
     assert_eq!(authority.canvas_checks.load(Ordering::SeqCst), 0);
 }

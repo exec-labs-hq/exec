@@ -1,10 +1,12 @@
 import type { ClipboardEventHandler, KeyboardEventHandler, RefObject } from 'react';
 
+import { Plus } from 'lucide-react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { RunGlyph, VoiceModeGlyph } from '../../../../components/icons/index.js';
+import type { ComposerToolsButtonProps } from '../hooks/useComposerTools.js';
 
 interface ComposerInputProps {
   activeConversationId: string | null;
@@ -30,6 +32,8 @@ interface ComposerInputProps {
   terminalAgentName: string | null;
   terminalDestinationTitle: string | null;
   text: string;
+  /** Present where the prompt tools menu is offered. */
+  tools?: ComposerToolsButtonProps;
 }
 
 const toolButton =
@@ -61,8 +65,10 @@ export function ComposerInput({
   terminalAgentName,
   terminalDestinationTitle,
   text,
+  tools,
 }: ComposerInputProps) {
-  const actionPadding = onEnterVoice || isWorking ? 'pr-32' : 'pr-12';
+  const crowded = Boolean(onEnterVoice || isWorking);
+  const actionPadding = tools ? (crowded ? 'pr-40' : 'pr-24') : (crowded ? 'pr-32' : 'pr-12');
   return (
     <>
       <textarea
@@ -91,6 +97,22 @@ export function ComposerInput({
         <div className="min-h-0 overflow-hidden">
           <div className="flex items-center gap-1">
             <div className="ml-auto flex items-center gap-1">
+              {tools && (
+                <Tooltip content="Add files or turn on Swarm" hasHoverIndication={false}>
+                  <button
+                    ref={tools.buttonRef}
+                    type="button"
+                    onClick={tools.onToggle}
+                    aria-label="Add files or turn on Swarm"
+                    aria-haspopup="menu"
+                    aria-expanded={tools.open}
+                    aria-controls={tools.open ? tools.panelId : undefined}
+                    className={`${toolButton} h-8 w-8 justify-center`}
+                  >
+                    <Plus aria-hidden="true" className={'size-4 transition-transform duration-(--duration-fast) ' + (tools.open ? 'rotate-45' : '')} strokeWidth={1.75} />
+                  </button>
+                </Tooltip>
+              )}
               {onEnterVoice && (
                 <Tooltip content="Switch to voice" hasHoverIndication={false}>
                   <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice">

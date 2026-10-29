@@ -42,6 +42,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::doc::open_document,
             crate::doc::close_document,
             crate::fs::commands::dialog::pick_folder,
+            crate::fs::commands::dialog::pick_attachments,
             crate::browser::browser_create,
             crate::browser::browser_navigate,
             crate::browser::browser_back,

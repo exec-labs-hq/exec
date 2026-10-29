@@ -3,12 +3,12 @@ import type { OpenOutputBlock } from '../model/output-open.js';
  * One tool call, as one row.
  *
  * A call collapses to a single line carrying its tool and target, and reveals
- * payloads on demand. Failures open once when they arrive so they are visible.
+ * payloads on demand. Every call starts collapsed, failures included.
  */
 import { Icon } from '@astryxdesign/core/Icon';
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 
-import { FileText } from 'lucide-react';
+import { SquareTerminal } from 'lucide-react';
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import { ChevronDownGlyph } from '../../../../components/icons/index.js';
 import { toolIoSections } from '../model/tool-presentation.js';
@@ -68,16 +68,7 @@ export function ToolCallRow({
   const failed = status === 'failed';
   const presentation = THREAD_ACTIVITY_STATUS[status];
   const statusText = failed ? null : note ?? (status === 'completed' ? null : presentation.label);
-  const [open, setOpen] = useToolDisclosure(failed);
-  // A failure that arrives after the row is already on screen must still reveal
-  // itself, but only once: reopening on every render would fight the user.
-  const announced = useRef(failed);
-  useEffect(() => {
-    if (failed && !announced.current) {
-      announced.current = true;
-      setOpen(true);
-    }
-  }, [failed]);
+  const [open, setOpen] = useToolDisclosure(false);
 
   const payloads = useMemo(() => toolIoSections(blocks), [blocks]);
   const hasPayload = payloads.length > 0;
@@ -145,7 +136,7 @@ export function ToolCallRow({
               )}
             </span>
             <span className="relative flex size-4 shrink-0 items-center justify-center text-muted-foreground" aria-hidden="true">
-              <FileText className="size-3.5 shrink-0" />
+              <SquareTerminal className="size-3.5 shrink-0" />
             </span>
             <span
               className="min-w-0 shrink truncate type-caption font-medium text-muted-foreground"

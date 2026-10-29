@@ -6,7 +6,7 @@ mod schema_paints;
 mod schema_structure;
 #[path = "schema_variables.rs"]
 mod schema_variables;
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use schema_fields::{array, choices, id, ids, integer, name, number, object, string};
 use serde_json::{json, Value};
 
@@ -232,6 +232,7 @@ fn entry(name: &str, description: &str, input_schema: Value, effect: Effect) -> 
         scope: None,
         timeout_ms: Some(30_000),
         max_in_flight: Some(8),
+        class: ToolClass::Call,
     }
 }
 

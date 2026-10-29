@@ -43,6 +43,8 @@ interface UseComposerSubmissionOptions {
   onContextConsumed?: () => void;
   onInvokeCommand: (conversationId: string, commandId: string, commandSlash: string, argumentText: string | null) => Promise<void>;
   onSubmitText: (text: string, pastedText: readonly PromptPastedTextAttachment[], displayText: string, ready: SessionReadyResult, effort: string | null) => Promise<void>;
+  /** Saves a Swarm choice made before the chat existed, so the first message already meets it. */
+  applySwarm?: (conversationId: string) => Promise<void>;
   onSubmitToTerminalAgent?: (agent: TerminalPromptAgent, text: string) => Promise<void>;
   onSubmitToTerminalTab?: (terminal: PromptTerminalTabOption, text: string) => Promise<void>;
   selectedEffort: string | null;
@@ -79,6 +81,7 @@ export function useComposerSubmission({
   onContextConsumed,
   onInvokeCommand,
   onSubmitText,
+  applySwarm,
   onSubmitToTerminalAgent,
   onSubmitToTerminalTab,
   selectedEffort,
@@ -161,6 +164,7 @@ export function useComposerSubmission({
       }
       const ready = await ensureSession();
       if (!ready) return;
+      await applySwarm?.(ready.binding.sessionId);
       await onSubmitText(pathAttachmentText, pastedText, displayText, ready, selectedEffort);
       clearDraft();
       onContextConsumed?.();

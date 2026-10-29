@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use exec_mcp_hub::{Hub, Principal, Provider, ToolCall};
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor, ToolOutcome};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor, ToolOutcome};
 use serde_json::{json, Value};
 
 use crate::relay;
@@ -32,6 +32,7 @@ impl Provider for Echo {
                 scope: None,
                 timeout_ms: Some(5_000),
                 max_in_flight: None,
+                class: ToolClass::Call,
             })
             .to_vec()
     }

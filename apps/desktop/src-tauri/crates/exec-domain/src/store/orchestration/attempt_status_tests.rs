@@ -73,7 +73,7 @@ fn settling_a_worker_synchronizes_state_and_status_state() {
 }
 
 #[test]
-fn cancelling_a_parent_conversation_settles_its_active_workers() {
+fn cancelling_a_parent_conversation_selects_without_settling_workers() {
     let store = store_with_conversation();
     let AdmissionOutcome::Admitted(admission) = store
         .admit_worker(&AdmitWorker {
@@ -114,11 +114,11 @@ fn cancelling_a_parent_conversation_settles_its_active_workers() {
         .expect("worker attempt binds");
 
     let settled = store
-        .settle_active_workers_for_conversation("user-1", "conversation-1", NOW + 1)
+        .active_workers_for_conversation("user-1", "conversation-1")
         .expect("parent cancellation settles workers");
     assert_eq!(
         settled,
-        vec![super::SettledConversationWorker {
+        vec![super::ConversationWorker {
             worker_id: admission.worker_id.clone(),
             generation: admission.generation,
         }]
@@ -134,5 +134,8 @@ fn cancelling_a_parent_conversation_settles_its_active_workers() {
             |row| row.get(0),
         )
         .expect("attempt state");
-    assert_eq!(state, "stopped");
+    assert_eq!(
+        state, "running",
+        "selection must not settle before native teardown"
+    );
 }

@@ -58,6 +58,11 @@
       "scope": "principal"
     },
     {
+      "event": "exec://orchestration-message",
+      "delivery": "durable-state",
+      "scope": "principal"
+    },
+    {
       "event": "pty-exit",
       "delivery": "owner-stream",
       "scope": "owner"

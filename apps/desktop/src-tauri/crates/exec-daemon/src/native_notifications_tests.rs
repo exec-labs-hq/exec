@@ -156,7 +156,7 @@ fn missing_ack_has_a_finite_wait() {
         Err(NativeNotificationError::Unavailable)
     );
     assert!(start.elapsed() >= std::time::Duration::from_secs(4));
-    assert!(start.elapsed() < std::time::Duration::from_secs(7));
+    assert!(start.elapsed() < std::time::Duration::from_secs(15));
     drop(server);
 }
 

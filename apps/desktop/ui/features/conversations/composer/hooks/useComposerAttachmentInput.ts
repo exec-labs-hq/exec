@@ -107,6 +107,7 @@ export function useComposerAttachmentInput({
   useTauriFileDrop(handleTauriDrop, handleTauriDragOver, composerRef);
 
   return {
+    addPaths: handleTauriDrop,
     dragOver,
     handleDragLeave,
     handleDragOver,

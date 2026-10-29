@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::builtin_metadata::builtin_metadata;
 use super::catalog::skills;
 
 /// One discovered skill surfaced to settings and agent coordination.
@@ -42,53 +43,11 @@ pub fn discover_all_skills(roots: &[PathBuf]) -> Vec<DiscoveredSkill> {
 
     // 1. Seed built-in product skills
     for built_in in skills() {
-        let (name, label, desc) = match built_in.name {
-            "exec-orchestrator" => (
-                "exec-orchestrator",
-                "Orchestrator",
-                "How a chat delegates and coordinates worker chats.",
-            ),
-            "exec-worker" => (
-                "exec-worker",
-                "Worker",
-                "How a delegated worker chat behaves.",
-            ),
-            "exec-reviewer-guide" => (
-                "exec-reviewer-guide",
-                "Reviewer guide",
-                "How an agent reviews a worktree and records its findings.",
-            ),
-            "exec-planner-guide" => (
-                "exec-planner-guide",
-                "Planner guide",
-                "Write a detailed plan folder an agent can follow without drifting.",
-            ),
-            "exec-loops-guide" => (
-                "exec-loops-guide",
-                "Loops guide",
-                "How an agent works one Run of a Loop and reports the result.",
-            ),
-            "exec-memory-guide" => (
-                "exec-memory-guide",
-                "Memory guide",
-                "Retrieve and remember checked notes in this checkout and personal memory.",
-            ),
-            "exec-canvas-guide" => (
-                "exec-canvas-guide",
-                "Canvas guide",
-                "Design and edit an Exec Canvas with the canvas tools, and discover the rest of them.",
-            ),
-            "exec-artifacts-guide" => (
-                "exec-artifacts-guide",
-                "Artifacts guide",
-                "Explain or visualize something with an Exec Artifact and check it before handing it over.",
-            ),
-            other => (other, other, "Built-in Exec skill."),
-        };
+        let (label, desc) = builtin_metadata(built_in.name);
         map.insert(
-            name.to_string(),
+            built_in.name.to_string(),
             DiscoveredSkill {
-                name: name.to_string(),
+                name: built_in.name.to_string(),
                 label: label.to_string(),
                 description: desc.to_string(),
                 sources: Vec::new(),
@@ -276,8 +235,6 @@ fn format_label(name: &str, title: Option<&str>) -> String {
         }
     }
     match name {
-        "exec-orchestrator" => "Orchestrator".to_string(),
-        "exec-worker" => "Worker".to_string(),
         "exec-reviewer-guide" => "Reviewer guide".to_string(),
         other => other
             .split(['-', '_'])

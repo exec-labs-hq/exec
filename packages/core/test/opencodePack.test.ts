@@ -47,6 +47,7 @@ function setup(v2 = false) {
   let onClosed!: () => void;
   const connection: OpenCodeConnection = {
     health: async () => ({ healthy: true, version: '1.2.3' }),
+    attachMcp: async () => {},
     createSession: async () => ({ id: 'opencode-native-1' }),
     getSession: async (id) => ({ id }),
     deleteSession: async (id) => { deleted.push(id); },
@@ -495,8 +496,12 @@ test('OpenCode private writer launches with no Exec tools even when the daemon o
     const writerEnv = await launch('tool_free_output');
     assert.equal(writerEnv.EXEC_MCP_SOCKET, undefined);
     assert.equal(writerEnv.OPENCODE_CONFIG_CONTENT, undefined);
+    // A chat's Exec server is attached to its own child, so OpenCode's environment, which
+    // every MCP child inherits, carries no Exec value.
     const chatEnv = await launch();
-    assert.equal(chatEnv.EXEC_MCP_SOCKET, '/tmp/exec-test/mcp.sock');
+    assert.equal(chatEnv.EXEC_MCP_SOCKET, undefined);
+    assert.equal(chatEnv.EXEC_MCP_TOKEN, undefined);
+    assert.equal(chatEnv.OPENCODE_CONFIG_CONTENT, undefined);
   } finally {
     if (previous.command === undefined) delete process.env.EXEC_MCP_COMMAND; else process.env.EXEC_MCP_COMMAND = previous.command;
     if (previous.socket === undefined) delete process.env.EXEC_MCP_SOCKET; else process.env.EXEC_MCP_SOCKET = previous.socket;

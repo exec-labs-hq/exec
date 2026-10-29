@@ -10,9 +10,21 @@ pub(crate) fn initialize_result(hub: &Hub, params: &Value, principal: &Principal
         "capabilities": { "tools": { "listChanged": true } },
         "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
     });
+    let inherited = hub.external_policy_for(principal);
     let instructions = match principal {
+        Principal::Conversation(_) if inherited.is_some() => vec![format!(
+            "This worker inherits its external connection's toolsets: {}. \
+             Use tools/list for currently allowed operations and respect the selected checkout.",
+            inherited.as_ref().expect("guarded inherited policy").toolsets.join(", "))],
         Principal::Canvas(_) => vec![CANVAS_INSTRUCTIONS.to_owned()],
-        _ => hub.registry.instructions(),
+        Principal::ExternalClient(scope) => vec![format!(
+            "This approved Exec connection is limited to its selected checkout and toolsets: {}. \
+             Use tools/list for the current permitted operations. Workers report through the \
+             orchestration inbox; poll status or wait when available. Reconnect after changing approval.",
+            scope.policy.toolsets.join(", "))],
+        Principal::LocalUser if !hub.authorizes(principal) => vec![
+            "Open Exec Settings > MCP connections to approve this connection, then reconnect.".into()],
+        other => hub.registry.instructions(other),
     };
     if !instructions.is_empty() {
         result["instructions"] = json!(instructions.join("\n\n"));

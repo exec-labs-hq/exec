@@ -151,30 +151,6 @@ fn another_thread_is_never_visible() {
 }
 
 #[test]
-fn pending_mail_counts_only_unacknowledged_current_generation_entries() {
-    let store = fixture();
-    worker(&store, "worker-a", "run-1", NOW);
-    store
-        .mailbox_append("worker-a", 1, "report", "All done.", "key-1", NOW)
-        .unwrap();
-    store
-        .mailbox_append("worker-a", 1, "question", "Which one?", "key-2", NOW)
-        .unwrap();
-
-    let page = digests(&store, WORKER_DIGEST_START);
-    assert_eq!(page.workers[0].pending_mail, 2);
-
-    // Acknowledging drops the count, which is what lets an orchestrator use
-    // this field to decide who is worth a full status read.
-    let entries = store.mailbox_list("worker-a", Some(1), true).unwrap();
-    store
-        .mailbox_acknowledge_entry("worker-a", 1, &entries[0].entry_id, NOW + 1)
-        .unwrap();
-    let page = digests(&store, WORKER_DIGEST_START);
-    assert_eq!(page.workers[0].pending_mail, 1);
-}
-
-#[test]
 fn a_queued_request_appears_with_its_wait_time() {
     let store = fixture();
     store
@@ -202,8 +178,77 @@ fn a_queued_request_appears_with_its_wait_time() {
     let queued = &page.workers[0];
     assert_eq!(queued.liveness, WorkerLiveness::Queued);
     assert_eq!(queued.queued_for_ms, Some(a_week));
-    // A week-old request is still listed as waiting work, not as a failure.
-    assert_eq!(queued.pending_mail, 0);
+}
+
+/// A real run showed a tab titled with the raw role id and promising a "free slot" for a worker
+/// that was only waiting on two siblings.
+#[test]
+fn a_queued_request_is_named_for_its_role_and_says_what_it_waits_for() {
+    let store = fixture();
+    store
+        .queue_enqueue(&super::super::queue::QueueEnqueue {
+            user_id: "user-1",
+            thread_id: "thread-1",
+            parent_conversation_id: "parent-1",
+            role_id: "adhoc_eb94784d1234",
+            task: "Build the artifact.",
+            title: "Build",
+            requested_agent_id: None,
+            idempotency_key: None,
+            delegation_receipt_id: None,
+            parent_worker_id: None,
+            tree_role: None,
+            now_ms: NOW,
+        })
+        .unwrap();
+    let waiting = |store: &Store| {
+        let run = store
+            .thread_orchestration("user-1", "thread-1", NOW)
+            .unwrap()
+            .unwrap();
+        let queued = run.workers.into_iter().next().unwrap();
+        (queued.role_name, queued.last_activity.unwrap())
+    };
+    assert_eq!(
+        waiting(&store),
+        (
+            "adhoc_eb94784d1234".into(),
+            "Waiting for a free slot".into()
+        )
+    );
+
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE orchestration_queued_requests
+                SET role_snapshot_json='{\"name\":\"Artifact builder\"}',
+                    depends_on_json='[\"landscape\",\"robotics\"]'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(
+        waiting(&store),
+        (
+            "Artifact builder".into(),
+            "Waiting for landscape, robotics".into()
+        )
+    );
+    let page = store
+        .worker_digests_since("user-1", "thread-1", WORKER_DIGEST_START, 50, NOW)
+        .unwrap();
+    assert_eq!(page.workers[0].role_name, "Artifact builder");
+
+    // A damaged snapshot must fall back to the role id, never fail the whole run view.
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE orchestration_queued_requests SET role_snapshot_json='{broken'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(waiting(&store).0, "adhoc_eb94784d1234");
 }
 
 #[test]

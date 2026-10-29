@@ -23,6 +23,7 @@ use exec_domain::sessions::effects::{
 use exec_domain::sessions::requirements::supports_exec_mcp;
 use exec_domain::sessions::spec::AgentStartSpec;
 use exec_domain::sessions::worker::CancelToken;
+use exec_domain::store::ledger::ContentOrigin;
 use exec_domain::store::{Store, Thread, ThreadKind};
 use exec_domain::tasks::TaskService;
 use exec_domain::{Clock, SystemClock};

@@ -42,7 +42,6 @@ pub fn spawn_pty(
 
     let spawn_failure = launch.spawn_failure();
     let cmd = launch.into_command(cwd)?;
-    let child = pair.slave.spawn_command(cmd).map_err(|_| spawn_failure)?;
     let writer = Arc::new(Mutex::new(pair.master.take_writer().map_err(|_| {
         pty_error(
             "terminal_unavailable",
@@ -57,6 +56,7 @@ pub fn spawn_pty(
             true,
         )
     })?;
+    let child = pair.slave.spawn_command(cmd).map_err(|_| spawn_failure)?;
 
     {
         let mut ptys = ptys(manager)?;
@@ -108,13 +108,40 @@ pub fn spawn_pty(
                     Err(_) => break,
                 }
             }
-            let removed = match read_manager.ptys.lock() {
-                Ok(mut ptys) => ptys.remove(&read_id),
-                Err(poisoned) => poisoned.into_inner().remove(&read_id),
+            let (code, quiescent) = {
+                let mut instances = read_manager.ptys.lock().unwrap_or_else(|p| p.into_inner());
+                match instances.get_mut(&read_id) {
+                    Some(instance) => {
+                        let code = instance.child.try_wait().ok().flatten().map(|status| {
+                            if status.success() {
+                                0
+                            } else {
+                                1
+                            }
+                        });
+                        if terminate_pty(instance).is_ok() {
+                            let code = code.or_else(|| {
+                                instance.child.try_wait().ok().flatten().map(|status| {
+                                    if status.success() {
+                                        0
+                                    } else {
+                                        1
+                                    }
+                                })
+                            });
+                            instances.remove(&read_id);
+                            (code, true)
+                        } else {
+                            (None, false)
+                        }
+                    }
+                    None => (None, true),
+                }
             };
-            let code = removed.and_then(reap_after_reader_eof);
-            if let Some(observer) = observer.as_mut() {
-                observer.on_exit(code, read_clock.now_millis());
+            if quiescent {
+                if let Some(observer) = observer.as_mut() {
+                    observer.on_exit(code, read_clock.now_millis());
+                }
             }
             emit_exit(
                 read_events.as_ref(),
@@ -189,6 +216,7 @@ pub fn spawn_pty(
 /// unreachable child. A normal EOF has already exited and is observed without
 /// blocking. If a process closed its terminal handles while remaining alive,
 /// apply the same bounded tree termination used by explicit terminal close.
+#[cfg(test)]
 pub(crate) fn reap_after_reader_eof(mut instance: PtyInstance) -> Option<i32> {
     match instance.child.try_wait() {
         Ok(Some(status)) => Some(if status.success() { 0 } else { 1 }),

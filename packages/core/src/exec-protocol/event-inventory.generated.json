@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "protocol_event_count": 13,
+  "protocol_event_count": 14,
   "events": [
     {
       "event": "exec://loops-changed",
@@ -54,6 +54,11 @@
     },
     {
       "event": "exec://orchestration-changed",
+      "delivery": "durable-state",
+      "scope": "principal"
+    },
+    {
+      "event": "exec://orchestration-message",
       "delivery": "durable-state",
       "scope": "principal"
     },

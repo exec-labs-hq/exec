@@ -34,7 +34,7 @@ ui/
   styles/           canonical Astryx design tokens (index.css) and window styles
 src-tauri/
   src/              composition root (main.rs), daemon_supervisor/, fs/, auth/, store/
-  crates/           internal crates (exec-protocol, exec-domain, exec-daemon, exec-cli)
+  crates/           internal crates (exec-protocol, exec-domain, exec-daemon)
   capabilities/     Tauri v2 capabilities (default.json)
 test/               desktop integration test suite (Node.js test runner)
 ```

@@ -5,7 +5,6 @@
 
 mod document;
 mod session;
-mod session_delegation;
 
 use exec_domain::reliability::ServiceError;
 
@@ -49,7 +48,31 @@ pub(crate) fn dispatch_stream(
         | "harness_session_respond"
         | "harness_session_resume"
         | "harness_session_send" => {
-            session::dispatch(services, context.principal.clone(), name, payload)
+            use exec_domain::auth_session::AuthSessionPort;
+            let caller = if services
+                .session
+                .principal_for(&context.subscriber_id)
+                .as_ref()
+                == Some(&context.principal)
+            {
+                services
+                    .accounts
+                    .require(&context.principal.user_id)
+                    .ok()
+                    .map(|lease| {
+                        let session = services.session.clone();
+                        let accounts = services.accounts.clone();
+                        let principal = context.principal.clone();
+                        let subscriber = context.subscriber_id.clone();
+                        exec_domain::harness_host::runtime::UserMcpCaller::new(move || {
+                            session.principal_for(&subscriber).as_ref() == Some(&principal)
+                                && accounts.validate(&lease).is_ok()
+                        })
+                    })
+            } else {
+                None
+            };
+            session::dispatch(services, context.principal.clone(), name, payload, caller)
         }
         other => Err(unsupported(other)),
     }

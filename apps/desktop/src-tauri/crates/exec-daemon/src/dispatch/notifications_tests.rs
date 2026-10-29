@@ -16,7 +16,6 @@ fn context(user: &str, organization: Option<&str>) -> RequestContext {
             organization_role: None,
         },
         subscriber_id: "test".to_string(),
-        delegated_actor: None,
         control: None,
     }
 }

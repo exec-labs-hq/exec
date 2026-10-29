@@ -64,6 +64,7 @@ pub(super) fn place(
             Ok(unsafe { qa_native_place(window, display_id, i32::from(show)) })
         })
     })
+    .map_err(|error| format!("{error}; window={label}, display={display_id}, show={show}"))
 }
 
 fn wait_for_screen(
@@ -81,59 +82,27 @@ fn wait_for_screen(
                 std::thread::sleep(Duration::from_millis(50));
             }
             -4 => return Err("QA isolated display readiness timed out after 5 seconds".into()),
-            _ => return Err(format!("QA window placement failed ({code})")),
+            _ => {
+                let reason = match code {
+                    -1 => "window unavailable or too large for isolated display",
+                    -3 => "native exception",
+                    -5 => "window is on the wrong display",
+                    -6 => "window is outside isolated display bounds",
+                    -7 => "Exec is the active application",
+                    -8 => "foreground application changed during placement",
+                    -9 => "pointer moved during placement",
+                    -10 => "pointer position unavailable",
+                    _ => "unknown native failure",
+                };
+                return Err(format!("QA window placement failed ({code}): {reason}"));
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod placement_tests {
-    use super::*;
-
-    #[test]
-    fn pending_screen_retries_then_places() {
-        let mut attempts = 0;
-        let result = wait_for_screen(Duration::from_secs(1), || {
-            attempts += 1;
-            Ok(if attempts == 1 { -4 } else { 0 })
-        });
-        assert!(result.is_ok());
-        assert_eq!(attempts, 2);
-    }
-
-    #[test]
-    fn placement_failures_are_never_retried() {
-        for code in [-1, -2, -3] {
-            let mut attempts = 0;
-            assert!(wait_for_screen(Duration::from_secs(1), || {
-                attempts += 1;
-                Ok(code)
-            })
-            .is_err());
-            assert_eq!(attempts, 1);
-        }
-    }
-
-    #[test]
-    fn pending_screen_has_a_fixed_deadline() {
-        let mut attempts = 0;
-        assert!(wait_for_screen(Duration::ZERO, || {
-            attempts += 1;
-            Ok(-4)
-        })
-        .unwrap_err()
-        .contains("readiness timed out"));
-        assert_eq!(attempts, 1);
-    }
-
-    #[test]
-    fn native_dispatch_failure_stops_placement() {
-        assert_eq!(
-            wait_for_screen(Duration::from_secs(1), || Err("dispatch failed".into())),
-            Err("dispatch failed".into())
-        );
-    }
-}
+#[path = "native_tests.rs"]
+mod placement_tests;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

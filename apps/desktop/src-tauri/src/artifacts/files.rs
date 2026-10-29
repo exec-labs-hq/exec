@@ -207,6 +207,7 @@ pub(crate) fn write_checked_file(
     rel: &Path,
     bytes: &[u8],
 ) -> Result<(), ServiceError> {
+    crate::mcp_effect::check()?;
     directory(root, false)?;
     let mut parent = root.to_path_buf();
     if let Some(rel_parent) = rel.parent() {
@@ -250,6 +251,7 @@ pub(crate) fn write_checked_file(
 
 /// Removes a relative file inside a checked root. A file that is already gone is not an error.
 pub(crate) fn remove_checked_file(root: &Path, rel: &Path) -> Result<(), ServiceError> {
+    crate::mcp_effect::check()?;
     let path = file_io::relative(root, rel).map_err(neutral)?;
     match std::fs::remove_file(&path) {
         Ok(()) => {

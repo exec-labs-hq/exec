@@ -65,7 +65,6 @@ class FakeAdapter implements HarnessAdapter {
   detectCalls = 0;
   createCalls = 0;
   resumeCalls = 0;
-  readonly delegationCapabilities: string[] = [];
   failDetect = false;
   failSend: AdapterError | null = null;
   failResume: AdapterError | null = null;
@@ -116,12 +115,8 @@ class FakeAdapter implements HarnessAdapter {
     sessionId: string;
     worktreePath: string;
     modelId?: string;
-    delegationEnvironment?: { capability: string };
   }): Promise<AdapterSessionReady> {
     this.createCalls += 1;
-    if (request.delegationEnvironment) {
-      this.delegationCapabilities.push(request.delegationEnvironment.capability);
-    }
     return this.ready({
       bindingGeneration: 1, sessionId: request.sessionId,
       nativeSessionId: `native-${request.sessionId}`,
@@ -135,12 +130,8 @@ class FakeAdapter implements HarnessAdapter {
     worktreePath: string;
     nativeSessionId: string;
     modelId?: string;
-    delegationEnvironment?: { capability: string };
   }): Promise<AdapterSessionReady> {
     this.resumeCalls += 1;
-    if (request.delegationEnvironment) {
-      this.delegationCapabilities.push(request.delegationEnvironment.capability);
-    }
     if (this.failResume) throw this.failResume;
     return this.ready({
       bindingGeneration: 1, sessionId: request.sessionId,
@@ -988,13 +979,13 @@ test('a missing native session preserves the saved identity and reports the fail
   assert.equal(harness.adapter.createCalls, 0);
 });
 
-test('recovery delegation resumes the saved native history with fresh credentials', async () => {
+test('a resume request reattaches the saved native history', async () => {
   const harness = setup();
 
   await harness.host.handleLine(
     line({
       t: 'request',
-      id: 'resume-with-fresh-delegation',
+      id: 'resume-saved-history',
       payload: {
         op: 'session.resume',
         sessionId: 'conversation-1',
@@ -1002,22 +993,17 @@ test('recovery delegation resumes the saved native history with fresh credential
         harnessId: 'fake',
         worktreePath: '/Users/example/exec/worktrees/repo/wt-1',
         nativeSessionId: 'native-before-restart',
-        delegationEnvironment: {
-          capability: 'new-daemon-capability',
-          daemonEndpoint: '/tmp/execd.sock',
-        },
       },
     }),
   );
 
   const response = responses(harness).at(-1);
   if (response?.t !== 'response' || response.payload?.op !== 'session.ready') {
-    assert.fail('recovery delegation must resume the saved native session');
+    assert.fail('a resume request must reattach the saved native session');
   }
   assert.equal(response.payload.binding.nativeSessionId, 'native-before-restart');
   assert.equal(harness.adapter.resumeCalls, 1);
   assert.equal(harness.adapter.createCalls, 0);
-  assert.deepEqual(harness.adapter.delegationCapabilities, ['new-daemon-capability']);
 });
 
 test('a genuine resume failure does not create a replacement attachment', async () => {

@@ -39,4 +39,3 @@ WORKERS (orchestration)              unchanged
 | `.exec/reviews/<id>.md` | Review reports, committed |
 | `.exec/loops/<slug>/runs/<run-id>/` | One Loop Run record, committed |
 | `.exec/runs/<run-id>/record/` | A standalone chat Run record, ignored |
-| `.exec/runs/<run-id>/workers/<worker-id>/` | File control, ignored |

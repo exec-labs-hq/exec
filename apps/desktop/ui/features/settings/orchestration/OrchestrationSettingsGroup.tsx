@@ -60,10 +60,14 @@ export function OrchestrationSettingsGroup(): React.JSX.Element {
       {error && <div className="px-3.5 py-3"><SettingsError message={error} /></div>}
       <SettingsRow
         title="Let a chat delegate work"
-        description="When on, a Managed chat can start worker chats in the same worktree when it decides that is useful."
+        description="When on, a chat can start and coordinate worker agents to read or edit files."
         control={<SettingsSegmented ariaLabel="Delegation enabled" value={settings?.delegationEnabled ? 'on' : 'off'} options={ON_OFF} onChange={(value) => settings && save({ ...settings, delegationEnabled: value === 'on' })} />}
       />
+      <SettingsRow
+        title="Let workers race in isolated worktrees (RSI Swarm)"
+        description="When on, the lead can test competing ideas in parallel temporary worktrees, apply the winning changes, and delete the temporary worktrees automatically."
+        control={<SettingsSegmented ariaLabel="RSI Swarm enabled" value={settings?.rsiSwarmEnabled ? 'on' : 'off'} options={ON_OFF} onChange={(value) => settings && save({ ...settings, rsiSwarmEnabled: value === 'on' })} />}
+      />
     </SettingsGroup>
-
   );
 }

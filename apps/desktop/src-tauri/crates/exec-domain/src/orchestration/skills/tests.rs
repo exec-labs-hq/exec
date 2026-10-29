@@ -6,7 +6,7 @@ use super::catalog::{skills, Skill, SkillFile, MANAGED_MARKER};
 use super::files::{publish_one, Outcome};
 use super::{
     publish_computer_use_skill, publish_first_use, publish_planner_guide, publish_reviewer_guide,
-    publish_worker_skill, repair,
+    repair,
 };
 
 const TEST_FILES_V1: &[SkillFile] = &[
@@ -53,15 +53,14 @@ fn a_first_publish_writes_plain_files_without_marker() {
     let store = store();
     publish_first_use(&store, home.path(), 1);
 
-    let directory = home.path().join(".claude/skills/exec-orchestrator");
+    let directory = home.path().join(".claude/skills/exec-reviewer-guide");
     let body = std::fs::read_to_string(directory.join("SKILL.md")).unwrap();
-    assert!(body.contains("Exec Orchestrator"));
+    assert!(body.contains("# Reviewer guide"));
     assert!(
         !body.to_lowercase().contains("hash") && !body.contains("version:"),
         "the vendor file carries no visible version or hash"
     );
     assert!(!directory.join(MANAGED_MARKER).exists());
-    assert!(body.contains("exec-planner-guide"));
     let planning = home
         .path()
         .join(".claude/skills/exec-planner-guide/SKILL.md");
@@ -154,7 +153,7 @@ fn a_retired_mcp_skill_without_exec_installation_is_left_untouched() {
 #[test]
 fn a_conflicting_user_directory_is_left_untouched() {
     let home = tempdir();
-    let directory = home.path().join(".agents/skills/exec-orchestrator");
+    let directory = home.path().join(".agents/skills/exec-reviewer-guide");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("SKILL.md"), "the user's own skill").unwrap();
     let store = store();
@@ -167,7 +166,7 @@ fn a_conflicting_user_directory_is_left_untouched() {
     );
     let recorded = store.skill_installations().unwrap();
     assert!(recorded.iter().any(|entry| entry.destination == "agents"
-        && entry.skill_name == "exec-orchestrator"
+        && entry.skill_name == "exec-reviewer-guide"
         && entry.state == "conflict"));
 }
 
@@ -177,7 +176,9 @@ fn a_second_launch_does_not_rewrite_a_managed_file() {
     std::fs::create_dir_all(home.path().join(".claude")).unwrap();
     let store = store();
     publish_first_use(&store, home.path(), 1);
-    let path = home.path().join(".claude/skills/exec-worker/SKILL.md");
+    let path = home
+        .path()
+        .join(".claude/skills/exec-reviewer-guide/SKILL.md");
     std::fs::write(&path, "edited between launches").unwrap();
     publish_first_use(&store, home.path(), 2);
     assert_eq!(
@@ -193,14 +194,14 @@ fn a_launch_refreshes_a_managed_file_when_the_canonical_body_changed() {
     std::fs::create_dir_all(home.path().join(".claude")).unwrap();
     let store = store();
     publish_first_use(&store, home.path(), 1);
-    let dir = home.path().join(".claude/skills/exec-orchestrator");
+    let dir = home.path().join(".claude/skills/exec-reviewer-guide");
     // Simulate a stale managed copy from an older Exec: an out-of-date body and
     // an older recorded catalog fingerprint in store.
     std::fs::write(dir.join("SKILL.md"), "stale body from an older Exec").unwrap();
     store
         .record_skill_installation(
             "claude",
-            "exec-orchestrator",
+            "exec-reviewer-guide",
             "installed",
             Some("0000000000000000"),
             1,
@@ -210,7 +211,7 @@ fn a_launch_refreshes_a_managed_file_when_the_canonical_body_changed() {
     assert!(
         std::fs::read_to_string(dir.join("SKILL.md"))
             .unwrap()
-            .contains("Exec Orchestrator"),
+            .contains("# Reviewer guide"),
         "a managed skill that drifted from the catalog is refreshed on the next launch"
     );
 }
@@ -292,18 +293,20 @@ fn repair_rewrites_a_managed_file_but_still_refuses_a_conflict() {
     std::fs::create_dir_all(home.path().join(".claude")).unwrap();
     let store = store();
     publish_first_use(&store, home.path(), 1);
-    let path = home.path().join(".claude/skills/exec-worker/SKILL.md");
+    let path = home
+        .path()
+        .join(".claude/skills/exec-reviewer-guide/SKILL.md");
     let notes = path.parent().unwrap().join("notes.md");
     std::fs::write(&path, "damaged").unwrap();
     std::fs::write(&notes, "keep this").unwrap();
     repair(&store, home.path(), 2);
     assert!(std::fs::read_to_string(&path)
         .unwrap()
-        .contains("Exec Worker"));
+        .contains("# Reviewer guide"));
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep this");
 
     // A conflicting user directory is still refused by repair.
-    let conflict = home.path().join(".agents/skills/exec-orchestrator");
+    let conflict = home.path().join(".agents/skills/exec-planner-guide");
     std::fs::create_dir_all(&conflict).unwrap();
     std::fs::write(conflict.join("SKILL.md"), "mine").unwrap();
     repair(&store, home.path(), 3);
@@ -320,19 +323,16 @@ fn a_symlinked_skill_destination_is_refused_without_following_it() {
 
     let home = tempdir();
     let target = home.path().join("target");
-    let directory = home.path().join(".claude/skills/exec-orchestrator");
+    let directory = home.path().join(".claude/skills/exec-reviewer-guide");
     std::fs::create_dir_all(&target).unwrap();
     std::fs::create_dir_all(directory.parent().unwrap()).unwrap();
     symlink(&target, &directory).unwrap();
-    let orchestrator = skills()
+    let guide = skills()
         .into_iter()
-        .find(|skill| skill.name == "exec-orchestrator")
+        .find(|skill| skill.name == "exec-reviewer-guide")
         .unwrap();
 
-    assert!(matches!(
-        publish_one(&directory, &orchestrator),
-        Outcome::Conflict
-    ));
+    assert!(matches!(publish_one(&directory, &guide), Outcome::Conflict));
     assert!(!target.join("SKILL.md").exists());
 }
 
@@ -434,38 +434,33 @@ fn planning_skill_never_replaces_a_user_owned_directory() {
 }
 
 #[test]
-fn worker_skill_is_published_once_into_the_worker_worktree() {
-    let worktree = tempdir();
+fn the_withdrawn_orchestration_skills_are_removed_only_where_exec_installed_them() {
+    let home = tempdir();
+    let store = store();
+    for name in ["exec-orchestrator", "exec-worker"] {
+        let directory = home.path().join(".agents/skills").join(name);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(
+            directory.join("SKILL.md"),
+            format!("---\nname: {name}\n---\n"),
+        )
+        .unwrap();
+        store
+            .record_skill_installation("agents", name, "installed", None, 1)
+            .unwrap();
+    }
+    let theirs = home.path().join(".claude/skills/exec-worker");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("SKILL.md"), "my own worker notes").unwrap();
 
-    assert!(publish_worker_skill(worktree.path()));
-    assert!(publish_worker_skill(worktree.path()));
+    publish_first_use(&store, home.path(), 2);
 
-    let skill = worktree.path().join(".agents/skills/exec-worker/SKILL.md");
-    assert!(std::fs::read_to_string(skill)
-        .unwrap()
-        .contains("execctl delegate report --summary"));
-    assert!(!worktree.path().join(".claude/skills/exec-worker").exists());
-}
-
-#[test]
-fn worker_skill_uses_bare_status_for_the_capability_bound_worker() {
-    let body = super::catalog::worker_skill().files[0].contents;
-
-    assert!(body.contains("execctl delegate status\n"));
-    assert!(!body.contains("execctl delegate status --worker <self>"));
-}
-
-#[test]
-fn worker_skill_conflict_preserves_the_inline_protocol_fallback() {
-    let worktree = tempdir();
-    let directory = worktree.path().join(".agents/skills/exec-worker");
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("SKILL.md"), "my worker skill").unwrap();
-
-    assert!(!publish_worker_skill(worktree.path()));
-    assert_eq!(
-        std::fs::read_to_string(directory.join("SKILL.md")).unwrap(),
-        "my worker skill"
+    for name in ["exec-orchestrator", "exec-worker"] {
+        assert!(!home.path().join(".agents/skills").join(name).exists());
+    }
+    assert!(
+        theirs.join("SKILL.md").is_file(),
+        "a person's directory stays"
     );
 }
 

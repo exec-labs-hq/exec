@@ -11,6 +11,8 @@ import { ChildProcessChannel, type SpawnFn } from '../../../transport/childProce
 import { sessionEnvironmentForChild } from '../../../transport/sessionEnvironment.js';
 import { PiMcpClient, type PiMcpClientOptions } from './client.js';
 import { PiMcpRelay } from './relay.js';
+import { piToolPolicyArgs } from './toolPolicy.js';
+import { piMcpStartupError } from './startupError.js';
 import type { JsonRpcChannel } from '../../../transport/jsonRpc.js';
 
 export interface PiMcpLaunchOptions {
@@ -59,10 +61,8 @@ export class PiMcpLaunch {
       await this.client.connect(server);
       this.assertRequiredTools();
       this.toolsAttached = true;
-    } catch {
-      if (this.scoped) throw new AdapterError(
-        'unsupported_capability', 'Exec tools could not start for this Pi conversation.', true,
-      );
+    } catch (error) {
+      if (this.scoped) throw piMcpStartupError(error);
       // Ordinary chat stays usable only after the failed MCP child is confirmed gone.
       await this.client.close();
       this.unavailable = true;
@@ -87,11 +87,13 @@ export class PiMcpLaunch {
     };
     this.channel = new ChildProcessChannel({
       command: this.options.executablePath ?? 'pi',
-      args: ['--mode', 'rpc', ...(this.toolsAttached && extensionPath ? ['--extension', extensionPath] : [])],
+      args: [
+        '--mode', 'rpc',
+        ...piToolPolicyArgs(request.filePolicy, this.client.listTools()),
+        ...(this.toolsAttached && extensionPath ? ['--extension', extensionPath] : []),
+      ],
       cwd: request.worktreePath,
-      env: sessionEnvironmentForChild({
-        delegation: request.delegationEnvironment, planning: request.planningEnvironment,
-      }, process.env.PATH),
+      env: sessionEnvironmentForChild(request.planningEnvironment),
       logTag: 'pi', spawnFn, exitRequired: true,
     });
     return this.channel;
@@ -105,7 +107,7 @@ export class PiMcpLaunch {
         this.assertRequiredTools();
         if (!initial || this.options.resumeSessionFile === null) this.ready = true;
       } catch (error) {
-        if (this.scoped) throw error;
+        if (this.scoped) throw piMcpStartupError(error);
         // Registration failed before any prompt. Leave the original Pi alive,
         // deactivate the extension through pipe EOF, and retain ordinary chat.
         this.relay.close();
@@ -155,10 +157,9 @@ export class PiMcpLaunch {
   assertRequiredTools(): void {
     const { server } = this.options;
     const names = new Set(this.client.listTools().map((tool) => tool.name));
-    // The daemon currently issues non-Canvas MCP tokens only for Loop Runs.
-    // General conversation grants need an explicit scope contract before admission.
-    if ((server.token && !server.canvasOnly &&
-      (!names.has('loop_status') || !names.has('loop_report'))) || (server.canvasOnly &&
+    const hasLoopTools = names.has('loop_status') && names.has('loop_report');
+    const hasSwarmTools = names.has('orchestration_status') && names.has('orchestration_send');
+    if ((server.token && !server.canvasOnly && !hasLoopTools && !hasSwarmTools) || (server.canvasOnly &&
       (!names.has('canvas_list') || !names.has('canvas_screenshot') ||
        [...names].some((name) => !name.startsWith('canvas_'))))) {
       throw new AdapterError('unsupported_capability', 'Exec tools are unavailable for this Pi conversation.', true);
@@ -231,6 +232,7 @@ export async function openPiChannel(
       throw new AdapterError('native_protocol_error', 'Exec could not start the Pi tools.', true);
     }
   }
+  const readOnlyTools = piToolPolicyArgs(request.filePolicy);
   return new ChildProcessChannel({
     command: options.executablePath ?? 'pi',
     args: request.sessionMode === 'tool_free_output' ? [
@@ -238,11 +240,9 @@ export async function openPiChannel(
       '--no-prompt-templates', '--no-context-files', '--no-approve', '--no-session',
       '--system-prompt', 'You are a tool-free assistant. Return only the requested answer.',
       '--append-system-prompt', '',
-    ] : ['--mode', 'rpc'],
+    ] : ['--mode', 'rpc', ...readOnlyTools],
     cwd: request.worktreePath,
-    env: sessionEnvironmentForChild({
-      delegation: request.delegationEnvironment, planning: request.planningEnvironment,
-    }, process.env.PATH),
+    env: sessionEnvironmentForChild(request.planningEnvironment),
     logTag: 'pi', spawnFn: options.spawnFn,
   });
 }

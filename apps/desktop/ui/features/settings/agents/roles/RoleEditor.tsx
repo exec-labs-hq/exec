@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import type { Role, RoleCandidate, RoleInput, Skill } from '../../../orchestration/public.js';
-import { SettingsButton } from '../../primitives/public.js';
+import { SettingsButton, SettingsSegmented } from '../../primitives/public.js';
 import { CandidateList } from './CandidateList.js';
 import { RoleDetails } from './RoleDetails.js';
 import {
@@ -11,6 +11,14 @@ import {
   reorderCandidates,
   type AvailableAgent,
 } from './model.js';
+
+/** The most characters a role's instructions may hold. */
+export const INSTRUCTIONS_MAX_CHARS = 4000;
+
+const ON_OFF = [
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+] as const;
 
 /** Editable user-defined role, including its ordered managed candidates. */
 export function RoleEditor({
@@ -31,6 +39,8 @@ export function RoleEditor({
   const [name, setName] = useState(role.name);
   const [summary, setSummary] = useState(role.summary);
   const [instructions, setInstructions] = useState(role.instructions);
+  const [mutationCapability, setMutationCapability] = useState(role.mutationCapability);
+  const [canDelegate, setCanDelegate] = useState(role.canDelegate === true);
   const [skillId, setSkillId] = useState<string | null>(role.skillId);
   const [candidates, setCandidates] = useState<RoleCandidate[]>(role.candidates);
   const [saving, setSaving] = useState(false);
@@ -61,8 +71,9 @@ export function RoleEditor({
         name,
         summary,
         instructions,
-        mutationCapability: role.mutationCapability,
+        mutationCapability,
         plannerCapability: role.plannerCapability,
+        canDelegate,
         skillId,
         candidates: candidates.map((candidate) => ({
           interfaceMode: candidate.interfaceMode,
@@ -84,10 +95,27 @@ export function RoleEditor({
           <textarea
             value={instructions}
             onChange={(event) => setInstructions(event.target.value)}
+            maxLength={INSTRUCTIONS_MAX_CHARS}
             rows={4}
             className="w-full rounded-sm border border-border bg-card px-2 py-1.5 type-caption text-foreground outline-none focus:border-border-strong"
           />
+          <span className="justify-self-end type-hint normal-case tracking-normal text-muted-foreground">
+            {instructions.length.toLocaleString('en-US')} / {INSTRUCTIONS_MAX_CHARS.toLocaleString('en-US')}
+          </span>
         </label>
+        <div className="flex items-center justify-between gap-3">
+          <label className="flex items-center gap-2">
+            <span className="type-hint normal-case tracking-normal text-muted-foreground">Access</span>
+            <select aria-label="Access" value={mutationCapability} onChange={(event) => setMutationCapability(event.target.value as Role['mutationCapability'])} className="h-7 rounded-sm border border-border bg-card px-2 type-caption text-foreground outline-none focus:border-border-strong">
+              <option value="read_only">Read-only</option>
+              <option value="mutating">Write</option>
+            </select>
+          </label>
+          <div className="flex items-center gap-2">
+            <span className="type-hint normal-case tracking-normal text-muted-foreground">May start its own workers</span>
+            <SettingsSegmented ariaLabel="May start its own workers" value={canDelegate ? 'on' : 'off'} options={ON_OFF} onChange={(value) => setCanDelegate(value === 'on')} />
+          </div>
+        </div>
         <CandidateList candidates={candidates} agents={agents} onAdd={addCandidate} onMove={move} onRemove={removeCandidate} onPatch={setCandidate} />
         {routeError && <p className="type-hint normal-case tracking-normal text-warning">{routeError}</p>}
         <label className="grid gap-1">

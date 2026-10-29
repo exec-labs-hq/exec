@@ -51,6 +51,13 @@ impl Link {
                 message,
             ))
         })?;
+        // OS credential access has its own deadline. Finish it before opening
+        // the socket so it cannot consume the hub's short Hello deadline.
+        if let RelayMode::External(external) = mode {
+            external
+                .credential()
+                .map_err(|failure| Refusal::Rejected(failure.tool_error()))?;
+        }
         let stream = UnixStream::connect(path).map_err(|_| Refusal::Unreachable)?;
         let mut input = BufReader::new(stream.try_clone().map_err(|_| Refusal::Unreachable)?);
         let mut lines = LineReader::default();

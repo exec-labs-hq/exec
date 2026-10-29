@@ -15,6 +15,7 @@ export type {
   ComposerMentionResult,
   ComposerMentionSource,
   ComposerSelectorAccessory,
+  ComposerSwarmPort,
 } from '../model/composer-ports.js';
 export type { ComposerContextGlyph } from '../model/context.js';
 export type { PromptPastedTextAttachment } from '../attachments/public.js';

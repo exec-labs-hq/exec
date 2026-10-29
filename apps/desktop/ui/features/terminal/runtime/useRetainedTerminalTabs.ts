@@ -16,7 +16,8 @@ interface UseRetainedTerminalTabsOptions {
 /**
  * Keeps open terminal tabs alive while their views are unmounted.
  *
- * Open agent tabs own their process until explicitly closed or archived.
+ * Open agent tabs own their process until explicitly closed or archived. A delegated worker is the
+ * exception: its run supervises the process, so closing its tab only detaches the view.
  * Ordinary shells keep the existing bounded background retention policy.
  */
 export function useRetainedTerminalTabs({

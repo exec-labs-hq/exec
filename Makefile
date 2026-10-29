@@ -66,7 +66,7 @@ help:
 	@echo "  make build         Build core and desktop frontend."
 	@echo "  make desktop-app   Build Exec.app for local desktop testing."
 	@echo "  make desktop-dmg   Build Exec.app and an installable DMG."
-	@echo "  make desktop-sidecars  Stage execd, execctl, and exec-mcp for the host architecture."
+	@echo "  make desktop-sidecars  Stage execd and exec-mcp for the host architecture."
 	@echo "  make desktop-bundle-inputs  Stage all generated macOS bundle inputs."
 	@echo "  make verify        Full core verification."
 	@echo "  make reliability-check  Audit reviewed blocking/process/failure boundaries."

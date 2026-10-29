@@ -89,6 +89,20 @@ export type SessionPhase =
   | 'closed';
 
 /**
+ * How a harness accepts mid-turn steering or message injection (`O4.1`).
+ * - `steer`: injects directly into the active turn (`codex`, `pi`).
+ * - `boundary`: pushes into the session stream for delivery at the next turn/tool boundary (`claude_code`).
+ * - `none`: requires the turn to settle before a new prompt can be sent.
+ */
+export type HarnessMidTurnInput = 'steer' | 'boundary' | 'none';
+
+/** File mutation policy enforced at the harness boundary (`O4.2`, `OR.6`). */
+export type HarnessFilePolicy = 'read_only' | 'mutating';
+
+/** Why a mid-turn injection could not be delivered (`O4.1`). */
+export type SessionInjectFailReason = 'no_active_turn' | 'turn_mismatch' | 'unsupported';
+
+/**
  * What a harness can actually do, as declared by its own adapter.
  *
  * The renderer builds its controls from this and nothing else. An absent
@@ -118,6 +132,8 @@ export interface HarnessCapabilities {
   terminalAssistantContract: 'required' | 'optional' | 'not_applicable';
   /** Authoritative native history available after a Host or app restart. */
   nativeReconciliation: 'full' | 'snapshot' | 'session_file' | 'none';
+  /** How the harness accepts mid-turn steering (`O4.1`). Defaults to `none` when omitted. */
+  midTurnInput?: HarnessMidTurnInput;
 }
 
 /**
@@ -299,8 +315,8 @@ export interface SessionCreateRequest {
   transcriptProtocol?: 'v1' | 'v2';
   /** `tool_free_output`: a short-lived writer with no model tools. `canvas_scoped`: a Canvas turn with only that canvas's tools. Create only. */
   sessionMode?: 'tool_free_output' | 'canvas_scoped';
-  /** Fixed, daemon-issued controls for this child process only. */
-  delegationEnvironment?: WorkerDelegationEnvironment;
+  /** Native file mutation policy (`read_only` for read-only workers, `mutating` for mutating workers). */
+  filePolicy?: HarnessFilePolicy;
   /** The plan folder of a Plan-mode chat, validated again before use. */
   planningEnvironment?: PlanningEnvironment;
   /**
@@ -308,41 +324,14 @@ export interface SessionCreateRequest {
    * Never stored, logged, or sent back, and not part of a resume.
    */
   mcpToken?: string;
+  /** Private native-approved tools snapshot. Never returned, persisted, or logged by Core. */
+  customMcpConfig?: string;
 }
 
 /** Where a Plan-mode agent writes its plan. */
 export interface PlanningEnvironment {
   /** Absolute `.exec/plans/EXE-<n>-<slug>` directory inside the chat's worktree. */
   directory: string;
-}
-
-/** A short-lived, worker-scoped control capability issued by execd. */
-export interface WorkerDelegationEnvironment {
-  capability: string;
-  daemonEndpoint: string;
-  /** Directory containing the packaged `execctl` binary, when available. */
-  execctlDirectory?: string;
-  /** Absolute worker folder containing the file-control outbox and inbox. */
-  runDir?: string;
-  /** File-control run identity. Present with all other file-control fields. */
-  runId?: string;
-  /** File-control worker identity. Present with all other file-control fields. */
-  workerId?: string;
-  /** File-control attempt generation. Present with all other file-control fields. */
-  generation?: number;
-  /**
-   * Present only for a delegated worker chat, absent for a chat a person
-   * opened. A capability alone cannot tell the two apart, and a worker that is
-   * addressed as an orchestrator never learns how to return its result.
-   */
-  worker?: WorkerDelegationIdentity;
-}
-
-/** Who a worker chat is, in the terms its own control commands require. */
-export interface WorkerDelegationIdentity {
-  workerId: string;
-  /** The current attempt. A report for an older attempt is rejected. */
-  generation: number;
 }
 
 /** Reattach to a vendor session recorded in the ledger. */
@@ -356,15 +345,19 @@ export interface SessionResumeRequest {
   modelId?: string;
   /** Must equal the protocol persisted when this conversation was created. */
   transcriptProtocol?: 'v1' | 'v2';
+  /** Native file mutation policy preserved across session resume. */
+  filePolicy?: HarnessFilePolicy;
   /**
-   * A daemon-lifetime capability for a fresh attachment after host recovery.
+   * A freshly issued Exec tools capability for this attachment, for the child's environment only.
    *
-   * Its presence means the caller requires a new native process so the
-   * recovered parent cannot inherit credentials from before daemon restart.
+   * A capability is never stored, so a reattached process cannot recover the one it had. Without
+   * a new one it would hold no Exec tools. Resume never carries a Canvas or tool-free session mode.
    */
-  delegationEnvironment?: WorkerDelegationEnvironment;
+  mcpToken?: string;
   /** Present again on resume so a recovered Plan-mode chat keeps its plan folder. */
   planningEnvironment?: PlanningEnvironment;
+  /** Private native-approved tools snapshot, refreshed at native admission. */
+  customMcpConfig?: string;
 }
 
 /**
@@ -443,6 +436,21 @@ export interface SessionOutputRequest {
 }
 
 /**
+ * Inject a mid-turn or boundary-queued message into an open session (`O4.1`).
+ *
+ * `text` is passed through byte for byte. When `expectedTurnId` is supplied,
+ * the adapter verifies that the active turn matches before injecting.
+ */
+export interface SessionInjectRequest {
+  op: 'session.inject';
+  sessionId: string;
+  text: string;
+  expectedTurnId?: string;
+  interrupt?: boolean;
+  messageId?: string;
+}
+
+/**
  * Re-check one configuration target's health.
  *
  * Opening a file, running a vendor sign-in, or revealing a path is the *host's*
@@ -466,6 +474,7 @@ export type HarnessRequest =
   | SessionReconcileRequest
   | SessionCloseRequest
   | SessionOutputRequest
+  | SessionInjectRequest
   | ConfigurationProbeRequest;
 
 /** Rust's correlated reply to a Host-owned local artifact operation. */
@@ -626,6 +635,15 @@ export interface SessionOutputResult {
   text: string;
 }
 
+/** Result of `session.inject` (`O4.1`). */
+export interface SessionInjectedResult {
+  op: 'session.injected';
+  sessionId: string;
+  injected: boolean;
+  delivered?: boolean;
+  reason?: SessionInjectFailReason;
+}
+
 /** Result of `configuration.probe`. */
 export interface ConfigurationProbeResult {
   op: 'configuration.probe';
@@ -660,6 +678,7 @@ export type HarnessResponse =
   | SessionReadyResult
   | AcknowledgedResult
   | SessionOutputResult
+  | SessionInjectedResult
   | ConfigurationProbeResult;
 
 /**

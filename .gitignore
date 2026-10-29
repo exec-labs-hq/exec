@@ -72,3 +72,4 @@ Thumbs.db
 .exec/memory/*
 !.exec/memory/*.md
 temp/
+__pycache__

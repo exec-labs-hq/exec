@@ -1,0 +1,380 @@
+{
+  "_doc": "Defaults: nowMs 1000, rsiSwarmEnabled true; row: path <parentPath>/<queueId>, enqueuedAtMs 0, deadlineAtMs 1001, isolation shared, mutating/coordinator/wake false, harness codex, callerWorktreeDepth 0, callerWorktreeKey thread_1, dependencies []; capacity: globalFree 16, waitingFree 64, perParentWindow 8, maxRsiWorktreesPerParent 4, providerFree {}, maxWorktreeDepth 1. expect lists the decisions in order. inputChars lists the length of each dependency result a start carries. snapshot.windowByParent {parentPath: window} overrides perParentWindow for that parent.",
+  "cases": [
+    {
+      "name": "four racers start in their own worktrees and a fifth waits",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "r0",
+            "parentPath": "/root",
+            "isolation": "worktree",
+            "mutating": true
+          },
+          {
+            "queueId": "r1",
+            "parentPath": "/root",
+            "isolation": "worktree",
+            "mutating": true
+          },
+          {
+            "queueId": "r2",
+            "parentPath": "/root",
+            "isolation": "worktree",
+            "mutating": true
+          },
+          {
+            "queueId": "r3",
+            "parentPath": "/root",
+            "isolation": "worktree",
+            "mutating": true
+          },
+          {
+            "queueId": "r4",
+            "parentPath": "/root",
+            "isolation": "worktree",
+            "mutating": true
+          }
+        ]
+      },
+      "capacity": {},
+      "expect": [
+        {
+          "start": "r0",
+          "worktreeKey": "wt_r0"
+        },
+        {
+          "start": "r1",
+          "worktreeKey": "wt_r1"
+        },
+        {
+          "start": "r2",
+          "worktreeKey": "wt_r2"
+        },
+        {
+          "start": "r3",
+          "worktreeKey": "wt_r3"
+        },
+        {
+          "block": "r4",
+          "reason": "rsi_window_full",
+          "waitingOn": [
+            "/root/r0",
+            "/root/r1",
+            "/root/r2",
+            "/root/r3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a shared worktree has one writer and its holder is named",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "w",
+            "parentPath": "/root",
+            "mutating": true
+          },
+          {
+            "queueId": "r",
+            "parentPath": "/root",
+            "enqueuedAtMs": 1
+          }
+        ],
+        "leaseHolders": {
+          "thread_1": "/root/held"
+        }
+      },
+      "capacity": {},
+      "expect": [
+        {
+          "block": "w",
+          "reason": "writer_busy",
+          "waitingOn": [
+            "/root/held"
+          ]
+        },
+        {
+          "start": "r",
+          "worktreeKey": "thread_1"
+        }
+      ]
+    },
+    {
+      "name": "with the switch off every isolated row fails with rsi_swarm_disabled, whatever its depth",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "n",
+            "parentPath": "/root/lead",
+            "isolation": "worktree",
+            "callerWorktreeDepth": 1
+          },
+          {
+            "queueId": "off",
+            "parentPath": "/root",
+            "isolation": "worktree"
+          }
+        ],
+        "rsiSwarmEnabled": false
+      },
+      "capacity": {},
+      "expect": [
+        {
+          "fail": "n",
+          "code": "rsi_swarm_disabled"
+        },
+        {
+          "fail": "off",
+          "code": "rsi_swarm_disabled"
+        }
+      ]
+    },
+    {
+      "name": "a nested worktree request fails with its own code",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "n",
+            "parentPath": "/root/lead",
+            "isolation": "worktree",
+            "callerWorktreeDepth": 1
+          }
+        ]
+      },
+      "capacity": {},
+      "expect": [
+        {
+          "fail": "n",
+          "code": "nested_worktree_not_allowed"
+        }
+      ]
+    },
+    {
+      "name": "a coordinator never takes the last spot",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "lead",
+            "parentPath": "/root",
+            "coordinator": true
+          },
+          {
+            "queueId": "leaf",
+            "parentPath": "/root/p"
+          }
+        ]
+      },
+      "capacity": {
+        "globalFree": 1
+      },
+      "expect": [
+        {
+          "start": "leaf",
+          "worktreeKey": "thread_1"
+        }
+      ]
+    },
+    {
+      "name": "wakes first, then leaves, then coordinators",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "lead",
+            "parentPath": "/root",
+            "coordinator": true
+          },
+          {
+            "queueId": "leaf",
+            "parentPath": "/root/p",
+            "enqueuedAtMs": 5
+          },
+          {
+            "queueId": "wake",
+            "parentPath": "/root/q",
+            "wake": true,
+            "enqueuedAtMs": 9
+          }
+        ]
+      },
+      "capacity": {},
+      "expect": [
+        {
+          "start": "wake",
+          "worktreeKey": "thread_1"
+        },
+        {
+          "start": "leaf",
+          "worktreeKey": "thread_1"
+        },
+        {
+          "start": "lead",
+          "worktreeKey": "thread_1"
+        }
+      ]
+    },
+    {
+      "name": "dependencies hold, fail, and pass their results on",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "waits",
+            "parentPath": "/root",
+            "dependencies": [
+              {
+                "path": "/root/a",
+                "state": "pending"
+              }
+            ]
+          },
+          {
+            "queueId": "dead",
+            "parentPath": "/root",
+            "dependencies": [
+              {
+                "path": "/root/b",
+                "state": "failed"
+              }
+            ]
+          },
+          {
+            "queueId": "join",
+            "parentPath": "/root",
+            "dependencies": [
+              {
+                "path": "/root/c",
+                "state": "completed",
+                "resultText": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            ]
+          }
+        ]
+      },
+      "capacity": {},
+      "expect": [
+        {
+          "block": "waits",
+          "reason": "dependency_pending",
+          "waitingOn": [
+            "/root/a"
+          ]
+        },
+        {
+          "fail": "dead",
+          "code": "dependency_failed"
+        },
+        {
+          "start": "join",
+          "worktreeKey": "thread_1",
+          "inputChars": [
+            2000
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a parent never runs more than its window",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "r0",
+            "parentPath": "/root",
+            "enqueuedAtMs": 0
+          },
+          {
+            "queueId": "r1",
+            "parentPath": "/root",
+            "enqueuedAtMs": 1
+          },
+          {
+            "queueId": "r2",
+            "parentPath": "/root",
+            "enqueuedAtMs": 2
+          },
+          {
+            "queueId": "r3",
+            "parentPath": "/root",
+            "enqueuedAtMs": 3
+          }
+        ],
+        "activeChildrenByParent": {
+          "/root": 1
+        }
+      },
+      "capacity": {
+        "perParentWindow": 3
+      },
+      "expect": [
+        {
+          "start": "r0",
+          "worktreeKey": "thread_1"
+        },
+        {
+          "start": "r1",
+          "worktreeKey": "thread_1"
+        },
+        {
+          "block": "r2",
+          "reason": "parent_window_full",
+          "waitingOn": []
+        },
+        {
+          "block": "r3",
+          "reason": "parent_window_full",
+          "waitingOn": []
+        }
+      ]
+    },
+    {
+      "name": "a parent that asked for a narrower window gets it and others keep the default",
+      "snapshot": {
+        "rows": [
+          {
+            "queueId": "a0",
+            "parentPath": "/root/a",
+            "enqueuedAtMs": 0
+          },
+          {
+            "queueId": "a1",
+            "parentPath": "/root/a",
+            "enqueuedAtMs": 1
+          },
+          {
+            "queueId": "b0",
+            "parentPath": "/root/b",
+            "enqueuedAtMs": 2
+          },
+          {
+            "queueId": "b1",
+            "parentPath": "/root/b",
+            "enqueuedAtMs": 3
+          }
+        ],
+        "windowByParent": {
+          "/root/a": 1
+        }
+      },
+      "capacity": {},
+      "expect": [
+        {
+          "start": "a0",
+          "worktreeKey": "thread_1"
+        },
+        {
+          "start": "b0",
+          "worktreeKey": "thread_1"
+        },
+        {
+          "block": "a1",
+          "reason": "parent_window_full",
+          "waitingOn": []
+        },
+        {
+          "start": "b1",
+          "worktreeKey": "thread_1"
+        }
+      ]
+    }
+  ]
+}

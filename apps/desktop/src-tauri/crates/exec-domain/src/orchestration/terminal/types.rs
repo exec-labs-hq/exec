@@ -16,6 +16,24 @@ impl Activity {
     }
 }
 
+/// What kind of prompt a terminal worker is waiting at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptKind {
+    Composer,
+    Permission,
+    Unknown,
+}
+
+impl PromptKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Composer => "composer",
+            Self::Permission => "permission",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// A bounded tail of recent terminal output, kept for classification.
 ///
 /// A terminal screen is destructive and redraws itself, so only the recent tail

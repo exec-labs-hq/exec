@@ -35,22 +35,8 @@ pub(super) fn handle(
             )
         }
         "stream_request" => enqueue_stream(frame, context, stream_ready)?,
-        "subscribe"
-            if matches!(
-                context.access,
-                crate::transport::connection::model::ConnectionAccess::Shell
-            ) =>
-        {
-            handle_subscribe(frame, context.controls, subscription)?
-        }
-        "resume"
-            if matches!(
-                context.access,
-                crate::transport::connection::model::ConnectionAccess::Shell
-            ) =>
-        {
-            handle_resume(frame, context.controls, subscription)?
-        }
+        "subscribe" => handle_subscribe(frame, context.controls, subscription)?,
+        "resume" => handle_resume(frame, context.controls, subscription)?,
         "session_update" if context.supports_native_session => {
             handle_session_update(frame, context.services, context.connection_id)
         }
@@ -126,11 +112,7 @@ fn enqueue_stream(
             )
         }
     };
-    if !matches!(
-        context.access,
-        crate::transport::connection::model::ConnectionAccess::Shell
-    ) || !stream_ready
-    {
+    if !stream_ready {
         return send_control(
             context.controls,
             &stream_failure(request.request_id, invalid_frame()),

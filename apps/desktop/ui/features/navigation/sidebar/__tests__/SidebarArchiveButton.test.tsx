@@ -6,6 +6,7 @@ import type {
   Repository,
   Thread,
 } from '../../../../entities/workspace/model/workspace.js';
+import { EMPTY_SESSIONS } from '../../../orchestration/model/sessions.js';
 
 vi.mock('@astryxdesign/core/AlertDialog', () => ({
   AlertDialog: ({
@@ -27,6 +28,18 @@ vi.mock('@astryxdesign/core/AlertDialog', () => ({
       </div>
     ) : null,
 }));
+vi.mock('../../../orchestration/api/sessions.js', () => ({
+  // Only the secondary worktree has a session: one that is quietly idle.
+  orchestrationThreadSessions: (threadId: string) =>
+    Promise.resolve(
+      threadId === 'two'
+        ? { ...EMPTY_SESSIONS, counts: { ...EMPTY_SESSIONS.counts, idle: 1, total: 1 } }
+        : EMPTY_SESSIONS,
+    ),
+  orchestrationThreadSessionSeen: () => Promise.resolve(),
+}));
+vi.mock('../../../../platform/tauri/events.js', () => ({ on: () => Promise.resolve(() => undefined) }));
+vi.mock('../../../../platform/tauri/harness/events.js', () => ({ onHarnessEvent: () => Promise.resolve(() => undefined) }));
 vi.mock('../SidebarAgentPopover.js', () => ({
   SidebarAgentPopover: () => null,
 }));
@@ -73,8 +86,6 @@ test('changing the selected tree cancels its open archive confirmation', async (
           onNavigate={vi.fn()}
           onCreateThread={vi.fn()}
           onRemoveThread={archive}
-          orchestrationRuns={new Map()}
-          orchestrationAgents={new Map()}
           initialGitDiff={null}
         />,
       ),
@@ -141,8 +152,6 @@ test('only the selected front tree can archive; selection moves the control and 
           onNavigate={navigate}
           onCreateThread={vi.fn()}
           onRemoveThread={archive}
-          orchestrationRuns={new Map()}
-          orchestrationAgents={new Map([['two', ['codex']]])}
           initialGitDiff={null}
         />,
       ),
@@ -171,7 +180,7 @@ test('only the selected front tree can archive; selection moves the control and 
       .find((label) => label.textContent === 'two')
       ?.closest('button');
     expect(secondaryRow?.textContent).not.toMatch(/\b\d+\s+agents?\b/);
-    expect(secondaryRow?.querySelector('[title="Stopped"]')).not.toBeNull();
+    expect(secondaryRow?.querySelector('[title^="Idle"]')).not.toBeNull();
     expect(secondaryRow?.querySelector('[role="status"] svg')).not.toBeNull();
     expect(secondaryRow?.querySelector('[tabindex]')).toBeNull();
     await click(host.querySelector('button[aria-label="Archive one"]'));
@@ -249,8 +258,6 @@ test('shows five trees including the active tree, then reveals and opens every r
           onNavigate={navigate}
           onCreateThread={vi.fn()}
           onRemoveThread={vi.fn()}
-          orchestrationRuns={new Map()}
-          orchestrationAgents={new Map()}
           initialGitDiff={null}
         />,
       ),

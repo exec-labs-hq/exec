@@ -7,17 +7,30 @@ import { OrchestrationSettingsGroup } from '../OrchestrationSettingsGroup.js';
 vi.mock('../../../orchestration/public.js', () => ({
   orchestrationGetSettings: vi.fn().mockResolvedValue({
     delegationEnabled: true,
+    rsiSwarmEnabled: false,
     openTabsInBackground: false,
   }),
   orchestrationUpdateSettings: vi.fn(),
 }));
 
 describe('OrchestrationSettingsGroup', () => {
-  it('renders delegation toggle and excludes open worker tabs in background', () => {
+  it('OrchestrationSettingsGroup_renders_only_delegationEnabled_and_rsiSwarmEnabled', () => {
     const html = renderToStaticMarkup(createElement(OrchestrationSettingsGroup));
 
     expect(html).toContain('Let a chat delegate work');
-    expect(html).not.toContain('Open worker tabs in the background');
-    expect(html).not.toContain('A new worker tab opens without stealing focus from the chat you are in');
+    expect(html).toContain('Let workers race in isolated worktrees (RSI Swarm)');
+    expect(html).toContain('aria-label="Delegation enabled"');
+    expect(html).toContain('aria-label="RSI Swarm enabled"');
+    for (const gone of [
+      'siblingMessaging',
+      'Sibling',
+      'adhocWorkersEnabled',
+      'adhocWritersEnabled',
+      'Delivery',
+      'Open worker tabs in the background',
+      'type="range"',
+    ]) {
+      expect(html).not.toContain(gone);
+    }
   });
 });

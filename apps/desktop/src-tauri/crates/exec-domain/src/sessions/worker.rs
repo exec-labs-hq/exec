@@ -11,6 +11,7 @@ use std::sync::Arc;
 use super::effects::{PromptState, SessionEffects, SpawnRequest, StartFailure};
 use super::spec::{AgentStartSpec, FrozenSpec, Workspace};
 use crate::loops::failure::PauseCode;
+use crate::orchestration::types::OrchestrationAccess;
 use crate::store::mcp_capabilities::CapabilityGrant;
 use crate::store::sessions::{StartPatch, StartRequest, StartState};
 use crate::store::Store;
@@ -209,16 +210,38 @@ impl Pass<'_> {
                 model_id: self.spec.model_id.clone(),
                 effort: self.spec.effort.clone(),
                 title: match &self.spec.workspace {
-                    Workspace::New { title } => title.clone(),
+                    Workspace::New { title } | Workspace::Worker { title, .. } => title.clone(),
                     Workspace::Existing { .. } => "Loop".to_string(),
                 },
                 planning_request: self.spec.planning_request.clone(),
                 plan_folder: tag_value(&self.request.tags, "plan"),
                 capability: CapabilityGrant {
                     run_id: tag_value(&self.request.tags, "run"),
+                    orchestration: match tag_value(&self.request.tags, "orchestration").as_deref() {
+                        Some("member") => OrchestrationAccess::Member,
+                        Some("delegate") => OrchestrationAccess::Delegate,
+                        _ if tag_value(&self.request.tags, "run").is_some() => {
+                            OrchestrationAccess::Delegate
+                        }
+                        _ => OrchestrationAccess::None,
+                    },
                     deadline_at_ms: self.request.deadline_at_ms,
                 },
             })?;
+        }
+        if let (Some(worker_id), Some(generation)) = (
+            tag_value(&self.request.tags, "worker"),
+            tag_value(&self.request.tags, "generation").and_then(|g| g.parse::<i64>().ok()),
+        ) {
+            self.store
+                .bind_worker_attempt(
+                    &worker_id,
+                    generation,
+                    Some(&self.request.conversation_id),
+                    None,
+                    self.effects.now_ms(),
+                )
+                .map_err(|error| StartFailure::new(PauseCode::InternalError, error))?;
         }
         self.advance(StartState::SessionCreated, &StartPatch::default())
     }

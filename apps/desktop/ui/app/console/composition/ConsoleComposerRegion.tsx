@@ -1,4 +1,5 @@
 import { ConsoleComposerSurface } from './ConsoleComposerSurface.js';
+import { useConversationSwarm } from '../../../features/orchestration/public.js';
 import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession, invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
@@ -12,6 +13,13 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
   const promptDocument = conversation.promptDocument;
   const composerOwnerTab = conversation.composerOwnerTab;
   const promptCanvas = conversation.promptCanvas;
+  // Swarm belongs to the chat a person is typing in. An agent's own chat has no switch of its own: it
+  // is held to the chat that started it. A document request has no chat to switch.
+  const delegatedChat = composerOwnerTab?.kind === 'chat' && composerOwnerTab.delegation !== undefined;
+  const swarm = useConversationSwarm(
+    composerOwnerTab?.kind === 'chat' && !delegatedChat ? composerOwnerTab.sessionId ?? null : null,
+  );
+  const offerSwarm = !promptDocument && !delegatedChat;
   const statusInput = {
     tabs: workspace.workspaceTabs.tabs,
     threadId: workspace.activeThread?.id ?? null,
@@ -69,6 +77,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
           },
         } : null,
         canvasContextTabId: canvasComposer.canvasContextTabId,
+        ...(offerSwarm ? { swarm } : {}),
         selectorAccessory: canvasComposer.selectorAccessory,
         mentionSource: canvasComposer.mentionSource,
         operationStatus,

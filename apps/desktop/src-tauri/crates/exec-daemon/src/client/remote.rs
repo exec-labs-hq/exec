@@ -31,11 +31,7 @@ const RECONNECT_BACKOFF: [Duration; MAX_RECONNECT_ATTEMPTS] = [
 #[derive(Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 enum RemoteTestAuthFrame<'a> {
-    RemoteTestAuth {
-        bearer: &'a str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        capability: Option<&'a str>,
-    },
+    RemoteTestAuth { bearer: &'a str },
 }
 
 /// Opens one authenticated, pinned TLS connection to the in-process M9 test
@@ -43,22 +39,11 @@ enum RemoteTestAuthFrame<'a> {
 pub fn connect_remote_test(
     credentials: &RemoteTestCredentials,
 ) -> Result<DaemonClient, DaemonClientError> {
-    connect_remote_authenticated(credentials, None)
-}
-
-/// The worker capability remains separate from the test bearer. The server
-/// verifies both and rejects a capability whose principal does not match the
-/// bearer-derived test principal.
-pub fn connect_remote_delegated_test(
-    credentials: &RemoteTestCredentials,
-    capability: &str,
-) -> Result<DaemonClient, DaemonClientError> {
-    connect_remote_authenticated(credentials, Some(capability))
+    connect_remote_authenticated(credentials)
 }
 
 fn connect_remote_authenticated(
     credentials: &RemoteTestCredentials,
-    capability: Option<&str>,
 ) -> Result<DaemonClient, DaemonClientError> {
     let address = parse_loopback_url(credentials.endpoint().url()).map_err(io_error)?;
     let stream = TcpStream::connect_timeout(&address, Duration::from_secs(3)).map_err(io_error)?;
@@ -85,7 +70,6 @@ fn connect_remote_authenticated(
         SharedWriter::Remote(shared),
         RemoteTestAuthFrame::RemoteTestAuth {
             bearer: credentials.bearer(),
-            capability,
         },
         ConnectionOptions {
             principal: None,

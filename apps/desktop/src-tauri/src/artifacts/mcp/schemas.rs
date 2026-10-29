@@ -1,5 +1,5 @@
 //! MCP tool descriptors and agent guidance for Exec Artifacts.
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::{json, Value};
 
 pub const PREFIX: &str = "artifact_";
@@ -39,6 +39,7 @@ pub fn descriptors() -> Vec<ToolDescriptor> {
         scope: None,
         timeout_ms: Some(TOOL_TIMEOUT_MS),
         max_in_flight: None,
+        class: ToolClass::Call,
     };
 
     let artifact = || json!({ "type": "string", "description": "The artifactId returned by artifact_open or artifact_list." });

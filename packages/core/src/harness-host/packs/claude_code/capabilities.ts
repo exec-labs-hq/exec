@@ -22,6 +22,7 @@ export const CLAUDE_CODE_CAPABILITIES: HarnessCapabilities = {
   // expose a transcript replay API or deterministic per-turn session file on disk.
   // Turn faults are contained safely by the universal Brief #1 fallback.
   nativeReconciliation: 'none',
+  midTurnInput: 'boundary',
 };
 
 /** The ephemeral, tool-free SDK query used only for a bounded answer. */
@@ -32,4 +33,5 @@ export const CLAUDE_CODE_TOOL_FREE_CAPABILITIES: HarnessCapabilities = {
   approvals: 'none',
   persistentSessions: false,
   pluginsOrExtensions: false,
+  midTurnInput: 'none',
 };

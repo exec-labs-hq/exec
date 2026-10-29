@@ -28,11 +28,13 @@ const liveness = en('queued', 'starting', 'working', 'waiting_for_children', 'ne
 const worker = obj({
   id, parentWorkerId: nil(s), role: en('orchestrator', 'worker'), roleId: s, roleName: s, planner: b,
   title: s, mutationCapability: en('read_only', 'mutating'), liveness, generation: n,
-  interfaceMode: en('managed', 'terminal'), harnessId: s, modelId: nil(s), modelEffort: nil(s),
+  interfaceMode: en('managed', 'terminal', 'external'), harnessId: nil(s), modelId: nil(s), modelEffort: nil(s),
   conversationId: nil(s), terminalSlotId: nil(s), lastActivity: nil(s), latestReport: nil(s),
   latestReportSource: nil(en('explicit', 'fallback')), latestReportRevision: nil(n), statusState: nil(liveness),
   headline: nil(s), task: nil(s), lastEventAtMs: integer, startedAtMs: nil(integer), endedAtMs: nil(integer),
   mayHaveMutated: b, failureCode: nil(s), holdsWriteLease: b,
+  path: nil(s), isolation: en('shared', 'worktree'), worktreeId: nil(s), roleSource: en('builtin', 'settings', 'adhoc'),
+  savedRoleId: nil(s), openQuestions: n,
 });
 const receipt = obj({
   id, roleId: s, state: en('pending', 'queued', 'started', 'refused', 'settled'), workerId: nil(s),
@@ -43,7 +45,7 @@ export const WORKSPACE_SCHEMAS = {
   PlanBoardSnapshot: board,
   WorkspaceReviewSnapshot: reviews,
   OrchestrationThreadContext: obj({
-    runId: id, threadId: id, parentConversationId: id, parentTitle: s, createdAtMs: integer, workers: array(worker),
+    runId: id, threadId: id, parentConversationId: nil(id), parentTitle: s, createdAtMs: integer, workers: array(worker),
     receipts: array(receipt), wakesPausedAtMs: nil(integer),
-  }),
+  }, { externalSessionId: nil(id), externalClientLabel: nil(s), externalConnectionState: nil(s) }),
 };

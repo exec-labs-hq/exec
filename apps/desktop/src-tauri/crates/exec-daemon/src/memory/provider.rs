@@ -17,6 +17,7 @@ pub(super) struct SessionWriteState {
 }
 
 pub struct MemoryProvider {
+    pub(super) authority: RwLock<Option<std::sync::Weak<exec_mcp_hub::Hub>>>,
     pub(super) manager: MemoryManager,
     pub(super) runtime: Handle,
     pub(super) judge: Option<Arc<JudgeExecutor>>,
@@ -33,6 +34,7 @@ impl MemoryProvider {
         judge: Option<Arc<JudgeExecutor>>,
     ) -> Arc<Self> {
         Arc::new(Self {
+            authority: RwLock::new(None),
             manager,
             runtime,
             judge,
@@ -41,6 +43,50 @@ impl MemoryProvider {
             session_harnesses: RwLock::new(HashMap::new()),
             session_writes: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub(crate) fn bind_authority(&self, hub: &Arc<exec_mcp_hub::Hub>) {
+        if let Ok(mut authority) = self.authority.write() {
+            *authority = Some(Arc::downgrade(hub));
+        }
+    }
+
+    pub(super) fn external_policy(
+        &self,
+        call: &ToolCall,
+    ) -> Option<exec_mcp_protocol::external::ExternalPolicy> {
+        match self.authority.read() {
+            Ok(authority) => match authority.as_ref() {
+                Some(owner) => match owner.upgrade() {
+                    Some(hub) => hub.external_policy_for(&call.principal),
+                    None => Some(exec_mcp_protocol::external::ExternalPolicy::deny_all()),
+                },
+                None => match &call.principal {
+                    exec_mcp_hub::Principal::ExternalClient(scope) => Some(scope.policy.clone()),
+                    _ => None,
+                },
+            },
+            Err(_) => Some(exec_mcp_protocol::external::ExternalPolicy::deny_all()),
+        }
+    }
+
+    pub(super) fn recheck(&self, call: &ToolCall) -> Result<(), ToolError> {
+        let valid = match self.authority.read() {
+            Ok(authority) => match authority.as_ref() {
+                Some(owner) => owner
+                    .upgrade()
+                    .is_some_and(|hub| hub.authorizes_tool(&call.principal, &call.tool)),
+                None => !matches!(call.principal, exec_mcp_hub::Principal::ExternalClient(_)),
+            },
+            Err(_) => false,
+        };
+        if !valid {
+            return Err(ToolError::new(
+                ErrorCode::NotAllowed,
+                "This session's access is not valid.",
+            ));
+        }
+        Ok(())
     }
 
     /// Bind a provider session to an authenticated launch/project context.
@@ -114,8 +160,18 @@ impl Provider for MemoryProvider {
         super::provider_catalog::catalog()
     }
 
-    fn call(&self, call: ToolCall) -> ToolOutcome {
-        match call.tool.as_str() {
+    fn call(&self, mut call: ToolCall) -> ToolOutcome {
+        let inherited = self.external_policy(&call);
+        if inherited.is_some() && self.get_session_checkout(&call.session).is_none() {
+            return Err(ToolError::new(
+                ErrorCode::NotAllowed,
+                "This connection's checkout is unavailable.",
+            ));
+        }
+        super::external_policy::restrict(&mut call, inherited.as_ref())?;
+        self.recheck(&call)?;
+        let retained = call.clone();
+        let result = match call.tool.as_str() {
             "memory_retrieve" => self.handle_retrieve(call),
             "memory_overview" => self.handle_overview(call),
             "memory_remember" => self.handle_remember(call),
@@ -123,7 +179,9 @@ impl Provider for MemoryProvider {
                 ErrorCode::NotFound,
                 format!("Unknown tool: {other}"),
             )),
-        }
+        };
+        self.recheck(&retained)?;
+        result
     }
 
     fn session_started(

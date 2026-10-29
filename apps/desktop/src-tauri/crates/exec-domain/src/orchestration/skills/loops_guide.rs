@@ -85,8 +85,10 @@ Stop after three items, or sooner when the time limit nears.
 
 ## Delegation is your decision
 
-Delegate when an item is independent and worth a worker (see `exec-orchestrator`), and do the work yourself when it is not.
-A report is refused while a worker you started is still running.
+- Do simple checks, status audits, and small 1-3 file changes yourself without spawning agents.
+- When a Run benefits from parallel discovery, independent verification, or staged edits across distinct modules, call `orchestration_delegate` with `isolation: "shared"` (Normal Swarm, default).
+- Use `isolation: "worktree"` (RSI Swarm, 2-4 workers) only when optimizing a quantitative metric, escaping a repeated stall recorded in `loop_history`, or racing competing fixes on the same files, then promote the winner with `orchestration_lease` (`action: "promote"`).
+- Wait for or stop every worker you started before calling `loop_report`; a report is refused while any child worker is still running.
 
 ## Before you end the Run, report
 

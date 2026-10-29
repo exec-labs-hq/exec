@@ -8,6 +8,7 @@ pub mod display;
 mod focus;
 pub mod frame;
 mod input;
+mod lease;
 pub mod lifecycle;
 pub mod state;
 pub mod tools;

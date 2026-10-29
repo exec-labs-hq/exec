@@ -144,12 +144,6 @@ fn is_managed_skill_content(dir_name: &str, content: &str) -> bool {
     {
         return true;
     }
-    if dir_name == "exec-orchestrator" && content.contains("Exec Orchestrator") {
-        return true;
-    }
-    if dir_name == "exec-worker" && content.contains("Exec Worker") {
-        return true;
-    }
     if dir_name == "exec-reviewer-guide" && content.contains("# Reviewer guide") {
         return true;
     }

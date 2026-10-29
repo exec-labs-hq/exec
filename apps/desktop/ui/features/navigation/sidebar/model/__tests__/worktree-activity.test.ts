@@ -1,126 +1,89 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RunView, WorkerLiveness, WorkerView } from '../../../../orchestration/model/contracts.js';
-import { deriveWorktreeStatus, formatDiffCount, workerItems } from '../worktree-activity.js';
+import type { SessionRow } from '../../../../orchestration/model/sessions.js';
+import {
+  cleanSessionTitle,
+  formatDiffCount,
+  formatSessionTimestamp,
+  isTemporaryRsiWorktree,
+  popoverItems,
+} from '../worktree-activity.js';
 
-function worker(id: string, liveness: WorkerLiveness): WorkerView {
+function session(id: string, over: Partial<SessionRow> = {}): SessionRow {
   return {
     id,
-    roleId: 'builtin_investigator',
-    roleName: 'Investigator',
-    planner: false,
-    title: 'repo-purpose',
-    mutationCapability: 'read_only',
-    liveness,
-    generation: 1,
-    parentWorkerId: null,
-    role: 'worker',
-    headline: null,
-    interfaceMode: 'managed',
-    harnessId: 'codex',
-    modelId: null,
     conversationId: `conversation-${id}`,
-    lastActivity: null,
-    latestReport: null,
-    lastEventAtMs: 0,
-    startedAtMs: 0,
-    endedAtMs: null,
-    mayHaveMutated: false,
-    failureCode: null,
-    holdsWriteLease: false,
+    terminalSlotId: null,
+    harnessId: 'codex',
+    title: 'Fix the date parser',
+    roleLabel: 'Chat',
+    isolation: 'shared',
+    statusState: 'idle',
+    statusLabel: 'Idle',
+    updatedAtMs: 1_762_000_000_000,
+    ...over,
   };
 }
 
-function run(workers: WorkerView[]): RunView {
-  return {
-    runId: 'run-1',
-    threadId: 'thread-1',
-    parentConversationId: 'parent-1',
-    parentTitle: 'Parent',
-    createdAtMs: 0,
-    planDecision: null,
-    workers,
-  };
-}
-
-describe('workerItems', () => {
-  it('reports nothing when a worktree has no run', () => {
-    expect(workerItems(undefined)).toEqual([]);
+describe('popoverItems', () => {
+  it('never invents a session', () => {
+    expect(popoverItems([])).toEqual([]);
   });
 
-  it('never invents an agent for a run with no workers', () => {
-    expect(workerItems(run([]))).toEqual([]);
-  });
-
-  it('carries the real worker identity through to the popover', () => {
-    const [item] = workerItems(run([worker('worker-1', 'working')]));
-
+  it('shows the truncated chat on line 1, relative timestamp on line 2, and status token without redundant role or agent text', () => {
+    const nowMs = 1_762_000_300_000;
+    const [item] = popoverItems(
+      [session('a', { roleLabel: 'Investigator', harnessId: 'opencode', updatedAtMs: 1_762_000_000_000 })],
+      nowMs,
+    );
     expect(item).toMatchObject({
-      id: 'worker-1',
-      harnessId: 'codex',
-      roleName: 'Investigator',
-      status: 'working',
-      statusLabel: 'Working',
-      conversationId: 'conversation-worker-1',
+      title: 'Fix the date parser',
+      timestamp: '5m ago',
+      statusLabel: 'Idle',
     });
+    expect(item?.timestamp).not.toContain('Investigator');
+    expect(item?.timestamp).not.toContain('OpenCode');
   });
 
-  it('maps thread coding agents when no run exists', () => {
-    const items = workerItems(undefined, ['claude_code', 'codex']);
-    expect(items).toEqual([
-      {
-        id: 'agent-claude_code',
-        harnessId: 'claude_code',
-        roleName: 'Claude Code',
-        title: 'Chat session',
-        status: 'idle',
-        statusLabel: 'Done',
-        conversationId: null,
-      },
-      {
-        id: 'agent-codex',
-        harnessId: 'codex',
-        roleName: 'Codex',
-        title: 'Chat session',
-        status: 'idle',
-        statusLabel: 'Done',
-        conversationId: null,
-      },
-    ]);
+  it('strips Attached 1 file: Pasted text.txt boilerplate and truncates long chat titles', () => {
+    const nowMs = 1_762_000_030_000;
+    const [item] = popoverItems(
+      [
+        session('b', {
+          title: 'Attached 1 file:\nPasted text.txt\n\nInvestigate why the sidebar popover repeated the role and harness name',
+          isolation: 'worktree',
+          statusState: 'working',
+          statusLabel: 'Working',
+          updatedAtMs: 1_762_000_000_000,
+        }),
+      ],
+      nowMs,
+    );
+    expect(item?.title).toBe('Investigate why the sidebar popover repeated…');
+    expect(item?.timestamp).toBe('Just now');
+    expect(item?.tone).toBe('active');
   });
 });
 
-describe('deriveWorktreeStatus', () => {
-  it('is ready, not parked, when there is no delegated work at all', () => {
-    expect(deriveWorktreeStatus(undefined, null, [])).toEqual({ state: 'ready', label: 'Done' });
+describe('cleanSessionTitle and formatSessionTimestamp', () => {
+  it('cleans inline pasted text and formats hours and days', () => {
+    expect(
+      cleanSessionTitle('Attached 1 file:\nPasted text.txt:\nRefactor the session list layout'),
+    ).toBe('Refactor the session list layout');
+    expect(cleanSessionTitle('Attached 1 file: Pasted text.txt')).toBe('New chat');
+
+    const nowMs = 1_762_100_000_000;
+    expect(formatSessionTimestamp(nowMs - 2 * 3600 * 1000, nowMs)).toBe('2h ago');
+    expect(formatSessionTimestamp(nowMs - 3 * 86400 * 1000, nowMs)).toBe('3d ago');
   });
+});
 
-  it('asks for attention when a worker needs the parent', () => {
-    const active = run([worker('worker-1', 'needs_parent')]);
-
-    expect(deriveWorktreeStatus(active, null, workerItems(active)).state).toBe('attention');
-  });
-
-  it('asks for attention when a worker failed', () => {
-    const active = run([worker('worker-1', 'failed')]);
-
-    expect(deriveWorktreeStatus(active, null, workerItems(active)).state).toBe('attention');
-  });
-
-  it('is working while any worker is working', () => {
-    const active = run([worker('worker-1', 'working'), worker('worker-2', 'ready')]);
-
-    expect(deriveWorktreeStatus(active, null, workerItems(active)).state).toBe('working');
-  });
-
-  it('is working while the thread itself is busy without any worker', () => {
-    expect(deriveWorktreeStatus(undefined, { activity: 'turn' }, []).state).toBe('working');
-  });
-
-  it('parks a run whose workers have all settled', () => {
-    const active = run([worker('worker-1', 'ready'), worker('worker-2', 'stopped')]);
-
-    expect(deriveWorktreeStatus(active, null, workerItems(active)).state).toBe('parked');
+describe('isTemporaryRsiWorktree', () => {
+  it('recognizes temporary child worktrees and nothing else', () => {
+    expect(isTemporaryRsiWorktree('/repo/.rsi/run-1/a')).toBe(true);
+    expect(isTemporaryRsiWorktree('/repo/.rsi')).toBe(true);
+    expect(isTemporaryRsiWorktree('/repo/worktrees/rsi-notes')).toBe(false);
+    expect(isTemporaryRsiWorktree('/repo/.rsiX/a')).toBe(false);
   });
 });
 

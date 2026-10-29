@@ -6,6 +6,8 @@
 interface ComposerEligibleTab {
   id: string;
   kind: string;
+  sessionId?: string | null;
+  delegation?: { workerId: string };
 }
 
 export interface WorkspaceComposerDockInsets {
@@ -32,7 +34,8 @@ export function resolveWorkspaceComposerOwner<T extends ComposerEligibleTab>(
   preferredTab: T | null,
 ): T | null {
   const eligible = visibleTabs.filter(
-    (tab): tab is T => tab !== null && isComposerEligibleTabKind(tab.kind),
+    (tab): tab is T => tab !== null && isComposerEligibleTabKind(tab.kind)
+      && !(tab.kind === 'chat' && tab.delegation && !tab.sessionId),
   );
   const preferredOwners = eligible.filter((tab) => tab.kind !== 'canvas');
   const owners = preferredOwners.length > 0 ? preferredOwners : eligible;

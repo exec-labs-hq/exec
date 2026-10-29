@@ -23,6 +23,7 @@ pub enum RunTrigger {
     Chat,
     Schedule,
     Manual,
+    External,
 }
 
 impl RunTrigger {
@@ -31,6 +32,7 @@ impl RunTrigger {
             Self::Chat => "chat",
             Self::Schedule => "schedule",
             Self::Manual => "manual",
+            Self::External => "external_mcp",
         }
     }
 
@@ -39,6 +41,7 @@ impl RunTrigger {
             "chat" => Ok(Self::Chat),
             "schedule" => Ok(Self::Schedule),
             "manual" => Ok(Self::Manual),
+            "external_mcp" => Ok(Self::External),
             _ => Err("invalid Run trigger".to_string()),
         }
     }

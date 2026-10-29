@@ -198,3 +198,41 @@ fn account_workspace_role_and_new_epoch_changes_cancel_refresh_waits() {
         assert!(waiting.join().expect("join").is_err());
     }
 }
+
+#[test]
+fn saved_tools_keychain_calls_are_bounded_and_never_stack_blocked_threads() {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    let stuck = bounded(&BUSY, Duration::from_millis(50), || {
+        std::thread::sleep(Duration::from_millis(400));
+        Ok(())
+    });
+    assert_eq!(stuck.unwrap_err().code, "mcp_settings_unavailable");
+    // The first call still owns its thread, so this one is refused without waiting.
+    let refused = bounded(&BUSY, Duration::from_secs(5), || Ok(()));
+    assert_eq!(refused.unwrap_err().code, "mcp_settings_unavailable");
+    assert!(started.elapsed() < Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(bounded(&BUSY, Duration::from_secs(5), || Ok(7)).unwrap(), 7);
+}
+
+#[test]
+fn a_silent_read_declines_instead_of_waiting_behind_a_call_that_may_prompt() {
+    let (entered, wait_entered) = mpsc::channel();
+    let (release, wait_release) = mpsc::channel::<()>();
+    let prompting_call = std::thread::spawn(move || {
+        prompting(|| {
+            entered.send(()).unwrap();
+            let _ = wait_release.recv();
+        });
+    });
+    wait_entered.recv().unwrap();
+    let started = std::time::Instant::now();
+    // The no-prompt switch is process-wide, so this read must never overlap that call. It
+    // returns before reaching the Keychain, so nothing real is touched.
+    let declined = read_without_prompt("com.exec.unused-service", "unused-account");
+    assert_eq!(declined.unwrap_err().code, "mcp_settings_unavailable");
+    assert!(started.elapsed() < Duration::from_secs(1));
+    release.send(()).unwrap();
+    prompting_call.join().unwrap();
+}

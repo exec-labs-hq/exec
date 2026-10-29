@@ -17,7 +17,6 @@
  */
 
 import { isAbsolute } from 'node:path';
-import { AdapterError } from '../adapter.js';
 import { canvasToolDeveloperInstructions } from './canvasInstructions.js';
 
 import type * as acp from '@agentclientprotocol/sdk';
@@ -142,46 +141,6 @@ export function codexMcpArgs(server: ExecMcpServer | null | undefined = execMcpF
 }
 
 /**
- * OpenCode runtime configuration (`OPENCODE_CONFIG_CONTENT`), merged into any
- * existing content. `undefined` when there is no server or the existing
- * content cannot be merged safely.
- */
-export function openCodeMcpConfig(
-  server: ExecMcpServer | null | undefined = execMcpFromEnv(),
-  existing?: string | undefined,
-): string | undefined {
-  if (!server) return undefined;
-  const base = parseObject(existing);
-  if (!base) {
-    if (server.canvasOnly) throw new AdapterError('invalid_request', 'Canvas tool configuration is invalid.');
-    return undefined;
-  }
-  const existingMcp = record(base.mcp);
-  const existingServers = record(existingMcp.servers);
-  const name = server.name ?? EXEC_MCP_SERVER_NAME;
-  if (server.canvasOnly && ((base.mcp !== undefined && !isRecord(base.mcp)) ||
-      (existingMcp.servers !== undefined && !isRecord(existingMcp.servers)) ||
-      Object.hasOwn(existingServers, name))) {
-    throw new AdapterError('invalid_request', 'Canvas tool configuration is invalid.');
-  }
-  return JSON.stringify({
-    ...base,
-    mcp: {
-      ...existingMcp,
-      servers: {
-        ...existingServers,
-        [name]: {
-          type: 'local',
-          command: [server.command, ...(server.canvasOnly ? ['--canvas-only'] : [])],
-          ...(server.canvasOnly ? { codemode: false } : {}),
-          environment: socketEnvironment(server),
-        },
-      },
-    },
-  });
-}
-
-/**
  * The allowlisted variables a vendor child needs so the stub it launches finds
  * the hub. Vendor launchers do not inherit the harness host's environment;
  * this makes that boundary explicit.
@@ -263,22 +222,4 @@ function validPath(value: string | undefined): string | undefined {
   if (!path || path.length > MAX_PATH_LENGTH || !isAbsolute(path)) return undefined;
   // eslint-disable-next-line no-control-regex
   return /[\u0000-\u001f]/.test(path) ? undefined : path;
-}
-
-function parseObject(existing: string | undefined): Record<string, unknown> | null {
-  if (!existing?.trim()) return {};
-  try {
-    const parsed: unknown = JSON.parse(existing);
-    return isRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : {};
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

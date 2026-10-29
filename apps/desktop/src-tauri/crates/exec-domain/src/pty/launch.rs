@@ -1,7 +1,6 @@
 //! Platform shell selection and safe command construction.
 
 use super::*;
-use crate::orchestration::delegation::WorkerDelegationEnvironment;
 
 /// Return the best available interactive shell for the current platform.
 fn preferred_shell() -> String {
@@ -65,7 +64,7 @@ pub enum PtyLaunch {
     Agent {
         program: PathBuf,
         args: Vec<String>,
-        delegation: Option<Box<WorkerDelegationEnvironment>>,
+        extra_env: Vec<(String, String)>,
     },
 }
 
@@ -76,21 +75,21 @@ impl PtyLaunch {
         Self::Agent {
             program,
             args,
-            delegation: None,
+            extra_env: Vec::new(),
         }
     }
 
-    /// A supervised worker may receive only execd's fixed delegation values.
-    pub fn agent_with_delegation(
-        program: PathBuf,
-        args: Vec<String>,
-        delegation: WorkerDelegationEnvironment,
-    ) -> Self {
-        Self::Agent {
-            program,
-            args,
-            delegation: Some(Box::new(delegation)),
+    /// Attach per-worker capability and port-offset environment variables.
+    pub fn with_worker_env(mut self, mcp_token: Option<String>, port_offset: Option<u16>) -> Self {
+        if let Self::Agent { extra_env, .. } = &mut self {
+            if let Some(token) = mcp_token.filter(|s| !s.is_empty()) {
+                extra_env.push(("EXEC_MCP_TOKEN".into(), token));
+            }
+            if let Some(offset) = port_offset {
+                extra_env.push(("EXEC_WORKER_PORT_OFFSET".into(), offset.to_string()));
+            }
         }
+        self
     }
 
     /// Curated Antigravity requires explicit workspace registration even when
@@ -108,6 +107,31 @@ impl PtyLaunch {
         self
     }
 
+    /// A worker that may change files should not stop at a menu for each edit nobody is watching.
+    /// Antigravity asks before every file write unless its mode is `accept-edits`, which approves
+    /// file edits and still asks before running commands. Only a worker that may mutate gets it,
+    /// and only this launch: the person's own Antigravity sessions are left as they set them.
+    pub(crate) fn with_edit_approval(mut self, agent_id: &str, mutating: bool) -> Self {
+        if mutating && agent_id == "terminal:curated:antigravity" {
+            if let Self::Agent { args, .. } = &mut self {
+                args.splice(0..0, ["--mode".into(), "accept-edits".into()]);
+            }
+        }
+        self
+    }
+
+    /// Session overlay contains credential references only; values stay in this child's environment.
+    pub(super) fn with_user_mcp(mut self, overlay: super::user_mcp::Overlay) -> Self {
+        if let Self::Agent {
+            args, extra_env, ..
+        } = &mut self
+        {
+            args.extend(["--additional-mcp-config".into(), overlay.config]);
+            extra_env.extend(overlay.env);
+        }
+        self
+    }
+
     /// Build the command line. Program plus literal argv, never a shell string.
     pub(crate) fn into_command(self, cwd: PathBuf) -> Result<CommandBuilder, ServiceError> {
         let mut cmd = match self {
@@ -115,7 +139,7 @@ impl PtyLaunch {
             Self::Agent {
                 program,
                 args,
-                delegation,
+                extra_env,
             } => {
                 let mut cmd = CommandBuilder::new(&program);
                 for arg in args {
@@ -125,32 +149,13 @@ impl PtyLaunch {
                 for (name, value) in environment.child_variables() {
                     cmd.env(name, value);
                 }
-                let mut child_path = environment.child_path();
-                if let Some(delegation) = delegation {
-                    cmd.env("EXEC_DELEGATION_CAP", delegation.capability);
-                    cmd.env("EXEC_DAEMON_ENDPOINT", delegation.daemon_endpoint);
-                    if let (Some(run_dir), Some(run_id), Some(worker_id), Some(generation)) = (
-                        delegation.run_dir,
-                        delegation.run_id,
-                        delegation.worker_id,
-                        delegation.generation,
-                    ) {
-                        cmd.env("EXEC_RUN_DIR", run_dir);
-                        cmd.env("EXEC_RUN_ID", run_id);
-                        cmd.env("EXEC_WORKER_ID", worker_id);
-                        cmd.env("EXEC_WORKER_GENERATION", generation.to_string());
-                    }
-                    if let Some(directory) = delegation.execctl_directory {
-                        child_path = std::env::join_paths(
-                            std::iter::once(PathBuf::from(directory))
-                                .chain(std::env::split_paths(&child_path)),
-                        )
-                        .unwrap_or(child_path);
-                    }
-                }
+                let child_path = environment.child_path();
                 match super::browser_mcp::TerminalMcp::prepare(&program, &cwd) {
                     Some(exec_mcp) => exec_mcp.apply(&mut cmd, child_path),
                     None => cmd.env("PATH", child_path),
+                }
+                for (name, value) in extra_env {
+                    cmd.env(name, value);
                 }
                 cmd
             }

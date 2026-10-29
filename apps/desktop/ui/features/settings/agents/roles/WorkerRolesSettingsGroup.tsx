@@ -74,7 +74,7 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
       name: 'New worker role',
       summary: '',
       instructions: '',
-      mutationCapability: 'read_only',
+      mutationCapability: 'mutating',
       plannerCapability: false,
       skillId: null,
       candidates: [{ position: 0, interfaceMode: 'managed', harnessId: 'opencode', modelId: null, modelEffort: null }],

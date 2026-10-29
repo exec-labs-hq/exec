@@ -77,7 +77,6 @@ Plan when the work spans more than one file, a contract, UI, or a migration.
 - If `EXEC_PLANNING_DIR` is present, it is this plan's folder, `.exec/plans/<KEY>-<slug>/`, and the only place for its documents.
   It is committed with the repository.
 - Run `python3 .agents/skills/exec-planner-guide/planning-driver.py init`, then read `request.md`, `artifact-contract.md`, and the relevant source and tests.
-- Do not use `EXEC_RUN_DIR` for planning. It is temporary agent coordination state.
 
 ## Write for scanning, not for ceremony
 

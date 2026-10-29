@@ -45,11 +45,17 @@ impl Failure {
 
 /// Navigate one tab on Tauri's main thread and return after WebKit accepts it.
 pub(super) fn navigate(app: &AppHandle, label: &str, url: &str) -> Result<(), String> {
+    crate::mcp_effect::check().map_err(|error| error.message)?;
     let app_for_main = app.clone();
     let label = label.to_owned();
     let url = url.to_owned();
     let (sender, receiver) = mpsc::sync_channel(1);
+    let permit = crate::mcp_effect::capture();
     app.run_on_main_thread(move || {
+        if let Err(error) = crate::mcp_effect::queued_check(&permit) {
+            let _ = sender.send(Err(error));
+            return;
+        }
         let state = app_for_main.state::<BrowserState>();
         let result = webview::navigate(&app_for_main, &state, &label, &url);
         let _ = sender.send(result);
@@ -118,12 +124,18 @@ fn eval_once(
     script: &str,
     deadline: Instant,
 ) -> Result<String, Failure> {
+    crate::mcp_effect::check().map_err(|error| Failure::Failed(error.message))?;
     let label = label.to_owned();
     let script = script.to_owned();
     let app_for_main = app.clone();
     let (sender, receiver) = mpsc::sync_channel(1);
 
+    let permit = crate::mcp_effect::capture();
     app.run_on_main_thread(move || {
+        if let Err(error) = crate::mcp_effect::queued_check(&permit) {
+            let _ = sender.send(Err(error));
+            return;
+        }
         let callback_sender = sender.clone();
         let result = before_deadline(deadline, || {
             app_for_main

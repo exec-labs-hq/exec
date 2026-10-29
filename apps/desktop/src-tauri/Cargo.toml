@@ -17,7 +17,6 @@ isolated-release-qa = []
 members = [
     "crates/exec-agent-sources",
     "crates/exec-daemon",
-    "crates/exec-cli",
     "crates/exec-domain",
     "crates/exec-fatal-record",
     "crates/exec-mcp",

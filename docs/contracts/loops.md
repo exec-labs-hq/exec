@@ -48,7 +48,7 @@ attempts by pursuit and retains older pages across invalidation.
 `loop_run_start {loop_id, request_id}` is idempotent and admits at most one live
 pursuit. `loop_run_get {loop_id, run_id}` returns the immutable report, pause
 facts, saved events, Resume state and owned workspace binding. Plan progress is
-returned by `loop_status`; child facts are returned by `run_delegation_status`. Resume and answer
+returned by `loop_status`; child facts are returned by `run_list_workers`. Resume and answer
 commands validate the exact paused pursuit and deduplicate the request ID.
 `loops/run/<loopId>/<runId>` opens a Run directly; malformed routes fall back to
 Loops. Workspace navigation requires a live bound conversation. A settled
@@ -131,11 +131,14 @@ and checkpoints SQLite before writing a clean marker. An unjoined writer or
 busy checkpoint cannot produce a clean marker. Recovery runs before scheduling
 or starting work and distinguishes a prior quit from an unexpected stop.
 
-Core local schema remains V65. Cloud migration 000027 is a compatibility
+Core local schema is V66. V65 is the last Loop migration. V66 replaces the
+orchestration ledger with the Swarm ledger, discarding the rows of the earlier
+design that never shipped, and gives each Run a message counter and an item
+budget. Cloud migration 000027 is a compatibility
 checkpoint: this release removes cloud Loop readers and writers, but retains
 the tables and rows for older API instances and application rollback. Up and
 Down change no schema or data. Physical table removal requires a later
 numbered migration after older instances are drained, the rollback window is
 closed, and data retention/restore is approved. See `services/api/README.md`.
-This migration is verified only in disposable Postgres. V66 and public MCP
-clients remain outside core scope.
+This migration is verified only in disposable Postgres. Public MCP clients
+remain outside core scope.

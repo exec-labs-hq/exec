@@ -9,10 +9,28 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const MAX_SPEC_BYTES: usize = 40_960;
-const MAX_PROMPT_BYTES: usize = 32 * 1024;
+pub const MAX_MANAGED_PROMPT_BYTES: usize = 32 * 1024;
+pub const MAX_TERMINAL_PROMPT_BYTES: usize = 16 * 1024;
+const MAX_PROMPT_BYTES: usize = MAX_MANAGED_PROMPT_BYTES;
 const MAX_TAGS: usize = 8;
 const MAX_TAG_BYTES: usize = 64;
 const MAX_REQUIRES: usize = 8;
+
+/// Validate the UTF-8 byte length of a worker's final opening prompt (`OR.6`).
+pub fn validate_opening_prompt_bytes(prompt: &str, terminal: bool) -> Result<(), SpecError> {
+    if prompt.trim().is_empty() {
+        return Err(SpecError::Invalid);
+    }
+    let limit = if terminal {
+        MAX_TERMINAL_PROMPT_BYTES
+    } else {
+        MAX_MANAGED_PROMPT_BYTES
+    };
+    if prompt.len() > limit {
+        return Err(SpecError::TooLarge);
+    }
+    Ok(())
+}
 
 /// Where the session works.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +44,15 @@ pub enum Workspace {
     /// A work tree the same person already has, owned by the same Loop.
     #[serde(rename_all = "camelCase")]
     Existing { thread_id: String },
+    /// A Swarm worker running in its parent thread's work tree or an isolated `.rsi` child work tree.
+    #[serde(rename_all = "camelCase")]
+    Worker {
+        thread_id: String,
+        title: String,
+        file_policy: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree_override: Option<String>,
+    },
 }
 
 /// What the agent starts with, and what the start needs to be true.
@@ -58,6 +85,19 @@ impl AgentStartSpec {
         let workspace_ok = match &self.workspace {
             Workspace::New { title } => text_ok(title, 200),
             Workspace::Existing { thread_id } => text_ok(thread_id, 128),
+            Workspace::Worker {
+                thread_id,
+                title,
+                file_policy,
+                worktree_override,
+            } => {
+                text_ok(thread_id, 128)
+                    && text_ok(title, 200)
+                    && matches!(file_policy.as_str(), "read_only" | "mutating")
+                    && worktree_override
+                        .as_deref()
+                        .is_none_or(|path| text_ok(path, 1024))
+            }
         };
         let requires_ok = self.requires.len() <= MAX_REQUIRES
             && self.requires.iter().all(|entry| {

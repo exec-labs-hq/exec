@@ -1249,22 +1249,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "exec-cli"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "exec-daemon",
- "exec-domain",
- "keyring",
- "serde",
- "serde_json",
- "sha2",
- "uuid",
- "zeroize",
-]
-
-[[package]]
 name = "exec-daemon"
 version = "0.1.0"
 dependencies = [
@@ -1281,13 +1265,13 @@ dependencies = [
  "libc",
  "rcgen",
  "rustls",
+ "security-framework 3.7.0",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "tokio",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -1297,6 +1281,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "exec-mcp-protocol",
  "getrandom 0.2.17",
  "libc",
  "portable-pty",
@@ -1330,7 +1315,9 @@ version = "0.1.0"
 dependencies = [
  "exec-mcp-hub",
  "exec-mcp-protocol",
+ "keyring",
  "libc",
+ "security-framework 3.7.0",
  "serde_json",
 ]
 

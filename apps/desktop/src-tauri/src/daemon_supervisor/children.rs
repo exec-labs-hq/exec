@@ -59,6 +59,33 @@ impl DaemonSupervisor {
         self.client.lock().ok()?.clone()
     }
 
+    /// Returns the active client, waiting if a startup or reconnect is already in flight.
+    pub(super) fn connected_client(
+        self: &Arc<Self>,
+    ) -> Result<Arc<exec_daemon::client::DaemonClient>, exec_domain::reliability::ServiceError>
+    {
+        if let Some(client) = self.client() {
+            return Ok(client);
+        }
+        if self.reconnecting.load(std::sync::atomic::Ordering::Acquire) {
+            let guard = self.lifecycle.lock().map_err(|_| engine_unavailable())?;
+            if let Some(client) = self.client() {
+                return Ok(client);
+            }
+            if !self.reconnecting.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(engine_unavailable());
+            }
+            drop(guard);
+            if let Err(error) = self.start() {
+                self.publish_failure_health(&error);
+                return Err(error);
+            }
+            return self.client().ok_or_else(engine_unavailable);
+        }
+        self.reconnect_in_background();
+        Err(engine_unavailable())
+    }
+
     pub(super) fn clear_client(&self) {
         if let Ok(mut client) = self.client.lock() {
             if let Some(client) = client.take() {

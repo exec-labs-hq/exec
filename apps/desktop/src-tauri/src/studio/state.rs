@@ -122,10 +122,11 @@ impl StudioState {
             .clone()
             .try_acquire_owned()
             .map_err(|_| errors::busy())?;
+        let receipt = super::mcp::work::current();
         tokio::time::timeout(
             deadline.remaining(maximum)?,
             tauri::async_runtime::spawn_blocking(move || {
-                let _permit = permit;
+                let (_permit, _receipt) = (permit, receipt);
                 operation()
             }),
         )

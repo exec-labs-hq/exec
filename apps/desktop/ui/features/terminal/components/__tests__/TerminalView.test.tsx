@@ -12,7 +12,8 @@ vi.mock('../../runtime/useTerminalSessionState.js', () => ({
   restartTerminalSession: (...args: unknown[]) => mockRestart(...args),
 }));
 
-vi.mock('../../../orchestration/public.js', () => ({
+vi.mock('../../../orchestration/public.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../orchestration/public.js')>(),
   useThreadRun: () => null,
 }));
 
@@ -204,4 +205,19 @@ test('needs-name and failure outcomes surface inline inside the popover', async 
     saveButton.click();
   });
   expect(dialog.querySelector('p[role="status"]')?.textContent).toBe('Could not save this artifact. Try again.');
+});
+
+const worker = { kind: 'worker' as const, workerId: 'w1', roleId: 'r', roleName: 'Reviewer', ptyId: null };
+
+test('a finished worker with no process shows its result, not a queue to wait in', async () => {
+  mockSessionState.mockReturnValue({ state: 'idle', outputBytes: 0, lastFailure: null });
+  await renderView({ launch: worker, workerOutcome: { liveness: 'ready', failureCode: null, report: 'Checked every route.', reportSource: 'explicit', reportRevision: 1 } });
+  expect(host.textContent).toContain('Checked every route.');
+  expect(host.textContent).not.toContain('waiting in the queue');
+});
+
+test('a queued worker with no process yet still says it is waiting', async () => {
+  mockSessionState.mockReturnValue({ state: 'idle', outputBytes: 0, lastFailure: null });
+  await renderView({ launch: worker, workerOutcome: { liveness: 'queued', failureCode: null, report: null, reportSource: null, reportRevision: null } });
+  expect(host.textContent).toContain('waiting in the queue');
 });

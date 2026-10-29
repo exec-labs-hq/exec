@@ -10,6 +10,11 @@ vi.mock('../ConsoleComposerSurface.js', () => ({
   ConsoleComposerSurface: (props: unknown) => { seen.props = props; return null; },
 }));
 
+const swarmApi = vi.hoisted(() => ({ get: vi.fn(async () => ({ enabled: false })), set: vi.fn() }));
+vi.mock('../../../../features/orchestration/api/swarm.js', () => ({
+  orchestrationGetSwarm: swarmApi.get, orchestrationSetSwarm: swarmApi.set,
+}));
+
 const tab = { id: 'canvas-a', kind: 'canvas', threadId: 'thread-a', projectId: 'cp_1', slug: 'a', title: 'Sunrise', pageId: null };
 const chat = { id: 'chat', kind: 'chat', threadId: 'thread-a', sessionId: 's', harnessId: 'codex', selectedModelId: 'm', title: 'Chat' };
 const canvasAgent = () => ({
@@ -68,4 +73,29 @@ test('the pending draft request and its acknowledgement reach the dock composer 
   const conversation = await render(value);
   expect(conversation.draftRequest).toBe(draft);
   expect(conversation.onDraftRequestHandled).toBe(draftHandled);
+});
+
+const withOwner = (owner: unknown, promptDocument: unknown = null) => {
+  const value = ports(null) as unknown as { conversation: Record<string, unknown> };
+  Object.assign(value.conversation, { composerOwnerTab: owner, promptDocument });
+  return value;
+};
+
+test('a chat the person is typing in gets its own Swarm switch, read from that chat', async () => {
+  swarmApi.get.mockResolvedValue({ enabled: true });
+  const conversation = await render(ports(null));
+  expect(conversation.swarm).toBeDefined();
+  expect(swarmApi.get).toHaveBeenCalledWith('s');
+});
+
+test('a new chat that does not exist yet still offers Swarm, held until the first message', async () => {
+  const conversation = await render(withOwner(null));
+  expect(conversation.swarm?.enabled).toBe(false);
+});
+
+test("an agent's own chat and a document request offer no Swarm switch", async () => {
+  const delegated = { ...chat, delegation: { workerId: 'w', roleName: 'Builder' } };
+  expect((await render(withOwner(delegated))).swarm).toBeUndefined();
+  expect(swarmApi.get).not.toHaveBeenCalledWith('s');
+  expect((await render(withOwner(chat, { tabId: 'doc' }))).swarm).toBeUndefined();
 });

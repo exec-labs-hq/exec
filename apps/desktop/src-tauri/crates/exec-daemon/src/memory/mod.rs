@@ -32,3 +32,5 @@ pub use client::MemoryManager;
 pub use outbox::run_outbox_forwarder;
 pub use process::MemorySupervisor;
 pub use provider::MemoryProvider;
+
+mod external_policy;

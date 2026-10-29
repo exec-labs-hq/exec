@@ -132,14 +132,14 @@ export async function listDirectDevelopmentPids(root, {
   return [...new Set([...apiPids, ...vitePids, ...appPids])];
 }
 
-// The local engine (execd) and worker CLI (execctl) are spawned by the desktop
-// app, not by the supervisor, and an abnormally terminated app leaves the engine
-// orphaned to init while it still holds the data-root lock. Match only binaries
-// launched from this checkout's build output or staged sidecars, so a separately
+// The local engine (execd) is spawned by the desktop app, not by the
+// supervisor, and an abnormally terminated app leaves the engine orphaned to
+// init while it still holds the data-root lock. Match only binaries launched
+// from this checkout's build output or staged sidecars, so a separately
 // installed Exec.app is never touched.
 export function daemonPattern(root) {
   const base = path.join(path.resolve(root), 'apps', 'desktop', 'src-tauri');
-  return `${escapeExtendedRegularExpression(base)}/(target|binaries)/.*exec(d|ctl)`;
+  return `${escapeExtendedRegularExpression(base)}/(target|binaries)/.*execd`;
 }
 
 export async function listDaemonPids(root, { execFileFn = execFile } = {}) {

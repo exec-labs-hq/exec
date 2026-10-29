@@ -8,7 +8,7 @@ import {
 import { MAX_WORKSPACE_TABS, pruneWorkspaceTabs } from '../../../entities/workspace-tab/model/limits.js';
 import { closeTab, emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
-import type { Workspace } from '../../../entities/workspace/model/workspace.js';
+import { orchestrationThreadSessionSeen } from '../../orchestration/public.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 export type BoundHarnessSession = { id: string; harnessId: string; modelId: string | null };
@@ -17,9 +17,6 @@ export interface UseWorkspaceTabsRuntimeOptions {
   navigation: {
     setRouteDirect: Setter<string>;
     setActiveTaskConversationId: Setter<string | null>;
-  };
-  workspace: {
-    setValue: Setter<Workspace>;
   };
 }
 
@@ -43,10 +40,8 @@ export interface WorkspaceTabsRuntime {
 /** Owns active-thread tabs, their persisted cache, and their first render identity. */
 export function useWorkspaceTabsRuntime({
   navigation,
-  workspace,
 }: UseWorkspaceTabsRuntimeOptions): WorkspaceTabsRuntime {
   const { setActiveTaskConversationId, setRouteDirect } = navigation;
-  const { setValue: setWorkspace } = workspace;
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [workspaceTabs, setWorkspaceTabs] = useState(emptyWorkspaceTabs);
   const activeThreadIdRef = useRef<string | null>(null);
@@ -62,16 +57,6 @@ export function useWorkspaceTabsRuntime({
     saveStoredWorkspaceTabs(activeThreadId, pruned);
   }, [activeThreadId, workspaceTabs]);
 
-  useEffect(() => {
-    if (!activeThreadId) return;
-    setWorkspace((current) => ({
-      ...current,
-      threads: current.threads.map((thread) => (
-        thread.id === activeThreadId && thread.activity ? { ...thread, activity: false } : thread
-      )),
-    }));
-  }, [activeThreadId, setWorkspace]);
-
   const openThreadWorkspace = useCallback((
     threadId: string,
     fresh = false,
@@ -85,6 +70,9 @@ export function useWorkspaceTabsRuntime({
     }
     setActiveTaskConversationId(null);
     setActiveThreadId(threadId);
+    // Opening a failed session is what clears its red icon. Opening only the
+    // workspace never does: a live spinner stays a spinner.
+    if (boundSession) void orchestrationThreadSessionSeen(threadId, boundSession.id).catch(() => undefined);
     const existing = workspaceTabsByThreadRef.current[threadId];
     const tabs = fresh
       ? emptyWorkspaceTabs()

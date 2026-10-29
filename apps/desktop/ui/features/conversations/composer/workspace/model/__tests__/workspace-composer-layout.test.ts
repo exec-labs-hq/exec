@@ -53,6 +53,12 @@ test('the composer dock occupies only its owning split pane', () => {
 });
 
 const canvas: Tab = { id: 'canvas', kind: 'canvas' };
+test('a delegated chat without a conversation cannot own a composer or start a new agent', () => {
+  const pending = { id: 'pending', kind: 'chat', sessionId: null, delegation: { workerId: 'worker-1' } };
+  assert.equal(resolveWorkspaceComposerOwner([pending], pending, null), null);
+  assert.equal(resolveWorkspaceComposerOwner([pending, chat], pending, null), chat);
+});
+
 test('another visible eligible tab owns the dock before a focused or preferred canvas', () => {
   assert.equal(resolveWorkspaceComposerOwner([chat, canvas], canvas, canvas), chat);
   assert.equal(resolveWorkspaceComposerOwner([canvas, document], canvas, null), document);

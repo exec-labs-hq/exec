@@ -32,7 +32,7 @@ test('Canvas capability reaches its attached MCP child and no unrelated child', 
   });
 });
 
-test('ordinary OpenCode retains its existing MCP environment and inline configuration', { timeout: 15_000 }, async () => {
+test('ordinary OpenCode gives its Exec capability to the Exec child only, never an unrelated one', { timeout: 15_000 }, async () => {
   await withStub(async () => {
     const fixture = await environmentFixture();
     const adapter = new OpenCodeAdapter({
@@ -43,12 +43,17 @@ test('ordinary OpenCode retains its existing MCP environment and inline configur
       ready = await adapter.create({
         ...request, sessionMode: undefined, mcpToken: 'SyntheticOrdinaryGrant', worktreePath: fixture.directory,
       });
-      const child = await fixture.read('unrelated.json') as { token: string; config: string };
-      assert.equal(child.token, 'SyntheticOrdinaryGrant');
-      const config = JSON.parse(child.config);
-      assert.equal(config.unrelated, 'retained ordinary config');
-      assert.equal(config.mcp.servers.exec.environment.EXEC_MCP_TOKEN, child.token);
+      // The unrelated child stands for any saved third-party server OpenCode starts.
+      const unrelated = await fixture.read('unrelated.json') as { token: string | null; config: string | null };
+      assert.equal(unrelated.token, null);
+      assert.deepEqual(JSON.parse(unrelated.config ?? '{}'), { unrelated: 'retained ordinary config' });
+      assert.ok(!(unrelated.config ?? '').includes('SyntheticOrdinaryGrant'));
+      assert.deepEqual(await fixture.read('scoped.json'),
+        { token: 'SyntheticOrdinaryGrant', config: JSON.stringify({ unrelated: 'retained ordinary config' }) });
+      const attachment = await fixture.read('attachment.json') as { name: string };
+      assert.equal(attachment.name, 'exec');
       assert.equal(fixture.children.length, 1);
+      assert.ok(!fixture.children[0].child.spawnargs.join('\n').includes('SyntheticOrdinaryGrant'));
     } finally {
       if (ready) await adapter.close(ready.session);
       await fixture.cleanup();

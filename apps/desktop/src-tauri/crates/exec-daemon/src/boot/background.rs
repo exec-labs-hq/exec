@@ -81,49 +81,6 @@ pub(super) fn start_background_loops(
         )
         .await
     });
-    let queue_services = services.clone();
-    owner.workers.spawn("exec-queue-drain", move |stop| {
-        while !stop.is_stopped() {
-            let had_work = if let Ok(due) = queue_services.store.queue_due(1) {
-                if !due.is_empty() {
-                    use exec_domain::auth_session::AuthSessionPort;
-                    let principal = queue_services
-                        .accounts
-                        .current_account()
-                        .ok()
-                        .flatten()
-                        .map(|account| exec_domain::VerifiedPrincipal {
-                            user_id: account.user_id,
-                            organization_id: None,
-                            organization_role: None,
-                        });
-                    if let Some(principal) = principal {
-                        let context = crate::dispatch::RequestContext {
-                            principal,
-                            subscriber_id: "daemon-queue-worker".to_string(),
-                            delegated_actor: None,
-                            control: None,
-                        };
-                        crate::dispatch::orchestration::delegation::pump_queue(
-                            &queue_services,
-                            &context,
-                        );
-                    }
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-
-            let delay_ms = if had_work { 25 } else { 100 };
-            if stop.wait(std::time::Duration::from_millis(delay_ms)) {
-                break;
-            }
-        }
-    })?;
-
     // Terminal report creation has a distinct owner from Run admission. A
     // settlement can happen through a deadline, an explicit stop, or failed
     // setup, and the report writer reconciles all of those paths uniformly.
@@ -140,31 +97,21 @@ pub(super) fn start_background_loops(
         }
     })?;
 
-    // The orchestrator wake scheduler.
-    //
-    // Separate from the queue drain on purpose. The drain is a hot loop that
-    // must react within milliseconds of a slot freeing; this ticks on a human
-    // timescale and its own work is rate-limited by a debounce and a budget.
-    // Sharing one thread would either make the drain sluggish or make this
-    // needlessly hot.
-    crate::dispatch::orchestration::file_channel::sweep_orphaned_run_directories(services);
-    let wake_services = services.clone();
-    owner.workers.spawn("exec-wake-scheduler", move |stop| {
-        while !stop.wait(WAKE_SCHEDULER_TICK) {
-            // File requests become durable mailbox state before wake policy
-            // observes it, so a child report and its parent wake stay ordered.
-            crate::dispatch::orchestration::file_channel::sweep(&wake_services);
-            crate::dispatch::orchestration::wake::pump_wakes(&wake_services);
+    // Accepted stop operations recover even when no user action arrives after a
+    // daemon restart, so a durable cancellation is never lost.
+    let stop_services = services.clone();
+    owner.workers.spawn("exec-stop-operations", move |stop| {
+        let engine =
+            crate::orchestration_engine::OrchestrationEngine::from_services(&stop_services);
+        while !stop.wait(STOP_OPERATIONS_TICK) {
+            crate::dispatch::orchestration::lifecycle::pump_stop_operations(&stop_services);
+            let _ = engine.tick(stop_services.now_ms());
         }
     })?;
     drop(guard);
     Ok(())
 }
 
-/// How often the wake scheduler evaluates active runs.
-///
-/// Well below the debounce window, so a burst of worker activity is noticed
-/// promptly, and far above anything that would make an idle machine busy: a
-/// pass over zero active runs is a single indexed query.
-const WAKE_SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(5);
+/// How often accepted stop operations and background swarm ticks run.
+const STOP_OPERATIONS_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 const RUN_REPORT_WRITER_TICK: std::time::Duration = std::time::Duration::from_secs(1);

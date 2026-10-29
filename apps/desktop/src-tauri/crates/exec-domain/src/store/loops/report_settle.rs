@@ -141,6 +141,27 @@ pub(super) fn settle(
             params![run_id, now_ms, acknowledged],
         )
         .map_err(db_error)?;
+    transaction
+        .execute(
+            "UPDATE orchestration_worker_attempts
+                SET state='succeeded', ended_at_ms=?2
+              WHERE state IN ('admitting','running')
+                AND worker_id IN (
+                    SELECT id FROM orchestration_workers
+                     WHERE run_id=?1 AND parent_worker_id IS NULL AND role='orchestrator'
+                )",
+            params![run_id, now_ms],
+        )
+        .map_err(db_error)?;
+    transaction
+        .execute(
+            "UPDATE orchestration_workers
+                SET state='completed', status_state='ready',
+                    status_updated_at_ms=?2, updated_at_ms=?2
+              WHERE run_id=?1 AND parent_worker_id IS NULL AND role='orchestrator' AND state='active'",
+            params![run_id, now_ms],
+        )
+        .map_err(db_error)?;
     Ok(())
 }
 

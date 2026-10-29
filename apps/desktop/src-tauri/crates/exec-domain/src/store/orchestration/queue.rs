@@ -19,10 +19,10 @@ use super::super::{db_error, Store};
 use super::admission_support::{
     count_active_mutation_workers, count_active_workers, count_active_workers_in_run,
 };
-use super::mailbox::{mailbox_insert_in_transaction, mailbox_key};
+use super::receipts::terminal_receipt_text;
 use super::receipts::{mark_receipt_queued, settle_receipt_for_queue};
 use super::types::{machine_active_workers_ceiling, AdmissionLimits};
-use super::WorkerRole;
+use crate::orchestration::types::WorkerRole;
 
 /// One waiting start request. The run does not exist yet: admission creates
 /// it at drain, so a queued request can never strand a half-admitted worker.
@@ -31,7 +31,8 @@ pub struct QueuedRequest {
     pub queue_id: String,
     pub user_id: String,
     pub thread_id: String,
-    pub parent_conversation_id: String,
+    pub parent_conversation_id: Option<String>,
+    pub parent_run_id: Option<String>,
     pub role_id: String,
     pub task: String,
     pub title: String,
@@ -99,10 +100,11 @@ fn read_queued(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedRequest> {
             })
             .transpose()?,
         created_at_ms: row.get(11)?,
+        parent_run_id: row.get(12)?,
     })
 }
 
-const QUEUED_COLS: &str = "queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,parent_worker_id,tree_role,created_at_ms";
+const QUEUED_COLS: &str = "queue_id,user_id,thread_id,parent_conversation_id,role_id,task,title,requested_agent_id,idempotency_key,parent_worker_id,tree_role,created_at_ms,parent_run_id";
 
 impl Store {
     /// The worker a start key already created, if any.
@@ -357,14 +359,23 @@ fn cancel_row_in_transaction(
     role_name_for: &dyn Fn(&str) -> Option<String>,
     now_ms: i64,
 ) -> Result<String, String> {
-    let run = super::admission_support::ensure_active_run(
-        tx,
-        &request.user_id,
-        &request.thread_id,
-        &request.parent_conversation_id,
-        &request.task,
-        now_ms,
-    )?;
+    let run_id = match &request.parent_run_id {
+        Some(id) => id.clone(),
+        None => {
+            super::admission_support::ensure_active_run(
+                tx,
+                &request.user_id,
+                &request.thread_id,
+                request
+                    .parent_conversation_id
+                    .as_deref()
+                    .ok_or("That queued parent is unavailable.")?,
+                &request.task,
+                now_ms,
+            )?
+            .id
+        }
+    };
     let worker_id = format!("worker_{}", uuid::Uuid::new_v4());
     let role_name = role_name_for(&request.role_id).unwrap_or_else(|| "Worker".to_string());
     tx.execute(
@@ -372,7 +383,7 @@ fn cancel_row_in_transaction(
          VALUES(?1,?2,?3,?4,?5,?6,0,'read_only',?7,?8,'failed',1,?9,?9)",
         params![
             worker_id,
-            run.id,
+            run_id,
             request.parent_worker_id,
             request.tree_role.unwrap_or(WorkerRole::Worker).as_str(),
             request.role_id,
@@ -398,21 +409,12 @@ fn cancel_row_in_transaction(
         None,
         Some(failure_code),
     )?;
-    mailbox_insert_in_transaction(
-        tx,
-        &worker_id,
-        1,
-        "terminal",
-        &super::mailbox::terminal_receipt_text("failed", Some(failure_code)),
-        &mailbox_key("terminal", &worker_id, 1, failure_code),
-        now_ms,
-    )?;
     settle_receipt_for_queue(
         tx,
         &request.queue_id,
         Some(&worker_id),
         failure_code,
-        &super::mailbox::terminal_receipt_text("failed", Some(failure_code)),
+        &terminal_receipt_text("failed", Some(failure_code)),
         now_ms,
     )?;
     tx.execute(

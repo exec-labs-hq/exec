@@ -1,119 +1,91 @@
 /**
  * What a worktree row in the sidebar is allowed to claim.
  *
- * Every value here is derived from an authoritative orchestration snapshot and
- * the thread's own flags. A row that invents an agent, a count, or a status is
- * worse than a row that shows nothing: the sidebar is where people decide
- * whether anything needs them.
+ * Every value here comes from the daemon's real session rows. A row that
+ * invents an agent, a count, or a status is worse than a row that shows
+ * nothing: the sidebar is where people decide whether anything needs them.
  */
-import { formatHarnessName } from '../../../agents/public.js';
-import { runAggregate, type RunView } from '../../../orchestration/model/contracts.js';
-import type { PopoverWorkerItem } from '../SidebarAgentPopover.js';
-import type { WorktreeStatus } from '../SidebarStatusIcon.js';
+import type { SemanticTokenTone } from '../../../../components/SemanticToken.js';
+import { cleanSessionTitle } from '../../../../entities/workspace-tab/model/session-title.js';
+import type { SessionRow, SessionStatus } from '../../../orchestration/model/sessions.js';
 
-/** The thread flags the status derivation reads. Nothing else is relevant. */
-export interface WorktreeActivityThread {
-  activity?: unknown;
-  queued?: unknown;
+export { cleanSessionTitle };
+
+export interface PopoverSessionItem {
+  id: string;
+  conversationId: string | null;
+  harnessId: string;
+  /** Line 1: the truncated chat or task content, never the role name or attachment placeholder. */
+  title: string;
+  /** Line 2: human-readable relative timestamp for the session. */
+  timestamp: string;
+  /** Epoch milliseconds used for time-horizon filtering and chronological ordering. */
+  updatedAtMs?: number;
+  status: SessionStatus;
+  statusLabel: string;
+  tone: SemanticTokenTone;
 }
 
-/** Real delegated workers or thread coding agents, in the shape the popover renders. */
-export function workerItems(run: RunView | undefined, threadAgents: string[] = []): PopoverWorkerItem[] {
-  const items: PopoverWorkerItem[] = [];
-  const coveredHarnesses = new Set<string>();
 
-  if (run && run.workers.length > 0) {
-    for (const worker of run.workers) {
-      coveredHarnesses.add(worker.harnessId);
-      items.push({
-        id: worker.id,
-        harnessId: worker.harnessId,
-        roleName: worker.roleName || (worker.role === 'orchestrator' ? 'Orchestrator' : 'Worker'),
-        title: worker.title,
-        status: workerStatus(worker.liveness),
-        statusLabel: workerStatusLabel(worker.liveness),
-        conversationId: worker.conversationId,
-      });
-    }
-  }
+const TONE: Readonly<Record<SessionStatus, SemanticTokenTone>> = {
+  needs_you: 'warning',
+  failed: 'danger',
+  working: 'active',
+  waiting: 'active',
+  starting: 'active',
+  queued: 'neutral',
+  idle: 'neutral',
+  done: 'success',
+  stopped: 'neutral',
+};
 
-  // Any additional coding agents used in chat conversations on this thread
-  for (const harnessId of threadAgents) {
-    if (!coveredHarnesses.has(harnessId)) {
-      items.push({
-        id: `agent-${harnessId}`,
-        harnessId,
-        roleName: formatHarnessName(harnessId),
-        title: 'Chat session',
-        status: 'idle',
-        statusLabel: 'Done',
-        conversationId: null,
-      });
-    }
-  }
+const AGENT_NAME: Readonly<Record<string, string>> = {
+  codex: 'Codex',
+  claude_code: 'Claude Code',
+  pi: 'Pi',
+  opencode: 'OpenCode',
+};
 
-  return items;
+/** A person-readable agent name for a harness id. */
+export function agentName(harnessId: string): string {
+  const id = harnessId.split(':').at(-1) ?? harnessId;
+  return AGENT_NAME[id] ?? (id ? id.charAt(0).toUpperCase() + id.slice(1) : 'Agent');
 }
 
-/** The single status a worktree row reports, in priority order. */
-export function deriveWorktreeStatus(
-  run: RunView | undefined,
-  thread: WorktreeActivityThread | null,
-  workers: readonly PopoverWorkerItem[],
-): WorktreeStatus {
-  const aggregate = run ? runAggregate(run) : null;
-
-  if (
-    workers.some((worker) => worker.status === 'needs_input') ||
-    run?.workers.some((worker) => worker.liveness === 'failed') === true ||
-    aggregate === 'needs_parent'
-  ) {
-    return { state: 'attention', label: 'Needs approval' };
+/** Compact relative timestamp for session rows. */
+export function formatSessionTimestamp(updatedAtMs?: number, nowMs: number = Date.now()): string {
+  if (typeof updatedAtMs !== 'number' || !Number.isFinite(updatedAtMs) || updatedAtMs <= 0) {
+    return 'Just now';
   }
-
-  if (aggregate === 'stopping') return { state: 'working', label: 'Stopping work' };
-
-  if (
-    workers.some((worker) => worker.status === 'working') ||
-    aggregate === 'working' ||
-    aggregate === 'waiting_for_children' ||
-    aggregate === 'preparing' ||
-    Boolean(thread?.activity)
-  ) {
-    return { state: 'working', label: 'Working' };
-  }
-
-  if (thread?.queued) return { state: 'queued', label: 'Queued' };
-
-  // Parked means work exists and none of it is moving. With no workers at all
-  // there is nothing to be parked, so the row stays plainly ready.
-  if (aggregate === 'stopped') return { state: 'parked', label: 'Stopped' };
-  if (workers.length > 0 && workers.every((worker) => worker.status === 'idle')) {
-    return { state: 'parked', label: 'Stopped' };
-  }
-
-  return { state: 'ready', label: 'Done' };
+  const timestampMs = updatedAtMs < 1e11 ? updatedAtMs * 1000 : updatedAtMs;
+  const elapsedSeconds = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (elapsedSeconds < 60) return 'Just now';
+  const minutes = Math.floor(elapsedSeconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(timestampMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-function workerStatus(liveness: RunView['workers'][number]['liveness']): PopoverWorkerItem['status'] {
-  if (liveness === 'needs_parent') return 'needs_input';
-  if (liveness === 'working' || liveness === 'starting' || liveness === 'waiting_for_children' || liveness === 'stopping') return 'working';
-  return 'idle';
+export function popoverItems(sessions: readonly SessionRow[], nowMs?: number): PopoverSessionItem[] {
+  return sessions.map((session) => ({
+    id: session.id,
+    conversationId: session.conversationId,
+    harnessId: session.harnessId,
+    title: cleanSessionTitle(session.title),
+    timestamp: formatSessionTimestamp(session.updatedAtMs, nowMs),
+    ...(typeof session.updatedAtMs === 'number' ? { updatedAtMs: session.updatedAtMs } : {}),
+    status: session.statusState,
+    statusLabel: session.statusLabel,
+    tone: TONE[session.statusState],
+  }));
 }
 
-function workerStatusLabel(liveness: RunView['workers'][number]['liveness']): string {
-  switch (liveness) {
-    case 'needs_parent': return 'Needs approval';
-    case 'working': return 'Working';
-    case 'waiting_for_children': return 'Waiting for workers';
-    case 'starting': return 'Starting';
-    case 'queued': return 'Queued';
-    case 'quiet': return 'Quiet';
-    case 'ready': return 'Done';
-    case 'stopping': return 'Stopping';
-    case 'stopped': return 'Stopped';
-    case 'failed': return 'Failed';
-  }
+/** A temporary RSI child worktree belongs to its parent's row, never its own. */
+export function isTemporaryRsiWorktree(worktreePath: string): boolean {
+  return /(^|[\\/])\.rsi([\\/]|$)/u.test(worktreePath);
 }
 
 /**

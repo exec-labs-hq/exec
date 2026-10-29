@@ -7,6 +7,7 @@ use exec_domain::fs::ensure_registered_path;
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
+use super::isolated;
 use crate::dispatch::support::{decode, to_json};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
@@ -15,6 +16,10 @@ use crate::services::Services;
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct WorktreeArgs {
     thread_id: String,
+    /// The conversation asking, when a tool call is: a worker in an isolated worktree is
+    /// granted that worktree and never the chat's.
+    #[serde(default)]
+    conversation_id: Option<String>,
 }
 
 pub(super) fn authorize(
@@ -23,7 +28,13 @@ pub(super) fn authorize(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     let args: WorktreeArgs = decode(payload)?;
-    if args.thread_id.trim().is_empty() || args.thread_id.len() > 128 {
+    if args.thread_id.trim().is_empty()
+        || args.thread_id.len() > 128
+        || args
+            .conversation_id
+            .as_ref()
+            .is_some_and(|id| id.trim().is_empty() || id.len() > 128)
+    {
         return Err(ServiceError::new(
             "invalid_request",
             "Choose a repository workspace.",
@@ -40,12 +51,30 @@ pub(super) fn authorize(
         .active_repository_thread(&lease.user_id, &args.thread_id)
         .map_err(|_| ServiceError::internal())?
         .ok_or_else(workspace_unavailable)?;
-    let roots = services
+    let registered = services
         .store
         .registered_roots(&lease.user_id)
         .map_err(|_| ServiceError::internal())?;
-    let path = ensure_registered_path(Path::new(&thread.worktree_path), &roots)
-        .map_err(|_| workspace_unavailable())?;
+    let isolated = match args.conversation_id.as_deref() {
+        Some(conversation) => isolated::resolve(services, &lease.user_id, conversation)?
+            .filter(|isolated| isolated.thread_id == thread.id),
+        None => None,
+    };
+    let (path, roots) = match isolated {
+        Some(isolated) => (
+            isolated.path,
+            isolated
+                .roots
+                .iter()
+                .map(|root| root.to_string_lossy().into_owned())
+                .collect(),
+        ),
+        None => {
+            let path = ensure_registered_path(Path::new(&thread.worktree_path), &registered)
+                .map_err(|_| workspace_unavailable())?;
+            (path, registered)
+        }
+    };
     if !path.is_dir() {
         return Err(workspace_unavailable());
     }
@@ -67,12 +96,11 @@ pub(super) fn require_native(
 ) -> Result<(), ServiceError> {
     // Only a Shell channel supporting native sessions is bound here. Native
     // subscriber ids are transport-generated connection ids, never payloads.
-    if context.delegated_actor.is_some()
-        || services
-            .session
-            .principal_for(&context.subscriber_id)
-            .as_ref()
-            != Some(&context.principal)
+    if services
+        .session
+        .principal_for(&context.subscriber_id)
+        .as_ref()
+        != Some(&context.principal)
     {
         return Err(signed_out());
     }

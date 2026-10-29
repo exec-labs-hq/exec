@@ -28,7 +28,7 @@ const ICONS: Record<string, HarnessIconAsset> = {
 };
 
 export interface HarnessIconProps {
-  harnessId: string;
+  harnessId: string | null;
   label: string;
   size?: 'sm' | 'md' | 'lg';
 }
@@ -39,7 +39,8 @@ export interface HarnessIconProps {
  * presentation concern, which keeps terminal routing and asset selection
  * independent.
  */
-export function harnessIconKey(harnessId: string): string {
+export function harnessIconKey(harnessId: string | null): string {
+  if (!harnessId) return '';
   const curatedPrefix = 'terminal:curated:';
   return harnessId.startsWith(curatedPrefix)
     ? harnessId.slice(curatedPrefix.length)

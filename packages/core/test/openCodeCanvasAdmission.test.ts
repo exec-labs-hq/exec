@@ -71,13 +71,19 @@ test('an invalid explicit Canvas grant refuses before a connection is acquired',
   });
 });
 
-test('ordinary OpenCode keeps its existing inline config path and never calls Canvas attachment', async () => {
+test('ordinary OpenCode attaches only Exec\'s own server, never a Canvas descriptor', async () => {
   await withStub(async () => {
     const f = adapterFixture(async () => {});
     const ready = await f.adapter.create({ ...request, sessionMode: undefined, mcpToken: undefined });
     try {
-      assert.deepEqual(f.operations, ['create']);
-      assert.deepEqual(f.attached, []);
+      assert.deepEqual(f.operations, ['attach', 'create']);
+      assert.deepEqual(f.attached, [{ name: 'exec', config: {
+        type: 'local', command: ['/tmp/exec-mcp-fixture'],
+        environment: {
+          EXEC_MCP_SOCKET: '/tmp/exec-mcp-fixture.sock', EXEC_WORKSPACE_PATH: '/tmp/exec-canvas-fixture',
+          EXEC_MCP_WORKSPACE_PATH: '/tmp/exec-canvas-fixture', EXEC_HARNESS_ID: 'opencode',
+        },
+      } }]);
     } finally { await f.adapter.close(ready.session); }
   });
 });

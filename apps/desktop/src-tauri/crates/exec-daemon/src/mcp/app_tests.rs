@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use exec_domain::auth_session::{AccountError, AccountLease, AuthSessionPort};
 use exec_mcp_hub::{Hub, Principal, Provider, ToolCall};
-use exec_mcp_protocol::tool::{Effect, ErrorCode, ToolDescriptor, ToolOutcome};
+use exec_mcp_protocol::tool::{Effect, ErrorCode, ToolClass, ToolDescriptor, ToolOutcome};
 use serde_json::json;
 
 use super::{AppChannel, AppTools};
@@ -71,6 +71,7 @@ fn catalog() -> Vec<ToolDescriptor> {
         scope: None,
         timeout_ms: None,
         max_in_flight: None,
+        class: ToolClass::Call,
     }]
 }
 

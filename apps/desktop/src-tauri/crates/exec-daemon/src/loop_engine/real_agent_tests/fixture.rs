@@ -197,7 +197,6 @@ pub(super) fn fixture() -> (Fixture, Arc<AuditLoops>, String) {
             events: services.events.clone(),
             secrets: Arc::new(QaHarnessSecrets),
             request_diagnostics: Arc::new(DaemonRequestDiagnostics),
-            worker_capability_revoker: services.delegations.clone(),
             canvas_mcp: Arc::new(exec_domain::harness_host::runtime::NoCanvasMcp),
         },
     ));

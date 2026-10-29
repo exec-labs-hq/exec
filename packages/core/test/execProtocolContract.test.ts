@@ -29,17 +29,33 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 351);
-  assert.equal(inventory.core_command_count, 210);
-  assert.equal(inventory.shell_command_count, 141);
+  assert.equal(inventory.command_count, 362);
+  assert.equal(inventory.core_command_count, 220);
+  assert.equal(inventory.shell_command_count, 142);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 210);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 220);
+  for (const name of ['orchestration_messages_list', 'orchestration_send', 'orchestration_children_page',
+    'orchestration_save_adhoc_as_role', 'orchestration_raise_run_budget',
+    'orchestration_thread_sessions', 'orchestration_thread_session_seen',
+    'orchestration_get_swarm', 'orchestration_set_swarm']) {
+    assert.equal(inventory.commands.find((command) => command.name === name)?.scope, 'core', name);
+  }
+  for (const name of ['user_mcp_server_list', 'user_mcp_server_upsert', 'user_mcp_server_remove', 'user_mcp_server_reset']) {
+    assert.deepEqual(inventory.commands.find((command) => command.name === name),
+      { name, scope: 'core', lane: 'unary', area: 'user_mcp_servers' });
+  }
+  assert.equal(inventory.commands.find((command) => command.name === 'pick_attachments')?.scope, 'shell');
   assert.deepEqual(inventory.commands.find((command) => command.name === 'authorize_studio_worktree'), {
     name: 'authorize_studio_worktree', scope: 'core', lane: 'unary', area: 'filesystem',
   });
-  for (const name of ['authorize_studio_mcp', 'authorize_studio_worktrees']) {
+  for (const name of ['authorize_studio_mcp', 'authorize_studio_worktrees', 'authorize_mcp_tool', 'retain_mcp_work', 'finish_mcp_work']) {
     assert.deepEqual(inventory.commands.find((command) => command.name === name), {
       name, scope: 'core', lane: 'unary', area: 'filesystem',
+    });
+  }
+  for (const name of ['mcp_client_list', 'mcp_client_create', 'mcp_client_revoke', 'mcp_client_config']) {
+    assert.deepEqual(inventory.commands.find((command) => command.name === name), {
+      name, scope: 'core', lane: 'unary', area: 'mcp_clients',
     });
   }
   assert.deepEqual(inventory.commands.find((command) => command.name === 'memory_conflict_resolve'), {
@@ -71,12 +87,13 @@ test('the derived event inventory matches the authored events contract and prese
     events: Array<{ event: string; delivery: string; scope: string }>;
   };
 
-  assert.equal(inventory.protocol_event_count, 13);
-  assert.equal(inventory.events.length, 13);
+  assert.equal(inventory.protocol_event_count, 14);
+  assert.equal(inventory.events.length, 14);
   assert.deepEqual(
     new Set(inventory.events.map((event) => event.event)),
     new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
   );
+  assert.ok(inventory.events.some((event) => event.event === 'exec://orchestration-message'));
   assert.equal(new Set(CORE_EVENT_MANIFEST.map((event) => event.event)).size, CORE_EVENT_MANIFEST.length);
   assert.deepEqual(
     new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
@@ -85,6 +102,7 @@ test('the derived event inventory matches the authored events contract and prese
       'exec://loops-changed',
       'exec://notifications-changed',
       'exec://orchestration-changed',
+      'exec://orchestration-message',
       'harness:event',
       'harness:persistence-failure',
       'harness:resynchronise',
@@ -145,27 +163,4 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
     }),
     /generated Rust version must match the schema/u,
   );
-});
-
-test('the generated protocol keeps file control envelopes outside socket lanes', async () => {
-  const schema = JSON.parse(await readFile(schemaUrl, 'utf8')) as {
-    properties: Record<string, unknown>;
-    definitions: Record<string, {
-      properties?: Record<string, { const?: string | boolean; type?: string }>;
-      required?: string[];
-    }>;
-  };
-  const request = schema.definitions.FileControlRequest;
-  const replySuccess = schema.definitions.FileControlReplySuccess;
-  const replyFailure = schema.definitions.FileControlReplyFailure;
-
-  assert.ok(schema.properties.file_control_plane);
-  assert.deepEqual(request.required, [
-    'schema', 'id', 'run', 'worker', 'generation', 'op', 'args', 'createdAt', 'nonce', 'sig',
-  ]);
-  assert.equal(request.properties?.schema?.const, 'exec.request/1');
-  assert.equal(replySuccess.properties?.schema?.const, 'exec.reply/1');
-  assert.equal(replySuccess.properties?.ok?.const, true);
-  assert.equal(replyFailure.properties?.ok?.const, false);
-  assert.equal(schema.definitions.FileControlWorkerStatus.properties?.workerId?.type, 'string');
 });

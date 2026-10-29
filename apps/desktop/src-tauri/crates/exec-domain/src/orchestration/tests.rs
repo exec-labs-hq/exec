@@ -13,6 +13,7 @@ fn role_with(candidates: Vec<RoleCandidate>) -> Role {
         instructions: String::new(),
         mutation_capability: "read_only".into(),
         planner_capability: false,
+        can_delegate: false,
         skill_id: None,
         candidates,
     }

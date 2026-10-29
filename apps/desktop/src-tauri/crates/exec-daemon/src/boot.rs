@@ -28,7 +28,6 @@ use exec_domain::{Clock, SystemClock};
 use crate::capabilities::{
     DaemonCloudGateway, DaemonHarnessSecrets, DaemonRequestDiagnostics, SessionAuthority,
 };
-use crate::delegation::DelegationAuthority;
 use crate::lock::DataRootLock;
 use crate::operations::DaemonOperationRegistry;
 use crate::services::Services;
@@ -133,9 +132,15 @@ fn boot_configured(
         )
         .map_err(boxed)?;
     }
-    let store = Arc::new(Store::open(&db_path).map_err(boxed)?);
+    let store = Arc::new(Store::open_after_preflight(&db_path).map_err(boxed)?);
     if let Err(error) = store.recover_interrupted_archives() {
         eprintln!("[execd] interrupted archive recovery skipped: {error}");
+    }
+    store.close_all_external_sessions(now).map_err(boxed)?;
+    // The swarm first: a worker that lost its process gets another attempt, and only
+    // then does the older sweep settle what it still finds stranded.
+    if let Err(error) = store.orchestration_reconcile(now) {
+        eprintln!("[execd] startup swarm reconciliation skipped: {error}");
     }
     if let Err(error) = store.reconcile_orchestration_on_startup(now) {
         eprintln!("[execd] startup orchestration reconciliation skipped: {error}");
@@ -151,7 +156,6 @@ fn boot_configured(
     #[cfg(test)]
     let accounts = crate::accounts::AccountAuthority::fixture(store.clone());
     let cloud = DaemonCloudGateway::new(session.clone());
-    let delegations = DelegationAuthority::new(&socket_path, packaged_execctl_directory());
 
     // A one-shot boot task: settle task conversations the previous process left
     // orphaned before any surface reads them.
@@ -180,7 +184,6 @@ fn boot_configured(
                 Arc::new(DaemonHarnessSecrets)
             },
             request_diagnostics: Arc::new(DaemonRequestDiagnostics),
-            worker_capability_revoker: delegations.clone(),
             canvas_mcp: canvas_grants.clone(),
         },
     ));
@@ -221,16 +224,37 @@ fn boot_configured(
         background.handle().clone(),
         Some(judge_executor.clone()),
     );
+    memory_provider.bind_authority(&mcp);
     mcp.registry().register(memory_provider).map_err(boxed)?;
-    mcp.set_authority(crate::mcp::ComposedAuthority::new(
-        crate::mcp::StoreAuthority::with_accounts(store.clone(), clock.clone(), accounts.clone()),
+    mcp.set_authority(crate::mcp::ComposedAuthority::with_external(
+        crate::mcp::StoreAuthority::with_native_accounts(
+            store.clone(),
+            clock.clone(),
+            accounts.clone(),
+            session.clone(),
+        ),
         canvas_grants.clone(),
+        store.clone(),
+        clock.clone(),
+        accounts.clone(),
+        session.clone(),
     ));
+    let swarm = crate::mcp::register_orchestration(
+        mcp.registry(),
+        store.clone(),
+        cloud.clone() as Arc<dyn exec_domain::cloud_api::CloudGateway>,
+        terminal_agents.clone(),
+        background.handle().clone(),
+        clock.clone(),
+        session.clone(),
+    )
+    .map_err(boxed)?;
     mcp.registry()
-        .register(crate::mcp::LoopsProvider::new(
+        .register(crate::mcp::LoopsProvider::with_swarm(
             store.clone(),
             clock.clone(),
             events.clone() as Arc<dyn EventSink>,
+            swarm.service.clone(),
         ))
         .map_err(boxed)?;
 
@@ -247,10 +271,10 @@ fn boot_configured(
         session: session.clone(),
         accounts: accounts.clone(),
         cloud: cloud.clone(),
-        delegations,
         // [S9 provider] contracts 12.1: AppTools receives the existing account authority, never a rebuilt one.
         app_tools: crate::mcp::AppTools::new(mcp.clone(), accounts),
         canvas_grants,
+        swarm: swarm.service.clone(),
         mcp,
         memory,
         private_roots: private.clone(),
@@ -261,6 +285,9 @@ fn boot_configured(
         clock,
         runtime: background.handle().clone(),
     };
+
+    swarm.bind(services.clone());
+    remove_stray_worktrees(&services);
 
     // The brain-owned background loops run on a dedicated Tokio runtime that the
     // daemon holds for its lifetime. These are the loops the M6 work order says
@@ -296,35 +323,21 @@ fn boot_configured(
     })
 }
 
-/// M10 packages `execctl` beside `execd`. Development and focused tests may
-/// not have that sibling yet, which must not prevent a worker from starting.
-fn packaged_execctl_directory() -> Option<String> {
-    let executable = std::env::current_exe().ok()?;
-    packaged_execctl_directory_from(&executable)
-}
-
-fn packaged_execctl_directory_from(executable: &Path) -> Option<String> {
-    let directory = executable.parent()?.to_path_buf();
-    is_executable_regular_file(&directory.join("execctl"))
-        .then(|| directory.to_string_lossy().into_owned())
-}
-
-fn is_executable_regular_file(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return false;
-    };
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return false;
+/// Isolated worktrees a crash left behind: those of workers that ended, and folders no worker owns.
+fn remove_stray_worktrees(services: &Services) {
+    if let Err(error) = services.swarm.reap_worktrees(services.now_ms()) {
+        eprintln!("[execd] stray worktree removal skipped: {}", error.code);
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-
-        metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
+    match services.store.orchestration_runs_with_worktrees() {
+        Ok(live) => {
+            if let Err(error) = exec_domain::orchestration::worktree_swarm::sweep_orphaned_rsi_dirs(
+                &services.visible_roots,
+                &live,
+            ) {
+                eprintln!("[execd] stray worktree sweep skipped: {error}");
+            }
+        }
+        Err(error) => eprintln!("[execd] stray worktree sweep skipped: {error}"),
     }
 }
 
@@ -357,7 +370,7 @@ fn boxed(message: String) -> Box<dyn std::error::Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{harness_diagnostics_directory, packaged_execctl_directory_from};
+    use super::harness_diagnostics_directory;
 
     #[test]
     fn harness_diagnostics_are_kept_under_the_data_root() {
@@ -366,34 +379,5 @@ mod tests {
             harness_diagnostics_directory(root, "development"),
             root.join("diagnostics/development/events")
         );
-    }
-
-    #[test]
-    fn packaged_execctl_must_be_an_executable_sibling_of_execd() {
-        let root = std::env::temp_dir().join(format!(
-            "execd-execctl-{}-{}",
-            std::process::id(),
-            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-        ));
-        let directory = root.join("Exec.app/Contents/MacOS");
-        let executable = directory.join("execd");
-        let execctl = directory.join("execctl");
-        std::fs::create_dir_all(&directory).unwrap();
-        std::fs::File::create(&execctl).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-
-            std::fs::set_permissions(&execctl, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-
-        assert_eq!(
-            packaged_execctl_directory_from(&executable),
-            Some(directory.to_string_lossy().into_owned())
-        );
-        std::fs::remove_file(&execctl).unwrap();
-        std::fs::create_dir(&execctl).unwrap();
-        assert_eq!(packaged_execctl_directory_from(&executable), None);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

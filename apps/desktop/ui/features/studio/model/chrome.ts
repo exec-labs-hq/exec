@@ -43,6 +43,8 @@ export interface CanvasChromeProps {
   importError?: string | null;
   onSettle: () => Promise<void>;
   onFocusPrompt?: (intent: CanvasPromptIntent) => void;
+  /** Fills the prompt box with starter text. */
+  onCompose?: (prompt: string) => void;
   onOpenCanvas?: (slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft?: boolean) => Promise<string | null>;
   /** Opens this canvas in its own window; omitted where that is not offered. */
   onOpenWindow?: () => void;

@@ -83,7 +83,6 @@ fn memory_create_enforces_ownership_idempotence_and_validation() {
             organization_role: None,
         },
         subscriber_id: "create-test".into(),
-        delegated_actor: None,
         control: None,
     };
     let invoke = |name: &str, args: Value| dispatch_unary(&daemon.services, &context, name, args);
@@ -152,36 +151,6 @@ fn memory_create_enforces_ownership_idempotence_and_validation() {
         invoke("memory_create", unreg).unwrap_err().code,
         "unauthorized"
     );
-
-    // 4. Delegated actor calling memory_create -> rejected with unauthorized.
-    let env = daemon
-        .services
-        .delegations
-        .issue_root(
-            context.principal.clone(),
-            "thread-1".into(),
-            "conv-1".into(),
-        )
-        .unwrap();
-    let actor = daemon
-        .services
-        .delegations
-        .authenticate(&env.capability, daemon.services.now_ms())
-        .unwrap();
-    let delegated_ctx = RequestContext {
-        delegated_actor: Some(actor),
-        ..context.clone()
-    };
-    let del_req = create_req(
-        "op-del-1",
-        "Agent direct create",
-        "Denied.",
-        "user_global",
-        None,
-    );
-    let del_err =
-        dispatch_unary(&daemon.services, &delegated_ctx, "memory_create", del_req).unwrap_err();
-    assert_eq!(del_err.code, "unauthorized");
 
     // 5. Idempotent replay: same operation_id + same payload returns same MemoryRecord;
     //    same operation_id + different payload returns conflict.

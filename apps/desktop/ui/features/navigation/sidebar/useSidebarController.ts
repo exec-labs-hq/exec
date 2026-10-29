@@ -2,7 +2,6 @@ import { useUser } from '@clerk/react';
 import { beginRailResize } from '../../../components/layout/beginRailResize.js';
 import { RAIL_WIDTH } from '../../../components/layout/rail-width.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useOrchestration } from '../../orchestration/public.js';
 import { useNotifications } from '../../notifications/public.js';
 import { useMemoryOverview } from '../../memory/public.js';
 import { DEFAULT_PANELS, type SidebarPanels, type SidebarProps } from './model.js';
@@ -11,8 +10,6 @@ export interface SidebarController {
   attentionCount: number;
   memoryAttentionCount: number;
   openRepositoryTarget: (target: string) => void;
-  orchestrationAgents: Map<string, string[]>;
-  orchestrationRuns: ReturnType<typeof useOrchestration>['runsByThread'];
   paletteOpen: boolean;
   panels: SidebarPanels;
   repositoryMenuAnchor: React.RefObject<HTMLButtonElement | null>;
@@ -35,7 +32,6 @@ export function useSidebarController({
   SidebarProps,
   'activeThreadId' | 'onNavigate' | 'onResizeWidth' | 'onStartRepositoryWork' | 'selectedRepositoryId'
 >): SidebarController {
-  const { runsByThread: orchestrationRuns, agentsByThread: orchestrationAgents } = useOrchestration();
   const { summary: notifications } = useNotifications();
   const { overview: memoryOverview } = useMemoryOverview();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -125,8 +121,6 @@ export function useSidebarController({
     attentionCount: notifications.openBySource.loops ?? 0,
     memoryAttentionCount: memoryOverview?.pending_candidate_count ?? 0,
     openRepositoryTarget,
-    orchestrationAgents,
-    orchestrationRuns,
     paletteOpen,
     panels,
     repositoryMenuAnchor,

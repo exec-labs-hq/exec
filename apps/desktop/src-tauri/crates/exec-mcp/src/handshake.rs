@@ -1,6 +1,8 @@
 //! The private hello exchange, completed before any MCP line is sent.
+use crate::external::ExternalMode;
 use crate::link::Refusal;
 use crate::mode::RelayMode;
+use exec_mcp_protocol::external::ExternalRequest;
 use exec_mcp_protocol::framing::{write_line, Line, LineReader};
 use exec_mcp_protocol::hello::{HelloFrame, PrincipalRestriction, HELLO_VERSION};
 use exec_mcp_protocol::limits::{HELLO_TIMEOUT, WRITE_TIMEOUT};
@@ -30,7 +32,9 @@ fn hello_from(
         token: match mode {
             RelayMode::Ordinary => set("EXEC_MCP_TOKEN"),
             RelayMode::CanvasOnly { token } => Some(token.clone()),
+            RelayMode::External(_) => None,
         },
+        external: None,
         required_principal: mode.canvas_only().then_some(PrincipalRestriction::Canvas),
         client: Some(concat!("exec-mcp/", env!("CARGO_PKG_VERSION")).to_owned()),
         project_id: set("EXEC_PROJECT_ID").or_else(|| set("EXEC_MCP_PROJECT_ID")),
@@ -54,19 +58,25 @@ pub(crate) fn handshake(
     stream
         .set_read_timeout(Some(HELLO_TIMEOUT))
         .map_err(unreachable)?;
-    let hello = hello_from(
-        &|name| std::env::var(name).ok(),
-        || {
-            std::env::current_dir()
-                .ok()
-                .and_then(|path| path.to_str().map(String::from))
-        },
-        mode,
-    );
+    let hello = match mode {
+        RelayMode::External(external) => external_hello(external)?,
+        _ => hello_from(
+            &|name| std::env::var(name).ok(),
+            || {
+                std::env::current_dir()
+                    .ok()
+                    .and_then(|path| path.to_str().map(String::from))
+            },
+            mode,
+        ),
+    };
     write_line(&mut &*stream, &hello).map_err(unreachable)?;
     let Line::Message(reply) = lines.read(input).map_err(unreachable)? else {
         return Err(Refusal::Unreachable);
     };
+    if let RelayMode::External(_) = mode {
+        return external_welcome(&reply);
+    }
     match serde_json::from_slice::<HelloFrame>(&reply) {
         Ok(HelloFrame::Welcome {
             v: HELLO_VERSION,
@@ -78,6 +88,47 @@ pub(crate) fn handshake(
         }
         _ if mode.canvas_only() => Err(scope_refusal()),
         _ => Err(Refusal::Unreachable),
+    }
+}
+
+/// The explicit external Hello. No ambient environment or cwd is consulted.
+fn external_hello(mode: &ExternalMode) -> Result<HelloFrame, Refusal> {
+    let secret = mode
+        .credential()
+        .map_err(|failure| Refusal::Rejected(failure.tool_error()))?;
+    let args = &mode.args;
+    Ok(HelloFrame::Hello {
+        v: HELLO_VERSION,
+        token: Some(secret),
+        required_principal: Some(PrincipalRestriction::External),
+        client: Some(concat!("exec-mcp/", env!("CARGO_PKG_VERSION")).to_owned()),
+        project_id: None,
+        workspace_path: None,
+        harness_id: None,
+        external: Some(ExternalRequest {
+            connection_id: args.connection_id.clone(),
+            workspace_path: args.workspace_path.clone(),
+            toolsets: args.toolsets.clone(),
+            read_only: args.read_only,
+        }),
+    })
+}
+
+/// Only a Welcome that explicitly names the External principal admits the relay; an older hub
+/// that ignored the external fields, or anything else, is denied.
+fn external_welcome(reply: &[u8]) -> Result<(), Refusal> {
+    match serde_json::from_slice::<HelloFrame>(reply) {
+        Ok(HelloFrame::Welcome {
+            v: HELLO_VERSION,
+            principal: Some(PrincipalRestriction::External),
+        }) => Ok(()),
+        Ok(HelloFrame::Rejected { code, message }) => {
+            Err(Refusal::Rejected(ToolError::new(code, message)))
+        }
+        _ => Err(Refusal::Rejected(ToolError::new(
+            ErrorCode::NotAllowed,
+            "Exec could not confirm this connection. Update Exec and reconnect.",
+        ))),
     }
 }
 

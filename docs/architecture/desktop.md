@@ -125,7 +125,7 @@ src-tauri/
 ├── crates/             # Internal Rust Workspace Crates
 ├── capabilities/       # Tauri v2 Capability Declarations (default.json)
 ├── resources/          # Bundled Sidecars & Static Runtimes (e.g., exec-harness)
-├── binaries/           # Target-Specific Precompiled Binaries (execctl, execd)
+├── binaries/           # Target-Specific Precompiled Binaries (execd)
 ├── icons/              # Platform App Icons, Favicons, and Tray Assets
 ├── Cargo.toml          # Workspace & Subsystem Cargo Manifest
 └── tauri.conf.json     # Tauri v2 Configuration (Windows, Security, Permissions)
@@ -159,7 +159,6 @@ src-tauri/
 - `exec-protocol`: Wire format protocols, message types, and schema generation.
 - `exec-domain`: Core domain models, invariants, and business entities.
 - `exec-daemon`: Standalone background daemon supervisor implementation.
-- `exec-cli`: CLI utility crate (`execctl`) for controlling the desktop runtime.
 - `exec-fatal-record`: High-reliability panic logger and fatal crash recorder.
 
 ---

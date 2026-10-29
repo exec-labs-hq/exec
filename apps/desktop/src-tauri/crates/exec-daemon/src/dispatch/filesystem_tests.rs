@@ -4,6 +4,9 @@ use exec_domain::VerifiedPrincipal;
 
 use crate::dispatch::RequestContext;
 
+#[path = "filesystem/isolated_tests.rs"]
+mod isolated;
+
 #[path = "filesystem/studio_tests.rs"]
 mod studio;
 
@@ -18,7 +21,6 @@ fn context(user: &str) -> RequestContext {
             organization_role: None,
         },
         subscriber_id: "test-subscriber".to_string(),
-        delegated_actor: None,
         control: None,
     }
 }

@@ -5,19 +5,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationSettings {
-    pub max_active_workers: i64,
-    pub max_active_mutation_workers: i64,
     pub open_tabs_in_background: bool,
     pub delegation_enabled: bool,
+    #[serde(default)]
+    pub rsi_swarm_enabled: bool,
 }
 
 impl Default for OrchestrationSettings {
     fn default() -> Self {
         Self {
-            max_active_workers: 4,
-            max_active_mutation_workers: 1,
             open_tabs_in_background: true,
             delegation_enabled: true,
+            rsi_swarm_enabled: false,
         }
     }
 }
@@ -43,6 +42,8 @@ pub struct Role {
     pub instructions: String,
     pub mutation_capability: String,
     pub planner_capability: bool,
+    #[serde(default)]
+    pub can_delegate: bool,
     pub skill_id: Option<String>,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub candidates: Vec<RoleCandidate>,
@@ -57,7 +58,11 @@ pub struct RoleInput {
     pub instructions: String,
     pub mutation_capability: String,
     pub planner_capability: bool,
+    #[serde(default)]
+    pub can_delegate: bool,
     pub skill_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_request_id: Option<String>,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub candidates: Vec<RoleCandidateInput>,
 }
@@ -160,5 +165,31 @@ mod tests {
 
         let from_missing: SkillsEnvelope = serde_json::from_str(r#"{}"#).unwrap();
         assert!(from_missing.skills.is_empty());
+    }
+
+    #[test]
+    fn settings_and_role_input_roundtrip_rsi_swarm_can_delegate_and_client_request_id() {
+        let settings = OrchestrationSettings::default();
+        assert!(!settings.rsi_swarm_enabled);
+        let legacy: OrchestrationSettings =
+            serde_json::from_str(r#"{"openTabsInBackground":true,"delegationEnabled":true}"#)
+                .unwrap();
+        assert!(!legacy.rsi_swarm_enabled);
+
+        let input = RoleInput {
+            id: None,
+            name: "Ad-hoc Reviewer".into(),
+            summary: "Reviews migrations".into(),
+            instructions: "Check every migration".into(),
+            mutation_capability: "read_only".into(),
+            planner_capability: false,
+            can_delegate: true,
+            skill_id: None,
+            client_request_id: Some("save-req-12345678".into()),
+            candidates: Vec::new(),
+        };
+        let value = serde_json::to_value(&input).unwrap();
+        assert_eq!(value["canDelegate"], true);
+        assert_eq!(value["clientRequestId"], "save-req-12345678");
     }
 }

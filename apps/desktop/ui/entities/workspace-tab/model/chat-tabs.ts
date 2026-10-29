@@ -10,13 +10,47 @@ export const UNTITLED_CHAT_TITLE = 'New chat';
  * window title and tooltip readable rather than a full paragraph. */
 const CHAT_TITLE_MAX = 48;
 
+function stripAttachmentHeaderForTitle(
+  text: string,
+  pastedText: readonly { text: string }[] = [],
+): string {
+  const trimmed = text.trim();
+  if (/^Attached \d+ files?:/iu.test(trimmed) || /^Attached (?:1 pasted text file|pasted text files):/iu.test(trimmed)) {
+    const blankSplit = trimmed.split(/\r?\n\r?\n/u);
+    if (blankSplit.length > 1 && blankSplit.slice(1).join(' ').trim()) {
+      return blankSplit.slice(1).join(' ').trim();
+    }
+    const inlineMatch = trimmed.match(/Pasted text\.txt:\s*([\s\S]+)$/iu);
+    if (inlineMatch?.[1]?.trim()) {
+      return inlineMatch[1].trim();
+    }
+    const firstPasted = pastedText.find((item) => item.text.trim().length > 0)?.text.trim();
+    if (firstPasted) return firstPasted;
+    const attachmentLines = (blankSplit[0] ?? '')
+      .split(/\r?\n/u)
+      .slice(1)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !/^pasted[- ]text\.txt$/iu.test(line));
+    const firstFile = attachmentLines[0];
+    return firstFile ? (firstFile.split(/[/\\]/u).at(-1) ?? firstFile) : '';
+  }
+  if (!trimmed && pastedText.length > 0) {
+    return pastedText.find((item) => item.text.trim().length > 0)?.text.trim() ?? '';
+  }
+  return text;
+}
+
 /**
  * A chat label built from the person's own first question: one line, collapsed
  * whitespace, cut on a word boundary so a shortened label still reads as
  * language. Falls back to the placeholder when there are no words to use.
  */
-export function chatTabTitle(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
+export function chatTabTitle(
+  text: string,
+  pastedText: readonly { text: string }[] = [],
+): string {
+  const source = stripAttachmentHeaderForTitle(text, pastedText);
+  const line = source.replace(/\s+/g, ' ').trim();
   if (!line) return UNTITLED_CHAT_TITLE;
   if (line.length <= CHAT_TITLE_MAX) return line;
   const clipped = line.slice(0, CHAT_TITLE_MAX);
@@ -38,8 +72,9 @@ export function nameChatFromFirstMessage(
   state: WorkspaceTabsState,
   sessionId: string,
   text: string,
+  pastedText: readonly { text: string }[] = [],
 ): WorkspaceTabsState {
-  const title = chatTabTitle(text);
+  const title = chatTabTitle(text, pastedText);
   if (title === UNTITLED_CHAT_TITLE) return state;
   let changed = false;
   const tabs = state.tabs.map((tab) => {
@@ -131,7 +166,9 @@ export function openStoredChatTab(
   const tab: ChatWorkspaceTab = {
     id: conversation.id,
     kind: 'chat',
-    title: conversation.title,
+    title: /^Attached \d+ files?:/iu.test(conversation.title.trim())
+      ? chatTabTitle(conversation.title)
+      : conversation.title,
     sessionId: conversation.id,
     threadId: conversation.threadId,
     harnessId: conversation.harnessId,

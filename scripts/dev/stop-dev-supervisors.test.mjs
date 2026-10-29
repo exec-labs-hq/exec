@@ -68,7 +68,7 @@ test('supervisor discovery is scoped to the current checkout path', () => {
 test('engine discovery matches only this checkout build output and staged sidecars', async () => {
   assert.equal(
     daemonPattern('/tmp/exec [one]'),
-    '/tmp/exec \\[one\\]/apps/desktop/src-tauri/(target|binaries)/.*exec(d|ctl)',
+    '/tmp/exec \\[one\\]/apps/desktop/src-tauri/(target|binaries)/.*execd',
   );
   let invocation;
   const pids = await listDaemonPids('/tmp/exec', {
@@ -79,7 +79,7 @@ test('engine discovery matches only this checkout build output and staged sideca
   });
   assert.deepEqual(invocation[1], [
     '-f',
-    '/tmp/exec/apps/desktop/src-tauri/(target|binaries)/.*exec(d|ctl)',
+    '/tmp/exec/apps/desktop/src-tauri/(target|binaries)/.*execd',
   ]);
   assert.deepEqual(pids, [501, 502]);
 });

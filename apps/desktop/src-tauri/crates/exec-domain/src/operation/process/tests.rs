@@ -209,12 +209,17 @@ async fn cancellation_terminates_term_ignoring_process_group() {
         .parse::<i32>()
         .unwrap();
     let _ = std::fs::remove_file(pid_file);
-    time::sleep(Duration::from_millis(50)).await;
-    let alive = unsafe { libc::kill(descendant_id, 0) } == 0;
-    assert!(
-        !alive,
-        "descendant process {descendant_id} survived cancellation"
-    );
+    // SIGKILL stops the descendant, but its orphaned PID can remain visible
+    // until the OS reaps it. Use the same bounded reap check as the timeout
+    // case below instead of assuming the OS finishes within one 50ms sleep.
+    let deadline = time::Instant::now() + Duration::from_secs(1);
+    while unsafe { libc::kill(descendant_id, 0) } == 0 {
+        assert!(
+            time::Instant::now() < deadline,
+            "descendant process {descendant_id} survived cancellation"
+        );
+        time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 #[tokio::test]

@@ -108,9 +108,7 @@ fn a_killed_worker_pty_persists_one_failed_terminal_state() {
         pty_id: "pty-1".into(),
         events: context.events(),
         thread_id: "thread-1".into(),
-        delegation_issuer: None,
-        worker_id: worker_id.clone(),
-        generation: 1,
+        observer: None,
     };
     spawn_pty(
         &context,
@@ -214,9 +212,7 @@ fn an_output_persistence_fault_retires_the_live_pty() {
         pty_id: "pty-1".into(),
         events: context.events(),
         thread_id: "thread-1".into(),
-        delegation_issuer: None,
-        worker_id,
-        generation: 1,
+        observer: None,
     };
     observer.on_output("still working", context.clock().now_millis());
 

@@ -23,7 +23,9 @@ use crate::wire::WireToolPrincipal;
 
 #[path = "studio_mcp_owned.rs"]
 mod owned_targets;
-use owned_targets::{identity, narrowed_thread, original_targets, owned, refused, retained};
+use owned_targets::{
+    identity, isolated_of, narrowed_thread, original_targets, owned, refused, retained,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -80,7 +82,8 @@ pub(super) fn authorize_mcp(
             }
             Some(run_id.clone())
         }
-        WireToolPrincipal::Conversation { run_id, .. } => {
+        WireToolPrincipal::Conversation { run_id, .. }
+        | WireToolPrincipal::ExternalClient { run_id, .. } => {
             // May claim only its own verified run. A Studio RunBinding is checked natively.
             if run.is_some() && run != run_id.as_deref() {
                 return Err(refused());
@@ -109,8 +112,18 @@ pub(super) fn authorize_mcp(
         .store
         .registered_roots(&call.lease.user_id)
         .map_err(|_| ServiceError::internal())?;
-    let wanted =
-        ensure_registered_path(Path::new(&wanted), &roots).map_err(|_| workspace_unavailable())?;
+    // An isolated worker names its own worktree, which is under the daemon's `.rsi` folder
+    // and so is never one of the registered roots.
+    let isolated = isolated_of(services, &call)?;
+    let wanted = match isolated {
+        Some(isolated)
+            if Path::new(&wanted).canonicalize().ok().as_deref() == Some(&isolated.path) =>
+        {
+            isolated.path
+        }
+        _ => ensure_registered_path(Path::new(&wanted), &roots)
+            .map_err(|_| workspace_unavailable())?,
+    };
     let target = owned(services, &call, narrowed_thread(&call.context.principal))?
         .into_iter()
         .find(|entry| entry.path == wanted)
@@ -125,7 +138,7 @@ pub(super) fn authorize_mcp(
         None => format!("agent:mcp:{}", call.record.session),
     };
     let mut response = json!({
-        "thread_id": target.thread_id, "worktree_path": target.path, "roots": [target.path],
+        "thread_id": target.thread_id, "worktree_path": target.path, "roots": target.roots,
         "actor": actor, "account_epoch": call.lease.epoch,
     });
     if let Some(run) = run_id {
@@ -169,7 +182,7 @@ pub(super) fn authorize_worktrees(
     }
     let worktrees: Vec<Value> = owned(services, &call, narrowed_thread(&call.context.principal))?
         .into_iter()
-        .map(|entry| json!({"thread_id": entry.thread_id, "worktree_path": entry.path, "roots": [entry.path]}))
+        .map(|entry| json!({"thread_id": entry.thread_id, "worktree_path": entry.path, "roots": entry.roots}))
         .collect();
     let again = retained(services, ctx, &args.call_id)?;
     if again.record.session_revision != call.record.session_revision || again.lease != call.lease {

@@ -2,6 +2,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <WebKit/WebKit.h>
 #import <math.h>
+#import <stdio.h>
 #import <unistd.h>
 #import <objc/runtime.h>
 
@@ -80,10 +81,28 @@ int qa_native_place(void *raw_window, unsigned int display_id, int show) {
     if (show) [window orderFrontRegardless];
     NSNumber *actual = window.screen.deviceDescription[@"NSScreenNumber"];
     CGPoint after = pointer_location();
-    return actual.unsignedIntValue == display_id &&
-      NSContainsRect(screen_frame, window.frame) && !NSApp.isActive &&
-      foreground == NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier &&
-      CGPointEqualToPoint(before, after) ? 0 : -2;
+    // Keep failures terminal, but preserve which isolation check failed.
+    // A combined -2 made intermittent startup failures impossible to diagnose.
+    BOOL contained = NSContainsRect(screen_frame, window.frame);
+    BOOL active = NSApp.isActive;
+    pid_t foreground_after = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    int code = 0;
+    if (actual.unsignedIntValue != display_id) code = -5;
+    else if (!contained) code = -6;
+    else if (active) code = -7;
+    else if (foreground != foreground_after) code = -8;
+    else if (!isfinite(before.x) || !isfinite(before.y) ||
+             !isfinite(after.x) || !isfinite(after.y)) code = -10;
+    else if (!CGPointEqualToPoint(before, after)) code = -9;
+    if (code) {
+      fprintf(stderr, "[qa] placement code=%d show=%d display=%u actual=%u "
+        "frame=%s target=%s contained=%d active=%d foreground=%d/%d "
+        "pointer=(%.3f,%.3f)/(%.3f,%.3f)\n", code, show, display_id,
+        actual.unsignedIntValue, NSStringFromRect(window.frame).UTF8String,
+        NSStringFromRect(screen_frame).UTF8String, contained, active,
+        foreground, foreground_after, before.x, before.y, after.x, after.y);
+    }
+    return code;
   } @catch (NSException *exception) {
     return -3;
   }

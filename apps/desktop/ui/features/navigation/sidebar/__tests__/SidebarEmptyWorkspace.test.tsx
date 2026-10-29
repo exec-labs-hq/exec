@@ -41,8 +41,6 @@ test('empty projects render no local placeholder, and a new empty tree has no st
           onNavigate={vi.fn()}
           onCreateThread={vi.fn()}
           onRemoveThread={vi.fn()}
-          orchestrationRuns={new Map()}
-          orchestrationAgents={new Map()}
           initialGitDiff={null}
         />,
       ),
