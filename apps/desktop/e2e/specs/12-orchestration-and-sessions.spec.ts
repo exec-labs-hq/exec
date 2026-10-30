@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures/test.js';
 import { appendWorker } from '../host/orchestration-stop.js';
 import { openSeededWorkspace } from './support/open-workspace.js';
+import { AGENTS_TRIGGER } from './support/orchestration-context.js';
 import { seedManagedTree } from './support/orchestration-tree.js';
 
 test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage Dashboard', () => {
@@ -14,7 +15,7 @@ test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage D
 
     const contextRegion = page.getByRole('region', { name: 'Orchestration context' });
     await expect(contextRegion).toBeVisible();
-    const agents = contextRegion.getByRole('button', { name: /^\d+ agents?/u });
+    const agents = contextRegion.getByRole('button', { name: AGENTS_TRIGGER });
     await agents.focus();
     await agents.press('Enter');
     await expect(page.getByRole('dialog', { name: 'Agents' }).getByText('Verify auth module', { exact: true })).toBeVisible();
@@ -161,7 +162,7 @@ test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage D
     await page.goto('/console.html');
     await openSeededWorkspace(page, 'Playwright Integration');
     const context = page.getByRole('region', { name: 'Orchestration context' });
-    await context.getByRole('button', { name: /^\d+ agents?/u }).click();
+    await context.getByRole('button', { name: AGENTS_TRIGGER }).click();
     await page.getByRole('dialog', { name: 'Agents' }).getByText('Verify auth module', { exact: true }).click();
     const tabs = page.getByRole('tablist', { name: 'Open chats and files' }).first();
     await expect(tabs.getByRole('tab', { selected: true })).toContainText('Verify auth module');
@@ -183,7 +184,7 @@ test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage D
     // Closing a view must not end the worker the run is still supervising.
     expect(tauriHost.getInvocations('pty_close')).toHaveLength(0);
 
-    await page.getByRole('region', { name: 'Orchestration context' }).getByRole('button', { name: /^\d+ agents?/u }).click();
+    await page.getByRole('region', { name: 'Orchestration context' }).getByRole('button', { name: AGENTS_TRIGGER }).click();
     await page.getByRole('dialog', { name: 'Agents' }).getByRole('treeitem', { name: /Verify auth module/ }).click();
     await expect(tabs.getByRole('tab', { selected: true })).toContainText('Verify auth module');
     // The same running terminal is shown again; no new one is ever created or ended.

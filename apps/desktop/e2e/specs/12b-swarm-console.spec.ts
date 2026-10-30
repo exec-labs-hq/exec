@@ -1,10 +1,8 @@
 import { expect, test } from '../fixtures/test.js';
 import { openSeededWorkspace } from './support/open-workspace.js';
 import { openRecoverySettings } from './recovery-helpers.js';
+import { AGENTS_TRIGGER } from './support/orchestration-context.js';
 import { seedManagedTree, type TreeWorker } from './support/orchestration-tree.js';
-
-/** The strip's summary button, named by how many agents it leads, such as `4 agents`. */
-const AGENTS_TRIGGER = /^\d+ agents?/u;
 
 /** Four on-the-fly writers racing under one lead, as an RSI Swarm does. */
 function seedSwarm(host: Parameters<typeof seedManagedTree>[0]): void {
@@ -53,12 +51,12 @@ test.describe('Swarm Console: agents, questions, roles, and the sidebar icon', (
     const row = panel.getByRole('treeitem', { name: /Verify auth module/ });
 
     await row.hover();
-    await row.getByRole('button', { name: 'Save as role...' }).click();
+    await row.getByRole('button', { name: 'Save as role', exact: true }).click();
     await page.getByRole('dialog', { name: 'Save as role' }).getByRole('button', { name: 'Save role' }).click();
     await expect.poll(() => tauriHost.getInvocations('orchestration_save_adhoc_as_role').length).toBe(1);
     expect(tauriHost.getInvocations('orchestration_save_adhoc_as_role')[0]!.args).toEqual({ worker_id: 'worker-1' });
     await expect(row).toContainText('Saved');
-    await expect(row.getByRole('button', { name: 'Save as role...' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Save as role', exact: true })).toHaveCount(0);
   });
 
   test('the sidebar icon reports the real working session and the parallel pill counts it', async ({ page, tauriHost }) => {
