@@ -240,47 +240,6 @@ fn a_terminal_worker_derives_its_phase_from_its_activity_fact() {
 }
 
 #[test]
-fn a_terminal_worker_retains_its_latest_explicit_report_after_its_pty_exits() {
-    let (store, user, thread, parent) = fixture();
-    let AdmissionOutcome::Admitted(admission) = admit(
-        &store,
-        &user,
-        &thread,
-        &parent,
-        MutationCapability::ReadOnly,
-        false,
-        limits(4, 1),
-    ) else {
-        panic!("a terminal worker must be admitted");
-    };
-    store
-        .record_worker_report(
-            ReportInput {
-                worker_id: &admission.worker_id,
-                generation: 1,
-                request_id: "report-1",
-                summary: "The dependency graph has no cycles.",
-                kind: ReportKind::Final,
-                artifacts_json: "[]",
-            },
-            NOW,
-        )
-        .unwrap();
-    store
-        .settle_worker_attempt(&admission.worker_id, 1, "succeeded", None, NOW + 1)
-        .unwrap();
-
-    let run = store
-        .thread_orchestration(&user, &thread, NOW + 1)
-        .unwrap()
-        .expect("settled workers remain inspectable");
-    assert_eq!(
-        run.workers[0].latest_report.as_deref(),
-        Some("The dependency graph has no cycles."),
-    );
-}
-
-#[test]
 fn a_mutating_worker_is_admitted_without_plan_decision_state() {
     let (store, user, thread, parent) = fixture();
     let outcome = admit(
@@ -430,7 +389,7 @@ fn a_stale_generation_cannot_settle_its_replacement() {
         .unwrap();
     assert_eq!(run.workers[0].generation, 2);
     assert_eq!(run.workers[0].liveness, WorkerLiveness::Starting);
-    assert_eq!(run.workers[0].harness_id, "claude_code");
+    assert_eq!(run.workers[0].harness_id.as_deref(), Some("claude_code"));
 }
 
 #[test]

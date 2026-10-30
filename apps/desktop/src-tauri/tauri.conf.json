@@ -69,7 +69,6 @@
     "active": false,
     "externalBin": [
       "binaries/execd",
-      "binaries/execctl",
       "binaries/exec-mcp",
       "binaries/exec-memoryd",
       "binaries/exec-memory-ingest"

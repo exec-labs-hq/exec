@@ -8,6 +8,7 @@ pub struct SessionMetadata {
     pub project_id: Option<String>,
     pub workspace_path: Option<String>,
     pub harness_id: Option<String>,
+    pub external_owner: Option<String>,
 }
 
 #[derive(Default)]
@@ -17,6 +18,7 @@ pub(super) struct Admissions {
 }
 
 impl Admissions {
+    #[cfg(test)]
     pub(super) fn admit(
         &mut self,
         session: &str,
@@ -24,10 +26,22 @@ impl Admissions {
         workspace: Option<&str>,
         harness: Option<&str>,
     ) -> Option<SessionMetadata> {
+        self.admit_owned(session, project, workspace, harness, None)
+    }
+
+    pub(super) fn admit_owned(
+        &mut self,
+        session: &str,
+        project: Option<&str>,
+        workspace: Option<&str>,
+        harness: Option<&str>,
+        external_owner: Option<&str>,
+    ) -> Option<SessionMetadata> {
         if !bounded(session, 512)
             || project.is_some_and(|value| !bounded(value, 512))
             || workspace.is_some_and(|value| !bounded(value, 4096))
             || harness.is_some_and(|value| !bounded(value, 512))
+            || external_owner.is_some_and(|value| !bounded(value, 512))
         {
             self.entries.remove(session);
             return None;
@@ -45,6 +59,7 @@ impl Admissions {
             project_id: project.map(str::to_owned),
             workspace_path: workspace.map(str::to_owned),
             harness_id: harness.map(str::to_owned),
+            external_owner: external_owner.map(str::to_owned),
         };
         self.entries.insert(session.to_owned(), metadata.clone());
         Some(metadata)

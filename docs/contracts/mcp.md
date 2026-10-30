@@ -14,7 +14,7 @@ agent ──stdio──▶ exec-mcp ──<data_root>/mcp.sock──▶ execd MC
 - One transport for agents: the stdio program `exec-mcp`, installed beside `execd`.
 - One hub, inside execd. Providers own tools; the hub owns sessions, routing, admission, and deadlines.
 - `mcp.sock` is separate from `execd.sock`: agents reach tools and never execd operations.
-- Agent configuration holds a path only. No port and no secret, so it cannot go stale and is never removed.
+- Managed agent configuration holds the relay path and private launch context. External configuration adds only a public connection ID and restrictions, never a credential; see [External MCP connections](external-mcp.md).
 
 ## Delivery to agents
 
@@ -23,12 +23,14 @@ agent ──stdio──▶ exec-mcp ──<data_root>/mcp.sock──▶ execd MC
 | Codex | `-c mcp_servers.exec.{command,args,env_vars}` per launch | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | Claude Code | SDK `mcpServers.exec` (`type: stdio`) | same |
 | ACP agents (Copilot, Grok, Kimi) | stdio server on `newSession` and `resumeSession` | same |
-| OpenCode | `OPENCODE_CONFIG_CONTENT` `mcp.servers.exec` (`type: local`) | same |
+| OpenCode | Authenticated private API `POST /mcp` named `exec` (`type: local`); its environment, including any capability, goes only to that child | `packages/core/src/harness-host/packs/opencode/execMcp.ts` |
 | Pi | Core owns the SDK MCP client and `exec-mcp` child; a bundled extension forwards tools over a private inherited control channel | `packages/core/src/harness-host/packs/pi/` |
 | CLI agents (Antigravity, Copilot, Qwen, Grok, Command Code) | user-wide `mcp add exec <path>`, once per execd process | `exec-domain/src/mcp_registration.rs` |
 | Cursor (terminal) | `.cursor/mcp.json` `exec` -> `exec-mcp` on the terminal's PATH | `exec-domain/src/pty/browser_mcp_config.rs` |
 
 execd receives `EXEC_MCP_COMMAND` (stub path) and `EXEC_MCP_SOCKET` from the app and passes them to every agent it launches.
+OpenCode starts every MCP server with its own environment, so no Exec value is placed there.
+A saved third-party server therefore never inherits Exec's capability.
 The stub falls back to Exec's standard data directory when `EXEC_MCP_SOCKET` is absent.
 
 ## Wire
@@ -45,7 +47,8 @@ The stub falls back to Exec's standard data directory when `EXEC_MCP_SOCKET` is 
 
 ## Tool descriptor
 
-`name` (`<group>_<verb>`, lowercase), `title?`, `description`, `inputSchema` (object), `effect` (`read` | `write` | `external`), `timeoutMs?` (default 15 s, at most 120 s), `maxInFlight?`.
+`name` (`<group>_<verb>`, lowercase), `title?`, `description`, `inputSchema` (object), `effect` (`read` | `write` | `external`), `timeoutMs?` (default 15 s, at most 120 s), `maxInFlight?`, `class?` (`call` by default, or `parked`).
+A `parked` tool blocks for a long time doing nothing, such as waiting for a message, so it draws from its own pool and never takes an in-flight slot.
 Agents see `effect` as `readOnlyHint` and `openWorldHint`.
 Fields are additive: new ones are optional, and an unknown error code reads as `internal`.
 
@@ -63,7 +66,7 @@ Fields are additive: new ones are optional, and an unknown error code reads as `
 
 ## Limits
 
-64 sessions, 8 calls in flight per session, 64 in total, per-tool `maxInFlight`, 256 KiB of text and 640 KiB of base64 image per result, 2 s handshake, 5 s write timeout.
+256 sessions, 8 calls in flight per session, 64 in total, per-tool `maxInFlight`, 256 parked calls in total and 1 per session (apart from the 64), 256 KiB of text and 640 KiB of base64 image per result, 2 s handshake, 5 s write timeout.
 The app runs at most 8 calls at once and answers `busy` beyond that.
 
 ## Daemon wire frames (app <-> execd, native shell connection only)
@@ -125,15 +128,64 @@ and deadline. Accepted terminal reports stop the exact managed parent,
 cancel outstanding children when required, and revoke its capability.
 
 Internal worker delegation stays behind the owned Run operations
-`run_delegation_status`, `run_list_workers`, `run_acknowledge`, and
+`run_list_workers`, `run_acknowledge`, and
 `run_resume_wakes`. The SessionService start, status, prompt, and stop interfaces
 are internal lifecycle operations; they do not publish external client tools.
 Parent reports and shutdown wait on the durable child state, with bounded
 admission, cancellation, and retry policies.
 
-The later external MCP slice is excluded: public clients and tools, client
-grants, V66, MCP Settings, external standalone Runs, and terminal-agent Loop
-execution are not part of this contract.
+External clients, approved connection grants, MCP Settings and external swarm
+control Runs are defined in [External MCP connections](external-mcp.md).
+External terminal-agent Loop execution remains outside this contract.
+
+## Internal orchestration scopes
+
+A conversation capability also records which orchestration tools its session may use, decided once when the session is admitted.
+The hub compares the stored value and nothing else, so a tool argument can never raise it.
+
+| Access | Sees and may call |
+| :--- | :--- |
+| `none` | No orchestration tool. Task threads, Canvas sessions, and sessions that are not part of a tree. |
+| `member` | The tools whose scope is `orchestration_member`. |
+| `delegate` | Every orchestration tool: `orchestration_member` and `orchestration_delegate`. |
+| `readback` | Only `orchestration_send`, so a finished worker can repeat its own result for ten minutes. |
+
+`permits` decides both what `tools/list` shows and what `tools/call` accepts.
+A local user process and a Canvas session never reach an orchestration tool.
+A session keeps the access it was verified with, so when a finished worker's capability moves to `readback` every open session that saw the old access loses its tools at once, and only a new session sees `readback`.
+
+### Swarm tools
+
+| Tool | Scope | Class | What it does |
+| :--- | :--- | :--- | :--- |
+| `orchestration_send` | member | call | Message the parent (`to: "parent"`) or an agent the caller started (its name, its path, or `"children"`). A result is `kind: "result"` with an `outcome`. For an isolated worker Exec commits the worker's worktree and records the commit with the result. Without a `key`, the key is a hash of the content, so an exact repeat of a call whose reply was lost returns the first receipt. |
+| `orchestration_status` | member | call | The caller, its parent, the agents below it with the state each is in, and its inbox as envelopes. `since` is the cursor of the last call and acknowledges up to it. More children than a page holds come as one digest row per state, and `path` with `state` and `page` reads one state 50 rows at a time. `include: ["messages"]` reads the audit stream of the subtree without acknowledging anything. |
+| `orchestration_report` | member | call | Read a result that was kept whole as a report, up to 12000 characters a call: `{id, offset?}` returns `{id, from, chars, sha256, offset, text, nextOffset?}`. Only an agent of the report's Run can read it; an unknown id, another Run's report, and a report that went with its Run are all `not_found`. |
+| `orchestration_wait` | member | parked | Wait, using no tokens, until a message arrives, a person writes, or the time is up (1 to 30 seconds, 20 by default). It returns who wrote and what kind, never the text. It returns at once while any message is unread, so read with `orchestration_status` and pass its cursor as `since` first. |
+| `orchestration_catalog` | delegate | call | Whether Swarm is on (`swarm: { enabled, reason }`, where `reason` is `off_for_this_chat` or `off_in_settings` when it is not), then roles, which agents are ready for each, how much room there is to start more, and the rules for on-the-fly workers. Advice, never a reservation. It stays callable when Swarm is off. |
+| `orchestration_delegate` | delegate | call | Start 1 to 64 agents (refused with `swarm_off` while the chat's Swarm switch is off; work already started keeps running), each by `role` or by `spec`, shared or in an isolated worktree. All or nothing, and an exact repeat returns the original receipts. An item that cannot run yet is `queued` or `blocked` with the reason. |
+| `orchestration_stop` | delegate | call | Stop an agent the caller started and everything below it, or interrupt only its current turn. The intent is committed first and the daemon finishes the teardown, also after a restart. |
+| `orchestration_lease` | delegate | call | Take, give up, or read the lease that lets one agent write in the caller's worktree. `action: "promote"` with `winnerPath` stops the race, applies the winner's changes to the caller's worktree, and removes every isolated worktree. |
+
+Every tool acts as the verified conversation, never as a name in an argument.
+Arguments are decoded strictly: an unknown field is refused by name, and a wrong value names its path, such as `items[2].task`.
+A refusal is a `tool_failed` error whose `details` hold the stable `code`, whether `retryable` is true, and any extra facts such as the `field` that was wrong or the `budgetLeft`.
+
+A session reads guidance when it connects: a `member` reads what every agent in a tree needs, and a `delegate` reads that and what a lead adds (`Provider::instructions_for`).
+The exact text is in `planning/technical-prds/2026-10-20-swarm/skills-ledger.md` and is pinned by a test.
+
+A worker in an isolated worktree is granted that worktree by the daemon's file authorizations (`authorize_studio_mcp`, `authorize_studio_worktrees`, and `authorize_studio_worktree` with `conversation_id`), and no other.
+It cannot name the chat's worktree, and the path is checked to sit under the daemon's own `.rsi` folder before it is granted.
+A delegated Codex worker that may change files runs in Codex's `workspace-write` sandbox with approval `on-request`, so its edits inside its own worktree do not wait for a person and anything beyond the sandbox is still put to one.
+A read-only worker keeps the `read-only` sandbox, and a person's own chat keeps Codex's defaults.
+
+### Unread trailer
+
+A session with `member` or `delegate` access is told when messages wait for it without polling.
+After a successful call, the hub asks the authority how many messages are unread for that conversation (`unread_messages`, which an authority with no inbox leaves at `None`).
+When the count differs from the last one that session was told, the result gains one extra text block, `inbox: N unread`.
+An unchanged count adds nothing, so a quiet inbox costs no tokens.
+A failed call, a session with no access, a `readback` session, a Canvas session, and a local user process never get the trailer.
 
 ## Exec Canvas v1
 
@@ -446,7 +498,7 @@ from MCP arguments/hello. Missing or mismatched account denies Canvas calls.
 `ServerTransportFrame::ToolCall` gains optional `context: WireToolContext` with
 serde default/omit-none for old native-provider compatibility. The frame is
 authenticated native channel data; no webview operation accepts this DTO.
-AppLink stores at most the hub's 64 live sessions of bounded hello workspace
+AppLink stores at most the hub's 256 live sessions of bounded hello workspace
 hints, discards hints on session end/connection replacement, and attaches context
 at each call. It refuses overflow instead of evicting live session metadata.
 An admitted session without a workspace hint differs from an unknown/refused
@@ -513,20 +565,21 @@ fn still_valid_canvas(&self, _scope: &CanvasScope) -> bool { false }
 fn session_ended_canvas(&self, _scope: &CanvasScope) {}
 ```
 
-`Hub::authorizes(&self, principal: &Principal) -> bool` repeats the existing
-authority checks for a retained native call: LocalUser passes; Conversation
-requires still_valid; Canvas requires still_valid_canvas. Scoped principals fail
-closed without the hub's current authority. Reuse that owner without exposing
-its authority handle, creating a second grant registry or changing tool policy.
+`Hub::authorizes` repeats current identity checks. Production authorities deny
+unpaired LocalUser access; Conversation and Canvas require their live authority,
+and ExternalClient requires its current grant/session. Retained native effects
+use `Hub::authorizes_tool` to repeat tool policy and inherited ceilings as well.
+Scoped principals fail closed without the hub's current authority.
 
 Existing `verify`/`still_valid` conversation behavior stays unchanged. Hello
 identification first tries Canvas verification, then existing conversation
 verification. A required Canvas-only hello accepts only the verified Canvas
 principal. An unverified supplied token fails rather than becoming LocalUser.
-Call authorization matches all three principals exhaustively. A Canvas principal
+Call authorization matches all principals exhaustively. A Canvas principal
 sees/calls only registered, curated `canvas_` descriptors with no LoopRun scope;
 it cannot reach browser, computer, memory, loop, filesystem or eval tools. Existing
-LocalUser/Conversation policy remains unchanged. Provider authorization further
+Managed Conversation and fixed Canvas scope semantics remain intact, with
+external-child ceilings applied where present. Provider authorization further
 restricts every Canvas operation to its exact project/thread/run binding.
 
 When a verified Canvas hub connection ends, the hub invokes the narrow
@@ -541,7 +594,7 @@ Execd owns one in-memory registry of at most 16 active Canvas grants, matching
 `MAX_ACTIVE_SCOPED_SESSIONS`. Issue a random 32-byte opaque token, retain only its
 SHA-256 plus scope/expiry, and pass the plaintext once through the existing
 `SessionCreateRequest.mcp_token` child-environment field. No signing protocol,
-SQLite table, hidden conversation, file channel or token persistence is needed.
+SQLite table, hidden conversation or token persistence is needed.
 The token is never Debug-formatted, logged, returned to UI or resumed.
 
 Each grant binds the exact authenticated account epoch, owned repository thread,
@@ -634,8 +687,8 @@ the host also fences the active run before candidate commit.
 
 Desktop `handles_core_unary` explicitly excludes internal Studio authorization
 operations, although they remain generated core operations for native use. The
-daemon's request admission also requires `supports_native_session`, Shell access
-and the exact currently attached native connection. Remote/delegated/file-channel
+daemon's request admission also requires `supports_native_session`
+and the exact currently attached native connection. Remote
 requests cannot call them. Test both boundaries; a UI-supplied call id grants no
 access even if it names a pending call. Thread/worktree hints are resolved only
 after pending-call authorization, never before it.
@@ -654,8 +707,9 @@ select an arbitrary first entry. Refuse unknown tools and malformed arguments.
 
 Recheck the current account and live grant/conversation binding. The result is
 `{worktrees:[{thread_id,worktree_path,roots}],account_epoch}` with at most 200
-owned active repository threads. LocalUser may discover a closed target or list
-canvases without a hello workspace hint. Canvas/Conversation principals narrow
+owned active repository threads. Internal LocalUser discovery helpers remain
+available to trusted embedded fixtures; unpaired production sessions cannot call
+them. ExternalClient discovery narrows to its approved checkout. Canvas/Conversation principals narrow
 to their verified thread before any store query or root resolution. Native
 rechecks each canonical root and all path segments before scanning
 `canvases/*/canvas.json`, capped at 200 canvases; Canvas results additionally
@@ -896,7 +950,10 @@ safe Debug without the capability value. Diagnostic redaction recognizes quoted
 JSON MCP token keys and removes known launch secrets even when echoed without
 a key. OpenCode child stdout/stderr passes the bounded redactor before logging;
 its per-create helper forwards request.mcpToken explicitly. Resume never reuses
-a Canvas capability. HelloFrame likewise keeps serde serialization but uses safe Debug that never
+a Canvas capability.
+A resume of the person's own chat carries a freshly issued conversation capability, so a reattached agent keeps its Exec tools.
+It is issued only when no process is still attached, because issuing replaces the previous secret.
+HelloFrame likewise keeps serde serialization but uses safe Debug that never
 prints its token, including enclosing wire frames. No real vendor credential
 echo was observed; retained
 synthetic fail-before-fix regressions prove these privacy boundaries.

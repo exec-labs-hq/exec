@@ -19,8 +19,8 @@ fn fixture() -> Store {
              INSERT INTO threads(
                id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path
              ) VALUES('thread-1','repository-1','user-1','Thread',10,1,1,'main','/tmp/exec-thread');
-             INSERT INTO worktree_write_lease_fences(thread_id,next_fence)
-             VALUES('thread-1',23);",
+             INSERT INTO worktree_write_lease_fences(worktree_key,last_fence,updated_at_ms)
+             VALUES('thread-1',23,1);",
         )
         .expect("fixture rows");
     store
@@ -137,7 +137,7 @@ fn thread_worktree_snapshot(store: &Store) -> ThreadWorktreeSnapshot {
         .expect("lease count");
     let fence = connection
         .query_row(
-            "SELECT COUNT(*),next_fence FROM worktree_write_lease_fences WHERE thread_id='thread-1'",
+            "SELECT COUNT(*),last_fence FROM worktree_write_lease_fences WHERE worktree_key='thread-1'",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

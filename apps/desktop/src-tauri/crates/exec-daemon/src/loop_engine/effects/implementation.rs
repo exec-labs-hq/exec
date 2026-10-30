@@ -69,12 +69,19 @@ impl SessionEffects for DaemonSessionEffects {
     ) -> Result<Reservation, StartFailure> {
         let gone =
             |detail: &str| StartFailure::new(PauseCode::WorkspaceRemoved, detail.to_string());
-        let loop_id = loop_id.ok_or_else(|| gone("the start names no Loop"))?;
-        let thread = self
-            .store
-            .loop_workspace(user_id, thread_id, loop_id)
-            .map_err(internal)?
-            .ok_or_else(|| gone("the work tree was archived or removed"))?;
+        let thread = match loop_id {
+            Some(loop_id) => self
+                .store
+                .loop_workspace(user_id, thread_id, loop_id)
+                .map_err(internal)?
+                .ok_or_else(|| gone("the work tree was archived or removed"))?,
+            None => self
+                .store
+                .thread(user_id, thread_id)
+                .map_err(internal)?
+                .filter(|thread| thread.state == "active")
+                .ok_or_else(|| gone("the work tree was archived or removed"))?,
+        };
         if !Path::new(&thread.worktree_path).is_dir() {
             return Err(gone("the work tree folder is gone"));
         }
@@ -179,9 +186,9 @@ impl SessionEffects for DaemonSessionEffects {
                 request.model_id.clone(),
                 request.title.clone(),
                 request.conversation_id.clone(),
-                None,
                 request.planning_request.clone(),
                 Some(request.capability.clone()),
+                None,
             ))
             .map(|_| ())
             .map_err(|error| host_failure(error, PauseCode::AgentSpawnFailed))
@@ -210,6 +217,7 @@ impl SessionEffects for DaemonSessionEffects {
             user_id.to_string(),
             conversation_id.to_string(),
             text.to_string(),
+            ContentOrigin::HumanProvided,
             effort.map(str::to_string),
         );
         match self

@@ -192,8 +192,8 @@ const runtime: TerminalRuntime = {
       throw error;
     }
   },
-  async close(wireId: string): Promise<void> {
-    try { await ptyClose(wireId); } finally {
+  async close(wireId: string, how = 'terminate'): Promise<void> {
+    try { if (how === 'terminate') await ptyClose(wireId); } finally {
       listenerCleanup.get(wireId)?.();
       listenerCleanup.delete(wireId);
     }

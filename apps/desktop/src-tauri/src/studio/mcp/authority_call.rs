@@ -60,27 +60,27 @@ pub(super) async fn authorize(
 
 pub(super) fn recheck(state: &Arc<StudioState>, target: Target, epoch: u64) -> Recheck {
     let state = state.clone();
-    Arc::new(move |deadline| {
+    super::work::retain(Arc::new(move |deadline| {
         let (state, target) = (state.clone(), target.clone());
         boxed(async move {
             authorize(&state, &target, deadline, epoch)
                 .await
                 .map(|_| ())
         })
-    })
+    }))
 }
 
 /// Recheck for calls whose authority is the worktree listing (`canvas_list`): the same daemon operation again.
 pub(super) fn recheck_worktrees(state: &Arc<StudioState>, call_id: String, epoch: u64) -> Recheck {
     let state = state.clone();
-    Arc::new(move |deadline| {
+    super::work::retain(Arc::new(move |deadline| {
         let (state, call_id) = (state.clone(), call_id.clone());
         boxed(async move {
             worktrees(&state, &call_id, deadline, epoch)
                 .await
                 .map(|_| ())
         })
-    })
+    }))
 }
 
 #[derive(Deserialize)]

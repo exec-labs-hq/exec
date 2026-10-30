@@ -29,8 +29,7 @@ let reopenVersion = 0;
 const original = newCanvasTab({ projectId: 'cp_1', slug: 'landing', threadId: 'a', title: 'Landing' });
 
 function Harness({ account = 'one' }: { account?: string }) {
-  tabs = useWorkspaceTabsRuntime({ navigation: { setRouteDirect: vi.fn(), setActiveTaskConversationId: vi.fn() },
-    workspace: { setValue: vi.fn() } });
+  tabs = useWorkspaceTabsRuntime({ navigation: { setRouteDirect: vi.fn(), setActiveTaskConversationId: vi.fn() } });
   documents = useConsoleDocumentRuntime({
     composer: {}, conversation: { isCanvasFocused: () => true, releaseCanvasPin: ports.release },
     root: { currentUser: { id: account }, workspace: {}, voice: { actions: { release: vi.fn() } },

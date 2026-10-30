@@ -7,6 +7,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'agent_session_resume', area: 'agent_sessions', lane: 'unary' },
   { name: 'archive_task_conversation', area: 'tasks', lane: 'unary' },
   { name: 'authorize_document_path', area: 'filesystem', lane: 'unary' },
+  { name: 'authorize_mcp_tool', area: 'filesystem', lane: 'unary' },
   { name: 'authorize_studio_mcp', area: 'filesystem', lane: 'unary' },
   { name: 'authorize_studio_worktree', area: 'filesystem', lane: 'unary' },
   { name: 'authorize_studio_worktrees', area: 'filesystem', lane: 'unary' },
@@ -30,6 +31,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'exec_notification_summary', area: 'notifications', lane: 'unary' },
   { name: 'exec_reconcile_notifications', area: 'notifications', lane: 'unary' },
   { name: 'exec_resolve_notification_target', area: 'notifications', lane: 'unary' },
+  { name: 'finish_mcp_work', area: 'filesystem', lane: 'unary' },
   { name: 'get_file_metadata', area: 'filesystem', lane: 'unary' },
   { name: 'get_operation', area: 'operation', lane: 'unary' },
   { name: 'get_repository_defaults', area: 'workspace_paths', lane: 'unary' },
@@ -74,6 +76,10 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'loop_run_list', area: 'loops', lane: 'unary' },
   { name: 'loop_run_start', area: 'loops', lane: 'unary' },
   { name: 'loop_save', area: 'loops', lane: 'unary' },
+  { name: 'mcp_client_config', area: 'mcp_clients', lane: 'unary' },
+  { name: 'mcp_client_create', area: 'mcp_clients', lane: 'unary' },
+  { name: 'mcp_client_list', area: 'mcp_clients', lane: 'unary' },
+  { name: 'mcp_client_revoke', area: 'mcp_clients', lane: 'unary' },
   { name: 'memory_archive', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_approve', area: 'memory', lane: 'unary' },
   { name: 'memory_candidate_dismiss', area: 'memory', lane: 'unary' },
@@ -112,12 +118,12 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'memory_trajectory_skip', area: 'memory', lane: 'unary' },
   { name: 'memory_update', area: 'memory', lane: 'unary' },
   { name: 'open_path_external', area: 'filesystem', lane: 'unary' },
-  { name: 'orchestration_ask_parent', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_builtin_roles', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_delegation_catalog', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_children_page', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_delete_role', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_delete_skill', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_get_settings', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_get_swarm', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_get_thread', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_install_skills', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_known_models', area: 'orchestration', lane: 'unary' },
@@ -126,23 +132,23 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'orchestration_list_roles', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_skill_files', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_list_skills', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_messages_list', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_publish_skill', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_raise_run_budget', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_read_skill', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_read_skill_file', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_report_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_retry_worker', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_save_adhoc_as_role', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_save_role', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_save_skill', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_send_worker_message', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_send', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_set_swarm', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_skill_status', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_start_delegated_worker', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_start_ephemeral_worker', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_start_terminal_worker', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_start_worker', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_stop_preview', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_stop_scope', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_stop_worker', area: 'orchestration', lane: 'unary' },
-  { name: 'orchestration_thread_agents', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_thread_session_seen', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_thread_sessions', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_update_settings', area: 'orchestration', lane: 'unary' },
   { name: 'organization_archive', area: 'cloud', lane: 'unary' },
   { name: 'organization_bootstrap', area: 'cloud', lane: 'unary' },
@@ -177,12 +183,12 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'resolve_workspace_file_link', area: 'filesystem', lane: 'unary' },
   { name: 'restore_archived_task', area: 'repository_operations', lane: 'unary' },
   { name: 'restore_markdown_file', area: 'filesystem', lane: 'unary' },
+  { name: 'retain_mcp_work', area: 'filesystem', lane: 'unary' },
   { name: 'reveal_path', area: 'filesystem', lane: 'unary' },
   { name: 'reveal_workspace_entry', area: 'filesystem', lane: 'unary' },
   { name: 'review_plan_list', area: 'reviews', lane: 'unary' },
   { name: 'review_workspace_list', area: 'reviews', lane: 'unary' },
   { name: 'run_acknowledge', area: 'orchestration', lane: 'unary' },
-  { name: 'run_delegation_status', area: 'orchestration', lane: 'unary' },
   { name: 'run_list_workers', area: 'orchestration', lane: 'unary' },
   { name: 'run_resume_wakes', area: 'orchestration', lane: 'unary' },
   { name: 'search_large_file', area: 'filesystem', lane: 'unary' },
@@ -209,6 +215,10 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'terminal_agent_set_executable', area: 'terminal_agents', lane: 'unary' },
   { name: 'terminal_agent_test_draft', area: 'terminal_agents', lane: 'unary' },
   { name: 'trash_workspace_entry', area: 'filesystem', lane: 'unary' },
+  { name: 'user_mcp_server_list', area: 'user_mcp_servers', lane: 'unary' },
+  { name: 'user_mcp_server_remove', area: 'user_mcp_servers', lane: 'unary' },
+  { name: 'user_mcp_server_reset', area: 'user_mcp_servers', lane: 'unary' },
+  { name: 'user_mcp_server_upsert', area: 'user_mcp_servers', lane: 'unary' },
   { name: 'write_file', area: 'filesystem', lane: 'unary' },
 ] as const;
 
@@ -220,6 +230,7 @@ export type CoreOperationName =
   | 'agent_session_resume'
   | 'archive_task_conversation'
   | 'authorize_document_path'
+  | 'authorize_mcp_tool'
   | 'authorize_studio_mcp'
   | 'authorize_studio_worktree'
   | 'authorize_studio_worktrees'
@@ -243,6 +254,7 @@ export type CoreOperationName =
   | 'exec_notification_summary'
   | 'exec_reconcile_notifications'
   | 'exec_resolve_notification_target'
+  | 'finish_mcp_work'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -287,6 +299,10 @@ export type CoreOperationName =
   | 'loop_run_list'
   | 'loop_run_start'
   | 'loop_save'
+  | 'mcp_client_config'
+  | 'mcp_client_create'
+  | 'mcp_client_list'
+  | 'mcp_client_revoke'
   | 'memory_archive'
   | 'memory_candidate_approve'
   | 'memory_candidate_dismiss'
@@ -325,12 +341,12 @@ export type CoreOperationName =
   | 'memory_trajectory_skip'
   | 'memory_update'
   | 'open_path_external'
-  | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
-  | 'orchestration_delegation_catalog'
+  | 'orchestration_children_page'
   | 'orchestration_delete_role'
   | 'orchestration_delete_skill'
   | 'orchestration_get_settings'
+  | 'orchestration_get_swarm'
   | 'orchestration_get_thread'
   | 'orchestration_install_skills'
   | 'orchestration_known_models'
@@ -339,23 +355,23 @@ export type CoreOperationName =
   | 'orchestration_list_roles'
   | 'orchestration_list_skill_files'
   | 'orchestration_list_skills'
+  | 'orchestration_messages_list'
   | 'orchestration_publish_skill'
+  | 'orchestration_raise_run_budget'
   | 'orchestration_read_skill'
   | 'orchestration_read_skill_file'
-  | 'orchestration_report_worker'
   | 'orchestration_retry_worker'
+  | 'orchestration_save_adhoc_as_role'
   | 'orchestration_save_role'
   | 'orchestration_save_skill'
-  | 'orchestration_send_worker_message'
+  | 'orchestration_send'
+  | 'orchestration_set_swarm'
   | 'orchestration_skill_status'
-  | 'orchestration_start_delegated_worker'
-  | 'orchestration_start_ephemeral_worker'
-  | 'orchestration_start_terminal_worker'
-  | 'orchestration_start_worker'
   | 'orchestration_stop_preview'
   | 'orchestration_stop_scope'
   | 'orchestration_stop_worker'
-  | 'orchestration_thread_agents'
+  | 'orchestration_thread_session_seen'
+  | 'orchestration_thread_sessions'
   | 'orchestration_update_settings'
   | 'organization_archive'
   | 'organization_bootstrap'
@@ -390,12 +406,12 @@ export type CoreOperationName =
   | 'resolve_workspace_file_link'
   | 'restore_archived_task'
   | 'restore_markdown_file'
+  | 'retain_mcp_work'
   | 'reveal_path'
   | 'reveal_workspace_entry'
   | 'review_plan_list'
   | 'review_workspace_list'
   | 'run_acknowledge'
-  | 'run_delegation_status'
   | 'run_list_workers'
   | 'run_resume_wakes'
   | 'search_large_file'
@@ -422,6 +438,10 @@ export type CoreOperationName =
   | 'terminal_agent_set_executable'
   | 'terminal_agent_test_draft'
   | 'trash_workspace_entry'
+  | 'user_mcp_server_list'
+  | 'user_mcp_server_remove'
+  | 'user_mcp_server_reset'
+  | 'user_mcp_server_upsert'
   | 'write_file'
 ;
 
@@ -433,6 +453,7 @@ export type UnaryOperationName =
   | 'agent_session_resume'
   | 'archive_task_conversation'
   | 'authorize_document_path'
+  | 'authorize_mcp_tool'
   | 'authorize_studio_mcp'
   | 'authorize_studio_worktree'
   | 'authorize_studio_worktrees'
@@ -452,6 +473,7 @@ export type UnaryOperationName =
   | 'exec_notification_summary'
   | 'exec_reconcile_notifications'
   | 'exec_resolve_notification_target'
+  | 'finish_mcp_work'
   | 'get_file_metadata'
   | 'get_operation'
   | 'get_repository_defaults'
@@ -489,6 +511,10 @@ export type UnaryOperationName =
   | 'loop_run_list'
   | 'loop_run_start'
   | 'loop_save'
+  | 'mcp_client_config'
+  | 'mcp_client_create'
+  | 'mcp_client_list'
+  | 'mcp_client_revoke'
   | 'memory_archive'
   | 'memory_candidate_approve'
   | 'memory_candidate_dismiss'
@@ -527,12 +553,12 @@ export type UnaryOperationName =
   | 'memory_trajectory_skip'
   | 'memory_update'
   | 'open_path_external'
-  | 'orchestration_ask_parent'
   | 'orchestration_builtin_roles'
-  | 'orchestration_delegation_catalog'
+  | 'orchestration_children_page'
   | 'orchestration_delete_role'
   | 'orchestration_delete_skill'
   | 'orchestration_get_settings'
+  | 'orchestration_get_swarm'
   | 'orchestration_get_thread'
   | 'orchestration_install_skills'
   | 'orchestration_known_models'
@@ -541,23 +567,23 @@ export type UnaryOperationName =
   | 'orchestration_list_roles'
   | 'orchestration_list_skill_files'
   | 'orchestration_list_skills'
+  | 'orchestration_messages_list'
   | 'orchestration_publish_skill'
+  | 'orchestration_raise_run_budget'
   | 'orchestration_read_skill'
   | 'orchestration_read_skill_file'
-  | 'orchestration_report_worker'
   | 'orchestration_retry_worker'
+  | 'orchestration_save_adhoc_as_role'
   | 'orchestration_save_role'
   | 'orchestration_save_skill'
-  | 'orchestration_send_worker_message'
+  | 'orchestration_send'
+  | 'orchestration_set_swarm'
   | 'orchestration_skill_status'
-  | 'orchestration_start_delegated_worker'
-  | 'orchestration_start_ephemeral_worker'
-  | 'orchestration_start_terminal_worker'
-  | 'orchestration_start_worker'
   | 'orchestration_stop_preview'
   | 'orchestration_stop_scope'
   | 'orchestration_stop_worker'
-  | 'orchestration_thread_agents'
+  | 'orchestration_thread_session_seen'
+  | 'orchestration_thread_sessions'
   | 'orchestration_update_settings'
   | 'organization_archive'
   | 'organization_bootstrap'
@@ -584,12 +610,12 @@ export type UnaryOperationName =
   | 'resolve_workspace_file_link'
   | 'restore_archived_task'
   | 'restore_markdown_file'
+  | 'retain_mcp_work'
   | 'reveal_path'
   | 'reveal_workspace_entry'
   | 'review_plan_list'
   | 'review_workspace_list'
   | 'run_acknowledge'
-  | 'run_delegation_status'
   | 'run_list_workers'
   | 'run_resume_wakes'
   | 'search_large_file'
@@ -612,6 +638,10 @@ export type UnaryOperationName =
   | 'terminal_agent_set_executable'
   | 'terminal_agent_test_draft'
   | 'trash_workspace_entry'
+  | 'user_mcp_server_list'
+  | 'user_mcp_server_remove'
+  | 'user_mcp_server_reset'
+  | 'user_mcp_server_upsert'
   | 'write_file'
 ;
 

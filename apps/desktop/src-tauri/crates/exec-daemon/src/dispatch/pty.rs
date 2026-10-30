@@ -73,6 +73,7 @@ pub(crate) fn dispatch_stream(
                 services.ptys.clone(),
                 services.store.clone(),
                 services.terminal_agents.clone(),
+                super::pty_user_mcp::capability(services, context),
             ))?;
             to_json(&())
         }
@@ -90,6 +91,7 @@ pub(crate) fn dispatch_stream(
                 services.ptys.clone(),
                 services.store.clone(),
                 services.agent_sessions.clone(),
+                super::pty_user_mcp::capability(services, context),
             ))?;
             to_json(&())
         }

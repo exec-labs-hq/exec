@@ -32,11 +32,45 @@ pub async fn stop_worker(
         .await?
         .ok_or_else(worker_unavailable)?;
 
+    if scope.interface_mode == "external" {
+        let stop_store = store.clone();
+        let stop_user = user_id.clone();
+        let stop_worker = worker_id.clone();
+        let generation = scope.generation;
+        let closed = blocking(move || {
+            stop_store.close_external_session_for_worker(
+                &stop_user,
+                &stop_worker,
+                generation,
+                now_ms(),
+            )
+        })
+        .await?;
+        if !closed {
+            return Err(worker_unavailable());
+        }
+        notify_changed_with_sink(events, &scope.thread_id);
+        return Ok(());
+    }
+
     // A durable stop is already recorded by the caller. Native cleanup must
     // succeed before the attempt is terminal, including tombstoned workspaces.
+    if scope.attempt_state != "admitting"
+        && scope.terminal_slot_id.is_none()
+        && scope.conversation_id.is_none()
+    {
+        return Err(ServiceError::new(
+            "worker_stop_unconfirmed",
+            "Exec could not confirm that the coding agent stopped. Try again.",
+            true,
+        ));
+    }
     if scope.interface_mode == "terminal" {
         if let Some(slot) = scope.terminal_slot_id.clone() {
-            manager.close_supervised(&slot);
+            let close_manager = manager.clone();
+            tokio::task::spawn_blocking(move || close_manager.close_supervised_confirmed(&slot))
+                .await
+                .map_err(|_| ServiceError::internal())??;
         }
     } else if let Some(conversation_id) = scope.conversation_id.clone() {
         let durable = store
@@ -53,15 +87,19 @@ pub async fn stop_worker(
                 crate::harness_host::runtime::close_conversation_for_durable_stop(
                     runtime.clone(),
                     user_id.clone(),
-                    conversation_id,
+                    conversation_id.clone(),
                 )
                 .await
             } else {
-                close_conversation_for_archive(runtime.clone(), user_id.clone(), conversation_id)
-                    .await
+                close_conversation_for_archive(
+                    runtime.clone(),
+                    user_id.clone(),
+                    conversation_id.clone(),
+                )
+                .await
             }
         };
-        tokio::time::timeout(
+        let acknowledgement = tokio::time::timeout(
             std::time::Duration::from_millis(STOP_TIMEOUT_MS as u64),
             close,
         )
@@ -73,19 +111,19 @@ pub async fn stop_worker(
                 true,
             )
         })??;
+        if acknowledgement.session_id.as_deref() != Some(conversation_id.as_str()) {
+            return Err(ServiceError::new(
+                "worker_stop_unconfirmed",
+                "Exec could not confirm that the coding agent stopped. Try again.",
+                true,
+            ));
+        }
     }
     let settle_store = store.clone();
     let settle_worker = worker_id.clone();
     let generation = scope.generation;
     blocking(move || {
-        settle_store.cancel_worker_question(&settle_worker, generation, now_ms())?;
-        settle_store.settle_worker_attempt(
-            &settle_worker,
-            generation,
-            "stopped",
-            Some("user_stopped"),
-            now_ms(),
-        )
+        settle_store.settle_confirmed_worker_stop(&settle_worker, generation, now_ms())
     })
     .await?;
 
@@ -93,12 +131,8 @@ pub async fn stop_worker(
     Ok(())
 }
 
-/// Settle every active worker attached to a cancelled conversation.
-///
-/// The database transition happens before session teardown, so a slow or
-/// failed vendor interrupt cannot leave the Console claiming that cancelled
-/// work is still running. Teardown remains best-effort after that durable
-/// boundary because it cannot make a stopped attempt live again.
+/// Stop every active worker attached to a cancelled conversation.
+/// Failed teardown leaves the attempt and lease intact for a durable retry.
 pub async fn stop_workers_for_conversation(
     events: &dyn EventSink,
     runtime: Arc<HarnessHostRuntime>,
@@ -106,21 +140,15 @@ pub async fn stop_workers_for_conversation(
     manager: Arc<PtyManager>,
     user_id: String,
     conversation_id: String,
-) -> Result<Vec<crate::store::orchestration::SettledConversationWorker>, ServiceError> {
-    let settle_store = store.clone();
-    let settle_user = user_id.clone();
-    let settle_conversation = conversation_id;
-    let settled = blocking(move || {
-        settle_store.settle_active_workers_for_conversation(
-            &settle_user,
-            &settle_conversation,
-            now_ms(),
-        )
+) -> Result<Vec<crate::store::orchestration::ConversationWorker>, ServiceError> {
+    let lookup_store = store.clone();
+    let lookup_user = user_id.clone();
+    let workers = blocking(move || {
+        lookup_store.active_workers_for_conversation(&lookup_user, &conversation_id)
     })
     .await?;
-
-    for worker in &settled {
-        if let Err(error) = stop_worker(
+    for worker in &workers {
+        stop_worker(
             events,
             runtime.clone(),
             store.clone(),
@@ -128,13 +156,7 @@ pub async fn stop_workers_for_conversation(
             user_id.clone(),
             worker.worker_id.clone(),
         )
-        .await
-        {
-            eprintln!(
-                "[orchestration] cancelled worker teardown failed for {}: {error:?}",
-                worker.worker_id
-            );
-        }
+        .await?;
     }
-    Ok(settled)
+    Ok(workers)
 }

@@ -24,6 +24,8 @@ interface WorkspaceTabBase<Kind extends string> {
  * exists, and the tab-strip `+` creates chat tabs only. */
 export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
   sessionId: string | null;
+  /** Display snapshot until a delegated managed conversation is available. */
+  workerOutcome?: TerminalWorkerOutcome;
   threadId: string | null;
   /** Every coding chat is a native Harness Host conversation. */
   harnessId: string | null;

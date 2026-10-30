@@ -17,7 +17,7 @@ use crate::boot::Daemon;
 use crate::services::Services;
 use crate::supervise::Shutdown;
 use crate::transport::connection::{
-    serve_authenticated, AuthenticatedConnection, ConnectionAccess, ConnectionIo, PrincipalSource,
+    serve_authenticated, AuthenticatedConnection, ConnectionIo, PrincipalSource,
 };
 use crate::transport::frame::{read_frame, write_frame};
 use crate::transport::random_connection_id;
@@ -189,41 +189,12 @@ fn authenticate<I: ConnectionIo>(
             Ok(Some(AuthenticatedConnection {
                 subscriber_id: connection_id.clone(),
                 connection_id,
-                access: ConnectionAccess::Shell,
                 principal: PrincipalSource::LocalSession,
                 initial_local_principal: principal,
                 session_epoch,
                 supports_native_session: true,
                 remote_test: false,
             }))
-        }
-        Ok(ClientTransportFrame::DelegationAuth { capability }) => {
-            if let Some(actor) = services
-                .delegations
-                .authenticate(&capability, services.now_ms())
-            {
-                let connection_id = random_connection_id();
-                Ok(Some(AuthenticatedConnection {
-                    subscriber_id: connection_id.clone(),
-                    connection_id,
-                    access: ConnectionAccess::Delegated(Box::new(actor)),
-                    principal: PrincipalSource::LocalSession,
-                    initial_local_principal: None,
-                    session_epoch: 0,
-                    supports_native_session: false,
-                    remote_test: false,
-                }))
-            } else {
-                reject(
-                    io,
-                    ServiceError::new(
-                        "unauthorized",
-                        "This worker capability was missing or invalid.",
-                        false,
-                    ),
-                )?;
-                Ok(None)
-            }
         }
         _ => {
             reject(

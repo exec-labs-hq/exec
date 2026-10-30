@@ -1,3 +1,4 @@
+import { McpSettingsPage } from '../mcp/public.js';
 import { AgentSettingsPage } from '../agents/public.js';
 import { ArchiveSettingsPage } from '../archive/ArchiveSettingsPage.js';
 import { GenerationSettingsPage } from '../generation/public.js';
@@ -50,6 +51,7 @@ export function SettingsSectionContent({
   onOpenNotification: (view: NotificationView) => void;
 }): React.JSX.Element {
   switch (activeTab) {
+    case 'mcp': return <McpSettingsPage />;
     case 'agents': return <AgentSettingsPage />;
     case 'generation': return <GenerationSettingsPage />;
     case 'archive': return <ArchiveSettingsPage />;

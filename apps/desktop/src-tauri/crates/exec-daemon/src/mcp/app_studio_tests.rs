@@ -6,6 +6,8 @@ use serde_json::json;
 
 #[path = "app_studio_canvas_effect_tests.rs"]
 mod canvas_effect_tests;
+#[path = "app_studio_isolated_tests.rs"]
+mod isolated_tests;
 #[path = "app_studio_scope_tests.rs"]
 mod scope_tests;
 #[path = "app_studio_test_support.rs"]
@@ -13,7 +15,7 @@ mod support;
 use support::{catalog, lab, lab_with, open_create, Hello, Hold, NATIVE};
 
 #[test]
-fn a_retained_local_call_carries_its_verified_principal_and_authorizes_its_owned_worktree() {
+fn a_retained_managed_call_carries_its_verified_principal_and_authorizes_its_owned_worktree() {
     let lab = lab();
     let held = open_create(&lab, "call-1");
     assert_eq!(
@@ -23,7 +25,7 @@ fn a_retained_local_call_carries_its_verified_principal_and_authorizes_its_owned
             .trusted_call(NATIVE, "call-1")
             .unwrap()
             .principal,
-        Principal::LocalUser
+        lab.principal
     );
     let value = lab
         .authorize(
@@ -125,7 +127,7 @@ fn the_worktree_must_be_an_owned_canonical_path_and_create_uses_only_its_explici
     let _hello = lab.hold(
         "hello",
         "canvas_open",
-        Principal::LocalUser,
+        lab.principal.clone(),
         json!({"create": {"title": "T"}}),
     );
     assert!(
@@ -134,7 +136,7 @@ fn the_worktree_must_be_an_owned_canonical_path_and_create_uses_only_its_explici
             json!({"call_id": "hello", "worktree": lab.worktree})
         )
         .is_ok(),
-        "hello workspace"
+        "authoritative managed workspace"
     );
     // Production order: a hello-workspace open must name EXACTLY the announced workspace; a different path or an
     // omitted one is refused as not_allowed before any ownership lookup.
@@ -150,7 +152,7 @@ fn the_worktree_must_be_an_owned_canonical_path_and_create_uses_only_its_explici
     let _read = lab.hold(
         "read",
         "canvas_read",
-        Principal::LocalUser,
+        lab.principal.clone(),
         json!({"canvas": "cp_test"}),
     );
     assert_eq!(
@@ -164,34 +166,47 @@ fn the_worktree_must_be_an_owned_canonical_path_and_create_uses_only_its_explici
 }
 
 #[test]
-fn a_matching_but_unowned_or_missing_workspace_reaches_the_ownership_lookup_and_is_unavailable() {
-    // The session announces ANOTHER account's checkout and the call names exactly it: the equality gate passes, so only
-    // the owned-canonical lookup can refuse it.
-    let foreign = lab_with(Hello::Foreign);
-    let _held = foreign.hold(
-        "hello",
-        "canvas_open",
+fn untrusted_hello_hints_cannot_rebind_a_managed_calls_owned_checkout() {
+    for hello in [Hello::Foreign, Hello::Absent] {
+        let lab = lab_with(hello);
+        let _held = lab.hold(
+            "hello",
+            "canvas_open",
+            lab.principal.clone(),
+            json!({"create": {"title": "T"}}),
+        );
+        assert!(lab
+            .authorize(
+                NATIVE,
+                json!({"call_id": "hello", "worktree": lab.worktree})
+            )
+            .is_ok());
+        assert_eq!(
+            lab.authorize(NATIVE, json!({"call_id": "hello", "worktree": lab.foreign})),
+            Err("not_allowed".into())
+        );
+        assert_eq!(
+            lab.authorize(NATIVE, json!({"call_id": "hello"})),
+            Err("not_allowed".into())
+        );
+    }
+}
+
+#[test]
+fn an_unpaired_local_caller_cannot_authorize_a_native_canvas_effect() {
+    let lab = lab();
+    let _held = lab.hold(
+        "unpaired",
+        "canvas_read",
         Principal::LocalUser,
-        json!({"create": {"title": "T"}}),
+        json!({"canvas":"cp_test"}),
     );
     assert_eq!(
-        foreign.authorize(
+        lab.authorize(
             NATIVE,
-            json!({"call_id": "hello", "worktree": foreign.foreign})
+            json!({"call_id":"unpaired", "canvas":"cp_test", "worktree":lab.worktree})
         ),
-        Err("workspace_unavailable".into())
-    );
-    // No announced workspace and no named target: nothing to authorize.
-    let absent = lab_with(Hello::Absent);
-    let _open = absent.hold(
-        "hello",
-        "canvas_open",
-        Principal::LocalUser,
-        json!({"create": {"title": "T"}}),
-    );
-    assert_eq!(
-        absent.authorize(NATIVE, json!({"call_id": "hello"})),
-        Err("workspace_unavailable".into())
+        Err("not_allowed".into())
     );
 }
 

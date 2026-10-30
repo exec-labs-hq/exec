@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   onHarnessEvent: vi.fn(),
   onHarnessPersistenceFailure: vi.fn(),
   onHarnessResynchronise: vi.fn(),
+  on: vi.fn(),
 }));
+
+vi.mock('../../../../../platform/tauri/events.js', () => ({ on: mocks.on }));
 
 vi.mock('../../../../../platform/tauri/harness/events.js', () => ({
   onHarnessEvent: mocks.onHarnessEvent,
@@ -112,6 +115,7 @@ beforeEach(() => {
   mocks.onHarnessEvent.mockResolvedValue(stopEvent);
   mocks.onHarnessResynchronise.mockResolvedValue(stopResynchronise);
   mocks.onHarnessPersistenceFailure.mockResolvedValue(stopPersistenceFailure);
+  mocks.on.mockResolvedValue(vi.fn());
 });
 
 afterEach(async () => {
@@ -244,4 +248,28 @@ test('session persistence failure sets state to failed and marks fault', async (
   expect(current?.persistenceFaultScope).toBe('session');
   expect(current?.state).toBe('failed');
   expect(current?.incompleteTurns.has('turn_fatal')).toBe(true);
+});
+
+test('re-reads the conversation when core health returns, so a turn that ended during a restart stops showing as working', async () => {
+  const items = [item('item_1', 7)];
+  mocks.getHarnessConversationPageBefore.mockResolvedValue(snapshot('conversation_1', items));
+  mocks.getHarnessConversationSnapshot.mockResolvedValue(snapshot('conversation_1', items));
+  await render('conversation_1', snapshot('conversation_1', items));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(current?.state).toBe('working');
+  const healthCalls = mocks.on.mock.calls.filter(([name]) => name === 'service:health');
+  expect(healthCalls).toHaveLength(1);
+  const onHealth = healthCalls[0]?.[1] as (health: { service: string; state: string }) => void;
+  const settled = snapshot('conversation_1', items);
+  settled.binding.state = 'idle';
+  mocks.getHarnessConversationSnapshot.mockResolvedValue(settled);
+  mocks.getHarnessConversationSnapshot.mockClear();
+
+  await act(async () => { onHealth({ service: 'audio', state: 'healthy' }); await Promise.resolve(); });
+  await act(async () => { onHealth({ service: 'core', state: 'recovering' }); await Promise.resolve(); });
+  expect(mocks.getHarnessConversationSnapshot).not.toHaveBeenCalled();
+
+  await act(async () => { onHealth({ service: 'core', state: 'healthy' }); await Promise.resolve(); await Promise.resolve(); });
+  expect(mocks.getHarnessConversationSnapshot).toHaveBeenCalledWith('conversation_1', 7);
+  expect(current?.state).toBe('idle');
 });

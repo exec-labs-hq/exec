@@ -12,7 +12,6 @@ Inconsistent naming breaks user trust and makes grep useless.
 | Audio engine binary | `exec-audiod` | voxd, Vox Daemon, execd |
 | Future execution daemon binary | `execd` | exec-audiod |
 | Core TS package | `exec-core` | voxy, vox-core |
-| Future CLI binary | `execctl` | exec, vox |
 
 ## Binary and Crate Names
 
@@ -20,7 +19,6 @@ Inconsistent naming breaks user trust and makes grep useless.
 |---|---|
 | `packages/engine/execd/Cargo.toml` | `name = "exec-audiod"` |
 | `apps/desktop/src-tauri/crates/exec-daemon/Cargo.toml` | `name = "exec-daemon"`, binary `execd` |
-| `apps/desktop/src-tauri/crates/exec-cli/Cargo.toml` | `name = "exec-cli"`, binary `execctl` |
 | `packages/core/package.json` | `"name": "exec-core"` |
 | `apps/desktop/package.json` | `"name": "app-native"` (unchanged - this is the Tauri package) |
 

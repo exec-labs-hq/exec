@@ -115,7 +115,7 @@ fn handle_connection(
         stream: BufReader::new(StreamOwned::new(connection, stream)),
     };
     io.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    let Some(authenticated) = authenticate(&mut io, &authority, &services)? else {
+    let Some(authenticated) = authenticate(&mut io, &authority)? else {
         return Ok(());
     };
     serve_authenticated(io, services, authenticated, shutdown)

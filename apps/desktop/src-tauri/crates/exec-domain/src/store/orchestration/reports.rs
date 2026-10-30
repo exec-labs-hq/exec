@@ -1,159 +1,161 @@
-use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
-use sha2::{Digest, Sha256};
+//! Reports: a result kept whole, and read back a page at a time.
+//!
+//! A report belongs to the Run of the agent that wrote it, and only agents of that Run may read
+//! it. It is immutable: it is written once, in the same transaction as the message that names it,
+//! so a message never points at a report that is not there. Reading never touches another Run,
+//! whatever id it is given.
 
-use super::super::{db_error, Store};
-use super::delivery::{
-    supersede_current_report_in_transaction, upsert_outcome, OutcomeUpdate, ReportDisposition,
-    ReportInput, ReportKind, ReportWrite, ResultSource, REPORT_MAX_SCALARS,
-};
-use super::mailbox::mailbox_insert_in_transaction;
+use rusqlite::{params, Connection, OptionalExtension};
 
-impl Store {
-    pub fn record_worker_report(
-        &self,
-        input: ReportInput<'_>,
-        now_ms: i64,
-    ) -> Result<ReportWrite, String> {
-        validate(&input)?;
-        let mut connection = self.lock_connection()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        let report = record_in_transaction(&transaction, &input, now_ms)?;
-        transaction.commit().map_err(db_error)?;
-        Ok(report)
-    }
+use super::identity::{agent_for_conversation, Agent};
+use crate::orchestration::refusal::ServiceRefusal;
+use crate::orchestration::report::{page_bounds, ReportRef, RUN_REPORT_BYTES_MAX};
+use crate::orchestration::role_snapshot::sha256_hex;
+use crate::store::db_error;
+use crate::store::Store;
+
+/// One page of a report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportPage {
+    pub id: String,
+    pub author_path: String,
+    /// The length of the whole report.
+    pub chars: usize,
+    pub sha256: String,
+    pub offset: usize,
+    pub text: String,
+    /// Where the next page starts, or `None` on the last one.
+    pub next_offset: Option<usize>,
 }
 
-fn validate(input: &ReportInput<'_>) -> Result<(), String> {
-    if input.worker_id.is_empty() || input.generation < 1 || input.request_id.is_empty() {
-        return Err("That report is incomplete.".to_string());
+/// Keep `body` as report `id` for the Run of `author`.
+///
+/// Refused as a bad `text` when the Run has used up its budget, which is the same answer a
+/// sender already gets for text that is too long, and is cured the same way: send less.
+pub(super) fn insert_report(
+    connection: &Connection,
+    id: &str,
+    author: &Agent,
+    body: &str,
+    now_ms: i64,
+) -> Result<(), ServiceRefusal> {
+    let bytes = body.len() as i64;
+    let used: i64 = connection
+        .query_row(
+            "SELECT COALESCE(SUM(bytes), 0) FROM orchestration_reports WHERE run_id = ?1",
+            params![author.run_id],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if used + bytes > RUN_REPORT_BYTES_MAX {
+        return Err(ServiceRefusal::invalid_argument("text"));
     }
-    if input.request_id.chars().count() > 256 || input.summary.chars().count() > REPORT_MAX_SCALARS
-    {
-        return Err("That report is too large.".to_string());
-    }
-    if input.summary.trim().is_empty() {
-        return Err("That report is invalid.".to_string());
-    }
-    validate_artifacts(input.artifacts_json)
-}
-
-fn validate_artifacts(artifacts_json: &str) -> Result<(), String> {
-    const MAX_ARTIFACTS: usize = 32;
-    const MAX_ARTIFACT_SCALARS: usize = 2_000;
-    const MAX_ARTIFACTS_JSON_BYTES: usize = 16 * 1024;
-
-    if artifacts_json.len() > MAX_ARTIFACTS_JSON_BYTES {
-        return Err("That report artifact list is too large.".to_string());
-    }
-    let artifacts: Vec<String> = serde_json::from_str(artifacts_json)
-        .map_err(|_| "That report artifact list is invalid.".to_string())?;
-    if artifacts.len() > MAX_ARTIFACTS
-        || artifacts.iter().any(|artifact| {
-            artifact.trim().is_empty() || artifact.chars().count() > MAX_ARTIFACT_SCALARS
-        })
-    {
-        return Err("That report artifact list is invalid.".to_string());
-    }
+    connection
+        .execute(
+            "INSERT INTO orchestration_reports(
+               id, run_id, author_worker_id, author_path, chars, bytes, sha256, created_at_ms)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                id,
+                author.run_id,
+                author.worker_id,
+                author.path.as_str(),
+                body.chars().count() as i64,
+                bytes,
+                sha256_hex(body),
+                now_ms
+            ],
+        )
+        .map_err(db_error)?;
+    connection
+        .execute(
+            "INSERT INTO orchestration_report_bodies(report_id, body) VALUES(?1, ?2)",
+            params![id, body],
+        )
+        .map_err(db_error)?;
     Ok(())
 }
 
-fn record_in_transaction(
-    transaction: &Transaction<'_>,
-    input: &ReportInput<'_>,
-    now_ms: i64,
-) -> Result<ReportWrite, String> {
-    let digest = digest(input);
-    let existing: Option<(String, i64, String)> = transaction
+/// The first `chars` characters of report `id` and its whole length, for a dependent's brief.
+pub(super) fn report_head(
+    connection: &Connection,
+    id: &str,
+    chars: usize,
+) -> Result<Option<(ReportRef, String)>, String> {
+    connection
         .query_row(
-            "SELECT report_id,revision,input_digest FROM orchestration_worker_reports
-         WHERE worker_id=?1 AND generation=?2 AND request_id=?3",
-            params![input.worker_id, input.generation, input.request_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            "SELECT report.chars, substr(body.body, 1, ?2)
+             FROM orchestration_reports AS report
+             JOIN orchestration_report_bodies AS body ON body.report_id = report.id
+             WHERE report.id = ?1",
+            params![id, chars as i64],
+            |row| {
+                Ok((
+                    ReportRef {
+                        id: id.to_string(),
+                        chars: row.get::<_, i64>(0)? as usize,
+                    },
+                    row.get::<_, String>(1)?,
+                ))
+            },
         )
         .optional()
-        .map_err(db_error)?;
-    if let Some((report_id, revision, recorded_digest)) = existing {
-        return (recorded_digest == digest)
-            .then_some(ReportWrite {
-                report_id,
-                revision,
-                disposition: ReportDisposition::Replayed,
-            })
-            .ok_or_else(|| "That report request id was reused with different input.".to_string());
-    }
-    if input.kind == ReportKind::Progress
-        && has_current_final(transaction, input.worker_id, input.generation)?
-    {
-        return Err("A final report already exists for this worker attempt.".to_string());
-    }
-    let superseded = supersede_current_report_in_transaction(
-        transaction,
-        input.worker_id,
-        input.generation,
-        now_ms,
-    )?;
-    let revision: i64 = transaction.query_row(
-        "SELECT COALESCE(MAX(revision),0)+1 FROM orchestration_worker_reports WHERE worker_id=?1 AND generation=?2",
-        params![input.worker_id, input.generation], |row| row.get(0),
-    ).map_err(db_error)?;
-    let report_id = format!("report_{}", uuid::Uuid::new_v4());
-    transaction.execute(
-        "INSERT INTO orchestration_worker_reports(report_id,worker_id,generation,revision,state,source,kind,summary,artifacts_json,request_id,input_digest,created_at_ms)
-         VALUES(?1,?2,?3,?4,'current','explicit',?5,?6,?7,?8,?9,?10)",
-        params![report_id, input.worker_id, input.generation, revision, input.kind.as_str(), input.summary, input.artifacts_json, input.request_id, digest, now_ms],
-    ).map_err(db_error)?;
-    mailbox_insert_in_transaction(
-        transaction,
-        input.worker_id,
-        input.generation,
-        "report",
-        input.summary,
-        &report_id,
-        now_ms,
-    )?;
-    upsert_outcome(
-        transaction,
-        input.worker_id,
-        input.generation,
-        OutcomeUpdate {
-            source: ResultSource::Explicit,
-            report_id: Some(&report_id),
-            revision: Some(revision),
-            reason: None,
-        },
-        now_ms,
-    )?;
-    Ok(ReportWrite {
-        report_id,
-        revision,
-        disposition: if superseded {
-            ReportDisposition::Superseded
-        } else {
-            ReportDisposition::Created
-        },
-    })
-}
-
-fn has_current_final(
-    transaction: &Transaction<'_>,
-    worker_id: &str,
-    generation: i64,
-) -> Result<bool, String> {
-    transaction
-        .query_row(
-            "SELECT 1 FROM orchestration_worker_reports WHERE worker_id=?1 AND generation=?2
-         AND state='current' AND source='explicit' AND kind='final'",
-            params![worker_id, generation],
-            |_| Ok(()),
-        )
-        .optional()
-        .map(|row| row.is_some())
         .map_err(db_error)
 }
 
-fn digest(input: &ReportInput<'_>) -> String {
-    let payload = serde_json::json!({ "summary": input.summary, "kind": input.kind.as_str(), "artifacts": input.artifacts_json });
-    format!("{:x}", Sha256::digest(payload.to_string().as_bytes()))
+impl Store {
+    /// One page of report `id`, for the agent behind `conversation_id`.
+    ///
+    /// A report of another Run, an unknown id, and one that has gone with its Run all answer the
+    /// same `not_found`, so an id says nothing about what else exists.
+    pub fn orchestration_report(
+        &self,
+        conversation_id: &str,
+        id: &str,
+        offset: usize,
+    ) -> Result<ReportPage, ServiceRefusal> {
+        let connection = self.lock_connection()?;
+        let caller = agent_for_conversation(&connection, conversation_id)?
+            .ok_or_else(|| ServiceRefusal::new("not_found"))?;
+        let found = connection
+            .query_row(
+                "SELECT author_path, chars, sha256 FROM orchestration_reports
+                 WHERE id = ?1 AND run_id = ?2",
+                params![id, caller.run_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)? as usize,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_error)?;
+        let (author_path, chars, sha256) = found.ok_or_else(|| ServiceRefusal::new("not_found"))?;
+        if offset > chars {
+            return Err(ServiceRefusal::invalid_argument("offset"));
+        }
+        let (take, next_offset) = page_bounds(chars, offset);
+        let text: String = connection
+            .query_row(
+                "SELECT substr(body, ?2, ?3) FROM orchestration_report_bodies WHERE report_id = ?1",
+                params![id, offset as i64 + 1, take as i64],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        Ok(ReportPage {
+            id: id.to_string(),
+            author_path,
+            chars,
+            sha256,
+            offset,
+            text,
+            next_offset,
+        })
+    }
 }
+
+#[cfg(test)]
+#[path = "reports_tests.rs"]
+mod tests;

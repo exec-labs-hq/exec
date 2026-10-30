@@ -75,6 +75,7 @@ pub async fn open_scoped_session(
         .request(
             user_id.clone(),
             HarnessRequest::SessionCreateRequest(SessionCreateRequest {
+                custom_mcp_config: None,
                 harness_id: HarnessId(harness_id.clone()),
                 model_id,
                 op: "session.create".into(),
@@ -84,9 +85,9 @@ pub async fn open_scoped_session(
                 transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V1),
                 session_mode: (kind == ScopedSessionKind::MemoryLesson)
                     .then_some(protocol::SessionCreateRequestSessionMode::ToolFreeOutput),
-                delegation_environment: None,
                 planning_environment: None,
                 mcp_token: None,
+                file_policy: None,
             }),
         )
         .await;

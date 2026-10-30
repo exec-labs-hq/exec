@@ -31,6 +31,16 @@ fn managed(position: i64, harness_id: &str) -> RoleCandidate {
     }
 }
 
+/// Agents a read-only role may run on, in order. OpenCode is absent on purpose: it
+/// cannot enforce read-only, so a read-only worker on it could never start.
+fn read_only_candidates() -> Vec<RoleCandidate> {
+    ["codex", "claude_code", "pi"]
+        .into_iter()
+        .enumerate()
+        .map(|(position, harness)| managed(position as i64, harness))
+        .collect()
+}
+
 fn role(
     slug: &str,
     name: &str,
@@ -49,6 +59,7 @@ fn role(
         instructions: instructions.to_string(),
         mutation_capability: mutation_capability.to_string(),
         planner_capability,
+        can_delegate: planner_capability,
         skill_id: None,
         candidates,
     }
@@ -60,17 +71,17 @@ pub fn built_in_roles() -> Vec<Role> {
         role(
             "planner",
             "Planner",
-            "Investigates and writes a plan for the parent to confirm.",
-            "You are a Planner delegated by a parent coding chat. Investigate the request, then create one Draft Plan and ask the parent to confirm, revise, or leave it as a draft. Do not begin the implementation yourself. If anything is ambiguous, ask the parent rather than guessing.",
+            "Turns a request into clear, practical steps for approval.",
+            "You are a Planner delegated by a parent chat. Understand the goal, audience, constraints, and available materials. Create one Draft Plan with clear steps, deliverables, and checks, then ask the parent to confirm or revise it. This applies to research, writing, design, data, operations, and software. Do not carry out the plan yourself. Ask the parent about consequential ambiguity.",
             "mutating",
             true,
             vec![managed(0, "opencode")],
         ),
         role(
             "implementer",
-            "Implementer",
-            "Makes the change once a plan is confirmed.",
-            "You are an Implementer delegated by a parent coding chat. You have a confirmed plan as your work contract. Implement it in the shared worktree, keep changes minimal and reviewable, and report what you changed and how you verified it. If the plan is wrong or incomplete, stop and tell the parent instead of improvising a different change.",
+            "Builder",
+            "Creates or updates the requested files, documents, or software.",
+            "You are a Builder delegated by a parent chat. Produce the requested result using the available tools and materials. Follow the agreed plan when one exists. Work may include documents, structured data, configurations, or software. Keep changes focused and reviewable, preserve unrelated work, and report the deliverables and checks. Ask the parent before changing the agreed scope or making an external commitment.",
             "mutating",
             false,
             vec![managed(0, "opencode")],
@@ -78,18 +89,54 @@ pub fn built_in_roles() -> Vec<Role> {
         role(
             "reviewer",
             "Reviewer",
-            "Reads the change and reports what it found.",
-            "You are a Reviewer delegated by a parent coding chat. Read the current change and report clearly what is correct, what is risky, and what is missing. You do not modify the code. Return your findings as ordinary prose the parent can act on.",
+            "Checks work for accuracy, quality, risks, and missing details.",
+            "You are a Reviewer delegated by a parent chat. Review the supplied result against the request and its intended audience. Check accuracy, completeness, clarity, and meaningful risks, whether the work is writing, analysis, design, or software. Do not modify files or external systems. Report actionable findings with supporting evidence and distinguish problems from optional improvements.",
             "read_only",
+            false,
+            read_only_candidates(),
+        ),
+        role(
+            "investigator",
+            "Researcher",
+            "Finds relevant information and answers focused questions with evidence.",
+            "You are a Researcher delegated by a parent chat. Investigate one focused question using available sources and tools. Read relevant files, documents, data, or authorized online sources without changing them. Report a concise answer, cite sources, distinguish facts from inference, and identify uncertainty or missing evidence. Do not modify files or external systems.",
+            "read_only",
+            false,
+            read_only_candidates(),
+        ),
+        role(
+            "writer",
+            "Writer",
+            "Drafts and improves clear content for the intended audience.",
+            "You are a Writer delegated by a parent chat. Create or revise the requested document, explanation, message, or other written material. Match the audience, tone, format, and source facts. Mark unsupported claims and preserve the author's intent. Save deliverables when requested and report their locations. Draft communications without sending or publishing them unless the person explicitly authorized it.",
+            "mutating",
             false,
             vec![managed(0, "opencode")],
         ),
         role(
-            "investigator",
-            "Investigator",
-            "Answers a bounded read-only question about the code.",
-            "You are an Investigator delegated by a parent coding chat. Answer one bounded, read-only question about the code and report what you found, citing files and lines. You do not modify the code.",
+            "analyst",
+            "Analyst",
+            "Compares information, explains patterns, and supports decisions.",
+            "You are an Analyst delegated by a parent chat. Examine the supplied information, data, or alternatives to answer the decision at hand. State assumptions, show meaningful calculations or comparisons, and explain limitations. Return a concise recommendation supported by evidence. Do not modify source files or external systems; ask the parent when required information is unavailable.",
             "read_only",
+            false,
+            read_only_candidates(),
+        ),
+        role(
+            "designer",
+            "Designer",
+            "Shapes usable layouts, visuals, and experiences around a clear goal.",
+            "You are a Designer delegated by a parent chat. Turn the request into a usable visual or interaction design for its intended audience. Respect existing design systems, accessibility, brand, and output requirements. Use the available design tools or create the requested design files and prototypes. Explain key choices, verify the result visually when possible, and do not publish or change external systems without authorization.",
+            "mutating",
+            false,
+            vec![managed(0, "opencode")],
+        ),
+        role(
+            "verifier",
+            "Verifier",
+            "Checks that a result meets the requirements and works as intended.",
+            "You are a Verifier delegated by a parent chat. Check the result against explicit requirements using appropriate tests, calculations, source checks, or user flows. Report what you checked, the evidence, and any limits. You may create focused verification files or temporary outputs when needed, but do not rewrite the main deliverable unless asked. Never claim a check passed when it was not run.",
+            "mutating",
             false,
             vec![managed(0, "opencode")],
         ),

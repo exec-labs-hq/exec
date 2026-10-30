@@ -52,6 +52,23 @@ test('the first question names the chat', () => {
   assert.equal(named.tabs[0]?.title, 'Rename the package');
 });
 
+test('pasted text attachments name the chat from the actual pasted content instead of Pasted text.txt', () => {
+  const named = nameChatFromFirstMessage(
+    boundChat('conv_1'),
+    'conv_1',
+    'Attached 1 file:\nPasted text.txt',
+    [{ text: 'Audit the swarm worker session popover and replace role labels with truncated chat content' }],
+  );
+  assert.equal(
+    named.tabs[0]?.title,
+    'Audit the swarm worker session popover and…',
+  );
+  assert.equal(
+    chatTabTitle('Attached 1 file:\nPasted text.txt\n\nFix the sidebar timestamp alignment'),
+    'Fix the sidebar timestamp alignment',
+  );
+});
+
 test('later questions never rename a chat the person already recognises', () => {
   const named = nameChatFromFirstMessage(boundChat('conv_1'), 'conv_1', 'Rename the package');
   const again = nameChatFromFirstMessage(named, 'conv_1', 'Now add a settings page');

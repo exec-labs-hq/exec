@@ -50,17 +50,41 @@ pub(crate) fn identify(
     let HelloFrame::Hello {
         token,
         required_principal,
+        external,
         ..
     } = hello
     else {
         return Err(REFUSED);
     };
     if *required_principal == Some(PrincipalRestriction::Canvas) {
+        if external.is_some() {
+            return Err(REFUSED);
+        }
         return canvas(token.as_deref(), authority);
+    }
+    if *required_principal == Some(PrincipalRestriction::External) {
+        let request = external
+            .as_ref()
+            .filter(|request| request.valid())
+            .ok_or(EXTERNAL_REFUSED)?;
+        let owner = authority.ok_or(EXTERNAL_REFUSED)?;
+        let scope = owner
+            .verify_external(request, token.as_deref().ok_or(EXTERNAL_REFUSED)?)
+            .ok_or(EXTERNAL_REFUSED)?;
+        if !owner.still_valid_external(&scope) {
+            // Verification may have allocated an owner just before revocation.
+            // No session guard exists until identify succeeds.
+            owner.session_ended_external(&scope);
+            return Err(EXTERNAL_REFUSED);
+        }
+        return Ok(Principal::ExternalClient(scope));
+    }
+    if external.is_some() {
+        return Err(REFUSED);
     }
     let Some(token) = token else {
         return match listener {
-            Principal::Canvas(_) => Err(REFUSED),
+            Principal::Canvas(_) | Principal::ExternalClient(_) => Err(REFUSED),
             ordinary => Ok(ordinary),
         };
     };
@@ -92,6 +116,13 @@ const REFUSED: Rejection = (
     "This session's access is not valid. Restart the agent from Exec.",
 );
 
+/// An app connected from outside Exec has no Exec agent to restart. Its connection was disconnected
+/// or expired, so the person has to approve a new one before the app can reconnect.
+const EXTERNAL_REFUSED: Rejection = (
+    ErrorCode::NotAllowed,
+    "This connection is no longer active. Reconnect it in Exec settings, then restart your app.",
+);
+
 fn canvas(
     token: Option<&str>,
     authority: Option<&dyn CapabilityAuthority>,
@@ -113,6 +144,12 @@ pub(crate) fn welcome(
                 return Err(REFUSED);
             }
             Some(PrincipalRestriction::Canvas)
+        }
+        Principal::ExternalClient(scope) => {
+            if !authority.is_some_and(|owner| owner.still_valid_external(scope)) {
+                return Err(REFUSED);
+            }
+            Some(PrincipalRestriction::External)
         }
         _ => None,
     };

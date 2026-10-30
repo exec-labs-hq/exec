@@ -146,4 +146,28 @@ test.describe('Phase 4: Reliability, Fault Recovery, Storage Health, Quit Confir
     const finalListeners = await listenerCount();
     expect(finalListeners - baselineListeners).toBeLessThanOrEqual(5);
   });
+
+  test('recovers from Workspace unavailable automatically when core service:health transitions to healthy', async ({
+    page,
+    tauriHost,
+  }) => {
+    tauriHost.failNext('organization_bootstrap', {
+      code: 'engine_unavailable',
+      message: "Exec's local engine isn't responding. Your history is saved on this Mac.",
+      retryable: true,
+    });
+
+    await page.goto('/console.html');
+    await expect(page.getByRole('heading', { name: 'Workspace unavailable', exact: true })).toBeVisible();
+
+    await tauriHost.emit('service:health', {
+      service: 'core',
+      state: 'healthy',
+      message: 'Exec is ready.',
+      retryable: false,
+    });
+
+    await expect(page.getByRole('heading', { name: 'Workspace unavailable', exact: true })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Collapse sidebar', exact: true })).toBeVisible();
+  });
 });

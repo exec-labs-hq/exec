@@ -42,6 +42,7 @@ import type {
   HarnessAdapter,
 } from './adapter.js';
 import { AdapterError, AdapterStartupCleanupError } from './adapter.js';
+import { customMcpForSession } from './mcp/customMcpConfig.js';
 import type {
   HarnessSessionOperationInput,
   HarnessSessionOperationRecorder,
@@ -74,6 +75,7 @@ import type { HarnessRuntimeEventDraft } from './runtimeEvent.js';
 import { withUsableTitle } from './toolTitle.js';
 import { HarnessTextLane } from './textLane.js';
 import { RestrictedOutput } from './restrictedOutput.js';
+import { dispatchSessionInject } from './sessionInjection.js';
 import {
   MAX_ACTIVE_HARNESS_SESSIONS,
   type CoalescedStateKey,
@@ -479,13 +481,12 @@ export class HarnessHost {
       }
 
       case 'session.create': {
+        customMcpForSession(request, request.harnessId);
         this.requireNoLiveBindingForCreate(request);
         if (!startup) throw new AdapterError('internal_error', 'Exec could not safely connect this coding conversation.', true);
         startup.started();
         if (request.sessionMode === 'tool_free_output'
-          && (request.delegationEnvironment !== undefined
-            || request.planningEnvironment !== undefined
-            || request.mcpToken !== undefined)) {
+          && (request.planningEnvironment !== undefined || request.mcpToken !== undefined)) {
           throw new AdapterError('invalid_request', 'Private lesson writers cannot receive worker capabilities.');
         }
         const adapter = this.requireAdapter(request.harnessId);
@@ -503,9 +504,10 @@ export class HarnessHost {
           worktreePath: request.worktreePath,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
-          delegationEnvironment: request.delegationEnvironment,
           planningEnvironment: request.planningEnvironment,
           ...(request.mcpToken === undefined ? {} : { mcpToken: request.mcpToken }),
+          ...(request.customMcpConfig === undefined ? {} : { customMcpConfig: request.customMcpConfig }),
+          ...(request.filePolicy === undefined ? {} : { filePolicy: request.filePolicy }),
           sessionMode: request.sessionMode,
         }).catch((error: unknown) => {
           if (error instanceof AdapterStartupCleanupError) {
@@ -532,6 +534,7 @@ export class HarnessHost {
       }
 
       case 'session.resume': {
+        customMcpForSession(request, request.harnessId);
         const admission = this.admitResume(request);
         if (admission.kind === 'existing') return admission.ready;
         if (admission.kind === 'conflict') {
@@ -554,8 +557,10 @@ export class HarnessHost {
           nativeSessionId: request.nativeSessionId,
           modelId: request.modelId,
           transcriptProtocol: request.transcriptProtocol ?? 'v1',
-          delegationEnvironment: request.delegationEnvironment,
           planningEnvironment: request.planningEnvironment,
+          ...(request.mcpToken === undefined ? {} : { mcpToken: request.mcpToken }),
+          ...(request.customMcpConfig === undefined ? {} : { customMcpConfig: request.customMcpConfig }),
+          ...(request.filePolicy === undefined ? {} : { filePolicy: request.filePolicy }),
         };
         const ready = await adapter.resume(resume).catch((error: unknown) => {
           if (error instanceof AdapterStartupCleanupError) {
@@ -597,6 +602,11 @@ export class HarnessHost {
           throw error;
         }
         return { op: 'acknowledged', sessionId: request.sessionId };
+      }
+
+      case 'session.inject': {
+        const bound = this.requireSession(request.sessionId);
+        return dispatchSessionInject(bound, request);
       }
 
       case 'session.invoke_command': {
@@ -1590,6 +1600,7 @@ export class HarnessHost {
 
 function isUrgentRequest(request: HarnessRequest): boolean {
   return request.op === 'session.interrupt'
+    || request.op === 'session.inject'
     || request.op === 'session.close'
     || request.op === 'session.respond';
 }
@@ -1706,6 +1717,7 @@ function requestChainKey(request: HarnessRequest): string | null {
     case 'session.output.get':
       return `session:${request.sessionId}`;
     case 'inventory.refresh':
+    case 'session.inject':
     case 'session.interrupt':
     case 'session.close':
     case 'configuration.probe':

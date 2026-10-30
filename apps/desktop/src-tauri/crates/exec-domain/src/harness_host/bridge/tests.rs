@@ -206,6 +206,14 @@ fn shared_with_writer(observer: Arc<RecordingObserver>, writer: Arc<HostWriter>)
     shared
 }
 
+/// A bridge that reports `session_id` as attached to a running host process, for tests of the
+/// code that decides what to do about a chat that is, or is not, already attached.
+pub(crate) fn bridge_with_attached_session(session_id: &str) -> Arc<HarnessHostBridge> {
+    let shared = shared_with(Arc::new(RecordingObserver::default()));
+    shared.observe_binding_generation(session_id, 1);
+    Arc::new(HarnessHostBridge { shared })
+}
+
 #[tokio::test]
 async fn a_rejected_enqueue_does_not_consume_a_request_id() {
     let writer = Arc::new(HostWriter::detached(WRITER_LIMITS));
@@ -1161,6 +1169,7 @@ async fn the_real_host_process_handshakes_answers_and_shuts_down() {
     let failure = bridge
         .request(HarnessRequest::SessionCreateRequest(
             protocol::SessionCreateRequest {
+                custom_mcp_config: None,
                 op: "session.create".into(),
                 session_id: "conversation-1".into(),
                 thread_id: "thread-1".into(),
@@ -1169,9 +1178,9 @@ async fn the_real_host_process_handshakes_answers_and_shuts_down() {
                 model_id: None,
                 transcript_protocol: None,
                 session_mode: None,
-                delegation_environment: None,
                 planning_environment: None,
                 mcp_token: None,
+                file_policy: None,
             },
         ))
         .await

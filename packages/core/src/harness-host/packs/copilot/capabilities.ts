@@ -19,4 +19,5 @@ export const COPILOT_CAPABILITIES: HarnessCapabilities = {
   // Copilot runs over ACP which provides no transcript replay or turn-scoped
   // session file reader. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
+  midTurnInput: 'none',
 };

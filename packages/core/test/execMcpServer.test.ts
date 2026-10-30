@@ -20,7 +20,6 @@ import {
   codexMcpArgs,
   execMcpChildEnvironment,
   execMcpFromEnv,
-  openCodeMcpConfig,
 } from '../src/harness-host/mcp/execMcpServer.js';
 
 const STUB = '/Applications/Exec.app/Contents/MacOS/exec-mcp';
@@ -44,7 +43,6 @@ test('every vendor shape is empty without a server', () => {
   assert.deepEqual(acpMcpServers(undefined), []);
   assert.deepEqual(claudeMcpServers(undefined), {});
   assert.deepEqual(codexMcpArgs(undefined), []);
-  assert.equal(openCodeMcpConfig(undefined, undefined), undefined);
   assert.deepEqual(execMcpChildEnvironment(undefined), {});
   assert.equal(browserToolDeveloperInstructions(undefined), '');
 });
@@ -76,31 +74,11 @@ test('Codex receives per-launch overrides; the socket travels by name', () => {
   assert.deepEqual(execMcpChildEnvironment(server), { EXEC_MCP_SOCKET: SOCKET });
 });
 
-test('OpenCode configuration merges a local server into existing content', () => {
-  const config = openCodeMcpConfig(
-    server,
-    JSON.stringify({ model: 'x', mcp: { servers: { existing: { type: 'remote', url: 'https://example.com/mcp' } } } }),
-  );
-  assert.ok(config);
-  assert.deepEqual(JSON.parse(config), {
-    model: 'x',
-    mcp: {
-      servers: {
-        existing: { type: 'remote', url: 'https://example.com/mcp' },
-        exec: { type: 'local', command: [STUB], environment: { EXEC_MCP_SOCKET: SOCKET } },
-      },
-    },
-  });
-  assert.equal(openCodeMcpConfig(server, '{invalid'), undefined);
-  assert.equal(openCodeMcpConfig(server, '[]'), undefined);
-});
-
 test('no descriptor carries a port, a URL, or a bearer', () => {
   const everything = JSON.stringify([
     acpMcpServers(server),
     claudeMcpServers(server),
     codexMcpArgs(server),
-    openCodeMcpConfig(server, undefined),
   ]);
   assert.doesNotMatch(everything, /http|Bearer|Authorization|127\.0\.0\.1/);
 });

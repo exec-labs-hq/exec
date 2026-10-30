@@ -43,8 +43,26 @@ int main(void) {
         resolve('apps/desktop/src-tauri/src/qa/native_input.m'),
         '-framework', 'AppKit', '-framework', 'ApplicationServices',
         '-o', binary], { timeout: 30_000 });
-      assert.equal(execFileSync(binary, { encoding: 'utf8', timeout: 5_000 }).trim(), '-4',
+      // A fresh unsigned AppKit binary can stall for seconds on first launch while the machine is busy
+      // with the parallel gates. It exits at once when healthy, so the deadline only bounds a true hang.
+      assert.equal(execFileSync(binary, { encoding: 'utf8', timeout: 30_000 }).trim(), '-4',
         'A not-yet-registered screen must be retryable, without touching a window');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+test('placement identifies each failed isolation invariant without accepting it',
+  { skip: process.platform !== 'darwin' }, () => {
+    const root = mkdtempSync(join(tmpdir(), 'exec-qa-placement-reasons-'));
+    try {
+      const binary = join(root, 'placement');
+      execFileSync('/usr/bin/clang', ['-fno-objc-arc',
+        resolve('scripts/qa/fixtures/placement.m'),
+        '-framework', 'AppKit', '-framework', 'ApplicationServices',
+        '-o', binary], { timeout: 30_000 });
+      assert.deepEqual(execFileSync(binary, { encoding: 'utf8', timeout: 30_000 })
+        .trim().split(/\s+/).map(Number), [0, -4, -5, -6, -7, -8, -9, -10].flatMap((code) => [code, code]));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

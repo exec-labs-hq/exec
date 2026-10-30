@@ -22,9 +22,11 @@ import type {
   HarnessCommand,
   HarnessConfigurationTarget,
   HarnessEvent,
+  HarnessFilePolicy,
   HarnessId,
   HarnessInventoryItem,
   HarnessModel,
+  SessionInjectFailReason,
 } from './protocol.js';
 import type { HarnessRuntimeEventDraft } from './runtimeEvent.js';
 
@@ -40,6 +42,7 @@ export interface AdapterSession {
   readonly worktreePath: string;
   readonly modelId: string | null;
   readonly transcriptProtocol?: 'v1' | 'v2';
+  readonly filePolicy?: HarnessFilePolicy;
 }
 
 export interface DetectRequest {
@@ -55,42 +58,27 @@ export interface CreateSessionRequest {
   readonly modelId?: string;
   readonly transcriptProtocol?: 'v1' | 'v2';
   readonly sessionMode?: 'tool_free_output' | 'canvas_scoped';
-  /** Fixed daemon-issued process controls. Never an arbitrary environment map. */
-  readonly delegationEnvironment?: WorkerDelegationEnvironment;
-  /** The plan folder of a Plan-mode chat. Independent of any delegation. */
+  readonly filePolicy?: HarnessFilePolicy;
+  /** The plan folder of a Plan-mode chat. */
   readonly planningEnvironment?: PlanningEnvironment;
   /** The conversation's Exec tools capability. Reaches only the Exec MCP stub's environment. */
   readonly mcpToken?: string;
+  /** Private native-approved tools snapshot; never returned in events. */
+  readonly customMcpConfig?: string;
 }
+
+export interface InjectOptions {
+  readonly expectedTurnId?: string;
+  readonly interrupt?: boolean;
+}
+
+export type InjectOutcome =
+  | { readonly injected: true }
+  | { readonly injected: false; readonly reason: SessionInjectFailReason };
 
 /** Where a Plan-mode agent writes its plan. Only `EXEC_PLANNING_DIR` derives from it. */
 export interface PlanningEnvironment {
   readonly directory: string;
-}
-
-export interface WorkerDelegationEnvironment {
-  readonly capability: string;
-  readonly daemonEndpoint: string;
-  readonly execctlDirectory?: string;
-  /** Absolute worker folder containing the outbox and inbox for file control. */
-  readonly runDir?: string;
-  /** File-control run identity. Present with all other file-control fields. */
-  readonly runId?: string;
-  /** File-control worker identity. Present with all other file-control fields. */
-  readonly workerId?: string;
-  /** File-control attempt generation. Present with all other file-control fields. */
-  readonly generation?: number;
-  /**
-   * Present only for a delegated worker chat, absent for a chat a person
-   * opened. A pack needs the difference: a worker is told how to report back,
-   * an orchestrator is told how to delegate.
-   */
-  readonly worker?: WorkerDelegationIdentity;
-}
-
-export interface WorkerDelegationIdentity {
-  readonly workerId: string;
-  readonly generation: number;
 }
 
 export interface ResumeSessionRequest extends CreateSessionRequest {
@@ -211,6 +199,19 @@ export interface HarnessAdapter {
     exactText: string,
     context?: TurnDispatchContext,
   ): Promise<void>;
+
+  /**
+   * Inject mid-turn or boundary text into a running native session (`O4.1`).
+   *
+   * Returns `{ injected: false, reason }` rather than throwing when the native
+   * turn is absent or mismatched so the daemon delivery pump can fall back to
+   * in-band tool or wake delivery without failing the message.
+   */
+  inject?(
+    session: AdapterSession,
+    exactText: string,
+    options?: InjectOptions,
+  ): Promise<InjectOutcome>;
 
   invokeCommand(
     session: AdapterSession,

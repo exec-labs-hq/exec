@@ -65,9 +65,6 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     return threadId === orchestration.threadRun.threadId ? orchestration.threadRun : null;
   });
   host.registerHandler('orchestration_list_active', async () => [orchestration.threadRun]);
-  host.registerHandler('orchestration_thread_agents', async () => [
-    { threadId: 'wt-main', harnessIds: ['codex'] },
-  ]);
   host.registerHandler('run_list_workers', async () => ({
     workers: orchestration.threadRun.workers.map((w, idx) => ({
       workerId: w.id,
@@ -77,7 +74,6 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
       liveness: w.liveness,
       generation: w.generation,
       holdsWriteLease: w.holdsWriteLease,
-      pendingMail: 0,
       queuedForMs: null,
       updatedAtMs: w.lastEventAtMs,
       cursor: `${idx + 1}:${w.id}`,
@@ -91,7 +87,6 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     await host.emit('exec://orchestration-changed', { threadId: orchestration.threadRun.threadId });
     return true;
   });
-  host.registerHandler('run_delegation_status', async () => ({ active: 1, queued: 0 }));
 
   host.registerHandler('orchestration_stop_preview', async (args) => stopPreview(orchestration, args.worker_id));
   host.registerHandler('orchestration_stop_worker', async (args) => {
@@ -105,30 +100,15 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     return started;
   });
 
-  for (const startCmd of [
-    'orchestration_start_worker',
-    'orchestration_start_delegated_worker',
-    'orchestration_start_ephemeral_worker',
-    'orchestration_start_terminal_worker',
-  ]) {
-    host.registerHandler(startCmd, async (args) => ({
-      workerId: `worker-${Date.now()}`,
-      runId: orchestration.threadRun.runId,
-      threadId: String(args.thread_id ?? 'wt-main'),
-      conversationId: 'conv-worker-1',
-      ptyId: null,
-      harnessId: 'codex',
-      modelId: 'gpt-5.2-codex',
-      modelEffort: 'high',
-      title: String(args.title ?? 'Delegated Worker'),
-      roleName: 'Implementer',
-    }));
-  }
   host.registerHandler('orchestration_retry_worker', async () => ({ retried: true }));
-  host.registerHandler('orchestration_send_worker_message', async () => ({ delivered: true }));
-  host.registerHandler('orchestration_report_worker', async () => ({ accepted: true }));
-  host.registerHandler('orchestration_ask_parent', async () => ({ asked: true }));
-  host.registerHandler('orchestration_delegation_catalog', async () => ({ roles: builtinRoles }));
+
+  // A chat starts with Swarm off, and the switch is per chat.
+  const swarmByChat = new Map<string, boolean>();
+  host.registerHandler('orchestration_get_swarm', async (args) => ({ enabled: swarmByChat.get(String(args.conversation_id)) ?? false }));
+  host.registerHandler('orchestration_set_swarm', async (args) => {
+    swarmByChat.set(String(args.conversation_id), args.enabled === true);
+    return { enabled: args.enabled === true };
+  });
 
   host.registerHandler('orchestration_get_settings', async () => orchestration.settings);
   host.registerHandler('orchestration_update_settings', async (args) => {

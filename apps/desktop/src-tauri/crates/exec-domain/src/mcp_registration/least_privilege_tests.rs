@@ -78,3 +78,82 @@ fn test_antigravity_least_privilege_setup() {
     }
     assert!(!allow.iter().any(|v| v.as_str() == Some("mcp(*)")));
 }
+
+fn settings_with(home: &Path, body: Value) -> std::path::PathBuf {
+    let directory = home.join(".gemini/antigravity-cli");
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("settings.json");
+    fs::write(&path, body.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn the_four_worker_tools_are_granted_beside_what_the_person_already_allowed() {
+    let temp = tempdir().unwrap();
+    let path = settings_with(
+        temp.path(),
+        json!({"permissions":{"allow":["command(*)","mcp(exec/computer_frame)"]},"model":"M"}),
+    );
+    assert_eq!(allow_worker_tools(Cli::Antigravity, temp.path()), Ok(4));
+    let data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let grants = data["permissions"]["allow"].as_array().unwrap();
+    for tool in [
+        "orchestration_status",
+        "orchestration_send",
+        "orchestration_wait",
+        "orchestration_report",
+    ] {
+        assert!(
+            grants.contains(&json!(format!("mcp(exec/{tool})"))),
+            "{tool}"
+        );
+    }
+    assert!(grants.contains(&json!("command(*)")));
+    assert!(grants.contains(&json!("mcp(exec/computer_frame)")));
+    assert_eq!(data["model"], "M");
+}
+
+#[test]
+fn nothing_that_starts_stops_or_promotes_agents_is_granted() {
+    for tool in WORKER_TOOLS {
+        assert!(
+            !["delegate", "stop", "lease", "catalog"]
+                .iter()
+                .any(|n| tool.ends_with(n)),
+            "{tool}"
+        );
+    }
+}
+
+#[test]
+fn granting_twice_changes_nothing_the_second_time_and_leaves_no_temporary_file() {
+    let temp = tempdir().unwrap();
+    let path = settings_with(temp.path(), json!({"permissions":{"allow":[]}}));
+    assert_eq!(allow_worker_tools(Cli::Antigravity, temp.path()), Ok(4));
+    let first = fs::read_to_string(&path).unwrap();
+    assert_eq!(allow_worker_tools(Cli::Antigravity, temp.path()), Ok(0));
+    assert_eq!(fs::read_to_string(&path).unwrap(), first);
+    let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains("exec-tmp"))
+        .collect();
+    assert!(leftovers.is_empty());
+}
+
+#[test]
+fn a_person_who_never_ran_antigravity_has_nothing_changed() {
+    let temp = tempdir().unwrap();
+    assert!(allow_worker_tools(Cli::Antigravity, temp.path()).is_err());
+    assert!(!temp.path().join(".gemini").exists());
+}
+
+#[test]
+fn a_settings_file_without_permissions_gets_a_list_and_keeps_its_other_keys() {
+    let temp = tempdir().unwrap();
+    let path = settings_with(temp.path(), json!({"theme":"dark"}));
+    assert_eq!(allow_worker_tools(Cli::Antigravity, temp.path()), Ok(4));
+    let data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(data["theme"], "dark");
+    assert_eq!(data["permissions"]["allow"].as_array().unwrap().len(), 4);
+}

@@ -1,9 +1,8 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::super::{db_error, Store};
-use super::admission_support::{
-    acquire_lease, count_active_workers, lease_held, record_observation, worker_has_live_attempt,
-};
+use super::admission_support::{count_active_workers, record_observation, worker_has_live_attempt};
+use super::lease::{acquire_lease, lease_held};
 use super::types::{
     Admission, AdmissionLimits, AdmissionOutcome, AdmissionRefusal, InterfaceMode,
     MutationCapability,
@@ -28,6 +27,9 @@ impl Store {
         limits: AdmissionLimits,
         now_ms: i64,
     ) -> Result<AdmissionOutcome, String> {
+        if interface_mode == InterfaceMode::External {
+            return Err("An external coordinator cannot be launched as a child agent.".into());
+        }
         let limits = limits.clamped();
         let mut guard = self.lock_connection()?;
         let transaction = guard
@@ -126,7 +128,6 @@ impl Store {
                 &thread_id,
                 worker_id,
                 next,
-                interface_mode,
                 now_ms,
             )?)
         } else {

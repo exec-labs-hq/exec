@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { EmptyStateCard } from "../../../../components/EmptyStateCard.js";
 import { LoadingIndicator } from "../../../../components/LoadingIndicator.js";
+import { PillLoaderStatus } from "../../../../components/PillLoaderStatus.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import type { CanvasOpenPickerProps } from "../../model/open-picker.js";
 import { useLiveSession } from "../../runtime/useLiveSession.js";
@@ -8,7 +9,7 @@ import { CanvasOpenPicker } from "./CanvasOpenPicker.js";
 import { ChromeButton } from "./ChromeButton.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 export function CanvasPaneStatus(
-  props: Pick<CanvasChromeProps, "view" | "tab" | "onOpenCanvas">,
+  props: Pick<CanvasChromeProps, "view" | "tab" | "onOpenCanvas" | "onCompose">,
 ) {
   const { view, tab } = props;
   const live = useLiveSession(tab);
@@ -29,10 +30,7 @@ export function CanvasPaneStatus(
   if (view.state === "loading")
     return (
       <div className="absolute inset-0 grid place-items-center">
-        <LoadingIndicator
-          label={`Opening ${tab.title}`}
-          labelClassName="type-caption text-muted-foreground"
-        />
+        <PillLoaderStatus label={`Opening ${tab.title}`} />
       </div>
     );
   if (view.state === "failed" || view.state === "missing")
@@ -80,7 +78,7 @@ export function CanvasPaneStatus(
     return (
       <>
         <div className="pointer-events-none absolute inset-x-3 top-14 bottom-16 grid place-items-center overflow-y-auto">
-          <CanvasEmptyState onOpen={props.onOpenCanvas ? openPicker : undefined} />
+          <CanvasEmptyState onOpen={props.onOpenCanvas ? openPicker : undefined} onCompose={props.onCompose} />
         </div>
         {picker && <div className="pointer-events-auto"><CanvasOpenPicker {...picker} /></div>}
       </>

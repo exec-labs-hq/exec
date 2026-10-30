@@ -59,11 +59,11 @@ describe('WorkerStatusGlyph', () => {
     expect(stopping).toContain('Stopping');
   });
 
-  it('renders yellow Astryx Token with Review label for needs_parent state', () => {
+  it('renders yellow Astryx Token with Needs you label for needs_parent state', () => {
     const html = renderToStaticMarkup(createElement(WorkerStatusGlyph, { worker: makeWorker('needs_parent') }));
     expect(html).toContain('astryx-token');
     expect(html).toContain('yellow');
-    expect(html).toContain('Review');
+    expect(html).toContain('Needs you');
   });
 
   it('renders red Astryx Token with Failed label for failed state', () => {

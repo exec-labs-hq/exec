@@ -47,6 +47,8 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         Err(rejection) => return reject(&mut writer, rejection),
     };
     let _canvas_grant = CanvasSessionGuard::new(&principal, authority.as_ref());
+    let _external_grant =
+        crate::external::ExternalSessionGuard::new(&principal, authority.as_ref());
     let Some(_seat) = hub.take_seat() else {
         let message = "Exec is serving too many agent sessions. Try again shortly.";
         return reject(&mut writer, (ErrorCode::Busy, message));
@@ -59,7 +61,42 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
 
     let outbox = Outbox::start(writer, close)?;
     hub.registry.watch(&outbox);
-    let session = format!("session-{}", NEXT_SESSION.fetch_add(1, Ordering::Relaxed));
+    let session = match &principal {
+        Principal::ExternalClient(scope) => scope.session_id.clone(),
+        _ => format!("session-{}", NEXT_SESSION.fetch_add(1, Ordering::Relaxed)),
+    };
+    let metadata = match &principal {
+        Principal::ExternalClient(scope) => (
+            Some(scope.project_id.clone()),
+            Some(scope.workspace_path.clone()),
+            None,
+        ),
+        Principal::Conversation(scope) => authority
+            .as_ref()
+            .and_then(|owner| owner.conversation_metadata(scope))
+            .map(|(project, workspace)| (Some(project), Some(workspace), None))
+            .unwrap_or((None, None, None)),
+        _ => match &hello {
+            HelloFrame::Hello {
+                project_id,
+                workspace_path,
+                harness_id,
+                ..
+            } => (
+                project_id.clone(),
+                workspace_path.clone(),
+                harness_id.clone(),
+            ),
+            _ => (None, None, None),
+        },
+    };
+    let external_owner = match &principal {
+        Principal::ExternalClient(scope) => Some(scope.session_id.clone()),
+        Principal::Conversation(scope) => authority
+            .as_ref()
+            .and_then(|owner| owner.external_session_for_conversation(scope)),
+        _ => None,
+    };
     let calls = Calls::new(
         session.clone(),
         hub.registry.clone(),
@@ -68,24 +105,16 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         authority,
         outbox.clone(),
     );
-    let (project_id, workspace_path, harness_id) = match &hello {
-        HelloFrame::Hello {
-            project_id,
-            workspace_path,
-            harness_id,
-            ..
-        } => (
-            project_id.as_deref(),
-            workspace_path.as_deref(),
-            harness_id.as_deref(),
-        ),
-        _ => (None, None, None),
-    };
     // Teardown hunk 1: the guard exists before session_started, so every unwind
     // or early return after admission retires the exact metadata.
     let admission = AdmissionGuard::new(hub.registry.clone(), session.clone());
-    hub.registry
-        .session_started(&session, project_id, workspace_path, harness_id);
+    hub.registry.session_started_owned(
+        &session,
+        metadata.0.as_deref(),
+        metadata.1.as_deref(),
+        metadata.2.as_deref(),
+        external_owner.as_deref(),
+    );
     let result = run(hub, &mut input, &mut lines, &calls, stopping);
     // Teardown hunk 2: retire admission before provider cancel callbacks run.
     drop(admission);
@@ -102,6 +131,9 @@ fn run(
     stopping: &dyn Fn() -> bool,
 ) -> io::Result<()> {
     while !stopping() && !calls.outbox.is_closed() {
+        if matches!(calls.principal, Principal::ExternalClient(_)) && !calls.still_authorized() {
+            return Ok(());
+        }
         match lines.read(input) {
             Ok(Line::Message(bytes)) => handle(hub, calls, &bytes),
             Ok(Line::TooLarge) => {
@@ -138,7 +170,9 @@ fn handle(hub: &Hub, calls: &Arc<Calls>, bytes: &[u8]) {
                 outbox.send(jsonrpc::success(&id, json!({})));
             }
             "tools/list" => {
-                let tools = hub.registry.listing_for(&calls.principal);
+                let tools = hub
+                    .registry
+                    .listing_for(&calls.principal, hub.authority().as_deref());
                 outbox.send(jsonrpc::success(&id, json!({ "tools": tools })));
             }
             "tools/call" => calls.call(id, &params),

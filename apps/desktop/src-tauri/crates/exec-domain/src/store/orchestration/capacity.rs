@@ -66,7 +66,7 @@ impl Store {
             .map_err(db_error)?;
         let write_lease_holder: Option<String> = guard
             .query_row(
-                "SELECT holder_worker_id FROM worktree_write_leases WHERE thread_id = ?1",
+                "SELECT holder_worker_id FROM worktree_write_leases WHERE worktree_key = ?1",
                 rusqlite::params![thread_id],
                 |row| row.get(0),
             )

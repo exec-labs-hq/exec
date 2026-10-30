@@ -64,6 +64,8 @@ pub use lifecycle::HarnessHostBridge;
 #[cfg(test)]
 pub(crate) use termination::StopFacts;
 pub(crate) use termination::{StopProof, StopWitness};
+#[cfg(test)]
+pub(crate) use tests::bridge_with_attached_session;
 #[allow(unused_imports)]
 pub use types::{
     BridgeCounters, EventObserver, HarnessHostLaunchConfig, HostReady, NoCoalescing, ObserveError,

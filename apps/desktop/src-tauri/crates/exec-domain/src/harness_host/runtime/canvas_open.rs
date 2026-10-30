@@ -115,6 +115,7 @@ async fn run_start(
     }
     let response = bridge
         .request(HarnessRequest::SessionCreateRequest(SessionCreateRequest {
+            custom_mcp_config: None,
             harness_id: HarnessId(request.harness_id.clone()),
             model_id: request.model_id.clone(),
             op: "session.create".into(),
@@ -124,9 +125,9 @@ async fn run_start(
             worktree_path: request.worktree_path.clone(),
             transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V1),
             session_mode: Some(protocol::SessionCreateRequestSessionMode::CanvasScoped),
-            delegation_environment: None,
             planning_environment: None,
             mcp_token: Some(secret),
+            file_policy: None,
         }))
         .await;
     let ready = match response {

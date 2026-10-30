@@ -1,9 +1,11 @@
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import type { TerminalWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import type { RunView, WorkerView } from '../../model/contracts.js';
 import { OrchestrationContextForTests } from '../../runtime/useOrchestration.js';
+import { runBarDismissKey } from '../../model/run-selection.js';
 import { OrchestrationContextBarHost } from '../OrchestrationContextBarHost.js';
 
 function makeWorker(id: string, liveness: WorkerView['liveness'], parentWorkerId: string | null = null, role: WorkerView['role'] = 'worker'): WorkerView {
@@ -69,11 +71,13 @@ describe('OrchestrationContextBarHost', () => {
         {
           value: {
             runsByThread: new Map([[run.threadId, run]]),
-            agentsByThread: new Map(),
             nowMs: 0,
             refresh: async () => {},
             dismissContextBar: () => {},
             isContextBarDismissed: () => false,
+            agentsPanelThreadId: null,
+            requestAgentsPanel: () => undefined,
+            clearAgentsPanelRequest: () => undefined,
           },
         },
         createElement(OrchestrationContextBarHost, {
@@ -86,7 +90,8 @@ describe('OrchestrationContextBarHost', () => {
     );
 
     expect(html).toContain('Objective for leaf-1');
-    expect(html).not.toContain('Working');
+    expect(html).toContain('role="img" aria-label="Working"');
+    expect(html).toContain('>Working<');
     expect(html).toContain('Open parent Worker root');
     expect(html).toContain('Dismiss');
   });
@@ -98,11 +103,13 @@ describe('OrchestrationContextBarHost', () => {
         {
           value: {
             runsByThread: new Map([[run.threadId, run]]),
-            agentsByThread: new Map(),
             nowMs: 0,
             refresh: async () => {},
             dismissContextBar: () => {},
             isContextBarDismissed: () => false,
+            agentsPanelThreadId: null,
+            requestAgentsPanel: () => undefined,
+            clearAgentsPanelRequest: () => undefined,
           },
         },
         createElement(OrchestrationContextBarHost, {
@@ -114,7 +121,8 @@ describe('OrchestrationContextBarHost', () => {
       ),
     );
 
-    expect(html).toContain('Objective for root');
+    expect(html).toContain('1 agent');
+    expect(html).toContain('1 working');
     expect(html).not.toContain('1 Delegated');
     expect(html).toContain('Dismiss');
   });
@@ -126,11 +134,13 @@ describe('OrchestrationContextBarHost', () => {
         {
           value: {
             runsByThread: new Map([[run.threadId, run]]),
-            agentsByThread: new Map(),
             nowMs: 0,
             refresh: async () => {},
             dismissContextBar: () => {},
-            isContextBarDismissed: (key) => key === 'run-1',
+            isContextBarDismissed: (key) => key === runBarDismissKey(run),
+            agentsPanelThreadId: null,
+            requestAgentsPanel: () => undefined,
+            clearAgentsPanelRequest: () => undefined,
           },
         },
         createElement(OrchestrationContextBarHost, {
@@ -143,5 +153,57 @@ describe('OrchestrationContextBarHost', () => {
     );
 
     expect(html).toBe('');
+  });
+  const render = (
+    runs: RunView[],
+    props: { activeTab?: WorkspaceTab | null; activeConversationId: string | null },
+    dismissed: (key: string) => boolean = () => false,
+  ): string => renderToStaticMarkup(
+    createElement(
+      OrchestrationContextForTests.Provider,
+      {
+        value: {
+          runs,
+          runsByThread: new Map(runs.map((each) => [each.threadId, each])),
+          nowMs: 0,
+          refresh: async () => {},
+          dismissContextBar: () => {},
+          isContextBarDismissed: dismissed,
+          agentsPanelThreadId: null,
+          requestAgentsPanel: () => undefined,
+          clearAgentsPanelRequest: () => undefined,
+        },
+      },
+      createElement(OrchestrationContextBarHost, {
+        activeTab: props.activeTab ?? null,
+        activeConversationId: props.activeConversationId,
+        onOpenConversation: () => {},
+        onOpenWorker: () => {},
+      }),
+    ),
+  );
+
+  it("shows nothing for a chat that has started no orchestration, not another chat's older one in the same worktree", () => {
+    const newChatTab = {
+      id: 'a-new-chat', kind: 'chat', title: 'New chat', sessionId: 'a-new-chat',
+      threadId: run.threadId, harnessId: 'pi', selectedModelId: null,
+    } as WorkspaceTab;
+    expect(render([run], { activeTab: newChatTab, activeConversationId: 'a-new-chat' })).toBe('');
+  });
+
+  it('shows the newest orchestration when two runs both name the chat or its agents', () => {
+    const older: RunView = { ...run, runId: 'run-old', createdAtMs: 1, parentConversationId: 'old-chat' };
+    const newer: RunView = {
+      ...run, runId: 'run-new', createdAtMs: 2, parentConversationId: 'parent-chat',
+      workers: [root, makeWorker('fresh', 'working', 'root', 'worker')],
+    };
+    expect(render([older, newer], { activeConversationId: 'parent-chat' })).toContain('1 agent');
+  });
+
+  it('brings a dismissed strip back when the run starts another agent', () => {
+    const dismissedKey = runBarDismissKey(run);
+    expect(render([run], { activeConversationId: 'parent-chat' }, (key) => key === dismissedKey)).toBe('');
+    const grown: RunView = { ...run, workers: [...run.workers, makeWorker('leaf-2', 'working', 'root', 'worker')] };
+    expect(render([grown], { activeConversationId: 'parent-chat' }, (key) => key === dismissedKey)).toContain('2 agents');
   });
 });

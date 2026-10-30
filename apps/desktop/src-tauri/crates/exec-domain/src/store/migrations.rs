@@ -3356,6 +3356,24 @@ mod v64_tests;
 #[cfg(test)]
 #[path = "migrations_v65_tests.rs"]
 mod v65_tests;
+#[cfg(test)]
+#[path = "migrations_v66_inventory_tests.rs"]
+mod v66_inventory_tests;
+#[cfg(test)]
+#[path = "migrations_v66_tests.rs"]
+mod v66_tests;
+#[cfg(test)]
+#[path = "migrations_v67_tests.rs"]
+mod v67_tests;
+#[cfg(test)]
+#[path = "migrations_v68_tests.rs"]
+mod v68_tests;
+#[cfg(test)]
+#[path = "migrations_v69_tests.rs"]
+mod v69_tests;
+#[cfg(test)]
+#[path = "migrations_v70_tests.rs"]
+mod v70_tests;
 
 /// Compute the reset set from the live V38 schema. The named plan bindings and
 /// in-flight lease are part of the rule; only the orchestration prefix matches
@@ -3746,6 +3764,36 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 65,
         sql: super::migration_sql::v65::SQL,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 66,
+        sql: super::migration_sql::v66::SQL,
+        suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 67,
+        sql: super::migration_sql::v67::SQL,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 68,
+        sql: super::migration_sql::v68::SQL,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 69,
+        sql: super::migration_sql::v69::SQL,
+        suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 70,
+        sql: super::migration_sql::v70::SQL,
+        suspends_foreign_keys: true,
+    },
+    Migration {
+        version: 71,
+        sql: super::migration_sql::v71::SQL,
         suspends_foreign_keys: false,
     },
 ];
@@ -4438,6 +4486,12 @@ mod tests {
         (63, "d3e4e2c6fbc26ee0"),
         (64, "4bbe8c22454fe940"),
         (65, "14da224095425c88"),
+        (66, "d1bdcf2a8823136d"),
+        (67, "8ea481e5d7c18ed4"),
+        (68, "57bb0d947e7996d0"),
+        (69, "c6c00f0ba633042a"),
+        (70, "c9e07b3616d90cf4"),
+        (71, "f360d7f7bab3f453"),
     ];
 
     fn fresh() -> Connection {

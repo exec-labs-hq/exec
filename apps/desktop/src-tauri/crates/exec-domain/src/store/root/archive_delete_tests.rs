@@ -84,6 +84,36 @@ fn permanent_archive_purge_removes_owned_history_search_and_outbox_but_keeps_oth
         .is_none());
 }
 
+// A fence is keyed by worktree, not by a foreign key to the thread, so deleting
+// the thread must delete its fence itself or the row outlives its worktree.
+#[test]
+fn permanent_archive_purge_removes_the_threads_write_lease_fence_only() {
+    let store = fixture();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO worktree_write_lease_fences(worktree_key,last_fence,updated_at_ms)
+             VALUES('thread-1',4,1),('other',2,1);",
+        )
+        .unwrap();
+
+    store
+        .purge_archived_thread("user-1", "thread-1", false)
+        .unwrap();
+
+    let fences: Vec<String> = store
+        .lock_connection()
+        .unwrap()
+        .prepare("SELECT worktree_key FROM worktree_write_lease_fences ORDER BY 1")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(fences, ["other"]);
+}
+
 #[test]
 fn permanent_archive_purge_denies_wrong_owner_and_active_threads_without_mutation() {
     let store = fixture();

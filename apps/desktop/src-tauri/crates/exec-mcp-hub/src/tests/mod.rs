@@ -7,7 +7,13 @@ mod canvas_priority;
 mod canvas_scope;
 #[path = "canvas_scope_support.rs"]
 mod canvas_support;
+mod decorator;
+mod early_cancel;
+mod external;
 mod identity;
+mod orchestration_parked;
+mod orchestration_scopes;
+mod orchestration_support;
 mod support;
 mod teardown_tests;
 

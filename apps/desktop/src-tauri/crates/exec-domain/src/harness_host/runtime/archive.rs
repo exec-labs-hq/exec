@@ -25,13 +25,7 @@ pub async fn close_conversation_for_archive(
 
     let response = tokio::time::timeout(
         deadlines::HARNESS_NATIVE_DEADLINE,
-        runtime.request_if_running(
-            &user_id,
-            HarnessRequest::SessionCloseRequest(SessionCloseRequest {
-                op: "session.close".into(),
-                session_id: conversation_id.clone(),
-            }),
-        ),
+        runtime.request_session_close(&user_id, &conversation_id),
     )
     .await
     .map_err(|_| {

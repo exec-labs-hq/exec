@@ -5,6 +5,8 @@
 //! taken over, and every point must land on the agent display. Actions run
 //! one at a time, so two agents cannot interleave clicks and keystrokes.
 
+use std::time::Instant;
+
 use base64::Engine;
 use exec_mcp_protocol::limits::MAX_IMAGE_BYTES;
 use exec_mcp_protocol::tool::{ErrorCode, ToolError, ToolImage, ToolOutput};
@@ -26,26 +28,14 @@ const LOST_FOCUS: &str = "The application lost focus, so typing stopped before r
     window. Click inside it with computer_click, then type the rest.";
 
 mod apps;
+mod turn;
 use apps::is_refused_app;
+use turn::{at_capacity, await_turn, not_yours};
 
 type Outcome = Result<ToolOutput, ToolError>;
 
 fn failed(message: impl Into<String>) -> ToolError {
     ToolError::new(ErrorCode::ToolFailed, message)
-}
-
-fn at_capacity() -> ToolError {
-    ToolError::new(
-        ErrorCode::Busy,
-        "Computer Use limit reached: 1 of 1 active sessions. Ask the person to close the active Computer Use tab before opening another.",
-    )
-    .with_details(json!({
-        "resource": "computer_surface",
-        "scope": "global",
-        "active": 1,
-        "limit": 1,
-        "recovery": "Ask the person to close the active Computer Use tab before retrying computer_open.",
-    }))
 }
 
 fn state(app: &AppHandle) -> Result<tauri::State<'_, ComputerState>, ToolError> {
@@ -63,11 +53,11 @@ fn exclusively(app: &AppHandle, opening: bool, action: impl FnOnce(u64) -> Outco
         }
         return Err(refused("Computer use changed while waiting."));
     }
+    crate::mcp_effect::check().map_err(|error| refused(&error.message))?;
     action(revision)
 }
-
 /// Launch `target_app`, show the mirror, and move the app onto the agent display.
-pub(super) fn open(app: &AppHandle, target_app: &str) -> Outcome {
+pub(super) fn open(app: &AppHandle, session: &str, target_app: &str) -> Outcome {
     if !super::is_safe_app_name(target_app) {
         return Err(ToolError::new(
             ErrorCode::InvalidArguments,
@@ -80,6 +70,7 @@ pub(super) fn open(app: &AppHandle, target_app: &str) -> Outcome {
             format!("Computer use cannot operate {target_app}."),
         ));
     }
+    await_turn(&*state(app)?, session)?;
     exclusively(app, true, |revision| {
         let state = state(app)?;
         if state.is_active() {
@@ -102,7 +93,9 @@ pub(super) fn open(app: &AppHandle, target_app: &str) -> Outcome {
                  {STOP_INPUT}"
             )));
         }
-        if let Err(reason) = state.start_session(revision, target_app.to_owned()) {
+        if let Err(reason) =
+            state.start_session(revision, target_app.to_owned(), session, Instant::now())
+        {
             let _ = lifecycle::release_display(app);
             return Err(refused(reason));
         }
@@ -119,12 +112,11 @@ pub(super) fn open(app: &AppHandle, target_app: &str) -> Outcome {
         .into())
     })
 }
-
 /// Click at `(x, y)` in agent display points; `(0, 0)` is its top-left corner.
-pub(super) fn click(app: &AppHandle, x: f64, y: f64) -> Outcome {
+pub(super) fn click(app: &AppHandle, session: &str, x: f64, y: f64) -> Outcome {
     exclusively(app, false, |revision| {
         let state = state(app)?;
-        let geometry = ready_for_input(app)?;
+        let geometry = ready_for_input(app, session)?;
         if !(x.is_finite() && y.is_finite())
             || x < 0.0
             || y < 0.0
@@ -150,10 +142,10 @@ pub(super) fn click(app: &AppHandle, x: f64, y: f64) -> Outcome {
 
 /// Type `text` into the target application. Stops before the next character
 /// if the person takes over or the application loses focus.
-pub(super) fn type_text(app: &AppHandle, text: &str) -> Outcome {
+pub(super) fn type_text(app: &AppHandle, session: &str, text: &str) -> Outcome {
     exclusively(app, false, |revision| {
         let state = state(app)?;
-        let geometry = ready_for_input(app)?;
+        let geometry = ready_for_input(app, session)?;
         let target = focused_target(&state, revision)?;
         announce(app, json!({ "type": "type", "text": text }));
         let stop = || {
@@ -172,10 +164,10 @@ pub(super) fn type_text(app: &AppHandle, text: &str) -> Outcome {
 }
 
 /// Press a named key, or type a single character.
-pub(super) fn press_key(app: &AppHandle, key: &str) -> Outcome {
+pub(super) fn press_key(app: &AppHandle, session: &str, key: &str) -> Outcome {
     let mut characters = key.chars();
     if let (Some(_), None) = (characters.next(), characters.next()) {
-        return type_text(app, key);
+        return type_text(app, session, key);
     }
     let Some(code) = input::key_code(key) else {
         return Err(ToolError::new(
@@ -188,7 +180,7 @@ pub(super) fn press_key(app: &AppHandle, key: &str) -> Outcome {
     };
     exclusively(app, false, |revision| {
         let state = state(app)?;
-        let geometry = ready_for_input(app)?;
+        let geometry = ready_for_input(app, session)?;
         let target = focused_target(&state, revision)?;
         announce(app, json!({ "type": "key", "key": key }));
         input::press(code, || {
@@ -201,13 +193,16 @@ pub(super) fn press_key(app: &AppHandle, key: &str) -> Outcome {
 }
 
 /// The agent display as a JPEG, sized to fit one tool result.
-pub(super) fn frame(app: &AppHandle) -> Outcome {
+pub(super) fn frame(app: &AppHandle, session: &str) -> Outcome {
     let state = state(app)?;
     if !state.is_active() {
         return Err(ToolError::new(
             ErrorCode::NotAllowed,
             "Computer use is not open. Call computer_open first.",
         ));
+    }
+    if !state.may_drive(session, Instant::now()) {
+        return Err(not_yours());
     }
     let revision = state.revision();
     let geometry = state.display_geometry();
@@ -235,7 +230,7 @@ pub(super) fn frame(app: &AppHandle) -> Outcome {
     })
 }
 
-fn ready_for_input(app: &AppHandle) -> Result<DisplayGeometry, ToolError> {
+fn ready_for_input(app: &AppHandle, session: &str) -> Result<DisplayGeometry, ToolError> {
     let state = state(app)?;
     if !state.is_active() {
         return Err(ToolError::new(
@@ -243,6 +238,9 @@ fn ready_for_input(app: &AppHandle) -> Result<DisplayGeometry, ToolError> {
             "Computer use is not open. Open an application with computer_open first. If the \
              person closed Computer use, do not reopen it; tell them in the chat instead.",
         ));
+    }
+    if !state.may_drive(session, Instant::now()) {
+        return Err(not_yours());
     }
     match state.input_refusal() {
         Some(reason) => Err(refused(reason)),
@@ -293,6 +291,9 @@ fn input_stop(
     revision: u64,
     geometry: DisplayGeometry,
 ) -> Option<&'static str> {
+    if crate::mcp_effect::check().is_err() {
+        return Some("This session's access is no longer valid.");
+    }
     state
         .input_refusal_for(revision)
         .or_else(|| (state.display_geometry() != geometry).then_some(DISPLAY_UNAVAILABLE))

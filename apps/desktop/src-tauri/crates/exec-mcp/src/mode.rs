@@ -10,6 +10,7 @@ pub(crate) enum Scope {
 pub(crate) enum RelayMode {
     Ordinary,
     CanvasOnly { token: String },
+    External(crate::external::ExternalMode),
 }
 
 pub(crate) fn parse_scope(args: impl IntoIterator<Item = OsString>) -> Result<Scope, String> {
@@ -61,7 +62,7 @@ impl RelayMode {
 
     pub(crate) fn validate(&self) -> Result<(), String> {
         match self {
-            Self::Ordinary => Ok(()),
+            Self::Ordinary | Self::External(_) => Ok(()),
             Self::CanvasOnly { token } if valid_token(token) => Ok(()),
             _ => Err(Self::access_error().into()),
         }

@@ -55,27 +55,6 @@ pub fn connect(
     connect_with(socket_path, token, ConnectionOptions::signed_in(principal))
 }
 
-/// Opens a worker-scoped command channel. Unlike the native shell connection,
-/// this sends neither the desktop channel token nor a caller-supplied identity.
-pub fn connect_delegated(
-    socket_path: &Path,
-    capability: &str,
-) -> Result<DaemonClient, DaemonClientError> {
-    connect_local_authenticated(
-        socket_path,
-        ClientTransportFrame::DelegationAuth {
-            capability: capability.to_owned(),
-        },
-        ConnectionOptions {
-            principal: None,
-            session_epoch: 0,
-            credential_responder: None,
-            shell_effect_responder: None,
-            tool_provider: None,
-        },
-    )
-}
-
 /// Opens a connection with an optional current session and native credential
 /// responder. This is the entry point the desktop supervisor uses in M7.
 pub fn connect_with(

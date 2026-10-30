@@ -147,7 +147,6 @@ pub(super) fn real_observer(r: &HarnessHostRuntime) -> Arc<RuntimeEventObserver>
         scoped_session_watchers: r.scoped_session_watchers.clone(),
         retired_scoped_sessions: r.retired_scoped_sessions.clone(),
         background_liveness: r.background_liveness.clone(),
-        worker_capability_revoker: r.worker_capability_revoker.clone(),
         canvas_mcp: r.canvas_mcp.clone(),
     })
 }

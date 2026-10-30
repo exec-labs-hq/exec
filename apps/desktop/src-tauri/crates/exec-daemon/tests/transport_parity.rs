@@ -10,16 +10,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use exec_daemon::client::{
-    connect, connect_remote_delegated_test, connect_remote_test, DaemonClient, DaemonClientError,
-    ReconnectingRemoteTestClient,
+    connect, connect_remote_test, DaemonClient, DaemonClientError, ReconnectingRemoteTestClient,
 };
 use exec_daemon::supervise::Shutdown;
 use exec_daemon::transport::remote::RemoteTestHarness;
 use exec_daemon::wire::WirePrincipal;
-use exec_domain::orchestration::delegation::WorkerDelegationRequest;
-use exec_domain::store::orchestration::{
-    AdmissionLimits, AdmissionOutcome, AdmitWorker, InterfaceMode, MutationCapability,
-};
 
 fn scratch_root(label: &str) -> PathBuf {
     native_account::isolate_memory_child();
@@ -77,7 +72,6 @@ fn parity_script(client: &DaemonClient) -> Vec<serde_json::Value> {
             "orchestration_get_thread",
             serde_json::json!({ "thread_id": "not-present" }),
         ),
-        ("orchestration_thread_agents", serde_json::Value::Null),
         ("orchestration_builtin_roles", serde_json::Value::Null),
     ]
     .into_iter()
@@ -88,63 +82,6 @@ fn parity_script(client: &DaemonClient) -> Vec<serde_json::Value> {
             .unwrap_or_else(|error| panic!("{operation} must succeed: {error}"))
     })
     .collect()
-}
-
-fn seed_delegated_worker(store: &exec_domain::store::Store) -> (String, String) {
-    store
-        .lock_connection()
-        .expect("lock seed store")
-        .execute_batch(
-            "INSERT INTO users(id,email,updated_at,last_seen_at)
-               VALUES('user-1','user@example.com',1,1);
-             INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
-               VALUES('repo-1','user-1','Exec','local','/tmp/exec','main',1,1);
-             INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path)
-               VALUES('thread-1','repo-1','user-1','Thread',1,1,1,'main','/tmp/exec');
-             INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at)
-               VALUES('parent-1','thread-1','user-1','Parent','codex','generated','ready',1,1);
-             INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at)
-               VALUES('worker-1','thread-1','user-1','Worker','codex','generated','ready',1,1);",
-        )
-        .expect("seed delegation records");
-    let AdmissionOutcome::Admitted(admission) = store
-        .admit_worker(&AdmitWorker {
-            user_id: "user-1",
-            thread_id: "thread-1",
-            parent_conversation_id: "parent-1",
-            role_id: "reviewer",
-            role_name: "Reviewer",
-            mutation_capability: MutationCapability::ReadOnly,
-            planner_capability: false,
-            candidate_position: 0,
-            interface_mode: InterfaceMode::Managed,
-            harness_id: "codex",
-            model_id: None,
-            model_effort: None,
-            title: "Inspect",
-            task: "Inspect the change.",
-            delegation_receipt_id: None,
-            limits: AdmissionLimits {
-                max_active_workers: 4,
-                max_active_mutation_workers: 1,
-                delegation_enabled: true,
-            },
-            now_ms: 1,
-        })
-        .expect("admit worker")
-    else {
-        panic!("fixture worker must be admitted");
-    };
-    store
-        .bind_worker_attempt(
-            &admission.worker_id,
-            admission.generation,
-            Some("worker-1"),
-            None,
-            2,
-        )
-        .expect("bind worker attempt");
-    (admission.worker_id, admission.run_id)
 }
 
 #[test]
@@ -305,59 +242,5 @@ fn remote_reconnect_reattaches_the_same_owner_and_never_leaks_pty_bytes() {
 
     drop(other);
     drop(owner);
-    remote.shutdown();
-}
-
-#[test]
-fn remote_bearer_and_worker_capability_must_name_the_same_principal() {
-    let root = scratch_root("delegation");
-    let daemon = exec_daemon::boot::boot(&root).expect("boot daemon");
-    let services = daemon.services.clone();
-    let (worker_id, run_id) = seed_delegated_worker(services.store.as_ref());
-    let capability = services
-        .delegations
-        .issuer(
-            exec_domain::VerifiedPrincipal {
-                user_id: "user-1".to_owned(),
-                organization_id: None,
-                organization_role: None,
-            },
-            None,
-        )
-        .issue(WorkerDelegationRequest {
-            user_id: "user-1".to_owned(),
-            worker_id: worker_id.clone(),
-            generation: 1,
-            run_id,
-            run_dir: "/tmp/exec-run-1".to_owned(),
-            thread_id: "thread-1".to_owned(),
-            parent_conversation_id: "parent-1".to_owned(),
-            conversation_id: Some("worker-1".to_owned()),
-            may_delegate: false,
-        })
-        .expect("issue capability");
-    let remote = RemoteTestHarness::start(daemon).expect("start TLS listener");
-    let owner = remote.credentials_for("user-1");
-    let other = remote.credentials_for("user-2");
-
-    let worker = connect_remote_delegated_test(&owner, &capability.capability)
-        .expect("matching bearer and capability connect");
-    let status = worker
-        .call(
-            "orchestration_get_thread",
-            serde_json::json!({}),
-            "remote-delegated-status",
-            5_000,
-        )
-        .expect("delegated worker may inspect only its own status");
-    assert_eq!(status["worker"]["id"], worker_id);
-    assert!(status.get("workers").is_none());
-    let mismatch = match connect_remote_delegated_test(&other, &capability.capability) {
-        Ok(_) => panic!("a bearer for another user must not authenticate this worker capability"),
-        Err(error) => error,
-    };
-    assert_eq!(error_code(&mismatch), "unauthorized");
-
-    drop(worker);
     remote.shutdown();
 }

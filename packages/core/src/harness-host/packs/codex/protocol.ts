@@ -33,6 +33,7 @@ export const CODEX_METHOD = {
   threadStart: 'thread/start',
   threadResume: 'thread/resume',
   turnStart: 'turn/start',
+  turnSteer: 'turn/steer',
   turnInterrupt: 'turn/interrupt',
   modelList: 'model/list',
 } as const;

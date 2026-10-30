@@ -354,6 +354,10 @@ operation is served by execd (`scope: "core"`, `lane: "unary"`, `area:
 "filesystem"`): `{thread_id}` returns `{worktree_path, roots, account_epoch}`. Execd derives the
 user from the authenticated principal, checks the thread is the person's active
 repository thread, and resolves its worktree inside their registered roots.
+An optional `conversation_id` names the conversation of a tool call: when that conversation
+belongs to a swarm worker in an isolated worktree of that thread, the grant is that worktree
+(`roots` is the worktree and its drafts) and never the chat's. The path must sit under the
+daemon's own `.rsi` folder, and any other conversation gets the thread's worktree as before.
 No caller-supplied account or worktree path is accepted. Rust rechecks the returned
 root before constructing `canvases/<slug>`, `.exec/design/<slug>` and `.exec/.cache/studio` directories.
 The epoch is the persisted authenticated AccountLease epoch, not an auth
@@ -654,8 +658,8 @@ the host also fences the active run before candidate commit.
 
 Desktop `handles_core_unary` explicitly excludes internal Studio authorization
 operations, although they remain generated core operations for native use. The
-daemon's request admission also requires `supports_native_session`, Shell access
-and the exact currently attached native connection. Remote/delegated/file-channel
+daemon's request admission also requires `supports_native_session`
+and the exact currently attached native connection. Remote
 requests cannot call them. Test both boundaries; a UI-supplied call id grants no
 access even if it names a pending call. Thread/worktree hints are resolved only
 after pending-call authorization, never before it.
@@ -926,7 +930,10 @@ safe Debug without the capability value. Diagnostic redaction recognizes quoted
 JSON MCP token keys and removes known launch secrets even when echoed without
 a key. OpenCode child stdout/stderr passes the bounded redactor before logging;
 its per-create helper forwards request.mcpToken explicitly. Resume never reuses
-a Canvas capability. HelloFrame likewise keeps serde serialization but uses safe Debug that never
+a Canvas capability.
+A resume of the person's own chat carries a freshly issued conversation capability, so a reattached agent keeps its Exec tools.
+It is issued only when no process is still attached, because issuing replaces the previous secret.
+HelloFrame likewise keeps serde serialization but uses safe Debug that never
 prints its token, including enclosing wire frames. No real vendor credential
 echo was observed; retained
 synthetic fail-before-fix regressions prove these privacy boundaries.

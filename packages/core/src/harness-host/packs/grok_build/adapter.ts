@@ -6,6 +6,8 @@
  * replaying its terminal UI or guessing at model and slash-command semantics.
  */
 
+import { customAcpMcp } from '../../mcp/customMcpShapes.js';
+
 import * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
@@ -195,6 +197,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
       steered: false,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      ...(request.filePolicy ? { filePolicy: request.filePolicy } : {}),
     };
     // Canvas keeps its provisional owner in the adapter map until physical close succeeds.
     const canvas = isCanvasSession(session);
@@ -214,14 +217,14 @@ export class GrokBuildAdapter implements HarnessAdapter {
       if (nativeSessionId === null) {
         const result = await connection.client.newSession({
           cwd: request.worktreePath,
-          mcpServers: acpMcpServers(execMcp),
+          mcpServers: [...acpMcpServers(execMcp), ...customAcpMcp(request, 'grok_build')],
         });
         session.nativeSessionId = result.sessionId;
       } else {
         const result = await connection.client.resumeSession({
           sessionId: nativeSessionId,
           cwd: request.worktreePath,
-          mcpServers: acpMcpServers(execMcp),
+          mcpServers: [...acpMcpServers(execMcp), ...customAcpMcp(request, 'grok_build')],
         });
         if (!result) throw new AcpTransportError('Grok Build did not reopen this conversation.');
       }
@@ -340,10 +343,7 @@ export class GrokBuildAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'grok',
       args: GROK_BUILD_ACP_COMMAND,
       cwd: request.worktreePath,
-      env: sessionEnvironmentForChild(
-        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
-        globalThis.process.env.PATH,
-      ),
+      env: sessionEnvironmentForChild(request.planningEnvironment),
       logTag: GROK_BUILD_HARNESS_ID,
       ...(exitRequired ? { exitRequired: true as const } : {}),
     });

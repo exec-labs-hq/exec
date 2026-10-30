@@ -52,6 +52,7 @@ export function BuiltinRoleRouteEditor({
         instructions: role.instructions,
         mutationCapability: role.mutationCapability,
         plannerCapability: role.plannerCapability,
+        canDelegate: role.canDelegate === true,
         skillId: role.skillId,
         candidates: candidates.map(({ interfaceMode, harnessId, modelId, modelEffort }) => ({
           interfaceMode,

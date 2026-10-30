@@ -1,8 +1,9 @@
 use super::support::TOKEN;
 use exec_mcp_hub::{
-    CanvasScope, CapabilityAuthority, ConversationScope, Hub, Principal, Provider, ToolCall,
+    CanvasScope, CapabilityAuthority, ConversationScope, Hub, OrchestrationAccess, Principal,
+    Provider, ToolCall,
 };
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor, ToolOutcome};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor, ToolOutcome};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -12,6 +13,10 @@ pub struct Authority {
     conversation: bool,
 }
 impl CapabilityAuthority for Authority {
+    fn permits_loop_run(&self, _scope: &ConversationScope) -> bool {
+        false
+    }
+
     fn verify(&self, token: &str) -> Option<ConversationScope> {
         (self.conversation && token == TOKEN && self.live.load(Ordering::Acquire)).then(|| {
             ConversationScope {
@@ -19,6 +24,7 @@ impl CapabilityAuthority for Authority {
                 thread_id: "thread".into(),
                 conversation_id: "conversation".into(),
                 run_id: None,
+                orchestration: OrchestrationAccess::None,
                 capability_id: "conversation-capability".into(),
             }
         })
@@ -65,6 +71,7 @@ impl Provider for Echo {
             scope: None,
             timeout_ms: None,
             max_in_flight: None,
+            class: ToolClass::Call,
         }]
     }
     fn call(&self, call: ToolCall) -> ToolOutcome {
@@ -73,6 +80,7 @@ impl Provider for Echo {
             Principal::Canvas(_) => "canvas",
             Principal::Conversation(_) => "conversation",
             Principal::LocalUser => "local",
+            Principal::ExternalClient(_) => "external",
         };
         Ok(json!({"principal":principal}).into())
     }

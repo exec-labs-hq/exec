@@ -15,7 +15,6 @@ export const MACOS_TARGETS = Object.freeze([
 
 export const SIDECAR_NAMES = Object.freeze([
   'execd',
-  'execctl',
   'exec-mcp',
   'exec-memoryd',
   'exec-memory-ingest',
@@ -154,8 +153,6 @@ export async function buildAndStage(targets, {
       '--target', target,
       '--package', 'exec-daemon',
       '--bin', 'execd',
-      '--package', 'exec-cli',
-      '--bin', 'execctl',
       '--package', 'exec-mcp',
       '--bin', 'exec-mcp',
       '--package', 'exec-memoryd',

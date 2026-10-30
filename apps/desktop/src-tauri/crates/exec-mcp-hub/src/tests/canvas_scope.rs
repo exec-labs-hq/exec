@@ -100,7 +100,7 @@ fn canvas_guidance_is_exact_and_has_no_browser_provider_guidance() {
 }
 
 #[test]
-fn ordinary_local_and_conversation_wire_and_guidance_remain_unchanged() {
+fn ordinary_conversation_remains_supported_while_local_requires_approval() {
     for token in [None, Some(TOKEN)] {
         // Conversation-only: a token valid as both principals chooses Canvas
         // (canvas_priority.rs). Original dual-valid bytes: before/priority-baseline.
@@ -112,20 +112,24 @@ fn ordinary_local_and_conversation_wire_and_guidance_remain_unchanged() {
         }
         peer.send(hello);
         assert_eq!(peer.receive(), json!({"t":"welcome","v":1}));
-        assert_eq!(
-            peer.request(1, "initialize")["result"]["instructions"],
-            GUIDANCE
-        );
+        let guidance = peer.request(1, "initialize");
+        if token.is_some() {
+            assert_eq!(guidance["result"]["instructions"], GUIDANCE);
+        } else {
+            assert!(guidance["result"]["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("MCP connections"));
+        }
         peer.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
             "params":{"name":"browser_open","arguments":{}}}));
-        assert_eq!(peer.receive()["result"]["isError"], false);
+        assert_eq!(peer.receive()["result"]["isError"], token.is_none());
         peer.finish().unwrap();
-        let expected = if token.is_some() {
-            Principal::Conversation(conversation_scope())
-        } else {
-            Principal::LocalUser
-        };
-        assert_eq!(catalog.seen.lock().unwrap().as_slice(), [expected]);
+        let expected = token
+            .map(|_| Principal::Conversation(conversation_scope()))
+            .into_iter()
+            .collect::<Vec<_>>();
+        assert_eq!(*catalog.seen.lock().unwrap(), expected);
         assert_eq!(authority.ended.load(Ordering::SeqCst), 0);
     }
 }

@@ -168,6 +168,12 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
     }
   });
 
+  useCoreEvent('service:health', (payload) => {
+    if (payload.service === 'core' && payload.state === 'healthy' && state.kind === 'error') {
+      void refresh();
+    }
+  });
+
   /**
    * Activate a Workspace and wait until native services hold a token that
    * proves it.

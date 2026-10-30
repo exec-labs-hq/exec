@@ -203,8 +203,7 @@ impl SessionEffects for FakeEffects {
                 &request.user_id,
                 &request.thread_id,
                 &request.conversation_id,
-                request.capability.run_id.as_deref(),
-                request.capability.deadline_at_ms,
+                &request.capability,
                 self.now_ms(),
             )
             .map_err(|error| StartFailure::new(PauseCode::InternalError, error))?;

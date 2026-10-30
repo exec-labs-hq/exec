@@ -1,6 +1,6 @@
 //! Memory write descriptor; discovery and retrieval are defined separately.
 
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::json;
 
 pub(super) fn catalog() -> Vec<ToolDescriptor> {
@@ -45,6 +45,7 @@ pub(super) fn catalog() -> Vec<ToolDescriptor> {
             // Alias lookup and bounded classifier steps must finish before the caller times out.
             timeout_ms: Some(60_000),
             max_in_flight: Some(4),
+            class: ToolClass::Call,
         },
     ];
     tools.extend(super::provider_note_catalog::catalog());

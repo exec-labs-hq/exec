@@ -29,8 +29,11 @@ impl Store {
             .map_err(db_error)?;
         let stranded: Vec<(String, i64, String)> = transaction
             .prepare(
-                "SELECT worker_id, generation, state FROM orchestration_worker_attempts
-                 WHERE state IN ('admitting', 'running')",
+                "SELECT attempt.worker_id, attempt.generation, attempt.state
+                 FROM orchestration_worker_attempts AS attempt
+                 JOIN orchestration_workers AS worker ON worker.id = attempt.worker_id
+                 WHERE attempt.state IN ('admitting', 'running')
+                   AND (worker.parent_worker_id IS NULL OR worker.path IS NULL)",
             )
             .map_err(db_error)?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
@@ -91,8 +94,17 @@ impl Store {
                 params![now_ms / 1_000, now_ms],
             )
             .map_err(db_error)?;
+        // A lease whose holder has no live attempt is a remnant. A swarm worker that was
+        // given a new attempt keeps its lease, since its work is not over.
         transaction
-            .execute("DELETE FROM worktree_write_leases", [])
+            .execute(
+                "DELETE FROM worktree_write_leases WHERE NOT EXISTS (
+                   SELECT 1 FROM orchestration_worker_attempts AS attempt
+                   WHERE attempt.worker_id = worktree_write_leases.holder_worker_id
+                     AND attempt.generation = worktree_write_leases.holder_generation
+                     AND attempt.state IN ('admitting', 'running'))",
+                [],
+            )
             .map_err(db_error)?;
         transaction.commit().map_err(db_error)?;
         Ok(stranded.len())

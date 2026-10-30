@@ -217,6 +217,7 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
 
     let ready = bridge
         .request(HarnessRequest::SessionCreateRequest(SessionCreateRequest {
+            custom_mcp_config: None,
             harness_id: HarnessId("pi".into()),
             model_id: None,
             op: "session.create".into(),
@@ -225,9 +226,9 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             worktree_path: worktree.path().to_string_lossy().into_owned(),
             transcript_protocol: Some(SessionCreateRequestTranscriptProtocol::V2),
             session_mode: None,
-            delegation_environment: None,
             planning_environment: None,
             mcp_token: None,
+            file_policy: None,
         }))
         .await
         .expect("the deterministic Pi session must open");
@@ -291,6 +292,7 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
 
     let duplicate_resume = bridge
         .request(HarnessRequest::SessionResumeRequest(SessionResumeRequest {
+            custom_mcp_config: None,
             harness_id: HarnessId("pi".into()),
             model_id: ready.binding.model_id.clone(),
             native_session_id: ready
@@ -302,8 +304,9 @@ async fn multi_iteration_native_task_commits_once_without_quarantining_the_bindi
             session_id: CONVERSATION_ID.into(),
             thread_id: "thread-1".into(),
             worktree_path: worktree.path().to_string_lossy().into_owned(),
-            delegation_environment: None,
             planning_environment: None,
+            mcp_token: None,
+            file_policy: None,
             transcript_protocol: Some(SessionResumeRequestTranscriptProtocol::V2),
         }))
         .await

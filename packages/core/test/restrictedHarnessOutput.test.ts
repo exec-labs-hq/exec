@@ -77,14 +77,11 @@ test('tool-free writer mode is refused before an unsupported adapter launches', 
   assert.equal(adapter.createCalls, 0);
 });
 
-test('tool-free writer mode refuses a delegated process capability', async () => {
+test('tool-free writer mode refuses an Exec tools capability', async () => {
   const { adapter, request } = setup(true);
   const response = await request({
     ...create(),
-    delegationEnvironment: {
-      capability: 'secret-worker-capability',
-      daemonEndpoint: '/private/exec/daemon.sock',
-    },
+    mcpToken: 'secret-exec-tools-token',
   });
   assert.equal(response?.ok, false);
   assert.equal(response?.error?.code, 'invalid_request');

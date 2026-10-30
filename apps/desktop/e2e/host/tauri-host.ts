@@ -1,3 +1,5 @@
+import { registerUserMcpServerHandlers } from './user-mcp-server-handlers.js';
+import { registerMcpClientHandlers } from './mcp-client-handlers.js';
 import type { Page } from '@playwright/test';
 import { checkHostContract, HostContractFault } from './contract-fault.js';
 import { HostDisposedError, OwnedTasks } from './owned-tasks.js';
@@ -11,6 +13,7 @@ import { registerHarnessAndTaskHandlers } from './harness-task-handlers.js';
 import { registerLoopsPlansAndReviewsHandlers } from './loops-plans-reviews-handlers.js';
 import { registerMemoryAndNotificationsHandlers } from './memory-notifications-handlers.js';
 import { registerOrchestrationAndSettingsHandlers } from './orchestration-settings-handlers.js';
+import { registerOrchestrationSwarmHandlers } from './orchestration-swarm-handlers.js';
 import { registerProjectAndGitHandlers } from './project-git-handlers.js';
 import { registerLibraryHandlers } from './library-handlers.js';
 import { registerStudioCommandHandlers } from './studio-commands-handlers.js';
@@ -52,6 +55,8 @@ export class PlaywrightTauriHost {
     this.state = createSeedState(options);
     this.studio = new StudioHostAdapter((event, payload) => this.emit(event, payload));
     registerAuthAndOrgHandlers(this);
+    registerMcpClientHandlers(this);
+    registerUserMcpServerHandlers(this);
     registerStudioCommandHandlers(this);
     registerProjectAndGitHandlers(this);
     registerLibraryHandlers(this);
@@ -59,6 +64,7 @@ export class PlaywrightTauriHost {
     registerLoopsPlansAndReviewsHandlers(this);
     registerMemoryAndNotificationsHandlers(this);
     registerOrchestrationAndSettingsHandlers(this);
+    registerOrchestrationSwarmHandlers(this);
     registerArtifactBrowserTerminalAndVoiceHandlers(this);
   }
 

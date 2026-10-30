@@ -215,6 +215,7 @@
         "holdsWriteLease": true,
         "id": "worker-1",
         "interfaceMode": "managed",
+        "isolation": "shared",
         "lastActivity": "Running unit tests",
         "lastEventAtMs": 1760000010000,
         "latestReport": "All auth tests passed.",
@@ -225,16 +226,21 @@
         "modelEffort": "high",
         "modelId": "gpt-5.2-codex",
         "mutationCapability": "mutating",
+        "openQuestions": 0,
         "parentWorkerId": null,
+        "path": "/root/verify-auth",
         "planner": false,
         "role": "worker",
         "roleId": "role-implementer",
         "roleName": "Implementer",
+        "roleSource": "builtin",
+        "savedRoleId": null,
         "startedAtMs": 1760000001000,
         "statusState": "working",
         "task": "Audit auth transitions.",
         "terminalSlotId": null,
-        "title": "Verify auth module"
+        "title": "Verify auth module",
+        "worktreeId": null
       }
     ]
   },
@@ -425,6 +431,40 @@
     ],
     "lookbackDays": 7,
     "pricingAsOf": "2026-10-08"
+  },
+  "UserMcpServersSnapshot": {
+    "revision": 2,
+    "servers": [
+      {
+        "args": [
+          "-y",
+          "docs-mcp"
+        ],
+        "command": "npx",
+        "enabled": true,
+        "envKeys": [
+          "API_KEY"
+        ],
+        "harnessId": "codex",
+        "headerKeys": [],
+        "id": "user-mcp-server-1",
+        "name": "docs",
+        "type": "stdio"
+      },
+      {
+        "args": [],
+        "enabled": false,
+        "envKeys": [],
+        "harnessId": "claude_code",
+        "headerKeys": [
+          "Authorization"
+        ],
+        "id": "user-mcp-server-2",
+        "name": "search",
+        "type": "http",
+        "url": "https://example.com/mcp"
+      }
+    ]
   },
   "WirePrincipal": {
     "organization_id": "org_acme123",

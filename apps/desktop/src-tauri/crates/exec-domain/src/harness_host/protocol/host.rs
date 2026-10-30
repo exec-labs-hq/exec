@@ -49,6 +49,7 @@ pub fn is_priority(frame: &HostToHarnessHost) -> bool {
         HostToHarnessHost::RequestMsg(message) => matches!(
             message.payload,
             HarnessRequest::SessionInterruptRequest(_)
+                | HarnessRequest::SessionInjectRequest(_)
                 | HarnessRequest::SessionRespondRequest(_)
                 | HarnessRequest::SessionCloseRequest(_)
         ),

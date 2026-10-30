@@ -10,6 +10,7 @@ import { ArtifactOutputBlock } from './ArtifactOutputBlock.js';
 import { AttachmentCard } from './AttachmentCard.js';
 import { GenericContentBlocks } from './GenericContentBlocks.js';
 import { ThreadApprovalRequest } from './ThreadApprovalRequest.js';
+import { ThreadAgentMessage } from './ThreadAgentMessage.js';
 import { ThreadAssistantMessage } from './ThreadAssistantMessage.js';
 import { ThreadDecisionReceipt } from './ThreadDecisionReceipt.js';
 import { ThreadQuestionRequest } from './ThreadQuestionRequest.js';
@@ -58,6 +59,10 @@ export function TranscriptItem({
   onForkToManaged,
   onForkToTerminal,
 }: TranscriptItemProps): JSX.Element | null {
+  // Exec wrote this, not the person, so it must not read as their bubble.
+  if (item.kind === 'user_message' && item.contentOrigin === 'system_generated') {
+    return <ThreadAgentMessage text={item.textContent ?? ''} />;
+  }
   if (item.kind === 'user_message' || item.kind === 'command') {
     const parsed = parseMessageAttachments(item.textContent);
     return (

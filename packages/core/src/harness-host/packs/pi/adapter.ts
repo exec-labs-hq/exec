@@ -19,6 +19,8 @@ import type {
   DetectRequest,
   HarnessAdapter,
   FlowControlledAdapterEventSink,
+  InjectOptions,
+  InjectOutcome,
   ResumeSessionRequest,
   TurnDispatchContext,
 } from '../../adapter.js';
@@ -194,6 +196,7 @@ export class PiAdapter implements HarnessAdapter {
       eventEpoch: newEventEpoch(),
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      ...(request.filePolicy ? { filePolicy: request.filePolicy } : {}),
       toolSnapshots: new Map(),
       toolFree: request.sessionMode === 'tool_free_output',
       restrictedViolation: false,
@@ -299,6 +302,28 @@ export class PiAdapter implements HarnessAdapter {
     } catch (error) {
       bound.activeTask = null;
       throw this.toAdapterError(error, 'Pi could not start that task.');
+    }
+  }
+
+  /** Steer an active Pi RPC turn (`O4.3`). */
+  async inject(
+    session: AdapterSession,
+    exactText: string,
+    _options?: InjectOptions,
+  ): Promise<InjectOutcome> {
+    const bound = this.require(session);
+    if (!bound.activeTask && !bound.isStreaming) {
+      return { injected: false, reason: 'no_active_turn' };
+    }
+    try {
+      await bound.client.request({
+        type: PI_COMMAND.prompt,
+        message: exactText,
+        streamingBehavior: 'steer',
+      });
+      return { injected: true };
+    } catch (error) {
+      throw this.toAdapterError(error, 'Pi could not steer the active turn.');
     }
   }
 
@@ -485,6 +510,14 @@ export class PiAdapter implements HarnessAdapter {
       type.startsWith('tool_execution_') || type === PI_EVENT.extensionUiRequest
     )) {
       await this.rejectUnexpectedTool(session);
+      return;
+    }
+    if (
+      session.filePolicy === 'read_only'
+      && type === PI_EVENT.toolExecutionStart
+      && ['write', 'edit', 'patch', 'delete'].includes(String(event.toolName ?? '').toLowerCase())
+    ) {
+      void session.client.request({ type: PI_COMMAND.abort }).catch(() => undefined);
       return;
     }
     switch (type) {

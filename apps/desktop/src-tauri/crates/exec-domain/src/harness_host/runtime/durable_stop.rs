@@ -45,13 +45,7 @@ pub async fn acknowledge_conversation_for_durable_stop(
     .await?;
     let response = tokio::time::timeout(
         deadlines::HARNESS_NATIVE_DEADLINE,
-        runtime.request_if_running(
-            &user,
-            HarnessRequest::SessionCloseRequest(SessionCloseRequest {
-                op: "session.close".into(),
-                session_id: conversation.clone(),
-            }),
-        ),
+        runtime.request_session_close(&user, &conversation),
     )
     .await
     .map_err(|_| {

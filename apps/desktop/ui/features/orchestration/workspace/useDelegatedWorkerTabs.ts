@@ -1,13 +1,15 @@
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
-import { openStoredChatTab } from '../../../entities/workspace-tab/model/chat-tabs.js';
 import { openTerminalTab } from '../../../entities/workspace-tab/model/terminal-tabs.js';
-import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { closeTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import type { TerminalWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { openHarnessConversation } from '../../../platform/tauri/harness/conversations.js';
-import type { RunView } from '../model/contracts.js';
+import { workerChatSessionId, type RunView } from '../model/contracts.js';
 import { orchestrationRunTree } from '../model/tree.js';
+import { workerTerminalTabInput } from './workerTerminalTab.js';
+import { pruneOrphanedPlaceholderTabs } from './prunePlaceholderTabs.js';
+import { bindWorkerChatTab, openWorkerChatTab } from './workerChatTab.js';
 
 interface UseDelegatedWorkerTabsOptions {
   activeThreadId: string | null;
@@ -18,7 +20,11 @@ interface UseDelegatedWorkerTabsOptions {
   workspaceTabsRef: MutableRefObject<WorkspaceTabsState>;
 }
 
-/** Opens admitted worker conversations as background ordinary chat tabs. */
+/**
+ * Opens a worker's tab in the background once it has something to show: a chat session for a
+ * managed worker, a running terminal for a terminal worker. A worker that is still waiting has
+ * no tab, because the agents list already says what it waits for.
+ */
 export function useDelegatedWorkerTabs({
   activeThreadId,
   orchestrationRunsByThread,
@@ -42,6 +48,7 @@ export function useDelegatedWorkerTabs({
     if (!run) return;
     const rootWorkerId = orchestrationRunTree(run)?.root.worker.id ?? null;
     let cancelled = false;
+    setWorkspaceTabs((current) => pruneOrphanedPlaceholderTabs(current, run));
 
     // Any worker tab that was previously admitted but is no longer present in
     // workspaceTabs was explicitly closed by the user. Do not resurrect it.
@@ -61,48 +68,50 @@ export function useDelegatedWorkerTabs({
       for (const worker of run.workers) {
         // The durable root belongs to the existing parent chat. It must not
         // create a second hidden "worker" tab when Phase 1 projects it here.
-        if (worker.id === rootWorkerId) continue;
+        if (worker.id === rootWorkerId || worker.interfaceMode === 'external' || !worker.harnessId) continue;
         if (dismissedWorkerIdsRef.current.has(worker.id)) continue;
-        admittedWorkerIdsRef.current.add(worker.id);
-        if (worker.conversationId) {
+        const harnessId = worker.harnessId;
+        // A worker counts as admitted only once it has a tab. Seeing it earlier (still starting,
+        // no conversation yet) must not read as "the person closed its tab" on the next snapshot.
+        // Which tab a worker gets follows how it runs. A terminal worker's conversation id is only
+        // an internal identity, so it must not decide that the worker is a chat.
+        const chatSessionId = workerChatSessionId(worker);
+        if (chatSessionId) {
           const already = workspaceTabsRef.current.tabs.some(
-            (tab) => tab.kind === 'chat' && tab.sessionId === worker.conversationId,
+            (tab) => tab.kind === 'chat' && tab.sessionId === chatSessionId,
           );
-          if (already) continue;
+          if (already) {
+            setWorkspaceTabs((current) => bindWorkerChatTab(current, worker, {
+              id: chatSessionId, threadId: run.threadId, harnessId, selectedModelId: worker.modelId,
+            }));
+            admittedWorkerIdsRef.current.add(worker.id);
+            continue;
+          }
           try {
-            const snapshot = await openHarnessConversation(worker.conversationId);
+            const snapshot = await openHarnessConversation(chatSessionId);
             if (cancelled) return;
             setRestoredConversationSnapshots((current) => ({
               ...current,
               [snapshot.binding.id]: snapshot,
             }));
-            setWorkspaceTabs((current) => {
-              // Remove temporary queued tab for this worker if one was created
-              const filtered = {
-                ...current,
-                tabs: current.tabs.filter((t) => t.id !== `worker-tab-${worker.id}`),
-              };
-              return openStoredChatTab(
-                filtered,
-                {
-                  id: snapshot.binding.id,
-                  threadId: snapshot.binding.threadId,
-                  title: worker.title,
-                  harnessId: snapshot.binding.harnessId,
-                  selectedModelId: snapshot.binding.selectedModelId,
-                  delegation: { workerId: worker.id, roleName: worker.roleName },
-                },
-                { activate: false },
-              );
-            });
+            setWorkspaceTabs((current) => bindWorkerChatTab(current, worker, snapshot.binding));
+            admittedWorkerIdsRef.current.add(worker.id);
             warmManagedConversationWhenIdle(snapshot.binding.id);
           } catch {
             // A worker tab that cannot open yet is retried on the next snapshot.
           }
-        } else if (worker.interfaceMode === 'terminal' || worker.liveness === 'queued') {
-          const slotId = worker.terminalSlotId ?? `queued-${worker.id}`;
+        } else if (worker.interfaceMode === 'managed') {
+          const existing = workspaceTabsRef.current.tabs.some((tab) => (tab.kind === 'chat' || tab.kind === 'terminal')
+            && tab.delegation?.workerId === worker.id);
+          if (existing) {
+            admittedWorkerIdsRef.current.add(worker.id);
+            setWorkspaceTabs((current) => openWorkerChatTab(current, worker, run.threadId, false));
+          }
+        } else if (worker.interfaceMode === 'terminal' && worker.terminalSlotId) {
+          const input = workerTerminalTabInput(worker, run.threadId);
+          const { slotId, title: displayTitle } = input;
           const tabId = `worker-tab-${worker.id}`;
-          const displayTitle = worker.liveness === 'queued' ? `${worker.title} (Queued)` : worker.title;
+          admittedWorkerIdsRef.current.add(worker.id);
           const existing = workspaceTabsRef.current.tabs.find(
             (tab): tab is TerminalWorkspaceTab =>
               tab.kind === 'terminal' &&
@@ -122,34 +131,11 @@ export function useDelegatedWorkerTabs({
           ) {
             continue;
           }
-          setWorkspaceTabs((current) =>
-            openTerminalTab(
-              current,
-              {
-                slotId,
-                title: displayTitle,
-                threadId: run.threadId,
-                cwd: '',
-                launch: {
-                  kind: 'worker',
-                  workerId: worker.id,
-                  roleId: worker.roleId,
-                  roleName: worker.roleName,
-                  ptyId: worker.terminalSlotId ?? null,
-                  title: worker.title,
-                },
-                workerOutcome: {
-                  liveness: worker.liveness,
-                  failureCode: worker.failureCode,
-                  report: worker.latestReport,
-                  reportSource: worker.latestReportSource ?? null,
-                  reportRevision: worker.latestReportRevision ?? null,
-                },
-                delegation: { workerId: worker.id, roleName: worker.roleName },
-              },
-              { activate: false, tabId },
-            ),
-          );
+          setWorkspaceTabs((current) => openTerminalTab(
+            withoutStaleChatTab(current, worker.id),
+            input,
+            { activate: false, tabId },
+          ));
         }
       }
     };
@@ -158,4 +144,11 @@ export function useDelegatedWorkerTabs({
       cancelled = true;
     };
   }, [orchestrationRunsByThread, activeThreadId]);
+}
+
+/** An earlier build opened terminal workers as chats. The terminal tab replaces that leftover. */
+function withoutStaleChatTab(state: WorkspaceTabsState, workerId: string): WorkspaceTabsState {
+  return state.tabs
+    .filter((tab) => tab.kind === 'chat' && tab.delegation?.workerId === workerId)
+    .reduce((next, tab) => closeTab(next, tab.id), state);
 }

@@ -5,7 +5,7 @@
 //! a worker exists. They are deliberately small and never duplicate task text
 //! or a worker transcript.
 
-use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::super::{db_error, Store};
 use super::admission_support::ensure_active_run;
@@ -225,8 +225,24 @@ pub(super) fn mark_receipt_queued(
     }
 }
 
+/// The one-line outcome a delegation receipt carries for a settled worker.
+pub(super) fn terminal_receipt_text(state: &str, failure_code: Option<&str>) -> String {
+    match (state, failure_code) {
+        ("succeeded", _) => "Worker finished.".to_string(),
+        (_, Some("user_stopped")) => "Stopped by you.".to_string(),
+        (_, Some("expired")) => "This task did not start before its deadline.".to_string(),
+        (_, Some("agent_disabled")) => "This coding agent is disabled in Settings.".to_string(),
+        (_, Some("invalid_role")) => "That worker role is no longer available.".to_string(),
+        (_, Some("parent_question_timeout")) => {
+            "The parent did not answer the worker's question in time.".to_string()
+        }
+        ("stopped", _) => "Worker stopped.".to_string(),
+        _ => "Worker failed.".to_string(),
+    }
+}
+
 pub(super) fn settle_receipt_for_worker(
-    transaction: &Transaction<'_>,
+    transaction: &Connection,
     worker_id: &str,
     failure_code: Option<&str>,
     now_ms: i64,

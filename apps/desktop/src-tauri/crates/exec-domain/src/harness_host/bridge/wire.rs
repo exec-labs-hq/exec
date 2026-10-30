@@ -26,6 +26,7 @@ pub(super) fn request_label(frame: &HostToHarnessHost) -> &'static str {
             HarnessRequest::SessionCloseRequest(_) => "session.close",
             HarnessRequest::SessionOutputRequest(_) => "session.output.get",
             HarnessRequest::ConfigurationProbeRequest(_) => "configuration.probe",
+            HarnessRequest::SessionInjectRequest(_) => "session.inject",
         },
         HostToHarnessHost::ContentResponseMsg(_) => "content.response",
     }
@@ -44,7 +45,8 @@ pub(super) fn quarantinable_session_id(request: &HarnessRequest) -> Option<&str>
         | HarnessRequest::SessionReconcileRequest(_)
         | HarnessRequest::SessionCloseRequest(_)
         | HarnessRequest::SessionOutputRequest(_)
-        | HarnessRequest::ConfigurationProbeRequest(_) => None,
+        | HarnessRequest::ConfigurationProbeRequest(_)
+        | HarnessRequest::SessionInjectRequest(_) => None,
     }
 }
 

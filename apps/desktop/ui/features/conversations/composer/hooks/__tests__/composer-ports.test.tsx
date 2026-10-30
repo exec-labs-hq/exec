@@ -29,7 +29,7 @@ const makeSource = (select = true): ComposerMentionSource & { search: ReturnType
   search: vi.fn((query: string) => ({ options: options.filter((o) => o.label.toLowerCase().includes(query.toLowerCase())), truncated: false })),
   onSelect: vi.fn(() => select),
 });
-type Extra = Partial<Pick<HarnessComposerProps, 'mentionSource' | 'selectorAccessory' | 'contextItems'>> & { canvas?: boolean };
+type Extra = Partial<Pick<HarnessComposerProps, 'mentionSource' | 'selectorAccessory' | 'contextItems' | 'swarm' | 'documentTarget' | 'destination'>> & { canvas?: boolean };
 function Probe({ canvas = true, ...extra }: Extra) {
   seen = useHarnessComposerController({
     activeHarnessId: 'codex', activeModelId: 'm', activeConversationId: 'chat', isWorking: false, isUnavailable: false,
@@ -151,4 +151,32 @@ test('structure-only chips never send on their own and add no text to a typed ch
   await act(async () => seen.form.onSubmit({ preventDefault: vi.fn() } as never));
   expect(sendChat).toHaveBeenCalledOnce();
   expect(sendChat.mock.calls[0]![0]).toBe('Make it warmer');
+});
+
+test('the prompt tools offer Swarm only for a chat that has the switch, and are absent for a document request', async () => {
+  const swarm = { enabled: false, onChange: vi.fn(), applyToSession: vi.fn(async () => undefined), error: null, clearError: vi.fn() };
+  await act(async () => root.render(<Probe swarm={swarm} />));
+  expect(seen.tools?.panel.swarmOn).toBe(false);
+  await act(async () => root.render(<Probe />));
+  expect(seen.tools).not.toBeNull();
+  expect(seen.tools?.panel.swarmOn).toBeNull();
+  await act(async () => root.render(<Probe swarm={swarm} documentTarget={{ tabId: 'doc', title: 'Essay.md', busy: false, onSubmit: async () => undefined }} />));
+  expect(seen.tools).toBeNull();
+  expect(seen.selector.onDisableSwarm).toBeUndefined();
+});
+
+test('the Swarm chip is offered before the Send to picker while Swarm is on, and turns it off', async () => {
+  const onChange = vi.fn();
+  const swarm = { enabled: true, onChange, applyToSession: vi.fn(async () => undefined), error: null, clearError: vi.fn() };
+  const destination = {
+    threadId: 'wt', activeConversationId: 'chat', activeConversationTitle: 'Chat', hasMultipleConversations: true,
+    documents: [], selectedDocumentTabId: null, terminalTabs: [], selectedTerminalTabId: null,
+    onOpenConversation: async () => true, onNewConversation: vi.fn(), onSelectDocument: vi.fn(), onSelectTerminalTab: vi.fn(), onSelectConversation: vi.fn(),
+  };
+  await act(async () => root.render(<Probe swarm={swarm} destination={destination} />));
+  const chip = host.querySelector('[aria-label="Turn off Swarm"]')!;
+  const sendTo = host.querySelector('[aria-label="Send to Chat"]')!;
+  expect(chip.compareDocumentPosition(sendTo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  seen.selector.onDisableSwarm!();
+  expect(onChange).toHaveBeenCalledWith(false);
 });

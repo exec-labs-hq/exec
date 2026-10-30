@@ -90,11 +90,11 @@ test('tool payloads have only Input and Output sections and retain complete JSON
   assert.match(host.textContent ?? '', /Second result block/);
 });
 
-test('a failed row opens Output while leaving Input independently collapsed', () => {
+test('a failed row starts fully collapsed like any other tool call', () => {
   const host = document.createElement('div');
   host.innerHTML = renderTool('Bash', 'failed');
   const sections = [...host.querySelectorAll('button[aria-expanded]')].slice(1);
-  assert.deepEqual(sections.map((section) => section.getAttribute('aria-expanded')), ['false', 'true']);
+  assert.deepEqual(sections.map((section) => section.getAttribute('aria-expanded')), ['false', 'false']);
 });
 
 test('full-output actions retain original artifact identity and complete JSON parameters', async () => {
@@ -234,6 +234,7 @@ test('saved output loads a bounded prefix and a failed preview never remains loa
       label: 'Called canvas_models', chip: null, status: 'failed', blocks: [artifact],
       onOpenOutput: (...args) => { calls.push(args); },
     })));
+    await act(async () => { [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].filter((b) => b.textContent === 'Output').forEach((b) => b.click()); });
     assert.equal(host.querySelectorAll('[data-tool-payload-code="true"] .grid').length, 1);
     const action = host.querySelector<HTMLButtonElement>('[aria-label="Show all output"]');
     assert.ok(action);
@@ -247,6 +248,7 @@ test('saved output loads a bounded prefix and a failed preview never remains loa
       blocks: [{ ...artifact, storage: { kind: 'artifact', artifactId: 'unavailable-output' } }],
       onOpenOutput: () => {},
     })));
+    await act(async () => { [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].filter((b) => b.textContent === 'Output').forEach((b) => b.click()); });
     assert.doesNotMatch(host.textContent ?? '', /Loading output preview/);
     assert.match(host.textContent ?? '', /Preview unavailable/);
     assert.equal(host.querySelectorAll('[aria-label="Show all output"]').length, 1);

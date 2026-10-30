@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use rusqlite::Connection;
 
 use super::super::db_error;
-use super::file_channel::WorkerRole;
 use super::types::{WorkerLiveness, WorkerView};
+use crate::orchestration::types::WorkerRole;
 
 /// Add durable control-plane facts that cannot be inferred from one worker row.
 ///

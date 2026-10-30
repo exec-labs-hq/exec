@@ -3,6 +3,20 @@
 //! The hub knows only this trait. Whoever embeds it decides what a token is
 //! worth, so the hub stays free of any domain type and `user_id` is opaque here.
 
+/// Which orchestration tools a conversation may see and call.
+///
+/// The embedder decides this when it admits the session, and the hub only
+/// compares it: `Member` and `Delegate` are cumulative, and `Readback` is what
+/// a finished worker keeps so a repeat of its own result still gets its receipt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OrchestrationAccess {
+    #[default]
+    None,
+    Member,
+    Delegate,
+    Readback,
+}
+
 /// A verified conversation: the identity every Loop tool derives its Run from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationScope {
@@ -10,6 +24,7 @@ pub struct ConversationScope {
     pub thread_id: String,
     pub conversation_id: String,
     pub run_id: Option<String>,
+    pub orchestration: OrchestrationAccess,
     /// An opaque id for rechecking this exact capability on every call.
     pub capability_id: String,
 }
@@ -27,11 +42,52 @@ pub struct CanvasScope {
 }
 
 pub trait CapabilityAuthority: Send + Sync {
+    /// Production authorities require explicit registration for local callers.
+    fn permits_local_user(&self) -> bool {
+        false
+    }
+
+    fn verify_external(
+        &self,
+        _request: &exec_mcp_protocol::external::ExternalRequest,
+        _token: &str,
+    ) -> Option<crate::ExternalScope> {
+        None
+    }
+    fn still_valid_external(&self, _scope: &crate::ExternalScope) -> bool {
+        false
+    }
+    /// Must durably fence ownership and enqueue cleanup without blocking socket teardown.
+    fn session_ended_external(&self, _scope: &crate::ExternalScope) {}
+    /// Real managed children keep their external owner's permission ceiling.
+    fn external_policy_for_conversation(
+        &self,
+        _scope: &ConversationScope,
+    ) -> Option<exec_mcp_protocol::external::ExternalPolicy> {
+        None
+    }
+    /// Owned repository and checkout for session binding; Hello hints are not authority.
+    fn conversation_metadata(&self, _scope: &ConversationScope) -> Option<(String, String)> {
+        None
+    }
+    fn external_session_for_conversation(&self, _scope: &ConversationScope) -> Option<String> {
+        None
+    }
+
     /// Verify a token from the hello. `None` for an unknown, expired, or revoked one.
     fn verify(&self, token: &str) -> Option<ConversationScope>;
 
     /// Whether the capability behind `scope` is still good. Checked on every call.
     fn still_valid(&self, scope: &ConversationScope) -> bool;
+
+    /// Whether this verified conversation currently controls its Loop Run.
+    fn permits_loop_run(&self, scope: &ConversationScope) -> bool;
+
+    /// How many orchestration messages wait unread for the conversation, or
+    /// `None` when it has no inbox. Asked after each successful call, so it must be cheap.
+    fn unread_messages(&self, _scope: &ConversationScope) -> Option<u64> {
+        None
+    }
 
     fn verify_canvas(&self, _token: &str) -> Option<CanvasScope> {
         None

@@ -27,6 +27,8 @@
  * approval without the user.
  */
 
+import { customCodexMcp } from '../../mcp/customMcpShapes.js';
+
 import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
@@ -49,6 +51,8 @@ import type {
   DetectRequest,
   HarnessAdapter,
   FlowControlledAdapterEventSink,
+  InjectOptions,
+  InjectOutcome,
   ResumeSessionRequest,
   TurnDispatchContext,
 } from '../../adapter.js';
@@ -93,7 +97,6 @@ import {
   CODEX_APP_SERVER_ARGS,
   CODEX_PROMPT_DELIVERY,
   CODEX_READY_TIMEOUT_MS,
-  managedDelegationInstructions,
 } from './launchProfile.js';
 
 export {
@@ -156,6 +159,7 @@ export interface CodexAdapterOptions {
 /** One live Codex conversation. */
 export interface CodexSession extends AdapterSession {
   readonly execMcp: ExecMcpServer | null | undefined;
+  readonly privateDiagnostics?: true;
   nativeSessionId: string | null;
   readonly client: JsonRpcClient;
   readonly channel: JsonRpcChannel;
@@ -283,6 +287,7 @@ export class CodexAdapter implements HarnessAdapter {
     const channel = this.openChannel(request, execMcp);
     const session: CodexSession = {
       execMcp,
+      ...(request.customMcpConfig !== undefined ? { privateDiagnostics: true as const } : {}),
       sessionId: request.sessionId,
       bindingGeneration: request.bindingGeneration,
       nativeSessionId: resumeThreadId,
@@ -298,6 +303,7 @@ export class CodexAdapter implements HarnessAdapter {
       subagentTasks: createCodexSubagentTasks(),
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      ...(request.filePolicy ? { filePolicy: request.filePolicy } : {}),
       eventEpoch: newEventEpoch(),
       steered: false,
       toolFree: request.sessionMode === 'tool_free_output',
@@ -358,6 +364,9 @@ export class CodexAdapter implements HarnessAdapter {
       } else {
         await this.closeChannel(channel);
       }
+      if (request.customMcpConfig !== undefined) throw new AdapterError(
+        'native_protocol_error', 'Codex could not connect the configured tools. Check their settings and try again.', true,
+      );
       throw this.toAdapterError(error, 'Exec could not start a Codex session in this worktree.', execMcp);
     }
   }
@@ -373,13 +382,11 @@ export class CodexAdapter implements HarnessAdapter {
       // The validated worktree, and nowhere else.
       cwd: request.worktreePath,
       env: {
-        ...sessionEnvironmentForChild(
-        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
-        globalThis.process.env.PATH,
-      ),
+        ...sessionEnvironmentForChild(request.planningEnvironment),
         ...execMcpChildEnvironment(execMcp),
       },
       logTag: CODEX_HARNESS_ID,
+      ...(request.customMcpConfig !== undefined ? { privateDiagnostics: true as const } : {}),
       spawnFn: this.options.spawnFn,
       ...(execMcp?.canvasOnly === true ? { exitRequired: true as const } : {}),
     });
@@ -393,17 +400,28 @@ export class CodexAdapter implements HarnessAdapter {
   ): Promise<CodexThreadResult> {
     const toolFree = request.sessionMode === 'tool_free_output';
     const developerInstructions = toolFree ? '' : [
-      managedDelegationInstructions(request.delegationEnvironment),
       browserToolDeveloperInstructions(execMcp),
     ]
       .filter((part): part is string => Boolean(part))
       .join('\n\n');
+    const customConfig = customCodexMcp(request);
     const params: JsonObject = {
       cwd: request.worktreePath,
+      ...(customConfig ? { config: customConfig } : {}),
       ...(developerInstructions ? { developerInstructions } : {}),
       // A writer leaves no history, cannot change files, and is never asked to
       // approve anything: a request for approval would wait for no one.
-      ...(toolFree ? { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never' } : {}),
+      ...(toolFree
+        ? { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never' }
+        : request.filePolicy === 'read_only'
+          ? { sandbox: 'read-only' }
+          : request.filePolicy === 'mutating'
+            // A delegated worker has nobody watching it, and Codex asks before every edit in a
+            // directory it does not trust. Confine it to its own worktree instead: the sandbox,
+            // not a reading of the paths in a patch, keeps its edits there, and a request to go
+            // beyond it is still put to a person.
+            ? { sandbox: 'workspace-write', approvalPolicy: 'on-request' }
+            : {}),
     };
     if (request.modelId) params.model = request.modelId;
 
@@ -509,7 +527,33 @@ export class CodexAdapter implements HarnessAdapter {
       }
     } catch (error) {
       bound.activeExecTurnId = null;
-      throw this.toAdapterError(error, 'Codex could not start that task.', bound.execMcp);
+      throw this.toAdapterError(error, 'Codex could not start that task.', bound.execMcp, bound.privateDiagnostics);
+    }
+  }
+
+  /** Steer an active Codex turn via `turn/steer` (`O4.2`). */
+  async inject(
+    session: AdapterSession,
+    exactText: string,
+    _options?: InjectOptions,
+  ): Promise<InjectOutcome> {
+    const bound = this.require(session);
+    const expectedTurnId = bound.activeTurnId;
+    if (expectedTurnId === null) {
+      return { injected: false, reason: 'no_active_turn' };
+    }
+    try {
+      await bound.client.request(CODEX_METHOD.turnSteer, {
+        threadId: this.requireThreadId(bound),
+        input: [{ type: 'text', text: exactText }],
+        expectedTurnId,
+      });
+      return { injected: true };
+    } catch (error) {
+      if (error instanceof JsonRpcError) {
+        return { injected: false, reason: 'turn_mismatch' };
+      }
+      throw this.toAdapterError(error, 'Codex could not steer the active turn.', bound.execMcp, bound.privateDiagnostics);
     }
   }
 
@@ -555,6 +599,10 @@ export class CodexAdapter implements HarnessAdapter {
         ? CODEX_DECISION.accept
         : CODEX_DECISION.decline;
     bound.client.respond(pending.requestId as never, { decision });
+    // The agent carries on, whether it was allowed or refused, once nothing else is pending.
+    if (bound.pendingApprovals.size === 0) {
+      this.emitCoalesced(bound, `phase:${nativeRequestId}:working`, { kind: 'phase_changed', phase: 'working' });
+    }
   }
 
   /**
@@ -604,7 +652,7 @@ export class CodexAdapter implements HarnessAdapter {
         this.log(bound.execMcp?.canvasOnly ? 'Canvas task stop could not be confirmed.'
           : `interrupt was refused (${error.message})`);
       }
-      throw this.toAdapterError(error, 'Codex could not confirm that the task stopped.', bound.execMcp);
+      throw this.toAdapterError(error, 'Codex could not confirm that the task stopped.', bound.execMcp, bound.privateDiagnostics);
     }
   }
 
@@ -915,6 +963,10 @@ export class CodexAdapter implements HarnessAdapter {
       session.client.respond(request.id, { decision: CODEX_DECISION.cancel });
       return;
     }
+    if (session.filePolicy === 'read_only' && request.method === CODEX_APPROVAL.fileChange) {
+      session.client.respond(request.id, { decision: CODEX_DECISION.decline });
+      return;
+    }
 
 
     // JSON-RPC ids restart at 0 in every Codex process, but the ledger keeps
@@ -937,6 +989,9 @@ export class CodexAdapter implements HarnessAdapter {
         { id: 'deny', label: "Don't allow", allows: false },
       ],
     });
+    // An approval is a person's decision. Until it is answered the agent is waiting on them, and
+    // the conversation must read that way, or a blocked worker looks like one that is working.
+    this.emitCoalesced(session, `phase:${nativeRequestId}:waiting`, { kind: 'phase_changed', phase: 'waiting' });
   }
 
   /**
@@ -959,7 +1014,7 @@ export class CodexAdapter implements HarnessAdapter {
     session.closed = true;
     // A logical process end keeps a Canvas owner available for physical cleanup.
     if (session.execMcp?.canvasOnly !== true) this.sessions.delete(session.sessionId);
-    this.log(session.execMcp?.canvasOnly ? 'Canvas coding agent stopped.'
+    this.log(session.privateDiagnostics ? 'Coding agent stopped.' : session.execMcp?.canvasOnly ? 'Canvas coding agent stopped.'
       : `session ${session.sessionId} ended: ${reason}`);
     if (abandonedTurnId !== null) {
       // Terminal turn before the phase, mirroring the order the other packs use,
@@ -1126,9 +1181,9 @@ export class CodexAdapter implements HarnessAdapter {
    * replaced, because an internal message can carry a path or a token.
    */
   private toAdapterError(
-    error: unknown, fallback: string, execMcp?: ExecMcpServer | null,
+    error: unknown, fallback: string, execMcp?: ExecMcpServer | null, privateDiagnostics = false,
   ): AdapterError {
-    if (execMcp?.canvasOnly) {
+    if (execMcp?.canvasOnly || privateDiagnostics) {
       const code = error instanceof AdapterError ? error.code
         : error instanceof JsonRpcError ? 'native_protocol_error'
         : error instanceof JsonRpcTransportError
@@ -1288,10 +1343,12 @@ export function codexItemBlocks(
   if (item.changes !== undefined) {
     blocks.push(prepareJsonBlock('changes', 'file.changes', item.changes, revision, 1, 'Changes'));
   }
-  if (item.query !== undefined) {
+  // A text block is made only from text. Codex reports a field that does not apply as `null`, for
+  // example the output of a command the person declined, and `null` is not `undefined`.
+  if (typeof item.query === 'string') {
     blocks.push(prepareTextBlock('query', 'web.search.query', item.query, revision, 3, 'Query'));
   }
-  if (completed && item.aggregatedOutput !== undefined) {
+  if (completed && typeof item.aggregatedOutput === 'string') {
     blocks.push(prepareTextBlock('output', 'tool.output', item.aggregatedOutput, revision, 4, 'Output', 'tool_output'));
   }
   // Codex reports `exitCode: null` on item/started. Persisting that provisional
@@ -1303,7 +1360,7 @@ export function codexItemBlocks(
   if (item.path !== undefined) {
     blocks.push(prepareJsonBlock('path', 'image.path', { path: item.path }, revision, 6, 'Image'));
   }
-  if (item.type === 'plan' && item.text !== undefined) {
+  if (item.type === 'plan' && typeof item.text === 'string') {
     blocks.push(prepareTextBlock('plan', 'plan.text', item.text, revision, 7, 'Plan'));
   }
   return blocks;

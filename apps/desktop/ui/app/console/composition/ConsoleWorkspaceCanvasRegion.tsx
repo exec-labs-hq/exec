@@ -3,12 +3,19 @@ import { WorkspaceSplitResizeHandle } from '../shell/WorkspaceSplitResizeHandle.
 import { EmptyWorkspaceWelcome } from '../shell/EmptyWorkspaceWelcome.js';
 import { ExecErrorBoundary } from '../shell/ExecErrorBoundary.js';
 import { OrchestrationContextBarHost } from '../../../features/orchestration/public.js';
-import { revealTab } from '../../../entities/workspace-tab/model/state.js';
 import { workspaceSplitGridColumns } from '../../../features/workspace/tabs/model/selectWorkspaceLayout.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
+import { delegatedWorkerOpener } from './runtime/delegatedWorkerOpener.js';
 
 export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { conversation, root, workspace } = ports;
+  const openWorker = delegatedWorkerOpener({
+    activeThreadId: workspace.activeThread?.id ?? null,
+    openSavedConversation: conversation.openSavedConversation,
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    setWorkspaceSplit: workspace.setWorkspaceSplit,
+  });
   const split = workspace.hasWorkspaceSplit && workspace.workspaceSplit && workspace.splitWorkspaceTab && workspace.primaryWorkspaceTab
     ? {
       side: workspace.workspaceSplit.side,
@@ -51,13 +58,7 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
                 ? workspace.primaryWorkspaceTab!.sessionId
                 : null}
               onOpenConversation={(conversationId) => { void conversation.openSavedConversation({ conversationId }); }}
-              onOpenWorker={(worker) => {
-                if (worker.conversationId) {
-                  void conversation.openSavedConversation({ conversationId: worker.conversationId });
-                  return;
-                }
-                workspace.setWorkspaceTabs((current) => revealTab(current, `worker-tab-${worker.id}`));
-              }}
+              onOpenWorker={openWorker}
         />
       ),
       renderDivider: () => workspace.effectiveLeftWidth === null || !workspace.isResizable

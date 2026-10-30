@@ -33,5 +33,12 @@ pub(super) fn except(store: &Store, active: Option<&AccountLease>) -> Result<(),
          WHERE closed_at_ms IS NULL AND stop_requested_at_ms IS NULL AND (?2 IS NULL OR user_id<>?2 OR created_at_ms<?3)",
         (now, user, epoch)
     ).map_err(|_| AccountError::Unavailable)?;
-    transaction.commit().map_err(|_| AccountError::Unavailable)
+    transaction
+        .commit()
+        .map_err(|_| AccountError::Unavailable)?;
+    drop(connection);
+    store
+        .close_all_external_sessions(now)
+        .map_err(|_| AccountError::Unavailable)?;
+    Ok(())
 }

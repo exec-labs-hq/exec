@@ -19,6 +19,7 @@
 use rusqlite::{params, Row};
 
 use super::super::{db_error, Store};
+use super::run_read::QUEUED_ROLE_NAME_SQL;
 use super::types::{InterfaceMode, WorkerLiveness};
 use super::worker_view::derive_liveness_for_row;
 
@@ -40,11 +41,6 @@ pub struct WorkerDigest {
     pub liveness: WorkerLiveness,
     pub generation: i64,
     pub holds_write_lease: bool,
-    /// Unacknowledged mailbox entries on the current generation.
-    ///
-    /// The single most useful field here: it tells the orchestrator which
-    /// workers are worth a full `status` call and which can be left alone.
-    pub pending_mail: i64,
     /// How long a still-queued request has been waiting. `None` once started.
     pub queued_for_ms: Option<i64>,
     pub updated_at_ms: i64,
@@ -90,11 +86,7 @@ const DIGEST_COLUMNS: &str = "
     attempt.interface_mode, attempt.state,
     conversation.state, conversation.updated_at,
     attempt.activity_state, attempt.activity_at_ms,
-    lease.holder_worker_id,
-    (SELECT COUNT(*) FROM orchestration_mailbox AS box
-      WHERE box.worker_id = worker.id
-        AND box.generation = worker.current_generation
-        AND box.acknowledged_at_ms IS NULL)";
+    lease.holder_worker_id";
 
 fn read_digest(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerDigest> {
     let worker_id: String = row.get(0)?;
@@ -129,7 +121,6 @@ fn read_digest(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerDigest> {
         ),
         generation: row.get(3)?,
         holds_write_lease: row.get::<_, Option<String>>(11)?.is_some(),
-        pending_mail: row.get(12)?,
         queued_for_ms: None,
         updated_at_ms,
     })
@@ -216,27 +207,26 @@ impl Store {
         now_ms: i64,
     ) -> Result<Vec<WorkerDigest>, String> {
         let mut statement = guard
-            .prepare(
-                "SELECT queue_id, role_id, title, created_at_ms
+            .prepare(&format!(
+                "SELECT queue_id, {QUEUED_ROLE_NAME_SQL}, title, created_at_ms
                  FROM orchestration_queued_requests
                  WHERE user_id = ?1 AND thread_id = ?2
                  ORDER BY created_at_ms ASC
-                 LIMIT ?3",
-            )
+                 LIMIT ?3"
+            ))
             .map_err(db_error)?;
         let rows = statement
             .query_map(params![user_id, thread_id, WORKER_DIGEST_PAGE_MAX], |row| {
                 let queue_id: String = row.get(0)?;
-                let role_id: String = row.get(1)?;
+                let role_name: String = row.get(1)?;
                 let created_at_ms: i64 = row.get(3)?;
                 Ok(WorkerDigest {
                     worker_id: format!("queued_{queue_id}"),
-                    role_name: role_id,
+                    role_name,
                     title: row.get(2)?,
                     liveness: WorkerLiveness::Queued,
                     generation: 0,
                     holds_write_lease: false,
-                    pending_mail: 0,
                     queued_for_ms: Some(now_ms.saturating_sub(created_at_ms).max(0)),
                     updated_at_ms: created_at_ms,
                     cursor: encode_cursor(created_at_ms, &queue_id),

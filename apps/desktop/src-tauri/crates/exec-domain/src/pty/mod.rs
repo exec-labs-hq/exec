@@ -27,7 +27,9 @@ pub mod operations;
 mod process;
 mod spawn;
 mod terminal_agent_observer;
+mod user_mcp;
 mod validation;
+pub use user_mcp::TerminalUserMcp;
 mod worker;
 
 use events::emit_exit;
@@ -45,7 +47,9 @@ pub use launch::PtyLaunch;
 pub use manager::PtyManager;
 pub use spawn::{spawn_pty, PtyObserver};
 pub use terminal_agent_observer::TerminalAgentObserver;
-pub use worker::spawn_supervised_worker;
+pub use worker::{
+    spawn_supervised_worker, spawn_supervised_worker_with_context, WorkerLaunchContext,
+};
 
 pub const DEFAULT_COLS: u16 = 80;
 pub const DEFAULT_ROWS: u16 = 24;
@@ -87,3 +91,9 @@ pub fn initial_size(cols: u16, rows: u16) -> PtySize {
 mod tests;
 #[cfg(all(test, unix))]
 mod workspace_registration_tests;
+
+#[cfg(test)]
+mod stop_boundary_tests;
+
+#[cfg(all(test, unix))]
+mod group_stop_tests;

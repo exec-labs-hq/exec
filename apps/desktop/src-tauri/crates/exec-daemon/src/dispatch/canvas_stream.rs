@@ -41,9 +41,8 @@ fn native_connection(
     session: &SessionAuthority,
     subscriber_id: &str,
     principal: &VerifiedPrincipal,
-    delegated: bool,
 ) -> Result<(), ServiceError> {
-    if delegated || session.principal_for(subscriber_id).as_ref() != Some(principal) {
+    if session.principal_for(subscriber_id).as_ref() != Some(principal) {
         return Err(signed_out());
     }
     Ok(())
@@ -59,7 +58,6 @@ pub(crate) fn dispatch_canvas_stream(
         &services.session,
         &context.subscriber_id,
         &context.principal,
-        context.delegated_actor.is_some(),
     )?;
     let runtime = services.harness.clone();
     let user = context.principal.user_id.as_str();
@@ -84,7 +82,7 @@ pub(crate) fn dispatch_canvas_stream(
                 let principal = context.principal.clone();
                 let lease = lease.clone();
                 Arc::new(move || {
-                    native_connection(&session, &subscriber_id, &principal, false)?;
+                    native_connection(&session, &subscriber_id, &principal)?;
                     accounts.validate(&lease).map_err(|_| signed_out())
                 })
             };

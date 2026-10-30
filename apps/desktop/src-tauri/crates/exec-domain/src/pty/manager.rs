@@ -78,13 +78,22 @@ impl PtyManager {
     ///
     /// This intentionally emits no UI event. Worker teardown derives its
     /// terminal state from the durable supervisor, not from a renderer event.
+    /// Blocking: retains native ownership until process-group termination succeeds.
+    pub fn close_supervised_confirmed(&self, id: &str) -> Result<(), ServiceError> {
+        let mut instances = self.ptys.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(instance) = instances.get_mut(id) {
+            terminate_pty(instance)?;
+            instances.remove(id);
+        }
+        Ok(())
+    }
+
     pub fn close_supervised(&self, id: &str) {
-        let removed = match self.ptys.lock() {
-            Ok(mut ptys) => ptys.remove(id),
-            Err(poisoned) => poisoned.into_inner().remove(id),
-        };
-        if let Some(mut instance) = removed {
-            let _ = terminate_pty(&mut instance);
+        if let Err(error) = self.close_supervised_confirmed(id) {
+            eprintln!(
+                "[pty] supervised close did not confirm termination: {}",
+                error.code
+            );
         }
     }
 }

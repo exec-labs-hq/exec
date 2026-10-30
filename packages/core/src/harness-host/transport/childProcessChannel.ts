@@ -48,6 +48,8 @@ export interface ChildProcessChannelOptions {
   readonly log?: (message: string) => void;
   /** Canvas only: close resolves only after the actual child exit is observed. */
   readonly exitRequired?: true;
+  /** A configured provider may echo credentials in stderr; retain only fixed diagnostics. */
+  readonly privateDiagnostics?: true;
 }
 
 /**
@@ -96,6 +98,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
   private exitHandler: ((reason: string) => void) | null = null;
   private exited = false;
   private readonly logTag: string;
+  private readonly privateDiagnostics: boolean;
   private readonly logSink: (message: string) => void;
   private readonly stderrTail: StderrTail;
   private readonly diagnostics = processDiagnostics();
@@ -103,6 +106,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
 
   constructor(options: ChildProcessChannelOptions) {
     this.logTag = options.logTag;
+    this.privateDiagnostics = options.privateDiagnostics === true;
     this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
     this.stderrTail = new StderrTail(options.cwd);
 
@@ -137,8 +141,9 @@ export class ChildProcessChannel implements JsonRpcChannel {
       readLfDelimited(
         this.child.stderr,
         (line) => {
-          this.stderrTail.push(line);
-          this.log(`stderr: ${redactDiagnosticText(line, options.cwd)}`);
+          const diagnostic = options.privateDiagnostics ? 'Connected tools wrote diagnostic output.' : line;
+          this.stderrTail.push(diagnostic);
+          this.log(`stderr: ${redactDiagnosticText(diagnostic, options.cwd)}`);
         },
         () => this.failEventIngestion(),
       );
@@ -185,7 +190,8 @@ export class ChildProcessChannel implements JsonRpcChannel {
   }
 
   log(message: string): void {
-    this.logSink(`[${this.logTag}] ${message}`);
+    const diagnostic = this.privateDiagnostics ? 'Connected tools wrote diagnostic output.' : message;
+    this.logSink(`[${this.logTag}] ${diagnostic}`);
   }
 
   /**

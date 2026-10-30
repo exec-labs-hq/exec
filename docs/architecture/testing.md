@@ -30,9 +30,10 @@ Server-side branch protection rules live in `.github/rulesets/protected-branches
 
 Run every gate below through `bash scripts/agents/agent-verify` (parallel, mandatory; see `.agents/skills/fast-test-case-verify/SKILL.md`). Do not hand-run them in sequence.
 
-The default run has 25 gates. `--with-build` adds the opt-in packaging gates:
+The runner defines the current set of default gates, including `mcp-python` for
+the bounded external MCP qualification client. `--with-build` adds packaging gates:
 `native-inputs` (builds and stages the host-architecture release sidecars through the
-existing sidecar builder) and `desktop-build` (the renderer bundle), for 27 in total.
+existing sidecar builder) and `desktop-build` (the renderer bundle).
 Heavy gates (compiles and large suites) share a CPU budget of `max(2, cores / 4)` slots
 (`AGENT_VERIFY_HEAVY` overrides it) while light gates run immediately, so a full run never
 oversubscribes the machine or starves other applications, and timing-sensitive tests are not

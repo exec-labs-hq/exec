@@ -7,7 +7,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use exec_mcp_protocol::tool::{Effect, ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
+use exec_mcp_protocol::tool::{
+    Effect, ErrorCode, ToolClass, ToolDescriptor, ToolError, ToolOutcome,
+};
 use serde_json::{json, Value};
 
 use crate::{Hub, Principal, Provider, ToolCall};
@@ -64,6 +66,7 @@ pub(super) fn tool(
         scope: None,
         timeout_ms,
         max_in_flight,
+        class: ToolClass::Call,
     }
 }
 

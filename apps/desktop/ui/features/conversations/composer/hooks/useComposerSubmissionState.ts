@@ -3,6 +3,8 @@ import { useState } from 'react';
 export interface ComposerSendError {
   readonly message: string;
   readonly text: string;
+  /** Replaces the default "couldn't send" headline for a failure that is not a send. */
+  readonly title?: string;
 }
 
 /** Owns the visible result of a composer send and its busy reset. */

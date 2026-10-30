@@ -274,7 +274,6 @@ fn a_briefing_summarises_without_requiring_parent_shell_commands() {
     assert!(text.contains("2 finished"));
     assert!(text.contains("1 waiting on you"));
     assert!(text.contains("Review the worker updates below"));
-    assert!(!text.contains("execctl delegate"));
     assert!(
         text.len() < 800,
         "briefing grew too large: {} bytes",

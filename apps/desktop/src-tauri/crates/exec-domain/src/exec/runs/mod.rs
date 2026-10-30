@@ -3,6 +3,7 @@
 pub mod artifacts;
 mod base;
 pub(crate) mod identity;
+pub mod ignore;
 pub(crate) mod materialize;
 pub mod report;
 pub mod reseat;

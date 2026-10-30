@@ -89,9 +89,25 @@ pub fn allocate_worktree_path(
 /// The worktree's drafts folder: `<root>/drafts/<repository>/<thread>`, outside
 /// `<root>/worktrees/<repository>/<thread>` (see `allocate_worktree_path`). `None` for a path Exec did not
 /// allocate, so a draft can never land beside an arbitrary folder.
+///
+/// An isolated child worktree `<root>/worktrees/.rsi/<run>/<worker>` has its
+/// own drafts folder `<root>/drafts/.rsi/<run>/<worker>`, laid out the same way.
 pub fn drafts_path_for_worktree(worktree: &Path) -> Option<PathBuf> {
     let repository = worktree.parent()?;
     let worktrees = repository.parent()?;
+    if worktrees.file_name()? == RSI_DIR {
+        let root = worktrees.parent()?;
+        if root.file_name()? != "worktrees" {
+            return None;
+        }
+        return Some(
+            root.parent()?
+                .join("drafts")
+                .join(RSI_DIR)
+                .join(repository.file_name()?)
+                .join(worktree.file_name()?),
+        );
+    }
     if worktrees.file_name()? != "worktrees" {
         return None;
     }
@@ -102,6 +118,24 @@ pub fn drafts_path_for_worktree(worktree: &Path) -> Option<PathBuf> {
             .join(repository.file_name()?)
             .join(worktree.file_name()?),
     )
+}
+
+/// The folder under `worktrees` and `drafts` that holds every isolated child
+/// worktree. It starts with a dot so it can never be a repository folder.
+pub const RSI_DIR: &str = ".rsi";
+
+/// Where an isolated child worktree lives: `<worktrees>/.rsi/<run>/<worker>`.
+pub fn allocate_rsi_child_worktree_path(
+    roots: &VisibleRoots,
+    run_id: &str,
+    worker_id: &str,
+) -> PathBuf {
+    rsi_run_dir(&roots.worktrees, run_id).join(safe_path_component(worker_id))
+}
+
+/// Every isolated child worktree of one Run, or its drafts when given `roots.drafts`.
+pub fn rsi_run_dir(base: &Path, run_id: &str) -> PathBuf {
+    base.join(RSI_DIR).join(safe_path_component(run_id))
 }
 
 pub fn allocate_archive_receipt_path(
@@ -158,6 +192,23 @@ mod tests {
             drafts_path_for_worktree(&sibling),
             Some(roots.drafts.join("My App-abc123/thread-2"))
         );
+    }
+
+    #[test]
+    fn an_isolated_child_worktree_gets_a_matching_drafts_folder() {
+        let roots = VisibleRoots::from_home(Path::new("/Users/example"));
+        let child = allocate_rsi_child_worktree_path(&roots, "run_1", "worker/../x");
+        assert_eq!(child, roots.worktrees.join(".rsi/run_1/worker-..-x"));
+        assert_eq!(
+            drafts_path_for_worktree(&child),
+            Some(roots.drafts.join(".rsi/run_1/worker-..-x"))
+        );
+        assert_eq!(
+            rsi_run_dir(&roots.drafts, "run_1"),
+            roots.drafts.join(".rsi/run_1")
+        );
+        let stray = Path::new("/Users/example/elsewhere/.rsi/run_1/w");
+        assert_eq!(drafts_path_for_worktree(stray), None);
     }
 
     #[test]

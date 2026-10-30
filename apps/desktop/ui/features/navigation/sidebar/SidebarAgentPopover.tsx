@@ -1,56 +1,41 @@
-import { useEffect, useRef } from 'react';
-import {
-  SemanticToken,
-  type SemanticTokenTone,
-} from '../../../components/SemanticToken.js';
-import { HarnessIcon } from '../../agents/HarnessIcon.js';
-
-export interface PopoverWorkerItem {
-  id: string;
-  harnessId: string;
-  roleName: string;
-  title: string;
-  status: 'needs_input' | 'working' | 'idle';
-  statusLabel: string;
-  conversationId?: string | null;
-}
+import { useEffect, useRef, type RefObject } from 'react';
+import type { PopoverSessionItem } from './model/worktree-activity.js';
+import { SidebarSessionSummary } from './SidebarSessionSummary.js';
 
 export interface SidebarAgentPopoverProps {
   open: boolean;
   anchorRect: DOMRect | null;
+  /** The control that toggles this popover. Pressing it is not an outside press: it closes the popover itself. */
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
-  workers: PopoverWorkerItem[];
-  worktreeName?: string;
-  parentObjective?: string;
-  onSelectWorker?: (conversationId: string) => void;
+  /** At most eight sessions, the most pressing first. */
+  sessions: PopoverSessionItem[];
+  /** Every session of the workspace, shown as `Show all` when it exceeds the rows. */
+  total: number;
+  onSelectSession?: (session: PopoverSessionItem) => void;
+  onShowAll?: () => void;
 }
 
-function tokenToneForStatus(status: PopoverWorkerItem['status'], statusLabel: string): SemanticTokenTone {
-  if (status === 'needs_input' || statusLabel.toLowerCase().includes('approval')) return 'warning';
-  if (status === 'working') return 'active';
-  if (statusLabel.toLowerCase() === 'done' || statusLabel.toLowerCase() === 'ready') return 'success';
-  return 'neutral';
-}
-
-/**
- * Modern, ultra-sleek Popover matching Astryx tokens.
- * Displays clean, compact list of active coding sessions.
- */
+/** The real session list of one workspace, compact and bounded. */
 export function SidebarAgentPopover({
   open,
   anchorRect,
+  triggerRef,
   onClose,
-  workers,
-  onSelectWorker,
+  sessions,
+  total,
+  onSelectSession,
+  onShowAll,
 }: SidebarAgentPopoverProps): React.JSX.Element | null {
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (event: MouseEvent): void => {
-      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
-        onClose();
-      }
+      const target = event.target as Node;
+      // Closing here as well would let the trigger's own click reopen the popover.
+      if (popoverRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      onClose();
     };
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose();
@@ -61,7 +46,7 @@ export function SidebarAgentPopover({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, triggerRef]);
 
   if (!open || !anchorRect) return null;
 
@@ -73,47 +58,37 @@ export function SidebarAgentPopover({
       ref={popoverRef}
       style={{ top: `${top}px`, left: `${left}px` }}
       role="dialog"
-      aria-label="Active sessions"
+      aria-label="Sessions"
       className="fixed z-50 w-72 rounded-card border border-border bg-popover p-1.5 text-popover-foreground shadow-floating animate-in fade-in-0 zoom-in-95 duration-(--duration-fast)"
     >
-      {/* Delegated Workers and Coding Sessions List */}
-      <div className="space-y-1">
-        {workers.map((worker) => (
-          <button
-            key={worker.id}
-            type="button"
-            onClick={() => {
-              if (worker.conversationId && onSelectWorker) {
-                onSelectWorker(worker.conversationId);
+      <ul className="space-y-1">
+        {sessions.slice(0, 8).map((session) => (
+          <li key={session.id}>
+            <button
+              type="button"
+              onClick={() => {
+                onSelectSession?.(session);
                 onClose();
-              }
-            }}
-            className="group/worker flex w-full items-center justify-between gap-3 rounded-sm border border-border/40 bg-card p-1.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-card"
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              <div className="flex size-3.5 shrink-0 items-center justify-center">
-                <HarnessIcon harnessId={worker.harnessId} label={worker.harnessId} size="sm" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block truncate text-[11px] font-medium text-foreground group-hover/worker:text-foreground">
-                  {worker.roleName}
-                </span>
-                <span className="block truncate text-[10px] text-muted-foreground">
-                  {worker.title}
-                </span>
-              </div>
-            </div>
-
-            <div className="shrink-0 pl-1.5">
-              <SemanticToken
-                tone={tokenToneForStatus(worker.status, worker.statusLabel)}
-                label={worker.statusLabel}
-                className="shrink-0 font-medium"
-              />
-            </div>
-          </button>
+              }}
+              className="group/session flex w-full items-center justify-between gap-3 rounded-sm border border-border/40 bg-card p-1.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-card"
+            >
+              <SidebarSessionSummary session={session} />
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
+      {total > 8 && (
+        <button
+          type="button"
+          onClick={() => {
+            onShowAll?.();
+            onClose();
+          }}
+          className="mt-1 w-full rounded-sm px-1.5 py-1 text-left type-hint normal-case tracking-normal text-muted-foreground interactive-surface hover:text-foreground"
+        >
+          Show all {total}
+        </button>
+      )}
     </div>
   );
 }

@@ -98,10 +98,12 @@ export function ModelSelect({
     : (effort ?? null);
 
   useEffect(() => {
-    // Only sanitize or auto-default when the model actually reported an efforts ladder.
-    // Preserves configured effort while models or catalogs are loading asynchronously.
-    if (terminalOnly || !value || !effectiveModel || !hasEfforts || effectiveEffort === (effort ?? null)) return;
-    onChange({ modelId: value, modelEffort: effectiveEffort });
+    // An effort belongs to a concrete model. Repair earlier default-model
+    // efforts once its catalog resolves, but leave an untouched default dynamic.
+    if (terminalOnly || !effectiveModel || !hasEfforts) return;
+    const modelId = value ?? (effort ? effectiveModel.id : null);
+    if (!modelId || (modelId === value && effectiveEffort === (effort ?? null))) return;
+    onChange({ modelId, modelEffort: effectiveEffort });
   }, [effort, effectiveEffort, effectiveModel, hasEfforts, onChange, terminalOnly, value]);
 
   const displayName = !hasValue
@@ -155,7 +157,7 @@ export function ModelSelect({
               efforts={effectiveModel?.efforts ?? []}
               effort={effectiveEffort}
               ariaLabel={`Model effort for agent ${index + 1}`}
-              onEffortChange={(modelEffort) => onChange({ modelId: value, modelEffort })}
+              onEffortChange={(modelEffort) => onChange({ modelId: effectiveModel?.id ?? value, modelEffort })}
               modelName={displayName}
               defaultEffort={defaultModelEffort(effectiveModel)}
               open={true}
@@ -178,7 +180,7 @@ export function ModelSelect({
                     : defaultModelEffort(nextModel))
                   : null;
                 const isDefaultModel = nextModel?.isDefault || modelId === defaultModel?.id;
-                onChange({ modelId: isDefaultModel ? null : (modelId || null), modelEffort: nextEffort });
+                onChange({ modelId: isDefaultModel && !nextEffort ? null : (modelId || null), modelEffort: nextEffort });
                 if (nextHasEfforts) {
                   setView('effort');
                 } else {

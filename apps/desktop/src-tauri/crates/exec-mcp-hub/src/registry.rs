@@ -36,7 +36,6 @@ struct State {
 struct Entry {
     provider: Arc<dyn Provider>,
     tools: HashMap<String, ToolDescriptor>,
-    instructions: Option<String>,
 }
 
 impl Registry {
@@ -52,7 +51,6 @@ impl Registry {
                 return Err(format!("provider '{id}' declares a tool twice"));
             }
         }
-        let instructions = provider.instructions();
         let replay = {
             let mut state = self
                 .state
@@ -73,7 +71,6 @@ impl Registry {
                 Entry {
                     provider: provider.clone(),
                     tools,
-                    instructions,
                 },
             );
             state.admissions.snapshot()
@@ -124,7 +121,11 @@ impl Registry {
     }
 
     /// The tools `principal` may see: the one place visibility is decided.
-    pub(crate) fn listing_for(&self, principal: &Principal) -> Vec<Value> {
+    pub(crate) fn listing_for(
+        &self,
+        principal: &Principal,
+        authority: Option<&dyn crate::CapabilityAuthority>,
+    ) -> Vec<Value> {
         let state = self
             .state
             .read()
@@ -133,13 +134,15 @@ impl Registry {
             .owners
             .iter()
             .filter_map(|(name, owner)| state.providers.get(owner)?.tools.get(name))
-            .filter(|tool| crate::dispatch::permits(principal, tool))
+            .filter(|tool| {
+                crate::dispatch_policy::permits_with_authority(principal, tool, authority)
+            })
             .map(ToolDescriptor::to_listing)
             .collect()
     }
 
-    /// Every provider's guidance, in a stable order.
-    pub(crate) fn instructions(&self) -> Vec<String> {
+    /// Every provider's guidance for `principal`, in a stable order.
+    pub(crate) fn instructions(&self, principal: &Principal) -> Vec<String> {
         let state = self
             .state
             .read()
@@ -147,7 +150,13 @@ impl Registry {
         let mut ids: Vec<_> = state.providers.keys().collect();
         ids.sort();
         ids.into_iter()
-            .filter_map(|id| state.providers.get(id)?.instructions.clone())
+            .filter_map(|id| {
+                state
+                    .providers
+                    .get(id)?
+                    .provider
+                    .instructions_for(principal)
+            })
             .collect()
     }
 

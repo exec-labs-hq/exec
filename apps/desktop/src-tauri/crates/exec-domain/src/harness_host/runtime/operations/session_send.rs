@@ -9,6 +9,7 @@ pub struct SessionSendContext {
     pub user_id: String,
     pub tasks: Arc<TaskService>,
     pub sessions: Arc<crate::agent_sessions::AgentSessionService>,
+    pub native_caller: Option<UserMcpCaller>,
 }
 
 /// Renderer-supplied data for one session send.

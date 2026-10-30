@@ -480,6 +480,10 @@
           "description": "Whether an in-flight turn can be interrupted.",
           "type": "boolean"
         },
+        "midTurnInput": {
+          "$ref": "#/definitions/HarnessMidTurnInput",
+          "description": "How the harness accepts mid-turn steering (`O4.1`). Defaults to `none` when omitted."
+        },
         "modelSelection": {
           "description": "When a model may be chosen, if at all.",
           "enum": [
@@ -969,6 +973,14 @@
       ],
       "type": "object"
     },
+    "HarnessFilePolicy": {
+      "description": "File mutation policy enforced at the harness boundary (`O4.2`, `OR.6`).",
+      "enum": [
+        "read_only",
+        "mutating"
+      ],
+      "type": "string"
+    },
     "HarnessHelloMsg": {
       "additionalProperties": false,
       "description": "`hello` — the host's first line. The Harness Host compares `v` with  {@link  HARNESS_PROTOCOL_VERSION  }  and answers `ready`, or `fatal` and exits.",
@@ -1079,6 +1091,15 @@
         "models"
       ],
       "type": "object"
+    },
+    "HarnessMidTurnInput": {
+      "description": "How a harness accepts mid-turn steering or message injection (`O4.1`).\n- `steer`: injects directly into the active turn (`codex`, `pi`).\n- `boundary`: pushes into the session stream for delivery at the next turn/tool boundary (`claude_code`).\n- `none`: requires the turn to settle before a new prompt can be sent.",
+      "enum": [
+        "steer",
+        "boundary",
+        "none"
+      ],
+      "type": "string"
     },
     "HarnessModel": {
       "additionalProperties": false,
@@ -1229,6 +1250,9 @@
           "$ref": "#/definitions/SessionOutputRequest"
         },
         {
+          "$ref": "#/definitions/SessionInjectRequest"
+        },
+        {
           "$ref": "#/definitions/ConfigurationProbeRequest"
         }
       ]
@@ -1272,6 +1296,9 @@
         },
         {
           "$ref": "#/definitions/SessionOutputResult"
+        },
+        {
+          "$ref": "#/definitions/SessionInjectedResult"
         },
         {
           "$ref": "#/definitions/ConfigurationProbeResult"
@@ -1934,9 +1961,13 @@
       "additionalProperties": false,
       "description": "Create a native session for an already-committed ledger conversation.\n\n`worktreePath` is validated by Rust before this is sent. The Harness Host treats it as the only directory the harness may run in.",
       "properties": {
-        "delegationEnvironment": {
-          "$ref": "#/definitions/WorkerDelegationEnvironment",
-          "description": "Fixed, daemon-issued controls for this child process only."
+        "customMcpConfig": {
+          "description": "Private native-approved tools snapshot. Never returned, persisted, or logged by Core.",
+          "type": "string"
+        },
+        "filePolicy": {
+          "$ref": "#/definitions/HarnessFilePolicy",
+          "description": "Native file mutation policy (`read_only` for read-only workers, `mutating` for mutating workers)."
         },
         "harnessId": {
           "$ref": "#/definitions/HarnessId"
@@ -2006,6 +2037,74 @@
       "required": [
         "kind",
         "failure"
+      ],
+      "type": "object"
+    },
+    "SessionInjectFailReason": {
+      "description": "Why a mid-turn injection could not be delivered (`O4.1`).",
+      "enum": [
+        "no_active_turn",
+        "turn_mismatch",
+        "unsupported"
+      ],
+      "type": "string"
+    },
+    "SessionInjectRequest": {
+      "additionalProperties": false,
+      "description": "Inject a mid-turn or boundary-queued message into an open session (`O4.1`).\n\n`text` is passed through byte for byte. When `expectedTurnId` is supplied, the adapter verifies that the active turn matches before injecting.",
+      "properties": {
+        "expectedTurnId": {
+          "type": "string"
+        },
+        "interrupt": {
+          "type": "boolean"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "op": {
+          "const": "session.inject",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "text"
+      ],
+      "type": "object"
+    },
+    "SessionInjectedResult": {
+      "additionalProperties": false,
+      "description": "Result of `session.inject` (`O4.1`).",
+      "properties": {
+        "delivered": {
+          "type": "boolean"
+        },
+        "injected": {
+          "type": "boolean"
+        },
+        "op": {
+          "const": "session.injected",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/definitions/SessionInjectFailReason"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "injected"
       ],
       "type": "object"
     },
@@ -2222,12 +2321,20 @@
       "additionalProperties": false,
       "description": "Reattach to a vendor session recorded in the ledger.",
       "properties": {
-        "delegationEnvironment": {
-          "$ref": "#/definitions/WorkerDelegationEnvironment",
-          "description": "A daemon-lifetime capability for a fresh attachment after host recovery.\n\nIts presence means the caller requires a new native process so the recovered parent cannot inherit credentials from before daemon restart."
+        "customMcpConfig": {
+          "description": "Private native-approved tools snapshot, refreshed at native admission.",
+          "type": "string"
+        },
+        "filePolicy": {
+          "$ref": "#/definitions/HarnessFilePolicy",
+          "description": "Native file mutation policy preserved across session resume."
         },
         "harnessId": {
           "$ref": "#/definitions/HarnessId"
+        },
+        "mcpToken": {
+          "description": "A freshly issued Exec tools capability for this attachment, for the child's environment only.\n\nA capability is never stored, so a reattached process cannot recover the one it had. Without a new one it would hold no Exec tools. Resume never carries a Canvas or tool-free session mode.",
+          "type": "string"
         },
         "modelId": {
           "type": "string"
@@ -2418,65 +2525,6 @@
         "thread"
       ],
       "type": "string"
-    },
-    "WorkerDelegationEnvironment": {
-      "additionalProperties": false,
-      "description": "A short-lived, worker-scoped control capability issued by execd.",
-      "properties": {
-        "capability": {
-          "type": "string"
-        },
-        "daemonEndpoint": {
-          "type": "string"
-        },
-        "execctlDirectory": {
-          "description": "Directory containing the packaged `execctl` binary, when available.",
-          "type": "string"
-        },
-        "generation": {
-          "description": "File-control attempt generation. Present with all other file-control fields.",
-          "type": "integer"
-        },
-        "runDir": {
-          "description": "Absolute worker folder containing the file-control outbox and inbox.",
-          "type": "string"
-        },
-        "runId": {
-          "description": "File-control run identity. Present with all other file-control fields.",
-          "type": "string"
-        },
-        "worker": {
-          "$ref": "#/definitions/WorkerDelegationIdentity",
-          "description": "Present only for a delegated worker chat, absent for a chat a person opened. A capability alone cannot tell the two apart, and a worker that is addressed as an orchestrator never learns how to return its result."
-        },
-        "workerId": {
-          "description": "File-control worker identity. Present with all other file-control fields.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "capability",
-        "daemonEndpoint"
-      ],
-      "type": "object"
-    },
-    "WorkerDelegationIdentity": {
-      "additionalProperties": false,
-      "description": "Who a worker chat is, in the terms its own control commands require.",
-      "properties": {
-        "generation": {
-          "description": "The current attempt. A report for an older attempt is rejected.",
-          "type": "integer"
-        },
-        "workerId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "workerId",
-        "generation"
-      ],
-      "type": "object"
     }
   },
   "description": "The generated contract root. Both directions in one type so a single schema, a single hash, and a single version cover the whole seam.",
@@ -2493,6 +2541,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "eaad26f5e7a4ad048efc36cfb0327a771a5d9ba6417aa766422e8e49aa9a404d",
-  "x-protocol-version": 3937216245
+  "x-protocol-hash": "2528eee3b05977d3c7fbd0cc9a6fc55bd7155c3c651ac4a10522777231642217",
+  "x-protocol-version": 623439587
 }

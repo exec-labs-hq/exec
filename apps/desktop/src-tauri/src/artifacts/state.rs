@@ -75,9 +75,10 @@ impl ArtifactState {
             .await?;
         let supervisor = self.daemon.clone();
         let thread = trimmed.to_owned();
-        let raw = tokio::task::spawn_blocking(move || supervisor.authorize_studio_worktree(thread))
-            .await
-            .map_err(|_| unavailable())??;
+        let raw =
+            tokio::task::spawn_blocking(move || supervisor.authorize_studio_worktree(thread, None))
+                .await
+                .map_err(|_| unavailable())??;
         let response: WorktreeAuthResponse =
             serde_json::from_value(raw).map_err(|_| unavailable())?;
         let thread = trimmed.to_owned();
@@ -88,15 +89,19 @@ impl ArtifactState {
         .map_err(|_| unavailable())?
     }
 
+    /// `conversation_id` is the tool call's own conversation, so a swarm worker in an
+    /// isolated worktree is granted that one.
     pub(crate) fn authorize_thread_blocking(
         &self,
         thread_id: Option<&str>,
+        conversation_id: Option<&str>,
         workspace_path: Option<&str>,
     ) -> Result<ArtifactGrant, ServiceError> {
         if let Some(tid) = thread_id.filter(|s| !s.trim().is_empty()) {
-            let raw = self
-                .daemon
-                .authorize_studio_worktree(tid.trim().to_owned())?;
+            let raw = self.daemon.authorize_studio_worktree(
+                tid.trim().to_owned(),
+                conversation_id.map(str::to_owned),
+            )?;
             let response: WorktreeAuthResponse =
                 serde_json::from_value(raw).map_err(|_| unavailable())?;
             return checked_grant(

@@ -102,6 +102,80 @@ impl Fixture {
         .expect("bounded PTY argv capture")
     }
 
+    /// Admits a terminal worker bound to `pty-worker`, as the engine does before it launches one.
+    fn admit(&self, mutation: MutationCapability) -> (String, i64) {
+        let now = self.context.clock().now_millis();
+        let AdmissionOutcome::Admitted(admission) = self
+            .store
+            .admit_worker(&AdmitWorker {
+                user_id: "user-1",
+                thread_id: "thread-1",
+                parent_conversation_id: "conversation-1",
+                role_id: "role-test",
+                role_name: "Tester",
+                mutation_capability: mutation,
+                planner_capability: false,
+                candidate_position: 0,
+                interface_mode: InterfaceMode::Terminal,
+                harness_id: AGENT,
+                model_id: None,
+                model_effort: None,
+                title: "Task",
+                task: "QA workspace handoff",
+                delegation_receipt_id: None,
+                limits: AdmissionLimits {
+                    max_active_workers: 4,
+                    max_active_mutation_workers: 1,
+                    delegation_enabled: true,
+                },
+                now_ms: now,
+            })
+            .unwrap()
+        else {
+            panic!("worker admitted");
+        };
+        self.store
+            .bind_worker_attempt(
+                &admission.worker_id,
+                admission.generation,
+                None,
+                Some("pty-worker"),
+                now,
+            )
+            .unwrap();
+        (admission.worker_id, admission.generation)
+    }
+
+    fn launch_worker(&self, mutating: bool) {
+        let (worker_id, generation) = self.admit(if mutating {
+            MutationCapability::Mutating
+        } else {
+            MutationCapability::ReadOnly
+        });
+        spawn_supervised_worker_with_context(
+            &self.context,
+            &self.manager,
+            self.store.clone(),
+            &self.agents,
+            "user-1".into(),
+            "thread-1".into(),
+            "pty-worker".into(),
+            AGENT.into(),
+            Some("QA workspace handoff".into()),
+            worker_id,
+            generation,
+            self.owner(),
+            WorkerLaunchContext {
+                cwd: None,
+                mcp_token: None,
+                port_offset: None,
+                mutating,
+            },
+            None,
+        )
+        .unwrap();
+    }
+
     fn owner(&self) -> SubscriberId {
         SubscriberId::from_authorized_host_id("test-window".into())
     }
@@ -129,6 +203,7 @@ async fn antigravity_fresh_terminal_registers_the_validated_worktree() {
         fixture.manager.clone(),
         fixture.store.clone(),
         fixture.agents.clone(),
+        None,
     )
     .await
     .unwrap();
@@ -165,6 +240,7 @@ async fn antigravity_resume_terminal_registers_the_validated_worktree() {
         fixture.manager.clone(),
         fixture.store.clone(),
         sessions,
+        None,
     )
     .await
     .unwrap();
@@ -182,63 +258,7 @@ async fn antigravity_resume_terminal_registers_the_validated_worktree() {
 #[tokio::test]
 async fn antigravity_supervised_worker_registers_the_validated_worktree() {
     let fixture = Fixture::new();
-    let now = fixture.context.clock().now_millis();
-    let AdmissionOutcome::Admitted(admission) = fixture
-        .store
-        .admit_worker(&AdmitWorker {
-            user_id: "user-1",
-            thread_id: "thread-1",
-            parent_conversation_id: "conversation-1",
-            role_id: "role-test",
-            role_name: "Tester",
-            mutation_capability: MutationCapability::ReadOnly,
-            planner_capability: false,
-            candidate_position: 0,
-            interface_mode: InterfaceMode::Terminal,
-            harness_id: AGENT,
-            model_id: None,
-            model_effort: None,
-            title: "Task",
-            task: "QA workspace handoff",
-            delegation_receipt_id: None,
-            limits: AdmissionLimits {
-                max_active_workers: 4,
-                max_active_mutation_workers: 1,
-                delegation_enabled: true,
-            },
-            now_ms: now,
-        })
-        .unwrap()
-    else {
-        panic!("worker admitted");
-    };
-    fixture
-        .store
-        .bind_worker_attempt(
-            &admission.worker_id,
-            admission.generation,
-            None,
-            Some("pty-worker"),
-            now,
-        )
-        .unwrap();
-    spawn_supervised_worker(
-        &fixture.context,
-        &fixture.manager,
-        fixture.store.clone(),
-        &fixture.agents,
-        "user-1".into(),
-        "thread-1".into(),
-        "pty-worker".into(),
-        AGENT.into(),
-        Some("QA workspace handoff".into()),
-        admission.worker_id,
-        admission.generation,
-        fixture.owner(),
-        None,
-        None,
-    )
-    .unwrap();
+    fixture.launch_worker(false);
     assert_eq!(
         fixture.argv().await,
         vec![
@@ -247,5 +267,56 @@ async fn antigravity_supervised_worker_registers_the_validated_worktree() {
             "--prompt-interactive",
             "QA workspace handoff"
         ]
+    );
+}
+
+/// The builder that sat on a "write file" menu until it was stopped. A worker that may change files
+/// is launched in accept-edits mode, ahead of the other flags and the prompt.
+#[tokio::test]
+async fn a_mutating_antigravity_worker_is_launched_to_approve_its_own_file_edits() {
+    let fixture = Fixture::new();
+    fixture.launch_worker(true);
+    assert_eq!(
+        fixture.argv().await,
+        vec![
+            "--mode",
+            "accept-edits",
+            "--add-dir",
+            fixture.cwd.to_str().unwrap(),
+            "--prompt-interactive",
+            "QA workspace handoff"
+        ]
+    );
+}
+
+#[test]
+fn edit_approval_is_for_a_mutating_antigravity_launch_and_nothing_else() {
+    let args = |launch: PtyLaunch| match launch {
+        PtyLaunch::Agent { args, .. } => args,
+        PtyLaunch::Shell => unreachable!(),
+    };
+    let base = || {
+        PtyLaunch::agent(
+            "/bin/agent".into(),
+            vec!["--prompt-interactive".into(), "go".into()],
+        )
+    };
+    assert_eq!(
+        args(base().with_edit_approval(AGENT, true)),
+        ["--mode", "accept-edits", "--prompt-interactive", "go"]
+    );
+    assert_eq!(
+        args(base().with_edit_approval(AGENT, false)),
+        ["--prompt-interactive", "go"]
+    );
+    assert_eq!(
+        args(base().with_edit_approval("terminal:curated:codex", true)),
+        ["--prompt-interactive", "go"],
+        "another agent is never given a vendor flag it does not have"
+    );
+    assert_eq!(
+        args(base().with_edit_approval("antigravity-lookalike", true)),
+        ["--prompt-interactive", "go"],
+        "a custom program never acquires a vendor flag from its name"
     );
 }

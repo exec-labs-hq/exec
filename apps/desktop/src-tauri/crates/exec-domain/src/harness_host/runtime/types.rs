@@ -2,7 +2,7 @@
 
 use super::background_liveness::BackgroundLiveness;
 use super::common::*;
-use super::{HarnessRequestDiagnostics, HarnessSecrets, WorkerCapabilityRevoker};
+use super::{HarnessRequestDiagnostics, HarnessSecrets};
 
 // Capability lifetime is bounded to 30s. The token remains single-use, path-scoped, and byte-bound.
 // A bounded TTL ensures interrupted or crashed tasks are promptly recovered.
@@ -156,7 +156,6 @@ pub struct HarnessHostRuntime {
     pub events: Arc<dyn EventSink>,
     pub secrets: Arc<dyn HarnessSecrets>,
     pub request_diagnostics: Arc<dyn HarnessRequestDiagnostics>,
-    pub worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
     pub diagnostics_directory: Option<PathBuf>,
     pub diagnostic_channel: String,
     pub admission_gates: Mutex<HashMap<ThreadAdmissionKey, Weak<RwLock<()>>>>,

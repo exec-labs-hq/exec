@@ -1,5 +1,6 @@
 //! What a tool provider implements.
 
+use std::sync::{atomic::AtomicBool, Arc};
 use std::time::Instant;
 
 use exec_mcp_protocol::tool::{ToolDescriptor, ToolOutcome};
@@ -20,6 +21,8 @@ pub enum Principal {
     Conversation(ConversationScope),
     /// One fixed Canvas turn; it can use only the curated Canvas tools.
     Canvas(CanvasScope),
+    /// One human-approved local connection, bound to an exact checkout.
+    ExternalClient(crate::ExternalScope),
 }
 
 /// One routed tool call.
@@ -58,7 +61,19 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// Guidance for one caller, when it differs by who is calling. Defaults to the
+    /// same guidance for everyone.
+    fn instructions_for(&self, _principal: &Principal) -> Option<String> {
+        self.instructions()
+    }
+
     fn call(&self, call: ToolCall) -> ToolOutcome;
+
+    /// The hub's cancellation state survives cancellation before provider entry.
+    /// Providers that register cancellable work must check it after registration.
+    fn call_with_cancellation(&self, call: ToolCall, _cancelled: Arc<AtomicBool>) -> ToolOutcome {
+        self.call(call)
+    }
 
     /// The agent cancelled `call_id` or its deadline passed. Best effort.
     fn cancel(&self, _call_id: &str) {}

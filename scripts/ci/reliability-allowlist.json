@@ -187,7 +187,7 @@
       "rule": "node-child-process-boundary",
       "file": "scripts/build/build-execd-sidecars.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Host sidecar build helper runs cargo with fixed arguments, bounded timeout, and explicit target configuration to stage execd/execctl binaries."
+      "reason": "Host sidecar build helper runs cargo with fixed arguments, bounded timeout, and explicit target configuration to stage execd binaries."
     },
     {
       "rule": "node-child-process-boundary",

@@ -4,19 +4,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch } from 'lucide-react';
 import { getGitStatus } from '../../../platform/tauri/git/workspace.js';
 import type { ChangeEntry } from '../../../entities/workspace/model/files.js';
-import type { RunView } from '../../orchestration/model/contracts.js';
+import { orchestrationThreadSessionSeen } from '../../orchestration/api/sessions.js';
 import type {
   Repository,
   Thread,
 } from '../../../entities/workspace/model/workspace.js';
 import { worktreeDisplayName } from '../../../entities/workspace/model/worktree-name.js';
 import {
-  deriveWorktreeStatus,
   formatDiffCount,
-  workerItems,
+  popoverItems,
+  type PopoverSessionItem,
 } from './model/worktree-activity.js';
+import { useThreadSessions } from './useThreadSessions.js';
+import { worktreeIcon } from './model/worktree-icon.js';
 import { SidebarHarnessCluster } from './SidebarHarnessCluster.js';
 import { SidebarAgentPopover } from './SidebarAgentPopover.js';
+import { SidebarSessionsDialog } from './SidebarSessionsDialog.js';
 import { SidebarArchiveButton } from './SidebarArchiveButton.js';
 import { SidebarStatusIcon } from './SidebarStatusIcon.js';
 
@@ -27,8 +30,6 @@ export interface SidebarDevWorkspaceProps {
   onNavigate: (target: string) => void;
   onCreateThread: () => void;
   onRemoveThread?: (threadId: string) => void;
-  orchestrationRuns: Map<string, RunView>;
-  orchestrationAgents: Map<string, string[]>;
   onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (
     threadId: string,
@@ -47,8 +48,6 @@ export function SidebarDevWorkspace({
   activeThreadId,
   onNavigate,
   onRemoveThread,
-  orchestrationRuns,
-  orchestrationAgents,
   onOpenLoopRun,
   onOpenOrchestrationConversation,
   initialGitDiff,
@@ -58,6 +57,7 @@ export function SidebarDevWorkspace({
     deletions: number;
   } | null>(initialGitDiff ?? null);
   const [agentPopoverOpen, setAgentPopoverOpen] = useState(false);
+  const [sessionsDialogOpen, setSessionsDialogOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [popoverAnchorRect, setPopoverAnchorRect] = useState<DOMRect | null>(
     null,
@@ -74,8 +74,7 @@ export function SidebarDevWorkspace({
     ? secondaryThreads
     : secondaryThreads.slice(0, 4);
 
-  const currentThreadId = activeThread?.id ?? '';
-  const activeRun = orchestrationRuns.get(currentThreadId);
+  const sessions = useThreadSessions(activeThread?.id ?? null);
   const activeWorktreeName = activeThread
     ? worktreeDisplayName(activeThread)
     : 'local';
@@ -83,6 +82,7 @@ export function SidebarDevWorkspace({
 
   useEffect(() => {
     setAgentPopoverOpen(false);
+    setSessionsDialogOpen(false);
     setPopoverAnchorRect(null);
     if (!activeThread) setShowAll(false);
   }, [activeThread?.id]);
@@ -120,10 +120,9 @@ export function SidebarDevWorkspace({
     };
   }, [targetWorktreePath, initialGitDiff, activeThread?.id]);
 
-  const threadAgents = orchestrationAgents.get(currentThreadId) ?? [];
-  const workers = workerItems(activeRun, threadAgents);
-  const activeHarnessIds = workers.map((worker) => worker.harnessId);
-  const status = deriveWorktreeStatus(activeRun, activeThread, workers);
+  const sessionItems = popoverItems(sessions.sessions);
+  const activeHarnessIds = sessionItems.map((session) => session.harnessId);
+  const status = worktreeIcon(sessions.counts);
 
   const handleTogglePopover = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -134,9 +133,13 @@ export function SidebarDevWorkspace({
   }, []);
 
   if (!activeThread) return <></>;
-  const showActivity =
-    workers.length > 0 ||
-    Boolean(activeRun || activeThread.activity || activeThread.queued);
+  const openSession = (session: PopoverSessionItem): void => {
+    // Opening a failed session is what clears its red icon.
+    void orchestrationThreadSessionSeen(activeThread.id, session.id).catch(() => undefined);
+    if (onOpenOrchestrationConversation && session.conversationId) {
+      onOpenOrchestrationConversation(activeThread.id, session.conversationId);
+    }
+  };
   const showDiff = Boolean(
     gitDiff && (gitDiff.additions > 0 || gitDiff.deletions > 0),
   );
@@ -144,6 +147,7 @@ export function SidebarDevWorkspace({
     activeThread.id === activeThreadId && Boolean(onRemoveThread);
 
   return (
+    <>
     <div className="mt-0.5 space-y-0.5 pl-1.5 pr-1">
       {/* Fixed design by @abd (design owner). Please check with him before changing layout, alignment, or icons. */}
       {/* Active Worktree Card (Scaled subordinate to the project row) */}
@@ -155,7 +159,7 @@ export function SidebarDevWorkspace({
       >
         {/* Top Line: Worktree Glyph, Name & Top-Right Status Indicator */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <LoopWorkspaceSidebarMark thread={activeThread} />
             <GitBranch className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" />
             <span className="truncate text-[11px] font-normal text-muted-foreground group-hover:text-foreground">
@@ -167,19 +171,19 @@ export function SidebarDevWorkspace({
 
           {/* Top Right Live Status Indicator (Ultra-smooth vector icon + Tooltip) */}
           <div className="flex size-5 shrink-0 items-center justify-center">
-            {showActivity && <SidebarStatusIcon status={status} />}
+            {status && <SidebarStatusIcon status={status} />}
           </div>
         </div>
 
         {/* Lower Row: All-Session Harness Opener (Left) & Git Diff Stats (Right) */}
-        {(workers.length > 0 || showDiff || canArchive) && (
+        {(sessions.counts.total > 0 || showDiff || canArchive) && (
           <div className="mt-1 flex items-center justify-between border-t border-border/30 pt-1">
             {/* Left: Harness cluster or empty indicator */}
-            {workers.length > 0 ? (
+            {sessions.counts.total > 0 ? (
               <div ref={clusterBtnRef}>
                 <SidebarHarnessCluster
                   harnessIds={activeHarnessIds}
-                  totalAgents={workers.length}
+                  totalAgents={sessions.counts.total}
                   onClick={handleTogglePopover}
                   isOpen={agentPopoverOpen}
                 />
@@ -221,26 +225,11 @@ export function SidebarDevWorkspace({
         )}
       </div>
 
-      {/* Floating Active Agents Popover */}
-      <SidebarAgentPopover
-        open={agentPopoverOpen}
-        anchorRect={popoverAnchorRect}
-        onClose={() => setAgentPopoverOpen(false)}
-        workers={workers}
-        onSelectWorker={(convId) => {
-          if (onOpenOrchestrationConversation && activeThread) {
-            onOpenOrchestrationConversation(activeThread.id, convId);
-          }
-        }}
-      />
-
       {/* Secondary Worktrees under this Project (Aligned indentation) */}
       {visibleSecondaryThreads.map((thread) => (
         <SidebarSecondaryWorktreeRow
           key={thread.id}
           thread={thread}
-          run={orchestrationRuns.get(thread.id)}
-          threadAgents={orchestrationAgents.get(thread.id) ?? []}
           onNavigate={onNavigate}
           onOpenLoopRun={onOpenLoopRun}
         />
@@ -256,5 +245,29 @@ export function SidebarDevWorkspace({
         </button>
       )}
     </div>
+
+      {/* Siblings of the list, not children: `space-y-*` is a utility-layer rule that
+          would override the dialog's `margin: auto` and pin it to the top of the window. */}
+      {/* Floating Active Agents Popover */}
+      <SidebarAgentPopover
+        open={agentPopoverOpen}
+        anchorRect={popoverAnchorRect}
+        triggerRef={clusterBtnRef}
+        onClose={() => setAgentPopoverOpen(false)}
+        sessions={sessionItems}
+        total={sessions.counts.total}
+        onShowAll={() => setSessionsDialogOpen(true)}
+        onSelectSession={openSession}
+      />
+      {sessionsDialogOpen && (
+        <SidebarSessionsDialog
+          onClose={() => setSessionsDialogOpen(false)}
+          threadId={activeThread.id}
+          worktreeName={activeWorktreeName}
+          expectedTotal={sessions.counts.total}
+          onSelectSession={openSession}
+        />
+      )}
+    </>
   );
 }

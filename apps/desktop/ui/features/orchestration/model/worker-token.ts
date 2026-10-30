@@ -14,7 +14,7 @@ export function resolveWorkerLivenessToken(
     case 'starting':
       return { label: 'Starting', tone: 'active' };
     case 'needs_parent':
-      return { label: 'Review', tone: 'warning' };
+      return { label: 'Needs you', tone: 'warning' };
     case 'stopping':
       return { label: 'Stopping', tone: 'warning' };
     case 'failed':

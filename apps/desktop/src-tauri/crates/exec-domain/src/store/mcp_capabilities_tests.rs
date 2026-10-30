@@ -21,17 +21,28 @@ fn store() -> Store {
     store
 }
 
-fn issue(store: &Store, conversation: &str) -> String {
+fn grant(orchestration: OrchestrationAccess, deadline_at_ms: i64) -> CapabilityGrant {
+    CapabilityGrant {
+        run_id: None,
+        orchestration,
+        deadline_at_ms,
+    }
+}
+
+fn issue_with(store: &Store, conversation: &str, orchestration: OrchestrationAccess) -> String {
     store
         .issue_conversation_capability(
             "user-1",
             "thread-1",
             conversation,
-            None,
-            NOW + 3_600_000,
+            &grant(orchestration, NOW + 3_600_000),
             NOW,
         )
         .unwrap()
+}
+
+fn issue(store: &Store, conversation: &str) -> String {
+    issue_with(store, conversation, OrchestrationAccess::None)
 }
 
 #[test]
@@ -142,8 +153,7 @@ fn the_expiry_is_the_deadline_plus_grace_and_never_more_than_twelve_hours() {
             "user-1",
             "thread-1",
             "conv-1",
-            None,
-            NOW + 30 * 3_600_000,
+            &grant(OrchestrationAccess::None, NOW + 30 * 3_600_000),
             NOW,
         )
         .unwrap();
@@ -183,4 +193,107 @@ fn deleting_the_conversation_removes_its_capability() {
         .verify_conversation_capability(&secret, NOW)
         .unwrap()
         .is_none());
+}
+
+fn verified(store: &Store, secret: &str, at_ms: i64) -> Option<ConversationScope> {
+    store.verify_conversation_capability(secret, at_ms).unwrap()
+}
+
+#[test]
+fn capability_access_is_stored_and_verified() {
+    let store = store();
+    for (conversation, access) in [
+        ("conv-1", OrchestrationAccess::Member),
+        ("conv-2", OrchestrationAccess::Delegate),
+    ] {
+        let secret = issue_with(&store, conversation, access);
+        let scope = verified(&store, &secret, NOW + 1).unwrap();
+        assert_eq!(scope.orchestration, access);
+        assert!(store.conversation_capability_valid(&scope, NOW + 1));
+    }
+    let none = issue(&store, "conv-1");
+    assert_eq!(
+        verified(&store, &none, NOW + 1).unwrap().orchestration,
+        OrchestrationAccess::None,
+        "a replayed issue replaces the access along with the secret"
+    );
+}
+
+#[test]
+fn a_finished_worker_keeps_readback_only_until_its_deadline() {
+    let store = store();
+    let secret = issue_with(&store, "conv-1", OrchestrationAccess::Delegate);
+    let before = verified(&store, &secret, NOW + 1).unwrap();
+
+    assert!(store
+        .downgrade_conversation_capability_to_readback("conv-1", NOW + 600_000)
+        .unwrap());
+
+    assert!(
+        !store.conversation_capability_valid(&before, NOW + 2),
+        "a session that saw delegate loses its tools the moment the worker finishes"
+    );
+    let after = verified(&store, &secret, NOW + 2).unwrap();
+    assert_eq!(after.orchestration, OrchestrationAccess::Readback);
+    assert!(store.conversation_capability_valid(&after, NOW + 3));
+    assert!(verified(&store, &secret, NOW + 599_999).is_some());
+    assert!(
+        verified(&store, &secret, NOW + 600_000).is_none(),
+        "readback ends at its own deadline, long before the capability expires"
+    );
+    assert!(!store.conversation_capability_valid(&after, NOW + 600_000));
+}
+
+#[test]
+fn only_a_live_member_or_delegate_capability_moves_to_readback() {
+    let store = store();
+    let none = issue(&store, "conv-1");
+    assert!(!store
+        .downgrade_conversation_capability_to_readback("conv-1", NOW + 9)
+        .unwrap());
+    assert_eq!(
+        verified(&store, &none, NOW + 1).unwrap().orchestration,
+        OrchestrationAccess::None
+    );
+
+    issue_with(&store, "conv-2", OrchestrationAccess::Member);
+    assert!(store
+        .downgrade_conversation_capability_to_readback("conv-2", NOW + 9)
+        .unwrap());
+    assert!(
+        !store
+            .downgrade_conversation_capability_to_readback("conv-2", NOW + 99)
+            .unwrap(),
+        "a repeat must not extend the deadline"
+    );
+    store
+        .revoke_conversation_capability("conv-2", NOW + 1)
+        .unwrap();
+    assert!(!store
+        .downgrade_conversation_capability_to_readback("conv-2", NOW + 9)
+        .unwrap());
+}
+
+#[test]
+fn a_replayed_issue_ends_a_readback() {
+    let store = store();
+    issue_with(&store, "conv-1", OrchestrationAccess::Delegate);
+    store
+        .downgrade_conversation_capability_to_readback("conv-1", NOW + 600_000)
+        .unwrap();
+
+    let secret = issue_with(&store, "conv-1", OrchestrationAccess::Delegate);
+
+    let scope = verified(&store, &secret, NOW + 1).unwrap();
+    assert_eq!(scope.orchestration, OrchestrationAccess::Delegate);
+    let deadline: Option<i64> = store
+        .lock_connection()
+        .unwrap()
+        .query_row(
+            "SELECT readback_until_ms FROM mcp_conversation_capabilities",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(deadline, None);
 }

@@ -3,16 +3,17 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use super::super::child_gate::loop_parent;
 use super::super::{db_error, Store};
 use super::admission_support::{
-    acquire_lease, count_active_mutation_workers, count_active_workers,
-    count_active_workers_in_run, ensure_active_run, insert_attempt, lease_held, record_observation,
+    count_active_mutation_workers, count_active_workers, count_active_workers_in_run,
+    ensure_active_run, insert_attempt, record_observation,
 };
+use super::lease::{acquire_lease, lease_held};
 use super::receipts::mark_receipt_started;
 use super::types::{
     machine_active_workers_ceiling, Admission, AdmissionOutcome, AdmissionRefusal, AdmitWorker,
     MutationCapability, MAX_TASK_BYTES,
 };
 use super::worker_view::truncate_title;
-use super::WorkerRole;
+use crate::orchestration::types::WorkerRole;
 
 fn task_thread_requires_repository(
     connection: &Connection,
@@ -86,6 +87,9 @@ impl Store {
         parent_worker_id: Option<&str>,
         role: WorkerRole,
     ) -> Result<AdmissionOutcome, String> {
+        if request.interface_mode == super::types::InterfaceMode::External {
+            return Err("An external coordinator cannot be launched as a child agent.".into());
+        }
         if request.task.trim().is_empty() || request.task.len() > MAX_TASK_BYTES {
             return Err("That task cannot be delegated as one message.".into());
         }
@@ -245,7 +249,6 @@ impl Store {
                 request.thread_id,
                 &worker_id,
                 1,
-                request.interface_mode,
                 request.now_ms,
             )?)
         } else {

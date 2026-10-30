@@ -12,7 +12,6 @@ use exec_protocol::generated::StreamRequest;
 use exec_protocol::UnaryRequest;
 
 use crate::capabilities::SessionControl;
-use crate::delegation::DelegatedActor;
 use crate::services::Services;
 use crate::supervise::Shutdown;
 use crate::transport::stream::StreamRequests;
@@ -105,12 +104,6 @@ impl crate::mcp::AppChannel for ConnectionControls {
 }
 
 #[derive(Clone)]
-pub(crate) enum ConnectionAccess {
-    Shell,
-    Delegated(Box<DelegatedActor>),
-}
-
-#[derive(Clone)]
 pub(crate) enum PrincipalSource {
     /// The user-only local channel may receive session changes after auth.
     LocalSession,
@@ -124,7 +117,6 @@ pub(crate) struct AuthenticatedConnection {
     /// Unique wire identity for this physical connection. It is distinct from
     /// `subscriber_id`, which may survive a remote test reconnect.
     pub(crate) connection_id: String,
-    pub(crate) access: ConnectionAccess,
     pub(crate) principal: PrincipalSource,
     pub(crate) initial_local_principal: Option<WirePrincipal>,
     pub(crate) session_epoch: u64,
@@ -148,7 +140,6 @@ pub(super) struct ConnectionJob {
     pub(super) received_at: std::time::Instant,
     pub(super) connection_id: String,
     pub(super) subscriber_id: String,
-    pub(super) access: ConnectionAccess,
     pub(super) principal: PrincipalSource,
     pub(super) remote_test: bool,
 }
@@ -162,7 +153,6 @@ pub(super) struct FrameContext<'a> {
     pub(super) services: &'a Services,
     pub(super) connection_id: &'a str,
     pub(super) subscriber_id: &'a str,
-    pub(super) access: ConnectionAccess,
     pub(super) principal: PrincipalSource,
     pub(super) supports_native_session: bool,
     pub(super) remote_test: bool,

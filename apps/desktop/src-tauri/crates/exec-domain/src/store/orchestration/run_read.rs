@@ -4,7 +4,7 @@ use super::super::db_error;
 use super::receipts::read_receipts_for_run;
 use super::run_lifecycle::project_durable_lifecycle;
 use super::types::RunView;
-use super::worker_view::{latest_activity, latest_report, worker_from_row};
+use super::worker_view::{latest_activity, worker_from_row};
 
 /// One row per worker, joined against the ledger the worker actually writes to.
 const RUN_WORKER_QUERY: &str = "
@@ -20,7 +20,14 @@ SELECT worker.id, worker.role_id, worker.role_name, worker.planner, worker.title
        attempt.terminal_slot_id,
        worker.parent_worker_id, worker.role,
        worker.status_state, worker.status_headline,
-       worker.task
+       worker.task,
+       worker.path, worker.isolation, worker.child_worktree_id, worker.role_source,
+       worker.saved_role_id,
+       (SELECT COUNT(*) FROM orchestration_messages AS ask
+         WHERE ask.from_worker_id = worker.id AND ask.kind = 'question'
+           AND ask.resolved_at_ms IS NULL),
+       worker.promoted_at_ms IS NOT NULL,
+       conversation.title
 FROM orchestration_workers AS worker
 JOIN orchestration_worker_attempts AS attempt
   ON attempt.worker_id = worker.id AND attempt.generation = worker.current_generation
@@ -31,23 +38,41 @@ LEFT JOIN worktree_write_leases AS lease
 WHERE worker.run_id = ?1
 ORDER BY worker.created_at_ms";
 
+/// A queued request's display name: the role's name from its frozen snapshot. The raw role id
+/// ("adhoc_eb94784d1234") means nothing to the person, so it is only the fallback.
+pub(super) const QUEUED_ROLE_NAME_SQL: &str =
+    "COALESCE(NULLIF(CASE WHEN json_valid(role_snapshot_json) \
+     THEN json_extract(role_snapshot_json, '$.name') END, ''), role_id)";
+
+/// Why a queued request has not started: the siblings it waits for, or else only capacity.
+fn waiting_reason(depends_on_json: &str) -> String {
+    let names: Vec<String> = serde_json::from_str(depends_on_json).unwrap_or_default();
+    if names.is_empty() {
+        "Waiting for a free slot".to_string()
+    } else {
+        format!("Waiting for {}", names.join(", "))
+    }
+}
+
 pub(crate) fn read_queued_workers(
     connection: &Connection,
     user_id: &str,
     thread_id: &str,
+    run_id: Option<&str>,
 ) -> Result<Vec<super::types::WorkerView>, String> {
-    use super::{InterfaceMode, MutationCapability, WorkerLiveness, WorkerRole, WorkerView};
+    use super::{InterfaceMode, MutationCapability, WorkerLiveness, WorkerView};
+    use crate::orchestration::types::WorkerRole;
     let mut stmt = connection
-        .prepare(
+        .prepare(&format!(
             "SELECT queue_id, role_id, task, title, requested_agent_id, created_at_ms,
-                    parent_worker_id, tree_role
+                    parent_worker_id, tree_role, depends_on_json, {QUEUED_ROLE_NAME_SQL}
              FROM orchestration_queued_requests
-             WHERE user_id = ?1 AND thread_id = ?2
-             ORDER BY created_at_ms ASC",
-        )
+             WHERE user_id = ?1 AND thread_id = ?2 AND (?3 IS NULL OR parent_run_id=?3)
+             ORDER BY created_at_ms ASC"
+        ))
         .map_err(db_error)?;
     let queued = stmt
-        .query_map(params![user_id, thread_id], |row| {
+        .query_map(params![user_id, thread_id, run_id], |row| {
             let queue_id: String = row.get(0)?;
             let role_id: String = row.get(1)?;
             let task: String = row.get(2)?;
@@ -56,6 +81,8 @@ pub(crate) fn read_queued_workers(
             let created_at_ms: i64 = row.get(5)?;
             let parent_worker_id: Option<String> = row.get(6)?;
             let queued_role: Option<String> = row.get(7)?;
+            let depends_on_json: String = row.get(8)?;
+            let role_name: String = row.get(9)?;
             let role = match queued_role.as_deref() {
                 Some(value) => WorkerRole::parse(value).ok_or_else(|| {
                     rusqlite::Error::InvalidColumnType(
@@ -71,20 +98,21 @@ pub(crate) fn read_queued_workers(
                 parent_worker_id,
                 role,
                 role_id: role_id.clone(),
-                role_name: role_id.clone(),
+                role_name,
                 planner: false,
                 title,
                 mutation_capability: MutationCapability::ReadOnly,
                 liveness: WorkerLiveness::Queued,
                 generation: 0,
                 interface_mode: InterfaceMode::Terminal,
-                harness_id: requested_agent
-                    .unwrap_or_else(|| "terminal:curated:antigravity".to_string()),
+                harness_id: Some(
+                    requested_agent.unwrap_or_else(|| "terminal:curated:antigravity".to_string()),
+                ),
                 model_id: None,
                 model_effort: None,
                 conversation_id: None,
                 terminal_slot_id: None,
-                last_activity: Some("Waiting in queue...".to_string()),
+                last_activity: Some(waiting_reason(&depends_on_json)),
                 latest_report: None,
                 latest_report_source: None,
                 latest_report_revision: None,
@@ -97,6 +125,13 @@ pub(crate) fn read_queued_workers(
                 may_have_mutated: false,
                 failure_code: None,
                 holds_write_lease: false,
+                path: None,
+                isolation: "shared".to_string(),
+                worktree_id: None,
+                role_source: "builtin".to_string(),
+                saved_role_id: None,
+                open_questions: 0,
+                promoted: false,
             })
         })
         .map_err(db_error)?
@@ -111,12 +146,12 @@ pub fn read_run(
     thread_id: &str,
     now_ms: i64,
 ) -> Result<Option<RunView>, String> {
-    let queued = read_queued_workers(connection, user_id, thread_id)?;
-    let run: Option<(String, String, i64)> = connection
+    let queued = read_queued_workers(connection, user_id, thread_id, None)?;
+    let run: Option<(String, Option<String>, i64)> = connection
         .query_row(
             "SELECT id, parent_conversation_id, created_at_ms FROM runs
              WHERE user_id = ?1 AND thread_id = ?2 AND phase <> 'settled'
-               AND parent_conversation_id IS NOT NULL
+               AND (parent_conversation_id IS NOT NULL OR trigger='external_mcp')
              ORDER BY created_at_ms DESC LIMIT 1",
             params![user_id, thread_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -150,7 +185,7 @@ pub fn read_run(
         return Ok(Some(RunView {
             run_id: format!("queued_{thread_id}"),
             thread_id: thread_id.to_string(),
-            parent_conversation_id: parent_conv_id,
+            parent_conversation_id: Some(parent_conv_id),
             parent_title,
             created_at_ms: first_created,
             workers: queued,
@@ -158,8 +193,12 @@ pub fn read_run(
             // A run that exists only as queued requests has no wake state
             // yet, so it cannot be paused.
             wakes_paused_at_ms: None,
+            external_session_id: None,
+            external_client_label: None,
+            external_connection_state: None,
         }));
     };
+    let queued = read_queued_workers(connection, user_id, thread_id, Some(&run_id))?;
     read_run_details(
         connection,
         run_id,
@@ -176,7 +215,7 @@ pub(crate) fn read_run_details(
     connection: &Connection,
     run_id: String,
     thread_id: String,
-    parent_conversation_id: String,
+    parent_conversation_id: Option<String>,
     created_at_ms: i64,
     queued: Vec<super::types::WorkerView>,
     now_ms: i64,
@@ -191,6 +230,16 @@ pub(crate) fn read_run_details(
         .map_err(db_error)?
         .unwrap_or_else(|| "Chat".to_string());
 
+    let external: Option<(String,String,bool,bool)> = connection.query_row(
+        "SELECT s.session_id,c.label,s.ended_at_ms IS NULL AND s.expires_at_ms>?2 AND c.revoked_at_ms IS NULL,
+         EXISTS(SELECT 1 FROM mcp_external_work AS work WHERE work.external_session_id=s.session_id
+             AND work.finished_at_ms IS NULL AND work.uncertain_at_ms IS NOT NULL)
+         FROM mcp_external_sessions AS s JOIN mcp_clients AS c ON c.connection_id=s.connection_id WHERE s.run_id=?1",
+        params![run_id,now_ms],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(db_error)?;
+    let parent_title = external
+        .as_ref()
+        .map(|(_, label, _, _)| label.clone())
+        .unwrap_or(parent_title);
     let mut statement = connection.prepare(RUN_WORKER_QUERY).map_err(db_error)?;
     let mut workers = statement
         .query_map(params![run_id], |row| worker_from_row(row, now_ms))
@@ -204,11 +253,6 @@ pub(crate) fn read_run_details(
     for worker in &mut workers {
         if let Some(conversation_id) = &worker.conversation_id {
             worker.last_activity = latest_activity(connection, conversation_id)?;
-        }
-        if let Some(report) = latest_report(connection, &worker.id, worker.generation)? {
-            worker.latest_report = Some(report.summary);
-            worker.latest_report_source = Some(report.source);
-            worker.latest_report_revision = Some(report.revision);
         }
     }
     workers.extend(queued);
@@ -224,6 +268,18 @@ pub(crate) fn read_run_details(
         created_at_ms,
         workers,
         receipts,
+        external_session_id: external.as_ref().map(|(id, _, _, _)| id.clone()),
+        external_client_label: external.as_ref().map(|(_, label, _, _)| label.clone()),
+        external_connection_state: external.map(|(_, _, live, uncertain)| {
+            if uncertain {
+                "needs_attention"
+            } else if live {
+                "connected"
+            } else {
+                "disconnected"
+            }
+            .into()
+        }),
         wakes_paused_at_ms: connection
             .query_row(
                 "SELECT paused_at_ms FROM orchestration_parent_wakes WHERE run_id = ?1",

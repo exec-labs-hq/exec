@@ -12,6 +12,7 @@ mod artifact_errors;
 pub(crate) mod canvas_stream;
 mod cloud;
 mod filesystem;
+pub(crate) use filesystem::finish_native_mcp_work;
 mod filesystem_effects;
 mod git;
 mod loops;
@@ -19,6 +20,9 @@ pub(crate) use loops::write_terminal_run_reports;
 mod harness;
 mod harness_effects;
 pub(crate) mod harness_stream;
+mod mcp_client_config;
+mod mcp_client_credentials;
+mod mcp_clients;
 mod memory;
 mod memory_args;
 mod memory_candidates;
@@ -30,6 +34,7 @@ mod operation;
 pub(crate) mod orchestration;
 mod plans;
 pub(crate) mod pty;
+mod pty_user_mcp;
 mod repository_operations;
 mod reviews;
 mod storage;
@@ -37,6 +42,7 @@ mod store;
 mod support;
 mod tasks;
 mod terminal_agents;
+mod user_mcp_servers;
 mod workspace_paths;
 
 use std::sync::atomic::AtomicBool;
@@ -46,7 +52,6 @@ use std::time::Instant;
 use exec_domain::reliability::ServiceError;
 use exec_domain::VerifiedPrincipal;
 
-use crate::delegation::DelegatedActor;
 use crate::services::Services;
 
 /// Trusted request metadata supplied only by the authenticated transport.
@@ -57,9 +62,6 @@ use crate::services::Services;
 pub struct RequestContext {
     pub principal: VerifiedPrincipal,
     pub subscriber_id: String,
-    /// Present only for an authenticated `execctl` worker request. Domain
-    /// adapters use it only to bind a newly started child to its parent.
-    pub delegated_actor: Option<DelegatedActor>,
     /// Transport cancellation and the instant the request arrived. Internal: never serialized and
     /// never a wire DTO. `None` outside a streamed request.
     pub control: Option<RequestControl>,
@@ -86,6 +88,8 @@ type AreaDispatch = fn(
 const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (agent_sessions::supports, agent_sessions::dispatch),
     (cloud::supports, cloud::dispatch),
+    (mcp_clients::supports, mcp_clients::dispatch),
+    (user_mcp_servers::supports, user_mcp_servers::dispatch),
     (orchestration::supports, orchestration::dispatch),
     (store::supports, store::dispatch),
     (notifications::supports, notifications::dispatch),

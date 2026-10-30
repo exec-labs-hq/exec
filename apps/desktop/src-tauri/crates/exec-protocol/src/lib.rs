@@ -13,11 +13,9 @@ pub mod envelope;
 pub mod stream;
 
 pub use generated::{
-    CoreEventName, DeliveryClass, ExecProtocolSchema, FileControlError, FileControlPlaneSchema,
-    FileControlReply, FileControlReplyFailure, FileControlReplySuccess, FileControlRequest,
-    FileControlWorkerEvent, FileControlWorkerState, FileControlWorkerStatus, StreamClientFrame,
-    StreamEvent, StreamServerFrame, StreamSnapshot, StreamTerminal, TerminalError,
-    TerminalErrorCode, UnaryOperation, UnaryRequest, UnaryResponse,
+    CoreEventName, DeliveryClass, ExecProtocolSchema, StreamClientFrame, StreamEvent,
+    StreamServerFrame, StreamSnapshot, StreamTerminal, TerminalError, TerminalErrorCode,
+    UnaryOperation, UnaryRequest, UnaryResponse,
 };
 
 include!("protocol_version.generated.rs");

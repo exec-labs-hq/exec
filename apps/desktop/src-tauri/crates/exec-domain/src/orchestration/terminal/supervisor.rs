@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::harness_host::deadlines;
 use crate::store::Store;
 
-use super::classifier::{classify, settlement_from_exit};
+use super::classifier::{classify, extract_fallback_summary, settlement_from_exit};
 use super::runtime::TerminalRuntimePublisher;
 use super::types::{Activity, ScreenTail};
 
@@ -107,6 +107,11 @@ impl Supervisor {
         }
     }
 
+    /// Persist the observed exit without competing with the canonical lifecycle owner.
+    pub fn observe_exit(&mut self, code: Option<i32>, now_ms: i64) -> Result<bool, String> {
+        self.runtime.observe_exit(code, now_ms)
+    }
+
     /// Settle the attempt from the process exit code. Returns true when this
     /// call settled it (false when it was already settled by a stop or retry).
     pub fn on_exit(&mut self, code: Option<i32>, now_ms: i64) -> bool {
@@ -134,24 +139,42 @@ impl Supervisor {
         if self.settled {
             return TerminalWatchdogOutcome::AlreadySettled;
         }
-        if self
-            .idle_since_ms
-            .is_some_and(|idle_at| elapsed(now_ms, idle_at, deadlines::HARNESS_TURN_WATCHDOG_TICK))
-        {
-            return self.settle_watchdog(
+        match self.watchdog_due_at(now_ms) {
+            TerminalWatchdogOutcome::PromptReturned => self.settle_watchdog(
                 "stopped",
                 Some("terminal_prompt_returned"),
                 now_ms,
                 TerminalWatchdogOutcome::PromptReturned,
-            );
-        }
-        if elapsed(now_ms, self.started_at_ms, deadlines::HARNESS_TURN_CEILING) {
-            return self.settle_watchdog(
+            ),
+            TerminalWatchdogOutcome::CeilingTimeout => self.settle_watchdog(
                 "failed",
                 Some("terminal_turn_ceiling"),
                 now_ms,
                 TerminalWatchdogOutcome::CeilingTimeout,
-            );
+            ),
+            TerminalWatchdogOutcome::IdleTimeout => self.settle_watchdog(
+                "failed",
+                Some("terminal_idle_timeout"),
+                now_ms,
+                TerminalWatchdogOutcome::IdleTimeout,
+            ),
+            outcome => outcome,
+        }
+    }
+
+    /// Inspect the deadline without releasing the worker's durable authority.
+    pub fn watchdog_due_at(&self, now_ms: i64) -> TerminalWatchdogOutcome {
+        if self.settled {
+            return TerminalWatchdogOutcome::AlreadySettled;
+        }
+        if self
+            .idle_since_ms
+            .is_some_and(|at| elapsed(now_ms, at, deadlines::HARNESS_TURN_WATCHDOG_TICK))
+        {
+            return TerminalWatchdogOutcome::PromptReturned;
+        }
+        if elapsed(now_ms, self.started_at_ms, deadlines::HARNESS_TURN_CEILING) {
+            return TerminalWatchdogOutcome::CeilingTimeout;
         }
         if !self.waiting_for_input
             && elapsed(
@@ -160,12 +183,7 @@ impl Supervisor {
                 deadlines::HARNESS_TURN_IDLE_TIMEOUT,
             )
         {
-            return self.settle_watchdog(
-                "failed",
-                Some("terminal_idle_timeout"),
-                now_ms,
-                TerminalWatchdogOutcome::IdleTimeout,
-            );
+            return TerminalWatchdogOutcome::IdleTimeout;
         }
         TerminalWatchdogOutcome::Pending
     }
@@ -196,7 +214,13 @@ impl Supervisor {
         failure_code: Option<&str>,
         now_ms: i64,
     ) -> Result<bool, String> {
-        let changed = self.runtime.settle(state, failure_code, now_ms)?;
+        let summary = extract_fallback_summary(self.screen.view());
+        let changed = self.runtime.settle(
+            state,
+            failure_code,
+            (!summary.is_empty()).then_some(summary.as_str()),
+            now_ms,
+        )?;
         // A false result means another terminal state already won the
         // generation fence. Either way no subsequent local callback may write
         // a competing terminal state.

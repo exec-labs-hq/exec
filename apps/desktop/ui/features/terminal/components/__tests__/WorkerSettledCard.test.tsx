@@ -15,8 +15,8 @@ describe('WorkerSettledCard', () => {
     );
 
     expect(html).toContain('Inspect hooks architecture');
-    expect(html).toContain('Terminated');
-    expect(html).toContain('Worker process was terminated. No active terminal session is running.');
+    expect(html).toContain('Interrupted');
+    expect(html).toContain('The agent stopped before completing this task.');
   });
 
   it('renders completed badge when task succeeded', () => {
@@ -29,7 +29,7 @@ describe('WorkerSettledCard', () => {
     );
 
     expect(html).toContain('Completed');
-    expect(html).toContain('Worker finished its delegated task.');
+    expect(html).toContain('The agent finished its delegated task.');
   });
 
   it('renders the durable worker report after the terminal process is gone', () => {
@@ -73,6 +73,16 @@ describe('WorkerSettledCard', () => {
       }),
     );
 
-    expect(html).toContain('Close Tab');
+    expect(html).toContain('Close tab');
+  });
+
+  it('explains an unsupported capability without exposing a raw failure code', () => {
+    const html = renderToStaticMarkup(createElement(WorkerSettledCard, {
+      displayName: 'Investigator', title: 'Inspect hooks architecture',
+      liveness: 'failed', failureCode: 'unsupported_capability',
+    }));
+    expect(html).toContain('This agent doesn&#x27;t support the capabilities this task needs.');
+    expect(html).not.toContain('unsupported_capability');
+    expect(html).toContain('Choose a different agent');
   });
 });

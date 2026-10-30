@@ -36,7 +36,6 @@ fn context(subscriber: &str, control: bool) -> RequestContext {
     RequestContext {
         principal: principal(),
         subscriber_id: subscriber.into(),
-        delegated_actor: None,
         control: control.then(|| RequestControl {
             cancelled: Arc::new(AtomicBool::new(false)),
             received_at: Instant::now(),

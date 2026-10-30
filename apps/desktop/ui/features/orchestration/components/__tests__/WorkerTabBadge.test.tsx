@@ -61,11 +61,13 @@ function render(workers: WorkerView[], conversationId: string | null): string {
       {
         value: {
           runsByThread: new Map([[run.threadId, run]]),
-          agentsByThread: new Map(),
           nowMs: 0,
           refresh: async () => {},
           dismissContextBar: () => {},
           isContextBarDismissed: () => false,
+          agentsPanelThreadId: null,
+          requestAgentsPanel: () => undefined,
+          clearAgentsPanelRequest: () => undefined,
         },
       },
       createElement(WorkerTabBadge, { conversationId, onOpenWorker: () => {} }),
@@ -139,11 +141,13 @@ describe('WorkerTabBadge', () => {
         {
           value: {
             runsByThread: new Map([[run.threadId, run]]),
-            agentsByThread: new Map(),
             nowMs: 0,
             refresh: async () => {},
             dismissContextBar: () => {},
             isContextBarDismissed: () => false,
+            agentsPanelThreadId: null,
+            requestAgentsPanel: () => undefined,
+            clearAgentsPanelRequest: () => undefined,
           },
         },
         createElement(WorkerTabBadge, { run, onOpenWorker: () => {} }),

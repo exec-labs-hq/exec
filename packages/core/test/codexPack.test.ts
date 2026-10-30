@@ -241,85 +241,6 @@ test('initialized is sent as a notification, never as a request', async () => {
   assert.ok(!('id' in initialized), 'initialized must carry no id');
 });
 
-test('a delegation-capable Codex session receives Exec delegation instructions at thread start', async () => {
-  const harness = setup();
-  await harness.adapter.create({
-    sessionId: 'delegation-policy-1',
-    bindingGeneration: 1,
-    threadId: 'thread-1',
-    worktreePath: WORKTREE,
-    delegationEnvironment: {
-      capability: 'capability-for-test-only',
-      daemonEndpoint: '/tmp/execd.sock',
-      execctlDirectory: '/tmp/exec-bin',
-    },
-  });
-
-  const start = harness.channel.requestsFor('thread/start')[0];
-  const params = start?.params as Record<string, unknown> | undefined;
-  assert.match(
-    String(params?.developerInstructions),
-    /separate Exec coding agent/i,
-    'a managed chat must distinguish durable Exec workers from provider children',
-  );
-  assert.match(String(params?.developerInstructions), /native sub-agents.*allowed/i);
-  assert.doesNotMatch(String(params?.developerInstructions), /never call.*spawnAgent/i);
-});
-
-test('a delegated worker session is told how to report, not how to delegate', async () => {
-  const harness = setup();
-  await harness.adapter.create({
-    sessionId: 'delegation-policy-2',
-    bindingGeneration: 1,
-    threadId: 'thread-1',
-    worktreePath: WORKTREE,
-    delegationEnvironment: {
-      capability: 'capability-for-test-only',
-      daemonEndpoint: '/tmp/execd.sock',
-      execctlDirectory: '/tmp/exec-bin',
-      worker: { workerId: 'worker_abc', generation: 2 },
-    },
-  });
-
-  const start = harness.channel.requestsFor('thread/start')[0];
-  const instructions = String((start?.params as Record<string, unknown> | undefined)?.developerInstructions);
-
-  assert.match(
-    instructions,
-    /execctl delegate report --worker worker_abc --generation 2/,
-    'a worker must be given its own report command, already addressed to itself',
-  );
-  assert.match(instructions, /execctl delegate ask --worker worker_abc --generation 2/);
-  assert.match(instructions, /\[from parent chat\]/);
-  assert.match(instructions, /If an Exec command is blocked, do not retry it/);
-  assert.doesNotMatch(
-    instructions,
-    /execctl delegate start/,
-    'a worker must not be handed the orchestrator instructions',
-  );
-});
-
-test('a managed parent does not promise a blocked shell control path', async () => {
-  const harness = setup();
-  await harness.adapter.create({
-    sessionId: 'delegation-policy-3',
-    bindingGeneration: 1,
-    threadId: 'thread-1',
-    worktreePath: WORKTREE,
-    delegationEnvironment: {
-      capability: 'capability-for-test-only',
-      daemonEndpoint: '/tmp/execd.sock',
-      execctlDirectory: '/tmp/exec-bin',
-    },
-  });
-
-  const start = harness.channel.requestsFor('thread/start')[0];
-  const instructions = String((start?.params as Record<string, unknown> | undefined)?.developerInstructions);
-
-  assert.match(instructions, /If a command is blocked, do not retry it/);
-  assert.match(instructions, /Worker updates are delivered into this conversation/);
-});
-
 test('Codex keeps a routine unmapped notification out of the transcript', async () => {
   const harness = setup();
   await open(harness);
@@ -485,7 +406,7 @@ test('a resume Codex rejects fails instead of silently starting a new thread', a
   );
 });
 
-test('resume reattaches to the recorded vendor thread with fresh delegation instructions', async () => {
+test('resume reattaches to the recorded vendor thread', async () => {
   const harness = setup();
 
   const ready = await harness.adapter.resume({
@@ -494,11 +415,6 @@ test('resume reattaches to the recorded vendor thread with fresh delegation inst
     worktreePath: WORKTREE,
     nativeSessionId: THREAD_ID,
     bindingGeneration: 1,
-    delegationEnvironment: {
-      capability: 'fresh-capability',
-      daemonEndpoint: '/tmp/execd.sock',
-      execctlDirectory: '/tmp/exec-bin',
-    },
   });
 
   const resume = harness.channel.requestsFor('thread/resume')[0];
@@ -506,7 +422,6 @@ test('resume reattaches to the recorded vendor thread with fresh delegation inst
   assert.equal((resume.params as Record<string, unknown>).threadId, THREAD_ID);
   assert.equal(ready.session.nativeSessionId, THREAD_ID);
   assert.equal(harness.channel.requestsFor('thread/start').length, 0);
-  assert.match(String((resume.params as Record<string, unknown>).developerInstructions), /separate Exec coding agent/i);
 });
 
 // --- the product promise -----------------------------------------------------
@@ -1066,6 +981,44 @@ test('a blocking approval request becomes an approval card', async () => {
 });
 
 /**
+ * Live incident: a delegated Codex worker asked to apply a patch and sat there for three minutes
+ * while the swarm showed it as "working". An approval is a person's decision, so the conversation
+ * must read as waiting for one, and as working again once the last one is answered.
+ */
+test('a pending approval marks the conversation as waiting, and answering it resumes work', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  harness.events.length = 0;
+
+  harness.channel.replay(
+    JSON.stringify({ id: 7, method: 'item/fileChange/requestApproval', params: {} }),
+  );
+  assert.deepEqual(kinds(harness.events), ['approval_request', 'phase_changed']);
+  assert.equal((harness.events[1]?.event as { phase: string }).phase, 'waiting');
+
+  await harness.adapter.respond(ready.session, approvalIdOf(harness.events), { decision: 'accept' });
+  const last = harness.events.at(-1)?.event as { kind: string; phase: string };
+  assert.deepEqual([last.kind, last.phase], ['phase_changed', 'working']);
+});
+
+test('the conversation keeps waiting until every pending approval is answered', async () => {
+  const harness = setup();
+  const ready = await open(harness);
+  for (const id of [1, 2]) {
+    harness.channel.replay(JSON.stringify({ id, method: 'item/commandExecution/requestApproval', params: { command: 'ls' } }));
+  }
+  const approvals = harness.events
+    .filter((entry) => entry.event.kind === 'approval_request')
+    .map((entry) => (entry.event as { nativeRequestId: string }).nativeRequestId);
+  harness.events.length = 0;
+
+  await harness.adapter.respond(ready.session, approvals[0]!, { decision: 'accept' });
+  assert.deepEqual(kinds(harness.events), [], 'one approval is still pending');
+  await harness.adapter.respond(ready.session, approvals[1]!, { decision: 'accept' });
+  assert.deepEqual(kinds(harness.events), ['phase_changed']);
+});
+
+/**
  * Live incident: Exec restarted Codex for the same conversation, and the new
  * process numbered its first approval `0` again. The ledger keeps event ids for
  * the whole conversation, so the second card was dropped as a replay and Codex
@@ -1219,6 +1172,30 @@ test('an unknown tool call surfaces its arguments as input and its result as out
   assert.equal(bySemantic('tool.output')?.text, 'the UI renders workers inline');
   // A field Exec has never seen is still forwarded, never dropped.
   assert.deepEqual(bySemantic('tool.details')?.value, { somethingNew: { unforeseen: true } });
+});
+
+/**
+ * A command the person declined completes with `aggregatedOutput: null`, because it never ran.
+ * Reading that as text threw inside the line handler, which closed the whole Codex session, so a
+ * single "Don't allow" ended the task instead of letting the agent carry on.
+ */
+test('a declined command, which has no output, is projected without throwing', () => {
+  const item = {
+    id: 'cmd-declined',
+    type: 'commandExecution',
+    command: 'printf x > ~/x',
+    status: 'declined',
+    aggregatedOutput: null,
+    exitCode: null,
+  } as unknown as CodexThreadItem;
+
+  const blocks = codexItemBlocks(item, 1, true).flatMap((prepared) => (prepared.block ? [prepared.block] : []));
+  assert.ok(blocks.some((block) => block.semanticType === 'tool.input.command'), 'the command is still shown');
+  assert.equal(
+    blocks.find((block) => block.semanticType === 'tool.output'),
+    undefined,
+    'there is no output block for output that does not exist',
+  );
 });
 
 /** A known item type (a plain command) never grows a speculative details block. */
@@ -2004,6 +1981,32 @@ test('an ordinary Codex thread keeps its normal sandbox and history', async () =
   const params = harness.channel.requestsFor('thread/start')[0]?.params as Record<string, unknown>;
   assert.equal(params.ephemeral, undefined);
   assert.equal(params.sandbox, undefined);
+  assert.equal(params.approvalPolicy, undefined);
+});
+
+test('a delegated worker that may change files is confined to its worktree, not asked per edit', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'worker-1', threadId: 'thread-1', worktreePath: WORKTREE, bindingGeneration: 1,
+    filePolicy: 'mutating',
+  });
+  const params = harness.channel.requestsFor('thread/start')[0]?.params as Record<string, unknown>;
+  // Nobody watches a worker, so an edit inside its own worktree must not wait for a person. The
+  // sandbox, not a guess about the paths in a patch, is what keeps the edit inside it, and a
+  // request to go beyond it is still put to a person.
+  assert.equal(params.sandbox, 'workspace-write');
+  assert.equal(params.approvalPolicy, 'on-request');
+  assert.equal(params.cwd, WORKTREE);
+});
+
+test('a delegated worker that may not change files stays read-only with no approval override', async () => {
+  const harness = setup();
+  await harness.adapter.create({
+    sessionId: 'worker-1', threadId: 'thread-1', worktreePath: WORKTREE, bindingGeneration: 1,
+    filePolicy: 'read_only',
+  });
+  const params = harness.channel.requestsFor('thread/start')[0]?.params as Record<string, unknown>;
+  assert.equal(params.sandbox, 'read-only');
   assert.equal(params.approvalPolicy, undefined);
 });
 

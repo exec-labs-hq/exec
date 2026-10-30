@@ -60,7 +60,7 @@ impl HarnessHostRuntime {
     /// Close must never boot a host merely to tell it about a session from a
     /// previous process lifetime. A missing running bridge means the remote
     /// process is already gone, so only local terminal cleanup remains.
-    pub(crate) async fn request_if_running(
+    pub async fn request_if_running(
         &self,
         user_id: &str,
         request: HarnessRequest,
@@ -102,7 +102,7 @@ impl HarnessHostRuntime {
     /// `Vacant` is authoritative absence. `Starting` is not: publishing an empty
     /// result while the next epoch is still attaching would make a live agent
     /// flicker to stopped, so readers retry instead and keep their last value.
-    pub(crate) fn current_session_ids(&self, user_id: &str) -> Result<Vec<String>, ServiceError> {
+    pub fn current_session_ids(&self, user_id: &str) -> Result<Vec<String>, ServiceError> {
         match self.state.lock() {
             Ok(state) => match &*state {
                 RuntimeState::Running {

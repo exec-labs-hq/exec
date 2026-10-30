@@ -18,7 +18,7 @@ import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { DocumentPromptTarget } from './document-target.js';
 import type { ComposerOperationStatus } from './operation-status.js';
 import type { ComposerDraftAck, ComposerDraftRequest } from './draft-request.js';
-import type { ComposerMentionSource, ComposerSelectorAccessory } from './composer-ports.js';
+import type { ComposerMentionSource, ComposerSelectorAccessory, ComposerSwarmPort } from './composer-ports.js';
 
 export interface RepositoryOption {
   id: string;
@@ -98,6 +98,8 @@ export interface HarnessComposerProps {
   /** The repository-backed Home work mode. Plan is intentionally the default. */
   homeWorkMode?: HomeWorkMode;
   onHomeWorkModeChange?: (workMode: HomeWorkMode) => void;
+  /** The chat's Swarm switch. Without it the prompt tools offer files only. */
+  swarm?: ComposerSwarmPort;
   /** One-shot seed for the input. Applied when it transitions to a new
    * non-empty value, so it never clobbers what the person is typing. */
   initialText?: string;

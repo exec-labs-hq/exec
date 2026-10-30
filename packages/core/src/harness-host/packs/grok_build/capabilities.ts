@@ -19,4 +19,5 @@ export const GROK_BUILD_CAPABILITIES: HarnessCapabilities = {
   // Grok Build runs over ACP which provides no transcript replay or turn-scoped
   // session file reader. Protected by Brief #1 fallback.
   nativeReconciliation: 'none',
+  midTurnInput: 'none',
 };

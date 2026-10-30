@@ -50,7 +50,7 @@ npm --prefix apps/desktop run typecheck       # TypeScript check
 npm --prefix apps/desktop test               # test suite
 npm --prefix apps/desktop run build          # production build
 npm --prefix apps/desktop run dev            # Vite dev server only
-npm --prefix apps/desktop run prepare-execd-sidecars # stage execd, execctl, and exec-mcp for the host
+npm --prefix apps/desktop run prepare-execd-sidecars # stage execd and exec-mcp for the host
 ```
 
 ### Makefile (from repo root)
@@ -62,7 +62,7 @@ make engine           # Build exec-audiod release binary
 make test             # Core TS tests
 make typecheck        # Core + desktop typecheck
 make build            # Core + desktop build
-make desktop-sidecars # Stage execd, execctl, and exec-mcp for the host architecture
+make desktop-sidecars # Stage execd and exec-mcp for the host architecture
 make desktop-bundle-inputs # Stage all generated macOS bundle inputs
 make desktop-app      # Exec.app at apps/desktop/release/ for local desktop QA
 make desktop-dmg      # Exec.app plus an installable local DMG
@@ -91,7 +91,7 @@ Two guarantees keep the dev environment stable, and both must be preserved:
    lock) and the next `make dev` fails to boot the engine. A standalone or cloud
    `execd` omits the flag and runs until signalled.
 2. `make stop` always converges. `scripts/dev/stop-dev-supervisors.mjs` reaps the
-   supervisor, the desktop/API/Vite listeners, and any `execd`/`execctl` launched
+   supervisor, the desktop/API/Vite listeners, and any `execd` launched
    from this checkout, each with SIGTERM then a bounded grace then SIGKILL. It
    never fails because it could not stop something, and it exits 0 so Docker
    teardown still runs. It discovers by identity (pgrep/lsof), so it reaps orphans
@@ -129,9 +129,8 @@ Packages find each other by fixed relative paths. No npm deps between them.
 | Desktop shell | Walks up from cwd/executable, looks for `packages/core/package.json` named `"exec-core"`. Override: `EXEC_TS_ROOT`. |
 | exec-core | Finds `exec-audiod` at `../engine/target/{release,debug}/exec-audiod` relative to itself. Override: `EXEC_ENGINE_PATH`. |
 | Desktop shell | Sets `EXEC_ENGINE_PATH` for the core sidecar it spawns, pointing at release `exec-audiod`. |
-| Tauri packaging | Reads `src-tauri/binaries/{execd,execctl}-{aarch64-apple-darwin,x86_64-apple-darwin}` and places each binary beside the signed app executable. |
+| Tauri packaging | Reads `src-tauri/binaries/execd-{aarch64-apple-darwin,x86_64-apple-darwin}` and places each binary beside the signed app executable. |
 | Desktop shell | In a release build, starts only the signed bundled `execd` beside the app executable. Debug builds may use the workspace binary or `EXEC_DAEMON_BINARY`. |
-| execd | Finds bundled `execctl` beside its own executable and prepends that directory to the environment of delegated workers. |
 
 If you rename, move, or add a package, update all four path contracts.
 

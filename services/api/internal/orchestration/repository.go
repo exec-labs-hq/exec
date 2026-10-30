@@ -3,6 +3,7 @@ package orchestration
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/exec/api/internal/db"
@@ -12,9 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Repository is the explicit pgx persistence layer. It holds no policy:
-// capability checks live in the HTTP layer, and seeding and validation live in
-// service.go.
+// Repository is the explicit pgx persistence layer.
 type Repository struct{ pool *pgxpool.Pool }
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
@@ -36,47 +35,34 @@ func uniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// -- settings -----------------------------------------------------------------
-
 func (r *Repository) GetSettings(ctx context.Context, orgID string) (Settings, bool, error) {
 	var s Settings
 	err := r.pool.QueryRow(ctx,
-		`SELECT max_active_workers, max_active_mutation_workers, open_tabs_in_background, delegation_enabled
-		   FROM orchestration_settings WHERE organization_id = $1`, orgID).
-		Scan(&s.MaxActiveWorkers, &s.MaxActiveMutationWorkers, &s.OpenTabsInBackground, &s.DelegationEnabled)
+		`SELECT open_tabs_in_background, delegation_enabled, rsi_swarm_enabled FROM orchestration_settings WHERE organization_id = $1`, orgID).
+		Scan(&s.OpenTabsInBackground, &s.DelegationEnabled, &s.RsiSwarmEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Settings{}, false, nil
 	}
-	if err != nil {
-		return Settings{}, false, err
-	}
-	return s, true, nil
+	return s, err == nil, err
 }
 
 func (r *Repository) UpsertSettings(ctx context.Context, orgID string, s Settings) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO orchestration_settings(
-			organization_id, max_active_workers, max_active_mutation_workers,
-			open_tabs_in_background, delegation_enabled, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, now())
+		`INSERT INTO orchestration_settings(organization_id, open_tabs_in_background, delegation_enabled, rsi_swarm_enabled, updated_at)
+		 VALUES ($1, $2, $3, $4, now())
 		 ON CONFLICT (organization_id) DO UPDATE SET
-			max_active_workers = EXCLUDED.max_active_workers,
-			max_active_mutation_workers = EXCLUDED.max_active_mutation_workers,
 			open_tabs_in_background = EXCLUDED.open_tabs_in_background,
 			delegation_enabled = EXCLUDED.delegation_enabled,
+			rsi_swarm_enabled = EXCLUDED.rsi_swarm_enabled,
 			updated_at = now()`,
-		orgID, s.MaxActiveWorkers, s.MaxActiveMutationWorkers, s.OpenTabsInBackground, s.DelegationEnabled)
+		orgID, s.OpenTabsInBackground, s.DelegationEnabled, s.RsiSwarmEnabled)
 	return err
 }
 
-// -- roles --------------------------------------------------------------------
-
 func (r *Repository) ListRoles(ctx context.Context, orgID string) ([]Role, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, built_in, slug, name, summary, instructions,
-			mutation_capability, planner_capability, skill_id
-		   FROM orchestration_roles WHERE organization_id = $1
-		   ORDER BY built_in DESC, name`, orgID)
+		`SELECT id, built_in, slug, name, summary, instructions, mutation_capability, planner_capability, can_delegate, skill_id
+		   FROM orchestration_roles WHERE organization_id = $1 ORDER BY built_in DESC, name`, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +71,7 @@ func (r *Repository) ListRoles(ctx context.Context, orgID string) ([]Role, error
 	for rows.Next() {
 		var role Role
 		if err := rows.Scan(&role.ID, &role.BuiltIn, &role.Slug, &role.Name, &role.Summary,
-			&role.Instructions, &role.MutationCapability, &role.PlannerCapability, &role.SkillID); err != nil {
+			&role.Instructions, &role.MutationCapability, &role.PlannerCapability, &role.CanDelegate, &role.SkillID); err != nil {
 			return nil, err
 		}
 		roles = append(roles, role)
@@ -94,7 +80,7 @@ func (r *Repository) ListRoles(ctx context.Context, orgID string) ([]Role, error
 		return nil, err
 	}
 	for i := range roles {
-		candidates, err := r.candidatesFor(ctx, roles[i].ID)
+		candidates, err := candidatesFor(ctx, r.pool, roles[i].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -103,10 +89,9 @@ func (r *Repository) ListRoles(ctx context.Context, orgID string) ([]Role, error
 	return roles, nil
 }
 
-func (r *Repository) candidatesFor(ctx context.Context, roleID string) ([]RoleCandidate, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT position, interface_mode, harness_id, model_id, model_effort
-		   FROM orchestration_role_candidates WHERE role_id = $1 ORDER BY position`, roleID)
+func candidatesFor(ctx context.Context, q db.Querier, roleID string) ([]RoleCandidate, error) {
+	rows, err := q.Query(ctx,
+		`SELECT position, interface_mode, harness_id, model_id, model_effort FROM orchestration_role_candidates WHERE role_id = $1 ORDER BY position`, roleID)
 	if err != nil {
 		return nil, err
 	}
@@ -122,25 +107,32 @@ func (r *Repository) candidatesFor(ctx context.Context, roleID string) ([]RoleCa
 	return candidates, rows.Err()
 }
 
-// roleExists reports whether an id belongs to this organization, so an edit
-// cannot reach across tenants.
 func (r *Repository) roleExists(ctx context.Context, q db.Querier, orgID, roleID string) (bool, bool, error) {
 	var builtIn bool
-	err := q.QueryRow(ctx,
-		`SELECT built_in FROM orchestration_roles WHERE organization_id = $1 AND id = $2`,
-		orgID, roleID).Scan(&builtIn)
+	err := q.QueryRow(ctx, `SELECT built_in FROM orchestration_roles WHERE organization_id = $1 AND id = $2`, orgID, roleID).Scan(&builtIn)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, false, nil
 	}
-	if err != nil {
-		return false, false, err
-	}
-	return true, builtIn, nil
+	return err == nil, builtIn, err
 }
 
-// SaveRole creates or replaces a role and its candidate route atomically.
-// Returns errRoleNotFound when an edit targets an id outside the organization,
-// and errSlugTaken on a duplicate slug.
+func (r *Repository) takenRoleNamesAndSlugs(ctx context.Context, q db.Querier, orgID string) (map[string]bool, map[string]bool, error) {
+	rows, err := q.Query(ctx, `SELECT lower(name), slug FROM orchestration_roles WHERE organization_id = $1`, orgID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	names, slugs := map[string]bool{}, map[string]bool{}
+	for rows.Next() {
+		var name, slug string
+		if err := rows.Scan(&name, &slug); err != nil {
+			return nil, nil, err
+		}
+		names[name], slugs[slug] = true, true
+	}
+	return names, slugs, rows.Err()
+}
+
 func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (Role, error) {
 	var saved Role
 	err := r.inTx(ctx, func(q db.Querier) error {
@@ -148,62 +140,96 @@ func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (
 		skillOrgID := skillOrg(orgID, in.SkillID)
 		if in.ID != nil {
 			exists, _, err := r.roleExists(ctx, q, orgID, *in.ID)
-			if err != nil {
+			if err != nil || !exists {
+				if err == nil {
+					return errRoleNotFound
+				}
 				return err
-			}
-			if !exists {
-				return errRoleNotFound
 			}
 			id = *in.ID
 			if _, err := q.Exec(ctx,
-				`UPDATE orchestration_roles SET
-					name = $3, summary = $4, instructions = $5,
-					mutation_capability = $6, planner_capability = $7,
-					skill_id = $8, skill_org_id = $9, updated_at = now()
+				`UPDATE orchestration_roles SET name = $3, summary = $4, instructions = $5,
+					mutation_capability = $6, planner_capability = $7, can_delegate = $8,
+					skill_id = $9, skill_org_id = $10, updated_at = now()
 				 WHERE organization_id = $1 AND id = $2`,
 				orgID, id, in.Name, in.Summary, in.Instructions,
-				in.MutationCapability, in.PlannerCapability, in.SkillID, skillOrgID); err != nil {
+				in.MutationCapability, in.PlannerCapability, in.CanDelegate, in.SkillID, skillOrgID); err != nil {
 				return err
 			}
 		} else {
+			var clientReqID *string
+			if in.ClientRequestID != nil {
+				trimmed := strings.TrimSpace(*in.ClientRequestID)
+				clientReqID = &trimmed
+				var existingID string
+				err := q.QueryRow(ctx, `SELECT id FROM orchestration_roles WHERE organization_id = $1 AND client_request_id = $2`, orgID, trimmed).Scan(&existingID)
+				if err == nil {
+					saved, err = r.readRoleTx(ctx, q, orgID, existingID)
+					return err
+				}
+				if !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+			}
 			id = "role_" + uuid.NewString()
-			slug := slugify(in.Name, id)
+			name, slug := in.Name, slugify(in.Name, id)
+			if clientReqID != nil {
+				names, slugs, err := r.takenRoleNamesAndSlugs(ctx, q, orgID)
+				if err != nil {
+					return err
+				}
+				name, slug = resolveRoleNameCollision(in.Name, id, names, slugs)
+			}
 			if _, err := q.Exec(ctx,
 				`INSERT INTO orchestration_roles(
 					id, organization_id, built_in, slug, name, summary, instructions,
-					mutation_capability, planner_capability, skill_id, skill_org_id, created_at, updated_at)
-				 VALUES ($1, $2, false, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())`,
-				id, orgID, slug, in.Name, in.Summary, in.Instructions,
-				in.MutationCapability, in.PlannerCapability, in.SkillID, skillOrgID); err != nil {
+					mutation_capability, planner_capability, can_delegate, skill_id, skill_org_id,
+					client_request_id, created_at, updated_at)
+				 VALUES ($1, $2, false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), now())`,
+				id, orgID, slug, name, in.Summary, in.Instructions,
+				in.MutationCapability, in.PlannerCapability, in.CanDelegate, in.SkillID, skillOrgID, clientReqID); err != nil {
 				if uniqueViolation(err) {
 					return errSlugTaken
 				}
 				return err
 			}
 		}
-		if _, err := q.Exec(ctx,
-			`DELETE FROM orchestration_role_candidates WHERE role_id = $1`, id); err != nil {
+		if _, err := q.Exec(ctx, `DELETE FROM orchestration_role_candidates WHERE role_id = $1`, id); err != nil {
 			return err
 		}
 		if err := insertCandidates(ctx, q, id, in.Candidates); err != nil {
 			return err
 		}
 		role, err := r.readRoleTx(ctx, q, orgID, id)
-		if err != nil {
-			return err
-		}
 		saved = role
-		return nil
+		return err
 	})
+	// Two saves with one client request id race to insert. The loser fails on the
+	// unique index after the winner commits, so the retry returns the winner's role.
+	if errors.Is(err, errSlugTaken) && in.ID == nil && in.ClientRequestID != nil {
+		if existing, ok := r.roleForClientRequest(ctx, orgID, strings.TrimSpace(*in.ClientRequestID)); ok {
+			return existing, nil
+		}
+	}
 	return saved, err
+}
+
+func (r *Repository) roleForClientRequest(ctx context.Context, orgID, clientRequestID string) (Role, bool) {
+	var id string
+	if err := r.pool.QueryRow(ctx,
+		`SELECT id FROM orchestration_roles WHERE organization_id = $1 AND client_request_id = $2`,
+		orgID, clientRequestID).Scan(&id); err != nil {
+		return Role{}, false
+	}
+	role, err := r.readRoleTx(ctx, r.pool, orgID, id)
+	return role, err == nil
 }
 
 func skillOrg(orgID string, skillID *string) *string {
 	if skillID == nil {
 		return nil
 	}
-	value := orgID
-	return &value
+	return &orgID
 }
 
 func insertCandidates(ctx context.Context, q db.Querier, roleID string, candidates []RoleCandidateInput) error {
@@ -212,8 +238,7 @@ func insertCandidates(ctx context.Context, q db.Querier, roleID string, candidat
 			break
 		}
 		if _, err := q.Exec(ctx,
-			`INSERT INTO orchestration_role_candidates(role_id, position, interface_mode, harness_id, model_id, model_effort)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
+			`INSERT INTO orchestration_role_candidates(role_id, position, interface_mode, harness_id, model_id, model_effort) VALUES ($1, $2, $3, $4, $5, $6)`,
 			roleID, position, candidate.InterfaceMode, candidate.HarnessID, candidate.ModelID, candidate.ModelEffort); err != nil {
 			return err
 		}
@@ -224,29 +249,15 @@ func insertCandidates(ctx context.Context, q db.Querier, roleID string, candidat
 func (r *Repository) readRoleTx(ctx context.Context, q db.Querier, orgID, id string) (Role, error) {
 	var role Role
 	if err := q.QueryRow(ctx,
-		`SELECT id, built_in, slug, name, summary, instructions,
-			mutation_capability, planner_capability, skill_id
+		`SELECT id, built_in, slug, name, summary, instructions, mutation_capability, planner_capability, can_delegate, skill_id
 		   FROM orchestration_roles WHERE organization_id = $1 AND id = $2`, orgID, id).
 		Scan(&role.ID, &role.BuiltIn, &role.Slug, &role.Name, &role.Summary,
-			&role.Instructions, &role.MutationCapability, &role.PlannerCapability, &role.SkillID); err != nil {
+			&role.Instructions, &role.MutationCapability, &role.PlannerCapability, &role.CanDelegate, &role.SkillID); err != nil {
 		return Role{}, err
 	}
-	rows, err := q.Query(ctx,
-		`SELECT position, interface_mode, harness_id, model_id, model_effort
-		   FROM orchestration_role_candidates WHERE role_id = $1 ORDER BY position`, id)
-	if err != nil {
-		return Role{}, err
-	}
-	defer rows.Close()
-	role.Candidates = []RoleCandidate{}
-	for rows.Next() {
-		var c RoleCandidate
-		if err := rows.Scan(&c.Position, &c.InterfaceMode, &c.HarnessID, &c.ModelID, &c.ModelEffort); err != nil {
-			return Role{}, err
-		}
-		role.Candidates = append(role.Candidates, c)
-	}
-	return role, rows.Err()
+	var err error
+	role.Candidates, err = candidatesFor(ctx, q, id)
+	return role, err
 }
 
 // DeleteRole removes a non-built-in role this organization owns.

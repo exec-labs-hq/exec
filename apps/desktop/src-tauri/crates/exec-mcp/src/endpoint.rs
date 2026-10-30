@@ -9,9 +9,9 @@ const SOCKET_NAME: &str = "mcp.sock";
 const APP_DIRECTORY: &str = "com.exec.app";
 
 /// `EXEC_MCP_SOCKET` when Exec launched this agent, otherwise Exec's standard
-/// data directory (the same rule `execctl` uses for `execd.sock`). Agents may
-/// start MCP servers with a scrubbed environment, so the home directory falls
-/// back to the OS user database when `HOME` is unset.
+/// data directory. Agents may start MCP servers with a scrubbed environment,
+/// so the home directory falls back to the OS user database when `HOME` is
+/// unset.
 pub(crate) fn socket_path() -> Result<PathBuf, &'static str> {
     if let Some(path) = std::env::var_os(SOCKET_ENV) {
         let path = PathBuf::from(path);

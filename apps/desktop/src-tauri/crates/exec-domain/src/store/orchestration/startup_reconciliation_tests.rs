@@ -1,6 +1,3 @@
-use crate::orchestration::wake::{
-    decide, ParentAvailability, WakeDecision, WakeReason, WAKE_COOLDOWN_MS,
-};
 use crate::store::Store;
 
 const NOW: i64 = 1_700_000_000_000;
@@ -68,20 +65,6 @@ fn startup_recovery_makes_crash_remnant_parents_wakeable() {
         )
         .unwrap();
     assert_eq!(status, "stopped");
-
-    // The first scheduler pass anchors the recovered run. Once its normal
-    // pacing window elapses, the restart receipt wakes the resumed parent.
-    store.anchor_parent_wake("run-1", NOW + 1).unwrap();
-    let candidate = store
-        .wake_candidates(1, NOW + WAKE_COOLDOWN_MS + 2)
-        .unwrap()
-        .pop()
-        .expect("recovered run is a wake candidate");
-    assert_eq!(candidate.inputs.parent, ParentAvailability::Ready);
-    assert_eq!(
-        decide(&candidate.inputs),
-        WakeDecision::Wake(WakeReason::Milestone)
-    );
 }
 
 #[test]

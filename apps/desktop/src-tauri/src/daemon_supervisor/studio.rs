@@ -6,16 +6,19 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 impl DaemonSupervisor {
+    /// `conversation_id` is a tool call's own conversation: a swarm worker racing in an
+    /// isolated worktree is granted that worktree, and never the chat's.
     pub(crate) fn authorize_studio_worktree(
         self: &std::sync::Arc<Self>,
         thread_id: String,
+        conversation_id: Option<String>,
     ) -> Result<Value, ServiceError> {
         read::authority_read_with(
             Duration::from_secs(8),
             |wait| {
                 self.studio_authority_once(
                     "authorize_studio_worktree",
-                    json!({"thread_id":thread_id}),
+                    json!({"thread_id":thread_id,"conversation_id":conversation_id}),
                     wait,
                 )
             },
@@ -36,6 +39,26 @@ impl DaemonSupervisor {
             "authorize_studio_mcp",
             json!({"call_id":call_id,"canvas":canvas,"worktree":worktree,"run_id":run_id}),
         )
+    }
+
+    pub(crate) fn retain_mcp_work(
+        self: &std::sync::Arc<Self>,
+        call_id: String,
+    ) -> Result<Value, ServiceError> {
+        self.studio_authority("retain_mcp_work", json!({"call_id":call_id}))
+    }
+    pub(crate) fn finish_mcp_work(
+        self: &std::sync::Arc<Self>,
+        receipt_id: String,
+    ) -> Result<Value, ServiceError> {
+        self.studio_authority("finish_mcp_work", json!({"receipt_id":receipt_id}))
+    }
+
+    pub(crate) fn authorize_mcp_tool(
+        self: &std::sync::Arc<Self>,
+        call_id: String,
+    ) -> Result<Value, ServiceError> {
+        self.studio_authority("authorize_mcp_tool", json!({"call_id":call_id}))
     }
 
     pub(crate) fn authorize_studio_worktrees(

@@ -8,6 +8,7 @@
 package orchestration
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -15,53 +16,21 @@ import (
 
 // Settings are the delegation preferences for one organization.
 //
-// MaxActiveWorkers and MaxActiveMutationWorkers are no longer preferences.
-// They remain on the wire so an older desktop build still receives a
-// well-formed payload, but the server pins them to the product values in
-// clamp(): concurrency belongs to the orchestrator and the machine, not to a
-// number somebody picked once in a settings pane.
+// Concurrency is not a preference: it belongs to the orchestrator and the
+// machine, so no worker-count field exists here.
 type Settings struct {
-	MaxActiveWorkers         int  `json:"maxActiveWorkers"`
-	MaxActiveMutationWorkers int  `json:"maxActiveMutationWorkers"`
-	OpenTabsInBackground     bool `json:"openTabsInBackground"`
-	DelegationEnabled        bool `json:"delegationEnabled"`
+	OpenTabsInBackground bool `json:"openTabsInBackground"`
+	DelegationEnabled    bool `json:"delegationEnabled"`
+	RsiSwarmEnabled      bool `json:"rsiSwarmEnabled"`
 }
-
-// Concurrency allowed inside one run.
-//
-// Generous headroom for an orchestrator that wants real parallelism, while
-// staying well under the desktop's machine ceiling so one long-running plan
-// cannot consume every slot and starve the interactive chats beside it.
-const activeWorkersInRun = 16
-
-// Concurrent file-changing workers allowed inside one run.
-//
-// One, and not configurable. Workers in a run share a worktree, so this is a
-// correctness rule rather than a capacity preference: the orchestrator is
-// expected to sequence writes, and the write lease enforces it if it errs.
-const activeMutationWorkersInRun = 1
 
 // DefaultSettings is what an organization sees before anyone changes it.
 func DefaultSettings() Settings {
 	return Settings{
-		MaxActiveWorkers:         activeWorkersInRun,
-		MaxActiveMutationWorkers: activeMutationWorkersInRun,
-		OpenTabsInBackground:     true,
-		DelegationEnabled:        true,
+		OpenTabsInBackground: true,
+		DelegationEnabled:    true,
+		RsiSwarmEnabled:      false,
 	}
-}
-
-// clamp normalizes a requested setting to what the product actually applies.
-//
-// The two concurrency fields are pinned rather than range-checked. They were
-// user-facing in an earlier release, so organizations still carry whatever
-// number was saved then; honouring it would silently cap an orchestrator at a
-// value nobody can see or change any more. Pinning here makes both the read
-// and the write path return the truth.
-func (s Settings) clamp() Settings {
-	s.MaxActiveWorkers = activeWorkersInRun
-	s.MaxActiveMutationWorkers = activeMutationWorkersInRun
-	return s
 }
 
 // RoleCandidate is one place in a role's ordered fallback route.
@@ -84,6 +53,7 @@ type Role struct {
 	Instructions       string          `json:"instructions"`
 	MutationCapability string          `json:"mutationCapability"`
 	PlannerCapability  bool            `json:"plannerCapability"`
+	CanDelegate        bool            `json:"canDelegate"`
 	SkillID            *string         `json:"skillId"`
 	Candidates         []RoleCandidate `json:"candidates"`
 }
@@ -97,7 +67,9 @@ type RoleInput struct {
 	Instructions       string               `json:"instructions"`
 	MutationCapability string               `json:"mutationCapability"`
 	PlannerCapability  bool                 `json:"plannerCapability"`
+	CanDelegate        bool                 `json:"canDelegate"`
 	SkillID            *string              `json:"skillId"`
+	ClientRequestID    *string              `json:"clientRequestId"`
 	Candidates         []RoleCandidateInput `json:"candidates"`
 }
 
@@ -136,14 +108,16 @@ type SkillInput struct {
 // -- validation ---------------------------------------------------------------
 
 const (
-	maxRoleName     = 60
-	maxRoleSummary  = 240
-	maxInstructions = 8000
-	maxSkillName    = 60
-	maxSkillBody    = 32768
-	maxCandidates   = 2
-	maxHarnessID    = 64
-	maxModelEffort  = 64
+	maxRoleName        = 60
+	maxRoleSummary     = 240
+	maxInstructions    = 8000
+	maxSkillName       = 60
+	maxSkillBody       = 32768
+	maxCandidates      = 2
+	maxHarnessID       = 64
+	maxModelEffort     = 64
+	minClientRequestID = 8
+	maxClientRequestID = 64
 )
 
 var slugStripper = regexp.MustCompile(`[^a-z0-9]+`)
@@ -159,6 +133,29 @@ func slugify(name, fallback string) string {
 		slug = slug[:40]
 	}
 	return slug
+}
+
+// resolveRoleNameCollision appends 2, 3, ... when a Save-as-Role request lands
+// on a name or slug already owned by the organization.
+func resolveRoleNameCollision(baseName, fallbackID string, takenNames, takenSlugs map[string]bool) (string, string) {
+	trimmed := strings.TrimSpace(baseName)
+	slug := slugify(trimmed, fallbackID)
+	if !takenNames[strings.ToLower(trimmed)] && !takenSlugs[slug] {
+		return trimmed, slug
+	}
+	for suffix := 2; suffix < 1000; suffix++ {
+		tail := fmt.Sprintf(" %d", suffix)
+		stem := trimmed
+		if len(stem)+len(tail) > maxRoleName {
+			stem = strings.TrimSpace(stem[:maxRoleName-len(tail)])
+		}
+		candidateName := stem + tail
+		candidateSlug := slugify(candidateName, fallbackID)
+		if !takenNames[strings.ToLower(candidateName)] && !takenSlugs[candidateSlug] {
+			return candidateName, candidateSlug
+		}
+	}
+	return trimmed, fallbackID
 }
 
 // ValidationError is a request the caller can fix, mapped to 400 by the handler.
@@ -180,6 +177,12 @@ func validateRoleInput(in RoleInput) error {
 	}
 	if in.MutationCapability != "read_only" && in.MutationCapability != "mutating" {
 		return invalid("That is not a valid file capability.")
+	}
+	if in.ClientRequestID != nil {
+		reqID := strings.TrimSpace(*in.ClientRequestID)
+		if len(reqID) < minClientRequestID || len(reqID) > maxClientRequestID {
+			return invalid("That save request identifier is not valid.")
+		}
 	}
 	return validateCandidates(in.Candidates)
 }
@@ -236,6 +239,10 @@ var builtinRoleIDs = map[string]bool{
 	"builtin_implementer":  true,
 	"builtin_reviewer":     true,
 	"builtin_investigator": true,
+	"builtin_writer":       true,
+	"builtin_analyst":      true,
+	"builtin_designer":     true,
+	"builtin_verifier":     true,
 }
 
 func validateSkillInput(in SkillInput) error {

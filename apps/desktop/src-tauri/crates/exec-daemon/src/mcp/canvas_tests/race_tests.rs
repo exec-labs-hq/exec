@@ -82,15 +82,20 @@ fn issue_removes_an_entry_inserted_after_a_racing_invalidation() {
 #[test]
 fn the_composed_authority_routes_conversation_to_the_store_and_canvas_to_the_registry() {
     use crate::mcp::ComposedAuthority;
-    use exec_mcp_hub::ConversationScope;
+    use exec_mcp_hub::{ConversationScope, OrchestrationAccess};
     struct Store;
     impl CapabilityAuthority for Store {
+        fn permits_loop_run(&self, _scope: &ConversationScope) -> bool {
+            false
+        }
+
         fn verify(&self, token: &str) -> Option<ConversationScope> {
             (token == "conversation").then(|| ConversationScope {
                 user_id: "user-1".into(),
                 thread_id: "t".into(),
                 conversation_id: "c".into(),
                 run_id: None,
+                orchestration: OrchestrationAccess::None,
                 capability_id: "k".into(),
             })
         }

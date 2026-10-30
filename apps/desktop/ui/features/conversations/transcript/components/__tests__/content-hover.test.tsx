@@ -64,7 +64,7 @@ test.each(['Input', 'Output'] as const)('%s labels stay quiet while Copy remains
 test.each([false, true])('saved and streaming thought labels have no hover paint (streaming=%s)', (streaming) => {
   const host = render(<ThreadReasoning text="Check the existing component." streaming={streaming} />);
   expectQuiet(host.querySelector('summary')!);
-  expect(host.querySelector('details')?.open).toBe(streaming);
+  expect(host.querySelector('details')?.open).toBe(true);
 });
 
 test.each([

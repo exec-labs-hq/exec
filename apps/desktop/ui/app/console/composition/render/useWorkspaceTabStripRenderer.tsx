@@ -9,10 +9,9 @@ import {
   WorkerTabBadge,
   WorkerTabParentLink,
   type RunView,
-  type WorkerView,
 } from '../../../../features/orchestration/public.js';
-import { revealTab, toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
-import { openTerminalTab } from '../../../../entities/workspace-tab/model/terminal-tabs.js';
+import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
+import { delegatedWorkerOpener } from '../runtime/delegatedWorkerOpener.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
@@ -84,46 +83,17 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
     : null;
   const parentRun = useRunForParent(activeConversationId);
   const asWorker = useWorkerForConversation(activeConversationId);
-  const currentRun = activeRun ?? parentRun ?? asWorker?.run ?? null;
+  // Who owns the active tab decides first. The thread's current run is only the answer for a tab
+  // that belongs to no run, because the newest run in a worktree is not always this tab's.
+  const currentRun = parentRun ?? asWorker?.run ?? activeRun ?? null;
 
-  const openWorker = (worker: WorkerView): void => {
-    if (worker.conversationId) {
-      void conversation.openSavedConversation({ conversationId: worker.conversationId });
-      return;
-    }
-    const tabId = `worker-tab-${worker.id}`;
-    workspace.setWorkspaceTabs((current) => {
-      if (current.tabs.some((t) => t.id === tabId)) {
-        return revealTab(current, tabId);
-      }
-      return openTerminalTab(
-        current,
-        {
-          slotId: worker.terminalSlotId ?? `queued-${worker.id}`,
-          title: worker.liveness === 'queued' ? `${worker.title} (Queued)` : worker.title,
-          threadId: workspace.activeThread?.id ?? '',
-          cwd: '',
-          launch: {
-            kind: 'worker',
-            workerId: worker.id,
-            roleId: worker.roleId,
-            roleName: worker.roleName,
-            ptyId: worker.terminalSlotId ?? null,
-            title: worker.title,
-          },
-          workerOutcome: {
-            liveness: worker.liveness,
-            failureCode: worker.failureCode,
-            report: worker.latestReport,
-            reportSource: worker.latestReportSource ?? null,
-            reportRevision: worker.latestReportRevision ?? null,
-          },
-          delegation: { workerId: worker.id, roleName: worker.roleName },
-        },
-        { activate: true, tabId },
-      );
-    });
-  };
+  const openWorker = delegatedWorkerOpener({
+    activeThreadId: workspace.activeThread?.id ?? null,
+    openSavedConversation: conversation.openSavedConversation,
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    setWorkspaceSplit: workspace.setWorkspaceSplit,
+  });
 
   // `onActivate` lets the split pane switch its own tab without moving the main pane.
   return (
@@ -187,7 +157,7 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
                 void conversation.openSavedConversation({ conversationId: parentLink.parentConversationId });
                 return;
               }
-              workspace.setWorkspaceTabs((current) => revealTab(current, `worker-tab-${parentLink.parent.id}`));
+              openWorker(parentLink.parent);
             }}
           />
         );

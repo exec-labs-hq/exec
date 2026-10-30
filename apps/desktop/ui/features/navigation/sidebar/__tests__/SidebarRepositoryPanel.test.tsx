@@ -40,8 +40,6 @@ test('when no repositories exist, renders the empty project action and clicking 
       onRepositoryAction={vi.fn()}
       onRemoveThread={vi.fn()}
       openRepositoryTarget={vi.fn()}
-      orchestrationAgents={new Map()}
-      orchestrationRuns={new Map()}
       panels={{ repositoriesCollapsed: false, tasksCollapsed: false }}
       repositoryMenuAnchor={repositoryMenuAnchor}
       repositoryMenuOpen={false}

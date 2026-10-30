@@ -1,10 +1,11 @@
 import { expect, test } from '../fixtures/test.js';
 import { appendWorker } from '../host/orchestration-stop.js';
 import { openSeededWorkspace } from './support/open-workspace.js';
+import { AGENTS_TRIGGER } from './support/orchestration-context.js';
 import { seedManagedTree } from './support/orchestration-tree.js';
 
 test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage Dashboard', () => {
-  test('renders OrchestrationContextBar, opens ContextDetailModal, and stops the work with the previewed tree_version', async ({
+  test('renders OrchestrationContextBar, opens the agents panel, and stops the work with the previewed tree_version', async ({
     page,
     tauriHost,
   }) => {
@@ -14,10 +15,10 @@ test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage D
 
     const contextRegion = page.getByRole('region', { name: 'Orchestration context' });
     await expect(contextRegion).toBeVisible();
-    const details = contextRegion.getByRole('button', { name: 'Orchestration details' });
-    await details.focus();
-    await details.press('Enter');
-    await expect(page.getByRole('dialog', { name: 'Orchestration detail' }).getByText('Verify auth module', { exact: true })).toBeVisible();
+    const agents = contextRegion.getByRole('button', { name: AGENTS_TRIGGER });
+    await agents.focus();
+    await agents.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Agents' }).getByText('Verify auth module', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
 
     await contextRegion.getByRole('button', { name: 'Stop all work' }).click();
@@ -161,14 +162,36 @@ test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage D
     await page.goto('/console.html');
     await openSeededWorkspace(page, 'Playwright Integration');
     const context = page.getByRole('region', { name: 'Orchestration context' });
-    const details = context.getByRole('button', { name: 'Orchestration details' });
-    await details.focus();
-    await details.press('Enter');
-    await page.getByRole('dialog', { name: 'Orchestration detail' }).getByText('Verify auth module', { exact: true }).click();
+    await context.getByRole('button', { name: AGENTS_TRIGGER }).click();
+    await page.getByRole('dialog', { name: 'Agents' }).getByText('Verify auth module', { exact: true }).click();
     const tabs = page.getByRole('tablist', { name: 'Open chats and files' }).first();
     await expect(tabs.getByRole('tab', { selected: true })).toContainText('Verify auth module');
     await context.getByRole('button', { name: 'Open parent Playwright Integration' }).click();
     await expect(tabs.getByRole('tab', { selected: true })).toContainText('Playwright Integration');
+  });
+
+  test('reopens a terminal worker from the agents panel on its same running session', async ({ page, tauriHost }) => {
+    const { child } = seedManagedTree(tauriHost);
+    Object.assign(child, { interfaceMode: 'terminal', conversationId: null, terminalSlotId: 'pty-worker-1' });
+    await page.goto('/console.html');
+    await openSeededWorkspace(page, 'Playwright Integration');
+    const tabs = page.getByRole('tablist', { name: 'Open chats and files' }).first();
+    await tabs.getByRole('tab', { name: /Verify auth module/ }).click();
+    await expect.poll(() => tauriHost.getInvocations('pty_resize').length).toBeGreaterThan(0);
+
+    await page.getByRole('button', { name: 'Close Verify auth module', exact: true }).click();
+    await expect(tabs.getByRole('tab', { name: /Verify auth module/ })).toHaveCount(0);
+    // Closing a view must not end the worker the run is still supervising.
+    expect(tauriHost.getInvocations('pty_close')).toHaveLength(0);
+
+    await page.getByRole('region', { name: 'Orchestration context' }).getByRole('button', { name: AGENTS_TRIGGER }).click();
+    await page.getByRole('dialog', { name: 'Agents' }).getByRole('treeitem', { name: /Verify auth module/ }).click();
+    await expect(tabs.getByRole('tab', { selected: true })).toContainText('Verify auth module');
+    // The same running terminal is shown again; no new one is ever created or ended.
+    expect(tauriHost.getInvocations('pty_close')).toHaveLength(0);
+    for (const created of ['pty_create', 'pty_create_agent', 'pty_create_agent_session']) {
+      expect(tauriHost.getInvocations(created)).toHaveLength(0);
+    }
   });
 
   test('continues an automatically paused run through its native wake command', async ({ page, tauriHost }) => {

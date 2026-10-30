@@ -22,6 +22,7 @@ export function registerProjectAndGitHandlers(host: PlaywrightTauriHost): void {
 
   host.registerHandler('get_repository_defaults', async () => ({ repositoriesRoot: '/workspace/repositories' }));
   host.registerHandler('pick_folder', async () => pickedFolder);
+  host.registerHandler('pick_attachments', async () => []);
   host.registerHandler('load_workspace', async (args) => ({
     repositories: workspace.repositories,
     threads: args.include_archived ? workspace.threads : workspace.threads.filter((t) => t.state === 'active'),

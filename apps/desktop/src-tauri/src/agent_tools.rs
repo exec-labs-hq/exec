@@ -18,6 +18,8 @@ use crate::studio::mcp::StudioTools;
 const CANVAS_PREFIX: &str = "canvas_";
 
 pub struct AgentTools {
+    app: AppHandle,
+    permits: crate::mcp_effect::Permits,
     artifacts: ArtifactTools,
     browser: BrowserTools,
     computer: ComputerTools,
@@ -27,6 +29,8 @@ pub struct AgentTools {
 impl AgentTools {
     pub fn new(app: AppHandle) -> Self {
         Self {
+            app: app.clone(),
+            permits: crate::mcp_effect::Permits::default(),
             artifacts: ArtifactTools::new(app.clone()),
             browser: BrowserTools::new(app.clone()),
             computer: ComputerTools::new(app.clone()),
@@ -87,6 +91,10 @@ impl ToolProvider for AgentTools {
         arguments: Value,
         timeout: Duration,
     ) -> ToolOutcome {
+        let lease = self.permits.begin(session).ok_or_else(|| {
+            ToolError::new(ErrorCode::NotAllowed, "This session's access is not valid.")
+        })?;
+        let _authority = crate::mcp_effect::enter(&self.app, context, Some(lease.permit()))?;
         if tool.starts_with(CANVAS_PREFIX) {
             return self
                 .studio
@@ -97,17 +105,22 @@ impl ToolProvider for AgentTools {
                 .artifacts
                 .call_with_context(session, context, tool, arguments, timeout);
         }
-        // Browser and computer providers ignore the context, exactly as before.
-        self.owner(tool).call(session, tool, arguments, timeout)
+        let result = self.owner(tool).call(session, tool, arguments, timeout);
+        crate::mcp_effect::check().map_err(|_| {
+            ToolError::new(ErrorCode::NotAllowed, "This session's access is not valid.")
+        })?;
+        result
     }
 
     fn session_ended(&self, session: &str) {
+        self.permits.end(session);
         self.browser.session_ended(session);
         self.computer.session_ended(session);
         self.studio.session_ended(session);
     }
 
     fn connection_ended(&self) {
+        self.permits.close();
         self.browser.connection_ended();
         self.computer.connection_ended();
         self.studio.connection_ended();

@@ -11,8 +11,12 @@ path = "src/main.rs"
 
 [dependencies]
 exec-mcp-protocol = { path = "../exec-mcp-protocol" }
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 libc = "0.2"
 serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 
 [dev-dependencies]
 exec-mcp-hub = { path = "../exec-mcp-hub" }

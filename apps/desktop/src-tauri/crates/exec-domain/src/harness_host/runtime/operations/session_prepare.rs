@@ -20,6 +20,7 @@ pub(crate) async fn prepare_session_send(
         user_id,
         tasks,
         sessions,
+        native_caller,
     }: SessionSendContext,
     SessionSendInput {
         conversation_id,
@@ -114,6 +115,7 @@ pub(crate) async fn prepare_session_send(
         tasks.clone(),
         user_id.clone(),
         conversation_id.clone(),
+        native_caller,
     )
     .await?;
     require_writable_transcript(&runtime)?;

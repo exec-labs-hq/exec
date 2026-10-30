@@ -1,5 +1,4 @@
 use super::*;
-use crate::orchestration::delegation::WorkerDelegationEnvironment;
 
 #[test]
 fn normalizes_zero_initial_size() {
@@ -42,51 +41,6 @@ fn thread_close_requires_matching_thread_window_and_user() {
     assert!(!matches_thread_owner(
         "thread-a", &owner, "user-a", "thread-a", &owner, "user-b",
     ));
-}
-
-#[test]
-fn a_delegated_agent_receives_the_packaged_execctl_before_login_path_entries() {
-    let launch = PtyLaunch::agent_with_delegation(
-        PathBuf::from("/usr/bin/true"),
-        Vec::new(),
-        WorkerDelegationEnvironment {
-            capability: "capability".into(),
-            daemon_endpoint: "/tmp/execd.sock".into(),
-            execctl_directory: Some("/Applications/Exec.app/Contents/MacOS".into()),
-            run_dir: Some("/tmp/worktree/.exec/runs/run-1/workers/worker-1".into()),
-            run_id: Some("run-1".into()),
-            worker_id: Some("worker-1".into()),
-            generation: Some(2),
-            worker: None,
-        },
-    );
-    let command = launch.into_command(PathBuf::from("/tmp")).unwrap();
-    let paths: Vec<_> = std::env::split_paths(command.get_env("PATH").unwrap()).collect();
-
-    assert_eq!(
-        paths.first(),
-        Some(&PathBuf::from("/Applications/Exec.app/Contents/MacOS"))
-    );
-    assert_eq!(
-        command.get_env("EXEC_DELEGATION_CAP"),
-        Some("capability".as_ref())
-    );
-    assert_eq!(
-        command.get_env("EXEC_DAEMON_ENDPOINT"),
-        Some("/tmp/execd.sock".as_ref())
-    );
-    assert_eq!(
-        command.get_env("EXEC_RUN_DIR"),
-        Some("/tmp/worktree/.exec/runs/run-1/workers/worker-1".as_ref())
-    );
-    assert_eq!(command.get_env("EXEC_RUN_ID"), Some("run-1".as_ref()));
-    // Plan mode runs in a managed chat, never in a terminal agent.
-    assert_eq!(command.get_env("EXEC_PLANNING_DIR"), None);
-    assert_eq!(command.get_env("EXEC_WORKER_ID"), Some("worker-1".as_ref()));
-    assert_eq!(
-        command.get_env("EXEC_WORKER_GENERATION"),
-        Some("2".as_ref())
-    );
 }
 
 #[cfg(not(target_os = "windows"))]

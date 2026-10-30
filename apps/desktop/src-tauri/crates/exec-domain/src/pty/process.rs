@@ -31,11 +31,10 @@ fn signal_group(_process_id: u32, _force: bool) {}
 /// descendants. Every wait is bounded and a direct-child kill remains a
 /// fallback for platforms where that assumption does not hold.
 pub(crate) fn terminate_pty(instance: &mut PtyInstance) -> Result<(), ServiceError> {
-    if matches!(instance.child.try_wait(), Ok(Some(_))) {
+    let process_id = instance.child.process_id();
+    if matches!(instance.child.try_wait(), Ok(Some(_))) && group_gone(process_id) {
         return Ok(());
     }
-
-    let process_id = instance.child.process_id();
     if let Some(process_id) = process_id {
         signal_group(process_id, false);
         if reap_within(instance, TERMINATION_GRACE) {
@@ -66,10 +65,26 @@ fn reap_within(instance: &mut PtyInstance, bound: Duration) -> bool {
     let deadline = Instant::now() + bound;
     loop {
         match instance.child.try_wait() {
-            Ok(Some(_)) => return true,
+            Ok(Some(_)) if group_gone(instance.child.process_id()) => return true,
+            Ok(Some(_)) if Instant::now() < deadline => std::thread::sleep(TERMINATION_POLL),
+            Ok(Some(_)) => return false,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(TERMINATION_POLL),
             Ok(None) => return false,
             Err(_) => return false,
         }
     }
+}
+
+#[cfg(unix)]
+fn group_gone(process_id: Option<u32>) -> bool {
+    let Some(pid) = process_id else {
+        return false;
+    };
+    let exists = unsafe { libc::kill(-(pid as i32), 0) };
+    exists == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn group_gone(_process_id: Option<u32>) -> bool {
+    true
 }

@@ -4,12 +4,8 @@ use super::super::*;
 
 /// Open the Managed chat a person creates directly.
 ///
-/// The caller owns the conversation id and may hand in a root delegation
-/// environment, so this chat - the top of any delegation tree - can start and
-/// coordinate workers through the same `execctl` door a worker uses. Both are
-/// optional inputs a person-opened chat would otherwise not have, and the create
-/// path is exactly the one a worker chat takes, so there is only ever one kind
-/// of Managed conversation.
+/// The caller owns the conversation id. The create path is exactly the one a
+/// worker chat takes, so there is only ever one kind of Managed conversation.
 #[allow(clippy::too_many_arguments)]
 pub async fn harness_session_create(
     runtime: Arc<HarnessHostRuntime>,
@@ -19,8 +15,8 @@ pub async fn harness_session_create(
     harness_id: String,
     model_id: Option<String>,
     conversation_id: String,
-    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
     planning_request: Option<String>,
+    user_mcp_caller: Option<UserMcpCaller>,
 ) -> Result<SessionReadyResult, ServiceError> {
     create_thread_conversation_with_id(
         runtime.clone(),
@@ -31,8 +27,8 @@ pub async fn harness_session_create(
         model_id,
         "New chat".to_string(),
         conversation_id,
-        delegation_environment,
         planning_request,
+        user_mcp_caller,
     )
     .await
 }
@@ -42,14 +38,14 @@ pub async fn harness_session_resume(
     tasks: Arc<TaskService>,
     user_id: String,
     conversation_id: String,
-    delegation_environment: Option<crate::orchestration::delegation::WorkerDelegationEnvironment>,
+    native_caller: Option<UserMcpCaller>,
 ) -> Result<SessionReadyResult, ServiceError> {
-    resume_harness_session_serialized_with_delegation(
+    resume_harness_session_serialized(
         runtime.clone(),
         tasks.clone(),
         user_id,
         conversation_id,
-        delegation_environment,
+        native_caller,
     )
     .await
 }

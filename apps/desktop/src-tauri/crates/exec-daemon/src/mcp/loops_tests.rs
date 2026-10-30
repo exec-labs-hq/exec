@@ -62,8 +62,11 @@ fn fixture() -> Fixture {
             "user-1",
             "thread-1",
             "conv-1",
-            Some("run-1"),
-            now + 3_600_000,
+            &exec_domain::store::mcp_capabilities::CapabilityGrant {
+                run_id: Some("run-1".into()),
+                orchestration: exec_domain::orchestration::types::OrchestrationAccess::None,
+                deadline_at_ms: now + 3_600_000,
+            },
             now,
         )
         .unwrap();
@@ -262,3 +265,5 @@ fn closing_the_session_revokes_the_agent() {
 
 #[path = "loops_input_tests.rs"]
 mod input_tests;
+#[path = "loops_scope_tests.rs"]
+mod scope_tests;

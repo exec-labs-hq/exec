@@ -19,7 +19,9 @@ mod usage;
 mod tests;
 
 pub use projection::conversation_activity;
-pub use titles::derive_conversation_title;
+pub use titles::{
+    derive_conversation_title, derive_title_from_text_file, heal_attached_placeholder_titles,
+};
 #[allow(unused_imports)]
 pub use types::{
     AgentSessionConversationRow, ConversationListActivity, ConversationListItem,

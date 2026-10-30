@@ -6,6 +6,7 @@ mod builders;
 mod regen;
 mod run_page;
 mod usage;
+mod user_mcp;
 
 use std::path::PathBuf;
 
@@ -125,7 +126,12 @@ fn canonical_rust_goldens() -> Value {
         "TrajectoryDetail": serde_json::to_value(trajectory_detail).unwrap(),
     });
     let obj = base.as_object_mut().unwrap();
-    let extra = [memory_entries, run_page::golden(), usage::golden()];
+    let extra = [
+        memory_entries,
+        run_page::golden(),
+        usage::golden(),
+        user_mcp::golden(),
+    ];
     for (k, v) in extra
         .iter()
         .flat_map(|entries| entries.as_object().unwrap())
@@ -152,8 +158,8 @@ fn dto_goldens_match_rust_serde_representations() {
     );
     assert_eq!(
         verified_keys.len(),
-        14,
-        "daemon owns exactly 14 canonical DTOs"
+        15,
+        "daemon owns exactly 15 canonical DTOs"
     );
     verified_keys.extend(shell_keys);
     assert_eq!(

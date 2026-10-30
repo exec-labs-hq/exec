@@ -14,7 +14,7 @@ afterEach(async () => {await act(async () => root.unmount());host.remove();});
 
 test('View Run is a sibling button and opens only the paused owned Run', async () => {
   const onNavigate=vi.fn(); const onOpenLoopRun=vi.fn();
-  await act(async () => root.render(<SidebarSecondaryWorktreeRow thread={thread} run={undefined} onNavigate={onNavigate} onOpenLoopRun={onOpenLoopRun} />));
+  await act(async () => root.render(<SidebarSecondaryWorktreeRow thread={thread} onNavigate={onNavigate} onOpenLoopRun={onOpenLoopRun} />));
   const buttons=host.querySelectorAll('button');
   expect(buttons).toHaveLength(2);
   expect(buttons[1]?.parentElement).toBe(buttons[0]?.parentElement);
@@ -27,7 +27,7 @@ test('View Run is a sibling button and opens only the paused owned Run', async (
 test('a kept completed row still has provenance and its normal workspace action', async () => {
   const onNavigate=vi.fn(); const onOpenLoopRun=vi.fn();
   const completed: Thread & LoopWorkspaceMetadata = {...thread,loopRunPhase:'settled',loopNeedsHuman:false};
-  await act(async () => root.render(<SidebarSecondaryWorktreeRow thread={completed} run={undefined} onNavigate={onNavigate} onOpenLoopRun={onOpenLoopRun} />));
+  await act(async () => root.render(<SidebarSecondaryWorktreeRow thread={completed} onNavigate={onNavigate} onOpenLoopRun={onOpenLoopRun} />));
   expect(host.querySelector('[aria-label="From Loop: Dependency drift"]')).not.toBeNull();
   expect(host.querySelectorAll('button')).toHaveLength(1);
   await act(async () => host.querySelector('button')?.click());

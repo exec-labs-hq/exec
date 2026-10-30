@@ -1,10 +1,9 @@
-//! Exec's MCP server for agents Exec launches in a terminal.
+//! MCP connection discovery for terminal agents launched by Exec.
 //!
-//! Cursor reads a per-worktree `.cursor/mcp.json`; the other supported agents
-//! read their own user-wide configuration (`crate::mcp_registration`). Either
-//! way the entry is only the path to `exec-mcp`. The terminal also gets the
-//! stub's directory on PATH (Cursor's entry names it by program name) and
-//! `EXEC_MCP_SOCKET`, so the stub reaches this execd.
+//! Existing approved entries are preserved. A command-only managed entry uses
+//! the worker's separately injected session proof; a top-level agent requires
+//! an approved connection from Exec Settings. PATH and socket context identify
+//! the installed program and daemon, and never grant tool access themselves.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -94,7 +93,7 @@ impl TerminalMcp {
                 eprintln!("[execd] agent tools: Cursor configuration skipped: {error}");
             }
         } else if let Some(cli) = registration_for(agent) {
-            mcp_registration::remove_legacy_from_worktree(cli, program, cwd);
+            mcp_registration::preserve_legacy_from_worktree(cli, program, cwd);
             mcp_registration::ensure(cli, program, &stub);
         }
         Some(Self {

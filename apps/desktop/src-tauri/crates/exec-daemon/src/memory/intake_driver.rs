@@ -11,22 +11,38 @@ impl MemoryProvider {
         tokio::task::block_in_place(|| self.runtime.block_on(judge.resolved_model())).ok()
     }
 
-    pub(super) fn drive_intake(&self, op: MemoryOp) -> Result<RememberOutcome, ToolError> {
+    pub(super) fn drive_intake(
+        &self,
+        op: MemoryOp,
+        call: &exec_mcp_hub::ToolCall,
+    ) -> Result<RememberOutcome, ToolError> {
         let context = match &op {
             MemoryOp::IntakePrepare { context, .. } => context.clone(),
             _ => None,
         };
+        self.recheck(call)?;
         let mut step = self.query_intake(op)?;
         loop {
             match step {
                 IntakeStep::Done { outcome } => return Ok(outcome),
                 IntakeStep::NeedsJudge { state, request } => {
+                    self.recheck(call)?;
+                    if self
+                        .external_policy(call)
+                        .is_some_and(|policy| !policy.allow_external)
+                    {
+                        return Err(ToolError::new(
+                            ErrorCode::NotAllowed,
+                            "This connection does not allow online memory processing.",
+                        ));
+                    }
                     let result = match self.judge.clone() {
                         Some(judge) => tokio::task::block_in_place(|| {
                             self.runtime.block_on(judge.run(request))
                         }),
                         None => Err(JudgeError::Unavailable),
                     };
+                    self.recheck(call)?;
                     step = self.query_intake(MemoryOp::IntakeContinue {
                         state,
                         result,

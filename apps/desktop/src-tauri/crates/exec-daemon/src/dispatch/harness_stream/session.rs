@@ -11,7 +11,6 @@ use exec_domain::VerifiedPrincipal;
 use serde::Deserialize;
 
 use super::super::support::{decode, to_json, unsupported};
-use super::session_delegation::issue_session_delegation;
 use crate::services::Services;
 
 pub(super) fn dispatch(
@@ -19,27 +18,26 @@ pub(super) fn dispatch(
     principal: VerifiedPrincipal,
     name: &str,
     payload: serde_json::Value,
+    native_caller: Option<exec_domain::harness_host::runtime::UserMcpCaller>,
 ) -> Result<serde_json::Value, ServiceError> {
+    if let Some(conversation) = payload
+        .get("conversation_id")
+        .and_then(serde_json::Value::as_str)
+    {
+        exec_domain::harness_host::runtime::require_user_mcp_caller(
+            &services.store,
+            &principal.user_id,
+            conversation,
+            native_caller.as_ref(),
+        )?;
+    }
     let runtime = services.harness.clone();
     let user_id = principal.user_id.clone();
     match name {
         "harness_session_create" => {
             let args: CreateArgs = decode(payload)?;
             let planning_request = validate_planning_request(args.planning_intent)?;
-            // The chat a person opens is the top of the delegation tree. Mint its
-            // root capability here, bound to a server-owned conversation id, so
-            // its coding agent can start and coordinate workers through the same
-            // execctl door every worker uses. A minting hiccup must never keep a
-            // chat from opening, so a normal chat degrades to one without it.
-            // Plan mode needs no delegation: its plan folder is provisioned by
-            // the runtime and reaches the agent through its own channel.
             let conversation_id = uuid::Uuid::new_v4().to_string();
-            let delegation = issue_session_delegation(
-                services,
-                principal,
-                args.thread_id.clone(),
-                conversation_id.clone(),
-            );
             to_json(
                 &services
                     .runtime
@@ -51,36 +49,13 @@ pub(super) fn dispatch(
                         args.harness_id,
                         args.model_id,
                         conversation_id,
-                        delegation,
                         planning_request,
+                        native_caller,
                     ))?,
             )
         }
         "harness_session_resume" => {
             let args: ConversationArgs = decode(payload)?;
-            let binding = services
-                .store
-                .active_conversation_binding(&user_id, &args.conversation_id)
-                .map_err(|_| {
-                    ServiceError::new(
-                        "harness_session_unavailable",
-                        "This coding conversation cannot be resumed.",
-                        false,
-                    )
-                })?
-                .ok_or_else(|| {
-                    ServiceError::new(
-                        "harness_session_unavailable",
-                        "This coding conversation cannot be resumed.",
-                        false,
-                    )
-                })?;
-            let delegation = issue_session_delegation(
-                services,
-                principal,
-                binding.thread_id,
-                args.conversation_id.clone(),
-            );
             to_json(
                 &services
                     .runtime
@@ -89,7 +64,7 @@ pub(super) fn dispatch(
                         services.tasks.clone(),
                         user_id,
                         args.conversation_id,
-                        delegation,
+                        native_caller,
                     ))?,
             )
         }
@@ -104,22 +79,16 @@ pub(super) fn dispatch(
                         user_id.clone(),
                         conversation_id.clone(),
                     ));
-            let settled =
-                services
-                    .runtime
-                    .block_on(orchestration::stop_workers_for_conversation(
-                        services.events.as_ref(),
-                        services.harness.clone(),
-                        services.store.clone(),
-                        services.ptys.clone(),
-                        user_id,
-                        conversation_id,
-                    ))?;
-            for worker in settled {
-                services
-                    .delegations
-                    .revoke_worker(&worker.worker_id, worker.generation);
-            }
+            services
+                .runtime
+                .block_on(orchestration::stop_workers_for_conversation(
+                    services.events.as_ref(),
+                    services.harness.clone(),
+                    services.store.clone(),
+                    services.ptys.clone(),
+                    user_id,
+                    conversation_id,
+                ))?;
             to_json(&interrupt?)
         }
         "harness_session_close" => {
@@ -145,6 +114,7 @@ pub(super) fn dispatch(
                             user_id,
                             tasks: services.tasks.clone(),
                             sessions: services.agent_sessions.clone(),
+                            native_caller,
                         },
                         SessionSendInput {
                             conversation_id: args.conversation_id,

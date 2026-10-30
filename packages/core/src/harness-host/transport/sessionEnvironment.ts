@@ -1,30 +1,21 @@
 import { isAbsolute, normalize, sep } from 'node:path';
 
-import type { PlanningEnvironment, WorkerDelegationEnvironment } from '../adapter.js';
-import { delegationEnvironmentForChild } from './delegationEnvironment.js';
+import type { PlanningEnvironment } from '../adapter.js';
 
 /** `EXE-<n>-<slug>`, the plan folder grammar shared with the Rust parser. */
 const PLAN_FOLDER = /^EXE-[1-9][0-9]{0,8}-[a-z0-9-]{1,40}$/;
 const MAX_PATH_BYTES = 4 * 1024;
 
 /**
- * The fixed environment a vendor child receives from Exec: the delegation
- * controls and the plan folder. A plan directory needs no Run, no file identity,
- * and no delegation, so Plan mode never depends on a control Run.
+ * The fixed environment a vendor child receives from Exec: the plan folder of a
+ * Plan-mode chat. Exec tools reach the child through the MCP environment, so no
+ * other control value is ever added here.
  */
 export function sessionEnvironmentForChild(
-  environments: {
-    readonly delegation?: WorkerDelegationEnvironment;
-    readonly planning?: PlanningEnvironment;
-  },
-  inheritedPath: string | undefined,
+  planning: PlanningEnvironment | undefined,
 ): Record<string, string> | undefined {
-  const delegation = delegationEnvironmentForChild(environments.delegation, inheritedPath);
-  if (environments.planning === undefined) return delegation;
-  return {
-    ...delegation,
-    EXEC_PLANNING_DIR: validatePlanningDirectory(environments.planning.directory),
-  };
+  if (planning === undefined) return undefined;
+  return { EXEC_PLANNING_DIR: validatePlanningDirectory(planning.directory) };
 }
 
 function validatePlanningDirectory(directory: string): string {

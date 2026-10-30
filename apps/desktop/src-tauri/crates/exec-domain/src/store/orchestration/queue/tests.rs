@@ -123,9 +123,6 @@ fn cancelling_a_thread_settles_every_waiting_request_with_the_cause() {
         .unwrap()
         .expect("cancelled worker");
     assert_eq!(scope.attempt_state, "failed");
-    let entries = store.mailbox_list(&cancelled[0], Some(1), true).unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].kind, "terminal");
 }
 
 #[test]

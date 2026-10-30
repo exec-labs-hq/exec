@@ -3,7 +3,6 @@ import type { RunView, WorkerLiveness, WorkerView } from './contracts.js';
 /** Durable role assigned by the control plane, not the configured role name. */
 export type OrchestrationTreeRole = 'orchestrator' | 'worker';
 export type OrchestrationContextShape = 'parent' | 'sub-orchestrator' | 'leaf';
-export type OrchestrationStatusTone = 'muted' | 'primary' | 'success' | 'warning' | 'danger';
 
 export interface OrchestrationTreeNode {
   worker: WorkerView;
@@ -124,23 +123,14 @@ export function treeLivenessLabel(liveness: WorkerLiveness): string {
     case 'needs_parent': return 'needs you';
     case 'starting': return 'starting';
     case 'working': return 'working';
-    case 'waiting_for_children': return 'waiting for workers';
-    case 'quiet': return 'quiet';
+    case 'waiting_for_children': return 'waiting for agents';
+    case 'quiet': return 'no recent update';
     case 'ready': return 'done';
     case 'queued': return 'queued';
     case 'stopping': return 'stopping';
     case 'stopped':
     case 'failed': return 'stopped';
   }
-}
-
-export function statusTone(liveness: WorkerLiveness): OrchestrationStatusTone {
-  if (liveness === 'needs_parent') return 'warning';
-  if (liveness === 'stopping') return 'warning';
-  if (liveness === 'failed' || liveness === 'stopped') return 'danger';
-  if (liveness === 'ready') return 'success';
-  if (liveness === 'working' || liveness === 'waiting_for_children' || liveness === 'quiet' || liveness === 'starting') return 'primary';
-  return 'muted';
 }
 
 interface DurableTreeFields {

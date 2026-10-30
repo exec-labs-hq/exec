@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 351,
-  "core_command_count": 210,
-  "shell_command_count": 141,
+  "command_count": 362,
+  "core_command_count": 220,
+  "shell_command_count": 142,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -168,6 +168,12 @@
     },
     {
       "name": "authorize_document_path",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "authorize_mcp_tool",
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"
@@ -647,6 +653,12 @@
       "area": "shell"
     },
     {
+      "name": "finish_mcp_work",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "get_clerk_auth_epoch",
       "scope": "shell",
       "lane": "shell",
@@ -947,6 +959,30 @@
       "area": "loops"
     },
     {
+      "name": "mcp_client_config",
+      "scope": "core",
+      "lane": "unary",
+      "area": "mcp_clients"
+    },
+    {
+      "name": "mcp_client_create",
+      "scope": "core",
+      "lane": "unary",
+      "area": "mcp_clients"
+    },
+    {
+      "name": "mcp_client_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "mcp_clients"
+    },
+    {
+      "name": "mcp_client_revoke",
+      "scope": "core",
+      "lane": "unary",
+      "area": "mcp_clients"
+    },
+    {
       "name": "memory_archive",
       "scope": "core",
       "lane": "unary",
@@ -1187,19 +1223,13 @@
       "area": "filesystem"
     },
     {
-      "name": "orchestration_ask_parent",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
       "name": "orchestration_builtin_roles",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
     },
     {
-      "name": "orchestration_delegation_catalog",
+      "name": "orchestration_children_page",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -1218,6 +1248,12 @@
     },
     {
       "name": "orchestration_get_settings",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_get_swarm",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -1271,7 +1307,19 @@
       "area": "orchestration"
     },
     {
+      "name": "orchestration_messages_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
       "name": "orchestration_publish_skill",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_raise_run_budget",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -1289,13 +1337,13 @@
       "area": "orchestration"
     },
     {
-      "name": "orchestration_report_worker",
+      "name": "orchestration_retry_worker",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
     },
     {
-      "name": "orchestration_retry_worker",
+      "name": "orchestration_save_adhoc_as_role",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -1313,37 +1361,19 @@
       "area": "orchestration"
     },
     {
-      "name": "orchestration_send_worker_message",
+      "name": "orchestration_send",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_set_swarm",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
     },
     {
       "name": "orchestration_skill_status",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
-      "name": "orchestration_start_delegated_worker",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
-      "name": "orchestration_start_ephemeral_worker",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
-      "name": "orchestration_start_terminal_worker",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
-      "name": "orchestration_start_worker",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -1367,7 +1397,13 @@
       "area": "orchestration"
     },
     {
-      "name": "orchestration_thread_agents",
+      "name": "orchestration_thread_session_seen",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_thread_sessions",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -1470,6 +1506,12 @@
     },
     {
       "name": "permission_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "pick_attachments",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
@@ -1619,6 +1661,12 @@
       "area": "filesystem"
     },
     {
+      "name": "retain_mcp_work",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "retry_voice",
       "scope": "shell",
       "lane": "shell",
@@ -1656,12 +1704,6 @@
     },
     {
       "name": "run_acknowledge",
-      "scope": "core",
-      "lane": "unary",
-      "area": "orchestration"
-    },
-    {
-      "name": "run_delegation_status",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
@@ -2097,6 +2139,30 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "user_mcp_server_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "user_mcp_servers"
+    },
+    {
+      "name": "user_mcp_server_remove",
+      "scope": "core",
+      "lane": "unary",
+      "area": "user_mcp_servers"
+    },
+    {
+      "name": "user_mcp_server_reset",
+      "scope": "core",
+      "lane": "unary",
+      "area": "user_mcp_servers"
+    },
+    {
+      "name": "user_mcp_server_upsert",
+      "scope": "core",
+      "lane": "unary",
+      "area": "user_mcp_servers"
     },
     {
       "name": "wake",

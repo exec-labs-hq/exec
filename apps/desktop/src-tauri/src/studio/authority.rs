@@ -64,7 +64,7 @@ pub(crate) async fn authorize_observed(
     let thread = thread_id.to_owned();
     let result = state
         .blocking(deadline, Duration::from_secs(8), move || {
-            supervisor.authorize_studio_worktree(thread)
+            supervisor.authorize_studio_worktree(thread, None)
         })
         .await?;
     state.require_epoch(epoch)?;

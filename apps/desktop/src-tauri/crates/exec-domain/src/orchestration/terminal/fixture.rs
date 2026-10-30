@@ -68,3 +68,41 @@ pub(super) fn started_terminal_attempt() -> (Arc<Store>, String, String) {
         .expect("terminal worker bind");
     (store, admission.worker_id, "user-1".to_string())
 }
+
+pub(super) fn started_swarm_terminal_attempt() -> (Arc<Store>, String, String, String) {
+    let (store, worker_id, user_id) = started_terminal_attempt();
+    let run_id: String = {
+        let guard = store.lock_connection().expect("store lock");
+        let run_id: String = guard
+            .query_row(
+                "SELECT run_id FROM orchestration_workers WHERE id = ?1",
+                rusqlite::params![worker_id],
+                |row| row.get(0),
+            )
+            .expect("worker run_id");
+        guard
+            .execute(
+                "INSERT INTO orchestration_workers(
+                   id, run_id, parent_worker_id, path, name, role, role_id, role_name,
+                   planner, mutation_capability, title, task, state,
+                   current_generation, created_at_ms, updated_at_ms
+                 ) VALUES (
+                   'root-worker', ?1, NULL, '/root', 'root', 'orchestrator', 'orchestrator', 'Orchestrator',
+                   1, 'read_only', 'Root', 'Coordinate',
+                   'active', 1, ?2, ?2
+                 )",
+                rusqlite::params![run_id, NOW],
+            )
+            .expect("insert root worker");
+        guard
+            .execute(
+                "UPDATE orchestration_workers
+                 SET parent_worker_id = 'root-worker', path = '/root/tester', name = 'tester'
+                 WHERE id = ?1",
+                rusqlite::params![worker_id],
+            )
+            .expect("link swarm terminal worker to root");
+        run_id
+    };
+    (store, run_id, worker_id, user_id)
+}

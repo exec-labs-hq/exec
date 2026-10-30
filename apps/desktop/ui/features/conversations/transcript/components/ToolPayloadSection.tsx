@@ -1,6 +1,6 @@
 import type { OpenOutputBlock } from '../model/output-open.js';
 import { Icon } from '@astryxdesign/core/Icon';
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import { ChevronDownGlyph } from '../../../../components/icons/index.js';
 import { toolResultEntries } from '../model/tool-presentation/entries.js';
@@ -20,7 +20,7 @@ export function ToolPayloadSection({
   failed: boolean;
   onOpenOutput?: OpenOutputBlock;
 }): React.JSX.Element {
-  const [open, setOpen] = useToolDisclosure(failed);
+  const [open, setOpen] = useToolDisclosure(false);
   const { previews, loading } = useToolArtifactPreview(section, open);
   const { block, presented, parts } = useMemo(() => presentToolSection(section, failed, previews), [section, failed, previews]);
   // A preview arriving must not cancel copying unchanged full content.
@@ -36,13 +36,6 @@ export function ToolPayloadSection({
   const hasPreview = presented.lines.some((line) => line.text.length > 0);
   const message = empty ? `No ${section.title.toLowerCase()} content.`
     : hasPreview ? null : loading ? 'Loading preview...' : 'Preview unavailable. Open the full output.';
-  const announced = useRef(failed);
-  useEffect(() => {
-    if (failed && !announced.current) {
-      announced.current = true;
-      setOpen(true);
-    }
-  }, [failed, setOpen]);
 
   return (
     <div className="flex min-w-0 flex-col">

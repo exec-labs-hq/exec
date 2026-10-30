@@ -6,12 +6,13 @@ use exec_domain::exec::plan::board::{
 use exec_domain::exec::review::view::{ReviewDigest, ReviewFindingView, ReviewReportView};
 use exec_domain::loops::schedule::{Schedule, ScheduleState};
 use exec_domain::loops::settings::{LoopSettings, PauseSource, PlanPolicy, SchedulePause};
+use exec_domain::orchestration::types::WorkerRole;
 use exec_domain::reliability::{ServiceError, SuggestedActionKind};
 use exec_domain::store::loops::LoopDefinition;
 use exec_domain::store::notifications::{NotificationRecord, NotificationSummary};
 use exec_domain::store::orchestration::{
     DelegationReceiptState, DelegationReceiptView, InterfaceMode, MutationCapability, RunView,
-    WorkerLiveness, WorkerRole, WorkerView,
+    WorkerLiveness, WorkerView,
 };
 use exec_domain::store::reviews::WorkspaceReviews;
 use exec_domain::store::PublicUser;
@@ -150,7 +151,10 @@ pub(super) fn core_domain_goldens() -> Value {
     let orchestration_thread = RunView {
         run_id: "orch-run-1".into(),
         thread_id: "wt-main".into(),
-        parent_conversation_id: "conv-main".into(),
+        parent_conversation_id: Some("conv-main".into()),
+        external_session_id: None,
+        external_client_label: None,
+        external_connection_state: None,
         parent_title: "Implement feature".into(),
         created_at_ms: 1_760_000_000_000,
         workers: vec![WorkerView {
@@ -165,7 +169,7 @@ pub(super) fn core_domain_goldens() -> Value {
             liveness: WorkerLiveness::Working,
             generation: 1,
             interface_mode: InterfaceMode::Managed,
-            harness_id: "codex".into(),
+            harness_id: Some("codex".into()),
             model_id: Some("gpt-5.2-codex".into()),
             model_effort: Some("high".into()),
             conversation_id: Some("conv-worker-1".into()),
@@ -183,6 +187,13 @@ pub(super) fn core_domain_goldens() -> Value {
             may_have_mutated: true,
             failure_code: None,
             holds_write_lease: true,
+            path: Some("/root/verify-auth".into()),
+            isolation: "shared".into(),
+            worktree_id: None,
+            role_source: "builtin".into(),
+            saved_role_id: None,
+            open_questions: 0,
+            promoted: false,
         }],
         receipts: vec![DelegationReceiptView {
             id: "receipt-1".into(),

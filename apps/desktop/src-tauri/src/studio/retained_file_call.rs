@@ -113,7 +113,9 @@ where
         deadline,
         ..
     } = call;
+    let receipt = super::mcp::work::current();
     tauri::async_runtime::spawn(async move {
+        let owner = (owner, receipt);
         let result = super::file_settlement::settle(ticket, &connection).await;
         let result = match result {
             Ok(value) => {

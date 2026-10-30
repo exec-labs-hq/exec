@@ -1,11 +1,15 @@
 /** Connects the durable orchestration snapshot to the context-bar presentation. */
+import { useCallback, useRef, useState } from 'react';
+
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 import { orchestrationAcknowledgeRun, orchestrationResumeWakes } from '../api/runs.js';
-import type { RunView, WorkerView } from '../model/contracts.js';
+import { workerChatSessionId, type WorkerView } from '../model/contracts.js';
+import { runBarDismissKey, runForTab } from '../model/run-selection.js';
 import { orchestrationTreeContext, type OrchestrationTreeNode } from '../model/tree.js';
 import { useStopConfirmation } from '../runtime/useStopConfirmation.js';
 import { useOrchestration } from '../runtime/useOrchestration.js';
 import { OrchestrationContextBar } from './OrchestrationContextBar.js';
+import { OrchestrationPanelSlot } from './OrchestrationPanelSlot.js';
 import { StopConfirmationDialog } from './StopConfirmationDialog.js';
 
 export interface OrchestrationContextBarHostProps {
@@ -15,24 +19,21 @@ export interface OrchestrationContextBarHostProps {
   onOpenWorker: (worker: WorkerView) => void;
 }
 
-function resolveTargetAndThread(
+/** The worker or chat the active tab shows. */
+function resolveTargetId(
   activeTab?: WorkspaceTab | null,
   activeConversationId?: string | null,
-): { targetId: string | null; threadId: string | null } {
-  if (activeTab) {
-    if (activeTab.kind === 'chat') {
-      const targetId = activeTab.delegation?.workerId ?? activeTab.sessionId ?? activeConversationId ?? null;
-      return { targetId, threadId: activeTab.threadId ?? null };
-    }
-    if (activeTab.kind === 'terminal') {
-      const targetId = activeTab.delegation?.workerId
-        ?? (activeTab.launch.kind === 'worker' ? activeTab.launch.workerId : null)
-        ?? (activeTab.id.startsWith('worker-tab-') ? activeTab.id.slice('worker-tab-'.length) : null)
-        ?? null;
-      return { targetId, threadId: activeTab.threadId ?? null };
-    }
+): string | null {
+  if (activeTab?.kind === 'chat') {
+    return activeTab.delegation?.workerId ?? activeTab.sessionId ?? activeConversationId ?? null;
   }
-  return { targetId: activeConversationId ?? null, threadId: null };
+  if (activeTab?.kind === 'terminal') {
+    return activeTab.delegation?.workerId
+      ?? (activeTab.launch.kind === 'worker' ? activeTab.launch.workerId : null)
+      ?? (activeTab.id.startsWith('worker-tab-') ? activeTab.id.slice('worker-tab-'.length) : null)
+      ?? null;
+  }
+  return activeConversationId ?? null;
 }
 
 /**
@@ -46,33 +47,17 @@ export function OrchestrationContextBarHost({
   onOpenConversation,
   onOpenWorker,
 }: OrchestrationContextBarHostProps): React.JSX.Element | null {
-  const { runs = [], runsByThread, nowMs, refresh, dismissContextBar, isContextBarDismissed } = useOrchestration();
+  const { runs = [], runsByThread, refresh, dismissContextBar, isContextBarDismissed } = useOrchestration();
   const stop = useStopConfirmation(refresh);
+  const [viewAnchor, setViewAnchor] = useState<HTMLElement | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const requestAnchor = useCallback(() => containerRef.current, []);
   const allRuns = runs.length > 0 ? runs : Array.from(runsByThread.values());
-  const { targetId, threadId } = resolveTargetAndThread(activeTab, activeConversationId);
+  const targetId = resolveTargetId(activeTab, activeConversationId);
 
-  let run: RunView | null = null;
-  if (targetId || activeConversationId || activeTab) {
-    const tabTitle = activeTab?.title;
-    run = allRuns.find(
-      (candidate) =>
-        (targetId && candidate.parentConversationId === targetId)
-        || (activeConversationId && candidate.parentConversationId === activeConversationId)
-        || candidate.workers.some(
-          (w: WorkerView) =>
-            (targetId && (w.id === targetId || w.conversationId === targetId))
-            || (activeConversationId && w.conversationId === activeConversationId)
-            || (tabTitle && w.title === tabTitle),
-        ),
-    ) ?? null;
-  }
-  if (!run && threadId) {
-    const threadRuns = allRuns.filter((r) => r.threadId === threadId);
-    run = threadRuns.find((r) => r.workers.some((w: WorkerView) => w.role === 'worker'))
-      ?? threadRuns[threadRuns.length - 1]
-      ?? runsByThread.get(threadId)
-      ?? null;
-  }
+  const run = activeTab || activeConversationId
+    ? runForTab(allRuns, { targetId, activeConversationId: activeConversationId ?? null, tabTitle: activeTab?.title ?? null })
+    : null;
   if (!run) return null;
 
   let context = orchestrationTreeContext(run, targetId);
@@ -116,7 +101,7 @@ export function OrchestrationContextBarHost({
 
   const dismissKey = context.shape === 'leaf'
     ? `${run.runId}:${context.node.worker.id}`
-    : run.runId;
+    : runBarDismissKey(run);
   if (isContextBarDismissed(dismissKey)) return null;
 
   const openNode = (node: OrchestrationTreeNode): void => {
@@ -126,8 +111,9 @@ export function OrchestrationContextBarHost({
       }
       return;
     }
-    if (node.worker.conversationId) {
-      onOpenConversation(node.worker.conversationId);
+    const chatSessionId = workerChatSessionId(node.worker);
+    if (chatSessionId) {
+      onOpenConversation(chatSessionId);
       return;
     }
     onOpenWorker(node.worker);
@@ -138,11 +124,11 @@ export function OrchestrationContextBarHost({
   const hasStopPreviewError = stop.previewErrorWorkerId === stopTarget.id;
 
   return (
-    <>
+    <div ref={containerRef}>
       <OrchestrationContextBar
         context={context}
-        nowMs={nowMs}
-        onOpenWorker={onOpenWorker}
+        onView={(trigger) => setViewAnchor((open) => (open ? null : trigger))}
+        viewOpen={viewAnchor !== null}
         {...(context.parent ? { onOpenParent: () => openNode(context.parent!) } : {})}
         onRequestStop={() => { void stop.requestStop(stopTarget); }}
         stopRequestState={isCheckingStop ? 'checking' : hasStopPreviewError ? 'error' : 'idle'}
@@ -158,6 +144,14 @@ export function OrchestrationContextBarHost({
           }
         }}
       />
+      <OrchestrationPanelSlot
+        run={run}
+        anchor={viewAnchor}
+        requestAnchor={requestAnchor}
+        onAnchorChange={setViewAnchor}
+        onOpenConversation={onOpenConversation}
+        onOpenWorker={onOpenWorker}
+      />
       <StopConfirmationDialog
         preview={stop.dialog?.preview ?? null}
         targetTitle={stop.dialog?.target.title ?? ''}
@@ -169,6 +163,6 @@ export function OrchestrationContextBarHost({
         onCancel={stop.cancelStop}
         onConfirm={() => { void stop.confirmStop(); }}
       />
-    </>
+    </div>
   );
 }

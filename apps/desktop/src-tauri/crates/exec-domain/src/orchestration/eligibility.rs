@@ -12,8 +12,24 @@ use std::collections::HashMap;
 use super::delegation_policy::{can_start_now, ERR_AGENT_DISABLED, ERR_AGENT_NOT_READY};
 use super::launch_profile::managed_launch_profile;
 use crate::cloud_api::orchestration::Role;
+pub use crate::sessions::requirements::supports_exec_mcp;
 use crate::store::Store;
 use crate::terminal_agents::{curated_qualified_id, AgentReadiness, TerminalAgentService};
+
+/// Whether a terminal agent is observed-only (`"observed"`) or forwards Exec's
+/// MCP tools (`"tools"`).
+pub fn terminal_agent_tier(agent_id: &str) -> &'static str {
+    let bare = agent_id
+        .strip_prefix("terminal:curated:")
+        .unwrap_or(agent_id);
+    // The curated Antigravity PTY registers Exec's MCP server and forwards the
+    // worker capability. This does not certify its separate managed adapter.
+    if supports_exec_mcp(bare) || bare == "antigravity" {
+        "tools"
+    } else {
+        "observed"
+    }
+}
 
 /// One role candidate that may take delegated work now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -206,14 +222,11 @@ mod tests {
 
     #[test]
     fn claiming_depends_only_on_eligibility_and_capacity() {
-        // Over the full matrix, a queued row is claimed exactly when the one
-        // shared predicate says it may start. Age is absent by construction.
         for eligible in [false, true] {
             for capacity_ok in [false, true] {
                 assert_eq!(
                     queue_claim_due(eligible, capacity_ok),
-                    eligible && capacity_ok,
-                    "eligible={eligible} capacity={capacity_ok}"
+                    eligible && capacity_ok
                 );
             }
         }
@@ -221,9 +234,6 @@ mod tests {
 
     #[test]
     fn a_stale_request_is_still_claimable() {
-        // The regression this guards: a long wait used to destroy the request.
-        // Now it only labels it, and the row still starts the moment capacity
-        // frees up, even after weeks.
         let a_week = 7 * 24 * 60 * 60 * 1000;
         assert!(queue_is_stale(a_week));
         assert!(queue_claim_due(true, true));
@@ -235,6 +245,15 @@ mod tests {
         assert!(!queue_is_stale(0));
         assert!(!queue_is_stale(QUEUE_STALE_AFTER_MS - 1));
         assert!(queue_is_stale(QUEUE_STALE_AFTER_MS));
+    }
+
+    #[test]
+    fn supports_exec_mcp_includes_pi_claude_codex_and_opencode() {
+        for id in ["pi", "claude_code", "codex", "opencode"] {
+            assert!(supports_exec_mcp(id), "{id}");
+        }
+        assert_eq!(terminal_agent_tier("droid"), "observed");
+        assert_eq!(terminal_agent_tier("terminal:curated:codex"), "tools");
     }
 
     #[test]
@@ -255,29 +274,23 @@ mod tests {
         };
         assert_eq!(
             select_candidate(&eligibility, Some("pi"))
-                .expect("eligible")
+                .unwrap()
                 .candidate_position,
             2
         );
         assert_eq!(
             select_candidate(&eligibility, Some("codex"))
-                .expect_err("disabled")
+                .unwrap_err()
                 .code,
             ERR_AGENT_DISABLED
         );
         assert_eq!(
             select_candidate(&eligibility, Some("ghost"))
-                .expect_err("unknown")
+                .unwrap_err()
                 .code,
             ERR_AGENT_NOT_READY
         );
-        assert_eq!(
-            select_candidate(&eligibility, None)
-                .expect("default")
-                .agent_id,
-            "pi"
-        );
-        let empty = RoleEligibility::default();
-        assert!(select_candidate(&empty, None).is_err());
+        assert_eq!(select_candidate(&eligibility, None).unwrap().agent_id, "pi");
+        assert!(select_candidate(&RoleEligibility::default(), None).is_err());
     }
 }

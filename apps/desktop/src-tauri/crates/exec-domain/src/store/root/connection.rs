@@ -97,6 +97,13 @@ impl Store {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         migrations::preflight(path).map_err(|error| error.to_string())?;
+        Self::open_after_preflight(path)
+    }
+
+    pub fn open_after_preflight(path: &Path) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
         let connection = Connection::open(path).map_err(db_error)?;
         Self::from_connection(connection)
     }
@@ -148,6 +155,7 @@ impl Store {
             None => migrations::run(&connection),
         }
         .map_err(|error| error.to_string())?;
+        let _ = crate::store::conversations::heal_attached_placeholder_titles(&connection);
 
         let store = Self {
             connection: Mutex::new(connection),

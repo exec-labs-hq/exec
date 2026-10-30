@@ -63,7 +63,7 @@ export function useConsoleHomeFlows({
     feedback.setBusy(true);
     feedback.setError(null);
     try {
-      const thread = await operations.runOperation(await startCreateThreadWorktree(repositoryId, worktreeNameFromPrompt(displayOutcome)));
+      const thread = await operations.runOperation(await startCreateThreadWorktree(repositoryId, worktreeNameFromPrompt(displayOutcome, pastedText)));
       workspace.setValue((current) => ({ ...current, threads: [thread, ...current.threads] }));
       if (!agent) {
         home.seedPendingComposerDraft(outcome, pastedText);
@@ -83,7 +83,7 @@ export function useConsoleHomeFlows({
         harnessId: ready.binding.harnessId,
         modelId: ready.binding.modelId,
       });
-      tabs.setCurrent((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayOutcome));
+      tabs.setCurrent((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayOutcome, pastedText));
     } catch (error) {
       if (!(error instanceof Error && error.name === 'cancelled')) feedback.setError(errorMessage(error));
     } finally {

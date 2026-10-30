@@ -7,19 +7,24 @@ import {
   useRef,
   useState,
 } from 'react';
-import { orchestrationListActive, orchestrationThreadAgents } from '../api.js';
+import { orchestrationListActive } from '../api.js';
 import type { RunView, WorkerView } from '../model/contracts.js';
+import { selectedRunsPerThread } from '../model/run-selection.js';
 import { orchestrationRunTree } from '../model/tree.js';
 import { on } from '../../../platform/tauri/events.js';
 
 export interface OrchestrationContextValue {
   runs?: RunView[];
   runsByThread: Map<string, RunView>;
-  agentsByThread: Map<string, string[]>;
+  selectRun?: (threadId: string, runId: string) => void;
   nowMs: number;
   refresh: () => Promise<void>;
   dismissContextBar: (key: string) => void;
   isContextBarDismissed: (key: string) => boolean;
+  /** The workspace whose agents panel was asked for, until that workspace opens it. */
+  agentsPanelThreadId: string | null;
+  requestAgentsPanel: (threadId: string) => void;
+  clearAgentsPanelRequest: () => void;
 }
 
 const OrchestrationContext = createContext<OrchestrationContextValue | null>(null);
@@ -34,10 +39,14 @@ const CLOCK_INTERVAL_MS = 30_000;
 /** Shares authoritative delegation state between the Console's active surfaces. */
 export function OrchestrationProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [runs, setRuns] = useState<RunView[]>([]);
-  const [runsByThread, setRunsByThread] = useState<Map<string, RunView>>(new Map());
-  const [agentsByThread, setAgentsByThread] = useState<Map<string, string[]>>(new Map());
+  const [selectedRunIds, setSelectedRunIds] = useState<ReadonlyMap<string, string>>(new Map());
+  const runsByThread = useMemo(() => selectedRunsPerThread(runs, selectedRunIds), [runs, selectedRunIds]);
+  const selectRun = useCallback((threadId: string, runId: string) => {
+    setSelectedRunIds((current) => new Map(current).set(threadId, runId));
+  }, []);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [dismissedBarKeys, setDismissedBarKeys] = useState<Set<string>>(new Set());
+  const [agentsPanelThreadId, setAgentsPanelThreadId] = useState<string | null>(null);
   const generation = useRef(0);
 
   const dismissContextBar = useCallback((key: string) => {
@@ -49,21 +58,15 @@ export function OrchestrationProvider({ children }: { children: React.ReactNode 
     [dismissedBarKeys],
   );
 
+  const clearAgentsPanelRequest = useCallback(() => setAgentsPanelThreadId(null), []);
+
   const refresh = useCallback(async () => {
     const current = ++generation.current;
     try {
-      const [fetchedRuns, agents] = await Promise.all([orchestrationListActive(), orchestrationThreadAgents()]);
+      const fetchedRuns = await orchestrationListActive();
       if (current !== generation.current) return;
       setRuns(fetchedRuns);
-      const byThread = new Map<string, RunView>();
-      for (const run of fetchedRuns) {
-        const existing = byThread.get(run.threadId);
-        if (!existing || (run.workers.length > 0 && existing.workers.length === 0)) {
-          byThread.set(run.threadId, run);
-        }
-      }
-      setRunsByThread(byThread);
-      setAgentsByThread(new Map(agents.map((entry) => [entry.threadId, entry.harnessIds])));
+
     } catch {
       // A failed refresh should keep the last snapshot.
     }
@@ -81,8 +84,19 @@ export function OrchestrationProvider({ children }: { children: React.ReactNode 
   }, []);
 
   const value = useMemo(
-    () => ({ runs, runsByThread, agentsByThread, nowMs, refresh, dismissContextBar, isContextBarDismissed }),
-    [runs, runsByThread, agentsByThread, nowMs, refresh, dismissContextBar, isContextBarDismissed],
+    () => ({
+      runs,
+      runsByThread,
+      selectRun,
+      nowMs,
+      refresh,
+      dismissContextBar,
+      isContextBarDismissed,
+      agentsPanelThreadId,
+      requestAgentsPanel: setAgentsPanelThreadId,
+      clearAgentsPanelRequest,
+    }),
+    [runs, runsByThread, selectRun, nowMs, refresh, dismissContextBar, isContextBarDismissed, agentsPanelThreadId, clearAgentsPanelRequest],
   );
   return <OrchestrationContext.Provider value={value}>{children}</OrchestrationContext.Provider>;
 }

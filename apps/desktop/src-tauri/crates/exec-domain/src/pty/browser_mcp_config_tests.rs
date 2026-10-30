@@ -149,3 +149,14 @@ fn a_lock_held_by_another_writer_is_reported_within_a_bound() {
     write_cursor_config(&root).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn approved_cursor_external_profile_is_preserved_byte_for_byte() {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join(".cursor")).unwrap();
+    let approved = br#"{"mcpServers":{"exec":{"command":"/Applications/Exec.app/Contents/MacOS/exec-mcp","args":["--connection","approved-id","--toolsets","browser"]}}}"#;
+    let path = root.path().join(".cursor/mcp.json");
+    fs::write(&path, approved).unwrap();
+    assert!(write_cursor_config(root.path()).is_err());
+    assert_eq!(fs::read(path).unwrap(), approved);
+}

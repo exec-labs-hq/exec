@@ -1,7 +1,10 @@
 //! Bounded, priority-aware outbound delivery for one connection.
 
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::thread;
 
 use exec_mcp_protocol::limits::MAX_SESSIONS;
@@ -80,21 +83,51 @@ pub(super) fn spawn_event_writer(
 
 /// Flushes terminal releases first, then ordinary control and at most one
 /// event. One bounded terminal burst prevents ordinary control starvation.
+#[cfg(test)]
 pub(super) fn flush_outbound<I: ConnectionIo>(
     io: &mut I,
     session_ends: &Receiver<OutboundFrame>,
     controls: &Receiver<OutboundFrame>,
     events: &Receiver<OutboundFrame>,
 ) -> std::io::Result<()> {
-    for _ in 0..MAX_SESSION_END_FRAMES {
-        let Ok(frame) = session_ends.try_recv() else {
-            break;
-        };
-        write_outbound(io, frame)?;
-    }
+    flush_outbound_guarded(io, session_ends, controls, events, &AtomicBool::new(false))
+}
+
+pub(super) fn flush_outbound_guarded<I: ConnectionIo>(
+    io: &mut I,
+    session_ends: &Receiver<OutboundFrame>,
+    controls: &Receiver<OutboundFrame>,
+    events: &Receiver<OutboundFrame>,
+    failed: &AtomicBool,
+) -> std::io::Result<()> {
+    let fence = || {
+        if failed.load(Ordering::Acquire) {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "agent-session cleanup could not be delivered",
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    let release = |io: &mut I| -> std::io::Result<()> {
+        fence()?;
+        for _ in 0..MAX_SESSION_END_FRAMES {
+            let Ok(frame) = session_ends.try_recv() else {
+                break;
+            };
+            write_outbound(io, frame)?;
+        }
+        fence()
+    };
+    release(io)?;
     while let Ok(frame) = controls.try_recv() {
+        // A revoke can queue its terminal fence after the first drain but before its reply.
+        // Drain again before every control reply; no success may outrun its native fence.
+        release(io)?;
         write_outbound(io, frame)?;
     }
+    release(io)?;
     if let Ok(frame) = events.try_recv() {
         write_outbound(io, frame)?;
     }
@@ -250,5 +283,26 @@ mod tests {
 
         assert!(!app.send_session_ended("overflow".into()));
         assert!(terminal_delivery_failed.load(std::sync::atomic::Ordering::Acquire));
+    }
+    #[test]
+    fn failed_native_cleanup_never_flushes_a_success_reply() {
+        let channels = channels();
+        channels
+            .controls_tx
+            .send(OutboundFrame::Control(
+                serde_json::json!({"t":"res","result":null}),
+            ))
+            .unwrap();
+        let mut io = RecordingIo(Vec::new());
+        let failed = AtomicBool::new(true);
+        assert!(super::flush_outbound_guarded(
+            &mut io,
+            &channels.session_ends_rx,
+            &channels.controls_rx,
+            &channels.events_rx,
+            &failed
+        )
+        .is_err());
+        assert!(io.0.is_empty());
     }
 }

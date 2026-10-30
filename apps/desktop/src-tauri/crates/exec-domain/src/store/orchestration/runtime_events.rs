@@ -43,12 +43,14 @@ impl Store {
 
     /// Atomically persist canonical terminal events and settle the matching
     /// worker attempt. Neither can win without the other.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn settle_terminal_worker_attempt(
         &self,
         worker_id: &str,
         generation: i64,
         state: &str,
         failure_code: Option<&str>,
+        fallback_summary: Option<&str>,
         now_ms: i64,
         events: &[HarnessRuntimeEvent],
     ) -> Result<bool, String> {
@@ -56,6 +58,17 @@ impl Store {
         let transaction = guard
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
+        if attempt_is_settleable(&transaction, worker_id, generation)? {
+            maybe_post_terminal_fallback_result(
+                &transaction,
+                worker_id,
+                generation,
+                state,
+                failure_code,
+                fallback_summary,
+                now_ms,
+            )?;
+        }
         let changed = settle_worker_attempt_in_transaction(
             &transaction,
             worker_id,
@@ -122,6 +135,97 @@ fn attempt_is_running(
         .optional()
         .map(|present| present.is_some())
         .map_err(db_error)
+}
+
+fn attempt_is_settleable(
+    transaction: &Transaction<'_>,
+    worker_id: &str,
+    generation: i64,
+) -> Result<bool, String> {
+    transaction
+        .query_row(
+            "SELECT 1 FROM orchestration_worker_attempts
+             WHERE worker_id = ?1 AND generation = ?2 AND state IN ('admitting', 'running')",
+            params![worker_id, generation],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|present| present.is_some())
+        .map_err(db_error)
+}
+
+type WorkerParentPaths = (String, Option<String>, Option<String>, Option<String>);
+
+fn maybe_post_terminal_fallback_result(
+    transaction: &Transaction<'_>,
+    worker_id: &str,
+    generation: i64,
+    state: &str,
+    failure_code: Option<&str>,
+    fallback_summary: Option<&str>,
+    now_ms: i64,
+) -> Result<(), String> {
+    if super::finalize::reported_ending(transaction, worker_id)?.is_some() {
+        return Ok(());
+    }
+    let row: Option<WorkerParentPaths> = transaction
+        .query_row(
+            "SELECT worker.run_id, worker.path, worker.parent_worker_id, parent.path
+             FROM orchestration_workers AS worker
+             LEFT JOIN orchestration_workers AS parent ON parent.id = worker.parent_worker_id
+             WHERE worker.id = ?1",
+            params![worker_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(db_error)?;
+    let Some((run_id, Some(worker_path), Some(parent_id), Some(parent_path))) = row else {
+        return Ok(());
+    };
+    let outcome = if state == "failed" {
+        crate::orchestration::message::Outcome::Failed
+    } else {
+        crate::orchestration::message::Outcome::Ok
+    };
+    let default_text = match failure_code {
+        Some(code) => format!("Terminal session ended ({code})."),
+        None => format!("Terminal session ended ({state})."),
+    };
+    let text = fallback_summary
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&default_text);
+    let key = format!("fallback:{worker_id}:{generation}");
+    let _ = super::messages::insert_message(
+        transaction,
+        &super::messages::NewMessage {
+            run_id: &run_id,
+            from: super::messages::Sender {
+                kind: crate::orchestration::message::SenderKind::Agent,
+                worker_id: Some(worker_id),
+                generation: Some(generation),
+                path: &worker_path,
+            },
+            to_worker_id: &parent_id,
+            to_path: &parent_path,
+            relation: crate::orchestration::message::Relation::Child,
+            kind: crate::orchestration::message::MessageKind::Result,
+            authority: crate::orchestration::message::Authority::Advisory,
+            re_message_id: None,
+            interrupt: false,
+            outcome: Some(outcome),
+            metrics_json: None,
+            text,
+            artifacts_json: "[]",
+            idempotency_key: &key,
+            event: None,
+            about_worker_id: Some(worker_id),
+            result_source: Some(crate::orchestration::message::ResultSource::Fallback),
+            report_id: None,
+            now_ms,
+        },
+    )?;
+    Ok(())
 }
 
 fn append_runtime_event(

@@ -123,6 +123,7 @@ fn every_frame_round_trips_through_the_wire_format() {
         host::request(
             "req-1",
             HarnessRequest::SessionCreateRequest(SessionCreateRequest {
+                custom_mcp_config: None,
                 op: "session.create".into(),
                 session_id: "conversation-1".into(),
                 thread_id: "thread-1".into(),
@@ -131,7 +132,7 @@ fn every_frame_round_trips_through_the_wire_format() {
                 model_id: Some("gpt-5-codex".into()),
                 transcript_protocol: None,
                 session_mode: None,
-                delegation_environment: None,
+                file_policy: None,
                 planning_environment: None,
                 mcp_token: None,
             }),

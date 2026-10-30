@@ -13,7 +13,12 @@ use crate::auth::AuthService;
 pub(crate) fn handles_core_unary(name: &str) -> bool {
     if matches!(
         name,
-        "authorize_studio_worktree" | "authorize_studio_mcp" | "authorize_studio_worktrees"
+        "authorize_studio_worktree"
+            | "authorize_studio_mcp"
+            | "authorize_studio_worktrees"
+            | "authorize_mcp_tool"
+            | "retain_mcp_work"
+            | "finish_mcp_work"
     ) {
         return false;
     }
@@ -194,6 +199,9 @@ mod tests {
         // generated core operations; a webview must never reach them with a UI-supplied call id.
         assert!(!handles_core_unary("authorize_studio_mcp"));
         assert!(!handles_core_unary("authorize_studio_worktrees"));
+        assert!(!handles_core_unary("authorize_mcp_tool"));
+        assert!(!handles_core_unary("retain_mcp_work"));
+        assert!(!handles_core_unary("finish_mcp_work"));
     }
 
     #[test]

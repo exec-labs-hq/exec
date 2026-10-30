@@ -14,6 +14,7 @@ fn descriptor(name: &str) -> ToolDescriptor {
         scope: None,
         timeout_ms: None,
         max_in_flight: None,
+        class: ToolClass::Call,
     }
 }
 
@@ -146,4 +147,31 @@ fn outcomes_survive_the_wire() {
 fn a_result_without_an_image_keeps_its_wire_shape() {
     let wire = serde_json::to_value(WireOutcome::from(ok(json!(1)))).unwrap();
     assert_eq!(wire, json!({ "status": "ok", "value": 1 }));
+}
+
+#[test]
+fn a_tool_class_defaults_to_call_and_is_written_only_when_parked() {
+    let mut tool = descriptor("orchestration_wait");
+    let call = serde_json::to_value(&tool).unwrap();
+    assert!(
+        call.get("class").is_none(),
+        "an ordinary tool's wire form is unchanged"
+    );
+    let read: ToolDescriptor = serde_json::from_value(call).unwrap();
+    assert_eq!(read.class, ToolClass::Call);
+
+    tool.class = ToolClass::Parked;
+    let parked = serde_json::to_value(&tool).unwrap();
+    assert_eq!(parked["class"], "parked");
+    let read: ToolDescriptor = serde_json::from_value(parked).unwrap();
+    assert_eq!(read.class, ToolClass::Parked);
+}
+
+#[test]
+fn an_agent_listing_never_reveals_class_or_scope() {
+    let mut tool = descriptor("orchestration_wait");
+    tool.class = ToolClass::Parked;
+    tool.scope = Some(Scope::OrchestrationMember);
+    let listing = tool.to_listing().to_string();
+    assert!(!listing.contains("parked") && !listing.contains("Orchestration"));
 }

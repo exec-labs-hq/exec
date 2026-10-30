@@ -33,7 +33,7 @@ export class TerminalSessionReconciler {
       }
       if (session.state === 'live') {
         if (session.refs !== 0 && !this.isThreadSuspended(session.threadId)) return;
-        await this.close(session);
+        await this.close(session, this.outlivesItsView(session) ? 'detach' : 'terminate');
         continue;
       }
       if (session.state === 'closed') {
@@ -101,12 +101,21 @@ export class TerminalSessionReconciler {
     }
   }
 
-  private async close(session: ManagedTerminalSession): Promise<void> {
+  /**
+   * A supervised worker belongs to its run, not to the tab showing it. Dismissing the view only
+   * detaches, so reopening it reaches the same running session. A shutdown, which withdraws the
+   * request to run or suspends the thread, still ends the process.
+   */
+  private outlivesItsView(session: ManagedTerminalSession): boolean {
+    return session.launch.kind === 'worker' && session.startRequested && !this.isThreadSuspended(session.threadId);
+  }
+
+  private async close(session: ManagedTerminalSession, how: 'terminate' | 'detach'): Promise<void> {
     const wireId = session.wireId;
     this.store.transition(session, 'closing');
     if (wireId) {
       try {
-        await this.runtime.close(wireId);
+        await this.runtime.close(wireId, how);
       } catch (error) {
         this.reportFault(error);
       }

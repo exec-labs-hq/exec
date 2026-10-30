@@ -65,11 +65,25 @@ pub fn begin_turn_in_transaction(
 pub fn name_conversation_from_first_task(
     transaction: &Transaction<'_>,
     input: &BeginUserTurn<'_>,
+    attachments: &[NewUserAttachment<'_>],
 ) -> Result<(), LedgerError> {
+    if input.item.content_origin != ContentOrigin::HumanProvided {
+        return Ok(());
+    }
     let Some(title) = input
         .item
         .text_content
         .and_then(crate::store::conversations::derive_conversation_title)
+        .or_else(|| {
+            attachments
+                .iter()
+                .filter(|attachment| attachment.media_type.starts_with("text/"))
+                .find_map(|attachment| {
+                    crate::store::conversations::derive_title_from_text_file(std::path::Path::new(
+                        attachment.storage_path,
+                    ))
+                })
+        })
     else {
         return Ok(());
     };

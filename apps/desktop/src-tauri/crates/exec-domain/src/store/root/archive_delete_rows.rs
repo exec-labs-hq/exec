@@ -42,6 +42,8 @@ pub(super) fn purge(
         format!("DELETE FROM conversation_items WHERE conversation_id IN ({conversations})"),
         format!("DELETE FROM artifact_objects WHERE conversation_id IN ({conversations})"),
         format!("DELETE FROM conversations WHERE id IN ({conversations})"),
+        // A fence is keyed by worktree, so no foreign key removes it with the thread.
+        "DELETE FROM worktree_write_lease_fences WHERE worktree_key=?2 AND ?3 IS NULL".into(),
         "DELETE FROM threads WHERE id=?2 AND user_id=?1 AND state='archived' AND ?3 IS NULL".into(),
     ];
     for sql in statements {

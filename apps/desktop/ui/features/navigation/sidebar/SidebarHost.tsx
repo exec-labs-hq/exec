@@ -5,6 +5,9 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { SettingsGlyph } from '../../../components/icons/index.js';
 import { SidebarCollapsedPanelActions } from './SidebarCollapsedPanelActions.js';
 import { SidebarAccountButton } from './SidebarAccountButton.js';
+import { SidebarParallelAgentsPill } from './SidebarParallelAgentsPill.js';
+import { useThreadSessions } from './useThreadSessions.js';
+import { useOptionalOrchestration } from '../../orchestration/public.js';
 import { SidebarPrimaryActions } from './SidebarPrimaryActions.js';
 import { SidebarRepositoryPanel } from './SidebarRepositoryPanel.js';
 import { SidebarTasksPanel } from './SidebarTasksPanel.js';
@@ -14,6 +17,8 @@ import { useSidebarController } from './useSidebarController.js';
 /** Final Console rail composition, retaining the legacy Sidebar prop contract. */
 export function SidebarHost(props: SidebarProps): React.JSX.Element {
   const controller = useSidebarController(props);
+  const { activeParallelCount } = useThreadSessions(props.activeThreadId);
+  const orchestration = useOptionalOrchestration();
   const collapsed = props.collapsed === true;
   const activePanel = props.activeTaskConversationId ? 'tasks' : props.activeThreadId ? 'projects' : null;
   return (
@@ -66,8 +71,6 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
                 onRemoveThread={props.onRemoveThread}
                 onRepositoryAction={props.onRepositoryAction}
                 openRepositoryTarget={controller.openRepositoryTarget}
-                orchestrationAgents={controller.orchestrationAgents}
-                orchestrationRuns={controller.orchestrationRuns}
                 panels={controller.panels}
                 repositoryMenuAnchor={controller.repositoryMenuAnchor}
                 repositoryMenuOpen={controller.repositoryMenuOpen}
@@ -87,7 +90,17 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
                 taskState={props.taskState}
               />
             </div>
-            <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2"><div className="flex items-center gap-1"><SidebarAccountButton onOpenSettings={() => props.onNavigate('settings')} /></div></div>
+            <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
+              <SidebarParallelAgentsPill
+                activeCount={activeParallelCount}
+                onOpen={() => {
+                  if (!props.activeThreadId) return;
+                  orchestration?.requestAgentsPanel(props.activeThreadId);
+                  props.onNavigate(`thread:${props.activeThreadId}`);
+                }}
+              />
+              <div className="flex items-center gap-1"><SidebarAccountButton onOpenSettings={() => props.onNavigate('settings')} /></div>
+            </div>
           </>
         )}
       </div>

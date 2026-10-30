@@ -12,8 +12,10 @@ mod authority;
 mod canvas_grants;
 mod canvas_grants_authority;
 mod composed_authority;
+mod external;
 mod listener;
 mod loops;
+mod orchestration;
 mod peer;
 
 #[cfg(test)]
@@ -27,11 +29,18 @@ mod tests;
 
 pub use app::AppTools;
 pub(crate) use app::{AppChannel, TrustedToolCall};
-pub(crate) use authority::StoreAuthority;
+pub(crate) use authority::{stored_scope, StoreAuthority};
 pub use canvas_grants::CanvasGrants;
 pub(crate) use composed_authority::ComposedAuthority;
+pub(crate) use external::credential_hash as external_hash;
 pub(crate) use listener::spawn;
 pub(crate) use loops::LoopsProvider;
+pub(crate) use orchestration::register as register_orchestration;
+#[cfg(test)]
+pub(crate) use orchestration::OrchestrationProvider;
 
 /// The socket's file name, beside `execd.sock` in the data root.
 pub const SOCKET_NAME: &str = "mcp.sock";
+
+#[cfg(test)]
+mod external_tests;

@@ -3,11 +3,13 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use exec_mcp_protocol::tool::{Effect, Scope, ToolDescriptor, ToolOutcome};
+use exec_mcp_protocol::tool::{Effect, Scope, ToolClass, ToolDescriptor, ToolOutcome};
 use serde_json::json;
 
 use super::support::Agent;
-use crate::{CapabilityAuthority, ConversationScope, Hub, Principal, Provider, ToolCall};
+use crate::{
+    CapabilityAuthority, ConversationScope, Hub, OrchestrationAccess, Principal, Provider, ToolCall,
+};
 
 struct Authority {
     scopes: Vec<(String, ConversationScope)>,
@@ -15,6 +17,10 @@ struct Authority {
 }
 
 impl CapabilityAuthority for Authority {
+    fn permits_loop_run(&self, scope: &ConversationScope) -> bool {
+        scope.run_id.is_some() && self.still_valid(scope)
+    }
+
     fn verify(&self, token: &str) -> Option<ConversationScope> {
         self.scopes
             .iter()
@@ -33,6 +39,7 @@ fn scope(conversation: &str, run: Option<&str>) -> ConversationScope {
         thread_id: "thread-1".into(),
         conversation_id: conversation.into(),
         run_id: run.map(str::to_owned),
+        orchestration: OrchestrationAccess::None,
         capability_id: format!("cap-{conversation}"),
     }
 }
@@ -56,6 +63,7 @@ impl Provider for Loops {
             scope,
             timeout_ms: None,
             max_in_flight: None,
+            class: ToolClass::Call,
         };
         vec![
             tool("open_tool", None),
@@ -114,7 +122,10 @@ fn a_run_conversation_sees_the_loop_tools_and_a_tokenless_session_does_not() {
     assert_eq!(listed(&mut run), ["loop_status", "open_tool"]);
     let mut local = open(&hub, None);
     assert_eq!(local.receive()["t"], "welcome");
-    assert_eq!(listed(&mut local), ["open_tool"]);
+    assert!(
+        listed(&mut local).is_empty(),
+        "an unpaired local caller has no tools"
+    );
 }
 
 #[test]

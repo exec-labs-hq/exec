@@ -6,6 +6,8 @@
  * into the durable Harness Host vocabulary.
  */
 
+import { customAcpMcp } from '../../mcp/customMcpShapes.js';
+
 import * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
@@ -197,6 +199,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
       steered: false,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
+      ...(request.filePolicy ? { filePolicy: request.filePolicy } : {}),
     };
     // Canvas keeps its provisional owner in the adapter map until physical close succeeds.
     const canvas = isCanvasSession(session);
@@ -262,7 +265,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     const execMcp = session.execMcp;
     const result = await session.connection?.client.newSession({
       cwd: request.worktreePath,
-      mcpServers: acpMcpServers(execMcp),
+      mcpServers: [...acpMcpServers(execMcp), ...customAcpMcp(request, 'kimi_code')],
     });
     if (!result) throw new AcpTransportError('Kimi Code did not create a conversation.');
     session.nativeSessionId = result.sessionId;
@@ -278,7 +281,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
     const result = await session.connection?.client.resumeSession({
       sessionId: nativeSessionId,
       cwd: request.worktreePath,
-      mcpServers: acpMcpServers(execMcp),
+      mcpServers: [...acpMcpServers(execMcp), ...customAcpMcp(request, 'kimi_code')],
     });
     if (!result) throw new AcpTransportError('Kimi Code did not reopen this conversation.');
     return result.configOptions ?? [];
@@ -393,10 +396,7 @@ export class KimiCodeAdapter implements HarnessAdapter {
       command: this.options.executablePath ?? 'kimi',
       args: KIMI_ACP_COMMAND.start,
       cwd: request.worktreePath,
-      env: sessionEnvironmentForChild(
-        { delegation: request.delegationEnvironment, planning: request.planningEnvironment },
-        globalThis.process.env.PATH,
-      ),
+      env: sessionEnvironmentForChild(request.planningEnvironment),
       logTag: KIMI_CODE_HARNESS_ID,
       ...(exitRequired ? { exitRequired: true as const } : {}),
     });

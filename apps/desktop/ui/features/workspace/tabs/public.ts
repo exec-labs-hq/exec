@@ -1,4 +1,6 @@
 /** Narrow tab-navigation port for feature consumers outside Workspace. */
+export { revealWorkspaceSplitTab } from './model/reveal-split-tab.js';
+export type { WorkspaceSplit } from './model/selectWorkspaceLayout.js';
 export {
   useWorkspaceTabNavigation,
   type WorkspaceTabNavigationPort,

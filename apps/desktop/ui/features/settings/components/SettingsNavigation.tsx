@@ -24,6 +24,7 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = 
   { id: 'general', label: 'General', icon: SettingsGlyph },
   { id: 'agents', label: 'Agents', icon: AgentSettingsGlyph },
   { id: 'orchestration', label: 'Orchestration', icon: OrchestrationGlyph },
+  { id: 'mcp', label: 'MCP connections', icon: ToolGlyph },
   { id: 'browser', label: 'Browser Control', icon: BrowserGlyph },
   { id: 'generation', label: 'Generation', icon: ImageFileGlyph },
   { id: 'notifications', label: 'Notifications', icon: NotificationGlyph },

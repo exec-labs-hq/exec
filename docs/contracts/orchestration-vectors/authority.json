@@ -1,0 +1,267 @@
+{
+  "_doc": "sender is an agent path, `user`, or `system`. interrupt and answersPermissionPrompt default to false. Each case expects a verdict or a refusal code.",
+  "cases": [
+    {
+      "name": "child to parent: status",
+      "sender": "/root/a",
+      "recipient": "/root",
+      "kind": "status",
+      "expect": {
+        "relation": "child",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "child to parent: question",
+      "sender": "/root/a",
+      "recipient": "/root",
+      "kind": "question",
+      "expect": {
+        "relation": "child",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "child to parent: hint",
+      "sender": "/root/a",
+      "recipient": "/root",
+      "kind": "hint",
+      "expect": {
+        "relation": "child",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "child to parent: result",
+      "sender": "/root/a",
+      "recipient": "/root",
+      "kind": "result",
+      "expect": {
+        "relation": "child",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "child cannot send directive",
+      "sender": "/root/a",
+      "recipient": "/root",
+      "kind": "directive",
+      "expect": {
+        "refusal": "not_allowed_kind"
+      }
+    },
+    {
+      "name": "child cannot send answer",
+      "sender": "/root/a",
+      "recipient": "/root",
+      "kind": "answer",
+      "expect": {
+        "refusal": "not_allowed_kind"
+      }
+    },
+    {
+      "name": "parent directive is an order",
+      "sender": "/root",
+      "recipient": "/root/a",
+      "kind": "directive",
+      "expect": {
+        "relation": "parent",
+        "authority": "directive"
+      }
+    },
+    {
+      "name": "parent answer is an order",
+      "sender": "/root",
+      "recipient": "/root/a",
+      "kind": "answer",
+      "expect": {
+        "relation": "parent",
+        "authority": "directive"
+      }
+    },
+    {
+      "name": "parent hint is advice",
+      "sender": "/root",
+      "recipient": "/root/a",
+      "kind": "hint",
+      "expect": {
+        "relation": "parent",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "parent cannot send a result down",
+      "sender": "/root",
+      "recipient": "/root/a",
+      "kind": "result",
+      "expect": {
+        "refusal": "not_allowed_kind"
+      }
+    },
+    {
+      "name": "parent may interrupt with a directive",
+      "sender": "/root",
+      "recipient": "/root/a",
+      "kind": "directive",
+      "interrupt": true,
+      "expect": {
+        "relation": "parent",
+        "authority": "directive"
+      }
+    },
+    {
+      "name": "only a directive may interrupt",
+      "sender": "/root",
+      "recipient": "/root/a",
+      "kind": "hint",
+      "interrupt": true,
+      "expect": {
+        "refusal": "not_allowed_kind"
+      }
+    },
+    {
+      "name": "siblings cannot talk",
+      "sender": "/root/a",
+      "recipient": "/root/b",
+      "kind": "hint",
+      "expect": {
+        "refusal": "not_related"
+      }
+    },
+    {
+      "name": "cousins cannot talk",
+      "sender": "/root/a",
+      "recipient": "/root/b/x",
+      "kind": "hint",
+      "expect": {
+        "refusal": "not_related"
+      }
+    },
+    {
+      "name": "a grandchild cannot reach the root",
+      "sender": "/root/a/x",
+      "recipient": "/root",
+      "kind": "result",
+      "expect": {
+        "refusal": "not_related"
+      }
+    },
+    {
+      "name": "an agent cannot message itself",
+      "sender": "/root/a",
+      "recipient": "/root/a",
+      "kind": "hint",
+      "expect": {
+        "refusal": "invalid_recipient"
+      }
+    },
+    {
+      "name": "an agent cannot message below a direct child",
+      "sender": "/root",
+      "recipient": "/root/a/x",
+      "kind": "directive",
+      "expect": {
+        "refusal": "invalid_recipient"
+      }
+    },
+    {
+      "name": "a person may send directive to any agent",
+      "sender": "user",
+      "recipient": "/root/a/b/c",
+      "kind": "directive",
+      "expect": {
+        "relation": "user",
+        "authority": "directive"
+      }
+    },
+    {
+      "name": "a person may send answer to any agent",
+      "sender": "user",
+      "recipient": "/root/a/b/c",
+      "kind": "answer",
+      "expect": {
+        "relation": "user",
+        "authority": "directive"
+      }
+    },
+    {
+      "name": "a person may send hint to any agent",
+      "sender": "user",
+      "recipient": "/root/a/b/c",
+      "kind": "hint",
+      "expect": {
+        "relation": "user",
+        "authority": "directive"
+      }
+    },
+    {
+      "name": "a person cannot send a result",
+      "sender": "user",
+      "recipient": "/root/a",
+      "kind": "result",
+      "expect": {
+        "refusal": "not_allowed_kind"
+      }
+    },
+    {
+      "name": "the system may send status",
+      "sender": "system",
+      "recipient": "/root",
+      "kind": "status",
+      "expect": {
+        "relation": "system",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "the system may send hint",
+      "sender": "system",
+      "recipient": "/root",
+      "kind": "hint",
+      "expect": {
+        "relation": "system",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "the system may send question",
+      "sender": "system",
+      "recipient": "/root",
+      "kind": "question",
+      "expect": {
+        "relation": "system",
+        "authority": "advisory"
+      }
+    },
+    {
+      "name": "the system never orders",
+      "sender": "system",
+      "recipient": "/root",
+      "kind": "directive",
+      "expect": {
+        "refusal": "not_allowed_kind"
+      }
+    },
+    {
+      "name": "not even a parent may approve a permission prompt",
+      "sender": "/root",
+      "recipient": "/root/a",
+      "kind": "answer",
+      "answersPermissionPrompt": true,
+      "expect": {
+        "refusal": "person_only"
+      }
+    },
+    {
+      "name": "a person may approve a permission prompt",
+      "sender": "user",
+      "recipient": "/root/a",
+      "kind": "answer",
+      "answersPermissionPrompt": true,
+      "expect": {
+        "relation": "user",
+        "authority": "directive"
+      }
+    }
+  ]
+}

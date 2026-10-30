@@ -6,6 +6,19 @@ describe('BUILTIN_SKILLS', () => {
     expect(BUILTIN_SKILLS).toContainEqual(expect.objectContaining({ name: 'exec-planner-guide' }));
   });
 
+  test('surfaces the swarm orchestrator and lists all 8 built-ins', () => {
+    expect(BUILTIN_SKILLS).toContainEqual(
+      expect.objectContaining({ name: 'exec-swarm-orchestrator', label: 'Swarm Orchestrator' }),
+    );
+    expect(BUILTIN_SKILLS).toHaveLength(8);
+  });
+
+  test('never lists the retired worker and orchestrator skills', () => {
+    const names = BUILTIN_SKILLS.map((skill) => skill.name);
+    expect(names).not.toContain('exec-worker');
+    expect(names).not.toContain('exec-orchestrator');
+  });
+
   test('does not publish an MCP tool manual', () => {
     expect(BUILTIN_SKILLS).not.toContainEqual(expect.objectContaining({ name: 'exec-mcp-tools' }));
   });

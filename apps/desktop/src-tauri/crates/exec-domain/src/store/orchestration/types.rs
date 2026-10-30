@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::file_channel::WorkerRole;
+use crate::orchestration::types::WorkerRole;
 
 /// Upper bound on the per-run worker setting.
 ///
@@ -75,6 +75,10 @@ pub enum MutationCapability {
 }
 
 impl MutationCapability {
+    pub fn is_mutating(self) -> bool {
+        self == Self::Mutating
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ReadOnly => "read_only",
@@ -95,6 +99,8 @@ impl MutationCapability {
 pub enum InterfaceMode {
     Managed,
     Terminal,
+    /// A connected external coordinator; never an execution candidate.
+    External,
 }
 
 impl InterfaceMode {
@@ -102,12 +108,14 @@ impl InterfaceMode {
         match self {
             Self::Managed => "managed",
             Self::Terminal => "terminal",
+            Self::External => "external",
         }
     }
 
     pub fn parse(value: &str) -> Self {
         match value {
             "terminal" => Self::Terminal,
+            "external" => Self::External,
             _ => Self::Managed,
         }
     }
@@ -251,7 +259,7 @@ pub struct WorkerView {
     pub liveness: WorkerLiveness,
     pub generation: i64,
     pub interface_mode: InterfaceMode,
-    pub harness_id: String,
+    pub harness_id: Option<String>,
     pub model_id: Option<String>,
     pub model_effort: Option<String>,
     pub conversation_id: Option<String>,
@@ -276,6 +284,33 @@ pub struct WorkerView {
     pub may_have_mutated: bool,
     pub failure_code: Option<String>,
     pub holds_write_lease: bool,
+    /// Where the agent sits in the tree, and what the Console addresses it by.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// `shared` with its parent's worktree, or `worktree` for its own temporary one.
+    #[serde(default = "shared_isolation")]
+    pub isolation: String,
+    #[serde(default)]
+    pub worktree_id: Option<String>,
+    /// `builtin`, `settings`, or `adhoc` for a role made on the fly.
+    #[serde(default = "builtin_role_source")]
+    pub role_source: String,
+    #[serde(default)]
+    pub saved_role_id: Option<String>,
+    /// Questions this agent asked that still wait for an answer.
+    #[serde(default)]
+    pub open_questions: i64,
+    /// True when this isolated worker's changes were promoted to the parent worktree.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub promoted: bool,
+}
+
+fn shared_isolation() -> String {
+    "shared".to_string()
+}
+
+fn builtin_role_source() -> String {
+    "builtin".to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,7 +318,7 @@ pub struct WorkerView {
 pub struct RunView {
     pub run_id: String,
     pub thread_id: String,
-    pub parent_conversation_id: String,
+    pub parent_conversation_id: Option<String>,
     pub parent_title: String,
     pub created_at_ms: i64,
     pub workers: Vec<WorkerView>,
@@ -291,6 +326,12 @@ pub struct RunView {
     /// Set when autonomous progress has stopped and is waiting for a person
     /// to approve continuing. `None` while the run is progressing normally.
     pub wakes_paused_at_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_client_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_connection_state: Option<String>,
 }
 
 /// Everything the caller must supply to admit one worker. The role facts are a

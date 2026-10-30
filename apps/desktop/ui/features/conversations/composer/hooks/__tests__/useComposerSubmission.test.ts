@@ -94,3 +94,23 @@ test('sending to markdown preserves the chosen agent and bypasses the chat sessi
   });
   expect(clearDraft).toHaveBeenCalledOnce();
 });
+
+test('a Swarm choice made before the chat existed is saved before the first message goes out', async () => {
+  const order: string[] = [];
+  const applySwarm = vi.fn(async () => { order.push('swarm'); });
+  const onSubmitText = vi.fn(async () => { order.push('send'); });
+  await useComposerSubmission(options({ applySwarm, onSubmitText })).sendComposer('Split this up.');
+  expect(applySwarm).toHaveBeenCalledWith('session-1');
+  expect(order).toEqual(['swarm', 'send']);
+});
+
+test('a message is not sent into a chat whose Swarm choice could not be saved', async () => {
+  const onSubmitText = vi.fn(async () => undefined);
+  const clearDraft = vi.fn();
+  const setSendError = vi.fn();
+  const applySwarm = vi.fn(async () => { throw new Error('down'); });
+  await useComposerSubmission(options({ applySwarm, onSubmitText, clearDraft, setSendError })).sendComposer('Split this up.');
+  expect(onSubmitText).not.toHaveBeenCalled();
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(setSendError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Split this up.' }));
+});

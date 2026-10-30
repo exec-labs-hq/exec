@@ -18,7 +18,6 @@ pub(crate) struct RuntimeEventObserver {
         Arc<Mutex<HashMap<String, UnboundedSender<ScopedSessionSignal>>>>,
     pub(super) retired_scoped_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(super) background_liveness: Arc<BackgroundLiveness>,
-    pub(super) worker_capability_revoker: Arc<dyn WorkerCapabilityRevoker>,
     pub(super) canvas_mcp: Arc<dyn CanvasMcpCapabilityPort>,
 }
 
@@ -71,12 +70,6 @@ impl RuntimeEventObserver {
 impl EventObserver for RuntimeEventObserver {
     fn observe(&self, mut envelope: HarnessEventEnvelope) -> Result<(), ObserveError> {
         self.diagnostics.observed();
-        if should_revoke_worker_capability(&envelope) {
-            if let Some(conversation_id) = envelope.session_id.as_deref() {
-                self.worker_capability_revoker
-                    .revoke_conversation(conversation_id);
-            }
-        }
         // A review session has no transcript, no renderer listener, and no
         // ledger row. Routing it first is what keeps review activity out of a
         // person's conversation history entirely.
@@ -178,44 +171,20 @@ impl EventObserver for RuntimeEventObserver {
                 return Ok(());
             }
             self.diagnostics.committed();
+            // These two events are what move a conversation between working, idle and failed.
+            if matches!(
+                &envelope.event,
+                protocol::HarnessEvent::PhaseChangedEvent(_)
+                    | protocol::HarnessEvent::SessionErrorEvent(_)
+            ) {
+                crate::orchestration::events::notify_agent_state_changed(
+                    &self.store,
+                    self.events.as_ref(),
+                    conversation_id,
+                );
+            }
             if let (Some(runtime), true) = (subagent_runtime, persisted) {
                 self.record_background_liveness(conversation_id, runtime);
-            }
-            // Close the delegation loop for a managed worker on every turn
-            // boundary, so the parent is never left waiting with no account:
-            //
-            //  - a completed turn (worker went idle) delivers its final message
-            //    as a fallback report if it did not report explicitly;
-            //  - a session error delivers the coding agent's own error text,
-            //    verbatim, so a crashed or exhausted agent still reports why.
-            //
-            // Both are no-ops for any conversation that is not a live managed
-            // worker, and for one that already delivered an explicit report.
-            match &envelope.event {
-                protocol::HarnessEvent::TurnEvent(turn)
-                    if turn.status == protocol::TurnEventStatus::Completed =>
-                {
-                    if let Err(error) = self.store.capture_managed_worker_fallback_for_conversation(
-                        conversation_id,
-                        chrono::Utc::now().timestamp_millis(),
-                    ) {
-                        eprintln!(
-                            "[harness-host] worker fallback capture failed for {conversation_id}: {error}"
-                        );
-                    }
-                }
-                protocol::HarnessEvent::SessionErrorEvent(event) => {
-                    if let Err(error) = self.store.capture_worker_failure_for_conversation(
-                        conversation_id,
-                        &event.failure.message,
-                        chrono::Utc::now().timestamp_millis(),
-                    ) {
-                        eprintln!(
-                            "[harness-host] worker failure capture failed for {conversation_id}: {error}"
-                        );
-                    }
-                }
-                _ => {}
             }
         }
         crate::event_sink::emit(
@@ -446,15 +415,4 @@ impl RuntimeEventObserver {
             status,
         );
     }
-}
-
-fn should_revoke_worker_capability(envelope: &HarnessEventEnvelope) -> bool {
-    matches!(
-        &envelope.event,
-        protocol::HarnessEvent::SessionErrorEvent(_)
-            | protocol::HarnessEvent::PhaseChangedEvent(protocol::PhaseChangedEvent {
-                phase: protocol::SessionPhase::Failed | protocol::SessionPhase::Closed,
-                ..
-            })
-    )
 }

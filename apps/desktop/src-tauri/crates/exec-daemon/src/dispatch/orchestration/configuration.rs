@@ -13,10 +13,9 @@ use crate::dispatch::RequestContext;
 use crate::services::Services;
 
 const DEFAULT_SETTINGS: OrchestrationSettings = OrchestrationSettings {
-    max_active_workers: 4,
-    max_active_mutation_workers: 1,
     open_tabs_in_background: true,
     delegation_enabled: true,
+    rsi_swarm_enabled: false,
 };
 
 pub(super) fn dispatch(
@@ -184,6 +183,7 @@ fn matches_built_in_definition(input: &RoleInput, built_in: &Role) -> bool {
         && input.instructions == built_in.instructions
         && input.mutation_capability == built_in.mutation_capability
         && input.planner_capability == built_in.planner_capability
+        && input.can_delegate == built_in.can_delegate
         && input.skill_id == built_in.skill_id
 }
 

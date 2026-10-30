@@ -52,10 +52,7 @@ fn stream_call(
     operation: String,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
-    let Some(client) = supervisor.client() else {
-        supervisor.reconnect_in_background();
-        return Err(engine_unavailable());
-    };
+    let client = supervisor.connected_client()?;
     match client.stream_call(&operation, payload) {
         Ok(value) => Ok(value),
         Err(DaemonClientError::Operation(error)) => terminal_error(error),

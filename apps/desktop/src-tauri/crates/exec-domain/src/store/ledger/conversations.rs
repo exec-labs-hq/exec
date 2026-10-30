@@ -104,6 +104,8 @@ impl Store {
         let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let changed = guard.execute(
             "UPDATE conversations SET state = ?1, updated_at = ?2, \
+               failed_at_ms = CASE WHEN ?1 = 'failed' AND state <> 'failed' \
+                 THEN ?2 * 1000 ELSE failed_at_ms END, \
                entity_version = entity_version + 1 \
              WHERE id = ?3 AND user_id = ?4 AND deleted_at IS NULL",
             params![state.as_str(), now, conversation_id, user_id],
@@ -168,6 +170,7 @@ impl Store {
         let guard = self.lock_connection().map_err(LedgerError::Database)?;
         let changed = guard.execute(
             "UPDATE conversations SET state = 'failed', updated_at = ?1, \
+               failed_at_ms = CASE WHEN state <> 'failed' THEN ?1 * 1000 ELSE failed_at_ms END, \
                entity_version = entity_version + 1 \
              WHERE id = ?2 AND deleted_at IS NULL",
             params![now, conversation_id],
@@ -191,6 +194,7 @@ impl Store {
         let transaction = guard.transaction()?;
         let changed = transaction.execute(
             "UPDATE conversations SET state='failed', binding_state='quarantined', updated_at=?1, \
+               failed_at_ms=CASE WHEN state<>'failed' THEN ?1*1000 ELSE failed_at_ms END, \
                entity_version=entity_version+1 WHERE id=?2 AND deleted_at IS NULL",
             params![now, conversation_id],
         )?;

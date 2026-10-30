@@ -6,7 +6,6 @@
 //! root, so a Loop or Run can never write outside its real worktree.
 
 pub mod file_cache;
-pub mod file_channel;
 pub mod loops;
 pub mod plan;
 pub mod review;

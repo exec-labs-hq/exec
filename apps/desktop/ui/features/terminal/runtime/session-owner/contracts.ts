@@ -40,7 +40,11 @@ export interface TerminalStartCall {
 
 export interface TerminalRuntime {
   start(call: TerminalStartCall): Promise<void>;
-  close(wireId: string): Promise<void>;
+  /**
+   * Ends the view's hold on a terminal. `terminate` also ends its process; `detach` leaves the
+   * process running for whoever owns it, such as the run that supervises a worker.
+   */
+  close(wireId: string, how?: 'terminate' | 'detach'): Promise<void>;
 }
 
 export interface TerminalSessionSnapshot {

@@ -92,6 +92,12 @@ impl Store {
         if !repository_live {
             return Err("Repository is unavailable.".to_string());
         }
+        let is_worker = matches!(spec.workspace, Workspace::Worker { .. });
+        let limit = if is_worker {
+            crate::store::orchestration::MAX_ACTIVE_WORKERS_CEILING
+        } else {
+            MAX_OPEN_STARTS_PER_USER
+        };
         let open: i64 = transaction
             .query_row(
                 "SELECT COUNT(*) FROM agent_start_requests
@@ -100,13 +106,15 @@ impl Store {
                 |row| row.get(0),
             )
             .map_err(db_error)?;
-        if open >= MAX_OPEN_STARTS_PER_USER {
+        if open >= limit {
             transaction.commit().map_err(db_error)?;
             return Ok(AcceptOutcome::Busy);
         }
         let thread_id = match &spec.workspace {
             Workspace::New { .. } => thread_id_for_key(new.idempotency_key),
-            Workspace::Existing { thread_id } => thread_id.clone(),
+            Workspace::Existing { thread_id } | Workspace::Worker { thread_id, .. } => {
+                thread_id.clone()
+            }
         };
         transaction
             .execute(

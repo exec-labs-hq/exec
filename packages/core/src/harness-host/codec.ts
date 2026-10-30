@@ -31,6 +31,8 @@ import {
   type HarnessRuntimeEvent,
 } from './runtimeEvent.js';
 
+import { parseCustomMcpConfig } from './mcp/customMcpConfig.js';
+
 export { HARNESS_PROTOCOL_VERSION } from './protocol.generated.js';
 
 /** Largest single frame. Must match `MAX_FRAME_BYTES` in the Rust decoder. */
@@ -47,6 +49,7 @@ const REQUEST_OPS = [
   'session.create',
   'session.resume',
   'session.send',
+  'session.inject',
   'session.invoke_command',
   'session.respond',
   'session.interrupt',
@@ -61,6 +64,7 @@ const RESPONSE_OPS = [
   'models.list',
   'session.ready',
   'acknowledged',
+  'session.injected',
   'session.output',
   'configuration.probe',
 ] as const;
@@ -194,7 +198,14 @@ export function decodeHostFrame(line: string): DecodeResult<HostToHarnessHost> {
         error: { reason: 'invalid', frame: 'request', detail: 'payload is missing' },
       };
     }
-    const op = discriminant(payload as Record<string, unknown>, 'op');
+    const rawPayload = payload as Record<string, unknown>;
+    if (rawPayload.op === 'harness_inject_message') {
+      rawPayload.op = 'session.inject';
+      if (rawPayload.sessionId === undefined && typeof rawPayload.conversationId === 'string') {
+        rawPayload.sessionId = rawPayload.conversationId;
+      }
+    }
+    const op = discriminant(rawPayload, 'op');
     if (op === null) {
       return {
         ok: false,
@@ -207,7 +218,7 @@ export function decodeHostFrame(line: string): DecodeResult<HostToHarnessHost> {
         error: { reason: 'unknown_discriminant', field: 'request op', value: op },
       };
     }
-    const detail = validateRequestShape(op, payload as Record<string, unknown>);
+    const detail = validateRequestShape(op, rawPayload);
     if (detail) return { ok: false, error: { reason: 'invalid', frame: 'request', detail } };
   }
 
@@ -263,22 +274,43 @@ function validateRequestShape(op: string, payload: Record<string, unknown>): str
     case 'models.list':
       return requireStrings(payload, ['harnessId', 'threadId', 'worktreePath']);
     case 'session.create':
-      return requireStrings(payload, ['sessionId', 'threadId', 'harnessId', 'worktreePath'])
+      return validateCustomMcpConfig(payload.customMcpConfig)
+        ?? requireStrings(payload, ['sessionId', 'threadId', 'harnessId', 'worktreePath'])
         ?? (payload.sessionMode === undefined || payload.sessionMode === 'tool_free_output'
           || payload.sessionMode === 'canvas_scoped'
-          ? null : 'session.create.sessionMode is invalid');
+          ? null : 'session.create.sessionMode is invalid')
+        ?? (payload.filePolicy === undefined || payload.filePolicy === 'read_only'
+          || payload.filePolicy === 'mutating'
+          ? null : 'session.create.filePolicy is invalid');
     case 'session.resume':
-      return requireStrings(payload, [
+      return validateCustomMcpConfig(payload.customMcpConfig) ?? requireStrings(payload, [
         'sessionId',
         'threadId',
         'harnessId',
         'worktreePath',
         'nativeSessionId',
       ]) ?? (payload.sessionMode === undefined ? null : 'session.resume.sessionMode is invalid')
-        ?? (payload.mcpToken === undefined ? null : 'session.resume.mcpToken is invalid');
+        ?? (payload.mcpToken === undefined || typeof payload.mcpToken === 'string'
+          ? null : 'session.resume.mcpToken is invalid')
+        ?? (payload.filePolicy === undefined || payload.filePolicy === 'read_only'
+          || payload.filePolicy === 'mutating'
+          ? null : 'session.resume.filePolicy is invalid');
     case 'session.send':
       // Empty text is refused: an empty task is never something the user meant.
       return requireStrings(payload, ['sessionId', 'execTurnId', 'text']);
+    case 'session.inject': {
+      const missing = requireStrings(payload, ['sessionId', 'text']);
+      if (missing) return missing;
+      if (payload.expectedTurnId !== undefined && (
+        typeof payload.expectedTurnId !== 'string' || payload.expectedTurnId.length === 0
+      )) {
+        return 'session.inject.expectedTurnId is invalid';
+      }
+      if (payload.interrupt !== undefined && typeof payload.interrupt !== 'boolean') {
+        return 'session.inject.interrupt is invalid';
+      }
+      return null;
+    }
     case 'session.invoke_command':
       return requireStrings(payload, ['sessionId', 'execTurnId', 'commandId', 'commandSlash']);
     case 'session.respond': {
@@ -714,3 +746,8 @@ export const host = {
     return { t: 'request', id, payload };
   },
 } as const;
+
+/** Report only a fixed shape failure; private configuration can contain secrets. */
+function validateCustomMcpConfig(value: unknown): string | null {
+  try { parseCustomMcpConfig(value); return null; } catch { return 'customMcpConfig is invalid'; }
+}

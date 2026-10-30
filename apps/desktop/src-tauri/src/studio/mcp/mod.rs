@@ -48,3 +48,5 @@ pub(super) const INSTRUCTIONS: &str = concat!(
 
 #[cfg(test)]
 mod guide_tests;
+
+pub(in crate::studio) mod work;

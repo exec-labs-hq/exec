@@ -134,12 +134,11 @@ src-tauri/
 │   ├── exec-protocol/    # Wire protocols, message types, and schema generation
 │   ├── exec-domain/      # Core domain models, invariants, and business entities
 │   ├── exec-daemon/      # Standalone background daemon supervisor implementation
-│   ├── exec-cli/         # CLI utility crate (execctl)
 │   └── exec-fatal-record/# High-reliability panic logger and fatal crash recorder
 │
 ├── capabilities/         # Tauri v2 capability configuration (default.json)
 ├── resources/            # Bundled sidecars and static assets (exec-harness)
-├── binaries/             # Target precompiled binaries (execctl, execd)
+├── binaries/             # Target precompiled binaries (execd)
 └── icons/                # Platform app icons, tray assets, and manifests
 ```
 

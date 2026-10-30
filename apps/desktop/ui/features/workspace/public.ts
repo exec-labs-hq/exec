@@ -70,6 +70,7 @@ export {
   type WorkspaceTabNavigationPort,
 } from './tabs/useWorkspaceTabNavigation.js';
 export { useWorkspaceSplitCommands } from './tabs/useWorkspaceSplitCommands.js';
+export { revealWorkspaceSplitTab } from './tabs/model/reveal-split-tab.js';
 export { useWorkspaceSplit } from './tabs/runtime/useWorkspaceSplit.js';
 export type {
   WorkspaceSplitActionsPort,

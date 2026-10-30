@@ -25,4 +25,6 @@ pub use host::is_priority;
 pub use sequence::{EventScope, SequenceGuard, SequenceRejection};
 
 #[cfg(test)]
+mod secret_debug_tests;
+#[cfg(test)]
 mod tests;

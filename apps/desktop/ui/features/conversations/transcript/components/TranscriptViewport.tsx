@@ -2,7 +2,7 @@ import type { JSX, MutableRefObject, ReactNode, UIEvent } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 
-import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
+import { PillLoaderStatus } from '../../../../components/PillLoaderStatus.js';
 import { ThreadTranscriptSkeleton } from '../../../../components/skeletons/index.js';
 import { ConversationWelcome } from './ConversationWelcome.js';
 import { ThreadLoadingIndicator } from './ThreadLoadingIndicator.js';
@@ -89,20 +89,6 @@ export function TranscriptViewport({
           {resumeState === 'resuming' && (
             <span className="sr-only" role="status">Preparing this coding conversation</span>
           )}
-          {resumeState === 'failed' && (
-            <div className="my-3 flex items-center justify-between gap-3 rounded-sm border border-border bg-muted px-3 py-2">
-              <p className="type-caption text-muted-foreground">This chat is still available to read. Send a message to try again.</p>
-              {onStartNewChat && (
-                <button
-                  type="button"
-                  onClick={onStartNewChat}
-                  className="interactive-surface shrink-0 rounded-sm px-2 py-1 type-button text-foreground transition-colors duration-(--duration-fast) focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-agent"
-                >
-                  Start new chat
-                </button>
-              )}
-            </div>
-          )}
           {error ? (
             <div className="my-auto flex flex-1 flex-col items-center justify-center gap-3 py-12">
               <p className="text-center type-caption text-danger" role="alert">{error}</p>
@@ -117,7 +103,7 @@ export function TranscriptViewport({
           ) : !hasTranscriptContent ? (
             isWorking ? (
               <div className="my-auto flex flex-1 items-center justify-center py-12">
-                <LoadingIndicator label="Working" className="type-caption text-muted-foreground" />
+                <PillLoaderStatus label="Working" />
               </div>
             ) : (
               <ConversationWelcome onCompose={onCompose} />

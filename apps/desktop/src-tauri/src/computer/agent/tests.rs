@@ -1,7 +1,4 @@
-use exec_mcp_protocol::tool::ErrorCode;
-use serde_json::json;
-
-use super::{at_capacity, is_refused_app};
+use super::is_refused_app;
 
 #[test]
 fn input_accepts_an_independent_ready_display_at_zero_origin() {
@@ -46,23 +43,4 @@ fn exec_terminals_and_credential_stores_are_refused() {
     for name in ["Calculator", "Notes", "Keynote", "Slack"] {
         assert!(!is_refused_app(name), "{name}");
     }
-}
-
-#[test]
-fn a_second_computer_open_gets_safe_capacity_recovery() {
-    let error = at_capacity();
-
-    assert_eq!(error.code, ErrorCode::Busy);
-    assert!(error.code.retryable());
-    assert_eq!(
-        error.details,
-        Some(json!({
-            "resource": "computer_surface",
-            "scope": "global",
-            "active": 1,
-            "limit": 1,
-            "recovery": "Ask the person to close the active Computer Use tab before retrying computer_open.",
-        }))
-    );
-    assert!(!error.message.contains("Calculator"));
 }

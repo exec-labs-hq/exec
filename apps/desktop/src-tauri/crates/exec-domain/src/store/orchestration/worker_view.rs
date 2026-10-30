@@ -4,7 +4,7 @@ use super::super::db_error;
 use super::types::{
     InterfaceMode, MutationCapability, WorkerLiveness, WorkerView, MAX_TITLE_BYTES, QUIET_AFTER_MS,
 };
-use super::WorkerRole;
+use crate::orchestration::types::WorkerRole;
 
 pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerView> {
     let worker_updated_at_ms: i64 = row.get(8)?;
@@ -39,14 +39,39 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
         .unwrap_or(worker_updated_at_ms)
         .max(worker_updated_at_ms);
 
+    let role_name: String = row.get(2)?;
+    let raw_title: String = row.get(4)?;
+    let task: Option<String> = row.get(29)?;
+    let conversation_title: Option<String> = row.get(37)?;
+    let is_control_root =
+        role == WorkerRole::Orchestrator && row.get::<_, Option<String>>(25)?.is_none();
+    let title = match conversation_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|live| is_control_root && !live.is_empty())
+    {
+        // The control root is the person's own chat. Its worker row froze whatever the chat was
+        // called when the run began (often "New chat"), so the chat's live title is the name. A
+        // sub-orchestrator's conversation is an internal one titled "Worker", so it keeps its own.
+        Some(live) => truncate_title(live),
+        None if raw_title.trim().is_empty()
+            || raw_title.trim().eq_ignore_ascii_case(role_name.trim()) =>
+        {
+            task.as_deref()
+                .and_then(crate::store::conversations::derive_conversation_title)
+                .unwrap_or(raw_title)
+        }
+        None => raw_title,
+    };
+
     Ok(WorkerView {
         id: row.get(0)?,
         parent_worker_id: row.get(25)?,
         role,
         role_id: row.get(1)?,
-        role_name: row.get(2)?,
+        role_name,
         planner: row.get::<_, i64>(3)? != 0,
-        title: row.get(4)?,
+        title,
         mutation_capability: MutationCapability::parse(&row.get::<_, String>(5)?),
         liveness: derive_liveness(
             interface_mode,
@@ -69,13 +94,20 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
         latest_report_revision: None,
         status_state,
         headline: row.get(28)?,
-        task: row.get(29)?,
+        task,
         last_event_at_ms,
         started_at_ms: row.get(17)?,
         ended_at_ms: row.get(18)?,
         may_have_mutated: row.get::<_, i64>(16)? != 0,
         failure_code: row.get(15)?,
         holds_write_lease: row.get::<_, Option<String>>(21)?.is_some(),
+        path: row.get(30)?,
+        isolation: row.get(31)?,
+        worktree_id: row.get(32)?,
+        role_source: row.get(33)?,
+        saved_role_id: row.get(34)?,
+        open_questions: row.get(35)?,
+        promoted: row.get::<_, i64>(36)? != 0,
     })
 }
 
@@ -119,6 +151,9 @@ fn derive_liveness(
         "stopped" => return WorkerLiveness::Stopped,
         "failed" => return WorkerLiveness::Failed,
         _ => {}
+    }
+    if interface_mode == InterfaceMode::External {
+        return WorkerLiveness::Working;
     }
     // A terminal worker has no conversation ledger, so its running phase comes
     // from the durable activity fact its supervisor writes. Silence is only
@@ -184,41 +219,6 @@ pub fn latest_activity(
         let single_line = value.split('\n').next().unwrap_or("").trim().to_string();
         truncate_chars(&single_line, 120)
     }))
-}
-
-/// The latest bounded report supplied by this worker to its parent.
-///
-/// Terminal bytes are intentionally not persisted. The report is the explicit,
-/// structured handoff a worker chose to retain, and therefore remains safe to
-/// render after the PTY and xterm renderer have exited.
-pub struct LatestReport {
-    pub summary: String,
-    pub source: String,
-    pub revision: i64,
-}
-
-pub fn latest_report(
-    connection: &Connection,
-    worker_id: &str,
-    generation: i64,
-) -> Result<Option<LatestReport>, String> {
-    connection
-        .query_row(
-            "SELECT summary,source,revision FROM orchestration_worker_reports
-             WHERE worker_id = ?1
-             ORDER BY (generation = ?2) DESC, (state = 'current') DESC, revision DESC, created_at_ms DESC
-             LIMIT 1",
-            params![worker_id, generation],
-            |row| {
-                Ok(LatestReport {
-                    summary: row.get(0)?,
-                    source: row.get(1)?,
-                    revision: row.get(2)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(db_error)
 }
 
 pub fn truncate_title(value: &str) -> String {

@@ -64,11 +64,17 @@ impl StudioTools {
             .clone()
             .try_acquire_owned()
             .map_err(|_| busy())?;
+        let receipt = if context.external_owner.is_some() {
+            super::work::Receipt::acquire(state.daemon.clone(), &context.call_id)
+                .map_err(|error| super::errors::tool(&error))?
+        } else {
+            None
+        };
         let until = call_deadline(timeout, None, 0).map_err(|error| super::errors::tool(&error))?;
         let (reply, outcome) = mpsc::sync_channel(1);
         let (session, tool) = (session.to_owned(), tool.to_owned());
         let app = self.app.clone();
-        tauri::async_runtime::spawn(async move {
+        tauri::async_runtime::spawn(super::work::scope(receipt, async move {
             let _permit = permit; // held until the real work settles, not until the waiter leaves
             let deadline = Deadline(until);
             let emit = move |name: &str, value: Value| {
@@ -91,7 +97,7 @@ impl StudioTools {
             // The retained operation settled (success, failure or timeout inside the task).
             publish_activity(&emit, &context, &tool, ActivityState::Finished);
             let _ = reply.send(result);
-        });
+        }));
         let wait = until.saturating_duration_since(Instant::now()).min(timeout);
         match outcome.recv_timeout(wait) {
             Ok(result) => result,

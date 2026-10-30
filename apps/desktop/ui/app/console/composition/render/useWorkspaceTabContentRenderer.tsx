@@ -66,7 +66,9 @@ export function useWorkspaceTabContentRenderer({
         onCompose={(text) => {
           conversation.promptDestination?.onSelectConversation();
           conversation.activateWorkspaceTab(tab.id);
-          conversation.postComposerDraftRequest({ targetTabId: tab.id, text, replace: true });
+          // Artifact tabs never own the composer, so their draft belongs to the current prompt target.
+          const targetTabId = tab.kind === 'artifact' ? conversation.draftContextId : tab.id;
+          conversation.postComposerDraftRequest({ targetTabId, text, replace: true });
           conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
         }}
         tab={tab}
@@ -78,6 +80,7 @@ export function useWorkspaceTabContentRenderer({
         onReconnect={async (conversationId) => { await conversation.resumeManagedConversation(conversationId); }}
         onStartNewChat={workspaceCommands.startNewHarnessChat}
         onCloseConversation={document.closeWorkspaceTab}
+        onOpenConversation={(conversationId) => { void conversation.openSavedConversation({ conversationId }); }}
         onOpenOutput={(conversationId, output) => workspace.setWorkspaceTabs((current) => openOutputTab(current, {
           ...output,
           conversationId,

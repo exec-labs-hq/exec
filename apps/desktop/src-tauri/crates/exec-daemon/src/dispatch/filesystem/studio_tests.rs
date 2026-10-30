@@ -20,7 +20,7 @@ impl SessionControl for NoEffects {
     }
 }
 
-fn native() -> Seeded {
+pub(super) fn native() -> Seeded {
     let fixture = seeded();
     let services = &fixture.daemon.services;
     services.accounts.attest_fixture(Some("user-1"));
@@ -33,7 +33,11 @@ fn native() -> Seeded {
     fixture
 }
 
-fn authorize(fixture: &Seeded, ctx: &RequestContext, payload: Value) -> Result<Value, String> {
+pub(super) fn authorize(
+    fixture: &Seeded,
+    ctx: &RequestContext,
+    payload: Value,
+) -> Result<Value, String> {
     crate::dispatch::dispatch_unary(
         &fixture.daemon.services,
         ctx,
@@ -120,29 +124,6 @@ fn studio_rejects_remote_file_and_stale_connections_even_with_the_same_principal
     }
     fixture.daemon.services.session.unbind("test-subscriber");
     assert_eq!(grant(&fixture), Err("signed_out".into()));
-}
-
-#[test]
-fn studio_rejects_delegated_calls_even_on_a_matching_native_connection() {
-    let fixture = native();
-    let services = &fixture.daemon.services;
-    let mut ctx = context("user-1");
-    let environment = services
-        .delegations
-        .issue_root(
-            ctx.principal.clone(),
-            "thread-1".into(),
-            "conversation-1".into(),
-        )
-        .unwrap();
-    ctx.delegated_actor = services
-        .delegations
-        .authenticate(&environment.capability, services.now_ms());
-    assert!(ctx.delegated_actor.is_some());
-    assert_eq!(
-        authorize(&fixture, &ctx, json!({"thread_id": "thread-1"})),
-        Err("signed_out".into())
-    );
 }
 
 #[test]

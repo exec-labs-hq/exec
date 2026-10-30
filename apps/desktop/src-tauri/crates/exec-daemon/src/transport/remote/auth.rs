@@ -7,10 +7,7 @@ use exec_domain::VerifiedPrincipal;
 use serde::Deserialize;
 
 use super::{RemoteTestCredentials, RemoteTestEndpoint};
-use crate::services::Services;
-use crate::transport::connection::{
-    AuthenticatedConnection, ConnectionAccess, ConnectionIo, PrincipalSource,
-};
+use crate::transport::connection::{AuthenticatedConnection, ConnectionIo, PrincipalSource};
 use crate::transport::random_connection_id;
 use crate::wire::ServerTransportFrame;
 
@@ -87,44 +84,24 @@ impl RemoteTestAuthority {
 #[derive(Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case", deny_unknown_fields)]
 enum RemoteTestAuthFrame {
-    RemoteTestAuth {
-        bearer: String,
-        #[serde(default)]
-        capability: Option<String>,
-    },
+    RemoteTestAuth { bearer: String },
 }
 
 pub(super) fn authenticate<I: ConnectionIo>(
     io: &mut I,
     authority: &RemoteTestAuthority,
-    services: &Services,
 ) -> std::io::Result<Option<AuthenticatedConnection>> {
     let Some(frame) = io.read_value()? else {
         return Ok(None);
     };
-    let Ok(RemoteTestAuthFrame::RemoteTestAuth { bearer, capability }) =
-        serde_json::from_value(frame)
-    else {
+    let Ok(RemoteTestAuthFrame::RemoteTestAuth { bearer }) = serde_json::from_value(frame) else {
         return reject(io);
     };
     let Some(identity) = authority.verify(&bearer) else {
         return reject(io);
     };
-    let access = match capability {
-        Some(capability) => match services
-            .delegations
-            .authenticate(&capability, services.now_ms())
-        {
-            Some(actor) if actor.principal == identity.principal => {
-                ConnectionAccess::Delegated(Box::new(actor))
-            }
-            _ => return reject(io),
-        },
-        None => ConnectionAccess::Shell,
-    };
     Ok(Some(AuthenticatedConnection {
         connection_id: random_connection_id(),
-        access,
         principal: PrincipalSource::Authenticated(identity.principal),
         initial_local_principal: None,
         session_epoch: 0,

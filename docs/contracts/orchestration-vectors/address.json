@@ -1,0 +1,104 @@
+{
+  "_doc": "Entries with `text` test the grammar. `parent`/`of` gives the parent of `of`. `relation` is what the sender is to the recipient, or null.",
+  "cases": [
+    {
+      "text": "/root",
+      "valid": true,
+      "depth": 0
+    },
+    {
+      "text": "/root/a",
+      "valid": true,
+      "depth": 1
+    },
+    {
+      "text": "/root/api_map/scan",
+      "valid": true,
+      "depth": 2
+    },
+    {
+      "text": "/root/a/b/c/d",
+      "valid": true,
+      "depth": 4
+    },
+    {
+      "text": "",
+      "valid": false,
+      "error": "not_a_path"
+    },
+    {
+      "text": "root",
+      "valid": false,
+      "error": "not_a_path"
+    },
+    {
+      "text": "/roots",
+      "valid": false,
+      "error": "not_a_path"
+    },
+    {
+      "text": "/root/",
+      "valid": false,
+      "error": "bad_name"
+    },
+    {
+      "text": "/root//a",
+      "valid": false,
+      "error": "bad_name"
+    },
+    {
+      "text": "/root/A",
+      "valid": false,
+      "error": "bad_name"
+    },
+    {
+      "text": "/root/1a",
+      "valid": false,
+      "error": "bad_name"
+    },
+    {
+      "text": "/root/a-b",
+      "valid": false,
+      "error": "bad_name"
+    },
+    {
+      "text": "/root/a/b/c/d/e",
+      "valid": false,
+      "error": "too_deep"
+    },
+    {
+      "text": "/root/abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "valid": false,
+      "error": "too_long"
+    },
+    {
+      "parent": "/root/a",
+      "of": "/root/a/b"
+    },
+    {
+      "parent": "/root",
+      "of": "/root/a"
+    },
+    {
+      "relation": {
+        "sender": "/root/a",
+        "recipient": "/root"
+      },
+      "expect": "child"
+    },
+    {
+      "relation": {
+        "sender": "/root",
+        "recipient": "/root/a"
+      },
+      "expect": "parent"
+    },
+    {
+      "relation": {
+        "sender": "/root/a",
+        "recipient": "/root/b"
+      },
+      "expect": null
+    }
+  ]
+}

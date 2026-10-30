@@ -21,10 +21,14 @@ use super::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
+mod isolated;
 mod library;
 mod library_preview;
+mod mcp_tool;
+mod mcp_work;
 mod studio;
 mod studio_mcp;
+pub(crate) use mcp_work::finish_native as finish_native_mcp_work;
 
 pub(super) fn supports(name: &str) -> bool {
     matches!(
@@ -40,6 +44,9 @@ pub(super) fn supports(name: &str) -> bool {
             | "resolve_workspace_file_link"
             | "authorize_document_path"
             | "authorize_studio_worktree"
+            | "retain_mcp_work"
+            | "finish_mcp_work"
+            | "authorize_mcp_tool"
             | "authorize_studio_mcp"
             | "authorize_studio_worktrees"
             | "create_workspace_entry"
@@ -62,6 +69,9 @@ pub(super) fn dispatch(
         "library_list_files" => library::list(services, context, payload),
         "library_list_generations" => library::generations(services, context, payload),
         "authorize_studio_worktree" => studio::authorize(services, context, payload),
+        "retain_mcp_work" => mcp_work::retain(services, context, payload),
+        "finish_mcp_work" => mcp_work::finish(services, context, payload),
+        "authorize_mcp_tool" => mcp_tool::authorize(services, context, payload),
         "authorize_studio_mcp" => studio_mcp::authorize_mcp(services, context, payload),
         "authorize_studio_worktrees" => studio_mcp::authorize_worktrees(services, context, payload),
         "get_file_metadata" => {

@@ -41,7 +41,8 @@ pub fn outstanding(connection: &Connection, run_id: &str) -> Result<Outstanding,
                 "SELECT COUNT(*)
                  FROM orchestration_worker_attempts AS attempt
                  JOIN orchestration_workers AS worker ON worker.id=attempt.worker_id
-                 WHERE worker.run_id=?1 AND attempt.state=?2",
+                 WHERE worker.run_id=?1 AND attempt.state=?2
+                   AND NOT (worker.parent_worker_id IS NULL AND worker.role='orchestrator')",
                 params![run_id, state],
                 |row| row.get(0),
             )

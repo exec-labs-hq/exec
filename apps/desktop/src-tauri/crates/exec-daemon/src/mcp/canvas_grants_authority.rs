@@ -6,6 +6,10 @@ use super::canvas_grants::{capability_id, digest, CanvasGrants};
 use exec_domain::harness_host::runtime::CanvasMcpCapabilityPort;
 
 impl CapabilityAuthority for CanvasGrants {
+    fn permits_loop_run(&self, _scope: &ConversationScope) -> bool {
+        false
+    }
+
     /// Conversation capabilities are not served here.
     fn verify(&self, _token: &str) -> Option<ConversationScope> {
         None

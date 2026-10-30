@@ -44,11 +44,25 @@ impl ArtifactTools {
                 "Tool arguments must be an object.",
             ));
         };
+        let _authority =
+            crate::mcp_effect::enter(&self.app, context, crate::mcp_effect::capture())?;
         let state = self.state()?;
         let grant = resolve_grant(&state, context).map_err(to_tool_error)?;
-        execute(&self.app, &grant, tool, args)
-            .map(ToolOutput::from)
-            .map_err(to_tool_error)
+        if let Some(WireToolContext {
+            principal: WireToolPrincipal::ExternalClient { workspace_path, .. },
+            ..
+        }) = context
+        {
+            if grant.worktree != std::path::Path::new(workspace_path) {
+                return Err(ToolError::new(
+                    ErrorCode::NotAllowed,
+                    "This session's access is not valid.",
+                ));
+            }
+        }
+        let result = execute(&self.app, &grant, tool, args);
+        crate::mcp_effect::check().map_err(to_tool_error)?;
+        result.map(ToolOutput::from).map_err(to_tool_error)
     }
 
     fn state(&self) -> Result<Arc<ArtifactState>, ToolError> {
@@ -70,9 +84,16 @@ fn resolve_grant(
 ) -> Result<ArtifactGrant, ServiceError> {
     let thread_id = context.and_then(|ctx| match &ctx.principal {
         WireToolPrincipal::Conversation { thread_id, .. } => Some(thread_id.as_str()),
-        WireToolPrincipal::Canvas { thread_id, .. } => Some(thread_id.as_str()),
+        WireToolPrincipal::Canvas { thread_id, .. }
+        | WireToolPrincipal::ExternalClient { thread_id, .. } => Some(thread_id.as_str()),
         WireToolPrincipal::LocalUser => None,
     });
+    let conversation_id = context.and_then(|ctx| match &ctx.principal {
+        WireToolPrincipal::Conversation {
+            conversation_id, ..
+        } => Some(conversation_id.as_str()),
+        _ => None,
+    });
     let workspace_path = context.and_then(|ctx| ctx.workspace_path.as_deref());
-    state.authorize_thread_blocking(thread_id, workspace_path)
+    state.authorize_thread_blocking(thread_id, conversation_id, workspace_path)
 }

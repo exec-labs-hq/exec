@@ -33,13 +33,16 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.2"
-zeroize = "1"
 uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 libc = "0.2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+
+# A background read must fail instead of showing a Keychain access prompt.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 
 [dev-dependencies]
 exec-domain = { path = "../exec-domain", features = ["test-support"] }

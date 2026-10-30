@@ -1,9 +1,10 @@
-{"t":"hello","v":3937216245}
+{"t":"hello","v":623439587}
 {"t":"request","id":"req-1","payload":{"op":"inventory.refresh"}}
 {"t":"request","id":"req-1b","payload":{"op":"models.list","harnessId":"codex","threadId":"thread-1","worktreePath":"/Users/example/exec/worktrees/repo/wt-1"}}
 {"t":"request","id":"req-2","payload":{"op":"session.create","sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","worktreePath":"/Users/example/exec/worktrees/repo/wt-1","modelId":"gpt-5-codex"}}
 {"t":"request","id":"req-3","payload":{"op":"session.resume","sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","worktreePath":"/Users/example/exec/worktrees/repo/wt-1","nativeSessionId":"thread_abc"}}
 {"t":"request","id":"req-4","payload":{"op":"session.send","sessionId":"conversation-1","execTurnId":"turn-1","text":"Rename the ledger writer and keep the tests green."}}
+{"t":"request","id":"req-4b","payload":{"op":"session.inject","sessionId":"conversation-1","text":"[Exec message] Focus on store/ledger.rs.","expectedTurnId":"turn-1","interrupt":false}}
 {"t":"request","id":"req-5","payload":{"op":"session.invoke_command","sessionId":"conversation-1","execTurnId":"turn-2","commandId":"codex.review","commandSlash":"/review","argumentText":"HEAD~1"}}
 {"t":"request","id":"req-6","payload":{"op":"session.respond","sessionId":"conversation-1","nativeRequestId":"approval-9","response":{"decision":"approved_once"}}}
 {"t":"request","id":"req-7","payload":{"op":"session.interrupt","sessionId":"conversation-1"}}
@@ -15,11 +16,12 @@
 {"t":"content_response","id":"content-2","ok":true,"payload":{"op":"content.finalized","sessionId":"conversation-1","artifactStreamKey":"stdout:1","artifactId":"artifact-1","byteCount":12,"complete":true}}
 {"t":"content_response","id":"content-3","ok":false,"error":{"code":"internal_error","message":"Exec could not save local output.","retryable":true}}
 {"t":"shutdown"}
-{"t":"ready","v":3937216245,"hostVersion":"harness-host/0.1.0","packs":["codex","pi","claude_code"]}
+{"t":"ready","v":623439587,"hostVersion":"harness-host/0.1.0","packs":["codex","pi","claude_code"]}
 {"t":"response","id":"req-1","ok":true,"payload":{"op":"inventory.refresh","items":[{"harnessId":"codex","displayName":"Codex","tier":"A","detected":true,"version":"0.48.0","readiness":"ready","capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic","executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,"questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},"configuration":[{"id":"executable_path","title":"Codex executable","kind":"executable_path","satisfied":true}],"adapterVersion":"codex-app-server/1.0.0","models":[{"id":"gpt-5-codex","displayName":"GPT-5 Codex","isDefault":true}]}]}}
 {"t":"response","id":"req-1b","ok":true,"payload":{"op":"models.list","harnessId":"codex","models":[{"id":"gpt-5-codex","displayName":"GPT-5 Codex","isDefault":true}]}}
 {"t":"response","id":"req-2","ok":true,"payload":{"op":"session.ready","reused":false,"binding":{"sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","nativeSessionId":"thread_abc","modelId":"gpt-5-codex","worktreePath":"/Users/example/exec/worktrees/repo/wt-1","adapterVersion":"codex-app-server/1.0.0","bindingGeneration":1,"phase":"ready"},"capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic","executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,"questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},"models":[{"id":"gpt-5-codex","displayName":"GPT-5 Codex","isDefault":true}],"commands":[{"id":"codex.review","slash":"/review","title":"Review changes","executable":true}]}}
 {"t":"response","id":"req-4","ok":true,"payload":{"op":"acknowledged","sessionId":"conversation-1"}}
+{"t":"response","id":"req-4b","ok":true,"payload":{"op":"session.injected","sessionId":"conversation-1","injected":true,"delivered":true}}
 {"t":"response","id":"req-8b","ok":true,"payload":{"op":"session.output","sessionId":"conversation-1","text":"{\"lesson\":null}"}}
 {"t":"response","id":"req-9","ok":true,"payload":{"op":"configuration.probe","harnessId":"claude_code","target":{"id":"sign_in","title":"Claude Code sign-in","kind":"sign_in","satisfied":false,"detail":"Sign in with the Claude Code CLI to continue."}}}
 {"t":"response","id":"req-7","ok":false,"error":{"code":"unsupported_capability","message":"This agent cannot stop a task once it has started.","retryable":false}}

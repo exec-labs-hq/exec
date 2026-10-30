@@ -1,5 +1,13 @@
 import type { HarnessContentBlock } from './content.js';
 
+/** Who wrote a ledger item's content, mirroring the ledger's `content_origin` values. */
+export type HarnessContentOrigin =
+  | 'human_provided'
+  | 'harness_generated'
+  | 'repository_derived'
+  | 'external_attachment'
+  | 'system_generated';
+
 export interface HarnessLedgerItem {
   id: string;
   sequence: number;
@@ -14,6 +22,8 @@ export interface HarnessLedgerItem {
   createdAt: number;
   recovered?: boolean;
   postSettlement?: boolean;
+  /** Absent means a person's own words, which is how every item rendered before origins existed. */
+  contentOrigin?: HarnessContentOrigin;
   contentBlocks: HarnessContentBlock[];
   contentBlocksTruncated: boolean;
 }

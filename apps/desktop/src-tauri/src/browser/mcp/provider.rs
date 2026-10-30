@@ -7,7 +7,7 @@
 //! one daemon connection, so a reconnect starts with no agent owning a tab.
 
 use exec_daemon::client::ToolProvider;
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor, ToolOutcome, ToolOutput};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor, ToolOutcome, ToolOutput};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -125,6 +125,7 @@ fn descriptors(schemas: &Value) -> Vec<ToolDescriptor> {
                 scope: None,
                 timeout_ms: Some(TOOL_TIMEOUT_MS),
                 max_in_flight: None,
+                class: ToolClass::Call,
             })
         })
         .collect()

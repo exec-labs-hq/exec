@@ -168,3 +168,65 @@ fn current_epoch_session_lookup_ignores_history_order_and_restore_selection() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn attachment_headers_are_stripped_and_pasted_placeholders_derive_from_real_content() {
+    assert_eq!(
+        derive_conversation_title("Attached 1 file:\nPasted text.txt"),
+        None,
+        "a bare pasted placeholder has no title words of its own"
+    );
+    assert_eq!(
+        derive_conversation_title("Attached 1 file: Pasted text.txt"),
+        None
+    );
+    assert_eq!(
+        derive_conversation_title(
+            "Attached 1 file:\nPasted text.txt\n\nAudit the payment retry backoff logic"
+        ),
+        Some("Audit the payment retry backoff logic".to_string())
+    );
+    assert_eq!(
+        derive_conversation_title(
+            "Attached 1 file:\nPasted text.txt:\nRefactor the orchestration sidebar session rows"
+        ),
+        Some("Refactor the orchestration sidebar session rows".to_string())
+    );
+    assert_eq!(
+        derive_conversation_title("Attached 1 file:\n/Users/dev/project/architecture.md"),
+        Some("architecture.md".to_string())
+    );
+}
+
+#[test]
+fn healing_upgrades_four_word_truncated_thread_titles_from_conversation_title() {
+    let store = crate::store::tests::store_with_conversation();
+    {
+        let connection = store.lock_connection().unwrap();
+        connection
+            .execute(
+                "UPDATE threads SET title = 'Artifact QA. Create a' WHERE id = 'thread-1'",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "UPDATE conversations SET title = 'Artifact QA. Create a complete markdown report…' \
+                 WHERE id = 'conversation-1'",
+                [],
+            )
+            .unwrap();
+        heal_attached_placeholder_titles(&connection).unwrap();
+        let healed_thread_title: String = connection
+            .query_row(
+                "SELECT title FROM threads WHERE id = 'thread-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            healed_thread_title,
+            "Artifact QA. Create a complete markdown report…"
+        );
+    }
+}

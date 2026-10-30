@@ -39,11 +39,9 @@ use crate::wire::{WireCredential, WireShellEffect, WireShellEffectResult};
 use pending::{PendingRegistry, StreamPendingRegistry, SubscriptionRegistry};
 use teardown::ConnectionTeardown;
 
-pub use connect::{connect, connect_delegated, connect_with, ConnectionOptions};
+pub use connect::{connect, connect_with, ConnectionOptions};
 #[cfg(feature = "remote-test-harness")]
-pub use remote::{
-    connect_remote_delegated_test, connect_remote_test, ReconnectingRemoteTestClient,
-};
+pub use remote::{connect_remote_test, ReconnectingRemoteTestClient};
 
 /// A native-shell capability that can provide a short-lived Clerk credential
 /// after the daemon asks for it. Implementations must never persist or log the

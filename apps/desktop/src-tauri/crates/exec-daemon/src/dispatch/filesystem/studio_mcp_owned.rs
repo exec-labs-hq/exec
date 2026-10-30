@@ -7,6 +7,7 @@ use exec_domain::reliability::ServiceError;
 use exec_mcp_protocol::canvas::CANVAS_TOOLS;
 use serde_json::Value;
 
+use super::super::isolated::{self, Isolated};
 use super::super::studio::{require_native, signed_out};
 use crate::dispatch::RequestContext;
 use crate::mcp::TrustedToolCall;
@@ -23,6 +24,8 @@ pub(super) struct Retained {
 pub(super) struct Owned {
     pub(super) thread_id: String,
     pub(super) path: PathBuf,
+    /// Where the tool may read and write: the worktree, and for an isolated one its drafts.
+    pub(super) roots: Vec<PathBuf>,
 }
 
 pub(super) fn identity(value: &str) -> bool {
@@ -63,7 +66,10 @@ pub(super) fn retained(
         .accounts
         .validate(&lease)
         .map_err(|_| signed_out())?;
-    if !services.mcp.authorizes(&record.principal) {
+    if !services
+        .mcp
+        .authorizes_tool(&record.principal, &record.tool)
+    {
         return Err(refused());
     }
     // Starting admits initialize and tool registration only. Every native Canvas effect needs the exact
@@ -102,6 +108,15 @@ pub(super) fn owned(
     call: &Retained,
     only_thread: Option<&str>,
 ) -> Result<Vec<Owned>, ServiceError> {
+    // A worker racing in an isolated worktree owns that one and nothing else, so it
+    // can never name the chat's worktree and write into it.
+    if let Some(isolated) = isolated_of(services, call)? {
+        return Ok(vec![Owned {
+            thread_id: isolated.thread_id,
+            path: isolated.path,
+            roots: isolated.roots,
+        }]);
+    }
     let user = &call.lease.user_id;
     let threads = match only_thread {
         Some(thread) => services
@@ -119,23 +134,49 @@ pub(super) fn owned(
         .store
         .registered_roots(user)
         .map_err(|_| ServiceError::internal())?;
+    let granted_checkout = match &call.context.principal {
+        WireToolPrincipal::ExternalClient { workspace_path, .. } => Some(Path::new(workspace_path)),
+        _ => None,
+    };
     Ok(threads
         .into_iter()
         .take(MAX_WORKTREES)
         .filter_map(|thread| {
             let path = ensure_registered_path(Path::new(&thread.worktree_path), &roots).ok()?;
-            path.is_dir().then_some(Owned {
-                thread_id: thread.id,
-                path,
-            })
+            (path.is_dir() && granted_checkout.is_none_or(|granted| path == granted)).then_some(
+                Owned {
+                    thread_id: thread.id,
+                    roots: vec![path.clone()],
+                    path,
+                },
+            )
         })
         .collect())
+}
+
+/// The isolated worktree the retained call's own conversation works in, if it works in one.
+pub(super) fn isolated_of(
+    services: &Services,
+    call: &Retained,
+) -> Result<Option<Isolated>, ServiceError> {
+    match &call.context.principal {
+        WireToolPrincipal::Conversation {
+            thread_id,
+            conversation_id,
+            ..
+        } => Ok(
+            isolated::resolve(services, &call.lease.user_id, conversation_id)?
+                .filter(|isolated| &isolated.thread_id == thread_id),
+        ),
+        _ => Ok(None),
+    }
 }
 
 pub(super) fn narrowed_thread(principal: &WireToolPrincipal) -> Option<&str> {
     match principal {
         WireToolPrincipal::LocalUser => None,
         WireToolPrincipal::Conversation { thread_id, .. }
-        | WireToolPrincipal::Canvas { thread_id, .. } => Some(thread_id),
+        | WireToolPrincipal::Canvas { thread_id, .. }
+        | WireToolPrincipal::ExternalClient { thread_id, .. } => Some(thread_id),
     }
 }

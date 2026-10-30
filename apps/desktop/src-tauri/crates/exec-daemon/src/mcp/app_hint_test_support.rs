@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use exec_domain::auth_session::{AccountError, AccountLease, AuthSessionPort};
 use exec_mcp_hub::{Hub, Principal, Provider, ToolCall};
-use exec_mcp_protocol::tool::{Effect, ToolDescriptor};
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::json;
 
 use super::{AppChannel, AppTools};
@@ -120,6 +120,7 @@ impl Fixture {
                 scope: None,
                 timeout_ms: None,
                 max_in_flight: None,
+                class: ToolClass::Call,
             })
             .collect();
         tools.attach("conn-1", channel.clone(), catalog, None);

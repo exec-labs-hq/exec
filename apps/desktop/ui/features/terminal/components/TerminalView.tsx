@@ -74,7 +74,9 @@ export function TerminalView({
       }
     : workerOutcome;
   const isWorkerSettled = isWorker && (workerState?.liveness === 'stopped' || workerState?.liveness === 'failed' || workerState?.liveness === 'ready');
-  const isQueuedWorker = isWorker && (!launch.ptyId || workerState?.liveness === 'queued');
+  // A worker with no process yet is queued, unless it already finished: then there is a result to
+  // show, not a queue to wait in.
+  const isQueuedWorker = isWorker && !isWorkerSettled && (!launch.ptyId || workerState?.liveness === 'queued');
 
   const displayName = isAgent
     ? (launch.kind === 'agent' ? launch.agentName : 'Agent Session')

@@ -10,6 +10,7 @@ use super::{descriptor_effect, publish_activity, ActivityState, RUN_ACTIVITY_EVE
 
 fn context(call: &str, principal: WireToolPrincipal) -> WireToolContext {
     WireToolContext {
+        external_owner: None,
         call_id: call.into(),
         principal,
         account: WireToolAccount {
