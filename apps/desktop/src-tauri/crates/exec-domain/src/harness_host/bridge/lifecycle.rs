@@ -123,6 +123,7 @@ impl HarnessHostBridge {
             quarantined_sessions: Mutex::new(HashSet::new()),
             active_turns: Mutex::new(HashMap::new()),
             binding_generations: Mutex::new(HashMap::new()),
+            durable_ready: Mutex::new(HashMap::new()),
             content_worker,
             self_ref: OnceLock::new(),
         });

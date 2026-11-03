@@ -36,16 +36,17 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceTabs: workspace.workspaceTabs,
   });
   const home = useConsoleHomeFlows({
+    userId: root.currentUser?.id ?? null,
+    navigationKey: JSON.stringify([root.route, workspace.activeThreadId]),
     feedback: { busy: shell.repositoryFlowBusy, setBusy: shell.setRepositoryFlowBusy, setError: shell.setRepositoryFlowError },
     home: { seedPendingComposerDraft: root.homeDraft.seedPendingComposerDraft },
-    navigation: { openThreadWorkspace: workspace.openThreadWorkspace },
-    operations: { runOperation: shell.runOperation },
+    navigation: { openThreadWorkspace: workspace.openThreadWorkspace, resolveRepositoryWorktree: shell.resolveRepositoryWorktree },
     readyByConversation: root.harnessReadyByConversation,
     tabs: { setCurrent: workspace.setWorkspaceTabs },
-    terminal: { openTerminalAgentTab: terminal.openTerminalAgentTab },
+    terminal: { openFreshTerminalAgentTab: terminal.openFreshTerminalAgentTab },
     workspace: { setValue: root.setWorkspace },
   });
-  const plans = usePlansAssembly({ root, workspace });
+  const plans = usePlansAssembly({ root, workspace, captureExplicitThreadAction: shell.captureExplicitThreadAction });
   const conversation = useConsoleConversationCore({ root, shell, workspace });
   const lifecycle = useConsoleConversationLifecycle({ conversation, root, shell, workspace });
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });
@@ -90,6 +91,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
   });
   const renderWorkspaceTabStrip = useWorkspaceTabStripRenderer({
+    runExplicitThreadAction: shell.runExplicitThreadAction,
     conversation,
     document,
     terminal,

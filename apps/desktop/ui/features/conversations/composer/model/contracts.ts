@@ -94,7 +94,7 @@ export interface HarnessComposerProps {
     workMode: HomeWorkMode,
     pastedText: readonly PromptPastedTextAttachment[],
     displayText: string,
-  ) => void;
+  ) => void | boolean | Promise<void | boolean>;
   /** The repository-backed Home work mode. Plan is intentionally the default. */
   homeWorkMode?: HomeWorkMode;
   onHomeWorkModeChange?: (workMode: HomeWorkMode) => void;

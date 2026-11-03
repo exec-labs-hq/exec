@@ -1,6 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ChevronDownGlyph,
   ChevronRightGlyph,
@@ -35,7 +35,12 @@ export function SidebarRepositoryGroup({
   onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
 }): React.JSX.Element {
-  const [collapsed, setCollapsed] = useState(true);
+  const ownsActive = activeThreadId !== null && threads.some((thread) => thread.id === activeThreadId);
+  const [collapsed, setCollapsed] = useState(!ownsActive);
+  // Entering an owned worktree expands the group; a manual collapse holds until a different destination enters.
+  useEffect(() => {
+    if (ownsActive) setCollapsed(false);
+  }, [activeThreadId, ownsActive]);
 
   return (
     <div className="mb-0.5">

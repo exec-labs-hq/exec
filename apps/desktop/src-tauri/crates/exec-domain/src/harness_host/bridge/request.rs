@@ -45,6 +45,7 @@ impl HarnessHostBridge {
             .lock()
             .unwrap()
             .remove(session_id);
+        self.shared.durable_ready.lock().unwrap().remove(session_id);
     }
 
     /// Sessions admitted by this exact Host process and not quarantined.

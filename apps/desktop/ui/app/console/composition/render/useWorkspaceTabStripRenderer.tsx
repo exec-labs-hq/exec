@@ -20,6 +20,7 @@ import type { useConsoleRootState } from '../runtime/useConsoleRootState.js';
 import type { useTerminalTabCommands } from '../../../../features/terminal/public.js';
 
 interface WorkspaceTabStripRendererInput {
+  runExplicitThreadAction: (threadId: string, action: () => void) => Promise<void>;
   document: ReturnType<typeof useConsoleDocumentRuntime>;
   conversation: ReturnType<typeof useConsoleConversationCore>;
   terminal: ReturnType<typeof useTerminalTabCommands>;
@@ -75,7 +76,7 @@ function resolveWorkingTabIds(
 }
 
 /** Produces the shared primary/split tab-strip renderer. */
-export function useWorkspaceTabStripRenderer({ conversation, document, terminal, workspace, workspaceCommands, root }: WorkspaceTabStripRendererInput) {
+export function useWorkspaceTabStripRenderer({ conversation, document, terminal, workspace, workspaceCommands, root, runExplicitThreadAction }: WorkspaceTabStripRendererInput) {
   const workerParentLinks = useWorkerParentLinks();
   const activeRun = useThreadRun(workspace.activeThread?.id ?? null);
   const activeConversationId = workspace.activeWorkspaceTab?.kind === 'chat'
@@ -106,7 +107,12 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       tabs={tabs}
       activeId={activeId}
       workingTabIds={resolveWorkingTabIds(tabs, root.harnessConversationStates, currentRun, root.orchestrationRunsByThread)}
-      onActivate={onActivate}
+      onActivate={id => {
+        const tab = tabs.find(item => item.id === id);
+        const threadId = tab && 'threadId' in tab ? tab.threadId : workspace.activeThreadId;
+        if (!threadId) { onActivate(id); return; }
+        void runExplicitThreadAction(threadId, () => onActivate(id));
+      }}
       onClose={document.closeWorkspaceTab}
       onNewTerminal={terminal.createTerminalTab}
       onNewMarkdown={() => void workspaceCommands.createMarkdownTab()}

@@ -2,7 +2,8 @@ import { useCallback, useEffect } from 'react';
 
 import { useLoopWorkspaceRefresh } from '../../../../features/loops/public.js';
 import { onArchiveRestored } from '../../../../platform/tauri/projects/archive-events.js';
-import { useRepositoryFlow, useRepositoryOperation } from '../../../../features/projects/public.js';
+import { useRepositoryFlow, useRepositoryOperation, useRepositoryUserNavigation } from '../../../../features/projects/public.js';
+import { parseConsoleRoute } from '../../model/route.js';
 import { execClerkAppearance } from '../../../../platform/clerk/clerk-appearance.js';
 import { useConfirmLeave } from '../../navigation/public.js';
 import { useConsoleNavigation } from '../../navigation/useConsoleNavigation.js';
@@ -39,12 +40,24 @@ export function useConsoleShellRuntime({ root, workspace }: ConsoleShellRuntimeI
   const quit = useQuitConfirmation();
   const operation = useRepositoryOperation();
   const repositoryFlow = useRepositoryFlow({
+    userId: root.currentUser?.id ?? null,
     confirmLeave,
     goHomeForNewWork: navigation.goHomeForNewWork,
     openThreadWorkspace: workspace.openThreadWorkspace,
     operations: { runOperation: operation.runOperation },
     workspace: { value: root.workspace, setValue: root.setWorkspace },
   });
+  const explicit = useRepositoryUserNavigation(root.workspace.threads, repositoryFlow.setRepositoryFlowError,
+    JSON.stringify([root.currentUser?.id ?? null, root.route, workspace.activeThreadId]));
+  const navigate = (target: string) => {
+    explicit.cancelExplicitThreadActions();
+    navigation.navigate(target);
+  };
+  const navigateExplicitly = (target: string) => {
+    const parsed = parseConsoleRoute(target);
+    if (parsed.kind !== 'thread') { navigate(target); return; }
+    void explicit.runExplicitThreadAction(parsed.threadId, () => navigation.navigateAfterLeaveConfirmed(target), confirmLeave);
+  };
 
   const refreshWorkspace = useLoopWorkspaceRefresh({
     userId: root.currentUser?.id ?? null,
@@ -55,5 +68,8 @@ export function useConsoleShellRuntime({ root, workspace }: ConsoleShellRuntimeI
     if (kind === 'project') refreshWorkspace();
   }), [refreshWorkspace]);
 
-  return { confirmLeave, ...navigation, ...operation, ...quit, ...repositoryFlow };
+  return { confirmLeave, ...navigation, ...operation, ...quit, ...repositoryFlow, ...explicit, navigate, navigateExplicitly,
+    goBack: () => { explicit.cancelExplicitThreadActions(); navigation.goBack(); },
+    goForward: () => { explicit.cancelExplicitThreadActions(); navigation.goForward(); },
+  };
 }

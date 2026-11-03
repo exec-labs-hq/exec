@@ -23,6 +23,10 @@ mod content_abort;
 mod content_close;
 mod content_open;
 mod conversation_create;
+mod conversation_planning;
+mod conversation_request;
+mod conversation_send;
+mod conversation_start;
 mod diagnostics;
 mod document_decisions;
 mod durable_stop;
@@ -73,8 +77,9 @@ pub use canvas_types::{
 };
 pub use conversation_create::{
     create_thread_conversation_with_capability, create_thread_conversation_with_id,
-    send_conversation_text,
 };
+pub use conversation_request::create_requested_conversation;
+pub use conversation_send::send_conversation_text;
 pub use diagnostics::HarnessTranscriptDiagnostics;
 pub use document_decisions::{respond_document_session, DocumentDecision, PendingDocumentDecision};
 pub use durable_stop::{
@@ -196,10 +201,14 @@ impl HarnessRequestDiagnostics for NoHarnessRequestDiagnostics {
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
+mod conversation_request_tests;
+#[cfg(test)]
 mod file_policy_tests;
 #[cfg(test)]
 mod plan_mode_session_tests;
 #[cfg(test)]
 mod resume_capability_tests;
+#[cfg(test)]
+mod startup_cleanup_tests;
 #[cfg(test)]
 mod tests;

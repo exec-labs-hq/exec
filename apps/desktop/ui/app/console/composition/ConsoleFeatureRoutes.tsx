@@ -38,7 +38,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         onNavigate: shell.navigate,
         onConfirmLeave: shell.confirmLeave,
         onNavigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
-        onOpenThread: (threadId) => shell.navigate(`thread:${threadId}`),
+        onOpenThread: (threadId) => shell.navigateExplicitly(`thread:${threadId}`),
         onOpenWorkspace: ports.workspaceCommands.openThreadConversation,
       }}
       notifications={{
@@ -53,7 +53,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
           <PlansPage
             repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
             activeRepositoryId={workspaceRuntime.activeRepository?.id ?? null}
-            onOpenChat={(threadId) => shell.navigate(`thread:${threadId}`)}
+            onOpenChat={(threadId) => shell.navigateExplicitly(`thread:${threadId}`)}
             onOpenPlanFile={plans.openPlanInWorkspace}
           />
         ),

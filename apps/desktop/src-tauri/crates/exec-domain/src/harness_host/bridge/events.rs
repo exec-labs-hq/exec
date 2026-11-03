@@ -310,6 +310,7 @@ impl Shared {
             return;
         }
         generations.insert(session_id.to_owned(), generation);
+        self.durable_ready.lock().unwrap().remove(session_id);
         drop(generations);
         self.quarantined_sessions.lock().unwrap().remove(session_id);
         self.sequences.lock().unwrap().forget_session(session_id);

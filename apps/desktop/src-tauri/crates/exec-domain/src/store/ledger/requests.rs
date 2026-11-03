@@ -28,6 +28,8 @@ pub enum LedgerError {
     UnknownConversation,
     /// The conversation exists but is owned by another user.
     NotOwned,
+    /// An existing chat UUID names a different immutable creation request.
+    CreationRequestConflict,
     /// Content exceeds the ledger's row limits; store an artifact instead.
     TooLarge {
         field: &'static str,
@@ -43,6 +45,10 @@ impl std::fmt::Display for LedgerError {
         match self {
             Self::UnknownConversation => write!(formatter, "unknown conversation"),
             Self::NotOwned => write!(formatter, "conversation belongs to another user"),
+            Self::CreationRequestConflict => write!(
+                formatter,
+                "chat creation request conflicts with an earlier request"
+            ),
             Self::TooLarge { field, bytes } => {
                 write!(formatter, "{field} is {bytes} bytes, over the ledger limit")
             }
@@ -64,6 +70,7 @@ impl LedgerError {
         let reason = match self {
             Self::UnknownConversation => "unknown_conversation".to_owned(),
             Self::NotOwned => "not_owned".to_owned(),
+            Self::CreationRequestConflict => "creation_request_conflict".to_owned(),
             Self::TooLarge { field, bytes } => format!("too_large:{field}:{bytes}"),
             Self::InvalidEvent(message) => format!("invalid_event:{message}"),
             Self::Database(_) => "database".to_owned(),

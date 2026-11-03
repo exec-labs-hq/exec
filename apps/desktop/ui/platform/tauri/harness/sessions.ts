@@ -14,6 +14,7 @@ export const createHarnessSession = (
   harnessId: string,
   modelId?: string | null,
   planningIntent?: string,
+  options?: { purpose?: 'personal'; requestId?: string },
 ): Promise<SessionReadyResult> =>
   isBrowserPreview
     ? unavailable()
@@ -22,6 +23,8 @@ export const createHarnessSession = (
       harness_id: harnessId,
       model_id: modelId ?? null,
       ...(planningIntent === undefined ? {} : { planning_intent: planningIntent }),
+      ...(options?.purpose === undefined ? {} : { purpose: options.purpose }),
+      ...(options?.requestId === undefined ? {} : { request_id: options.requestId }),
     });
 
 export const resumeHarnessSession = (conversationId: string): Promise<SessionReadyResult> =>
@@ -36,6 +39,7 @@ export const sendHarnessText = (
   displayText?: string,
   continuationTicket?: string,
   effort?: string | null,
+  options?: { requestId: string },
 ): Promise<AcknowledgedResult> =>
   isBrowserPreview
     ? unavailable()
@@ -46,6 +50,7 @@ export const sendHarnessText = (
       display_text: displayText,
       continuation_ticket: continuationTicket,
       effort: effort ?? null,
+      ...(options?.requestId === undefined ? {} : { request_id: options.requestId }),
     });
 
 export const interruptHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>

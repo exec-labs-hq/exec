@@ -13,6 +13,8 @@ pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
         "load_workspace"
+            | "repository_resolve_user_navigation"
+            | "repository_record_user_navigation"
             | "collection_repository_sharing_statuses"
             | "collection_enable_repository_sharing"
             | "collection_disable_repository_sharing"
@@ -29,6 +31,9 @@ pub(super) fn dispatch(
     let principal = &context.principal;
     let user = &principal.user_id;
     match name {
+        "repository_resolve_user_navigation" | "repository_record_user_navigation" => {
+            super::repository_navigation::dispatch(services, context, name, payload)
+        }
         "load_workspace" => {
             let args: WorkspaceArgs = decode(payload)?;
             let workspace = services
@@ -85,4 +90,13 @@ struct WorkspaceArgs {
 #[derive(Deserialize)]
 struct RepositoryArgs {
     repository_id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn repository_user_navigation_is_available_through_native_dispatch() {
+        assert!(super::supports("repository_resolve_user_navigation"));
+        assert!(super::supports("repository_record_user_navigation"));
+    }
 }

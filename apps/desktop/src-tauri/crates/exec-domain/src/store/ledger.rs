@@ -29,6 +29,7 @@ mod binding_rows;
 mod bindings;
 pub(crate) mod content_blocks;
 mod conversations;
+mod creation_requests;
 mod current_item_insert;
 mod current_item_upsert;
 mod current_item_validation;
@@ -44,6 +45,7 @@ mod records;
 mod requests;
 mod restoration;
 mod row_decode;
+mod send_requests;
 mod subagent_tasks;
 mod timeline;
 mod timeline_rows;
@@ -72,6 +74,7 @@ pub(crate) use harness_event_outbox::enqueue_harness_event_outbox;
 pub(crate) use hash::content_hash;
 pub use records::*;
 pub use requests::*;
+pub(crate) use send_requests::RequestedSendState;
 pub use subagent_tasks::HarnessSubagentTask;
 
 /// Largest user-visible text one item may hold. Beyond this the caller stores an

@@ -58,6 +58,28 @@ When enabled, the owned workspace response includes active and archived reposito
 worktrees, excluding worktrees currently archiving and soft-deleted records.
 Settings filters this response to archived worktrees; normal hydration remains active-only.
 
+`repository_resolve_user_navigation` accepts strict `{ repository_id: string }` and returns the account's explicitly selected eligible repository worktree or `null`.
+Native ownership, active state, Git worktree root, repository identity and branch are checked before returning a destination.
+An absent, archived, removed or replaced destination never falls back to another worktree.
+`repository_record_user_navigation` accepts strict `{ repository_id: string, thread_id: string }`.
+The authenticated native account and current native timestamp own the write; renderer-supplied identity or timestamp fields are refused.
+It returns `{ userId, repositoryId, lastUserThreadId, selectedAtMs, revision }` and advances the account/project pointer without changing thread activity.
+Only explicit user open, select, send and Continue actions call this writer.
+Workspace hydration, history reads, restores and background worker or ledger updates do not write it.
+Home preserves its captured request while the person explicitly chooses an existing worktree or creates one when resolution returns `null`.
+
+`harness_session_create` and `start_create_worktree` accept an optional canonical UUID `request_id` for an explicit creation attempt.
+Retries reuse the original account, worktree or repository, agent, model, title and planning arguments as appropriate.
+Native compares immutable stored creation arguments and replays a running operation or saved destination; a changed request under the same key fails.
+Callers retain the key while recovering a lost response and allocate a new key for the next deliberate creation.
+Existing callers that omit the key keep their current creation behavior.
+
+`harness_session_send` accepts an optional canonical UUID `request_id` for Home's initial message.
+The owned conversation, text, display text, ordered pasted text and effort options form an immutable fingerprint on the canonical user item.
+An identical retry returns an acknowledgment only when its canonical turn has completed; a pending, failed or unconfirmed turn returns `send_delivery_unconfirmed` without sending again.
+Changed arguments return nonretryable `send_request_conflict`; request-aware sends cannot include a continuation ticket.
+Home opens the saved chat for uncertain delivery and preserves its draft for review. Callers that omit the key keep ordinary distinct-message behavior.
+
 `start_delete_archived_worktree` accepts `{ thread_id: string }` and returns a
 `remove_worktree` operation snapshot. Only the authenticated owner may permanently
 delete an archived repository worktree. Cleanup removes its saved Git references,

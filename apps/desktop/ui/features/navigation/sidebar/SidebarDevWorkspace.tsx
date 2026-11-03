@@ -143,6 +143,7 @@ export function SidebarDevWorkspace({
   const showDiff = Boolean(
     gitDiff && (gitDiff.additions > 0 || gitDiff.deletions > 0),
   );
+  const isSelected = activeThread.id === activeThreadId;
   const canArchive =
     activeThread.id === activeThreadId && Boolean(onRemoveThread);
 
@@ -152,7 +153,9 @@ export function SidebarDevWorkspace({
       {/* Fixed design by @abd (design owner). Please check with him before changing layout, alignment, or icons. */}
       {/* Active Worktree Card (Scaled subordinate to the project row) */}
       <div
-        className="group relative cursor-pointer rounded-sm border border-border/50 bg-card px-2 py-1.5 interactive-card"
+        aria-current={isSelected ? 'page' : undefined}
+        data-selected={isSelected ? 'true' : undefined}
+        className={`group relative cursor-pointer rounded-sm border bg-card px-2 py-1.5 interactive-card ${isSelected ? 'border-ring/60' : 'border-border/50'}`}
         onClick={() => {
           if (activeThread) onNavigate(`thread:${activeThread.id}`);
         }}
@@ -162,7 +165,7 @@ export function SidebarDevWorkspace({
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <LoopWorkspaceSidebarMark thread={activeThread} />
             <GitBranch className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground" />
-            <span className="truncate text-[11px] font-normal text-muted-foreground group-hover:text-foreground">
+            <span className={`truncate text-[11px] group-hover:text-foreground ${isSelected ? 'font-medium text-foreground' : 'font-normal text-muted-foreground'}`}>
               {activeWorktreeName}
             </span>
           </div>

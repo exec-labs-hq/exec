@@ -27,22 +27,9 @@ impl Store {
         input: BeginUserTurn<'_>,
         attachments: &[NewUserAttachment<'_>],
     ) -> Result<i64, LedgerError> {
-        if input.item.id != input.turn.user_item_id
-            || input.item.conversation_id != input.turn.conversation_id
-            || input.item.turn_id.is_some()
-        {
-            return Err(LedgerError::Database(
-                "user item and turn boundary do not match".into(),
-            ));
-        }
         let mut guard = self.lock_connection().map_err(LedgerError::Database)?;
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        append_item_in_transaction(&transaction, &input.item)?;
-        let ordinal = begin_turn_in_transaction(&transaction, &input.turn)?;
-        insert_user_attachments_in_transaction(&transaction, &input.item, attachments)?;
-        if ordinal == 1 {
-            name_conversation_from_first_task(&transaction, &input, attachments)?;
-        }
+        let ordinal = accept_user_turn_in_transaction(&transaction, &input, attachments)?;
         transaction.commit()?;
         Ok(ordinal)
     }

@@ -9,6 +9,7 @@ pub mod backup;
 pub mod checkouts;
 pub mod child_gate;
 pub mod conversations;
+pub(crate) mod creation_requests;
 pub mod data_collection;
 pub mod integrity;
 pub mod ledger;
@@ -37,7 +38,7 @@ pub(crate) use root::workspace_types::{ManagedWorktreePath, RelocatableArtifact}
 pub use root::workspace_types::{
     Repository, StoredTerminalAgent, Thread, ThreadKind, WorkspaceStore,
 };
-pub use root::PublicUser;
+pub use root::{PublicUser, RepositoryUserNavigation};
 
 use root::errors::{db_error, parented_db_error};
 use root::rows::{repository_from_row, thread_from_row};

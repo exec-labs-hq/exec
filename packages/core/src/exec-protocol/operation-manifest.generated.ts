@@ -180,6 +180,8 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'read_file_range', area: 'filesystem', lane: 'unary' },
   { name: 'rename_markdown_file', area: 'filesystem', lane: 'unary' },
   { name: 'rename_workspace_entry', area: 'filesystem', lane: 'unary' },
+  { name: 'repository_record_user_navigation', area: 'store', lane: 'unary' },
+  { name: 'repository_resolve_user_navigation', area: 'store', lane: 'unary' },
   { name: 'resolve_workspace_file_link', area: 'filesystem', lane: 'unary' },
   { name: 'restore_archived_task', area: 'repository_operations', lane: 'unary' },
   { name: 'restore_markdown_file', area: 'filesystem', lane: 'unary' },
@@ -403,6 +405,8 @@ export type CoreOperationName =
   | 'read_file_range'
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
+  | 'repository_record_user_navigation'
+  | 'repository_resolve_user_navigation'
   | 'resolve_workspace_file_link'
   | 'restore_archived_task'
   | 'restore_markdown_file'
@@ -607,6 +611,8 @@ export type UnaryOperationName =
   | 'read_file_range'
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
+  | 'repository_record_user_navigation'
+  | 'repository_resolve_user_navigation'
   | 'resolve_workspace_file_link'
   | 'restore_archived_task'
   | 'restore_markdown_file'

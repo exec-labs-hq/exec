@@ -20,6 +20,8 @@ pub(super) struct Shared {
     pub(super) quarantined_sessions: Mutex<HashSet<String>>,
     pub(super) active_turns: Mutex<HashMap<String, String>>,
     pub(super) binding_generations: Mutex<HashMap<String, i64>>,
+    /// Only successful durable bindings; removed with the live attachment.
+    pub(super) durable_ready: Mutex<HashMap<String, protocol::SessionReadyResult>>,
     pub(super) content_worker: ContentWorker,
     pub(super) self_ref: OnceLock<std::sync::Weak<Shared>>,
 }

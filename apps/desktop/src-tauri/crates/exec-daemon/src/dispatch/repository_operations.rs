@@ -103,6 +103,7 @@ pub(super) fn dispatch(
                     services.visible_roots.clone(),
                     args.repository_id,
                     args.title,
+                    args.request_id,
                     services.store.clone(),
                     user_id,
                 ),
@@ -264,6 +265,8 @@ struct ScaffoldArgs {
 struct CreateWorktreeArgs {
     repository_id: String,
     title: String,
+    #[serde(default)]
+    request_id: Option<String>,
 }
 
 #[derive(Deserialize)]

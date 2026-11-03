@@ -9,6 +9,7 @@ import { placeLibraryTab } from '../model/place-tab.js';
 import { resolveLibraryTab } from './resolve-library-tab.js';
 
 export interface LibraryOpenPorts {
+  recordThreadUse?: (threadId: string) => Promise<void>;
   userId: string | null;
   route: string;
   activeThreadIdRef: { current: string | null };
@@ -69,6 +70,8 @@ export function useLibraryOpen(ports: LibraryOpenPorts) {
       const unloaded = (existing?.kind === 'edit' && existing.content === null)
         || (existing?.kind === 'markdown' && existing.path !== null && existing.metadata === null);
       const tab = existing && !unloaded ? existing : await resolveLibraryTab(item, ownerId);
+      if (!current()) return;
+      await latest.current.recordThreadUse?.(ownerId);
       if (!current()) return;
       const destination = latest.current;
       const sameThread = destination.activeThreadIdRef.current === ownerId;
@@ -134,6 +137,8 @@ export function useLibraryOpen(ports: LibraryOpenPorts) {
     const current = () => mounted.current && request.current === ticket && scope.current === capturedScope;
     try {
       if (!(await latest.current.confirmLeave()) || !current()) return;
+      await latest.current.recordThreadUse?.(ownerId);
+      if (!current()) return;
       const destination = latest.current;
       const sameThread = destination.activeThreadIdRef.current === ownerId;
       const previousSplit = sameThread ? destination.workspaceSplit ?? null : null;

@@ -714,6 +714,8 @@
         "read_file_range",
         "rename_markdown_file",
         "rename_workspace_entry",
+        "repository_record_user_navigation",
+        "repository_resolve_user_navigation",
         "resolve_workspace_file_link",
         "restore_archived_task",
         "restore_markdown_file",
@@ -860,6 +862,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "107825e8a7b78162faf0abb51a3e83a10b5668b64a48e43e42a47782db411100",
-  "x-protocol-version": 276309480
+  "x-protocol-hash": "8af8af61cb20c808d5855e681b8f72721be0d9c520a7f04263e31cb8e4fcd361",
+  "x-protocol-version": 2331553633
 }

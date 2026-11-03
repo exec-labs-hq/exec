@@ -4,20 +4,23 @@ import type { Repository, Thread, Workspace } from '../../../entities/workspace/
 import { pickFolder } from '../../../platform/tauri/projects/picker.js';
 import {
   startClone,
-  startCreateThreadWorktree,
   startRegisterRepository,
   startScaffold,
 } from '../../../platform/tauri/projects/starts.js';
 import { getRepositoryDefaults } from '../../../platform/tauri/projects/workspace.js';
 import { errorMessage, type OperationSnapshot } from '../../../platform/tauri/operations.js';
+import { recordRepositoryUserNavigation } from '../../../platform/tauri/projects/navigation.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
 import { useRepositoryFlowFeedback } from './useRepositoryFlowFeedback.js';
+import { useRepositoryWorktreeChoice } from './useRepositoryWorktreeChoice.js';
+import type { RepositoryWorktreeChoice } from '../model/repository-worktree-choice.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 
 export type RepositoryAction = 'open' | 'github' | 'quick-start';
 
 export interface UseRepositoryFlowOptions {
+  userId: string | null;
   confirmLeave: () => Promise<boolean>;
   goHomeForNewWork: (repositoryId?: string | null) => void;
   openThreadWorkspace: (threadId: string, fresh?: boolean) => void;
@@ -31,6 +34,8 @@ export interface UseRepositoryFlowOptions {
 }
 
 export interface RepositoryFlow {
+  resolveRepositoryWorktree: (repositoryId: string, title?: string, signal?: AbortSignal) => Promise<Thread | null>;
+  worktreeChoice: RepositoryWorktreeChoice | null;
   repositoryAction: RepositoryAction | null;
   repositoryDefaultsRoot: string;
   repositoryFlowBusy: boolean;
@@ -54,6 +59,7 @@ export interface RepositoryFlow {
 /** Owns repository import/open intent, but never creates work from an import. */
 export function useRepositoryFlow(options: UseRepositoryFlowOptions): RepositoryFlow {
   const [repositoryAction, setRepositoryAction] = useState<RepositoryAction | null>(null);
+  const destination = useRepositoryWorktreeChoice(options);
   const [repositoryDefaultsRoot, setRepositoryDefaultsRoot] = useState('');
   const feedback = useRepositoryFlowFeedback();
   const { repositoryFlowError, setRepositoryFlowError } = feedback;
@@ -103,19 +109,16 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
   }, [options]);
 
   const openRepositoryWithThread = useCallback(async (repository: Repository): Promise<void> => {
-    const existing = options.workspace.value.threads
-      .filter((thread) => thread.repositoryId === repository.id)
-      .sort((left, right) => right.lastActive - left.lastActive)[0];
-    const thread: Thread = existing ?? await options.operations.runOperation(
-      await startCreateThreadWorktree(repository.id, ''),
-    );
+    const thread = await destination.resolveRepositoryWorktree(repository.id);
+    if (!thread) return;
+    await recordRepositoryUserNavigation(repository.id, thread.id);
     options.workspace.setValue((current) => ({
       ...current,
       repositories: [repository, ...current.repositories.filter((item) => item.id !== repository.id)],
       threads: [thread, ...current.threads.filter((item) => item.id !== thread.id)],
     }));
-    options.openThreadWorkspace(thread.id, !existing);
-  }, [options]);
+    options.openThreadWorkspace(thread.id, false);
+  }, [destination, options]);
 
   const openLocalRepository = useCallback(async (): Promise<void> => {
     setRepositoryFlowError(null);
@@ -146,6 +149,7 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
   const browseScaffoldParent = useCallback(() => pickFolder('Choose parent folder'), []);
 
   return {
+    ...destination,
     repositoryAction,
     repositoryDefaultsRoot,
     repositoryFlowBusy,

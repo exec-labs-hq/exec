@@ -39,7 +39,7 @@ interface UseComposerSubmissionOptions {
     workMode: 'plan' | 'free-flow' | 'loop',
     pastedText: readonly PromptPastedTextAttachment[],
     displayText: string,
-  ) => void;
+  ) => void | boolean | Promise<void | boolean>;
   onContextConsumed?: () => void;
   onInvokeCommand: (conversationId: string, commandId: string, commandSlash: string, argumentText: string | null) => Promise<void>;
   onSubmitText: (text: string, pastedText: readonly PromptPastedTextAttachment[], displayText: string, ready: SessionReadyResult, effort: string | null) => Promise<void>;
@@ -124,12 +124,13 @@ export function useComposerSubmission({
       }
       if (hasPendingSwitch) clearPendingSwitch();
       if (captureMode) {
-        onCapture?.(
+        const accepted = await onCapture?.(
           terminalAgent ? formatAttachmentsForSubmit(attachments, withCtx) : pathAttachmentText,
           homeWorkMode,
           terminalAgent ? [] : pastedText,
           displayText,
         );
+        if (accepted === false) return;
         clearDraft();
         onContextConsumed?.();
         return;

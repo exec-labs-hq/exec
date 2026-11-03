@@ -94,6 +94,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         },
         onEnsureSession: composer.ensureHarnessSession,
         onSubmitText: async (...args) => {
+          await shell.recordThreadUse(args[3].binding.threadId);
           await canvasComposer.saveBeforeSend();
           return composer.submitHarnessText(...args);
         },
@@ -131,8 +132,14 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         onOpenAgentSettings: () => shell.navigate('settings:agents'),
         destination: conversation.promptDestination,
         terminalAgents: conversation.promptTerminalAgents,
-        onSubmitToTerminalAgent: workspaceCommands.submitTerminalAgentPrompt,
-        onSubmitToTerminalTab: workspaceCommands.submitTerminalTabPrompt,
+        onSubmitToTerminalAgent: async (...args) => {
+          if (workspace.activeThread) await shell.recordThreadUse(workspace.activeThread.id);
+          await workspaceCommands.submitTerminalAgentPrompt(...args);
+        },
+        onSubmitToTerminalTab: async (...args) => {
+          await shell.recordThreadUse(args[0].threadId);
+          await workspaceCommands.submitTerminalTabPrompt(...args);
+        },
       }}
     />
   );

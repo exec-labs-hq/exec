@@ -227,6 +227,11 @@ where
 
 pub(crate) fn ledger_error(error: LedgerError) -> ServiceError {
     match error {
+        LedgerError::CreationRequestConflict => ServiceError::new(
+            crate::store::creation_requests::CREATION_REQUEST_CONFLICT,
+            "This chat request changed. Start a new chat.",
+            false,
+        ),
         LedgerError::UnknownConversation | LedgerError::NotOwned => ServiceError::new(
             "conversation_unavailable",
             "This coding conversation is no longer available.",
