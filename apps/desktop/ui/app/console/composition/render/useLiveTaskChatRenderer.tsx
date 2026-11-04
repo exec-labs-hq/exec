@@ -38,6 +38,8 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
     return task && task.conversationId === conversationId && task.scopeId ? task.scopeId : null;
   };
   return (conversationId: string): React.JSX.Element => {
+    const task = conversation.activeTask?.conversationId === conversationId ? conversation.activeTask : null;
+    const snapshot = conversation.activeTaskSnapshot?.binding.id === conversationId ? conversation.activeTaskSnapshot : undefined;
     const taskThreadId = () => taskThreadIdFor(conversationId);
     const resolver = createPersonalResourceResolver({ open: openPersonalResource, browserOpen: browserTaskOpen, releaseBrowser: releaseTaskBrowserAdmissions }, taskThreadId);
     return (
@@ -61,11 +63,13 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
           return savePersonalResource({ threadId, ...args });
         },
       })(entry, context)}
-      purpose={conversation.activeTask?.purpose}
-      taskKnown={conversation.activeTask !== null}
+      // The list is paginated metadata. An already opened conversation remains readable
+      // when it is outside that page; unknown metadata uses the personal privacy filter.
+      purpose={task ? task.purpose : 'personal'}
+      taskKnown={task !== null || snapshot !== undefined}
       conversationId={conversationId}
       onCompose={onCompose(conversationId)}
-      initialSnapshot={conversation.activeTaskSnapshot}
+      initialSnapshot={snapshot}
       resumeState={root.conversationResumeStates[conversationId]}
       worktreePath={workspace.activeThread?.worktreePath ?? null}
       bottomInset={conversation.composerClearance.height + conversation.composerClearance.gap}
