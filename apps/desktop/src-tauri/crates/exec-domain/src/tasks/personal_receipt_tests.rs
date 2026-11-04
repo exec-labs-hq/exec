@@ -5,14 +5,14 @@ use crate::store::ledger::NewConversationBinding;
 use crate::store::orchestration::message_fixture::{swarm, Swarm, NOW};
 use serde_json::Value;
 
-struct Fixture {
-    tree: Swarm,
-    tasks: TaskService,
-    folder: std::path::PathBuf,
+pub(super) struct Fixture {
+    pub(super) tree: Swarm,
+    pub(super) tasks: TaskService,
+    pub(super) folder: std::path::PathBuf,
     _root: tempfile::TempDir,
 }
 
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let tree = swarm();
     let root = tempfile::tempdir().unwrap();
     let tasks = TaskService::new(root.path().join("scopes")).unwrap();
@@ -54,7 +54,7 @@ fn fixture() -> Fixture {
     }
 }
 
-fn report(f: &Fixture, source: ResultSource, artifacts: &[&str]) {
+pub(super) fn report(f: &Fixture, source: ResultSource, artifacts: &[&str]) {
     let mut message = f.tree.message(
         &f.tree.a,
         &f.tree.root,
@@ -68,7 +68,7 @@ fn report(f: &Fixture, source: ResultSource, artifacts: &[&str]) {
     f.tree.send(&message);
 }
 
-fn worker(f: &Fixture, active: bool) -> Value {
+pub(super) fn worker(f: &Fixture, active: bool) -> Value {
     let run = if active {
         f.tasks
             .read_active_orchestrations(&f.tree.store, "user-1", NOW + 1)

@@ -116,4 +116,19 @@ describe('StopConfirmationDialog', () => {
     expect(buttons.map((button) => button.disabled)).toEqual([true, true]);
     expect(host.textContent).toContain('Stopping...');
   });
+
+  it('renders an explicit copy variant and keeps the default project copy when none is given', async () => {
+    const copy = { title: 'Stop this work?', paragraphs: ['Custom line.'], actionLabel: 'Stop work', pendingActionLabel: 'Stopping...' };
+    const render = (variant?: typeof copy) => act(async () => root.render(
+      <StopConfirmationDialog preview={workerPreview} targetTitle="Research worker" checking={false} pending={false} error={null}
+        canConfirm needsPreviewRefresh={false} onCancel={vi.fn()} onConfirm={vi.fn()} {...(variant ? { copy: variant } : {})} />));
+    await render(copy);
+    expect(host.textContent).toContain('Stop this work?');
+    expect(host.textContent).toContain('Custom line.');
+    expect(host.textContent).not.toContain('Stop worker?');
+    expect(host.querySelector('button[type="submit"]')?.textContent).toBe('Stop work');
+    await render();
+    expect(host.textContent).toContain('Stop worker?');
+    expect(host.textContent).toContain('Its parent orchestrator will be notified.');
+  });
 });

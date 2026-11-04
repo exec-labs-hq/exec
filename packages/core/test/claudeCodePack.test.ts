@@ -748,3 +748,29 @@ function message(value: Record<string, unknown>): SDKMessage {
 function flush(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
+
+test('Claude Code V2 keeps delegate worker refs beside a spilled delegate result', async () => {
+  const events: Recorded[] = [];
+  const harness = setup(undefined, recordingV2Sink(events));
+  const ready = await harness.adapter.create({
+    sessionId: 'conversation-delegate', bindingGeneration: 1, threadId: 'thread-1',
+    worktreePath: WORKTREE, transcriptProtocol: 'v2',
+  });
+  await harness.adapter.send(ready.session, 'Delegate');
+  events.length = 0;
+  harness.query.emit(message({
+    type: 'assistant', uuid: 'assistant-d',
+    message: { content: [{ type: 'tool_use', id: 'tool-d', name: 'mcp__exec__orchestration_delegate', input: { items: [] } }] },
+  }));
+  const text = JSON.stringify({ receipts: [{ workerId: 'w_1', state: 'starting' }], pad: 'x'.repeat(200_000) });
+  harness.query.emit(message({
+    type: 'user',
+    message: { content: [{ type: 'tool_result', tool_use_id: 'tool-d', content: [{ type: 'text', text }] }] },
+  }));
+  await flush();
+  const done = events.map((e) => e.event).filter((e) => e.kind === 'item_upsert' && e.revision === 1).pop();
+  if (done?.kind !== 'item_upsert') assert.fail('expected completed tool upsert');
+  const block = done.blocks.find((b) => b.semanticType === 'personal.delegation.refs');
+  assert.deepEqual(block?.storage, { kind: 'inline_json', value: { workerIds: ['w_1'] } });
+  await harness.adapter.close(ready.session);
+});

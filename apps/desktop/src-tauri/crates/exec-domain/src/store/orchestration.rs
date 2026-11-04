@@ -76,7 +76,10 @@ mod worker_view;
 mod worktree_ledger;
 
 pub(crate) use personal_receipts::PersonalResult;
-pub use personal_receipts::{PersonalReceiptStatus, PersonalReportSource, PersonalWorkerReceipt};
+pub use personal_receipts::{
+    PersonalReceiptStatus, PersonalReportSource, PersonalResource, PersonalResourceKind,
+    PersonalResourceState, PersonalWorkerReceipt,
+};
 pub use personal_waits::{PersonalWaitKind, PersonalWaitingOn};
 
 #[cfg(test)]

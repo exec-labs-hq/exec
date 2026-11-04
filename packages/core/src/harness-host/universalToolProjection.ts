@@ -17,6 +17,7 @@ import {
   prepareTextBlock,
   type PreparedContentBlock,
 } from './transcriptV2.js';
+import { delegationRefsBlocks } from './delegationRefs.js';
 
 /** Generic argument-carrying keys, in the order a reader would expect one. */
 const INPUT_KEYS = [
@@ -145,5 +146,6 @@ export function universalToolBlocks(
       'details', 'tool.details', projection.details, revision, SLOT_ORDINAL.details, 'Details',
     ));
   }
+  blocks.push(...delegationRefsBlocks(projection.identity?.tool, projection.output?.value, revision));
   return blocks;
 }

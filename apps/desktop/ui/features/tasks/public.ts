@@ -18,3 +18,7 @@ export type {
   TaskComposerRuntimeProps,
 } from './components/TaskComposer.js';
 export type { ActiveTaskSelection } from './model/selectActiveTask.js';
+export type {
+  PersonalResourceOpenPort,
+  PersonalResourceOpenRequest,
+} from './model/personal-types.js';

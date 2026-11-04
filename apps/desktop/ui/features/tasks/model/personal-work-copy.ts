@@ -1,4 +1,5 @@
 import type { WorkerView } from '../../orchestration/public.js';
+import type { PersonalTone } from './personal-types.js';
 
 function resultCopy(worker: WorkerView): string {
   if (worker.latestReportSource === 'fallback') return 'Finished without a report';
@@ -33,4 +34,14 @@ export function personalWorkCopy(worker: WorkerView): string {
     case 'ready': return resultCopy(worker);
     default: return 'Working';
   }
+}
+
+/** Tone follows the closed label, so state and colour cannot drift apart. */
+export function personalWorkTone(worker: WorkerView): PersonalTone {
+  const label = personalWorkCopy(worker);
+  if (label === 'Could not finish') return 'danger';
+  if (['Needs your answer', 'Partly finished', 'Work was interrupted'].includes(label)) return 'warning';
+  if (label === 'Ready') return 'success';
+  if (['Stopped', 'Queued', 'Finished without a report'].includes(label) || label.startsWith('Waiting')) return 'neutral';
+  return 'active';
 }

@@ -61,12 +61,12 @@ mod termination;
 mod transport;
 mod types;
 mod wire;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use scripted_test_support::scripted_recording_bridge;
+#[cfg(feature = "test-support")]
+pub(crate) use scripted_test_support::scripted_recording_bridge_with_efforts;
 #[cfg(test)]
 pub(crate) use scripted_test_support::{scripted_ready_bridge, scripted_response_bridge};
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) use scripted_test_support::{
-    scripted_recording_bridge, scripted_recording_bridge_with_efforts,
-};
 
 pub use discovery::resolve_core_root;
 pub use lifecycle::HarnessHostBridge;

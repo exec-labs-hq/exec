@@ -7,6 +7,7 @@
  * only a user's explicit approval to `canUseTool`.
  */
 
+import { delegationRefsBlocks } from '../../delegationRefs.js';
 import { attachClaudeCustomMcp, usesPrivateClaudeMcp } from './customMcp.js';
 
 import { spawn } from 'node:child_process';
@@ -760,6 +761,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
               'Output',
               storableToolOutputRelation(snapshot?.name),
             ),
+            ...(block.is_error === true ? [] : delegationRefsBlocks(snapshot?.name, block.content, 1)),
           ];
           await this.emitDurable(session, `upsert:tool/${block.tool_use_id}:1`, itemUpsert({
             canonicalKey: `tool/${block.tool_use_id}`,

@@ -152,6 +152,7 @@ pub(super) fn core_domain_goldens() -> Value {
         run_id: "orch-run-1".into(),
         thread_id: "wt-main".into(),
         parent_conversation_id: Some("conv-main".into()),
+        personal_resources: Vec::new(),
         external_session_id: None,
         external_client_label: None,
         external_connection_state: None,

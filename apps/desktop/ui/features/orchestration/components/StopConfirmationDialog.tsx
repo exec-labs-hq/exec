@@ -3,7 +3,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 
 import { Modal } from '../../../components/Modal.js';
 import type { StopPreview } from '../model/contracts.js';
-import { stopConfirmationCopy } from '../model/stop-confirmation.js';
+import { stopConfirmationCopy, type StopConfirmationCopy } from '../model/stop-confirmation.js';
 
 export interface StopConfirmationDialogProps {
   preview: StopPreview | null;
@@ -15,6 +15,8 @@ export interface StopConfirmationDialogProps {
   needsPreviewRefresh: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  /** Optional wording variant for a surface with its own vocabulary. Project copy is the default. */
+  copy?: StopConfirmationCopy;
 }
 
 /** Accessible, scope-specific confirmation for a daemon-owned stop preview. */
@@ -28,9 +30,10 @@ export function StopConfirmationDialog({
   needsPreviewRefresh,
   onCancel,
   onConfirm,
+  copy: copyOverride,
 }: StopConfirmationDialogProps): React.JSX.Element | null {
   if (!preview) return null;
-  const copy = stopConfirmationCopy(preview, targetTitle);
+  const copy = copyOverride ?? stopConfirmationCopy(preview, targetTitle);
 
   return (
     <Modal

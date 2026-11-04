@@ -328,6 +328,10 @@ pub struct RunView {
     pub created_at_ms: i64,
     pub workers: Vec<WorkerView>,
     pub receipts: Vec<DelegationReceiptView>,
+    /// Task-level Artifact and Canvas manifests discovered natively in the Task folder. The
+    /// worker association is unproven, so no worker owns an entry here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub personal_resources: Vec<super::personal_receipts::PersonalResource>,
     /// Set when autonomous progress has stopped and is waiting for a person
     /// to approve continuing. `None` while the run is progressing normally.
     pub wakes_paused_at_ms: Option<i64>,

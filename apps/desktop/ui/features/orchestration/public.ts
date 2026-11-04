@@ -11,6 +11,7 @@ export { OrchestrationContextBar } from './components/OrchestrationContextBar.js
 export { OrchestrationContextBarHost } from './components/OrchestrationContextBarHost.js';
 export { ContextDetailModal } from './components/ContextDetailModal.js';
 export { StopConfirmationDialog } from './components/StopConfirmationDialog.js';
+export type { StopConfirmationCopy } from './model/stop-confirmation.js';
 export { OrchestrationTreePanel } from './components/OrchestrationTreePanel.js';
 export { OrchestrationPanelSlot } from './components/OrchestrationPanelSlot.js';
 export { TreeRow } from './components/TreeRow.js';
@@ -96,4 +97,5 @@ export {
   type WorkerDigest,
   type WorkerDigestPage,
 } from './api/workers.js';
-export type { PersonalWorkerReceipt } from './model/personal-receipt.js';
+export type { PersonalResource, PersonalWorkerReceipt } from './model/personal-receipt.js';
+export type { OrchestrationMessage } from './model/message.js';

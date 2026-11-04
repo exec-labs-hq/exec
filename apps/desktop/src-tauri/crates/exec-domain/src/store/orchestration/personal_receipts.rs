@@ -22,6 +22,34 @@ pub enum PersonalReportSource {
     Fallback,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonalResourceKind {
+    File,
+    Document,
+    Artifact,
+    Canvas,
+    Browser,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonalResourceState {
+    Saved,
+    Draft,
+}
+
+/// Descriptor authority only: an id to look up natively under the owned Task, never a path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalResource {
+    pub resource_id: String,
+    pub kind: PersonalResourceKind,
+    pub title: String,
+    pub version: String,
+    pub state: PersonalResourceState,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonalWorkerReceipt {
@@ -31,6 +59,12 @@ pub struct PersonalWorkerReceipt {
     pub status: PersonalReceiptStatus,
     pub declared_artifacts: usize,
     pub resolved_artifacts: usize,
+    /// Resolved results and discovered manifests, kept even when the work did not fully finish.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<PersonalResource>,
+    /// Bounded display names of declared results that did not resolve, never paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_artifacts: Vec<String>,
 }
 
 pub(crate) struct PersonalResult {

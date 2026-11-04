@@ -1,4 +1,4 @@
-import type { PersonalWorkerReceipt } from './personal-receipt.js';
+import type { PersonalResource, PersonalWorkerReceipt } from './personal-receipt.js';
 
 /**
  * Renderer contracts for native-managed delegation.
@@ -135,6 +135,8 @@ export interface RunView {
   workers: WorkerView[];
   // Optional while a renderer connected to an earlier daemon is upgraded.
   receipts?: DelegationReceiptView[];
+  /** Task-level Artifact and Canvas manifests found natively; no worker association is proven. */
+  personalResources?: PersonalResource[];
   /**
    * Set when autonomous progress has stopped and is waiting for a person.
    * Optional for the same upgrade reason.

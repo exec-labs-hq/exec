@@ -2,58 +2,18 @@
 use std::path::Path;
 
 use exec_domain::reliability::ServiceError;
-use serde::{Deserialize, Serialize};
 
 use super::files::{directory, invalid, read_bytes, unavailable, write_checked_file};
 
-pub(crate) const MANIFEST_FILE: &str = "artifact.json";
-pub(crate) const VERSIONS_FILE: &str = "versions.json";
-const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
-/// 50 versions of 64 paths at 256 bytes each is about 0.8 MiB; leave headroom for summaries.
-const MAX_VERSIONS_BYTES: usize = 2 * 1024 * 1024;
+use exec_domain::manifests::artifact::{
+    manifest_is_valid, version_id_number, versions_log_is_valid, MAX_MANIFEST_BYTES,
+    MAX_VERSIONS_BYTES,
+};
+pub(crate) use exec_domain::manifests::artifact::{
+    ArtifactManifest, ArtifactVersionRecord, ArtifactVersionsLog, MANIFEST_FILE, VERSIONS_FILE,
+};
 const MAX_SUMMARY_LINES: usize = 8;
 const MAX_SUMMARY_LINE_CHARS: usize = 200;
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ArtifactManifest {
-    pub(crate) schema: u32,
-    pub(crate) id: String,
-    pub(crate) title: String,
-    pub(crate) slug: String,
-    pub(crate) entry: Option<String>,
-    pub(crate) created_at: String,
-    pub(crate) updated_at: String,
-    pub(crate) current_version: u32,
-    pub(crate) files: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ArtifactVersionRecord {
-    pub(crate) id: String,
-    pub(crate) number: u32,
-    pub(crate) created_at: String,
-    pub(crate) summary: Vec<String>,
-    pub(crate) entry: String,
-    pub(crate) files: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ArtifactVersionsLog {
-    pub(crate) versions: Vec<ArtifactVersionRecord>,
-}
-
-pub(crate) fn is_valid_artifact_id(value: &str) -> bool {
-    value.len() <= 128
-        && value.strip_prefix("art_").is_some_and(|tail| {
-            !tail.is_empty()
-                && tail.bytes().all(|byte| {
-                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b'-'
-                })
-        })
-}
 
 pub(crate) fn new_artifact_id() -> String {
     format!("art_{}", uuid::Uuid::new_v4())
@@ -67,11 +27,7 @@ pub(crate) fn read_manifest(dir: &Path) -> Result<ArtifactManifest, ServiceError
     let bytes = read_bytes(dir, Path::new(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
     let manifest: ArtifactManifest =
         serde_json::from_slice(&bytes).map_err(|_| invalid("Invalid artifact manifest."))?;
-    if manifest.schema != 1
-        || !is_valid_artifact_id(&manifest.id)
-        || manifest.title.trim().is_empty()
-        || manifest.title.chars().count() > 256
-    {
+    if !manifest_is_valid(&manifest) {
         return Err(invalid("Artifact manifest failed validation."));
     }
     Ok(manifest)
@@ -97,21 +53,15 @@ pub(crate) fn read_versions_required(
     let bytes = read_bytes(wiring_dir, Path::new(VERSIONS_FILE), MAX_VERSIONS_BYTES)?;
     let log: ArtifactVersionsLog =
         serde_json::from_slice(&bytes).map_err(|_| invalid("Invalid artifact versions log."))?;
-    for record in &log.versions {
-        validate_version_id(&record.id)?;
-        if record.id != format!("v{}", record.number) {
-            return Err(invalid("Invalid artifact version number."));
-        }
+    if !versions_log_is_valid(&log) {
+        return Err(invalid("Invalid artifact version number."));
     }
     Ok(log)
 }
 
 /// Persisted IDs are untrusted repository input, including on cleanup paths.
 fn validate_version_id(value: &str) -> Result<(), ServiceError> {
-    let number = value
-        .strip_prefix('v')
-        .and_then(|tail| tail.parse::<u32>().ok());
-    if !number.is_some_and(|number| number > 0 && value == format!("v{number}")) {
+    if version_id_number(value).is_none() {
         return Err(invalid("Invalid artifact version id."));
     }
     Ok(())

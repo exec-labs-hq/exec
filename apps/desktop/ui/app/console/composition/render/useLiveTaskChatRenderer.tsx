@@ -19,7 +19,8 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace 
       taskKnown={conversation.activeTask !== null}
       conversationId={conversationId}
       onCompose={(text) => {
-        conversation.postComposerDraftRequest({ targetTabId: conversationId, text, replace: true });
+        // Without `replace`, an unsent draft is kept and the text is only prefilled into an empty one.
+        conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
         conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
       }}
       initialSnapshot={conversation.activeTaskSnapshot}
