@@ -13,13 +13,17 @@ impl Store {
         let connection = self.lock_connection()?;
         let thread_id: Option<String> = connection
             .query_row(
-                "SELECT thread.id \
+                &format!(
+                    "SELECT thread.id \
                  FROM conversations AS conversation \
                  JOIN threads AS thread ON thread.id = conversation.thread_id \
                  WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
                    AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
                    AND thread.user_id = ?2 AND thread.kind = 'task' \
-                   AND thread.state = 'active' AND thread.deleted_at IS NULL",
+                   AND thread.state = 'active' AND thread.deleted_at IS NULL \
+                   AND {}",
+                    super::VISIBLE_TASK_CONVERSATION_SQL
+                ),
                 params![conversation_id, user_id],
                 |row| row.get(0),
             )

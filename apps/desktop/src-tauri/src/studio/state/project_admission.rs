@@ -15,7 +15,19 @@ pub(super) fn admit(
                 false,
             ));
         }
-        return Ok(existing.clone());
+        let changed = existing.grant.read_only != project.grant.read_only
+            || existing.grant.worktree != project.grant.worktree
+            || existing.grant.roots != project.grant.roots
+            || existing.wiring_dir != project.wiring_dir
+            || existing.blob_dir != project.blob_dir
+            || existing.root != project.root;
+        if !changed {
+            return Ok(existing.clone());
+        }
+        if !existing.idle() {
+            return Err(errors::busy());
+        }
+        projects.remove(&project.id);
     }
     if projects.len() >= 12 {
         let idle = projects

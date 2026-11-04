@@ -14,8 +14,8 @@ import { useDocumentPaneWidth } from './hooks/useDocumentPaneWidth.js';
 import type { DocumentViewProps } from './model/contracts.js';
 import { formatFromPath } from './model/format.js';
 
-export function DocumentView({ path, oversizeText = false }: DocumentViewProps): React.JSX.Element {
-  const { state, reload } = useDocumentCapability(path);
+export function DocumentView({ path, personal, displayName, oversizeText = false }: DocumentViewProps): React.JSX.Element {
+  const { state, reload } = useDocumentCapability(path, personal);
   const { paneRef, paneWidth } = useDocumentPaneWidth();
   const [zoomMode, setZoomMode] = useState<PdfZoomMode>({ kind: 'fitWidth' });
   const [resolvedScale, setResolvedScale] = useState(1);
@@ -35,7 +35,8 @@ export function DocumentView({ path, oversizeText = false }: DocumentViewProps):
   const source = state.phase === 'open' ? state.source : null;
   const url = useMemo(() => source ? documentUrl(source.capabilityId) : null, [source]);
   const format = state.phase === 'notice' ? state.format : (source?.format ?? formatFromPath(path));
-  const name = source?.name ?? path.split('/').pop() ?? 'Document';
+  const name = source?.name ?? displayName ?? path.split('/').pop() ?? 'Document';
+  const external = personal ? null : { open: () => void openWorkspacePathExternal(path), reveal: () => void revealWorkspacePath(path) };
   const zoomable = source?.viewerKind === 'pdf' || source?.viewerKind === 'image';
   const isPdf = source?.viewerKind === 'pdf';
 
@@ -60,13 +61,13 @@ export function DocumentView({ path, oversizeText = false }: DocumentViewProps):
         thumbnailsOpen={thumbnailsOpen}
         onToggleThumbnails={isPdf ? () => setThumbnailsOpen((value) => !value) : null}
         onOpenFind={isPdf ? () => setFindOpen(true) : null}
-        onOpenExternally={() => void openWorkspacePathExternal(path)}
-        onShowInFolder={() => void revealWorkspacePath(path)}
+        onOpenExternally={external?.open ?? null}
+        onShowInFolder={external?.reveal ?? null}
       />
       <div className="min-h-0 flex-1">
         <DocumentBody
           state={state}
-          path={path}
+          onOpenExternally={external?.open ?? null}
           oversizeText={oversizeText}
           format={format}
           url={url}

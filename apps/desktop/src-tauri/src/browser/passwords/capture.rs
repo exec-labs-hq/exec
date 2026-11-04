@@ -135,7 +135,8 @@ pub(crate) fn commit(app: &AppHandle, label: &str, profile_id: &str) {
         let in_use = app
             .try_state::<BrowserProfile>()
             .is_some_and(|profiles| profiles.active_if(profile.id()).is_some());
-        if kept && in_use {
+        let current_account = app.state::<BrowserState>().account_live(&label);
+        if kept && in_use && current_account {
             let _ = app.emit(&format!("browser://{label}/password-offer"), offer);
         }
     });

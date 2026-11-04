@@ -15,6 +15,7 @@ import type { PromptTerminalTabOption } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { ComposerSendError } from './useComposerSubmissionState.js';
 import type { DocumentPromptTarget } from '../model/document-target.js';
+import type { ComposerSwarmChoice } from '../model/composer-ports.js';
 
 interface UseComposerSubmissionOptions {
   attachments: readonly PromptAttachment[];
@@ -39,12 +40,15 @@ interface UseComposerSubmissionOptions {
     workMode: 'plan' | 'free-flow' | 'loop',
     pastedText: readonly PromptPastedTextAttachment[],
     displayText: string,
-  ) => void;
+    swarm?: ComposerSwarmChoice,
+  ) => void | boolean | Promise<void | boolean>;
   onContextConsumed?: () => void;
   onInvokeCommand: (conversationId: string, commandId: string, commandSlash: string, argumentText: string | null) => Promise<void>;
   onSubmitText: (text: string, pastedText: readonly PromptPastedTextAttachment[], displayText: string, ready: SessionReadyResult, effort: string | null) => Promise<void>;
   /** Saves a Swarm choice made before the chat existed, so the first message already meets it. */
   applySwarm?: (conversationId: string) => Promise<void>;
+  swarmEnabled?: boolean;
+  acceptSwarm?: (conversationId: string) => void;
   onSubmitToTerminalAgent?: (agent: TerminalPromptAgent, text: string) => Promise<void>;
   onSubmitToTerminalTab?: (terminal: PromptTerminalTabOption, text: string) => Promise<void>;
   selectedEffort: string | null;
@@ -82,6 +86,8 @@ export function useComposerSubmission({
   onInvokeCommand,
   onSubmitText,
   applySwarm,
+  swarmEnabled,
+  acceptSwarm,
   onSubmitToTerminalAgent,
   onSubmitToTerminalTab,
   selectedEffort,
@@ -124,12 +130,14 @@ export function useComposerSubmission({
       }
       if (hasPendingSwitch) clearPendingSwitch();
       if (captureMode) {
-        onCapture?.(
+        const accepted = await onCapture?.(
           terminalAgent ? formatAttachmentsForSubmit(attachments, withCtx) : pathAttachmentText,
           homeWorkMode,
           terminalAgent ? [] : pastedText,
           displayText,
+          applySwarm ? { enabled: swarmEnabled ?? false, applyToSession: applySwarm, onSessionAccepted: acceptSwarm } : undefined,
         );
+        if (accepted === false) return;
         clearDraft();
         onContextConsumed?.();
         return;
@@ -166,6 +174,7 @@ export function useComposerSubmission({
       if (!ready) return;
       await applySwarm?.(ready.binding.sessionId);
       await onSubmitText(pathAttachmentText, pastedText, displayText, ready, selectedEffort);
+      acceptSwarm?.(ready.binding.sessionId);
       clearDraft();
       onContextConsumed?.();
     } catch (reason) {

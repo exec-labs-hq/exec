@@ -3,6 +3,7 @@ use crate::artifacts::files::Root;
 
 fn session(root: Root, slug: &str) -> Arc<PageSession> {
     Arc::new(PageSession {
+        read_only: false,
         artifact_id: "art_1".into(),
         thread_id: "thread".into(),
         worktree: std::env::temp_dir(),

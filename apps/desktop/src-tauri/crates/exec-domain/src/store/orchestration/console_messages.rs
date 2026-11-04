@@ -23,6 +23,13 @@ use crate::store::{db_error, Store};
 pub const CONSOLE_MESSAGES_PAGE: i64 = 100;
 const USER_PATH: &str = "you";
 
+#[path = "personal_answer_receipt.rs"]
+mod personal_answer_receipt;
+
+#[cfg(test)]
+#[path = "personal_answer_receipt_tests.rs"]
+mod personal_answer_receipt_tests;
+
 /// Which messages of a Run to read, oldest first, after `after_seq`.
 #[derive(Debug, Clone, Copy)]
 pub struct MessagesQuery<'a> {
@@ -117,7 +124,12 @@ impl Store {
                     query.questions_only,
                     limit + 1
                 ],
-                |row| Ok((read_message(row)?, row.get::<_, Option<i64>>(25)?)),
+                |row| {
+                    Ok((
+                        read_message(row)?,
+                        row.get::<_, Option<i64>>("delivered_at_ms")?,
+                    ))
+                },
             )
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
@@ -160,6 +172,15 @@ impl Store {
             return Err(ServiceRefusal::new("not_found"));
         }
         let delivered = store_person_message(&transaction, send, now_ms)?;
+        if !delivered.replayed {
+            personal_answer_receipt::record(&transaction, user_id, &delivered.message, now_ms)?;
+            crate::store::mcp_capabilities::personal_workers::renew_after_answer(
+                &transaction,
+                user_id,
+                &delivered.message,
+                now_ms,
+            )?;
+        }
         transaction.commit().map_err(db_error)?;
         Ok(delivered)
     }

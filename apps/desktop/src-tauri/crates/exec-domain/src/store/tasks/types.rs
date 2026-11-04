@@ -13,6 +13,8 @@ pub struct TaskSummary {
     pub conversation_id: String,
     pub scope_id: String,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
     pub harness_display_name: Option<String>,
     pub model_display_name: Option<String>,
     pub state: ConversationListActivity,

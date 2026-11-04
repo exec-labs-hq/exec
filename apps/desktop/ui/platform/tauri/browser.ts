@@ -63,10 +63,16 @@ export function browserAgentCapacity(): Promise<AgentToolCapacity | null> {
   return invokeFinite<unknown>('browser_agent_capacity').then(parseAgentToolCapacity);
 }
 
-/** Create the tab's webview in the calling window, or re-place it if it lives here. */
-export function browserCreate(label: string, url: string, rect: BrowserRect): Promise<void> {
+/** Create the tab's webview in the calling window, or re-place it if it lives here. `task` only adopts a Task page native still holds, or creates one native just admitted. */
+export function browserCreate(
+  label: string,
+  url: string,
+  rect: BrowserRect,
+  options?: { task?: boolean },
+): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('browser_create', { label, url, rect });
+  // A Task page is adopted when native still has it. Native refuses to recreate one that closed.
+  return invokeFinite('browser_create', options?.task ? { label, url, rect, task: true } : { label, url, rect });
 }
 
 export function browserNavigate(label: string, url: string): Promise<void> {
@@ -128,11 +134,52 @@ export function browserMcpStatus(): Promise<BrowserMcpStatus> {
   return invokeFinite('browser_mcp_status');
 }
 
+/**
+ * The Personal Task a page belongs to, verified and captured by native when the
+ * agent opened it. Identifiers only. Never derive this from the visible chat.
+ */
+export interface AgentBrowserOwner {
+  threadId: string;
+  taskId: string;
+  sourceConversationId: string;
+  runId: string | null;
+  workerId: string | null;
+  generation: number | null;
+}
+
 /** A tab an agent opened for its chat: hidden until the person shows it. */
 export interface AgentBrowserTab {
   tabId: string;
   label: string;
   url: string;
+  /** Present only for Personal work. Such a page is never placed in project tabs or revealed on its own. */
+  owner?: AgentBrowserOwner;
+}
+
+const optionalString = (value: unknown): string | null | undefined =>
+  value === null || value === undefined ? null : typeof value === 'string' ? value : undefined;
+
+/** A malformed owner is dropped as absent, so it can never pass as a project page. */
+export function parseAgentBrowserOwner(raw: unknown): AgentBrowserOwner | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { threadId, taskId, sourceConversationId, runId, workerId, generation } = raw as Record<string, unknown>;
+  const run = optionalString(runId);
+  const worker = optionalString(workerId);
+  if (
+    typeof threadId !== 'string' || typeof taskId !== 'string' || typeof sourceConversationId !== 'string'
+    || run === undefined || worker === undefined
+    || (generation !== null && generation !== undefined && typeof generation !== 'number')
+  ) return undefined;
+  return { threadId, taskId, sourceConversationId, runId: run, workerId: worker, generation: generation ?? null };
+}
+
+function parseAgentBrowserTab(raw: Partial<Record<keyof AgentBrowserTab, unknown>> | null | undefined): AgentBrowserTab | null {
+  const { tabId, label, url, owner } = raw ?? {};
+  if (typeof tabId !== 'string' || typeof label !== 'string' || typeof url !== 'string') return null;
+  const parsed = parseAgentBrowserOwner(owner);
+  // An owner field that exists but cannot be read must not fall back to a project page.
+  if (owner && !parsed) return null;
+  return parsed ? { tabId, label, url, owner: parsed } : { tabId, label, url };
 }
 
 /** Terminal outcome of the bounded native close recovery for one browser page. */
@@ -147,17 +194,16 @@ export interface BrowserCloseRetryOutcome {
 /** Authoritative native agent pages, used to reconcile events missed at startup. */
 export function browserAgentTabs(): Promise<AgentBrowserTab[]> {
   if (isBrowserPreview) return Promise.resolve([]);
-  return invokeFinite('browser_agent_tabs');
+  return invokeFinite<unknown[]>('browser_agent_tabs').then((tabs) =>
+    tabs.flatMap((tab) => parseAgentBrowserTab(tab as Partial<Record<keyof AgentBrowserTab, unknown>>) ?? []));
 }
 
 /** Listen for tabs agents open. Malformed payloads are ignored. */
 export function onAgentBrowserTabOpened(handler: (tab: AgentBrowserTab) => void): Promise<UnlistenFn> {
   if (isBrowserPreview) return Promise.resolve(() => {});
   return listen<Partial<Record<keyof AgentBrowserTab, unknown>>>('browser://agent-tab-opened', (event) => {
-    const { tabId, label, url } = event.payload ?? {};
-    if (typeof tabId === 'string' && typeof label === 'string' && typeof url === 'string') {
-      handler({ tabId, label, url });
-    }
+    const tab = parseAgentBrowserTab(event.payload);
+    if (tab) handler(tab);
   });
 }
 

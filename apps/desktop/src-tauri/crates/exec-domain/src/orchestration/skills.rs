@@ -14,6 +14,7 @@ mod files;
 mod loops_guide;
 mod memory_guide;
 mod orchestrator;
+mod personal_coordinator;
 mod planner_guide;
 mod planning_driver;
 mod planning_py_commands;

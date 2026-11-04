@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { invokeFinite } from '../../../platform/tauri/client.js';
 import { on } from '../../../platform/tauri/events.js';
+import { clearPersonalFocus } from '../../tasks/public.js';
 import { openNotification } from './openNotification.js';
 
 /** Every completion belongs to the account that initiated it. Native events
  * drain the authenticated queue instead of trusting the broadcast payload. */
 export function useNotificationOpener(userId: string | null, navigate: (route: string) => void, native = false) {
   const account = useRef({userId, epoch: 0});
-  if (account.current.userId !== userId) account.current = {userId, epoch: account.current.epoch + 1};
+  if (account.current.userId !== userId) {account.current = {userId, epoch: account.current.epoch + 1}; clearPersonalFocus();}
   const navigation = useRef(navigate); navigation.current = navigate;
   const open = useCallback((id: string) => {
     const receipt = account.current;

@@ -55,6 +55,7 @@ const args = {
     blobDir: path,
     clientId,
     actor,
+    readOnly: v.optional(v.boolean(), false),
     stateVector: v.optional(b64),
   }),
   "project.close": v.strictObject({ ...base, clientId }),

@@ -39,6 +39,18 @@ impl ExecutorError {
         }
     }
 
+    /// The Host is full. Nothing was created; the caller defers and retries.
+    pub fn capacity_wait(message: impl Into<String>) -> Self {
+        Self::pre_start(
+            exec_domain::harness_host::runtime::HARNESS_CAPACITY_CODE,
+            message,
+        )
+    }
+
+    pub fn is_capacity_wait(&self) -> bool {
+        self.code == exec_domain::harness_host::runtime::HARNESS_CAPACITY_CODE
+    }
+
     pub fn provider_outage(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,

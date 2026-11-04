@@ -128,6 +128,7 @@ const createMockThreadWorktree = async (repositoryId: string, title: string): Pr
 export const startCreateThreadWorktree = (
   repositoryId: string,
   title: string,
+  requestId?: string,
 ): Promise<OperationSnapshot<Thread>> =>
   isBrowserPreview
     ? createMockThreadWorktree(repositoryId, title).then((thread) => ({
@@ -140,7 +141,7 @@ export const startCreateThreadWorktree = (
       lastProgressAtMs: Date.now(),
       result: thread,
     }))
-    : invokeFinite<OperationSnapshot<Thread>>('start_create_worktree', { repository_id: repositoryId, title });
+    : invokeFinite<OperationSnapshot<Thread>>('start_create_worktree', { repository_id: repositoryId, title, ...(requestId ? { request_id: requestId } : {}) });
 
 const archiveMockThreadWorktree = async (threadId: string): Promise<void> => {
   const workspace = await getMockWorkspace();

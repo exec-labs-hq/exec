@@ -10,7 +10,7 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { conversation, plans, root, shell, workspace: workspaceRuntime } = ports;
   const { route, routeState, homeDraft, workspace } = root;
-  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigate, true);
+  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly, true);
   return (<>
     <LibraryPage
       key={root.currentUser?.id ?? 'signed-out'}
@@ -38,8 +38,10 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         onNavigate: shell.navigate,
         onConfirmLeave: shell.confirmLeave,
         onNavigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
-        onOpenThread: (threadId) => shell.navigate(`thread:${threadId}`),
-        onOpenWorkspace: ports.workspaceCommands.openThreadConversation,
+        onOpenThread: (threadId) => shell.navigateExplicitly(`thread:${threadId}`),
+        onOpenWorkspace: (threadId, conversationId) => {
+          void shell.runExplicitThreadAction(threadId, () => ports.workspaceCommands.openThreadConversation(threadId, conversationId));
+        },
       }}
       notifications={{
         active: route === 'notifications',
@@ -53,7 +55,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
           <PlansPage
             repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
             activeRepositoryId={workspaceRuntime.activeRepository?.id ?? null}
-            onOpenChat={(threadId) => shell.navigate(`thread:${threadId}`)}
+            onOpenChat={(threadId) => shell.navigateExplicitly(`thread:${threadId}`)}
             onOpenPlanFile={plans.openPlanInWorkspace}
           />
         ),

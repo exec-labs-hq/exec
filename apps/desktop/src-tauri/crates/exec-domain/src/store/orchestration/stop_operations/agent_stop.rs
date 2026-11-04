@@ -110,12 +110,12 @@ pub(in crate::store::orchestration) fn stop_subtree(
     now_ms: i64,
 ) -> Result<AgentStop, ServiceRefusal> {
     let cancelled = cancel_queued_below(connection, target, now_ms)?;
-    let rows = scope_rows(
-        connection,
-        &target.run_id,
-        &target.worker_id,
-        StopScope::Branch,
-    )?;
+    let scope = if target.path.is_root() {
+        StopScope::Run
+    } else {
+        StopScope::Branch
+    };
+    let rows = scope_rows(connection, &target.run_id, &target.worker_id, scope)?;
     let targets = active_targets(&rows);
     if targets.is_empty() {
         return Ok(AgentStop {
@@ -142,7 +142,7 @@ pub(in crate::store::orchestration) fn stop_subtree(
                 run_id: &target.run_id,
                 target_worker_id: &target.worker_id,
                 target_generation: target.generation,
-                scope: StopScope::Branch,
+                scope,
                 cause: StopOperationCause::UserStopped,
                 targets: &targets,
                 now_ms,
@@ -197,7 +197,7 @@ fn cancel_queued_below(
             "SELECT queued.queue_id FROM orchestration_queued_requests AS queued
              JOIN orchestration_workers AS parent ON parent.id = queued.parent_worker_id
              WHERE parent.run_id = ?1
-               AND (parent.path = ?2 OR (parent.path > ?2 || '/' AND parent.path < ?2 || '0'))
+               AND (?2 = '/root' OR parent.path = ?2 OR (parent.path > ?2 || '/' AND parent.path < ?2 || '0'))
              ORDER BY queued.created_at_ms, queued.queue_id",
         )
         .map_err(db_error)?

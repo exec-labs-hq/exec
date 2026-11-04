@@ -45,6 +45,7 @@ impl HarnessHostBridge {
             .lock()
             .unwrap()
             .remove(session_id);
+        self.shared.durable_ready.lock().unwrap().remove(session_id);
     }
 
     /// Sessions admitted by this exact Host process and not quarantined.
@@ -56,6 +57,11 @@ impl HarnessHostBridge {
     /// narrow authority for whether native work is still attached now.
     pub fn current_session_ids(&self) -> Vec<String> {
         self.shared.current_session_ids()
+    }
+
+    /// [`Self::current_session_ids`] plus quarantined bindings: what core's cap counts.
+    pub fn physical_session_ids(&self) -> Vec<String> {
+        self.shared.physical_session_ids()
     }
 
     pub fn has_active_turns(&self) -> bool {

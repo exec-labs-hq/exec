@@ -3,6 +3,10 @@
 /// The `(label, description)` shown for a built-in skill.
 pub(super) fn builtin_metadata(name: &str) -> (&str, &str) {
     match name {
+        "exec-personal-coordinator" => (
+            "Personal coordinator",
+            "Keep a personal chat available while helpers carry out independent work.",
+        ),
         "exec-swarm-orchestrator" => (
             "Swarm Orchestrator",
             "Coordinate 1 agent or a multi-agent swarm in shared or isolated worktrees over MCP.",

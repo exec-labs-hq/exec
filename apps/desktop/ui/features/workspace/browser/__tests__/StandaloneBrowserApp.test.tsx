@@ -2,6 +2,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { stubMeasuredHole } from './holeLayout.js';
+
 import { StandaloneBrowserApp } from '../StandaloneBrowserApp.js';
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +46,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  stubMeasuredHole();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div');
   document.body.append(host);

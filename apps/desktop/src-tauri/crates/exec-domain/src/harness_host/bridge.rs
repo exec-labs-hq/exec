@@ -49,15 +49,24 @@ use super::protocol::{
 
 mod content;
 mod discovery;
+mod durable_ready;
 mod events;
 mod ingress;
 mod lifecycle;
 mod request;
+#[cfg(any(test, feature = "test-support"))]
+mod scripted_test_support;
 mod shared;
 mod termination;
 mod transport;
 mod types;
 mod wire;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use scripted_test_support::scripted_recording_bridge;
+#[cfg(feature = "test-support")]
+pub(crate) use scripted_test_support::scripted_recording_bridge_with_efforts;
+#[cfg(test)]
+pub(crate) use scripted_test_support::{scripted_ready_bridge, scripted_response_bridge};
 
 pub use discovery::resolve_core_root;
 pub use lifecycle::HarnessHostBridge;

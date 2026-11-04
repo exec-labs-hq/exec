@@ -2,6 +2,9 @@ export { CanvasView } from './components/CanvasView.js';
 export { StandaloneCanvasApp } from './components/StandaloneCanvasApp.js';
 export { parsePopoutPayload } from './runtime/popout-payload.js';
 export { StudioWorkspaceProvider } from './components/StudioWorkspaceProvider.js';
+export { useStudioWorkspace } from './runtime/workspace-context.js';
+export type { StudioWorkspaceOwner } from './runtime/workspace-context.js';
+export { useCanvasPopoutHost } from './runtime/useCanvasPopoutHost.js';
 export { useCanvasTabCommands } from './runtime/useCanvasTabCommands.js';
 export { useStudioProject } from './runtime/useStudioProject.js';
 export type {

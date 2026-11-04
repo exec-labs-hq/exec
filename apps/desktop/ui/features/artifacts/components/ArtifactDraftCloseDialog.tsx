@@ -38,7 +38,7 @@ export function ArtifactDraftCloseDialog(): React.JSX.Element {
             <p id={descriptionId} className="mt-2 type-caption text-muted-foreground">
               {request?.empty
                 ? `"${title}" is empty, so nothing will be kept.`
-                : `"${title}" is not saved yet. Save adds it to your project. Keep as draft closes it and lets you reopen it later from Open artifact.`}
+                : `"${title}" is not saved yet. Save keeps it in your saved work. Keep as draft closes it so you can reopen it later.`}
             </p>
           </LayoutContent>
         }

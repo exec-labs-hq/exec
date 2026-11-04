@@ -22,7 +22,7 @@ use super::sessions::{AgentTab, AgentTabs};
 use crate::browser::closing::close_tab;
 use crate::browser::main_thread::on_main_and_wait;
 use crate::browser::webview::open_agent_tab;
-use crate::browser::BrowserState;
+use crate::browser::{BrowserPageOwner, BrowserState};
 
 /// Creating or closing a page waits at most this long for the main thread.
 const MAIN_THREAD_WAIT: Duration = Duration::from_secs(5);
@@ -106,6 +106,13 @@ pub(super) fn open(
     let (work_app, work_label, work_url) = (app.clone(), label.clone(), url.to_owned());
     let work_abandoned = abandoned.clone();
     let permit = crate::mcp_effect::capture();
+    // Read before authorizing, so a transition in between leaves the fence already closed.
+    let fence = crate::browser::AccountFence::capture(app);
+    // Verified on this worker thread, never on the main thread, and never inferred from the visible chat.
+    let owner = crate::mcp_effect::authorize()
+        .map_err(|error| OpenError::Failed(error.message))
+        .inspect_err(|_| tabs.forget(session, number))?;
+    let public_owner = owner.as_ref().map(BrowserPageOwner::from);
     let created = on_main_and_wait(
         app,
         MAIN_THREAD_WAIT,
@@ -118,7 +125,7 @@ pub(super) fn open(
                 let _ = done.send(Err(error));
                 return;
             }
-            let result = open_agent_tab(&work_app, &work_label, &work_url);
+            let result = open_agent_tab(&work_app, &work_label, &work_url, owner, fence);
             if work_abandoned.load(Ordering::Acquire)
                 || crate::mcp_effect::queued_check(&permit).is_err()
             {
@@ -144,9 +151,25 @@ pub(super) fn open(
     }
     let _ = app.emit(
         OPENED_EVENT,
-        json!({ "tabId": tab_id, "label": label, "url": url }),
+        json!({ "tabId": tab_id, "label": label, "url": url, "owner": public_owner }),
     );
-    Ok(json!({ "tab": number, "url": url }))
+    Ok(open_receipt(number, url, &tab_id, public_owner.as_ref()))
+}
+
+/// The tool receipt the agent (and its ledger) keeps. `tab` and `url` are unchanged. `resourceId`
+/// is the stable logical `browser:<uuid>` and `owner` the verified Task owner, both safe ids only.
+/// A later restart reads them back from the owning chat's ledger to offer an explicit reopen.
+fn open_receipt(
+    number: u32,
+    url: &str,
+    resource_id: &str,
+    owner: Option<&BrowserPageOwner>,
+) -> Value {
+    let mut receipt = json!({ "tab": number, "url": url, "resourceId": resource_id });
+    if let Some(owner) = owner {
+        receipt["owner"] = json!(owner);
+    }
+    receipt
 }
 
 /// `session`'s open tabs, with their address and title.
@@ -191,7 +214,33 @@ mod tests {
     use std::sync::mpsc::sync_channel;
     use std::sync::Arc;
 
-    use super::send_open_result;
+    use super::{open_receipt, send_open_result};
+    use crate::browser::BrowserPageOwner;
+    use serde_json::json;
+
+    #[test]
+    fn the_open_receipt_keeps_tab_and_url_and_adds_the_resource_and_verified_owner() {
+        let plain = open_receipt(2, "https://example.test/", "browser:u", None);
+        assert_eq!(
+            plain,
+            json!({"tab": 2, "url": "https://example.test/", "resourceId": "browser:u"})
+        );
+
+        let owner = BrowserPageOwner {
+            thread_id: "t".into(),
+            task_id: "c".into(),
+            source_conversation_id: "w".into(),
+            run_id: Some("r".into()),
+            worker_id: Some("k".into()),
+            generation: Some(1),
+        };
+        let owned = open_receipt(2, "https://example.test/", "browser:u", Some(&owner));
+        assert_eq!(owned["owner"]["sourceConversationId"], "w");
+        assert_eq!(owned["owner"]["generation"], 1);
+        assert!(
+            owned["owner"].get("userId").is_none() && owned["owner"].get("capabilityId").is_none()
+        );
+    }
 
     #[test]
     fn a_late_successful_open_is_closed_when_its_waiter_has_gone() {

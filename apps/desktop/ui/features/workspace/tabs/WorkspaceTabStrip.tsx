@@ -5,6 +5,7 @@ import { loadIconManifest, type IconManifest } from '../files/model/material-ico
 import type { WorkspaceTabMenuTarget } from './context-menu/model.js';
 import type { WorkspaceTabCreateMenuTarget } from './create-menu/model.js';
 import { stripVisibleTabs } from './model/delegated-tabs.js';
+import { WorkspaceTabStripFrame } from './WorkspaceTabItem.js';
 import { WorkspaceTabStripList } from './WorkspaceTabStripList.js';
 import { WorkspaceTabStripMenus } from './WorkspaceTabStripMenus.js';
 import { WorkspaceTabTitleEditor } from './WorkspaceTabTitleEditor.js';
@@ -162,7 +163,7 @@ export function WorkspaceTabStrip({
   const empty = tabs.length === 0;
 
   return (
-    <div className={'flex h-9 min-w-0 shrink-0 items-stretch gap-1 pl-2 pr-1.5 ' + (empty ? 'bg-transparent' : 'border-b border-border bg-sidebar/55')}>
+    <WorkspaceTabStripFrame empty={empty}>
       <WorkspaceTabStripList
         tabs={tabs}
         activeId={activeId}
@@ -206,6 +207,6 @@ export function WorkspaceTabStrip({
         onManageAgents={onManageAgents}
         onCreateWorkspaceTab={createWorkspaceTab}
       />
-    </div>
+    </WorkspaceTabStripFrame>
   );
 }

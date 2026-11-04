@@ -2,6 +2,8 @@
 mod backlog;
 #[path = "delivery_host_tests.rs"]
 mod host;
+#[path = "personal_wake_tests.rs"]
+mod personal_wake;
 #[path = "delivery_wake_tests.rs"]
 mod wake;
 

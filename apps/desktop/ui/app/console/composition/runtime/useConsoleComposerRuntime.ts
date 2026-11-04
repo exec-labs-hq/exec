@@ -41,6 +41,9 @@ export function useConsoleComposerRuntime({ conversation, root, shell, workspace
     setWorkspaceTabs: workspace.setWorkspaceTabs,
   });
   const taskHarness = useTaskHarnessSession({
+    userId: root.currentUser?.id ?? null,
+    navigationKey: JSON.stringify([root.route, workspace.activeThreadId, root.taskRuntimeState.activeTaskConversationId]),
+    captureNavigation: shell.captureExplicitThreadAction,
     activeTaskConversationId: root.taskRuntimeState.activeTaskConversationId,
     activeTaskConversationRef: root.taskRuntimeState.activeTaskConversationRef,
     activeTaskReady: conversation.activeTaskReady,
@@ -56,6 +59,7 @@ export function useConsoleComposerRuntime({ conversation, root, shell, workspace
     taskPendingReadyRef: root.taskPendingReadyRef,
   });
   const taskComposerRuntime = {
+    accountId: root.currentUser?.id ?? null,
     activeTaskConversationId: root.taskRuntimeState.activeTaskConversationId,
     activeTaskSnapshot: conversation.activeTaskSnapshot,
     activeTaskReady: conversation.activeTaskReady,

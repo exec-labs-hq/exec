@@ -59,7 +59,7 @@ pub struct RunRecord {
     pub loop_version: Option<i64>,
     pub user_id: String,
     pub organization_id: String,
-    pub repository_id: String,
+    pub repository_id: Option<String>,
     pub attempt_no: i64,
     pub trigger: RunTrigger,
     pub thread_id: Option<String>,

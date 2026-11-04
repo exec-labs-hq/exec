@@ -51,3 +51,15 @@ test('native document calls preserve capability-only wire payloads', async () =>
     ['close_document', { capability_id: 'opaque-capability' }],
   ]);
 });
+
+test('a personal chat file is opened by identity with an empty path', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeFinite.mockResolvedValue({ capabilityId: 'opaque-capability' });
+  const { openDocument } = await import('../documents.js');
+
+  await openDocument('', undefined, { thread_id: 'thread', resource_id: 'file_1' });
+  expect(mocks.invokeFinite).toHaveBeenCalledExactlyOnceWith('open_document', {
+    path: '',
+    personal: { thread_id: 'thread', resource_id: 'file_1', claim: null },
+  });
+});

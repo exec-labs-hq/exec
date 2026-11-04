@@ -44,6 +44,7 @@ pub(crate) fn artifact_page_open(
     token: String,
     rect: Rect,
 ) -> Result<String, String> {
+    let rect = crate::browser::logical_page_rect(&app, &window, rect);
     let session = state.pages.sessions.get(&token).ok_or_else(|| {
         eprintln!("[artifact-page] failed code=view_unavailable");
         "This artifact is no longer open. Reload it, then try again."
@@ -119,7 +120,11 @@ pub(crate) fn artifact_page_set_bounds(
     label: String,
     rect: Rect,
 ) -> Result<(), String> {
-    place(&person_page(&app, &state, &window, &label)?, rect)
+    let page = person_page(&app, &state, &window, &label)?;
+    place(
+        &page,
+        crate::browser::logical_page_rect(&app, &window, rect),
+    )
 }
 
 /// Step the native page aside while app UI covers it, and bring it back after.

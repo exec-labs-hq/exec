@@ -16,7 +16,7 @@ impl Store {
             return Ok(Vec::new());
         }
         let guard = self.lock_connection().map_err(LedgerError::Database)?;
-        let mut statement = guard.prepare(
+        let mut statement = guard.prepare(&format!(
             "SELECT conversation.id, \
                     conversation.title, \
                     conversation.harness_id, \
@@ -54,8 +54,10 @@ impl Store {
                AND conversation.state NOT IN ('failed', 'closed') \
                AND thread.user_id = ?2 \
                AND thread.deleted_at IS NULL \
-               AND thread.state = 'active'",
-        )?;
+               AND thread.state = 'active' \
+               AND (thread.kind<>'task' OR {})",
+            crate::store::tasks::VISIBLE_TASK_CONVERSATION_SQL,
+        ))?;
         let mut items = Vec::with_capacity(session_ids.len());
         for session_id in session_ids {
             let item = statement

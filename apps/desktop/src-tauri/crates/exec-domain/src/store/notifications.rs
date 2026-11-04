@@ -6,10 +6,13 @@
 
 mod delivery;
 mod display;
+mod personal;
+mod personal_display;
 mod query;
 mod reconciliation;
 mod records;
 mod target;
+mod target_personal;
 mod types;
 
 pub use display::DisplaySnapshot;
@@ -24,3 +27,9 @@ mod tests;
 
 #[cfg(test)]
 mod display_tests;
+#[cfg(test)]
+mod personal_tests;
+#[cfg(test)]
+mod personal_truth_tests;
+#[cfg(test)]
+mod target_personal_tests;

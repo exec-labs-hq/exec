@@ -16,6 +16,7 @@ pub(crate) fn grant(name: &str) -> (PathBuf, ArtifactGrant) {
         thread_id: "thread-1".to_owned(),
         roots: vec![worktree.to_string_lossy().into_owned()],
         worktree: worktree.clone(),
+        read_only: false,
     };
     (worktree, grant)
 }

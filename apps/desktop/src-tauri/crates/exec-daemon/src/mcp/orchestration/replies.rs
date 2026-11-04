@@ -131,6 +131,7 @@ pub(super) fn catalog(catalog: &Catalog) -> Value {
         "capacity": {
             "canStartReadOnly": capacity.can_start_read_only,
             "canStartMutating": capacity.can_start_mutating,
+            "canStartManaged": capacity.can_start_managed,
             "activeInRun": capacity.active_in_run,
             "queueDepth": capacity.queue_depth,
             "writeLeaseHolder": capacity.write_lease_holder,
@@ -290,3 +291,7 @@ pub(super) fn promoted(promoted: &Promoted) -> Value {
         },
     })
 }
+
+#[cfg(test)]
+#[path = "replies_catalog_tests.rs"]
+mod catalog_tests;

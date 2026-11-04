@@ -87,3 +87,10 @@ test('a second pop out while the first is moving is ignored', async () => {
   await act(async () => { void api.popOutCanvasTab(canvas.id); await api.popOutCanvasTab(canvas.id); });
   expect(native.open).toHaveBeenCalledTimes(1);
 });
+
+test('a canvas this host does not own never navigates or changes its tabs', async () => {
+  await act(async () => native.handlers.get('studio://popout-returned')!({ tabId: 'another-hosts-canvas' }));
+  await act(async () => native.handlers.get('studio://popout-tab-change')!({ tabId: 'another-hosts-canvas', title: 'Nope' }));
+  expect(setRouteDirect).not.toHaveBeenCalled();
+  expect(state.tabs[0]).toMatchObject({ title: 'Hero' });
+});

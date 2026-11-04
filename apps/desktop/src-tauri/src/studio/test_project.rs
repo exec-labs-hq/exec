@@ -15,6 +15,7 @@ pub(crate) fn project(directory: PathBuf, generation: u64) -> Arc<Project> {
         wiring_dir: directory.clone(),
         blob_dir: directory.clone(),
         grant: Grant {
+            read_only: false,
             thread_id: "thread-test".into(),
             actor: "person:test".into(),
             local_epoch: 1,

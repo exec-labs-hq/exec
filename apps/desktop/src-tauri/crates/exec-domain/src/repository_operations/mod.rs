@@ -50,6 +50,10 @@ mod support;
 mod toolchain;
 mod worktree;
 mod worktree_base;
+mod worktree_request;
+mod worktree_request_store;
+#[cfg(test)]
+mod worktree_request_tests;
 
 pub use archive::start_archive_worktree;
 pub use clone::start_clone;

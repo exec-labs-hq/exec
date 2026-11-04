@@ -31,6 +31,7 @@ pub(crate) fn create_artifact(
     root: Root,
     raw_title: &str,
 ) -> Result<ArtifactRef, ServiceError> {
+    grant.require_writable()?;
     let clean_title = title(raw_title)?.to_owned();
     let content_parent = content_root(grant, root, true)?;
     // Slug allocation is check-then-create; serialize it so two creations cannot share a folder.
@@ -171,3 +172,6 @@ pub(crate) fn read_files(
 #[cfg(test)]
 #[path = "operations_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "operations_view_only_tests.rs"]
+mod view_only_tests;

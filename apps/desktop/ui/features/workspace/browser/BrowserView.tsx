@@ -24,6 +24,14 @@ interface BrowserViewProps {
   /** The page the tab is on changed (address or title). */
   onPageChange?: (page: { url: string; title: string }) => void;
   isStandalone?: boolean;
+  /** False while the panel holding this tab is hidden. Defaults to shown, as project tabs are. */
+  isVisible?: boolean;
+  /**
+   * A Personal Task's page. Hiding or switching away keeps its native page and in-page state, and
+   * only `releaseTaskBrowserPages` (Task close or teardown) releases it. A page that closed is not
+   * recreated here. Never set for project tabs, and unrelated to `tab.agentOwned`.
+   */
+  taskPage?: boolean;
 }
 
 /**
@@ -59,8 +67,10 @@ function AttachedBrowserView({
   onNewProfile,
   onPageChange,
   isStandalone = false,
+  isVisible = true,
+  taskPage = false,
 }: BrowserViewProps): React.JSX.Element {
-  const surface = useBrowserSurface(tab.webviewLabel, tab.url, tab.agentOwned === true);
+  const surface = useBrowserSurface(tab.webviewLabel, tab.url, tab.agentOwned === true, isVisible, taskPage);
   const profiles = useBrowserProfiles();
   const [inspectorActive, setInspectorActive] = useState(false);
   const [viewportPreset, setViewportPreset] = useState<ViewportPreset>('responsive');
@@ -169,7 +179,12 @@ function AttachedBrowserView({
             }`}
           >
             <div ref={surface.holeRef} className="relative h-full w-full">
-              {!surface.opened && <BrowserStartPage profile={profiles.active} />}
+              {!surface.opened && surface.unavailable && (
+                <p role="status" className="flex h-full items-center justify-center px-6 text-center type-caption text-muted-foreground">
+                  This page closed. Open it again from the Task&apos;s resources.
+                </p>
+              )}
+              {!surface.opened && !surface.unavailable && <BrowserStartPage profile={profiles.active} />}
               {surface.freeze.snapshot && (
                 <img
                   src={surface.freeze.snapshot}

@@ -165,6 +165,10 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'organization_mutation_get', area: 'cloud', lane: 'unary' },
   { name: 'organization_update', area: 'cloud', lane: 'unary' },
   { name: 'organization_usage_get', area: 'cloud', lane: 'unary' },
+  { name: 'personal_browser_pages', area: 'filesystem', lane: 'unary' },
+  { name: 'personal_resource_list', area: 'filesystem', lane: 'unary' },
+  { name: 'personal_resource_open', area: 'filesystem', lane: 'unary' },
+  { name: 'personal_resource_save', area: 'filesystem', lane: 'unary' },
   { name: 'plan_board_list', area: 'plans', lane: 'unary' },
   { name: 'plan_file_read', area: 'plans', lane: 'unary' },
   { name: 'pty_close', area: 'pty', lane: 'stream' },
@@ -180,6 +184,8 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'read_file_range', area: 'filesystem', lane: 'unary' },
   { name: 'rename_markdown_file', area: 'filesystem', lane: 'unary' },
   { name: 'rename_workspace_entry', area: 'filesystem', lane: 'unary' },
+  { name: 'repository_record_user_navigation', area: 'store', lane: 'unary' },
+  { name: 'repository_resolve_user_navigation', area: 'store', lane: 'unary' },
   { name: 'resolve_workspace_file_link', area: 'filesystem', lane: 'unary' },
   { name: 'restore_archived_task', area: 'repository_operations', lane: 'unary' },
   { name: 'restore_markdown_file', area: 'filesystem', lane: 'unary' },
@@ -388,6 +394,10 @@ export type CoreOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
+  | 'personal_browser_pages'
+  | 'personal_resource_list'
+  | 'personal_resource_open'
+  | 'personal_resource_save'
   | 'plan_board_list'
   | 'plan_file_read'
   | 'pty_close'
@@ -403,6 +413,8 @@ export type CoreOperationName =
   | 'read_file_range'
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
+  | 'repository_record_user_navigation'
+  | 'repository_resolve_user_navigation'
   | 'resolve_workspace_file_link'
   | 'restore_archived_task'
   | 'restore_markdown_file'
@@ -600,6 +612,10 @@ export type UnaryOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
+  | 'personal_browser_pages'
+  | 'personal_resource_list'
+  | 'personal_resource_open'
+  | 'personal_resource_save'
   | 'plan_board_list'
   | 'plan_file_read'
   | 'read_dir'
@@ -607,6 +623,8 @@ export type UnaryOperationName =
   | 'read_file_range'
   | 'rename_markdown_file'
   | 'rename_workspace_entry'
+  | 'repository_record_user_navigation'
+  | 'repository_resolve_user_navigation'
   | 'resolve_workspace_file_link'
   | 'restore_archived_task'
   | 'restore_markdown_file'

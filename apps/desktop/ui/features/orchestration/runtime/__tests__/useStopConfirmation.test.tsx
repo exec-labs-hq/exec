@@ -52,11 +52,11 @@ const preview: StopPreview = {
   treeVersion: 'tree-v1',
 };
 
-function HookHarness({ refresh }: { refresh: () => Promise<void> }): React.JSX.Element {
+function HookHarness({ refresh, target = worker }: { refresh: () => Promise<void>; target?: WorkerView }): React.JSX.Element {
   const stop = useStopConfirmation(refresh);
   return (
     <>
-      <button type="button" onClick={() => { void stop.requestStop(worker); }}>Request stop</button>
+      <button type="button" onClick={() => { void stop.requestStop(target); }}>Request stop</button>
       <button type="button" onClick={() => { void stop.confirmStop(); }}>Confirm stop</button>
       <output>{stop.dialog?.preview.treeVersion ?? 'no preview'}</output>
     </>
@@ -102,5 +102,28 @@ describe('useStopConfirmation', () => {
 
     expect(mocks.stopScope).toHaveBeenCalledWith('worker-1', 'tree-v1');
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('confirms a promoted queued item by the canonical worker id after a stale re-preview', async () => {
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const queued = { ...worker, id: 'queued_w_q1', liveness: 'queued' } as WorkerView;
+    mocks.preview
+      .mockResolvedValueOnce({ ...preview, workerId: 'queued_w_q1', treeVersion: 'tree-queued' })
+      .mockResolvedValueOnce({ ...preview, workerId: 'w_q1', treeVersion: 'tree-running' });
+    mocks.stopScope.mockRejectedValueOnce({ code: 'stop_operation_stale' });
+    await act(async () => {
+      root.render(<HookHarness refresh={refresh} target={queued} />);
+    });
+    const click = async (index: number) => {
+      await act(async () => {
+        (host.querySelectorAll('button')[index] as HTMLButtonElement).click();
+      });
+    };
+    await click(0);
+    await click(1);
+    expect(mocks.stopScope).toHaveBeenLastCalledWith('queued_w_q1', 'tree-queued');
+    expect(host.querySelector('output')?.textContent).toBe('tree-running');
+    await click(1);
+    expect(mocks.stopScope).toHaveBeenLastCalledWith('w_q1', 'tree-running');
   });
 });

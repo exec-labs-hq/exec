@@ -102,3 +102,20 @@ test('native project start calls preserve command literals and payloads', async 
     ['start_archive_worktree', { thread_id: 'thread_1' }],
   ]);
 });
+
+test('native worktree creation forwards the stable request id only when given', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeFinite.mockResolvedValue({});
+  const api = await import('../starts.js');
+  const requestId = '00000000-0000-4000-8000-000000000042';
+
+  await api.startCreateThreadWorktree('repository_1', 'Fix', requestId);
+  await api.startCreateThreadWorktree('repository_1', 'Fix', requestId);
+  await api.startCreateThreadWorktree('repository_1', 'Fix');
+
+  expect(mocks.invokeFinite.mock.calls).toEqual([
+    ['start_create_worktree', { repository_id: 'repository_1', title: 'Fix', request_id: requestId }],
+    ['start_create_worktree', { repository_id: 'repository_1', title: 'Fix', request_id: requestId }],
+    ['start_create_worktree', { repository_id: 'repository_1', title: 'Fix' }],
+  ]);
+});

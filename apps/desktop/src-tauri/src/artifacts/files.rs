@@ -38,6 +38,22 @@ pub(crate) struct ArtifactGrant {
     pub(crate) thread_id: String,
     pub(crate) worktree: PathBuf,
     pub(crate) roots: Vec<String>,
+    /// View only: an archived personal chat. Every mutating operation refuses such a grant.
+    pub(crate) read_only: bool,
+}
+
+impl ArtifactGrant {
+    /// The one denial every mutating operation starts with, so a queued callback cannot write.
+    pub(crate) fn require_writable(&self) -> Result<(), ServiceError> {
+        if self.read_only {
+            return Err(ServiceError::new(
+                "read_only",
+                "This chat is archived. Restore it to make changes.",
+                false,
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

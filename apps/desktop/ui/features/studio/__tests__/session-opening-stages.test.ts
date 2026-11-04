@@ -180,3 +180,20 @@ test.each([
   expect(session.getSnapshot().state).toBe(state);
   expect(stages(session)).toBeNull();
 });
+
+test('a view-only canvas opens and reads but never admits a person edit', async () => {
+  const session = createProjectSession({ ...projects.tab('a', 'thread-test'), readOnly: true }, vi.fn());
+  sessions.push(session);
+  await session.start();
+  expect(session.getSnapshot().state).toBe('ready');
+  expect(session.getCanEdit()).toBe(false);
+  expect(session.getSnapshot().canEdit).toBe(false);
+  expect(await session.edit({} as never)).toBe(false);
+  expect(driver.push).not.toHaveBeenCalled();
+});
+
+test('the ordinary canvas still edits', async () => {
+  const session = create();
+  await session.start();
+  expect(session.getCanEdit()).toBe(true);
+});

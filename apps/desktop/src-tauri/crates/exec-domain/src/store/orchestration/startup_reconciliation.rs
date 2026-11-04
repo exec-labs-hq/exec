@@ -5,6 +5,13 @@ use rusqlite::{params, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::attempts::settle_worker_attempt_in_transaction;
 
+#[path = "personal_root_recovery.rs"]
+mod personal;
+
+#[cfg(test)]
+#[path = "personal_root_recovery_tests.rs"]
+mod personal_root_recovery_tests;
+
 impl Store {
     /// Settle durable records whose live owner disappeared with the daemon.
     ///
@@ -27,7 +34,8 @@ impl Store {
                 params![now_ms],
             )
             .map_err(db_error)?;
-        let stranded: Vec<(String, i64, String)> = transaction
+        let preserved = personal::preserve(&transaction, now_ms)?;
+        let mut stranded: Vec<(String, i64, String)> = transaction
             .prepare(
                 "SELECT attempt.worker_id, attempt.generation, attempt.state
                  FROM orchestration_worker_attempts AS attempt
@@ -40,6 +48,7 @@ impl Store {
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
+        stranded.retain(|(worker, _, _)| !preserved.contains(worker));
         for (worker_id, generation, state) in &stranded {
             let reason = if state == "admitting" {
                 "interrupted_before_start"

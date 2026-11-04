@@ -24,7 +24,8 @@ use crate::wire::WireToolPrincipal;
 #[path = "studio_mcp_owned.rs"]
 mod owned_targets;
 use owned_targets::{
-    identity, isolated_of, narrowed_thread, original_targets, owned, refused, retained,
+    identity, isolated_of, narrowed_thread, original_targets, owned, personal_folder, refused,
+    retained,
 };
 
 #[derive(Deserialize)]
@@ -96,22 +97,49 @@ pub(super) fn authorize_mcp(
     };
     // The worktree: explicit create target, else the hello workspace, else the
     // discovered one the native side passes back; always an OWNED canonical path.
-    let wanted = args.worktree.clone().or_else(|| created.map(str::to_owned));
+    // A create that names no target, from a call narrowed to its own active personal chat: the
+    // target is that chat's folder, derived from the verified principal and never from a path the
+    // agent supplies. Project, external, unnarrowed and archived calls get nothing here.
+    let personal_target = if canvas.is_none()
+        && created.is_none()
+        && args.worktree.is_none()
+        && call.record.tool == "canvas_open"
+        && call
+            .record
+            .arguments
+            .get("create")
+            .is_some_and(Value::is_object)
+    {
+        personal_folder(services, &call)?.map(|folder| folder.path.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+    let wanted = args
+        .worktree
+        .clone()
+        .or_else(|| created.map(str::to_owned))
+        .or_else(|| personal_target.clone());
     if created.is_some() && args.worktree.as_deref() != created {
         return Err(refused());
     }
+    // The hello workspace is an untrusted hint; it only applies when no personal target was derived.
     if canvas.is_none()
         && created.is_none()
+        && personal_target.is_none()
         && call.record.tool == "canvas_open"
         && args.worktree.as_deref() != call.context.workspace_path.as_deref()
     {
         return Err(refused());
     }
     let wanted = wanted.ok_or_else(workspace_unavailable)?;
-    let roots = services
+    let mut roots = services
         .store
         .registered_roots(&call.lease.user_id)
         .map_err(|_| ServiceError::internal())?;
+    // A personal chat's own folder is never registered; its call may name only that folder.
+    if let Some(folder) = personal_folder(services, &call)? {
+        roots.push(folder.path.to_string_lossy().into_owned());
+    }
     // An isolated worker names its own worktree, which is under the daemon's `.rsi` folder
     // and so is never one of the registered roots.
     let isolated = isolated_of(services, &call)?;

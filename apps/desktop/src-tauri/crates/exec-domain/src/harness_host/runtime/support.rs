@@ -1,6 +1,7 @@
 //! Bounded locking, request errors, authorization, and input validation.
 
 use super::*;
+use crate::harness_host::protocol::{HarnessFailure, HarnessFailureCode};
 
 pub(crate) fn acquire_until<T>(
     gate: &Mutex<T>,
@@ -42,8 +43,16 @@ pub(crate) fn continuation_unavailable() -> ServiceError {
 /// resource it creates afterwards has to be reclaimed.
 pub const HARNESS_TIMEOUT_CODE: &str = "harness_request_timeout";
 
+/// The Host refused a session because it already holds its maximum. Nothing was
+/// created, so the same request is safe to repeat once a session closes.
+pub const HARNESS_CAPACITY_CODE: &str = "harness_capacity_exhausted";
+
 pub(crate) fn service_error(error: RequestError) -> ServiceError {
     let code = match error {
+        RequestError::Failed(HarnessFailure {
+            code: HarnessFailureCode::CapacityExhausted,
+            ..
+        }) => HARNESS_CAPACITY_CODE,
         RequestError::TimedOut => HARNESS_TIMEOUT_CODE,
         _ => "harness_request_failed",
     };

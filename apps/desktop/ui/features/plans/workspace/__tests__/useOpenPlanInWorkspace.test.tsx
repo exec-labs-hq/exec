@@ -5,10 +5,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 
 const mocks = vi.hoisted(() => ({ resolve: vi.fn(), metadata: vi.fn(), read: vi.fn() }));
+const recordNavigation = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../../../platform/tauri/projects/navigation.js', () => ({ recordRepositoryUserNavigation: recordNavigation }));
 vi.mock('../../../../platform/tauri/files/entries.js', () => ({ resolveWorkspaceFileLink: mocks.resolve }));
 vi.mock('../../../../platform/tauri/files/content.js', () => ({ getFileMetadata: mocks.metadata, readWorkspaceFile: mocks.read }));
 
 import { useOpenPlanInWorkspace, type OpenPlanInWorkspacePorts } from '../useOpenPlanInWorkspace.js';
+import { useRepositoryUserNavigation } from '../../../projects/public.js';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -16,6 +19,8 @@ let open: ReturnType<typeof useOpenPlanInWorkspace>['openPlanInWorkspace'];
 let tabs: WorkspaceTabsState;
 const calls: string[] = [];
 const ports: OpenPlanInWorkspacePorts = {
+  captureExplicitThreadAction: () => ({ current: () => true,
+    recordThreadUse: async threadId => { calls.push(`explicit:${threadId}`); } }),
   activeThreadIdRef: { current: 'thread-active' },
   setWorkspaceTabs: (update) => {
     calls.push('tabs');
@@ -54,7 +59,7 @@ test('resolves the plan file by name inside the chat worktree, then switches and
 
   expect(mocks.resolve).toHaveBeenCalledWith('thread-agent', '.exec/plans/EXE-42-port/plan.md');
   // The switch restores that chat's saved tabs first; the plan tab lands on top.
-  expect(calls).toEqual(['switch:thread-agent', 'tabs']);
+  expect(calls).toEqual(['explicit:thread-agent', 'switch:thread-agent', 'tabs']);
   const tab = tabs.tabs.find((candidate) => candidate.id === tabs.activeId);
   expect(tab).toMatchObject({ kind: 'markdown', path: PATH, threadId: 'thread-agent', content: '# Plan\n' });
 });
@@ -69,7 +74,7 @@ test('a review report resolves under .exec/reviews in the same worktree', async 
 
 test('in the active chat it opens the file without switching', async () => {
   await open({ threadId: 'thread-active', folder: 'EXE-42-port', file: 'plan.md' });
-  expect(calls).toEqual(['route:live', 'tabs']);
+  expect(calls).toEqual(['explicit:thread-active', 'route:live', 'tabs']);
 });
 
 test('a missing or non-editable file fails before anything changes', async () => {
@@ -83,3 +88,33 @@ test('a missing or non-editable file fails before anything changes', async () =>
   expect(calls).toEqual([]);
   expect(tabs.tabs).toEqual([]);
 });
+
+test.each(['newer destination', 'account change', 'unmount'] as const)(
+  'a pending Plan file open cannot record or reveal after %s', async (change) => {
+    let navigation!: ReturnType<typeof useRepositoryUserNavigation>;
+    let release!: (value: { content: string }) => void;
+    let lifetime = 'account-a:plans';
+    const errors = vi.fn();
+    recordNavigation.mockClear();
+    mocks.read.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    function ScopedProbe() {
+      navigation = useRepositoryUserNavigation([
+        { id: 'thread-agent', repositoryId: 'repo' }, { id: 'thread-newer', repositoryId: 'repo' },
+      ] as never, errors, lifetime);
+      open = useOpenPlanInWorkspace({ ...ports,
+        captureExplicitThreadAction: navigation.captureExplicitThreadAction }).openPlanInWorkspace;
+      return null;
+    }
+    await act(async () => root.render(<ScopedProbe />));
+    const pending = open({ threadId: 'thread-agent', folder: 'EXE-42-port', file: 'plan.md' });
+    await vi.waitFor(() => expect(mocks.read).toHaveBeenCalled());
+    if (change === 'newer destination') await navigation.runExplicitThreadAction('thread-newer', () => calls.push('newer'));
+    else if (change === 'account change') { lifetime = 'account-b:home'; await act(async () => root.render(<ScopedProbe />)); }
+    else await act(async () => root.unmount());
+    release({ content: '# Old plan' });
+    await pending;
+    expect(recordNavigation.mock.calls).toEqual(change === 'newer destination' ? [['repo', 'thread-newer']] : []);
+    expect(calls).toEqual(change === 'newer destination' ? ['newer'] : []);
+    expect(errors).not.toHaveBeenCalled();
+  },
+);

@@ -19,6 +19,7 @@ pub mod launch;
 mod outage_breaker;
 pub mod reconcile;
 pub mod settle;
+mod task_archive;
 mod turn_completion;
 pub mod worker_issuer;
 

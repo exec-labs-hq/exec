@@ -95,7 +95,10 @@ fn opening_a_notice_resolves_to_its_run_page_for_its_owner_only() {
         json!({ "notification_id": "notice-1" }),
     )
     .unwrap();
-    assert_eq!(stranger, json!({"kind":"loops_index","notice":null}));
+    assert_eq!(
+        stranger,
+        json!({"kind":"personal_index","notice":"That notice is no longer available."})
+    );
 }
 
 #[test]
@@ -108,4 +111,31 @@ fn the_resolver_takes_only_an_id() {
         json!({ "notification_id": "notice-1", "user_id": "user-2" }),
     );
     assert!(refused.is_err());
+}
+
+#[test]
+fn the_renderer_cannot_produce_personal_task_notices() {
+    let (daemon, _root) = seeded();
+    let result = dispatch(
+        &daemon.services,
+        &context("user-1", Some("org-1")),
+        "exec_reconcile_notifications",
+        json!({ "source": "personal", "open": [{
+            "kind": "personal.work.needs_answer", "subjectId": "forged",
+            "subjectKind": "decision", "params": {"chatId": "thread-1"},
+        }] }),
+    );
+    assert!(result.is_err());
+    let count: i64 = daemon
+        .services
+        .store
+        .lock_connection()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM notifications WHERE source='personal'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 0);
 }

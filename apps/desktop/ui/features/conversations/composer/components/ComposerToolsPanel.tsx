@@ -16,6 +16,7 @@ export function ComposerToolsPanel({
   panelId,
   rootRef,
   swarmOn,
+  swarmDisabledReason,
   onAddFiles,
   onToggleSwarm,
 }: ComposerToolsPanelProps & { layout: 'home' | 'docked' }) {
@@ -35,10 +36,11 @@ export function ComposerToolsPanel({
         <span className="min-w-0 truncate text-muted-foreground">Upload from this computer</span>
       </button>
       {swarmOn !== null && (
-        <button type="button" role="menuitemcheckbox" aria-checked={swarmOn} onClick={onToggleSwarm} className={row}>
+        <button type="button" role="menuitemcheckbox" aria-checked={swarmOn} disabled={!!swarmDisabledReason}
+          title={swarmDisabledReason ?? undefined} onClick={onToggleSwarm} className={row + ' disabled:cursor-not-allowed disabled:opacity-60'}>
           <Waypoints aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
           <span className="shrink-0 font-medium">Swarm</span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">Split big tasks across agents</span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{swarmDisabledReason ?? 'Split big tasks across agents'}</span>
           {swarmOn && <Check aria-hidden="true" className="size-4 shrink-0 text-primary" strokeWidth={2} />}
         </button>
       )}

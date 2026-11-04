@@ -22,3 +22,12 @@ test('a saved draft and a rename update the window tab like they update the work
   expect(next).toMatchObject({ slug: 'saved', title: 'Saved' });
   expect(next.draft).toBeUndefined();
 });
+
+test('view-only access travels to the window, so its local session can never edit', () => {
+  const viewOnly = { ...tab, readOnly: true };
+  const raw = encodePopoutPayload(viewOnly, 'user_1');
+  expect(parsePopoutPayload(raw)?.tab).toMatchObject({ readOnly: true });
+  // An ordinary canvas stays exactly as before: no flag appears.
+  expect(encodePopoutPayload(tab, 'user_1')).not.toContain('readOnly');
+  expect(parsePopoutPayload(encodePopoutPayload(tab, 'user_1'))?.tab).not.toHaveProperty('readOnly');
+});

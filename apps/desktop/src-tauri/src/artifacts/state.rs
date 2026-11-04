@@ -23,6 +23,9 @@ const ADMISSION_WAIT: Duration = Duration::from_secs(5);
 struct WorktreeAuthResponse {
     worktree_path: String,
     roots: Vec<String>,
+    /// `read_only` only for an archived personal chat that was asked for as view only.
+    #[serde(default)]
+    access: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +70,22 @@ impl ArtifactState {
         &self,
         thread_id: &str,
     ) -> Result<ArtifactGrant, ServiceError> {
+        self.authorize_thread_as(thread_id, false).await
+    }
+
+    /// For commands that only read or show: an archived personal chat answers with a view-only grant.
+    pub(crate) async fn authorize_thread_readable(
+        &self,
+        thread_id: &str,
+    ) -> Result<ArtifactGrant, ServiceError> {
+        self.authorize_thread_as(thread_id, true).await
+    }
+
+    async fn authorize_thread_as(
+        &self,
+        thread_id: &str,
+        allow_read_only: bool,
+    ) -> Result<ArtifactGrant, ServiceError> {
         let trimmed = thread_id.trim();
         if trimmed.is_empty() || trimmed.len() > 256 {
             return Err(invalid("Choose a repository workspace."));
@@ -75,15 +94,21 @@ impl ArtifactState {
             .await?;
         let supervisor = self.daemon.clone();
         let thread = trimmed.to_owned();
-        let raw =
-            tokio::task::spawn_blocking(move || supervisor.authorize_studio_worktree(thread, None))
-                .await
-                .map_err(|_| unavailable())??;
+        let raw = tokio::task::spawn_blocking(move || {
+            supervisor.authorize_studio_worktree(thread, None, allow_read_only)
+        })
+        .await
+        .map_err(|_| unavailable())??;
         let response: WorktreeAuthResponse =
             serde_json::from_value(raw).map_err(|_| unavailable())?;
         let thread = trimmed.to_owned();
         tokio::task::spawn_blocking(move || {
-            checked_grant(thread, response.worktree_path.into(), response.roots)
+            checked_grant(
+                thread,
+                response.worktree_path.into(),
+                response.roots,
+                response.access.as_deref() == Some("read_only"),
+            )
         })
         .await
         .map_err(|_| unavailable())?
@@ -101,6 +126,7 @@ impl ArtifactState {
             let raw = self.daemon.authorize_studio_worktree(
                 tid.trim().to_owned(),
                 conversation_id.map(str::to_owned),
+                false,
             )?;
             let response: WorktreeAuthResponse =
                 serde_json::from_value(raw).map_err(|_| unavailable())?;
@@ -108,6 +134,7 @@ impl ArtifactState {
                 tid.trim().to_owned(),
                 response.worktree_path.into(),
                 response.roots,
+                false,
             );
         }
         if let Some(path) = workspace_path.filter(|s| !s.trim().is_empty()) {
@@ -117,7 +144,7 @@ impl ArtifactState {
             )?;
             let grant: DocumentPathGrant =
                 serde_json::from_value(raw).map_err(|_| unavailable())?;
-            return checked_grant(String::new(), grant.path, grant.roots);
+            return checked_grant(String::new(), grant.path, grant.roots, false);
         }
         Err(unavailable())
     }
@@ -128,6 +155,7 @@ fn checked_grant(
     thread_id: String,
     worktree: PathBuf,
     roots: Vec<String>,
+    read_only: bool,
 ) -> Result<ArtifactGrant, ServiceError> {
     let canonical =
         exec_domain::fs::ensure_registered_path(&worktree, &roots).map_err(|_| unavailable())?;
@@ -135,5 +163,6 @@ fn checked_grant(
         thread_id,
         worktree: directory(&canonical, false)?,
         roots,
+        read_only,
     })
 }

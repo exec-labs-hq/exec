@@ -159,3 +159,53 @@ fn the_list_filters_by_worker_and_questions_and_pages_by_sequence() {
     let rest = store.orchestration_messages_list("user-1", &next).unwrap();
     assert_eq!((rest.messages.len(), rest.has_more), (1, false));
 }
+
+#[test]
+fn an_earlier_saved_report_cannot_hide_a_later_open_worker_question() {
+    let swarm = bound_swarm();
+    let mut result = outgoing("parent", MessageKind::Result, "audit");
+    result.text = "Audit evidence. ".repeat(crate::orchestration::report::INLINE_CHARS);
+    let report = swarm.say(&swarm.leaf, &result).unwrap();
+    assert!(report.delivered[0].message.report_id.is_some());
+    let asked = swarm
+        .say(
+            &swarm.b,
+            &outgoing("parent", MessageKind::Question, "refund"),
+        )
+        .unwrap();
+    let question = &asked.delivered[0].message;
+
+    // useOpenQuestions reads every kind so answers can close loaded questions.
+    let page = swarm
+        .store
+        .orchestration_messages_list("user-1", &query(&swarm.run_id))
+        .expect("a saved report must not make the owned question page unreadable");
+    let visible = page
+        .messages
+        .iter()
+        .find(|message| message.message_id == question.message_id)
+        .expect("the later worker question remains visible");
+    assert_eq!(visible.from_worker_id.as_deref(), Some(swarm.b.id.as_str()));
+    assert_eq!(visible.kind, "question");
+    assert_eq!(visible.prompt_kind, Some("composer"));
+    assert_eq!(visible.resolved_at_ms, None);
+    assert!(!page.has_more);
+}
+
+#[test]
+fn console_message_delivery_timestamp_is_independent_of_the_report_reference() {
+    let swarm = bound_swarm();
+    let receipt = swarm
+        .say(&swarm.a, &outgoing("parent", MessageKind::Question, "q1"))
+        .unwrap();
+    let id = &receipt.delivered[0].message.message_id;
+    swarm.exec(
+        "UPDATE orchestration_messages SET delivered_at_ms=?1 WHERE message_id=?2",
+        rusqlite::params![NOW + 5, id],
+    );
+    let page = swarm
+        .store
+        .orchestration_messages_list("user-1", &query(&swarm.run_id))
+        .unwrap();
+    assert_eq!(page.messages[0].delivered_at_ms, Some(NOW + 5));
+}

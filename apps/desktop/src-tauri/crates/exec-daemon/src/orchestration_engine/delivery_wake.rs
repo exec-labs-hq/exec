@@ -5,6 +5,9 @@ use super::{
 };
 use exec_domain::sessions::spec::MAX_MANAGED_PROMPT_BYTES;
 
+#[path = "delivery_personal_wake.rs"]
+mod personal;
+
 /// `None` leaves an interrupt to the interrupt-safe path in the pump.
 pub(super) fn parked(
     store: &Store,
@@ -15,6 +18,7 @@ pub(super) fn parked(
 ) -> Result<Option<u32>, String> {
     let mut prompt = String::new();
     let mut claimed: Vec<(String, String)> = Vec::new();
+    let mut claimed_rows = Vec::new();
     for (message, interrupt_started) in rows {
         if message.interrupt || interrupt_started.is_some() {
             if claimed.is_empty() {
@@ -41,9 +45,19 @@ pub(super) fn parked(
         prompt.push_str(separator);
         prompt.push_str(&rendered);
         claimed.push((message.message_id.clone(), token));
+        claimed_rows.push((message, *interrupt_started));
     }
     if claimed.is_empty() {
         return Ok(Some(0));
+    }
+    match personal::admit(store, recipient, &claimed_rows, now) {
+        Ok(true) => {}
+        outcome => {
+            for (id, token) in &claimed {
+                release(store, id, token, None)?;
+            }
+            return outcome.map(|_| Some(0));
+        }
     }
     if executors
         .managed

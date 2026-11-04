@@ -26,6 +26,11 @@ pub fn browser_close(
     state: State<'_, BrowserState>,
     label: String,
 ) -> Result<(), String> {
+    // An earlier account's page is reclaimed through the internal path, never driven from here.
+    if !state.account_live(&label) {
+        super::reclaim::reclaim_account_page(&app, &label);
+        return Ok(());
+    }
     close_tab(&app, &state, &label)
 }
 
@@ -41,6 +46,10 @@ pub fn browser_release(
     state: State<'_, BrowserState>,
     label: String,
 ) -> Result<(), String> {
+    if !state.account_live(&label) {
+        super::reclaim::reclaim_account_page(&app, &label);
+        return Ok(());
+    }
     let known = state
         .tabs
         .lock()

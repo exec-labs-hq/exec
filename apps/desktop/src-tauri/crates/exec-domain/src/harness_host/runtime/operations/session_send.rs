@@ -2,6 +2,8 @@
 
 use super::super::*;
 use super::session_prepare::{prepare_session_send, PreparedSessionSend};
+use super::session_send_request::{replay_result, SendIdentity};
+use crate::store::ledger::RequestedSendState;
 
 /// Dependencies that the native adapter resolves once for a session send.
 pub struct SessionSendContext {
@@ -20,13 +22,20 @@ pub struct SessionSendInput {
     pub display_text: Option<String>,
     pub effort: Option<String>,
     pub continuation_ticket: Option<String>,
+    pub request_id: Option<String>,
 }
 
 pub async fn harness_session_send(
     context: SessionSendContext,
     input: SessionSendInput,
 ) -> Result<AcknowledgedResult, ServiceError> {
-    deliver_prepared_session_send(prepare_session_send(context, input).await?).await
+    let request = SendIdentity::parse(&input)?;
+    if let Some(request) = &request {
+        if let Some(result) = request.replay(&context, &input.conversation_id).await? {
+            return Ok(result);
+        }
+    }
+    deliver_prepared_session_send(prepare_session_send(context, input).await?, request).await
 }
 
 async fn deliver_prepared_session_send(
@@ -40,9 +49,16 @@ async fn deliver_prepared_session_send(
         harness_text,
         display_text,
     }: PreparedSessionSend,
+    request: Option<SendIdentity>,
 ) -> Result<AcknowledgedResult, ServiceError> {
-    let item_id = Uuid::new_v4().to_string();
-    let turn_id = Uuid::new_v4().to_string();
+    let item_id = request
+        .as_ref()
+        .map(|request| request.id.clone())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let turn_id = request
+        .as_ref()
+        .map(|request| request.id.clone())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
     let append_store = runtime.store.clone();
     let append_user_id = user_id.clone();
     let append_conversation_id = conversation_id.clone();
@@ -76,40 +92,47 @@ async fn deliver_prepared_session_send(
                 storage_path,
             })
             .collect::<Vec<_>>();
-        append_store.begin_user_turn_with_attachments(
-            BeginUserTurn {
-                item: AppendItem {
-                    id: &item_id,
-                    conversation_id: &append_conversation_id,
-                    user_id: &append_user_id,
-                    source: ItemSource::User,
-                    kind: ItemKind::UserMessage,
-                    native_event_id: None,
-                    turn_id: None,
-                    parent_item_id: None,
-                    content_origin: ContentOrigin::HumanProvided,
-                    rights_basis: "user_authored",
-                    text_content: Some(&append_text),
-                    payload_json: None,
-                    now,
-                },
-                turn: NewTurn {
-                    id: &append_turn_id,
-                    conversation_id: &append_conversation_id,
-                    user_item_id: &item_id,
-                    native_turn_id: None,
-                    harness_id: &append_harness_id,
-                    model_id: append_model_id.as_deref(),
-                    adapter_version: append_adapter_version.as_deref(),
-                    now,
-                },
+        let input = BeginUserTurn {
+            item: AppendItem {
+                id: &item_id,
+                conversation_id: &append_conversation_id,
+                user_id: &append_user_id,
+                source: ItemSource::User,
+                kind: ItemKind::UserMessage,
+                native_event_id: None,
+                turn_id: None,
+                parent_item_id: None,
+                content_origin: ContentOrigin::HumanProvided,
+                rights_basis: "user_authored",
+                text_content: Some(&append_text),
+                payload_json: None,
+                now,
             },
-            &attachments,
-        )?;
-        Ok(())
+            turn: NewTurn {
+                id: &append_turn_id,
+                conversation_id: &append_conversation_id,
+                user_item_id: &item_id,
+                native_turn_id: None,
+                harness_id: &append_harness_id,
+                model_id: append_model_id.as_deref(),
+                adapter_version: append_adapter_version.as_deref(),
+                now,
+            },
+        };
+        if let Some(request) = request {
+            append_store.begin_requested_user_turn(
+                input,
+                &attachments,
+                &request.id,
+                &request.body_sha256,
+            )
+        } else {
+            append_store.begin_user_turn_with_attachments(input, &attachments)?;
+            Ok(RequestedSendState::New)
+        }
     })
     .await;
-    if let Err(error) = ledger_result {
+    if !matches!(&ledger_result, Ok(RequestedSendState::New)) {
         let cleanup_store = runtime.artifacts.clone();
         let cleanup_conversation_id = conversation_id.clone();
         let cleanup_paths = pasted_artifacts
@@ -120,7 +143,7 @@ async fn deliver_prepared_session_send(
             cleanup_store.remove_owned_files(&cleanup_conversation_id, &cleanup_paths)
         })
         .await;
-        return Err(error);
+        return ledger_result.and_then(|state| replay_result(state, &conversation_id));
     }
 
     let response = runtime

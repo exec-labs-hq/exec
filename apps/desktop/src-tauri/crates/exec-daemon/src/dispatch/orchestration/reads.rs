@@ -53,8 +53,9 @@ fn get_thread(
 ) -> Result<serde_json::Value, ServiceError> {
     to_json(
         &services
-            .store
-            .thread_orchestration(
+            .tasks
+            .read_orchestration(
+                &services.store,
                 &context.principal.user_id,
                 &args.thread_id,
                 services.now_ms(),
@@ -69,8 +70,12 @@ fn list_active(
 ) -> Result<serde_json::Value, ServiceError> {
     to_json(
         &services
-            .store
-            .active_orchestrations(&context.principal.user_id, services.now_ms())
+            .tasks
+            .read_active_orchestrations(
+                &services.store,
+                &context.principal.user_id,
+                services.now_ms(),
+            )
             .map_err(store_error)?,
     )
 }

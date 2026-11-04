@@ -53,8 +53,8 @@ mod tests {
 
         rollback_failed_open(&state, "browser-agent-1");
 
-        assert_eq!(state.agent_tab_snapshots().unwrap().len(), 1);
+        assert_eq!(state.agent_tab_snapshots(None).unwrap().len(), 1);
         state.release_from_agent("browser-agent-1");
-        assert!(state.agent_tab_snapshots().unwrap().is_empty());
+        assert!(state.agent_tab_snapshots(None).unwrap().is_empty());
     }
 }

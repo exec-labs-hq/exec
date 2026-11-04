@@ -20,7 +20,7 @@ pub struct Skill {
     pub files: &'static [SkillFile],
 }
 
-pub fn skills() -> [Skill; 8] {
+pub fn skills() -> [Skill; 9] {
     [
         Skill {
             name: "exec-reviewer-guide",
@@ -51,6 +51,7 @@ pub fn skills() -> [Skill; 8] {
             files: super::artifacts_guide::ARTIFACTS_GUIDE_FILES,
         },
         super::orchestrator::swarm_orchestrator(),
+        super::personal_coordinator::personal_coordinator(),
     ]
 }
 

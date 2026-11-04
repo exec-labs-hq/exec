@@ -9,3 +9,5 @@ mod swarm_switch;
 mod swarm_tools;
 
 mod early_cancel;
+
+mod personal_worker_guidance;

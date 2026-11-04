@@ -10,10 +10,11 @@ export async function loadSession(
   wiringDir: string,
   blobDir: string,
   emit: (event: HostEvent) => void,
+  readOnly = false,
 ) {
   const text = await readProject(dir);
   await readGenerations(wiringDir, text.project);
-  const cached = text.conflicts.length
+  const cached = readOnly || text.conflicts.length
     ? undefined
     : await recoverCache(wiringDir, text.project, text.fileHashes, dir);
   if (cached) text.project.doc.destroy();
@@ -28,6 +29,7 @@ export async function loadSession(
       blobDir,
       text.fileHashes,
       emit,
+      readOnly,
     );
   } catch (error) {
     if (admission) admission.destroy();

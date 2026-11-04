@@ -102,11 +102,20 @@ impl Store {
                 &format!(
                     "SELECT {RUN_COLUMNS}
                      FROM runs AS run
-                     JOIN repositories AS repository
+                     LEFT JOIN repositories AS repository
                        ON repository.id=run.repository_id
                       AND repository.user_id=run.user_id
                       AND repository.deleted_at IS NULL
-                     WHERE run.id=?1 AND run.user_id=?2"
+                     WHERE run.id=?1 AND run.user_id=?2
+                       AND (repository.id IS NOT NULL OR (
+                         run.repository_id IS NULL AND run.trigger='chat' AND EXISTS(
+                           SELECT 1 FROM threads AS thread
+                           JOIN conversations AS parent ON parent.id=run.parent_conversation_id
+                             AND parent.thread_id=thread.id AND parent.user_id=thread.user_id
+                             AND parent.purpose='personal' AND parent.deleted_at IS NULL
+                           WHERE thread.id=run.thread_id AND thread.user_id=run.user_id
+                             AND thread.kind='task' AND thread.repository_id IS NULL
+                             AND thread.state='active' AND thread.deleted_at IS NULL)))"
                 ),
                 params![run_id, user_id],
                 |row| row_to_run(row, 0).map(|record| record.expect("selected Run exists")),

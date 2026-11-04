@@ -1264,6 +1264,7 @@ dependencies = [
  "keyring",
  "libc",
  "rcgen",
+ "rusqlite",
  "rustls",
  "security-framework 3.7.0",
  "serde",

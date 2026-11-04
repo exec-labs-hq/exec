@@ -106,4 +106,11 @@ describe('useComposerTools', () => {
     await show(port());
     expect(tools.swarmError).toBeNull();
   });
+
+  it('keeps a disabled switch visible with its plain reason and refuses the menu action', async () => {
+    await show(port({ disabledReason: 'Delegation is off in Settings.' } as Partial<ComposerSwarmPort>));
+    await act(async () => tools.panel.onToggleSwarm());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(tools.panel).toHaveProperty('swarmDisabledReason', 'Delegation is off in Settings.');
+  });
 });

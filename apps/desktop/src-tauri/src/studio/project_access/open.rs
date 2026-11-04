@@ -92,7 +92,7 @@ where
     observation.mark();
     let result=async {
     let mut args=json!({"projectDir":project.directory,
-        "wiringDir":project.wiring_dir,"blobDir":project.blob_dir,"clientId":client_id,"actor":grant.actor,
+        "wiringDir":project.wiring_dir,"blobDir":project.blob_dir,"clientId":client_id,"actor":grant.actor,"readOnly":grant.read_only,
     });
     if let Some(vector)=state_vector {args["stateVector"]=Value::String(vector.to_owned());}
     let request_id=state.host.next_request_id()?;

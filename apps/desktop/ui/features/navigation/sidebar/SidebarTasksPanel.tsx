@@ -6,6 +6,8 @@ import {
   NewGlyph,
   TaskConversationGlyph,
 } from '../../../components/icons/index.js';
+import { useOptionalOrchestration } from '../../orchestration/public.js';
+import { archiveStopsWork } from './archiveStopsWork.js';
 import { SidebarEmptyActionSlot } from './SidebarEmptyActionSlot.js';
 import { SidebarTaskArchiveButton } from './SidebarTaskArchiveButton.js';
 import {
@@ -38,6 +40,10 @@ export function SidebarTasksPanel({
   panels: SidebarPanels;
   setPanels: React.Dispatch<React.SetStateAction<SidebarPanels>>;
 }): React.JSX.Element {
+  const orchestration = useOptionalOrchestration();
+  const runs = orchestration && orchestration.runs?.length
+    ? orchestration.runs
+    : Array.from(orchestration?.runsByThread.values() ?? []);
   return (
     <section
       className={`${PANEL_SECTION} ${panels.tasksCollapsed ? 'max-h-7 min-h-7 grow-0 shrink-0 basis-auto grid-rows-[auto_0fr]' : 'max-h-full min-h-[92px] grow basis-0 grid-rows-[auto_1fr]'}`}
@@ -137,6 +143,7 @@ export function SidebarTasksPanel({
                           id={task.conversationId}
                           title={task.title}
                           onArchive={onArchiveTask}
+                          stopsWork={() => archiveStopsWork(task, runs)}
                         />
                       </Tooltip>
                     </div>

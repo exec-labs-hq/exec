@@ -8,6 +8,7 @@ import type { WorkspaceSplit } from '../tabs/model/selectWorkspaceLayout.js';
 import {
   browserAgentTabs,
   browserClose,
+  type AgentBrowserTab,
   onAgentBrowserTabClosed,
   onAgentBrowserTabOpened,
   onAgentBrowserTabReleased,
@@ -73,6 +74,8 @@ export function useBrowserTabCommands({
 } {
   const shownTabIdRef = useRef(shownSplitTabId);
   const releasedBeforeOpenRef = useRef(new Set<string>());
+  // Pages owned by Personal work. Native holds their owner; here they only need to be ignored.
+  const quietLabelsRef = useRef(new Set<string>());
   shownTabIdRef.current = shownSplitTabId;
 
   /** Add `browserTab` to the workspace, and show it in the right split when `show`. */
@@ -146,7 +149,18 @@ export function useBrowserTabCommands({
     let unlistenReleased: (() => void) | undefined;
     let unlistenRetry: (() => void) | undefined;
     let unlistenWindow: (() => void) | undefined;
-    const opened = ({ tabId, label, url }: { tabId: string; label: string; url: string }): void => {
+    const opened = ({ tabId, label, url, owner }: AgentBrowserTab): void => {
+      if (owner) {
+        // A background Task agent's page is metadata only: never a project tab, a split, or a reveal.
+        // The person opens it explicitly from the Task's resources.
+        const quiet = quietLabelsRef.current;
+        if (!quiet.has(label) && quiet.size >= MAX_PENDING_AGENT_RELEASES) {
+          const oldest = quiet.values().next().value;
+          if (oldest) quiet.delete(oldest);
+        }
+        quiet.add(label);
+        return;
+      }
       const browserTab = agentBrowserTab(tabId, label, url);
       if (!browserTab) return;
       const releasedBeforeOpen = releasedBeforeOpenRef.current.delete(label);
@@ -159,6 +173,7 @@ export function useBrowserTabCommands({
     };
     // The agent already closed the page; only its place in the strip remains.
     const closed = (label: string): void => {
+      if (quietLabelsRef.current.delete(label)) return;
       const closed = workspaceTabsStateRef.current.current.tabs.find(
         (tab) => tab.kind === 'browser' && tab.webviewLabel === label,
       );
@@ -185,6 +200,7 @@ export function useBrowserTabCommands({
     // Session end preserves a foreground page for the person. A hidden
     // background page is closed immediately through native retry ownership.
     const released = (label: string): void => {
+      if (quietLabelsRef.current.delete(label)) return;
       const browserTab = workspaceTabsStateRef.current.current.tabs.find(
         (tab): tab is BrowserWorkspaceTab => tab.kind === 'browser' && tab.webviewLabel === label,
       );

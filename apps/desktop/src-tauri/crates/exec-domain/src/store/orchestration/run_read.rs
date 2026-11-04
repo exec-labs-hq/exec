@@ -116,6 +116,8 @@ pub(crate) fn read_queued_workers(
                 latest_report: None,
                 latest_report_source: None,
                 latest_report_revision: None,
+                personal_receipt: None,
+                waiting_on: None,
                 status_state: None,
                 headline: None,
                 task: Some(task),
@@ -190,6 +192,7 @@ pub fn read_run(
             created_at_ms: first_created,
             workers: queued,
             receipts: Vec::new(),
+            personal_resources: Vec::new(),
             // A run that exists only as queued requests has no wake state
             // yet, so it cannot be paused.
             wakes_paused_at_ms: None,
@@ -268,6 +271,7 @@ pub(crate) fn read_run_details(
         created_at_ms,
         workers,
         receipts,
+        personal_resources: Vec::new(),
         external_session_id: external.as_ref().map(|(id, _, _, _)| id.clone()),
         external_client_label: external.as_ref().map(|(_, label, _, _)| label.clone()),
         external_connection_state: external.map(|(_, _, live, uncertain)| {

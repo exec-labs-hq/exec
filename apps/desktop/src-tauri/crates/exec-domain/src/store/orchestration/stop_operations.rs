@@ -1,7 +1,16 @@
 //! Durable, generation-fenced cancellation plans for an orchestration tree.
 
 mod agent_stop;
+mod initial_cleanup;
+pub(super) use initial_cleanup::{initial_cleanup_target, retain_initial_cleanup};
 mod operations;
+mod personal_archive;
+pub(crate) use personal_archive::personal_archive_ready;
+mod queued;
+#[cfg(test)]
+mod queued_scope_tests;
+#[cfg(test)]
+mod queued_tests;
 mod records;
 mod recovery;
 mod tree;

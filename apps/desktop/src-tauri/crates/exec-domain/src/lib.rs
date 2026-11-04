@@ -15,6 +15,7 @@ pub mod fs;
 pub mod git;
 pub mod harness_host;
 pub mod loops;
+pub mod manifests;
 pub mod mcp_registration;
 pub mod memory_hint;
 pub mod notifications;

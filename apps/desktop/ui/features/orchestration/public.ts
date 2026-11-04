@@ -4,11 +4,14 @@ export { bindWorkerChatTab, openWorkerChatTab } from './workspace/workerChatTab.
 export { ManagedWorkerState } from './components/ManagedWorkerState.js';
 export { WorkerOutcomeCard, type WorkerOutcomeCardProps } from './components/WorkerOutcomeCard.js';
 export { ActivityCard } from './components/ActivityCard.js';
+export { AgentQuestions } from './components/AgentQuestions.js';
+export { useOpenQuestions } from './runtime/useOpenQuestions.js';
 export { workerChatSessionId, workingCount } from './model/contracts.js';
 export { OrchestrationContextBar } from './components/OrchestrationContextBar.js';
 export { OrchestrationContextBarHost } from './components/OrchestrationContextBarHost.js';
 export { ContextDetailModal } from './components/ContextDetailModal.js';
 export { StopConfirmationDialog } from './components/StopConfirmationDialog.js';
+export type { StopConfirmationCopy } from './model/stop-confirmation.js';
 export { OrchestrationTreePanel } from './components/OrchestrationTreePanel.js';
 export { OrchestrationPanelSlot } from './components/OrchestrationPanelSlot.js';
 export { TreeRow } from './components/TreeRow.js';
@@ -28,6 +31,7 @@ export {
 } from './runtime/useOrchestration.js';
 export type { WorkerParentLink } from './runtime/useOrchestration.js';
 export { useConversationSwarm } from './runtime/useConversationSwarm.js';
+export { useSwarmAvailability } from './runtime/useSwarmAvailability.js';
 export {
   orchestrationBuiltinRoles,
   orchestrationDeleteRole,
@@ -93,3 +97,5 @@ export {
   type WorkerDigest,
   type WorkerDigestPage,
 } from './api/workers.js';
+export type { PersonalResource, PersonalWorkerReceipt } from './model/personal-receipt.js';
+export type { OrchestrationMessage } from './model/message.js';

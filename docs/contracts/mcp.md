@@ -1247,3 +1247,9 @@ Paid partial results retain delivered node ids and the actual completion count;
 the terminal state is failed with fixed partial-result feedback. Host whole-batch
 retry is refused. The agent must ask before a separate missing-image purchase.
 See canonical Canvas contracts section 13 for real-work and memory ownership.
+
+### Catalog managed-capacity flag
+
+`orchestration_catalog` returns `capacity.canStartManaged` next to `canStartReadOnly` and `canStartMutating`.
+It is an additive bound, not a reservation, and is false while the Host session cap of 32 is full.
+Details are in `orchestration.md`.

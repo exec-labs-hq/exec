@@ -4,6 +4,10 @@ use exec_domain::orchestration::envelope::{Envelope, From};
 use exec_domain::orchestration::message::SenderKind;
 use exec_domain::store::orchestration::MessageRow;
 
+#[cfg(test)]
+#[path = "personal_answer_render_tests.rs"]
+mod personal_answer_render_tests;
+
 pub(super) fn render_row(r: &MessageRow) -> String {
     let path = (r.from_kind == SenderKind::Agent).then(|| r.from_path.clone());
     Envelope {

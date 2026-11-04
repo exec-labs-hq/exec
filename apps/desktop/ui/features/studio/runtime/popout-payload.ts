@@ -10,10 +10,10 @@ export interface CanvasPopoutPayload {
 
 /** The tab's durable identity only; window-local state such as `detached` never travels. */
 export function encodePopoutPayload(tab: CanvasWorkspaceTab, accountKey: string): string {
-  const { id, kind, title, projectId, slug, threadId, pageId, draft } = tab;
+  const { id, kind, title, projectId, slug, threadId, pageId, draft, readOnly } = tab;
   return JSON.stringify({
     accountKey,
-    tab: { id, kind, title, projectId, slug, threadId, pageId, ...(draft ? { draft } : {}) },
+    tab: { id, kind, title, projectId, slug, threadId, pageId, ...(draft ? { draft } : {}), ...(readOnly ? { readOnly } : {}) },
   });
 }
 

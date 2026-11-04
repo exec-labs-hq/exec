@@ -5,6 +5,7 @@ pub async fn start_create_worktree(
     visible_roots: VisibleRoots,
     repository_id: String,
     title: String,
+    request_id: Option<String>,
     store: Arc<Store>,
     user_id: String,
 ) -> Result<OperationSnapshot, ServiceError> {
@@ -18,28 +19,57 @@ pub async fn start_create_worktree(
     .map_err(|_| db_error())?
     .map_err(|_| db_error())?
     .ok_or_else(|| safe_error("not_found", "The repository no longer exists.", false))?;
-    let thread_id = loop {
-        let candidate = gen_thread_id();
-        let check_store = store.clone();
-        let check_user = user_id.clone();
-        let check_candidate = candidate.clone();
-        let existing =
-            tokio::task::spawn_blocking(move || check_store.thread(&check_user, &check_candidate))
-                .await
-                .map_err(|_| db_error())?
-                .map_err(|_| db_error())?;
-        if existing.is_none() {
-            break candidate;
-        }
+    let stable_id = match request_id.as_deref() {
+        Some(request) => Some(super::worktree_request::stable_thread_id(
+            &user_id, request,
+        )?),
+        None => None,
+    };
+    let thread_id = match &stable_id {
+        Some(id) => id.clone(),
+        None => loop {
+            let candidate = gen_thread_id();
+            let check_store = store.clone();
+            let check_user = user_id.clone();
+            let check_candidate = candidate.clone();
+            let existing = tokio::task::spawn_blocking(move || {
+                check_store.thread(&check_user, &check_candidate)
+            })
+            .await
+            .map_err(|_| db_error())?
+            .map_err(|_| db_error())?;
+            if existing.is_none() {
+                break candidate;
+            }
+        },
     };
     let branch = thread_id.clone();
     // A worktree is identified by its durable tag, not a temporary chat title.
     // This keeps both the visible row and the on-disk directory free of an
     // unhelpful "Untitled" placeholder.
     let thread_title = if title.trim().is_empty() {
-        thread_id.clone()
+        thread_id.chars().take(11).collect()
     } else {
         title.trim().to_string()
+    };
+    let reservation = match (&request_id, &stable_id) {
+        (Some(request), Some(id)) => {
+            match super::worktree_request::admit(
+                operations.as_ref(),
+                &store,
+                &user_id,
+                request,
+                &repository.id,
+                id,
+                title.trim(),
+            )
+            .await?
+            {
+                super::worktree_request::Admission::Replay(snapshot) => return Ok(snapshot),
+                super::worktree_request::Admission::Proceed(reservation) => Some(reservation),
+            }
+        }
+        _ => None,
     };
     let repo = PathBuf::from(&repository.path);
     let worktree_path = crate::paths::allocate_worktree_path(
@@ -61,10 +91,14 @@ pub async fn start_create_worktree(
         Some(worktree_path.to_string_lossy().into_owned()),
         "Creating thread workspace…",
     )?;
+    if let Some(reservation) = &reservation {
+        super::worktree_request::attach(reservation, &snapshot);
+    }
     let id = snapshot.id.clone();
     let task_operations = operations.clone();
     let task_store = store;
     tokio::spawn(async move {
+        let _reservation = reservation;
         let base = match resolve_worktree_base(
             &task_operations,
             &id,

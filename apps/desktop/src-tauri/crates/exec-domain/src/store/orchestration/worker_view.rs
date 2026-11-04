@@ -92,6 +92,8 @@ pub fn worker_from_row(row: &Row<'_>, now_ms: i64) -> rusqlite::Result<WorkerVie
         latest_report: None,
         latest_report_source: None,
         latest_report_revision: None,
+        personal_receipt: None,
+        waiting_on: None,
         status_state,
         headline: row.get(28)?,
         task,

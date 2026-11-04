@@ -7,10 +7,13 @@ export function SidebarTaskArchiveButton({
   id,
   title,
   onArchive,
+  stopsWork,
 }: {
   id: string;
   title: string;
   onArchive: (id: string) => void | Promise<void>;
+  /** Read only while the dialog is open, so rows never subscribe to live work. */
+  stopsWork?: () => boolean;
 }): React.JSX.Element {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -27,6 +30,7 @@ export function SidebarTaskArchiveButton({
       setBusy(false);
     }
   };
+  const stopping = confirming && (stopsWork?.() ?? false);
   return (
     <div className="mr-1 shrink-0">
       <button
@@ -42,8 +46,10 @@ export function SidebarTaskArchiveButton({
         isOpen={confirming}
         onOpenChange={setConfirming}
         title="Archive task?"
-        description="Keep this task and its chat history in Settings > Archive."
-        actionLabel="Archive task"
+        description={stopping
+          ? 'This stops the work still running in this task and keeps its chat history in Settings > Archive.'
+          : 'Keep this task and its chat history in Settings > Archive.'}
+        actionLabel={stopping ? 'Archive and stop' : 'Archive task'}
         cancelLabel="Cancel"
         onAction={() => {
           void archive();

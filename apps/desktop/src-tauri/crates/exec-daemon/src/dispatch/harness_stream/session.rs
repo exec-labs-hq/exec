@@ -13,6 +13,10 @@ use serde::Deserialize;
 use super::super::support::{decode, to_json, unsupported};
 use crate::services::Services;
 
+#[path = "session_create_args.rs"]
+mod create_args;
+use create_args::CreateArgs;
+
 pub(super) fn dispatch(
     services: &Services,
     principal: VerifiedPrincipal,
@@ -36,8 +40,19 @@ pub(super) fn dispatch(
     match name {
         "harness_session_create" => {
             let args: CreateArgs = decode(payload)?;
-            let planning_request = validate_planning_request(args.planning_intent)?;
-            let conversation_id = uuid::Uuid::new_v4().to_string();
+            if args.personal {
+                return to_json(&services.runtime.block_on(
+                    session_lifecycle::harness_personal_session_create(
+                        runtime,
+                        services.tasks.clone(),
+                        user_id,
+                        args.thread_id,
+                        args.harness_id,
+                        args.model_id,
+                        args.conversation_id,
+                    ),
+                )?);
+            }
             to_json(
                 &services
                     .runtime
@@ -48,8 +63,8 @@ pub(super) fn dispatch(
                         args.thread_id,
                         args.harness_id,
                         args.model_id,
-                        conversation_id,
-                        planning_request,
+                        args.conversation_id,
+                        args.planning_request,
                         native_caller,
                     ))?,
             )
@@ -123,6 +138,7 @@ pub(super) fn dispatch(
                             display_text: args.display_text,
                             effort: args.effort,
                             continuation_ticket: args.continuation_ticket,
+                            request_id: args.request_id,
                         },
                     ))?,
             )
@@ -160,31 +176,6 @@ pub(super) fn dispatch(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct CreateArgs {
-    thread_id: String,
-    harness_id: String,
-    model_id: Option<String>,
-    planning_intent: Option<String>,
-}
-
-fn validate_planning_request(request: Option<String>) -> Result<Option<String>, ServiceError> {
-    let Some(request) = request else {
-        return Ok(None);
-    };
-    if request.trim().is_empty()
-        || request.len() > exec_domain::store::orchestration::MAX_TASK_BYTES
-    {
-        return Err(ServiceError::new(
-            "invalid_request",
-            "The planning request must contain up to 16 KiB of text.",
-            false,
-        ));
-    }
-    Ok(Some(request))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ConversationArgs {
     conversation_id: String,
 }
@@ -198,6 +189,7 @@ struct SendArgs {
     display_text: Option<String>,
     effort: Option<String>,
     continuation_ticket: Option<String>,
+    request_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -215,19 +207,4 @@ struct RespondArgs {
     conversation_id: String,
     native_request_id: String,
     response: serde_json::Value,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_planning_request;
-
-    #[test]
-    fn planning_request_requires_meaningful_bounded_text() {
-        assert!(validate_planning_request(None).unwrap().is_none());
-        assert!(validate_planning_request(Some("Plan OAuth".to_string()))
-            .unwrap()
-            .is_some());
-        assert!(validate_planning_request(Some("  ".to_string())).is_err());
-        assert!(validate_planning_request(Some("x".repeat(16 * 1024 + 1))).is_err());
-    }
 }

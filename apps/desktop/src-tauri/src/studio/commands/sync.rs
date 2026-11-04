@@ -58,7 +58,8 @@ pub(crate) async fn studio_viewport_report(
     obstacles: Option<Vec<Value>>,
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(&webview, &state).await?;
-    let (project, _) = authority::project(&state, &project_id, Some(&client_id), deadline).await?;
+    let (project, _) =
+        authority::project_readable(&state, &project_id, Some(&client_id), deadline).await?;
     super::id(&page_id)?;
     let obstacles = super::viewport_input::validate(&rect, obstacles)?;
     let value = call(
@@ -83,7 +84,8 @@ pub(crate) async fn studio_selection_report(
     node_ids: Vec<String>,
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(&webview, &state).await?;
-    let (project, _) = authority::project(&state, &project_id, Some(&client_id), deadline).await?;
+    let (project, _) =
+        authority::project_readable(&state, &project_id, Some(&client_id), deadline).await?;
     if node_ids.len() > 1_000 || node_ids.iter().any(|id| super::id(id).is_err()) {
         return Err(errors::invalid());
     }

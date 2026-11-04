@@ -18,7 +18,7 @@ describe('useConversationSwarm', () => {
   let root: Root;
   let latest: Swarm;
   function Probe({ conversationId }: { conversationId: string | null }): null {
-    latest = useConversationSwarm(conversationId);
+    latest = useConversationSwarm(conversationId, "account-a");
     return null;
   }
   const show = async (conversationId: string | null): Promise<void> => {
@@ -85,5 +85,121 @@ describe('useConversationSwarm', () => {
     await show(null);
     await act(async () => { await latest.applyToSession('chat-new'); });
     expect(set).not.toHaveBeenCalled();
+  });
+
+  it('keeps the captured draft truthful after native save while the first send can still fail', async () => {
+    await show(null);
+    await act(async () => latest.onChange(true));
+    await act(async () => latest.applyToSession('pending-chat'));
+    expect(latest.enabled).toBe(true);
+    await act(async () => latest.applyToSession('pending-chat'));
+    expect(set).toHaveBeenLastCalledWith('pending-chat', true);
+  });
+
+  it('saves OFF when the person changes a failed ON draft before retrying the same session', async () => {
+    await show(null);
+    await act(async () => latest.onChange(true));
+    await act(async () => latest.applyToSession('pending-chat'));
+    await act(async () => latest.onChange(false));
+    await act(async () => latest.applyToSession('pending-chat'));
+    expect(set).toHaveBeenLastCalledWith('pending-chat', false);
+  });
+
+  it('retires the Home draft only after that exact session accepts its first send', async () => {
+    await show(null);
+    await act(async () => latest.onChange(true));
+    await act(async () => latest.applyToSession('accepted-chat'));
+    await act(async () => latest.onSessionAccepted('another-chat'));
+    expect(latest.enabled).toBe(true);
+    await act(async () => latest.onSessionAccepted('accepted-chat'));
+    expect(latest.enabled).toBe(false);
+    get.mockResolvedValue({ enabled: true });
+    await show('accepted-chat');
+    expect(latest.enabled).toBe(true);
+  });
+
+  it('ignores an old chat write failure after another chat has loaded ON', async () => {
+    let reject!: (error: Error) => void;
+    set.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    await show('chat-a');
+    await act(async () => latest.onChange(true));
+    get.mockResolvedValue({ enabled: true });
+    await show('chat-b');
+    await act(async () => reject(new Error('Old failure')));
+    expect(latest.enabled).toBe(true);
+    expect(latest.error).toBeNull();
+  });
+
+  it('serializes writes and keeps only the latest desired flip after an older failure', async () => {
+    let reject!: (error: Error) => void;
+    set.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    await show('chat-a');
+    await act(async () => { latest.onChange(true); latest.onChange(false); latest.onChange(true); });
+    expect(set).toHaveBeenCalledOnce();
+    await act(async () => reject(new Error('First failure')));
+    expect(latest.enabled).toBe(true);
+    expect(latest.error).toBeNull();
+    expect(set.mock.calls).toEqual([['chat-a', true], ['chat-a', true]]);
+  });
+
+  it('rejects callbacks from an earlier lifetime even after returning to the same chat', async () => {
+    let reject!: (error: Error) => void;
+    set.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    await show('chat-a');
+    await act(async () => latest.onChange(true));
+    get.mockResolvedValue({ enabled: true });
+    await show('chat-b'); await show('chat-a');
+    await act(async () => reject(new Error('Old lifetime')));
+    expect(latest.enabled).toBe(true);
+    expect(latest.error).toBeNull();
+  });
+
+  it('does not turn an unknown saved switch into an authoritative OFF after a read failure', async () => {
+    get.mockRejectedValue(new Error('Read unavailable'));
+    await show('saved-on-chat');
+    expect(latest).toHaveProperty('disabledReason', 'Swarm could not be checked. Try again.');
+    await act(async () => latest.onChange(true));
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('retains the last confirmed ON value after a refresh fails, then retries the read', async () => {
+    get.mockResolvedValue({ enabled: true });
+    await show('chat-a');
+    get.mockRejectedValueOnce(new Error('Read unavailable'));
+    await act(async () => latest.refreshAvailability());
+    expect(latest.enabled).toBe(true);
+    expect(latest.disabledReason).toBe('Swarm could not be checked. Try again.');
+    await act(async () => latest.refreshAvailability());
+    expect(latest.enabled).toBe(true);
+    expect(latest.disabledReason).toBeNull();
+  });
+
+  it('reconciles a failed newest flip to the native value from the preceding serialized save', async () => {
+    let resolve!: (value: { enabled: boolean }) => void;
+    set.mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+      .mockRejectedValueOnce(new Error('Latest save failed'));
+    await show('chat-a');
+    get.mockResolvedValue({ enabled: true });
+    await act(async () => { latest.onChange(true); latest.onChange(false); });
+    expect(set).toHaveBeenCalledOnce();
+    await act(async () => resolve({ enabled: true }));
+    expect(set.mock.calls).toEqual([['chat-a', true], ['chat-a', false]]);
+    expect(latest.enabled).toBe(true);
+    expect(latest.error).toBe('Your choice was not saved. Try again.');
+  });
+
+  it('cancels an unsent old-lifetime flip and serializes the next chat behind the in-flight call', async () => {
+    let reject!: (error: Error) => void;
+    set.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    await show('chat-a');
+    await act(async () => { latest.onChange(true); latest.onChange(false); });
+    get.mockResolvedValue({ enabled: true });
+    await show('chat-b');
+    await act(async () => latest.onChange(false));
+    expect(set).toHaveBeenCalledOnce();
+    await act(async () => reject(new Error('Old A failure')));
+    expect(set.mock.calls).toEqual([['chat-a', true], ['chat-b', false]]);
+    expect(latest.enabled).toBe(false);
+    expect(latest.error).toBeNull();
   });
 });

@@ -6,6 +6,10 @@ import { getFileMetadata, readWorkspaceFile } from '../../../platform/tauri/file
 import { resolveWorkspaceFileLink } from '../../../platform/tauri/files/entries.js';
 
 export interface OpenPlanInWorkspacePorts {
+  captureExplicitThreadAction: () => {
+    current: () => boolean;
+    recordThreadUse: (threadId: string) => Promise<void>;
+  };
   activeThreadIdRef: { current: string | null };
   /** The active workspace's tabs. */
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
@@ -37,6 +41,7 @@ function relativePath(target: PlanFileTarget): string {
  * chat's saved tabs, and the plan tab is added on top of them.
  */
 export function useOpenPlanInWorkspace({
+  captureExplicitThreadAction,
   activeThreadIdRef,
   setWorkspaceTabs,
   openThreadWorkspace,
@@ -44,12 +49,17 @@ export function useOpenPlanInWorkspace({
 }: OpenPlanInWorkspacePorts): { openPlanInWorkspace: (target: PlanFileTarget) => Promise<void> } {
   const openPlanInWorkspace = useCallback(async (target: PlanFileTarget): Promise<void> => {
     const { threadId } = target;
+    const intent = captureExplicitThreadAction();
     const noun = 'reviewFile' in target ? 'review' : 'plan file';
     const entry = await resolveWorkspaceFileLink(threadId, relativePath(target));
     if (entry === null) throw new Error(`That ${noun} is not in this plan's workspace.`);
     const metadata = await getFileMetadata(entry.path);
     if (metadata.mode !== 'editable') throw new Error(`That ${noun} cannot be edited here.`);
     const { content } = await readWorkspaceFile(entry.path);
+    if (!intent.current()) return;
+    try { await intent.recordThreadUse(threadId); }
+    catch (error) { if (intent.current()) throw error; return; }
+    if (!intent.current()) return;
     if (activeThreadIdRef.current === threadId) setRouteDirect('live');
     else openThreadWorkspace(threadId);
     setWorkspaceTabs((current) => openMarkdownTab(current, {
@@ -59,7 +69,7 @@ export function useOpenPlanInWorkspace({
       content,
       metadata,
     }));
-  }, [activeThreadIdRef, openThreadWorkspace, setRouteDirect, setWorkspaceTabs]);
+  }, [activeThreadIdRef, captureExplicitThreadAction, openThreadWorkspace, setRouteDirect, setWorkspaceTabs]);
 
   return { openPlanInWorkspace };
 }

@@ -20,6 +20,9 @@ struct WorktreeArgs {
     /// granted that worktree and never the chat's.
     #[serde(default)]
     conversation_id: Option<String>,
+    /// An opening or reading caller accepts a view-only grant for an archived personal chat.
+    #[serde(default)]
+    allow_read_only: bool,
 }
 
 pub(super) fn authorize(
@@ -46,11 +49,31 @@ pub(super) fn authorize(
         .accounts
         .require(&context.principal.user_id)
         .map_err(|_| signed_out())?;
-    let thread = services
+    let Some(thread) = services
         .store
         .active_repository_thread(&lease.user_id, &args.thread_id)
         .map_err(|_| ServiceError::internal())?
-        .ok_or_else(workspace_unavailable)?;
+    else {
+        // Not a project worktree: only the owner's active personal chat folder can be granted.
+        let (folder, read_only) =
+            super::studio_personal::readable(services, &lease.user_id, &args.thread_id)?
+                .filter(|(_, read_only)| !read_only || args.allow_read_only)
+                .ok_or_else(workspace_unavailable)?;
+        services
+            .accounts
+            .validate(&lease)
+            .map_err(|_| signed_out())?;
+        require_native(services, context)?;
+        let mut grant = serde_json::json!({
+            "worktree_path": folder.path,
+            "roots": [folder.path],
+            "account_epoch": lease.epoch
+        });
+        if read_only {
+            grant["access"] = serde_json::json!("read_only");
+        }
+        return to_json(&grant);
+    };
     let registered = services
         .store
         .registered_roots(&lease.user_id)

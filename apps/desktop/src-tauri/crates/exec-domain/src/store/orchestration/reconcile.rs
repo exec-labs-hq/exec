@@ -4,7 +4,8 @@
 //! had already reported finishes as it reported. Any other worker lost its
 //! process, which is a transient failure, so it gets one more attempt with the
 //! same role and the same frozen inputs, up to two times, and then fails.
-//! Work that finished is never run again.
+//! Work that finished is never run again. A personal writer whose effects are
+//! unknown remains interrupted for review instead of replaying those effects.
 
 use rusqlite::{params, Connection, TransactionBehavior};
 
@@ -15,6 +16,13 @@ use super::messages_questions::resolve_questions_from;
 use crate::orchestration::delegation_policy::MAX_ATTEMPT_RETRIES;
 use crate::orchestration::message::Resolution;
 use crate::store::{db_error, Store};
+
+#[path = "personal_reconcile.rs"]
+mod personal;
+
+#[cfg(test)]
+#[path = "personal_reconcile_tests.rs"]
+mod personal_reconcile_tests;
 
 /// What reconciling did, so the engine can launch the new attempts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +46,7 @@ struct Lost {
     model_id: Option<String>,
     model_effort: Option<String>,
     conversation_id: Option<String>,
+    may_have_mutated: bool,
 }
 
 impl Store {
@@ -50,8 +59,10 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
         let mut report = Reconciled::default();
-        for lost in live_attempts(&transaction)? {
-            reconcile_one(&transaction, &lost, now_ms, &mut report)?;
+        let attempts = live_attempts(&transaction)?;
+        let initial_endings = personal::initial_endings(&attempts);
+        for lost in attempts {
+            reconcile_one(&transaction, &lost, &initial_endings, now_ms, &mut report)?;
         }
         transaction.commit().map_err(db_error)?;
         Ok(report)
@@ -64,7 +75,8 @@ fn live_attempts(connection: &Connection) -> Result<Vec<Lost>, String> {
             "SELECT worker.id, worker.current_generation, worker.run_id, worker.path,
                     worker.retry_count, worker.turn_phase = 'settling',
                     attempt.candidate_position, attempt.interface_mode, attempt.harness_id,
-                    attempt.model_id, attempt.model_effort, attempt.child_conversation_id
+                    attempt.model_id, attempt.model_effort, attempt.child_conversation_id,
+                    attempt.may_have_mutated
              FROM orchestration_workers AS worker
              JOIN orchestration_worker_attempts AS attempt
                ON attempt.worker_id = worker.id AND attempt.generation = worker.current_generation
@@ -87,6 +99,7 @@ fn live_attempts(connection: &Connection) -> Result<Vec<Lost>, String> {
                 model_id: r.get(9)?,
                 model_effort: r.get(10)?,
                 conversation_id: r.get(11)?,
+                may_have_mutated: r.get(12)?,
             })
         })
         .map_err(db_error)?
@@ -97,15 +110,31 @@ fn live_attempts(connection: &Connection) -> Result<Vec<Lost>, String> {
 fn reconcile_one(
     connection: &Connection,
     lost: &Lost,
+    initial_endings: &personal::InitialEndings,
     now_ms: i64,
     report: &mut Reconciled,
 ) -> Result<(), String> {
-    let ending: Option<(&'static str, Option<&'static str>)> = if lost.settling {
+    let personal_scope = !lost.settling && personal::owns_worker(connection, &lost.worker_id)?;
+    let stop_reason = if personal_scope {
+        personal::stop_reason(
+            connection,
+            &lost.worker_id,
+            lost.generation,
+            initial_endings,
+        )?
+    } else {
+        None
+    };
+    let ending: Option<(&'static str, Option<&str>)> = if lost.settling {
         // Its result decides, and a stop that was already under way finishes as stopped.
         Some(
             reported_ending(connection, &lost.worker_id)?
                 .unwrap_or(("stopped", Some("user_stopped"))),
         )
+    } else if let Some(reason) = stop_reason.as_deref() {
+        Some(("stopped", Some(reason)))
+    } else if lost.may_have_mutated && personal_scope {
+        Some(("stopped", Some("app_restart")))
     } else if lost.retry_count >= MAX_ATTEMPT_RETRIES {
         Some(("failed", Some("retries_exhausted")))
     } else {

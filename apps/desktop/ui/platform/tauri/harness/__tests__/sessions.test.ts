@@ -73,3 +73,42 @@ test('native session lifecycle preserves attachment and command payloads', async
     }],
   ]);
 });
+
+test('personal session creation sends an explicit purpose and stable retry identity', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeHarness.mockResolvedValue({ op: 'acknowledged' });
+  const api = await import('../sessions.js');
+  const options = { purpose: 'personal' as const, requestId: 'ad735498-c874-45fe-bb85-8887866342e7' };
+  await api.createHarnessSession('legacy-scope', 'pi', null, undefined, options);
+  await api.createHarnessSession('legacy-scope', 'pi', null, undefined, options);
+  expect(mocks.invokeHarness.mock.calls).toEqual(Array.from({ length: 2 }, () => [
+    'harness_session_create', {
+      thread_id: 'legacy-scope', harness_id: 'pi', model_id: null,
+      purpose: 'personal', request_id: options.requestId,
+    },
+  ]));
+});
+
+test('an ordinary project creation carries its stable retry identity without personal purpose', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeHarness.mockResolvedValue({ op: 'acknowledged' });
+  const api = await import('../sessions.js');
+  const requestId = 'ad735498-c874-45fe-bb85-8887866342e7';
+  await api.createHarnessSession('project', 'codex', null, 'Plan OAuth', { requestId });
+  expect(mocks.invokeHarness).toHaveBeenCalledWith('harness_session_create', {
+    thread_id: 'project', harness_id: 'codex', model_id: null,
+    planning_intent: 'Plan OAuth', request_id: requestId,
+  });
+});
+
+test('a request-aware Home send carries one stable identity without changing ordinary sends', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeHarness.mockResolvedValue({ op: 'acknowledged' });
+  const api = await import('../sessions.js');
+  const requestId = 'ad735498-c874-45fe-bb85-8887866342e7';
+  await api.sendHarnessText('chat', 'Fix audio', [], 'Fix audio', undefined, undefined, { requestId });
+  expect(mocks.invokeHarness).toHaveBeenCalledWith('harness_session_send', {
+    conversation_id: 'chat', text: 'Fix audio', pasted_text_attachments: [], display_text: 'Fix audio',
+    continuation_ticket: undefined, effort: null, request_id: requestId,
+  });
+});

@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { useConsoleDocumentTitle } from '../shell/useConsoleDocumentTitle.js';
 import { useTitleBarInteractions } from '../shell/useTitleBarInteractions.js';
 import { useTerminalTabCommands } from '../../../features/terminal/public.js';
 import { MarkdownLinkProvider } from '../../../features/workspace/public.js';
+import { CLOSED_PANEL_PRESENTATION, type TaskPanelPresentation } from '../../../features/tasks/public.js';
 import { ConsoleAppLayout } from './ConsoleAppLayout.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
+import { useTaskAskAbout } from './runtime/useTaskAskAbout.js';
 import { useLiveTaskChatRenderer } from './render/useLiveTaskChatRenderer.js';
 import { useWorkspaceTabContentRenderer } from './render/useWorkspaceTabContentRenderer.js';
 import { useWorkspaceTabStripRenderer } from './render/useWorkspaceTabStripRenderer.js';
@@ -36,16 +39,17 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceTabs: workspace.workspaceTabs,
   });
   const home = useConsoleHomeFlows({
+    userId: root.currentUser?.id ?? null,
+    navigationKey: JSON.stringify([root.route, workspace.activeThreadId]),
     feedback: { busy: shell.repositoryFlowBusy, setBusy: shell.setRepositoryFlowBusy, setError: shell.setRepositoryFlowError },
     home: { seedPendingComposerDraft: root.homeDraft.seedPendingComposerDraft },
-    navigation: { openThreadWorkspace: workspace.openThreadWorkspace },
-    operations: { runOperation: shell.runOperation },
+    navigation: { openThreadWorkspace: workspace.openThreadWorkspace, resolveRepositoryWorktree: shell.resolveRepositoryWorktree },
     readyByConversation: root.harnessReadyByConversation,
     tabs: { setCurrent: workspace.setWorkspaceTabs },
-    terminal: { openTerminalAgentTab: terminal.openTerminalAgentTab },
+    terminal: { openFreshTerminalAgentTab: terminal.openFreshTerminalAgentTab },
     workspace: { setValue: root.setWorkspace },
   });
-  const plans = usePlansAssembly({ root, workspace });
+  const plans = usePlansAssembly({ root, workspace, captureExplicitThreadAction: shell.captureExplicitThreadAction });
   const conversation = useConsoleConversationCore({ root, shell, workspace });
   const lifecycle = useConsoleConversationLifecycle({ conversation, root, shell, workspace });
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });
@@ -90,6 +94,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
   });
   const renderWorkspaceTabStrip = useWorkspaceTabStripRenderer({
+    runExplicitThreadAction: shell.runExplicitThreadAction,
     conversation,
     document,
     terminal,
@@ -97,7 +102,11 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
     root,
   });
-  const renderLiveTaskChat = useLiveTaskChatRenderer({ conversation, review, root, workspace });
+  const [taskPanel, setTaskPanel] = useState<TaskPanelPresentation>(CLOSED_PANEL_PRESENTATION);
+  const askAbout = useTaskAskAbout(root.taskRuntimeState.activeTaskConversationId);
+  const renderLiveTaskChat = useLiveTaskChatRenderer({
+    conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation: setTaskPanel, askAbout,
+  });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const ports: ConsoleCompositionPorts = {
     canvasComposer,
@@ -108,6 +117,8 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     lifecycle,
     library,
     plans,
+    taskPanel,
+    askAbout,
     render: { renderLiveTaskChat, renderWorkspaceTabContent, renderWorkspaceTabStrip },
     review,
     root,

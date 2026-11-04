@@ -417,6 +417,18 @@
       "area": "browser"
     },
     {
+      "name": "browser_task_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_task_open",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
       "name": "cancel",
       "scope": "shell",
       "lane": "shell",
@@ -1509,6 +1521,30 @@
       "area": "shell"
     },
     {
+      "name": "personal_browser_pages",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_open",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_save",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "pick_attachments",
       "scope": "shell",
       "lane": "shell",
@@ -1621,6 +1657,18 @@
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"
+    },
+    {
+      "name": "repository_record_user_navigation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "repository_resolve_user_navigation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
     },
     {
       "name": "request_permission_setup",

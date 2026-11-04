@@ -27,6 +27,7 @@ pub(crate) fn write_artifact_files(
     folder: &str,
     request: &EditRequest,
 ) -> Result<ArtifactVersionRecord, ServiceError> {
+    grant.require_writable()?;
     write_for_id(grant, root, folder, None, request)
 }
 
@@ -37,6 +38,7 @@ pub(crate) fn write_artifact_files_for_id(
     expected_id: &str,
     request: &EditRequest,
 ) -> Result<ArtifactVersionRecord, ServiceError> {
+    grant.require_writable()?;
     write_for_id(grant, root, folder, Some(expected_id), request)
 }
 
@@ -67,6 +69,7 @@ pub(crate) fn patch_artifact_file(
     edits: &[FilePatchEdit],
     summary: Option<&str>,
 ) -> Result<ArtifactVersionRecord, ServiceError> {
+    grant.require_writable()?;
     patch_for_id(grant, root, folder, None, rel_path, edits, summary)
 }
 
@@ -79,6 +82,7 @@ pub(crate) fn patch_artifact_file_for_id(
     edits: &[FilePatchEdit],
     summary: Option<&str>,
 ) -> Result<ArtifactVersionRecord, ServiceError> {
+    grant.require_writable()?;
     patch_for_id(
         grant,
         root,
@@ -141,6 +145,7 @@ pub(crate) fn restore_version(
     folder: &str,
     version_id: &str,
 ) -> Result<ArtifactVersionRecord, ServiceError> {
+    grant.require_writable()?;
     MutationTarget::capture(grant, root, folder, None)?.with_lock(|content| {
         let wiring = wiring_root(grant, root, folder, true)?;
         let state = State::load(content.to_path_buf(), wiring)?;

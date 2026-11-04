@@ -79,11 +79,15 @@ impl Store {
         // renderer supplies only a conversation id.
         let thread_id: Option<String> = transaction
             .query_row(
-                "SELECT conversation.thread_id \
+                &format!(
+                    "SELECT conversation.thread_id \
                  FROM conversations AS conversation \
                  JOIN threads AS thread ON thread.id = conversation.thread_id \
                  WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
-                   AND conversation.deleted_at IS NULL AND thread.deleted_at IS NULL",
+                   AND conversation.deleted_at IS NULL AND thread.deleted_at IS NULL \
+                   AND (thread.kind<>'task' OR {})",
+                    crate::store::tasks::VISIBLE_TASK_CONVERSATION_SQL
+                ),
                 params![conversation_id, user_id],
                 |row| row.get(0),
             )

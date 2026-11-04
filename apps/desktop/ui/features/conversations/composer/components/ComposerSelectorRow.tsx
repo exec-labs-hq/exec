@@ -29,6 +29,7 @@ interface ComposerSelectorRowProps {
   onDestinationOpeningChange: (opening: boolean) => void;
   /** Present while Swarm is on for this chat; turns it off. */
   onDisableSwarm?: (() => void) | undefined;
+  swarmDisabledReason?: string | null;
   onHarnessChange: (harnessId: string) => void;
   onModelChange: (modelId: string) => void;
   onOpenAgentSettings: () => void;
@@ -66,6 +67,7 @@ export function ComposerSelectorRow({
   modelsLoading,
   onDestinationOpeningChange,
   onDisableSwarm,
+  swarmDisabledReason,
   onHarnessChange,
   onModelChange,
   onOpenAgentSettings,
@@ -129,7 +131,7 @@ export function ComposerSelectorRow({
       {selectorAccessory?.({ open: picker === 'accessory', onOpenChange: (open) => onPickerChange(open ? 'accessory' : null), compact })}
       {(destination || showWorkModeSelector || onDisableSwarm) && (
         <div className="ml-auto flex min-w-0 shrink items-center gap-1">
-          {onDisableSwarm && <ComposerSwarmChip onDisable={onDisableSwarm} />}
+          {onDisableSwarm && <ComposerSwarmChip onDisable={onDisableSwarm} disabledReason={swarmDisabledReason} />}
           {destination && (
             <div className="flex min-w-0 shrink items-center gap-1 flex-wrap sm:flex-nowrap">
               <PromptDestinationPicker

@@ -1,6 +1,7 @@
 mod archive_delete;
 mod archive_delete_rows;
 mod archive_restore;
+mod archive_task_purge;
 mod connection;
 pub(super) mod errors;
 mod harnesses;
@@ -9,6 +10,7 @@ pub(super) mod open_error;
 mod realtime_usage;
 mod reconciliation;
 mod repository_observation;
+mod repository_user_navigation;
 pub(super) mod rows;
 mod thread_lifecycle;
 // [S9 provider] bounded owned worktree enumeration (contracts 12.4); body is root's byte-copied studio_worktrees.rs.
@@ -21,7 +23,11 @@ mod workspace_queries;
 mod workspace_state;
 pub(super) mod workspace_types;
 
+pub use repository_user_navigation::RepositoryUserNavigation;
 pub use users::PublicUser;
+
+#[cfg(test)]
+mod repository_user_navigation_tests;
 
 #[cfg(test)]
 mod archive_delete_tests;

@@ -14,8 +14,9 @@ use super::worker_rows::{free_port_offset, insert, worktree_id_for, Fate, NewWor
 use crate::orchestration::delegate::DispatchPolicy;
 use crate::orchestration::dispatcher::{next, Decision, DependencyInput, FailCode};
 use crate::orchestration::message::SystemEvent;
-use crate::orchestration::role_snapshot::RoleSnapshot;
+use crate::orchestration::role_snapshot::{RoleSnapshot, RoleSource, SnapshotCandidate};
 use crate::orchestration::types::SwarmIsolation;
+use crate::store::orchestration::MutationCapability;
 use crate::store::{db_error, Store};
 
 impl Store {
@@ -182,7 +183,13 @@ fn end_unstarted(
     now_ms: i64,
 ) -> Result<(), String> {
     let queued = read_queued(connection, queue_id)?;
-    let role = RoleSnapshot::from_json(&queued.role_snapshot_json)?;
+    let role = match RoleSnapshot::from_json(&queued.role_snapshot_json) {
+        Ok(role) => role,
+        // A Stop must still end work whose stored role is unreadable. The record keeps
+        // the original text and gets the least authority, and it never starts.
+        Err(_) if matches!(fate, Fate::Stopped(_)) => stop_only_role(),
+        Err(error) => return Err(error),
+    };
     let parent =
         agent_by_id(connection, &queued.parent_worker_id)?.ok_or("A queued item has no parent.")?;
     let name = queued
@@ -219,6 +226,32 @@ fn end_unstarted(
             now_ms,
         },
     )
+}
+
+/// Read-only, shared, non-delegating: it can be recorded as stopped, never run.
+fn stop_only_role() -> RoleSnapshot {
+    RoleSnapshot {
+        source: RoleSource::Adhoc,
+        role_id: "unreadable_role".to_string(),
+        slug: "unreadable-role".to_string(),
+        name: "Unreadable role".to_string(),
+        summary: String::new(),
+        instructions: String::new(),
+        mutation: MutationCapability::ReadOnly,
+        isolation: SwarmIsolation::Shared,
+        base_commit_sha: None,
+        planner: false,
+        can_delegate: false,
+        skill_body: None,
+        // Only the ended attempt row needs a candidate; a stopped item is never launched.
+        candidates: vec![SnapshotCandidate {
+            position: 0,
+            mode: "managed".to_string(),
+            agent: "unknown".to_string(),
+            model: None,
+            effort: None,
+        }],
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

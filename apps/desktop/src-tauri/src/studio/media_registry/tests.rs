@@ -45,6 +45,7 @@ impl Fixture {
             wiring_dir: root.clone(),
             blob_dir: root.clone(),
             grant: Grant {
+                read_only: false,
                 thread_id: "thread".to_owned(),
                 actor: "person:test".to_owned(),
                 local_epoch: 1,

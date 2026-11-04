@@ -59,6 +59,10 @@ pub const WORKER_STALL_AFTER_MS: i64 = 15 * 60 * 1000;
 /// indistinguishable from the outside.
 pub const MAX_AUTONOMOUS_WAKES: i64 = 15;
 
+/// Provisional personal-root profile, measured by the Phase 0 provider gate.
+pub const PERSONAL_WAKE_DEBOUNCE_MS: i64 = 2_000;
+pub const PERSONAL_WAKE_COOLDOWN_MS: i64 = 5_000;
+pub const PERSONAL_MAX_AUTONOMOUS_WAKES: i64 = 15;
 /// Whether the parent conversation can accept a turn right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParentAvailability {
@@ -90,7 +94,6 @@ pub enum WakeSkip {
     /// Autonomous progress is paused until a person continues the run.
     AwaitingHuman,
 }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WakeReason {
     /// The parent conversation disappeared while durable Run state remains.
@@ -145,9 +148,9 @@ impl WakeInputs {
     ///
     /// No unread mail means nothing is being gathered, so there is nothing to
     /// wait for and the answer is false rather than true.
-    fn burst_is_settled(&self) -> bool {
+    fn burst_is_settled(&self, debounce_ms: i64) -> bool {
         self.oldest_unread_mail_at_ms
-            .is_some_and(|arrived| self.now_ms.saturating_sub(arrived).max(0) >= WAKE_DEBOUNCE_MS)
+            .is_some_and(|arrived| self.now_ms.saturating_sub(arrived).max(0) >= debounce_ms)
     }
 
     fn has_new_mail(&self) -> bool {
@@ -165,13 +168,36 @@ impl WakeInputs {
 /// say, can the parent hear it) come before the human gate, which comes
 /// before pacing, which comes before the triggers themselves.
 pub fn decide(inputs: &WakeInputs) -> WakeDecision {
+    decide_with_pacing(
+        inputs,
+        WAKE_DEBOUNCE_MS,
+        WAKE_COOLDOWN_MS,
+        MAX_AUTONOMOUS_WAKES,
+    )
+}
+
+pub fn decide_personal(inputs: &WakeInputs) -> WakeDecision {
+    decide_with_pacing(
+        inputs,
+        PERSONAL_WAKE_DEBOUNCE_MS,
+        PERSONAL_WAKE_COOLDOWN_MS,
+        PERSONAL_MAX_AUTONOMOUS_WAKES,
+    )
+}
+
+fn decide_with_pacing(
+    inputs: &WakeInputs,
+    debounce_ms: i64,
+    cooldown_ms: i64,
+    cap: i64,
+) -> WakeDecision {
     if !inputs.has_outstanding_work {
         return WakeDecision::Skip(WakeSkip::NothingOutstanding);
     }
 
     // Re-seating is still autonomous progress. The ceiling must apply before
     // choosing it or repeated conversation loss could run forever.
-    if inputs.autonomous_wakes >= MAX_AUTONOMOUS_WAKES {
+    if inputs.autonomous_wakes >= cap {
         return WakeDecision::Skip(WakeSkip::AwaitingHuman);
     }
 
@@ -189,7 +215,7 @@ pub fn decide(inputs: &WakeInputs) -> WakeDecision {
         }
         ParentAvailability::Ready => {}
     }
-    if inputs.since_last_wake_ms() < WAKE_COOLDOWN_MS {
+    if inputs.since_last_wake_ms() < cooldown_ms {
         return WakeDecision::Skip(WakeSkip::CoolingDown);
     }
 
@@ -199,7 +225,7 @@ pub fn decide(inputs: &WakeInputs) -> WakeDecision {
         return WakeDecision::Wake(WakeReason::StalledWorker);
     }
     if inputs.has_new_mail() {
-        return if inputs.burst_is_settled() {
+        return if inputs.burst_is_settled(debounce_ms) {
             WakeDecision::Wake(WakeReason::Milestone)
         } else {
             WakeDecision::Skip(WakeSkip::Debouncing)

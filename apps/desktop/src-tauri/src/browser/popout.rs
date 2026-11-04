@@ -59,6 +59,7 @@ pub async fn browser_detach(
     if crate::qa::isolated() {
         return Err("Browser popouts are unavailable in isolated QA.".into());
     }
+    state.check_access(&label)?;
     let url = state
         .tabs
         .lock()

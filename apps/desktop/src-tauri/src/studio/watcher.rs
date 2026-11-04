@@ -115,7 +115,7 @@ async fn run(
                 if state.require_epoch(project.grant.local_epoch).is_err() {return;}
                 let deadline=Deadline::command();
                 let Ok(((current,_),requested,scan))=authorize_changes(&mut pending,&mut rescan,
-                    authority::project(&state,&project.id,None,deadline)).await else {continue;};
+                    authority::project_readable(&state,&project.id,None,deadline)).await else {continue;};
                 if !Arc::ptr_eq(&current,&project) {return;}
                 let files=changed(&state,&project,requested,scan,deadline).await;
                 if !state.project(&project.id,None).is_ok_and(|current|Arc::ptr_eq(&current,&project)) {return;}
@@ -189,31 +189,7 @@ async fn changed(
         .await
 }
 
-pub(crate) fn persisted_file(value: &str) -> bool {
-    if value == manifest::FILE {
-        return true;
-    }
-    let Some(file) = value
-        .strip_prefix("pages/")
-        .and_then(|name| name.strip_suffix(".jsonl"))
-    else {
-        return false;
-    };
-    let Some((index, slug)) = file.split_once('-') else {
-        return false;
-    };
-    (3..=6).contains(&index.len())
-        && index.bytes().all(|byte| byte.is_ascii_digit())
-        && !slug.is_empty()
-        && !slug.starts_with('-')
-        && !slug.ends_with('-')
-        && slug.split('-').all(|part| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-        })
-}
+pub(crate) use exec_domain::manifests::canvas::persisted_file;
 
 async fn authorize_changes<T, F>(
     pending: &mut BTreeSet<String>,

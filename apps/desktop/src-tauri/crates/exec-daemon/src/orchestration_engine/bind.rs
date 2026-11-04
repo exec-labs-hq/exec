@@ -10,7 +10,7 @@
 //! 3. Only after `T5` commits does `bind::pass` call `deliver_prompt`, ensuring
 //!    any immediate tool call from the agent's first turn finds a valid capability.
 
-use exec_domain::orchestration::service::{Ending, OrchestrationService};
+use exec_domain::orchestration::service::OrchestrationService;
 use exec_domain::store::orchestration::Bind;
 use exec_domain::store::Store;
 
@@ -22,8 +22,20 @@ use super::worker_issuer;
 mod failure;
 
 #[cfg(test)]
+#[path = "bind_capacity_tests.rs"]
+mod capacity_tests;
+
+#[cfg(test)]
 #[path = "bind_failure_tests.rs"]
 mod failure_tests;
+
+#[cfg(test)]
+#[path = "bind_personal_stop_tests.rs"]
+mod personal_stop_tests;
+
+#[cfg(test)]
+#[path = "bind_failure_atomic_tests.rs"]
+mod failure_atomic_tests;
 
 /// Bind every prepared managed attempt (`T5`) and deliver its opening brief.
 pub fn pass(
@@ -47,6 +59,14 @@ pub fn pass(
             continue;
         };
         let opening = build_opening_for_candidate(&attempt, snapshot.as_ref(), candidate);
+        // A full Host would only make this bind be taken back, minting and revoking a
+        // capability each pass. The attempt stays admitting and counted until room frees.
+        if !executors
+            .managed
+            .has_session_room(&attempt.user_id, &conversation_id)
+        {
+            continue;
+        }
         let bind = worker_issuer::bind_and_issue(
             store,
             &attempt.worker_id,
@@ -71,16 +91,20 @@ pub fn pass(
                 service.announce_change(&attempt.run_id);
             }
             Err(err) => {
-                // A failed startup has no native transcript to explain it.
-                // Recording copy must not prevent credential revocation or settlement.
-                let _ = failure::record(store, &attempt, &conversation_id, &err, now_ms);
-                let _ = worker_issuer::revoke_capability(store, &conversation_id, now_ms);
-                let _ = service.finalize(
-                    &attempt.worker_id,
-                    attempt.generation,
-                    Ending::Failed(err.code),
-                    now_ms,
-                );
+                // The Host filled between the check and the create. Nothing was created,
+                // so take this bind back whole; a stop that owns the worker declines it.
+                if err.is_capacity_wait()
+                    && store.orchestration_defer_bind(
+                        &attempt.worker_id,
+                        attempt.generation,
+                        &conversation_id,
+                        now_ms,
+                    )?
+                {
+                    continue;
+                }
+                // Stop ownership and every failure write are decided in one transaction.
+                failure::record(service, &attempt, &conversation_id, &err, now_ms)?;
             }
         }
     }

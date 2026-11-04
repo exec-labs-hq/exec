@@ -25,6 +25,13 @@ export function registerArtifactBrowserTerminalAndVoiceHandlers(host: Playwright
   let passwordRows = [{ id: 'pwd-1', origin: 'https://staging.exec.test', username: 'ada@exec.test', lastUsedMs: host.state.nowMs - 3600_000 }];
   host.registerHandler('browser_agent_capacity', async () => ({ active: 0, limit: 4 }));
   host.registerHandler('browser_agent_tabs', async () => []);
+  host.registerHandler('browser_task_list', async (args) => ({ threadId: String(args.threadId ?? ''), taskId: String(args.threadId ?? ''), resources: [] }));
+  host.registerHandler('browser_task_open', async (args) => ({
+    type: 'unavailable', resourceId: String(args.resourceId ?? ''), message: 'That page is not available.', reopenUrl: null,
+  }));
+  host.registerHandler('personal_browser_pages', async (args) => ({
+    userId: 'user-ada', threadId: String(args.thread_id ?? ''), taskId: String(args.thread_id ?? ''), pages: [],
+  }));
   host.registerHandler('browser_mcp_status', async () => ({ available: true, terminalCursorAvailable: true }));
   host.registerHandler('browser_create', async (args) => {
     const label = String(args.label ?? 'browser-1'), url = String(args.url ?? 'https://docs.exec.test');

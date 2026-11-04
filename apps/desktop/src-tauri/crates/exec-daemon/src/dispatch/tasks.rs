@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use exec_domain::harness_host::runtime::{close_conversation_for_archive, HarnessHostRuntime};
+use exec_domain::event_sink::EventSink;
+use exec_domain::harness_host::runtime::HarnessHostRuntime;
+use exec_domain::orchestration::events::notify_changed_with_sink;
 use exec_domain::reliability::ServiceError;
 use exec_domain::tasks::{
     archive_task_conversation_for_user, load_archived_tasks_for_user, load_tasks_for_user,
@@ -50,6 +52,9 @@ pub(super) fn dispatch(
             let args: ArchiveArgs = decode(payload)?;
             let supervisor = DaemonTaskArchiveSupervisor {
                 runtime: services.harness.clone(),
+                engine: crate::orchestration_engine::OrchestrationEngine::from_services(services),
+                handle: services.runtime.clone(),
+                events: services.events.clone(),
             };
             let archived = services
                 .runtime
@@ -72,6 +77,9 @@ impl TaskArchiveLease for DaemonTaskArchiveLease {}
 
 struct DaemonTaskArchiveSupervisor {
     runtime: Arc<HarnessHostRuntime>,
+    engine: Arc<crate::orchestration_engine::OrchestrationEngine>,
+    handle: tokio::runtime::Handle,
+    events: Arc<dyn EventSink>,
 }
 
 impl TaskArchiveSupervisor for DaemonTaskArchiveSupervisor {
@@ -82,13 +90,23 @@ impl TaskArchiveSupervisor for DaemonTaskArchiveSupervisor {
         conversation_id: &'a str,
     ) -> TaskArchiveCloseFuture<'a> {
         Box::pin(async move {
-            let guard = self.runtime.admit_thread_archive(user_id, thread_id).await;
-            close_conversation_for_archive(
+            let (runtime, engine, handle) = (
                 self.runtime.clone(),
+                self.engine.clone(),
+                self.handle.clone(),
+            );
+            let (user, thread, conversation) = (
                 user_id.to_owned(),
+                thread_id.to_owned(),
                 conversation_id.to_owned(),
-            )
-            .await?;
+            );
+            notify_changed_with_sink(self.events.as_ref(), thread_id);
+            let stopped = tokio::task::spawn_blocking(move || {
+                engine.close_task_for_archive(runtime, &handle, &user, &thread, &conversation)
+            })
+            .await;
+            notify_changed_with_sink(self.events.as_ref(), thread_id);
+            let guard = stopped.map_err(|_| ServiceError::internal())??;
             Ok(Box::new(DaemonTaskArchiveLease { _guard: guard }) as Box<dyn TaskArchiveLease>)
         })
     }

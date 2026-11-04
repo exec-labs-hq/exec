@@ -47,3 +47,36 @@ fn the_top_level_agent_is_never_told_to_report_to_a_parent() {
     );
     assert!(lead.contains("to=parent kind=result"), "{lead}");
 }
+
+#[test]
+fn personal_root_guidance_keeps_the_chat_available_and_uses_only_real_tools() {
+    let f = fixture();
+    f.store
+        .lock_connection()
+        .unwrap()
+        .execute_batch(
+            "UPDATE threads SET kind='task',repository_id=NULL,branch='' WHERE id='thread-1';
+         UPDATE conversations SET purpose='personal' WHERE id='conv-root';",
+        )
+        .unwrap();
+    let text = guidance(&f, "conv-root", OrchestrationAccess::Delegate).unwrap();
+    assert!(text.contains("Keep the conversation available"));
+    assert!(text.contains("swarm.enabled") && text.contains("work directly"));
+    assert!(text.contains("explicit reports") && text.contains("resolved results"));
+    assert!(text.contains("Tell workers to declare produced relative artifact paths"));
+    assert!(text.contains("structured result artifacts"));
+    assert!(text.contains("exec-personal-coordinator"));
+    assert!(!text.contains("isolation=worktree") && !text.contains("to=parent"));
+    assert!(text.len() <= 1200);
+    let tools = f.provider.catalog();
+    for word in text.split_whitespace() {
+        let token = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        if token.starts_with("orchestration_") {
+            assert!(tools.iter().any(|tool| tool.name == token), "{token}");
+        }
+    }
+    // The same Task thread's worker keeps ordinary child instructions.
+    assert!(guidance(&f, "conv-a", OrchestrationAccess::Member)
+        .unwrap()
+        .contains("to=parent"));
+}

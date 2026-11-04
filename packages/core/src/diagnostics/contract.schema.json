@@ -657,6 +657,7 @@
                 "unknown_session",
                 "unsupported_capability",
                 "invalid_request",
+                "capacity_exhausted",
                 "native_protocol_error",
                 "timeout",
                 "internal_error"
@@ -1151,6 +1152,6 @@
       "type": "object"
     }
   },
-  "x-protocol-hash": "832cb267255537357edb51543cd49a8a467eb2ad0391f39d183a5f68ac5eeec2",
-  "x-protocol-version": 2200744551
+  "x-protocol-hash": "246300819e95787677feb45fb7dc8a5cdd5c7240279aab43c569bc6146524a7f",
+  "x-protocol-version": 610467969
 }

@@ -16,6 +16,7 @@ const INSERT_CONV_SQL: &str = "INSERT OR IGNORE INTO conversations(id, thread_id
 pub enum TurnEndOutcome {
     InterruptedIgnored,
     AlreadySettlingOrEnded,
+    WaitingForAnswer,
     WaitingForChildren,
     RootIdle,
     Nudged,
@@ -87,6 +88,12 @@ pub struct ManagedLaunchRequest {
 }
 
 pub trait ManagedExecutor: Send + Sync {
+    /// Whether the Host can attach this conversation now. Advisory: it spares a
+    /// bind that would be taken back, while `capacity_exhausted` stays the authority.
+    fn has_session_room(&self, _user_id: &str, _conversation_id: &str) -> bool {
+        true
+    }
+
     fn create_session(
         &self,
         req: &ManagedLaunchRequest,

@@ -38,6 +38,24 @@ use crate::doc::classify::{classify_handle, extension_of, DocumentFormat, Viewer
 use crate::fs::ensure_registered_path;
 use crate::reliability::ServiceError;
 
+/// Opens for reading without waiting on a writer or following a final link, so a FIFO or link that
+/// replaced the authorized file is refused (by the checks below) instead of hanging the worker.
+fn open_nonblocking(path: &Path) -> Option<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(path)
+            .ok()
+    }
+    #[cfg(not(unix))]
+    {
+        File::open(path).ok()
+    }
+}
+
 /// The path the operating system says an open descriptor actually refers to.
 ///
 /// Validating the path we intended to open is not enough. Resolving a path and
@@ -175,6 +193,37 @@ impl Identity {
     }
 }
 
+/// The inode, size and modification time (nanoseconds) the daemon checked on its own descriptor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Admitted {
+    pub device: u64,
+    pub inode: u64,
+    pub size: u64,
+    pub modified_ns: u128,
+}
+
+impl Admitted {
+    fn matches(&self, metadata: &std::fs::Metadata) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let modified = u128::try_from(metadata.mtime())
+                .ok()
+                .zip(u128::try_from(metadata.mtime_nsec()).ok())
+                .map(|(seconds, nanos)| seconds * 1_000_000_000 + nanos);
+            metadata.dev() == self.device
+                && metadata.ino() == self.inode
+                && metadata.len() == self.size
+                && modified == Some(self.modified_ns)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = metadata;
+            false
+        }
+    }
+}
+
 /// The outcome of a read against a capability.
 ///
 /// Three outcomes rather than an `Option`, because "you may not read this" and
@@ -212,7 +261,18 @@ impl DocumentRegistry {
 
     /// Opens one authorized generated file without granting its parent directory.
     pub fn mint_exact(&self, path: &Path) -> Result<DocumentSource, ServiceError> {
-        self.mint_checked(path, &[], true)
+        self.mint_checked(path, &[], true, None)
+    }
+
+    /// Exact grant for a file the daemon already admitted: the opened descriptor must be the same
+    /// inode, with the same size and modification time, that the daemon checked. A different file
+    /// at the same path is refused. This is inode, size and time identity, not a content hash.
+    pub fn mint_admitted(
+        &self,
+        path: &Path,
+        admitted: &Admitted,
+    ) -> Result<DocumentSource, ServiceError> {
+        self.mint_checked(path, &[], true, Some(admitted))
     }
 
     /// Opens a document and returns a capability for it.
@@ -222,7 +282,7 @@ impl DocumentRegistry {
     /// known from the opened handle, so a path that passed the allowlist and
     /// then changed underneath cannot slip through.
     pub fn mint(&self, path: &Path, roots: &[String]) -> Result<DocumentSource, ServiceError> {
-        self.mint_checked(path, roots, false)
+        self.mint_checked(path, roots, false, None)
     }
 
     fn mint_checked(
@@ -230,8 +290,9 @@ impl DocumentRegistry {
         path: &Path,
         roots: &[String],
         exact: bool,
+        admitted: Option<&Admitted>,
     ) -> Result<DocumentSource, ServiceError> {
-        let mut file = File::open(path).map_err(|_| unavailable())?;
+        let mut file = open_nonblocking(path).ok_or_else(unavailable)?;
 
         // Re-validate the descriptor, not the path.
         //
@@ -254,6 +315,12 @@ impl DocumentRegistry {
         }
 
         let metadata = file.metadata().map_err(|_| unavailable())?;
+
+        if let Some(admitted) = admitted {
+            if !admitted.matches(&metadata) {
+                return Err(unavailable());
+            }
+        }
 
         // A directory, socket, device or fifo is not a document. Reading one can
         // block forever or return an endless stream, so refuse before any read.

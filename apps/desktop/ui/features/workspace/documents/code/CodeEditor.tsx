@@ -24,9 +24,9 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
   const modelListenerRef = useRef<{ dispose: () => void } | null>(null);
   const diagnosticsChangeRef = useRef(onDiagnosticsChange);
   diagnosticsChangeRef.current = onDiagnosticsChange;
-  const relativePath = worktreePath && tab.path.startsWith(`${worktreePath}/`)
+  const relativePath = tab.displayPath ?? (worktreePath && tab.path.startsWith(`${worktreePath}/`)
     ? tab.path.slice(worktreePath.length + 1)
-    : tab.path;
+    : tab.path);
 
   useEffect(() => {
     if (!monaco) return;
@@ -103,6 +103,10 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
         {tab.readOnly && <span>Preview limited to 2 MB</span>}
         {saving && <LoadingIndicator label="Saving file" className="ml-auto text-[11.5px]" />}
         {saveError && <span className="ml-auto text-danger" role="alert">{saveError}</span>}
+        {tab.personalSha256 && !tab.readOnly && (
+          <button type="button" disabled={!tab.dirty || saving} onClick={() => void save()}
+            className="rounded-sm px-2 py-1 interactive-surface hover:text-foreground disabled:opacity-50">Save</button>
+        )}
         <button
           type="button"
           className={(saving || saveError ? '' : 'ml-auto ') + 'rounded-sm px-2 py-1 interactive-surface hover:text-foreground'}

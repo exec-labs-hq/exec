@@ -18,6 +18,29 @@ pub async fn harness_session_create(
     planning_request: Option<String>,
     user_mcp_caller: Option<UserMcpCaller>,
 ) -> Result<SessionReadyResult, ServiceError> {
+    let store = runtime.store.clone();
+    let (owner, thread) = (user_id.clone(), thread_id.clone());
+    let is_repository = run_ledger(move || {
+        Ok(store
+            .thread(&owner, &thread)
+            .map_err(LedgerError::Database)?
+            .is_some_and(|thread| thread.kind == ThreadKind::Repository))
+    })
+    .await?;
+    if is_repository {
+        return create_requested_conversation(
+            runtime,
+            tasks,
+            user_id,
+            thread_id,
+            harness_id,
+            model_id,
+            conversation_id,
+            planning_request,
+            user_mcp_caller,
+        )
+        .await;
+    }
     create_thread_conversation_with_id(
         runtime.clone(),
         tasks.clone(),
@@ -29,6 +52,28 @@ pub async fn harness_session_create(
         conversation_id,
         planning_request,
         user_mcp_caller,
+    )
+    .await
+}
+
+/// An explicitly personal chat creates its own Task scope and replays one stable identity.
+pub async fn harness_personal_session_create(
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    source_thread_id: String,
+    harness_id: String,
+    model_id: Option<String>,
+    conversation_id: String,
+) -> Result<SessionReadyResult, ServiceError> {
+    create_personal_conversation(
+        runtime,
+        tasks,
+        user_id,
+        source_thread_id,
+        harness_id,
+        model_id,
+        conversation_id,
     )
     .await
 }

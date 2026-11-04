@@ -20,11 +20,30 @@ pub(super) struct Shared {
     pub(super) quarantined_sessions: Mutex<HashSet<String>>,
     pub(super) active_turns: Mutex<HashMap<String, String>>,
     pub(super) binding_generations: Mutex<HashMap<String, i64>>,
+    /// Only successful durable bindings; removed with the live attachment.
+    pub(super) durable_ready: Mutex<HashMap<String, protocol::SessionReadyResult>>,
     pub(super) content_worker: ContentWorker,
     pub(super) self_ref: OnceLock<std::sync::Weak<Shared>>,
 }
 
 impl Shared {
+    /// Ready session bindings known to this epoch, quarantined ones included.
+    /// Core separately owns pending startups, including in-flight user requests.
+    pub(super) fn physical_session_ids(&self) -> Vec<String> {
+        if self.terminal.load(Ordering::Acquire) {
+            return Vec::new();
+        }
+        let mut ids: Vec<String> = self
+            .binding_generations
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        ids.sort();
+        ids
+    }
+
     pub(super) fn current_session_ids(&self) -> Vec<String> {
         if self.terminal.load(Ordering::Acquire) {
             return Vec::new();

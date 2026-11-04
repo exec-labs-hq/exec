@@ -114,3 +114,38 @@ test('a message is not sent into a chat whose Swarm choice could not be saved', 
   expect(clearDraft).not.toHaveBeenCalled();
   expect(setSendError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Split this up.' }));
 });
+
+test('Home retains its draft and context when destination recovery is cancelled', async () => {
+  const clearDraft = vi.fn(); const onContextConsumed = vi.fn();
+  await useComposerSubmission(options({ captureMode: true, onCapture: async () => false, clearDraft, onContextConsumed })).sendComposer('Keep this request');
+  expect(clearDraft).not.toHaveBeenCalled();
+  expect(onContextConsumed).not.toHaveBeenCalled();
+});
+
+test('Home waits for accepted delivery before clearing a captured draft', async () => {
+  let release!: () => void;
+  const clearDraft = vi.fn();
+  const onCapture = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+  const sending = useComposerSubmission(options({ captureMode: true, onCapture, clearDraft })).sendComposer('Wait for selection');
+  expect(clearDraft).not.toHaveBeenCalled();
+  release(); await sending;
+  expect(clearDraft).toHaveBeenCalledOnce();
+});
+
+test('repository Home captures the exact Swarm choice instead of bypassing it', async () => {
+  const applySwarm = vi.fn(); const onCapture = vi.fn(async () => true);
+  await useComposerSubmission(options({ captureMode: true, onCapture, applySwarm, swarmEnabled: true })).sendComposer('Split this work');
+  expect(onCapture).toHaveBeenCalledWith('Split this work', 'plan', [], 'Split this work',
+    expect.objectContaining({ enabled: true, applyToSession: applySwarm }));
+  expect(applySwarm).not.toHaveBeenCalled();
+});
+
+test('only an accepted managed send retires its saved Swarm draft', async () => {
+  const acceptSwarm = vi.fn(); const applySwarm = vi.fn();
+  const onSubmitText = vi.fn().mockRejectedValueOnce(new Error('Send failed')).mockResolvedValue(undefined);
+  const input = options({ acceptSwarm, applySwarm, onSubmitText });
+  await useComposerSubmission(input).sendComposer('Keep this choice');
+  expect(acceptSwarm).not.toHaveBeenCalled();
+  await useComposerSubmission(input).sendComposer('Keep this choice');
+  expect(acceptSwarm).toHaveBeenCalledExactlyOnceWith('session-1');
+});

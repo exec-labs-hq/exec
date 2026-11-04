@@ -39,6 +39,7 @@ pub(crate) async fn prepare_session_send(
         // carries only this single-use handle, so the transcript location never
         // passes through the renderer on its way to the selected coding agent.
         continuation_ticket,
+        request_id: _,
     }: SessionSendInput,
 ) -> Result<PreparedSessionSend, ServiceError> {
     let pasted_text_attachments = pasted_text_attachments.unwrap_or_default();

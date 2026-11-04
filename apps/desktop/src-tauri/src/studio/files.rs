@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use exec_domain::reliability::ServiceError;
 
 use super::{authority::Grant, file_io, folder_names, host::errors, manifest};
+mod readonly;
 
 /// A root's folder of canvas content: pages, media and the manifest. Saved ones are visible to git.
 const CONTENT: &str = "canvases";
@@ -61,11 +62,13 @@ pub(crate) fn dir_label(root: Root, slug: &str) -> String {
 }
 
 /// The folder holding `root`'s `canvases/` and `.exec/`, without touching the disk. Only a worktree
-/// allocated by Exec (`<exec>/worktrees/<repository>/<thread>`) has a drafts folder.
+/// allocated by Exec (`<exec>/worktrees/<repository>/<thread>`, or a personal chat's managed folder) has a
+/// drafts folder.
 fn base(grant: &Grant, root: Root) -> Result<PathBuf, ServiceError> {
     match root {
         Root::Saved => Ok(grant.worktree.clone()),
         Root::Drafts => exec_domain::paths::drafts_path_for_worktree(&grant.worktree)
+            .or_else(|| exec_domain::paths::drafts_path_for_task_scope(&grant.worktree))
             .ok_or_else(errors::unavailable),
     }
 }
@@ -98,6 +101,9 @@ pub(crate) fn root(grant: &Grant, root: Root, create: bool) -> Result<PathBuf, S
 /// slug, so it may hold an earlier canvas's files; the host reads only files carrying this canvas's id.
 pub(crate) fn wiring(grant: &Grant, root: Root, folder: &str) -> Result<PathBuf, ServiceError> {
     slug(folder)?;
+    if grant.read_only {
+        return readonly::scratch(grant, &["wiring", root.label(), folder]);
+    }
     match root {
         Root::Saved => {
             let directory = checked(grant, &[".exec", WIRING, folder], true)?;
@@ -174,6 +180,9 @@ pub(crate) fn project(
 
 /// The worktree's private folder for image bytes in transit to the host, shared by its canvases.
 pub(crate) fn blobs(grant: &Grant) -> Result<PathBuf, ServiceError> {
+    if grant.read_only {
+        return readonly::scratch(grant, &["blobs"]);
+    }
     exec_domain::exec::ensure_ignore_rule(&grant.worktree, ".cache/")
         .map_err(|_| errors::unavailable())?;
     checked(grant, &[".exec", ".cache", "studio", "tmp"], true)
@@ -259,6 +268,9 @@ pub(crate) use wiring::{move_wiring, open_directory};
 #[cfg(test)]
 #[path = "files/drafts_tests.rs"]
 mod drafts_tests;
+#[cfg(test)]
+#[path = "files/personal_drafts_tests.rs"]
+mod personal_drafts_tests;
 #[cfg(test)]
 #[path = "files/tests.rs"]
 mod tests;

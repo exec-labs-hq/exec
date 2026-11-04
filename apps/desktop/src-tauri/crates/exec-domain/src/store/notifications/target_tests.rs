@@ -150,11 +150,11 @@ fn another_accounts_notice_reveals_nothing() {
     );
     assert_eq!(
         resolve(&store, "user-2", "n6"),
-        NotificationTarget::LoopsIndex { notice: None }
+        NotificationTarget::neutral()
     );
     assert_eq!(
         resolve(&store, "user-1", "unknown"),
-        NotificationTarget::LoopsIndex { notice: None }
+        NotificationTarget::neutral()
     );
 }
 
@@ -172,7 +172,7 @@ fn notices_that_are_not_loop_notices_open_nothing_in_particular() {
     );
     assert_eq!(
         resolve(&store, "user-1", "n7"),
-        NotificationTarget::LoopsIndex { notice: None }
+        NotificationTarget::neutral()
     );
 }
 

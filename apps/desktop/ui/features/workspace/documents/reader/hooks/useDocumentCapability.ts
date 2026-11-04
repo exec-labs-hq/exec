@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { closeDocument, openDocument } from '../../../../../platform/tauri/documents.js';
+import { closeDocument, openDocument, type PersonalDocumentIdentity } from '../../../../../platform/tauri/documents.js';
 import { formatFromPath, noticeReasonFor } from '../model/format.js';
 import type { DocumentOpenState } from '../model/contracts.js';
 
 /** Owns one opaque document capability for the current reader pane. */
-export function useDocumentCapability(path: string): {
+export function useDocumentCapability(path: string, personal?: PersonalDocumentIdentity): {
   state: DocumentOpenState;
   reload: () => void;
 } {
@@ -21,7 +21,7 @@ export function useDocumentCapability(path: string): {
     let cancelled = false;
     setState({ phase: 'opening' });
 
-    void openDocument(path).then(
+    void (personal ? openDocument(path, undefined, personal) : openDocument(path)).then(
       (source) => {
         if (cancelled) {
           // The pane moved on while this was in flight. Nothing else knows this
@@ -46,7 +46,7 @@ export function useDocumentCapability(path: string): {
       // transport, because React runs child cleanup before parent cleanup.
       if (capabilityId) void closeDocument(capabilityId);
     };
-  }, [path, attempt]);
+  }, [path, attempt, personal?.thread_id, personal?.resource_id]);
 
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   return { state, reload };

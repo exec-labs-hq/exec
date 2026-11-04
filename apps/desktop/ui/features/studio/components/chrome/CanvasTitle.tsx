@@ -87,12 +87,12 @@ export function CanvasTitle(
       >
         <ChevronDown size={14} />
       </ChromeButton>
-      {draft ? (
+      {draft && !props.tab.readOnly ? (
         <ChromeButton size="barIcon" aria-label="Save canvas" tooltip="Save" onClick={() => void actions.save()}>
           <Save size={14} />
         </ChromeButton>
       ) : (
-        <ChromeButton size="barIcon" aria-label="Canvas saved" tooltip="Already saved" disabled>
+        <ChromeButton size="barIcon" aria-label={props.tab.readOnly ? "Canvas view only" : "Canvas saved"} tooltip={props.tab.readOnly ? "View only" : "Already saved"} disabled>
           <CloudCheck size={14} />
         </ChromeButton>
       )}

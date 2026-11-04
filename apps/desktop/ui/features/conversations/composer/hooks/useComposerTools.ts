@@ -24,6 +24,7 @@ export interface ComposerToolsPanelProps {
   rootRef: RefObject<HTMLDivElement | null>;
   /** `null` where the chat has no Swarm switch. */
   swarmOn: boolean | null;
+  swarmDisabledReason?: string | null;
   onAddFiles: () => void;
   onToggleSwarm: () => void;
 }
@@ -74,17 +75,21 @@ export function useComposerTools({ addPaths, swarm, onError }: UseComposerToolsO
   const onChange = swarm?.onChange;
   const swarmOn = swarm ? swarm.enabled : null;
   return {
-    button: { open, panelId, buttonRef, onToggle: () => setOpen((current) => !current) },
+    button: { open, panelId, buttonRef, onToggle: () => {
+      if (!open) swarm?.refreshAvailability?.();
+      setOpen((current) => !current);
+    } },
     panel: {
       open,
       panelId,
       rootRef,
       swarmOn,
+      swarmDisabledReason: swarm?.disabledReason,
       onAddFiles,
       // The chip is the confirmation, so choosing Swarm closes the menu.
-      onToggleSwarm: () => { onChange?.(!swarmOn); setOpen(false); },
+      onToggleSwarm: () => { if (!swarm?.disabledReason) onChange?.(!swarmOn); setOpen(false); },
     },
-    disableSwarm: onChange && swarmOn ? () => onChange(false) : undefined,
+    disableSwarm: onChange && swarmOn ? () => { if (!swarm?.disabledReason) onChange(false); } : undefined,
     swarmError: swarm?.error ? { title: "Couldn't change Swarm", message: swarm.error, text: '' } : null,
     dismissSwarmError: swarm?.clearError ?? (() => undefined),
   };

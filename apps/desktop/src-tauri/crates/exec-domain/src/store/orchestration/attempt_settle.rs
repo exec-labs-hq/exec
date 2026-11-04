@@ -32,6 +32,23 @@ pub(super) fn settle_worker_attempt_in_transaction(
     )
 }
 
+pub(super) fn fail_unquiesced_in_transaction(
+    transaction: &Connection,
+    worker_id: &str,
+    generation: i64,
+    now_ms: i64,
+) -> Result<bool, String> {
+    settle(
+        transaction,
+        worker_id,
+        generation,
+        "failed",
+        Some("quiescence_unconfirmed"),
+        now_ms,
+        LeaseDisposition::Retain,
+    )
+}
+
 impl Store {
     /// Fail an unquiesced current attempt with every ordinary settlement effect,
     /// while retaining its write lease until native teardown is confirmed.
@@ -52,15 +69,7 @@ impl Store {
         if !current {
             return Ok(false);
         }
-        let changed = settle(
-            &transaction,
-            worker_id,
-            generation,
-            "failed",
-            Some("quiescence_unconfirmed"),
-            now_ms,
-            LeaseDisposition::Retain,
-        )?;
+        let changed = fail_unquiesced_in_transaction(&transaction, worker_id, generation, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(changed)
     }

@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::super::isolated::{self, Isolated};
 use super::super::studio::{require_native, signed_out};
+use super::super::studio_personal::{self, PersonalFolder};
 use crate::dispatch::RequestContext;
 use crate::mcp::TrustedToolCall;
 use crate::services::Services;
@@ -138,7 +139,7 @@ pub(super) fn owned(
         WireToolPrincipal::ExternalClient { workspace_path, .. } => Some(Path::new(workspace_path)),
         _ => None,
     };
-    Ok(threads
+    let mut owned: Vec<Owned> = threads
         .into_iter()
         .take(MAX_WORKTREES)
         .filter_map(|thread| {
@@ -151,7 +152,33 @@ pub(super) fn owned(
                 },
             )
         })
-        .collect())
+        .collect();
+    if let Some(folder) = personal_folder(services, call)? {
+        owned.push(Owned {
+            thread_id: folder.thread_id,
+            roots: vec![folder.path.clone()],
+            path: folder.path,
+        });
+    }
+    Ok(owned)
+}
+
+/// The retained call's own active personal chat folder. Only a call whose verified principal is
+/// narrowed to one thread qualifies, never the unnarrowed enumeration or an external client.
+pub(super) fn personal_folder(
+    services: &Services,
+    call: &Retained,
+) -> Result<Option<PersonalFolder>, ServiceError> {
+    if matches!(
+        call.context.principal,
+        WireToolPrincipal::ExternalClient { .. }
+    ) {
+        return Ok(None);
+    }
+    match narrowed_thread(&call.context.principal) {
+        Some(thread) => studio_personal::active(services, &call.lease.user_id, thread),
+        None => Ok(None),
+    }
 }
 
 /// The isolated worktree the retained call's own conversation works in, if it works in one.

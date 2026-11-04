@@ -21,6 +21,7 @@ pub(crate) fn rename_artifact(
     folder: &str,
     new_title: &str,
 ) -> Result<ArtifactRef, ServiceError> {
+    grant.require_writable()?;
     let clean_title = title(new_title)?.to_owned();
     MutationTarget::capture(grant, root, folder, None)?.with_lock(|content| {
         let mut manifest = read_manifest(content)?;
@@ -46,6 +47,7 @@ pub(crate) fn publish_draft(
     draft_slug: &str,
     desired_title: Option<&str>,
 ) -> Result<ArtifactRef, ServiceError> {
+    grant.require_writable()?;
     let target = MutationTarget::capture(grant, Root::Drafts, draft_slug, None)?;
     let saved_parent = content_root(grant, Root::Saved, true)?;
     // Lock order is always saved parent then draft, and no other path takes both.
@@ -145,6 +147,7 @@ fn rollback(
 }
 
 pub(crate) fn discard_draft(grant: &ArtifactGrant, draft_slug: &str) -> Result<(), ServiceError> {
+    grant.require_writable()?;
     discard(grant, draft_slug, false, None)
 }
 
@@ -153,6 +156,7 @@ pub(crate) fn discard_draft_for_id(
     draft_slug: &str,
     expected_id: &str,
 ) -> Result<(), ServiceError> {
+    grant.require_writable()?;
     discard(grant, draft_slug, false, Some(expected_id))
 }
 
@@ -161,6 +165,7 @@ pub(crate) fn discard_empty_draft(
     grant: &ArtifactGrant,
     draft_slug: &str,
 ) -> Result<(), ServiceError> {
+    grant.require_writable()?;
     discard(grant, draft_slug, true, None)
 }
 

@@ -3,6 +3,9 @@ export { ThreadAssistantMessage } from './components/ThreadAssistantMessage.js';
 export { ThreadApprovalRequest } from './components/ThreadApprovalRequest.js';
 export { ToolCallRow } from './components/ToolCallRow.js';
 export { ThreadCodeArtifact } from './components/ThreadCodeArtifact.js';
+export { AttachmentCard } from './components/AttachmentCard.js';
+export { ThreadDecisionReceipt } from './components/ThreadDecisionReceipt.js';
+export { parseMessageAttachments } from '../composer/attachments/model/attachment-format.js';
 export { ThreadLoadingIndicator } from './components/ThreadLoadingIndicator.js';
 export { ThreadQuestionRequest } from './components/ThreadQuestionRequest.js';
 export { ConversationWelcome } from './components/ConversationWelcome.js';
@@ -22,7 +25,7 @@ export type {
 } from './model/thread-primitives.js';
 export type { HarnessThreadViewProps } from './model/harness-thread-view.js';
 export { pendingHarnessDecisions } from './model/harness-decisions.js';
-export type { PendingHarnessDecision } from './model/harness-decisions.js';
+export type { PendingHarnessDecision, SettledHarnessDecision } from './model/harness-decisions.js';
 export { UNCONTROLLED_COPY } from './model/agent-turn.js';
 export type {
   AgentTurnHandle,
@@ -34,3 +37,5 @@ export { startAgentTurn, runAgentTurn } from './runtime/agent-turn.js';
 export { decodeBase64Text, formatByteCount } from './model/tool-presentation.js';
 
 export { useOutputCopy } from './runtime/useOutputCopy.js';
+export { useHarnessThreadView } from './hooks/useHarnessThreadView.js';
+export { TranscriptViewport } from './components/TranscriptViewport.js';

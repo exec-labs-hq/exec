@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import { orchestrationGetSwarm, orchestrationSetSwarm } from '../api/swarm.js';
+import { orchestrationSetSwarm } from '../api/swarm.js';
+import { useSavedSwarm } from './useSavedSwarm.js';
 
-const SAVE_FAILED = 'Your choice was not saved. Try again.';
-
+interface Draft { accountId: string | null; enabled: boolean }
 interface Stored {
   conversationId: string;
   enabled: boolean;
+  owner: object;
 }
 
 /**
@@ -17,49 +18,44 @@ interface Stored {
  * is nothing to save to, so the choice is held as a draft and saved by `applyToSession` as soon as
  * the first message has a session to go to.
  */
-export function useConversationSwarm(conversationId: string | null) {
-  const [stored, setStored] = useState<Stored | null>(null);
-  const [draft, setDraft] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setError(null);
-    if (!conversationId) return;
-    let cancelled = false;
-    void orchestrationGetSwarm(conversationId).then(
-      ({ enabled }) => { if (!cancelled) setStored({ conversationId, enabled }); },
-      // A read that fails leaves it off, which is also what the agent is held to.
-      () => { if (!cancelled) setStored({ conversationId, enabled: false }); },
-    );
-    return () => { cancelled = true; };
-  }, [conversationId]);
-
-  const enabled = conversationId
-    ? stored?.conversationId === conversationId && stored.enabled
-    : draft;
+export function useConversationSwarm(conversationId: string | null, accountId: string | null) {
+  const [stored, setStored] = useState<Draft>({ accountId, enabled: false });
+  const appliedDraft = useRef<Stored | null>(null);
+  const saved = useSavedSwarm(conversationId, accountId);
+  // A draft belongs to one account. Another account starts off, and the old one never comes back.
+  if (stored.accountId !== accountId) {
+    setStored({ accountId, enabled: false });
+    appliedDraft.current = null;
+  }
+  const draft = stored.accountId === accountId && stored.enabled;
+  const setDraft = useCallback((enabled: boolean) => setStored({ accountId, enabled }), [accountId]);
 
   const onChange = useCallback((next: boolean): void => {
-    setError(null);
-    if (!conversationId) {
-      setDraft(next);
-      return;
-    }
-    const previous = stored?.conversationId === conversationId ? stored.enabled : false;
-    setStored({ conversationId, enabled: next });
-    void orchestrationSetSwarm(conversationId, next).catch(() => {
-      setStored({ conversationId, enabled: previous });
-      setError(SAVE_FAILED);
-    });
-  }, [conversationId, stored]);
+    if (!saved.isCurrent()) return;
+    saved.clearError();
+    if (conversationId) saved.onChange(next);
+    else setDraft(next);
+  }, [conversationId, setDraft, saved.isCurrent, saved.clearError, saved.onChange]);
 
   const applyToSession = useCallback(async (readyConversationId: string): Promise<void> => {
-    if (!draft) return;
-    await orchestrationSetSwarm(readyConversationId, true);
-    setStored({ conversationId: readyConversationId, enabled: true });
+    if (!saved.ownsTarget(readyConversationId)) throw new Error('This chat is no longer open.');
+    if (conversationId || (!draft && !appliedDraft.current)) return;
+    appliedDraft.current = { conversationId: readyConversationId, enabled: draft, owner: saved.lifetime };
+    const { enabled } = await orchestrationSetSwarm(readyConversationId, draft);
+    if (!saved.ownsTarget(readyConversationId)) throw new Error('This chat is no longer open.');
+    saved.confirmTarget(readyConversationId, enabled);
+  }, [conversationId, draft, saved.ownsTarget, saved.confirmTarget, saved.lifetime]);
+
+  const onSessionAccepted = useCallback((readyConversationId: string): void => {
+    if (!saved.ownsTarget(readyConversationId) || appliedDraft.current?.conversationId !== readyConversationId
+      || !saved.ownsDraft(appliedDraft.current.owner, readyConversationId)) return;
+    appliedDraft.current = null;
     setDraft(false);
-  }, [draft]);
+  }, [saved.ownsTarget, saved.ownsDraft, setDraft]);
 
-  const clearError = useCallback((): void => setError(null), []);
-
-  return { enabled, error, clearError, onChange, applyToSession };
+  return {
+    enabled: conversationId ? saved.enabled : draft,
+    error: saved.error, disabledReason: saved.disabledReason, refreshAvailability: saved.refreshAvailability,
+    clearError: saved.clearError, onChange, applyToSession, onSessionAccepted,
+  };
 }

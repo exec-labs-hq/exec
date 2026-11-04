@@ -9,8 +9,15 @@ use crate::studio::host::invalid_reason::bad_open;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum OpenRequest {
-    Existing { canvas: String },
-    Create { title: String, worktree: String },
+    Existing {
+        canvas: String,
+    },
+    /// `worktree` is `None` only when the key is absent and the session has no hello workspace; the
+    /// daemon then derives the target from the call's verified principal (a personal chat's folder).
+    Create {
+        title: String,
+        worktree: Option<String>,
+    },
 }
 
 /// Nonblank after trim and at most `maximum` UTF-8 bytes (the daemon's worktree and identity rule).
@@ -49,10 +56,8 @@ pub(super) fn parse_open(
             // Explicit create.worktree wins; only an ABSENT key uses the admitted hello workspace, and a present
             // value of any other type or shape never falls back. The daemon requires the result to be owned.
             let worktree = match create.get("worktree") {
-                None => hello_workspace
-                    .map(str::to_owned)
-                    .ok_or_else(|| bad_open("create.worktree"))?,
-                Some(Value::String(path)) if bounded(path, 4096) => path.clone(),
+                None => hello_workspace.map(str::to_owned),
+                Some(Value::String(path)) if bounded(path, 4096) => Some(path.clone()),
                 Some(_) => return Err(bad_open("create.worktree")),
             };
             Ok(OpenRequest::Create {

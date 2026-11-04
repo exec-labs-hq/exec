@@ -55,6 +55,9 @@ mod brief_tests;
 mod dispatcher_fixture;
 #[cfg(test)]
 mod dispatcher_tests;
+
+#[cfg(test)]
+mod dispatcher_session_tests;
 #[cfg(test)]
 mod envelope_tests;
 #[cfg(test)]
@@ -63,6 +66,16 @@ mod message_tests;
 mod notifier_tests;
 #[cfg(test)]
 mod outgoing_tests;
+#[cfg(test)]
+mod personal_browser_tests;
+#[cfg(test)]
+mod personal_independence_tests;
+#[cfg(test)]
+mod personal_lifetime_fixture;
+#[cfg(test)]
+mod personal_lifetime_tests;
+#[cfg(test)]
+mod personal_owner_tests;
 #[cfg(test)]
 mod role_resolver_fixture;
 #[cfg(test)]
@@ -79,6 +92,8 @@ mod service_catalog_tests;
 mod service_delegate_fixture;
 #[cfg(test)]
 mod service_delegate_limits_tests;
+#[cfg(test)]
+mod service_delegate_notice_tests;
 #[cfg(test)]
 mod service_delegate_tests;
 #[cfg(test)]

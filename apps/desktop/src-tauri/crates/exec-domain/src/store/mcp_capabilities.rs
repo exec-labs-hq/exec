@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use super::{db_error, Store};
 use crate::orchestration::types::OrchestrationAccess;
+pub(in crate::store) mod personal_workers;
 
 /// Who a verified token is.
 #[derive(Debug, Clone, PartialEq, Eq)]

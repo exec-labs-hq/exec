@@ -35,6 +35,7 @@ pub(crate) mod orchestration;
 mod plans;
 pub(crate) mod pty;
 mod pty_user_mcp;
+mod repository_navigation;
 mod repository_operations;
 mod reviews;
 mod storage;

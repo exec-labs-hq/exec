@@ -16,6 +16,7 @@ import { useComposerSubmissionState } from './useComposerSubmissionState.js';
 import { useComposerTools } from './useComposerTools.js';
 import { useComposerTarget } from './useComposerTarget.js';
 import { useInterruptIntent } from './useInterruptIntent.js';
+import { useSwarmAvailability } from '../../../orchestration/public.js';
 /** Composes the existing Composer state owners and exposes ready-to-render leaf props. */
 export function useHarnessComposerController(props: HarnessComposerProps) {
   const layout = props.layout ?? 'docked';
@@ -91,7 +92,16 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     setAttachments,
     setText,
   });
-  const swarm = scopedTarget ? undefined : props.swarm;
+  // Inventory's supportsLoops is enriched natively from supports_exec_mcp.
+  const agentReason = target.aimedTerminalAgent ? 'Swarm is unavailable for Terminal agents.'
+    : captureMode && homeWorkMode !== 'free-flow' ? 'Swarm is available in Free flow.'
+      : !target.harness ? 'Choose an agent to use Swarm.'
+        : !target.harness.supportsLoops ? 'This agent cannot use Exec tools.' : null;
+  const availability = useSwarmAvailability(!scopedTarget && !!props.swarm, agentReason);
+  const swarm = scopedTarget || !props.swarm ? undefined : {
+    ...props.swarm, disabledReason: props.swarm.disabledReason ?? availability.disabledReason,
+    refreshAvailability: () => { props.swarm?.refreshAvailability?.(); availability.refreshAvailability(); },
+  };
   const tools = useComposerTools({ addPaths: attachmentInput.addPaths, swarm, onError: setSendError });
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
   const disabled = props.isSubmitDisabled === true || submitting || commands.preparing || presentation.conversationOpening
@@ -126,6 +136,8 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     onInvokeCommand: props.onInvokeCommand,
     onSubmitText: props.onSubmitText,
     applySwarm: swarm?.applyToSession,
+    swarmEnabled: swarm?.enabled,
+    acceptSwarm: swarm?.onSessionAccepted,
     onSubmitToTerminalAgent: props.onSubmitToTerminalAgent,
     onSubmitToTerminalTab: props.onSubmitToTerminalTab,
     selectedEffort,
@@ -255,6 +267,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       selectedModel: target.selectedModel,
       selectorAccessory: props.selectorAccessory,
       onDisableSwarm: scopedTarget ? undefined : tools.disableSwarm,
+      swarmDisabledReason: swarm?.disabledReason,
       selectedRepository,
       selectedRepositoryId,
       selectorRef: presentation.selectorRef,

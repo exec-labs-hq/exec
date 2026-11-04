@@ -16,6 +16,7 @@ interface Options {
 /** Adapts Console ownership ports to Library; inventory and presentation stay in the feature. */
 export function useConsoleLibrary({ root, workspace, shell, commands, conversation }: Options) {
   return useLibraryOpen({
+    recordThreadUse: shell.recordThreadUse,
     userId: root.currentUser?.id ?? null,
     route: root.route,
     activeThreadIdRef: workspace.activeThreadIdRef,

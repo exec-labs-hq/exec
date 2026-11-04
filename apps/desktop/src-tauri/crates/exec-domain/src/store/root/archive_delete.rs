@@ -4,6 +4,7 @@ use super::super::*;
 pub struct ArchivedDeletionData {
     pub conversation_ids: Vec<String>,
     pub staging_names: Vec<String>,
+    pub personal_scope: Option<Thread>,
 }
 
 impl Store {
@@ -41,6 +42,7 @@ impl Store {
         Ok(ArchivedDeletionData {
             conversation_ids: collect(conversations)?,
             staging_names: collect(&format!("SELECT staging_name FROM artifact_ingests WHERE conversation_id IN ({conversations})"))?,
+            personal_scope: None,
         })
     }
 
@@ -72,7 +74,7 @@ impl Store {
         user: &str,
         conversation: &str,
     ) -> Result<Option<String>, String> {
-        self.lock_connection()?.query_row("SELECT thread.id FROM conversations AS chat JOIN threads AS thread ON thread.id=chat.thread_id WHERE chat.id=?1 AND chat.user_id=?2 AND chat.archived_at IS NOT NULL AND chat.deleted_at IS NULL AND thread.user_id=?2 AND thread.kind='task' AND thread.deleted_at IS NULL", params![conversation,user], |row| row.get(0)).optional().map_err(db_error)
+        archived_task_scope_on(&*self.lock_connection()?, user, conversation)
     }
 
     pub fn archived_task_deletion_data(
@@ -80,22 +82,34 @@ impl Store {
         user: &str,
         conversation: &str,
     ) -> Result<ArchivedDeletionData, String> {
-        if self.archived_task_scope(user, conversation)?.is_none() {
-            return Err("archive not found".into());
-        }
+        let thread = self
+            .archived_task_scope(user, conversation)?
+            .ok_or("archive not found")?;
         let connection = self.lock_connection()?;
+        let personal_scope =
+            super::archive_task_purge::personal_scope(&connection, user, &thread, conversation)?;
+        let task = personal_scope.is_none().then_some(conversation);
+        let conversations = "SELECT id FROM conversations WHERE user_id=?1 AND thread_id=?2 AND (?3 IS NULL OR id=?3)";
+        let conversation_ids = connection
+            .prepare(conversations)
+            .map_err(db_error)?
+            .query_map(params![user, thread, task], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
         let staging_names = connection
             .prepare(
-                "SELECT staging_name FROM artifact_ingests WHERE conversation_id=?1 AND user_id=?2",
+                &format!("SELECT staging_name FROM artifact_ingests WHERE conversation_id IN ({conversations})"),
             )
             .map_err(db_error)?
-            .query_map(params![conversation, user], |row| row.get(0))
+            .query_map(params![user,thread,task], |row| row.get(0))
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_error)?;
         Ok(ArchivedDeletionData {
-            conversation_ids: vec![conversation.to_owned()],
+            conversation_ids,
             staging_names,
+            personal_scope,
         })
     }
 
@@ -123,13 +137,24 @@ impl Store {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let owned = if let Some(conversation) = task {
-            transaction.query_row("SELECT COUNT(*) FROM conversations AS chat JOIN threads AS thread ON thread.id=chat.thread_id WHERE chat.id=?1 AND chat.user_id=?2 AND chat.archived_at IS NOT NULL AND chat.deleted_at IS NULL AND thread.id=?3 AND thread.user_id=?2 AND thread.kind='task' AND thread.deleted_at IS NULL", params![conversation,user,thread], |row| row.get::<_,i64>(0)).map_err(db_error)?
+            i64::from(
+                archived_task_scope_on(&transaction, user, conversation)?.as_deref()
+                    == Some(thread),
+            )
         } else {
             transaction.query_row("SELECT COUNT(*) FROM threads WHERE id=?1 AND user_id=?2 AND kind='repository' AND state='archived' AND deleted_at IS NULL", params![thread,user], |row| row.get::<_,i64>(0)).map_err(db_error)?
         };
         if owned != 1 {
             return Err("archive not found".into());
         }
+        let personal = match task {
+            Some(conversation) => {
+                super::archive_task_purge::personal_scope(&transaction, user, thread, conversation)?
+                    .is_some()
+            }
+            None => false,
+        };
+        let task = if personal { None } else { task };
         let candidates = {
             let mut statement = transaction.prepare("SELECT DISTINCT storage_path FROM artifact_objects WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id=?1 AND thread_id=?2 AND (?3 IS NULL OR id=?3))").map_err(db_error)?;
             let rows = statement
@@ -138,6 +163,9 @@ impl Store {
             rows.collect::<Result<Vec<_>, _>>().map_err(db_error)?
         };
         super::archive_delete_rows::purge(&transaction, user, thread, task)?;
+        if personal {
+            transaction.execute("DELETE FROM threads WHERE id=?1 AND user_id=?2 AND kind='task' AND state='active'",params![thread,user]).map_err(db_error)?;
+        }
         if preflight {
             transaction.rollback().map_err(db_error)
         } else {
@@ -169,4 +197,18 @@ impl Store {
         ).map_err(db_error)?;
         Ok(count == 0 && self.archived_thread(user, &thread.id)?.is_some())
     }
+}
+
+fn archived_task_scope_on(
+    connection: &rusqlite::Connection,
+    user: &str,
+    id: &str,
+) -> Result<Option<String>, String> {
+    connection.query_row(&format!(
+        "SELECT thread.id FROM conversations AS conversation
+         JOIN threads AS thread ON thread.id=conversation.thread_id
+         WHERE conversation.id=?1 AND conversation.user_id=?2 AND conversation.archived_at IS NOT NULL
+           AND conversation.deleted_at IS NULL AND thread.user_id=?2 AND thread.kind='task'
+           AND thread.deleted_at IS NULL AND {}",crate::store::tasks::VISIBLE_TASK_CONVERSATION_SQL),
+        params![id,user],|row|row.get(0)).optional().map_err(db_error)
 }

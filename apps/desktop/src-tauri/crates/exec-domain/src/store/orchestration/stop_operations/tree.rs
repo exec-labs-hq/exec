@@ -85,7 +85,17 @@ pub(super) fn scope_rows(
              WHERE worker.id=?1 AND worker.run_id=?2
              ORDER BY worker.id"
         }
-        StopScope::Branch | StopScope::Run => {
+        StopScope::Run => {
+            "SELECT worker.id,worker.parent_worker_id,worker.role,worker.current_generation,
+                    attempt.state,COALESCE(attempt.may_have_mutated,0)
+             FROM orchestration_workers AS worker
+             LEFT JOIN orchestration_worker_attempts AS attempt
+               ON attempt.worker_id=worker.id AND attempt.generation=worker.current_generation
+             WHERE worker.run_id=?2 AND EXISTS(
+               SELECT 1 FROM orchestration_workers WHERE id=?1 AND run_id=?2)
+             ORDER BY worker.id"
+        }
+        StopScope::Branch => {
             "WITH RECURSIVE tree(id) AS (
                SELECT id FROM orchestration_workers WHERE id=?1 AND run_id=?2
                UNION ALL

@@ -140,6 +140,30 @@ pub const KINDS: &[KindSpec] = &[
         severity: Severity::Info,
         interrupt: Interrupt::Silent,
     },
+    // --- Personal tasks ------------------------------------------------------
+    // Only a person's own intervention interrupts. A finished result is an
+    // event and silent: it waits in the inbox and in its chat.
+    KindSpec {
+        kind: "personal.work.needs_answer",
+        source: "personal",
+        shape: Shape::Alert,
+        severity: Severity::Action,
+        interrupt: Interrupt::Banner,
+    },
+    KindSpec {
+        kind: "personal.work.failed",
+        source: "personal",
+        shape: Shape::Alert,
+        severity: Severity::Action,
+        interrupt: Interrupt::Banner,
+    },
+    KindSpec {
+        kind: "personal.work.ready",
+        source: "personal",
+        shape: Shape::Event,
+        severity: Severity::Info,
+        interrupt: Interrupt::Silent,
+    },
 ];
 
 /// What a kind is, or nothing if no such kind was described.

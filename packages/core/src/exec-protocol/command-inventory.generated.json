@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 362,
-  "core_command_count": 220,
-  "shell_command_count": 142,
+  "command_count": 370,
+  "core_command_count": 226,
+  "shell_command_count": 144,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -414,6 +414,18 @@
     },
     {
       "name": "browser_snapshot",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_task_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_task_open",
       "scope": "shell",
       "lane": "shell",
       "area": "browser"
@@ -1511,6 +1523,30 @@
       "area": "shell"
     },
     {
+      "name": "personal_browser_pages",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_open",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_save",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "pick_attachments",
       "scope": "shell",
       "lane": "shell",
@@ -1623,6 +1659,18 @@
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"
+    },
+    {
+      "name": "repository_record_user_navigation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "repository_resolve_user_navigation",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
     },
     {
       "name": "request_permission_setup",

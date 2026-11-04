@@ -74,6 +74,7 @@ beforeEach(() => {
     confirmLeave: vi.fn().mockResolvedValue(true),
     pinCanvas: vi.fn(),
     returnCanvasTab: vi.fn(),
+    recordThreadUse: vi.fn(async () => undefined),
     navigateAfterLeaveConfirmed: vi.fn(target => {
       const threadId = target.slice('thread:'.length);
       ports.activeThreadIdRef.current = threadId;
@@ -112,6 +113,7 @@ test('reads the destination before switching, then preserves its primary chat in
     await pending;
   });
   expect(ports.navigateAfterLeaveConfirmed).toHaveBeenCalledExactlyOnceWith('thread:target');
+  expect(ports.recordThreadUse).toHaveBeenCalledExactlyOnceWith('target');
   expect(ports.workspaceTabsRef.current.tabs).toContainEqual(tab);
   expect(ports.workspaceTabsRef.current.activeId).not.toBe(tab.id);
   expect(ports.setWorkspaceSplit).toHaveBeenCalledWith({ tabId: tab.id, side: 'right', group: 'canvas' });

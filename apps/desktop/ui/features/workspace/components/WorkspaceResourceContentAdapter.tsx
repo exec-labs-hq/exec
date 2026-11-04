@@ -1,0 +1,149 @@
+/**
+ * The one renderer catalog for resource-like tabs (documents, diffs, output,
+ * Browser, Canvas, Artifact, Computer).
+ *
+ * The workspace tab adapter and the personal task resource panel both render
+ * through this component, so a viewer cannot drift between hosts.
+ */
+import type { WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
+import { LargeFileView } from '../documents/large-file/public.js';
+import { MarkdownDocumentView } from '../documents/markdown/public.js';
+import { CodeEditor } from '../documents/code/public.js';
+import { OutputView } from '../documents/output/public.js';
+import { DocumentView } from '../documents/reader/public.js';
+import { DiffView } from '../diffs/public.js';
+import { BrowserView } from '../browser/public.js';
+import { ComputerView } from '../computer/public.js';
+import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
+import { CanvasView, type CanvasViewProps } from '../../studio/public.js';
+import { ArtifactView } from '../../artifacts/public.js';
+import type {
+  ArtifactWorkspaceTab, BrowserWorkspaceTab, CanvasWorkspaceTab, ComputerWorkspaceTab, DiffWorkspaceTab,
+  EditWorkspaceTab, MarkdownWorkspaceTab, OutputWorkspaceTab,
+} from '../../../entities/workspace-tab/model/types.js';
+
+export type WorkspaceResourceTab =
+  | EditWorkspaceTab | DiffWorkspaceTab | MarkdownWorkspaceTab | OutputWorkspaceTab
+  | BrowserWorkspaceTab | ComputerWorkspaceTab | CanvasWorkspaceTab | ArtifactWorkspaceTab;
+
+export const RESOURCE_TAB_KINDS: readonly WorkspaceResourceTab['kind'][] =
+  ['edit', 'diff', 'markdown', 'output', 'browser', 'computer', 'canvas', 'artifact'];
+
+export function isWorkspaceResourceTab(tab: { kind: string }): tab is WorkspaceResourceTab {
+  return (RESOURCE_TAB_KINDS as readonly string[]).includes(tab.kind);
+}
+
+export interface WorkspaceResourceContentAdapterProps {
+  tab: WorkspaceResourceTab;
+  isVisible?: boolean;
+  /** A Task owns the native page beyond a viewer switch. Its host releases it on teardown. */
+  taskBrowserPage?: boolean;
+  worktreePath: string | null;
+  bottomInset: number;
+  documentResult?: import('../documents/agent/model/contracts.js').DocumentAgentResult;
+  agentOwnedDocumentId: string | null;
+  workspaceFileLinks?: WorkspaceFileLinkPort;
+  onCompose?: (prompt: string) => void;
+  onMarkdownChange?: (tab: MarkdownWorkspaceTab, content: string) => void;
+  onMarkdownSave?: (tabId: string, title: string) => Promise<void>;
+  onEditDiagnosticsChange: (tab: EditWorkspaceTab, hasErrors: boolean) => void;
+  onEditChange: (tab: EditWorkspaceTab, content: string) => void;
+  onEditSave: (tab: EditWorkspaceTab) => Promise<void>;
+  onDiffModeChange?: (tab: DiffWorkspaceTab, mode: 'diff' | 'edit') => void;
+  onDiffChange?: (tab: DiffWorkspaceTab, content: string) => void;
+  onDiffSave?: (tab: DiffWorkspaceTab) => Promise<void>;
+  onActivateCanvas?: (tabId: string) => void;
+  onCloseCanvas?: (tabId: string) => void;
+  onPopOutCanvas?: (tabId: string) => void;
+  onReturnCanvas?: (tabId: string) => void;
+  onIsCanvasFocused?: (tabId: string) => boolean;
+  onCanvasFocusPrompt?: CanvasViewProps['onFocusPrompt'];
+  onOpenCanvas?: CanvasViewProps['onOpenCanvas'];
+  onOpenArtifact?: (slug: string, artifactId?: string, draft?: boolean) => Promise<string | null>;
+  onRenameArtifact?: (tabId: string, title: string) => Promise<void>;
+  onSaveArtifactDraft?: (tabId: string, title?: string) => Promise<unknown>;
+  onDuplicateArtifact?: (tabId: string) => Promise<void>;
+  onSelectArtifactVersion?: (tabId: string, versionId: string | null) => void;
+  onRestoreArtifactVersion?: (tabId: string, versionId: string) => Promise<void>;
+  onNavigate: (target: string) => void;
+  onBrowserPageChange?: (tabId: string, page: { url: string; title: string }) => void;
+  onOpenBrowserUrl?: (url: string) => void;
+}
+
+function ResourceUnsupported(): React.JSX.Element {
+  return <p role="alert" className="px-4 py-6 type-caption text-muted-foreground">This result cannot be shown here.</p>;
+}
+
+export function WorkspaceResourceContentAdapter({
+  tab, isVisible = true, taskBrowserPage = false, worktreePath, bottomInset, documentResult, agentOwnedDocumentId, workspaceFileLinks, onCompose,
+  onMarkdownChange, onMarkdownSave, onEditDiagnosticsChange, onEditChange, onEditSave,
+  onDiffModeChange, onDiffChange, onDiffSave,
+  onActivateCanvas, onCloseCanvas, onPopOutCanvas, onReturnCanvas, onIsCanvasFocused, onCanvasFocusPrompt, onOpenCanvas,
+  onOpenArtifact, onRenameArtifact, onSaveArtifactDraft, onDuplicateArtifact, onSelectArtifactVersion, onRestoreArtifactVersion,
+  onNavigate, onBrowserPageChange, onOpenBrowserUrl,
+}: WorkspaceResourceContentAdapterProps): React.JSX.Element {
+  if (tab.kind === 'markdown') {
+    if (!onMarkdownChange || !onMarkdownSave) return <ResourceUnsupported />;
+    return <MarkdownDocumentView key={tab.id} tab={tab} agentOwned={tab.id === agentOwnedDocumentId} result={documentResult} bottomInset={bottomInset} onChange={(content) => onMarkdownChange(tab, content)} onSave={(title) => onMarkdownSave(tab.id, title)} onOpenLink={onOpenBrowserUrl ?? workspaceFileLinks?.openBrowserUrl} />;
+  }
+  if (tab.kind === 'edit' && tab.metadata?.mode === 'large-readonly' && !tab.personalDocument) return <LargeFileView metadata={tab.metadata} />;
+  // A file that cannot be edited as text is not a dead end. It is a document:
+  // classified from its bytes and either rendered, or explained in one sentence
+  // with a way forward. See editor/document/.
+  //
+  // Two different reasons arrive here. `binary` means the bytes are not text,
+  // which is every PDF, image and Office file. `metadata-only` means the bytes
+  // are text but there are too many of them, which is a size problem wearing a
+  // format problem's clothing, so it is flagged rather than left to be guessed
+  // at from the extension.
+  if (tab.kind === 'edit' && tab.metadata && (tab.personalDocument || ['metadata-only', 'binary'].includes(tab.metadata.mode))) {
+    return tab.personalDocument
+      ? <DocumentView key={tab.id} path="" personal={tab.personalDocument} displayName={tab.title} oversizeText={tab.metadata.mode !== 'binary'} />
+      : <DocumentView key={tab.metadata.path} path={tab.metadata.path} oversizeText={tab.metadata.mode === 'metadata-only'} />;
+  }
+  if (tab.kind === 'edit') {
+    return <CodeEditor tab={tab} worktreePath={worktreePath} bottomInset={bottomInset} onDiagnosticsChange={(hasErrors) => onEditDiagnosticsChange(tab, hasErrors)} onChange={(content) => onEditChange(tab, content)} onSave={() => onEditSave(tab)} />;
+  }
+  if (tab.kind === 'output') return <OutputView tab={tab} bottomInset={bottomInset} />;
+  if (tab.kind === 'browser') {
+    return (
+      <BrowserView
+        key={tab.id}
+        tab={tab}
+        isVisible={isVisible}
+        taskPage={taskBrowserPage}
+        onOpenSettings={() => onNavigate('settings:browser')}
+        onNewProfile={() => onNavigate('settings:browser:import')}
+        onPageChange={(page) => onBrowserPageChange?.(tab.id, page)}
+      />
+    );
+  }
+  if (tab.kind === 'canvas') {
+    if (!onActivateCanvas || !onCloseCanvas || !onIsCanvasFocused) {
+      return <div role="alert" className="flex h-full items-center justify-center type-caption text-muted-foreground">Canvas could not be opened.</div>;
+    }
+    if (tab.detached) {
+      return <DetachedWindowPane detail={tab.title} onReturn={() => onReturnCanvas?.(tab.id)} />;
+    }
+    return <CanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onCompose={onCompose} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />;
+  }
+  if (tab.kind === 'computer') return <ComputerView key={tab.id} tab={tab} />;
+  if (tab.kind === 'artifact') {
+    return (
+      <ArtifactView
+        key={tab.id}
+        tab={tab}
+        onOpenArtifact={onOpenArtifact}
+        onCompose={onCompose}
+        onRenameArtifact={onRenameArtifact}
+        onSaveDraft={onSaveArtifactDraft}
+        onDuplicate={onDuplicateArtifact}
+        onSelectVersion={onSelectArtifactVersion}
+        onRestoreVersion={onRestoreArtifactVersion}
+        onOpenLink={onOpenBrowserUrl ?? workspaceFileLinks?.openBrowserUrl}
+      />
+    );
+  }
+  if (!onDiffModeChange || !onDiffChange || !onDiffSave) return <ResourceUnsupported />;
+  return <DiffView tab={tab} bottomInset={bottomInset} onModeChange={(mode) => onDiffModeChange(tab, mode)} onChange={(content) => onDiffChange(tab, content)} onSave={() => onDiffSave(tab)} />;
+}

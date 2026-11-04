@@ -11,6 +11,7 @@ impl Fixture {
         std::fs::create_dir(&root).unwrap();
         let root = root.canonicalize().unwrap();
         let grant = Grant {
+            read_only: false,
             thread_id: "thread".to_owned(),
             actor: "person:test".to_owned(),
             local_epoch: 1,

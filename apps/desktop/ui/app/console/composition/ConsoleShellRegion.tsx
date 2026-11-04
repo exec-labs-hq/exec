@@ -3,7 +3,7 @@ import { ConsoleSidebarRegion } from '../shell/ConsoleSidebarRegion.js';
 import { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
 import type { ComponentProps } from 'react';
 import { QuitConfirmation } from '../shell/QuitConfirmation.js';
-import { ProjectFlowOverlays } from '../../../features/projects/public.js';
+import { ProjectFlowOverlays, RepositoryWorktreePicker } from '../../../features/projects/public.js';
 import { settingsTabForRoute } from '../../../features/settings/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
@@ -57,7 +57,7 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onExpand: () => workspace.showSidePanel('left', true),
         width: workspace.sidebarWidth,
         onResizeWidth: workspace.setSidebarWidth,
-        onNavigate: shell.navigate,
+        onNavigate: shell.navigateExplicitly,
         onRepositoryAction: shell.handleRepositoryAction,
         onStartRepositoryWork: (repositoryId) => {
           root.homeDraft.prepareRepositoryWork(repositoryId);
@@ -70,7 +70,9 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onArchiveTask: lifecycle.archiveTask,
         onLoadMoreTasks: () => void taskRuntimeState.loadMoreTasks(),
         onOpenLoopRun: (loopId, runId) => shell.navigate(loopRunRoute(loopId, runId)),
-        onOpenOrchestrationConversation: ports.workspaceCommands.openThreadConversation,
+        onOpenOrchestrationConversation: (threadId, conversationId) => {
+          void shell.runExplicitThreadAction(threadId, () => ports.workspaceCommands.openThreadConversation(threadId, conversationId));
+        },
       }} />
       <ProjectFlowOverlays
         repositoryFlowError={shell.repositoryFlowError}
@@ -110,6 +112,7 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onDeleteTargetChange={root.setRepositoryDeleteTargetId}
         onDeleteRepository={(repositoryId) => void document.deleteProject(repositoryId)}
       />
+      <RepositoryWorktreePicker choice={shell.worktreeChoice} operationActive={shell.operation !== null} />
       <QuitConfirmation
         isOpen={shell.isQuitConfirmOpen}
         onOpenChange={shell.handleQuitConfirmationOpenChange}

@@ -110,7 +110,7 @@ pub fn classify_session_persistence_fault(error: &LedgerError) -> Option<Session
         LedgerError::UnknownConversation | LedgerError::NotOwned => Some(SessionFaultScope::Fatal),
         LedgerError::TooLarge { .. } => Some(SessionFaultScope::PermanentTurnLocal),
         LedgerError::InvalidEvent(_) => Some(SessionFaultScope::RecoverableTurnLocal),
-        LedgerError::Database(_) => None,
+        LedgerError::Database(_) | LedgerError::CreationRequestConflict => None,
     }
 }
 

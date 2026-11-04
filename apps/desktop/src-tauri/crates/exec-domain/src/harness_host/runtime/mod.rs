@@ -23,6 +23,10 @@ mod content_abort;
 mod content_close;
 mod content_open;
 mod conversation_create;
+mod conversation_planning;
+mod conversation_request;
+mod conversation_send;
+mod conversation_start;
 mod diagnostics;
 mod document_decisions;
 mod durable_stop;
@@ -33,16 +37,20 @@ mod lifecycle;
 mod native_close;
 mod observer;
 pub mod operations;
+mod personal_conversation;
 mod reconciliation;
 mod requests;
 mod resume;
 mod resume_capability;
+mod resume_prepared;
 mod scoped_session_control;
 mod scoped_session_open;
 mod scopes;
 mod session_support;
 mod settlement;
 mod support;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod types;
 pub mod user_mcp;
 mod user_mcp_admission;
@@ -62,7 +70,10 @@ use scopes::*;
 use session_support::*;
 use settlement::*;
 
-pub use archive::{close_conversation_for_archive, close_thread_sessions_for_archive};
+pub use archive::{
+    close_conversation_after_attachment, close_conversation_for_archive,
+    close_thread_sessions_for_archive,
+};
 pub use canvas_binding::{CanvasBinding, CleanupLedger, CloseClaim};
 pub use canvas_control::close_canvas_session;
 pub use canvas_live::{respond_canvas_session, send_canvas_session_text};
@@ -73,8 +84,9 @@ pub use canvas_types::{
 };
 pub use conversation_create::{
     create_thread_conversation_with_capability, create_thread_conversation_with_id,
-    send_conversation_text,
 };
+pub use conversation_request::create_requested_conversation;
+pub use conversation_send::{send_admitted_conversation_text, send_conversation_text};
 pub use diagnostics::HarnessTranscriptDiagnostics;
 pub use document_decisions::{respond_document_session, DocumentDecision, PendingDocumentDecision};
 pub use durable_stop::{
@@ -84,16 +96,18 @@ pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
     is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,
 };
+pub use personal_conversation::create_personal_conversation;
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
 pub use resume::{
     ensure_harness_session_connected, resume_harness_session, resume_harness_session_serialized,
 };
+pub use resume_prepared::resume_admitted_session;
 pub use scoped_session_control::{
     close_scoped_session, interrupt_scoped_session, read_scoped_session_output,
     send_scoped_session_text, send_scoped_session_text_with_effort,
 };
 pub use scoped_session_open::open_scoped_session;
-pub use support::HARNESS_TIMEOUT_CODE;
+pub use support::{HARNESS_CAPACITY_CODE, HARNESS_TIMEOUT_CODE};
 pub use types::{
     ConversationAttachmentKey, HarnessArtifactRange, HarnessContentBlockPage,
     HarnessConversationSnapshot, HarnessHostRuntime, HarnessPersistenceFailure,
@@ -196,10 +210,14 @@ impl HarnessRequestDiagnostics for NoHarnessRequestDiagnostics {
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
+mod conversation_request_tests;
+#[cfg(test)]
 mod file_policy_tests;
 #[cfg(test)]
 mod plan_mode_session_tests;
 #[cfg(test)]
 mod resume_capability_tests;
+#[cfg(test)]
+mod startup_cleanup_tests;
 #[cfg(test)]
 mod tests;

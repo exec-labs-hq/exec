@@ -1,6 +1,7 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::super::{db_error, thread_from_row, Store, Thread, ThreadKind};
+use super::sql::PERSONAL_TASK_THREAD_SQL;
 
 impl Store {
     pub fn task_scope(&self, user_id: &str) -> Result<Option<Thread>, String> {
@@ -20,6 +21,9 @@ impl Store {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
+        if let Some(existing) = select_task_scope(&transaction, user_id)? {
+            return Ok((existing, false));
+        }
         let inserted = transaction
             .execute(
                 "INSERT INTO threads( \
@@ -58,17 +62,22 @@ fn require_new_task_scope(thread: &Thread) -> Result<(), String> {
     Ok(())
 }
 
-fn select_task_scope(
+/// The legacy shared scope: the oldest owned Task thread that is not a personal
+/// chat's thread. Personal chat scopes are never selected.
+pub(super) fn select_task_scope(
     connection: &rusqlite::Connection,
     user_id: &str,
 ) -> Result<Option<Thread>, String> {
     connection
         .query_row(
-            "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned, \
+            &format!(
+                "SELECT id,repository_id,title,branch,worktree_path,last_active,pinned, \
                     created_at,updated_at,state,archive_commit,archived_at,kind \
-             FROM threads \
+             FROM threads AS thread \
              WHERE user_id=?1 AND kind='task' AND state='active' \
-               AND deleted_at IS NULL",
+               AND deleted_at IS NULL AND NOT {PERSONAL_TASK_THREAD_SQL} \
+             ORDER BY created_at,id LIMIT 1"
+            ),
             params![user_id],
             thread_from_row,
         )

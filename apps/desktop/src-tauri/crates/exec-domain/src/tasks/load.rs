@@ -47,8 +47,10 @@ pub fn load_tasks_for_user(
     service
         .resolve_execution_directory(&scope)
         .map_err(internal_task_error)?;
+    let scope_id = scope.id;
     store
-        .tasks_page(user_id, &scope.id, cursor, limit)
+        .tasks_page_all(user_id, cursor, limit)
+        .map(|page| TaskPage { scope_id, ..page })
         .map_err(|error| {
             if error == "Task cursor is malformed" {
                 ServiceError::new(
@@ -66,21 +68,21 @@ fn internal_task_error(_error: String) -> ServiceError {
     ServiceError::internal()
 }
 
-/// Archives remain readable even if their shared execution folder is missing.
+/// Archives remain readable even if their execution folder is missing. They
+/// span the legacy scope and every personal chat's thread.
 pub fn load_archived_tasks_for_user(
     store: &Store,
     user: &str,
     cursor: Option<&str>,
     limit: i64,
 ) -> Result<TaskPage, ServiceError> {
-    let Some(scope) = store.task_scope(user).map_err(internal_task_error)? else {
-        return Ok(TaskPage {
-            scope_id: String::new(),
-            tasks: Vec::new(),
-            next_cursor: None,
-        });
-    };
+    let scope_id = store
+        .task_scope(user)
+        .map_err(internal_task_error)?
+        .map(|scope| scope.id)
+        .unwrap_or_default();
     store
-        .archived_tasks_page(user, &scope.id, cursor, limit)
+        .archived_tasks_page_all(user, cursor, limit)
+        .map(|page| TaskPage { scope_id, ..page })
         .map_err(internal_task_error)
 }

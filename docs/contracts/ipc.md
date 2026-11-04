@@ -53,16 +53,78 @@ and expose Content-Range; explicit foreign origins are refused. At most three
 preview reads run concurrently; files over 32 MiB remain available through the
 workspace action but are not downloaded for gallery previews.
 
+Personal chat Browser resources use the shell commands `browser_task_list {threadId}` and `browser_task_open {threadId, resourceId, reopen?}`.
+They ask the daemon operation `personal_browser_pages {thread_id}` (native channel and account lease only) for the Task's saved page receipts.
+An account or sign-in change during the call refuses the answer.
+A saved page is recreated only by an explicit `reopen`.
+
+Personal chat results use `personal_resource_list`, `personal_resource_open` and `personal_resource_save`.
+Requests are strict snake_case: `{thread_id}`, `{thread_id, resource_id, claim?}` and `{thread_id, resource_id, claim?, content, expected_modified_at}`.
+`claim` is `{worker_id, generation, report_revision}`, required only for a file a worker declared.
+No path, root or label is an input, and resources stay derived: there is no resource table.
+Native re-derives the target under the owner's personal Task folder on every call.
+An unknown, foreign, stale, moved or symlinked target is `not_found`, and an archived chat is listed and opened read only (`read_only` on save).
+The list works with Swarm OFF and no Run, is bounded, and answers `{threadId, access, truncated, resources: [{resourceId, kind, title, version, state, claim}]}`.
+Open answers the same item plus `access` and an `admission` tagged by `type`: `artifact`, `canvas` or `file`.
+A personal file can also be previewed through `open_document` with an optional strict `personal` identity `{thread_id, resource_id, claim}` and an empty `path`.
+Native then mints a capability for exactly that file and registered roots are never widened.
+`authorize_studio_worktree` grants an owned, active personal chat's Task folder as the only root.
+Canvas and Artifact calls scoped to that chat may name only that folder, and external clients stay project-only.
+Unsaved personal Canvases live in the native-owned `work_drafts/<thread id>` folder beside the Task folder.
+
+`personal_resource_list` also takes optional `cursor` and `limit` (at most 64) and answers `nextCursor`.
+Ordinary result files of the owned Task folder are listed from one bounded no-follow scan (depth 4, 5,000 entries, 500 files, 3 s), so a direct chat with no Run still lists its outputs.
+Hidden names, key and credential files, the Artifact and Canvas folders and symlinks are never listed.
+`truncated` means the scan hit a bound.
+A listed ordinary file opens and saves by its id alone and is never attributed to a worker.
+A file admission carries `sha256`, and `personal_resource_save` requires both `expected_modified_at` and `expected_sha256` (a missing proof is `invalid_request`).
+The save runs on one pinned descriptor, with the temp file and rename anchored to the held parent folder, and the replaced file's identity checked right before the rename.
+The `open_document` grant carries the checked file's inode, size and modification time, and the shell refuses a descriptor that differs (not a content hash).
+Saves of one file are serialized, and a concurrent one answers `busy` or `conflict`.
+`authorize_studio_worktree` takes optional `allow_read_only`, which an archived personal chat answers with `access: "read_only"`.
+Native read and open commands ask for it, every mutating command refuses it, and the read-only Canvas Host keeps its working folders in the native-owned drafts folder.
+
 `load_workspace` accepts an optional `include_archived: boolean` (default `false`).
 When enabled, the owned workspace response includes active and archived repository
 worktrees, excluding worktrees currently archiving and soft-deleted records.
 Settings filters this response to archived worktrees; normal hydration remains active-only.
+
+`repository_resolve_user_navigation` accepts strict `{ repository_id: string }` and returns the account's explicitly selected eligible repository worktree or `null`.
+Native ownership, active state, Git worktree root, repository identity and branch are checked before returning a destination.
+An absent, archived, removed or replaced destination never falls back to another worktree.
+`repository_record_user_navigation` accepts strict `{ repository_id: string, thread_id: string }`.
+The authenticated native account and current native timestamp own the write; renderer-supplied identity or timestamp fields are refused.
+It returns `{ userId, repositoryId, lastUserThreadId, selectedAtMs, revision }` and advances the account/project pointer without changing thread activity.
+Only explicit user open, select, send and Continue actions call this writer.
+Workspace hydration, history reads, restores and background worker or ledger updates do not write it.
+Home preserves its captured request while the person explicitly chooses an existing worktree or creates one when resolution returns `null`.
+
+`harness_session_create` and `start_create_worktree` accept an optional canonical UUID `request_id` for an explicit creation attempt.
+Retries reuse the original account, worktree or repository, agent, model, title and planning arguments as appropriate.
+Native compares immutable stored creation arguments and replays a running operation or saved destination; a changed request under the same key fails.
+Callers retain the key while recovering a lost response and allocate a new key for the next deliberate creation.
+Existing callers that omit the key keep their current creation behavior.
+
+`harness_session_send` accepts an optional canonical UUID `request_id` for Home's initial message.
+The owned conversation, text, display text, ordered pasted text and effort options form an immutable fingerprint on the canonical user item.
+An identical retry returns an acknowledgment only when its canonical turn has completed; a pending, failed or unconfirmed turn returns `send_delivery_unconfirmed` without sending again.
+Changed arguments return nonretryable `send_request_conflict`; request-aware sends cannot include a continuation ticket.
+Home opens the saved chat for uncertain delivery and preserves its draft for review. Callers that omit the key keep ordinary distinct-message behavior.
 
 `start_delete_archived_worktree` accepts `{ thread_id: string }` and returns a
 `remove_worktree` operation snapshot. Only the authenticated owner may permanently
 delete an archived repository worktree. Cleanup removes its saved Git references,
 Exec-owned chat records and private files, preserving the project repository and
 shared coding-agent histories. Failed cleanup retains the archive for retry.
+
+Personal workers returned by `orchestration_get_thread` and `orchestration_list_active`
+may carry `personalReceipt` with generation, report revision, explicit/fallback source,
+status and declared/resolved artifact counts. Native verifies the owned personal root
+and resolves at most eight current-generation result references inside its private
+Task folder. Explicit successful reports with all references resolved (including zero
+references) are `ready`; missing or unsafe references are `partly_finished`; fallback
+results are `finished_without_report`. Unknown or bounded-out checks stay `checking`.
+This additive receipt contains no filesystem paths or provider transcript text.
 
 `load_tasks` accepts optional `archived: boolean` (default `false`). Archived
 queries are owner-scoped and retain the existing bounded cursor pagination; they
@@ -1368,3 +1430,22 @@ Viewport reports optionally include at most sixteen document-space obstacles.
 Both native and Host validate finite positive rectangle arrays atomically.
 Omission/empty clears the previous snapshot; bounds stay in the existing admitted
 client and capped per-page presentation memory. No authority/history is added.
+
+### Catalog managed-capacity flag
+
+`orchestration_catalog` returns `capacity.canStartManaged` next to `canStartReadOnly` and `canStartMutating`.
+It is an additive bound, not a reservation, and is false while the Host session cap of 32 is full.
+Details are in `orchestration.md`.
+
+### Personal notification targets
+
+`exec_resolve_notification_target` returns an account-checked `personal_chat` target with a Task thread `chatId` and optional `workId`, `decisionId` and `resultId`.
+The narrower ids are hints validated against that chat; they never grant execution or filesystem access.
+A missing, foreign or unknown notification returns `personal_index` with neutral recovery copy, while valid Loop targets retain their existing routes.
+Personal chat activation opens its existing route and briefly focuses its matching work row.
+The in-memory focus request expires after 30 seconds and is cleared on account change or consumption.
+
+Personal notices are produced natively from durable current worker attempts in one transaction.
+An open question or current failed attempt stays an alert until its actual condition changes.
+Completed work with an explicit report creates a deduplicated silent information notice with neutral wording; resource readiness still comes from native result resolution.
+Renderer reconciliation cannot publish personal notices.

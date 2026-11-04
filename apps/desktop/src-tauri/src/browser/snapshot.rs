@@ -57,6 +57,7 @@ pub fn browser_set_frozen(
     label: String,
     frozen: bool,
 ) -> Result<(), String> {
+    state.check_access(&label)?;
     let Ok(webview) = tab_webview(&app, &label) else {
         state.set_frozen(&label, frozen);
         return Ok(());

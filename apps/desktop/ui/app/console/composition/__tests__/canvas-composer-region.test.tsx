@@ -32,6 +32,7 @@ const ports = (promptCanvas: unknown, states: Record<string, string> = {}) => ({
   workspace: { workspaceTabs: { tabs: [tab, chat], activeId: 'chat' }, activeThread: { id: 'thread-a' }, hasWorkspaceSplit: false,
     primaryWorkspaceTab: null, splitWorkspaceTab: null, setWorkspaceTabs: vi.fn() },
   workspaceCommands: {},
+  taskPanel: { hideComposer: false, composerRightInset: 0 }, askAbout: { items: [], remove: () => undefined, clear: () => undefined, add: () => undefined },
 }) as never;
 
 /** The console assembles the canvas composer once and hands it to the region as a port. */

@@ -31,6 +31,7 @@ pub(crate) fn duplicate_artifact(
     root: Root,
     folder: &str,
 ) -> Result<ArtifactRef, ServiceError> {
+    grant.require_writable()?;
     let source = open_artifact(grant, root, folder, None, None)?;
     let version = source
         .served_version_id

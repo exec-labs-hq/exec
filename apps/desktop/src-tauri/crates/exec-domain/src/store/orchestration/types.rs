@@ -272,6 +272,11 @@ pub struct WorkerView {
     pub latest_report_source: Option<String>,
     /// Monotonic report revision for a parent that polls the full run view.
     pub latest_report_revision: Option<i64>,
+    /// Personal-only result proof. Paths and worker text never enter this receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_receipt: Option<super::personal_receipts::PersonalWorkerReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<super::personal_waits::PersonalWaitingOn>,
     /// Fresh daemon-authored status mirrored from the worker folder.
     pub status_state: Option<WorkerLiveness>,
     /// Bounded companion to [`Self::status_state`].
@@ -323,6 +328,10 @@ pub struct RunView {
     pub created_at_ms: i64,
     pub workers: Vec<WorkerView>,
     pub receipts: Vec<DelegationReceiptView>,
+    /// Task-level Artifact and Canvas manifests discovered natively in the Task folder. The
+    /// worker association is unproven, so no worker owns an entry here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub personal_resources: Vec<super::personal_receipts::PersonalResource>,
     /// Set when autonomous progress has stopped and is waiting for a person
     /// to approve continuing. `None` while the run is progressing normally.
     pub wakes_paused_at_ms: Option<i64>,

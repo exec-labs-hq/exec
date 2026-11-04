@@ -127,3 +127,6 @@ fn reserved_artifact_directories_cannot_be_deleted_as_conversation_ids() {
 
 #[path = "delete_archive_tests/task.rs"]
 mod task;
+
+#[path = "delete_archive_tests/personal_task.rs"]
+mod personal_task;

@@ -58,7 +58,9 @@ impl Store {
         };
         let closed: bool = transaction
             .query_row(
-                "SELECT run.loop_id IS NOT NULL AND (run.phase='settled' OR run.children_closed_at_ms IS NOT NULL)
+                "SELECT (run.loop_id IS NOT NULL OR EXISTS(
+                   SELECT 1 FROM conversations WHERE id=run.parent_conversation_id AND purpose='personal'))
+                   AND (run.phase='settled' OR run.children_closed_at_ms IS NOT NULL)
                  FROM orchestration_workers AS worker JOIN runs AS run ON run.id=worker.run_id
                  WHERE worker.id=?1",
                 params![worker_id],

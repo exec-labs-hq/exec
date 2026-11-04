@@ -2,6 +2,7 @@
 import {
   prepareJsonBlock, storableToolOutputRelation, type PreparedContentBlock,
 } from '../../../transcriptV2.js';
+import { delegationRefsBlocks } from '../../../delegationRefs.js';
 import { isRecord } from './wire.js';
 
 export function preparePiToolOutput(
@@ -12,7 +13,10 @@ export function preparePiToolOutput(
 ): PreparedContentBlock[] {
   if (!isRecord(value) || !isRecord(value.details) || !isRecord(value.details.execMcp) ||
       !Array.isArray(value.content)) {
-    return [prepareJsonBlock('output', 'tool.output', value, revision, 1, 'Output', storableToolOutputRelation(toolName))];
+    return [
+      prepareJsonBlock('output', 'tool.output', value, revision, 1, 'Output', storableToolOutputRelation(toolName)),
+      ...delegationRefsBlocks(toolName, value, revision),
+    ];
   }
   const images: PreparedContentBlock[] = [];
   const content = value.content.map((item: unknown) => {
@@ -33,5 +37,5 @@ export function preparePiToolOutput(
   });
   return [prepareJsonBlock(
     'output', 'tool.output', { ...value, content }, revision, 1, 'Output', storableToolOutputRelation(toolName),
-  ), ...images];
+  ), ...images, ...delegationRefsBlocks(toolName, value, revision)];
 }

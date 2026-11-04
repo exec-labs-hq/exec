@@ -120,6 +120,23 @@ pub fn drafts_path_for_worktree(worktree: &Path) -> Option<PathBuf> {
     )
 }
 
+/// Where a personal chat's unsaved Canvas drafts live: `<app data>/work_drafts/<thread id>`, beside
+/// (never inside) its managed folder `<app data>/work_scopes/<thread id>`. `None` for any other
+/// path, so a draft can never land beside an arbitrary folder. Artifact drafts keep their
+/// in-folder `.exec/.drafts` fallback and do not use this.
+pub fn drafts_path_for_task_scope(scope: &Path) -> Option<PathBuf> {
+    let scopes = scope.parent()?;
+    if scopes.file_name()? != "work_scopes" {
+        return None;
+    }
+    Some(
+        scopes
+            .parent()?
+            .join("work_drafts")
+            .join(scope.file_name()?),
+    )
+}
+
 /// The folder under `worktrees` and `drafts` that holds every isolated child
 /// worktree. It starts with a dot so it can never be a repository folder.
 pub const RSI_DIR: &str = ".rsi";

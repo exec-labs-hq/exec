@@ -15,6 +15,16 @@ impl HarnessHostRuntime {
         user_id: String,
         request: HarnessRequest,
     ) -> Result<HarnessResponse, ServiceError> {
+        self.request_in_epoch(user_id, request)
+            .await
+            .map(|(response, _)| response)
+    }
+
+    pub(super) async fn request_in_epoch(
+        self: Arc<Self>,
+        user_id: String,
+        request: HarnessRequest,
+    ) -> Result<(HarnessResponse, Arc<HarnessHostBridge>), ServiceError> {
         self.request_diagnostics.request_admitted();
         match tokio::time::timeout(
             deadlines::HARNESS_NATIVE_DEADLINE,
@@ -37,7 +47,7 @@ impl HarnessHostRuntime {
         self: Arc<Self>,
         user_id: String,
         request: HarnessRequest,
-    ) -> Result<HarnessResponse, ServiceError> {
+    ) -> Result<(HarnessResponse, Arc<HarnessHostBridge>), ServiceError> {
         let bridge = tokio::task::spawn_blocking(move || self.bridge(&user_id))
             .await
             .map_err(|_| {
@@ -54,7 +64,8 @@ impl HarnessHostRuntime {
                     true,
                 )
             })?;
-        bridge.request(request).await.map_err(service_error)
+        let response = bridge.request(request).await.map_err(service_error)?;
+        Ok((response, bridge))
     }
 
     /// Close must never boot a host merely to tell it about a session from a
@@ -95,6 +106,30 @@ impl HarnessHostRuntime {
             None => None,
         };
         Ok(response)
+    }
+
+    /// Known ready attachments for this user, including quarantined bindings.
+    /// `Vacant` is authoritative absence; `Starting` is unknown and reads as an error.
+    pub fn physical_session_ids(&self, user_id: &str) -> Result<Vec<String>, ServiceError> {
+        match self.state.lock() {
+            Ok(state) => match &*state {
+                RuntimeState::Running {
+                    user_id: running_user_id,
+                    bridge,
+                } if running_user_id == user_id => Ok(bridge.physical_session_ids()),
+                RuntimeState::Vacant | RuntimeState::Running { .. } => Ok(Vec::new()),
+                RuntimeState::Starting => Err(ServiceError::new(
+                    "harness_starting",
+                    "Coding agents are still starting. Try again shortly.",
+                    true,
+                )),
+            },
+            Err(_) => Err(ServiceError::new(
+                "harness_unavailable",
+                "Coding agents are unavailable right now.",
+                true,
+            )),
+        }
     }
 
     /// Session identities admitted by the current Host process for this user.

@@ -46,7 +46,14 @@ export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
 }
 
 export interface EditWorkspaceTab extends WorkspaceTabBase<'edit'> {
+  /** Editor model identity. A filesystem path for workspace files; an owner-qualified non-file URI for personal results. */
   path: string;
+  /** Path text shown in the editor header when `path` is not meant to be read. */
+  displayPath?: string;
+  /** A personal result read by identity through a native document capability, never by path. */
+  personalDocument?: { thread_id: string; resource_id: string; claim: { worker_id: string; generation: number; report_revision: number } | null };
+  /** Native content proof for conflict-safe personal saves. Runtime only. */
+  personalSha256?: string;
   content: string | null;
   savedContent: string | null;
   language: string;
@@ -211,6 +218,8 @@ export interface CanvasWorkspaceTab extends WorkspaceTabBase<'canvas'> {
   /** Unsaved: the folder lives in the drafts cache, never in the worktree, until the person saves (contracts 11.11). Absent means saved. */
   draft?: boolean;
   threadId: string;
+  /** Native granted view-only access (an archived personal chat). Absent means the ordinary writable canvas. */
+  readOnly?: boolean;
   pageId: string | null;
   /** True while the canvas is open in its own window; the tab keeps its place. Never persisted. */
   detached?: boolean;
@@ -223,6 +232,8 @@ export interface ArtifactWorkspaceTab extends WorkspaceTabBase<'artifact'> {
   /** True while the artifact lives in the drafts folder prior to saving into the repository. */
   draft?: boolean;
   threadId: string;
+  /** Native granted view-only access (an archived personal chat). Absent means the ordinary writable artifact. */
+  readOnly?: boolean;
   versionId: string | null;
 }
 

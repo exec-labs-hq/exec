@@ -16,6 +16,7 @@ import { registerOrchestrationAndSettingsHandlers } from './orchestration-settin
 import { registerOrchestrationSwarmHandlers } from './orchestration-swarm-handlers.js';
 import { registerProjectAndGitHandlers } from './project-git-handlers.js';
 import { registerLibraryHandlers } from './library-handlers.js';
+import { registerPersonalResourceHandlers } from './personal-resource-handlers.js';
 import { registerStudioCommandHandlers } from './studio-commands-handlers.js';
 import { StudioHostAdapter } from './studio-host-adapter.js';
 
@@ -60,6 +61,7 @@ export class PlaywrightTauriHost {
     registerStudioCommandHandlers(this);
     registerProjectAndGitHandlers(this);
     registerLibraryHandlers(this);
+    registerPersonalResourceHandlers(this);
     registerHarnessAndTaskHandlers(this);
     registerLoopsPlansAndReviewsHandlers(this);
     registerMemoryAndNotificationsHandlers(this);

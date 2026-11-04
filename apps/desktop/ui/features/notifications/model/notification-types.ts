@@ -95,6 +95,9 @@ const CATALOG: Record<string, KindPresentation> = {
       route: 'loops',
     }),
   },
+  'personal.work.needs_answer': {sourceLabel: 'Tasks', tone: 'warning', headline: () => 'A task needs your answer', action: () => ({label: 'Open chat', route: 'home'})},
+  'personal.work.failed': {sourceLabel: 'Tasks', tone: 'error', headline: () => 'Some work did not finish', action: () => ({label: 'Open chat', route: 'home'})},
+  'personal.work.ready': {sourceLabel: 'Tasks', tone: 'success', headline: () => 'Work finished', action: () => ({label: 'Open chat', route: 'home'})},
 };
 
 /** Everything a row needs, resolved once so no surface reads `params` itself. */
@@ -156,6 +159,7 @@ export function sourcesOf(notifications: Notification[]): string[] {
  */
 export function sourceTitle(source: string): string {
   if (source === 'loops.engine') return 'Loop engine';
+  if (source === 'personal') return 'Tasks';
   return source.charAt(0).toUpperCase() + source.slice(1);
 }
 

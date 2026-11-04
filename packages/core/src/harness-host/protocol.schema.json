@@ -935,6 +935,7 @@
             "unknown_session",
             "unsupported_capability",
             "invalid_request",
+            "capacity_exhausted",
             "native_protocol_error",
             "timeout",
             "internal_error"
@@ -2541,6 +2542,6 @@
     "harnessHostToHost"
   ],
   "type": "object",
-  "x-protocol-hash": "2528eee3b05977d3c7fbd0cc9a6fc55bd7155c3c651ac4a10522777231642217",
-  "x-protocol-version": 623439587
+  "x-protocol-hash": "5598b323dab9f9c28924482ffa3f7b01520fa1df0fe5b45b920bc0f4fbbb3ef4",
+  "x-protocol-version": 1436070691
 }

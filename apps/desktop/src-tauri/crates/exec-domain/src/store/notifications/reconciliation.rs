@@ -46,38 +46,52 @@ impl Store {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        for write in open {
-            // A statement whose kind belongs to another source would let one
-            // producer write rows the next reconcile of that source deletes.
-            match crate::notifications::describe(&write.kind) {
-                Some(spec) if spec.source == source => {}
-                _ => return Err("That notification kind is not available.".to_string()),
-            }
-            upsert_within(&transaction, user_id, organization_id, write, now_ms)?;
-        }
-        let keys: Vec<&str> = open.iter().map(|write| write.dedupe_key.as_str()).collect();
-        let placeholders = if keys.is_empty() {
-            "SELECT NULL WHERE 0".to_string()
-        } else {
-            format!("VALUES {}", vec!["(?)"; keys.len()].join(","))
-        };
-        let sql = format!(
-            "UPDATE notifications SET resolved_at_ms = ?1 \
-             WHERE user_id = ?2 AND organization_id = ?3 AND source = ?4 \
-               AND shape = 'alert' AND resolved_at_ms IS NULL \
-               AND dedupe_key NOT IN ({placeholders})"
-        );
-        let mut values: Vec<&dyn rusqlite::ToSql> = vec![&now_ms, &user_id, &organization_id];
-        values.push(&source);
-        for key in &keys {
-            values.push(key);
-        }
-        transaction
-            .execute(&sql, values.as_slice())
-            .map_err(db_error)?;
+        reconcile_within(&transaction, user_id, organization_id, source, open, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(())
     }
+}
+
+/// State and close inside a transaction the caller owns, so a producer that
+/// reads its own durable facts can write them in the same transaction.
+pub(in crate::store) fn reconcile_within(
+    connection: &rusqlite::Connection,
+    user_id: &str,
+    organization_id: &str,
+    source: &str,
+    open: &[NotificationWrite],
+    now_ms: i64,
+) -> Result<(), String> {
+    for write in open {
+        // A statement whose kind belongs to another source would let one
+        // producer write rows the next reconcile of that source deletes.
+        match crate::notifications::describe(&write.kind) {
+            Some(spec) if spec.source == source => {}
+            _ => return Err("That notification kind is not available.".to_string()),
+        }
+        upsert_within(connection, user_id, organization_id, write, now_ms)?;
+    }
+    let keys: Vec<&str> = open.iter().map(|write| write.dedupe_key.as_str()).collect();
+    let placeholders = if keys.is_empty() {
+        "SELECT NULL WHERE 0".to_string()
+    } else {
+        format!("VALUES {}", vec!["(?)"; keys.len()].join(","))
+    };
+    let sql = format!(
+        "UPDATE notifications SET resolved_at_ms = ?1 \
+         WHERE user_id = ?2 AND organization_id = ?3 AND source = ?4 \
+           AND shape = 'alert' AND resolved_at_ms IS NULL \
+           AND dedupe_key NOT IN ({placeholders})"
+    );
+    let mut values: Vec<&dyn rusqlite::ToSql> = vec![&now_ms, &user_id, &organization_id];
+    values.push(&source);
+    for key in &keys {
+        values.push(key);
+    }
+    connection
+        .execute(&sql, values.as_slice())
+        .map_err(db_error)?;
+    Ok(())
 }
 
 /// The one write, so the single-fact path and the reconciling path cannot

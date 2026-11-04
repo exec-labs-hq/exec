@@ -1,11 +1,11 @@
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { HomeComposer, HomePage } from '../../../features/home/public.js';
-import { NotificationInbox } from '../../../features/notifications/public.js';
+import { NotificationInbox, TasksNotice } from '../../../features/notifications/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { home, root, shell, conversation, composer } = ports;
-  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigate);
+  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly);
   return (
     <section className="min-h-0 flex-1 overflow-y-auto" hidden={!root.routeState.isHome}>
       <HomePage
@@ -35,10 +35,13 @@ export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts })
         onStartFromScratch={() => shell.setRepositoryAction('quick-start')}
         onOpenProfile={() => shell.navigate('profile')}
         notifications={
-          <NotificationInbox
-            onOpen={(view) => { if (view.action) void openNotice(view.id); }}
-            onViewAll={() => shell.navigate('notifications')}
-          />
+          <>
+            <TasksNotice />
+            <NotificationInbox
+              onOpen={(view) => { if (view.action) void openNotice(view.id); }}
+              onViewAll={() => shell.navigate('notifications')}
+            />
+          </>
         }
       />
     </section>

@@ -8,9 +8,9 @@ describe('ComposerToolsPanel', () => {
   let host: HTMLDivElement;
   let root: Root;
   const handlers = { onAddFiles: vi.fn(), onToggleSwarm: vi.fn() };
-  const show = async (props: { open?: boolean; swarmOn: boolean | null }) => {
+  const show = async (props: { open?: boolean; swarmOn: boolean | null; swarmDisabledReason?: string }) => {
     await act(async () => root.render(createElement(ComposerToolsPanel, {
-      layout: 'docked', open: props.open ?? true, panelId: 'tools', rootRef: { current: null }, swarmOn: props.swarmOn, ...handlers,
+      layout: 'docked', open: props.open ?? true, panelId: 'tools', rootRef: { current: null }, swarmOn: props.swarmOn, swarmDisabledReason: props.swarmDisabledReason, ...handlers,
     })));
   };
   const rows = () => [...host.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')];
@@ -59,5 +59,12 @@ describe('ComposerToolsPanel', () => {
     expect(handlers.onToggleSwarm).not.toHaveBeenCalled();
     await act(async () => (rows()[1] as HTMLButtonElement).click());
     expect(handlers.onToggleSwarm).toHaveBeenCalledOnce();
+  });
+
+  it('disables Swarm while explaining why without disabling attachments', async () => {
+    await show({ swarmOn: false, swarmDisabledReason: 'This agent cannot use Exec tools.' });
+    expect((rows()[1] as HTMLButtonElement).disabled).toBe(true);
+    expect(rows()[1]!.textContent).toContain('This agent cannot use Exec tools.');
+    expect((rows()[0] as HTMLButtonElement).disabled).toBe(false);
   });
 });

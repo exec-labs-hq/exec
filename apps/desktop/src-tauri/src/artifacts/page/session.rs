@@ -17,6 +17,7 @@ pub(crate) struct PageSession {
     pub(crate) thread_id: String,
     pub(crate) worktree: std::path::PathBuf,
     pub(crate) roots: Vec<String>,
+    pub(crate) read_only: bool,
     pub(crate) root: Root,
     pub(crate) slug: String,
     pub(crate) version_id: Option<String>,
@@ -37,6 +38,7 @@ impl PageSession {
             thread_id: grant.thread_id.clone(),
             worktree: grant.worktree.clone(),
             roots: grant.roots.clone(),
+            read_only: grant.read_only,
             root,
             slug: slug.to_owned(),
             version_id: version_id.map(str::to_owned),
@@ -55,6 +57,7 @@ impl PageSession {
             thread_id: self.thread_id.clone(),
             worktree: self.worktree.clone(),
             roots: self.roots.clone(),
+            read_only: self.read_only,
         }
     }
 
@@ -117,6 +120,7 @@ mod tests {
 
     fn session(slug: &str, version: Option<&str>, entry: &str) -> PageSession {
         PageSession {
+            read_only: false,
             artifact_id: "art_a".into(),
             thread_id: "t".into(),
             worktree: "/w".into(),

@@ -5,6 +5,7 @@ import { planningModePrompt } from '../model/planning-mode-prompt.js';
 import type { TaskComposerHomeEntry } from '../../tasks/components/TaskComposer.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { HomeWorkMode } from '../../conversations/composer/model/contracts.js';
+import type { ComposerSwarmChoice } from '../../conversations/public.js';
 
 export interface HomeAgentSelection {
   harnessId: string | null;
@@ -29,7 +30,7 @@ export interface UseHomeEntryFlowOptions {
   setHomeRepositoryId: (repositoryId: string | null) => void;
   setHomeTerminalAgent: (update: (current: TerminalPromptAgent | null) => TerminalPromptAgent | null) => void;
   setHomeWorkMode: (workMode: HomeWorkMode) => void;
-  onStartTerminalAgentFlow: (repositoryId: string, agent: TerminalPromptAgent, prompt: string) => void;
+  onStartTerminalAgentFlow: (repositoryId: string, agent: TerminalPromptAgent, prompt: string) => void | Promise<boolean>;
   onStartLoop: (draft: HomeLoopDraft) => void;
   onStartFreeFlow: (
     repositoryId: string,
@@ -38,7 +39,8 @@ export interface UseHomeEntryFlowOptions {
     pastedText: Parameters<TaskComposerHomeEntry['onCapture']>[2],
     displayText: string,
     planningIntent?: string,
-  ) => void;
+    swarm?: ComposerSwarmChoice,
+  ) => void | Promise<boolean>;
 }
 
 /**
@@ -88,13 +90,13 @@ export function useHomeEntryFlow({
     workMode,
     pastedText,
     displayText,
+    swarm,
   ) => {
-    if (!selectedRepositoryId) return;
+    if (!selectedRepositoryId) return false;
     // A Terminal agent is its own way of working: it takes the outcome as
     // its first message in a terminal, with no plan and no conversation.
     if (homeTerminalAgent) {
-      void onStartTerminalAgentFlow(selectedRepositoryId, homeTerminalAgent, text);
-      return;
+      return onStartTerminalAgentFlow(selectedRepositoryId, homeTerminalAgent, text);
     }
     if (workMode === 'loop') {
       // Loop mode starts nothing: it carries the request into the Loop
@@ -116,7 +118,7 @@ export function useHomeEntryFlow({
     }
     if (workMode === 'plan') {
       const composed = composeRequestText(text, pastedText);
-      void onStartFreeFlow(
+      return onStartFreeFlow(
         selectedRepositoryId,
         planningModePrompt(composed.text),
         homeAgent.harnessId ? { harnessId: homeAgent.harnessId, modelId: homeAgent.modelId } : null,
@@ -124,9 +126,17 @@ export function useHomeEntryFlow({
         displayText,
         composed.text,
       );
-      return;
     }
-    void onStartFreeFlow(
+    if (swarm) return onStartFreeFlow(
+      selectedRepositoryId,
+      text,
+      homeAgent.harnessId ? { harnessId: homeAgent.harnessId, modelId: homeAgent.modelId } : null,
+      pastedText,
+      displayText,
+      undefined,
+      swarm,
+    );
+    return onStartFreeFlow(
       selectedRepositoryId,
       text,
       homeAgent.harnessId ? { harnessId: homeAgent.harnessId, modelId: homeAgent.modelId } : null,

@@ -161,16 +161,10 @@ impl Session {
 
     fn visible_window(&self, label: Option<&str>) -> Result<(String, WindowInfo), String> {
         self.verify_display()?;
-        let labels: &[&str] = match label {
-            Some("auth") => &["auth"],
-            Some("console") => &["console"],
-            None => &["auth", "console"],
-            _ => return Err("QA window label invalid".into()),
-        };
-        for label in labels {
-            if let Ok(info) = native::info(&self.app, label) {
+        for label in super::window_policy::candidate_labels(label)? {
+            if let Ok(info) = native::info(&self.app, &label) {
                 if info.visible && info.contained && info.display_id == self.display.display_id {
-                    return Ok(((*label).to_owned(), info));
+                    return Ok((label, info));
                 }
             }
         }

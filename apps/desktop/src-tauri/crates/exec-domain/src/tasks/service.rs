@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
+use crate::store::ledger::NewConversationBinding;
 use crate::store::{Store, Thread, ThreadKind};
 
 pub struct TaskService {
@@ -39,6 +40,55 @@ impl TaskService {
         })
     }
 
+    /// Create a personal chat: its own Task thread (id `binding.thread_id`, a
+    /// canonical UUID), private folder, and `purpose = 'personal'` conversation.
+    /// The thread and conversation commit in one transaction after the folder
+    /// exists, and the folder is removed if they are not kept. A retry of the
+    /// same request returns the same thread and a changed request (including
+    /// the initially selected model) is refused. Nothing is copied from the
+    /// legacy shared scope. Resolve the folder with `resolve_execution_directory`.
+    pub fn create_personal_conversation(
+        &self,
+        store: &Store,
+        binding: NewConversationBinding<'_>,
+    ) -> Result<Thread, String> {
+        validate_scope_id(binding.thread_id)?;
+        let thread_id = binding.thread_id;
+        // An identical retry returns the committed thread. A changed request
+        // is refused before any folder is touched.
+        if let Some(thread) = store.personal_creation_retry(&binding)? {
+            return self.checked(thread);
+        }
+        let directory = self.new_scope(thread_id)?;
+        let now = binding.now;
+        let candidate = Thread {
+            loop_info: None,
+            id: thread_id.to_string(),
+            repository_id: None,
+            kind: ThreadKind::Task,
+            title: binding.title.to_string(),
+            branch: String::new(),
+            worktree_path: directory.path.to_string_lossy().into_owned(),
+            last_active: now,
+            pinned: false,
+            created_at: now,
+            updated_at: now,
+            state: "active".into(),
+            archive_commit: None,
+            archived_at: None,
+        };
+        let (thread, created) = store.create_personal_task_conversation(binding, &candidate)?;
+        if created {
+            directory.commit();
+        }
+        self.checked(thread)
+    }
+
+    fn checked(&self, thread: Thread) -> Result<Thread, String> {
+        self.resolve_execution_directory(&thread)?;
+        Ok(thread)
+    }
+
     pub fn resolve_execution_directory(&self, thread: &Thread) -> Result<PathBuf, String> {
         if thread.kind != ThreadKind::Task
             || thread.repository_id.is_some()
@@ -51,10 +101,16 @@ impl TaskService {
         if Path::new(&thread.worktree_path) != expected {
             return Err("managed Task scope path does not match its identity".to_string());
         }
+        // The folder itself must be a real directory, never a link, and must
+        // be exactly this thread's entry: a link to a sibling stays inside the
+        // root but would hand out another chat's files.
+        let is_real_directory = std::fs::symlink_metadata(&expected)
+            .map(|metadata| metadata.is_dir())
+            .unwrap_or(false);
         let canonical = expected
             .canonicalize()
             .map_err(|_| "managed Task scope is unavailable".to_string())?;
-        if canonical.parent() != Some(self.root.as_path()) {
+        if !is_real_directory || canonical != expected {
             return Err("managed Task scope escaped its root".to_string());
         }
         Ok(canonical)

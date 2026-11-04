@@ -38,9 +38,11 @@ export function ArtifactChrome(props: ArtifactChromeProps): React.JSX.Element {
   const { tab, snapshot } = props;
   const title = useTitleEdit(tab.title, props.onRename);
   const { begin } = title;
+  // Native granted view-only access: nothing here renames, saves or duplicates.
+  const readOnly = tab.readOnly === true;
   useEffect(() => {
     // Only a new request starts editing; typing or a title change must not restart it.
-    if (props.nameRequest > 0) begin();
+    if (props.nameRequest > 0 && !readOnly) begin();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.nameRequest]);
   const hasHistory = (snapshot?.versions.length ?? 0) > 0 || (snapshot?.files.length ?? 0) > 0;
@@ -62,6 +64,8 @@ export function ArtifactChrome(props: ArtifactChromeProps): React.JSX.Element {
             }}
             className="h-7 w-40 rounded-sm bg-muted px-2 type-button text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
           />
+        ) : readOnly ? (
+          <span className="h-7 max-w-44 truncate rounded-sm px-2 type-button leading-7 text-foreground">{tab.title}</span>
         ) : (
           <button
             type="button"
@@ -75,6 +79,7 @@ export function ArtifactChrome(props: ArtifactChromeProps): React.JSX.Element {
         <ActionsMenu
           hasContent={props.hasContent}
           isDraft={tab.draft === true}
+          readOnly={readOnly}
           onRename={title.begin}
           onOpenPicker={props.onOpenPicker}
           onDuplicate={props.onDuplicate}
@@ -86,17 +91,17 @@ export function ArtifactChrome(props: ArtifactChromeProps): React.JSX.Element {
         <ToolButton label="Refresh" onClick={props.onReload} disabled={!props.hasContent}>
           <RotateCw size={14} aria-hidden="true" />
         </ToolButton>
-        {tab.draft ? (
+        {tab.draft && !readOnly ? (
           <ToolButton label="Save artifact" onClick={props.onSaveDraft}>
             <Save size={14} aria-hidden="true" />
           </ToolButton>
         ) : (
-          <ToolButton label="Saved" disabled>
+          <ToolButton label={readOnly ? 'View only' : 'Saved'} disabled>
             <CloudCheck size={14} aria-hidden="true" />
           </ToolButton>
         )}
       </div>
-      {props.nameRequest > 0 && <ArtifactNameHint onDismiss={props.onDismissName} />}
+      {props.nameRequest > 0 && !readOnly && <ArtifactNameHint onDismiss={props.onDismissName} />}
       {hasHistory && (
         <div className={CHIP}>
           <VersionsMenu

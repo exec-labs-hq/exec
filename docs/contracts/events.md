@@ -11,6 +11,10 @@ Event contracts emitted from background daemons, Tauri host, and Go API to the f
 
 Frontend listeners use typed subscriptions via `ui/platform/tauri/events.ts`.
 
+`exec://orchestration-changed` carries only `{threadId}` and asks the Console to re-read its owned Run snapshot.
+Fresh delegation emits it after admission commits, including queued work, before worker startup can block.
+Refusals and unchanged replays emit no admission notice. Existing worker start, state-change and completion notices continue to use the same event.
+
 ## Exec Studio events
 
 ### 2.1 Events (Rust -> UI)

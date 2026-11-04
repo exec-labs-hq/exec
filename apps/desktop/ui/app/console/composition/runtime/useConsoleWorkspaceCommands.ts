@@ -13,8 +13,6 @@ import {
   useOpenWorkspaceDiff,
   useOpenWorkspaceFile,
   usePendingSplitFile,
-  useWorkspaceDiffTabHydration,
-  useWorkspaceFileTabHydration,
   useWorkspaceSplitCommands,
   useWorkspaceTabDismissal,
 } from '../../../../features/workspace/public.js';
@@ -26,6 +24,7 @@ import {
   useTerminalAgentCatalog,
   type useTerminalTabCommands,
 } from '../../../../features/terminal/public.js';
+import { useConsoleWorkspaceHydration } from './useConsoleWorkspaceHydration.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
@@ -52,6 +51,8 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     workspaceTabs: workspace.workspaceTabs,
   });
   const agentSessions = useAgentSessionCommands({
+    recordThreadUse: shell.recordThreadUse,
+    captureExplicitThreadAction: shell.captureExplicitThreadAction,
     activeRepositoryId: workspace.activeRepository?.id ?? null,
     activeThread: workspace.activeThread,
     activeThreadIdRef: workspace.activeThreadIdRef,
@@ -160,19 +161,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     setRouteDirect: root.setRouteDirect,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
   });
-  useWorkspaceFileTabHydration({
-    activeRepository: workspace.activeRepository,
-    activeThread: workspace.activeThread,
-    setRepositoryFlowError: shell.setRepositoryFlowError,
-    setWorkspaceTabs: workspace.setWorkspaceTabs,
-    workspaceTabs: workspace.workspaceTabs,
-  });
-  useWorkspaceDiffTabHydration({
-    activeRepository: workspace.activeRepository,
-    activeThread: workspace.activeThread,
-    setWorkspaceTabs: workspace.setWorkspaceTabs,
-    workspaceTabs: workspace.workspaceTabs,
-  });
+  useConsoleWorkspaceHydration(workspace, shell.setRepositoryFlowError);
   const { openUnsavedWorkspaceChange } = useOpenUnsavedWorkspaceChange({
     activeThread: workspace.activeThread,
     setRouteDirect: root.setRouteDirect,

@@ -31,6 +31,16 @@ impl DaemonRuntime {
         // Bound once at boot. A second bind would mean two daemons in one process.
         let _ = self.services.set(services);
     }
+
+    /// Conversations the live Host holds for this person, idle and parked included.
+    /// `None` is unknown (Host starting, or services not bound yet): dispatch waits a tick.
+    pub(crate) fn loaded_sessions(&self, user_id: &str) -> Option<Vec<String>> {
+        self.services
+            .get()?
+            .harness
+            .physical_session_ids(user_id)
+            .ok()
+    }
 }
 
 impl AgentRuntime for DaemonRuntime {

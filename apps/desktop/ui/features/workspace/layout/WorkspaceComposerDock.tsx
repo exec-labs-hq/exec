@@ -13,6 +13,8 @@ export interface WorkspaceComposerDockProps {
   renderDocumentSurface: () => ReactNode;
   renderVoiceSurface: () => ReactNode;
   renderConversationSurface: () => ReactNode;
+  /** Task-owned geometry: the dock hides (still mounted) or clears a right-hand panel. */
+  presentation?: { hidden?: boolean; rightInset?: number };
 }
 
 /**
@@ -32,6 +34,7 @@ export function WorkspaceComposerDock({
   renderDocumentSurface,
   renderVoiceSurface,
   renderConversationSurface,
+  presentation,
 }: WorkspaceComposerDockProps): React.JSX.Element | null {
   if (!active) return null;
 
@@ -48,8 +51,8 @@ export function WorkspaceComposerDock({
        panel opens, closes, or resizes. Visibility is not tied to window focus. */
     <div
       ref={dockRef}
-      hidden={dockInsets === null}
-      style={dockInsets ? { left: dockInsets.left, right: dockInsets.right } : undefined}
+      hidden={dockInsets === null || presentation?.hidden === true}
+      style={dockInsets ? { left: dockInsets.left, right: dockInsets.right + (presentation?.rightInset ?? 0) } : undefined}
       className={
         'pointer-events-none absolute bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6 ' +
         (voiceMode ? 'pb-5' : '')

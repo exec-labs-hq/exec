@@ -100,6 +100,8 @@ interface ActionsMenuProps {
   hasContent: boolean;
   /** A draft lives in Exec's own storage until it is saved, so it has no project folder to show or copy. */
   isDraft: boolean;
+  /** Native granted view-only access: Rename and Duplicate are not offered. */
+  readOnly?: boolean;
   onRename: () => void;
   onOpenPicker?: () => void;
   onDuplicate?: () => void;
@@ -122,11 +124,11 @@ export function ActionsMenu(props: ActionsMenuProps): React.JSX.Element {
         <ChevronDown size={14} aria-hidden="true" />
       </ToolButton>
       <PopoverMenu target={menu.target} width={MENU_WIDTH} ariaLabel="Artifact actions" trigger={() => menu.trigger.current} onDismiss={menu.close}>
-        <PopoverMenuRow density="compact" icon={EditGlyph} label="Rename" onClick={run(props.onRename)} />
+        {!props.readOnly && <PopoverMenuRow density="compact" icon={EditGlyph} label="Rename" onClick={run(props.onRename)} />}
         {props.onOpenPicker && (
           <PopoverMenuRow density="compact" icon={FolderOpen} label="Open artifact" onClick={run(props.onOpenPicker)} />
         )}
-        {props.onDuplicate && (
+        {props.onDuplicate && !props.readOnly && (
           <PopoverMenuRow density="compact" icon={CopyGlyph} label="Duplicate artifact" disabled={!props.hasContent} onClick={run(props.onDuplicate)} />
         )}
         <PopoverMenuRow density="compact" icon={FolderGlyph} label="Show in Finder" disabled={props.isDraft} onClick={run(props.onReveal)} />

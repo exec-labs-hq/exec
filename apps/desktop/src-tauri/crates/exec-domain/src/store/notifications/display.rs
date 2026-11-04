@@ -17,6 +17,9 @@ impl DisplaySnapshot {
     }
 }
 pub(super) fn saved_params(write: &NotificationWrite) -> Result<String, String> {
+    if write.kind.starts_with("personal.") {
+        return super::personal_display::saved_params(write);
+    }
     if !write.kind.starts_with("loops.") {
         return Ok(write.params.clone());
     }

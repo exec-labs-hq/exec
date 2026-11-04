@@ -10,6 +10,7 @@ use serde::Serialize;
 use super::super::{db_error, Store};
 
 const GONE: &str = "That run no longer exists.";
+const NEUTRAL: &str = "That notice is no longer available.";
 
 /// The screen a notification opens. Never a workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -21,11 +22,32 @@ pub enum NotificationTarget {
     Loop { loop_id: String },
     /// The Loops list, with a sentence when what the notice named is gone.
     LoopsIndex { notice: Option<&'static str> },
+    /// One of this person's own personal chats. Never a hidden worker.
+    #[serde(rename_all = "camelCase")]
+    PersonalChat {
+        chat_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        work_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        decision_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        result_id: Option<String>,
+    },
+    /// Tasks, with a sentence when what the notice named is gone.
+    PersonalIndex { notice: Option<&'static str> },
 }
 
 impl NotificationTarget {
     fn index() -> Self {
         Self::LoopsIndex { notice: None }
+    }
+
+    /// Missing, foreign or unrecognised: Tasks with a sentence, never Loops, and
+    /// nothing about what the row was.
+    pub(super) fn neutral() -> Self {
+        Self::PersonalIndex {
+            notice: Some(NEUTRAL),
+        }
     }
 
     fn gone() -> Self {
@@ -52,10 +74,13 @@ impl Store {
             .map_err(db_error)?;
         // Another account's notice, or none: nothing about it is revealed.
         let Some((kind, subject_kind, subject_id, params_json)) = notice else {
-            return Ok(NotificationTarget::index());
+            return Ok(NotificationTarget::neutral());
         };
+        if kind.starts_with("personal.") {
+            return super::target_personal::resolve(&connection, user_id, &params_json);
+        }
         if !kind.starts_with("loops.") {
-            return Ok(NotificationTarget::index());
+            return Ok(NotificationTarget::neutral());
         }
         let loop_id = serde_json::from_str::<serde_json::Value>(&params_json)
             .ok()
