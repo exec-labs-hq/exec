@@ -115,7 +115,7 @@ async fn run(
                 if state.require_epoch(project.grant.local_epoch).is_err() {return;}
                 let deadline=Deadline::command();
                 let Ok(((current,_),requested,scan))=authorize_changes(&mut pending,&mut rescan,
-                    authority::project(&state,&project.id,None,deadline)).await else {continue;};
+                    authority::project_readable(&state,&project.id,None,deadline)).await else {continue;};
                 if !Arc::ptr_eq(&current,&project) {return;}
                 let files=changed(&state,&project,requested,scan,deadline).await;
                 if !state.project(&project.id,None).is_ok_and(|current|Arc::ptr_eq(&current,&project)) {return;}

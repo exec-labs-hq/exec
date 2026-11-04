@@ -45,7 +45,10 @@ pub async fn start_delete_archived_task(
                 data_store.purge_archived_task_with_cleanup(&data_user,&data_id,true,|_|Ok(())).map_err(|_|safe_error("archive_data_in_use","Another chat still uses this task's files.",false))?;
                 let mut paths=super::delete_archive_files::owned_chat_paths(&roots,&data.conversation_ids,&data.staging_names)?;
                 if let Some(thread)=&data.personal_scope {
-                    paths.push(super::delete_archive_files::owned_personal_scope_path(&roots,thread)?);
+                    let scope=super::delete_archive_files::owned_personal_scope_path(&roots,thread)?;
+                    // Unsaved Canvas drafts live beside the folder and go with it.
+                    paths.extend(crate::paths::drafts_path_for_task_scope(&scope));
+                    paths.push(scope);
                 }
                 Ok::<_,ServiceError>(paths)
             }).await.map_err(|_|db_error())??;

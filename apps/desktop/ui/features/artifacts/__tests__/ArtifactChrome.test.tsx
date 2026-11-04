@@ -153,3 +153,19 @@ test('Refresh reloads the artifact and runs its page again, in the same page', a
   expect(mocks.pageReload).toHaveBeenCalledWith('artifact-page-0');
   expect(mocks.pageOpen).toHaveBeenCalledTimes(1);
 });
+
+test('a view-only artifact offers no Rename, Save, Duplicate or Restore, but history and source stay readable', async () => {
+  mocks.open.mockResolvedValue(snapshot());
+  const handlers = { onRenameArtifact: vi.fn(), onSaveDraft: vi.fn(), onDuplicate: vi.fn(), onRestoreVersion: vi.fn(), onSelectVersion: vi.fn() };
+  await mount(<ArtifactView tab={{ ...tab({ draft: true, versionId: 'v1' }), readOnly: true }} {...handlers} />);
+  expect(button('Save artifact')).toBeNull();
+  expect(button('View only')?.disabled).toBe(true);
+  expect(page().querySelector('button[title="Rename"]')).toBeNull();
+  await act(async () => button('Artifact actions').click());
+  expect(menuItem('Rename')).toBeUndefined();
+  expect(menuItem('Duplicate artifact')).toBeUndefined();
+  expect(byText('Restore this version')).toBeUndefined();
+  expect(button('Version history')).not.toBeNull();
+  expect(button('Source files')).not.toBeNull();
+  expect(Object.values(handlers).filter((fn) => fn !== handlers.onSelectVersion).every((fn) => fn.mock.calls.length === 0)).toBe(true);
+});

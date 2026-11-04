@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { SemanticToken } from '../../../components/SemanticToken.js';
 import { AgentQuestions } from '../../orchestration/public.js';
 import type { PersonalResourceOpenPort, PersonalWorkRow } from '../model/personal-types.js';
@@ -7,6 +8,9 @@ import type { PersonalOpenQuestions } from './PersonalQuestionSource.js';
 
 export interface PersonalRowActions {
   conversationId: string;
+  /** A notification asked for this worker's row. Ephemeral; cleared once shown. */
+  focusWorkerId?: string | null;
+  onFocused?: () => void;
   stopCheckingId: string | null;
   onStop: (row: PersonalWorkRow) => void;
   /** Fills the normal composer. It never sends and never reuses a native key. */
@@ -18,9 +22,17 @@ export interface PersonalRowActions {
 const BUTTON = 'rounded-sm px-2 py-1 type-caption interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 export function PersonalWorkRowView({ row, actions }: { row: PersonalWorkRow; actions: PersonalRowActions }): React.JSX.Element {
-  const { onCompose } = actions;
+  const { onCompose, onFocused } = actions;
+  const ref = useRef<HTMLDivElement>(null);
+  const focused = actions.focusWorkerId === row.workerId;
+  useEffect(() => {
+    if (!focused || !ref.current) return;
+    ref.current.scrollIntoView?.({ block: 'center' });
+    ref.current.focus({ preventScroll: true });
+    onFocused?.();
+  }, [focused, onFocused]);
   return (
-    <div data-worker-id={row.workerId} style={{ paddingLeft: row.depth * 16 }}>
+    <div ref={ref} tabIndex={-1} data-worker-id={row.workerId} className="outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ paddingLeft: row.depth * 16 }}>
       <div className="flex min-w-0 items-center gap-2 py-1">
         <span className="min-w-0 flex-1 break-words type-caption">{row.title}</span>
         <SemanticToken label={row.label} tone={row.tone} />

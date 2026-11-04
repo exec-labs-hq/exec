@@ -54,6 +54,16 @@ Rows and the chat's own page read the same state, so a reload or a return to the
 - File identity is pinned so a renamed or replaced database cannot redirect readers.
 - The existing Exec database backup covers SQL state. It does not back up note files.
 
+## Personal chat intake
+
+- A personal root chat (`purpose = 'personal'`, task thread, no repository, not a worker's child) queues exactly two things into `memory_ingest_outbox`: a `HumanProvided` user message at the moment its turn is accepted, and a succeeded `assistant.message` item built only from complete `assistant.text` blocks.
+- Provenance is the stored `content_origin`, never a text prefix. Relayed worker reports, briefs and other `SystemGenerated` messages, worker conversations, tool output, reasoning and references are never queued.
+- Rows have no project, key the chat by its conversation id, and use stable ids (`outbox:personal:<role>:<item id>`) with `INSERT OR IGNORE`, so replays and later revisions queue once. The existing forwarder acknowledges only after memoryd commits.
+- A failed enqueue is dropped inside the chat transaction and never blocks or rolls back the chat write.
+- An assistant answer queues only when its stored row is harness output and its turn was started by a `HumanProvided` message, so a reply to a relayed worker report is not a second experience.
+- A replayed requested send, or a repeated succeeded assistant upsert, re-attempts the same stable-id enqueue, so intake that failed once is recovered without a new background engine.
+- The legacy v1 outbox path now queues nothing for any conversation in a personal chat's thread (root and hidden workers) and fails closed if that check cannot be read. Project chats keep their existing semantics.
+
 ## Checked mutations and recovery
 
 - A read issues a process-scoped token for one validated directory, note ID, revision and byte digest.

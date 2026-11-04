@@ -30,6 +30,7 @@ pub use capability::{DocumentRegistry, DocumentSource};
 pub async fn open_document(
     path: String,
     generation: Option<GenerationIdentity>,
+    personal: Option<PersonalIdentity>,
     registry: tauri::State<'_, Arc<DocumentRegistry>>,
     supervisor: tauri::State<'_, Arc<DaemonSupervisor>>,
     auth: tauri::State<'_, Arc<AuthService>>,
@@ -50,12 +51,25 @@ pub async fn open_document(
     crate::fs::run_finite_fs(move || {
         let grant: DocumentGrant = serde_json::from_value(supervisor.call(
             "authorize_document_path".to_owned(),
-            serde_json::json!({ "path": path, "generation": generation }),
+            serde_json::json!({ "path": path, "generation": generation, "personal": personal }),
         )?)
         .map_err(|_| ServiceError::internal())?;
         // `roots` travels with the path because the registry re-checks the
         // descriptor it actually opened, not the path it was asked for.
-        if grant.exact_path {
+        if let Some(admitted) = &grant.admitted {
+            registry.mint_admitted(
+                &grant.path,
+                &capability::Admitted {
+                    device: admitted.device,
+                    inode: admitted.inode,
+                    size: admitted.size,
+                    modified_ns: admitted
+                        .modified_ns
+                        .parse()
+                        .map_err(|_| ServiceError::internal())?,
+                },
+            )
+        } else if grant.exact_path {
             registry.mint_exact(&grant.path)
         } else {
             registry.mint(&grant.path, &grant.roots)
@@ -73,12 +87,40 @@ pub struct GenerationIdentity {
     generation_id: String,
 }
 
+/// A personal chat's file by opaque identity. Native re-derives and checks it; `path` stays empty.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonalIdentity {
+    thread_id: String,
+    resource_id: String,
+    claim: Option<PersonalClaim>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonalClaim {
+    worker_id: String,
+    generation: i64,
+    report_revision: i64,
+}
+
 #[derive(serde::Deserialize)]
 struct DocumentGrant {
     path: std::path::PathBuf,
     roots: Vec<String>,
     #[serde(default)]
     exact_path: bool,
+    /// Identity of the file the daemon checked; present for a personal chat file.
+    #[serde(default)]
+    admitted: Option<AdmittedFile>,
+}
+
+#[derive(serde::Deserialize)]
+struct AdmittedFile {
+    device: u64,
+    inode: u64,
+    size: u64,
+    modified_ns: String,
 }
 
 /// Closes a document.

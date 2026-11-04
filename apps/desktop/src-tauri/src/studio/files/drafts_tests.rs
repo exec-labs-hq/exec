@@ -16,6 +16,7 @@ impl Fixture {
         let worktree = root.join("exec/worktrees/repo-1/thread");
         fs::create_dir_all(&worktree).unwrap();
         let grant = Grant {
+            read_only: false,
             thread_id: "thread".into(),
             actor: "person:test".into(),
             local_epoch: 1,
@@ -205,6 +206,7 @@ fn sibling(fixture: &Fixture, repository: &str, thread: &str) -> Grant {
         .join(thread);
     fs::create_dir_all(&worktree).unwrap();
     Grant {
+        read_only: false,
         worktree,
         ..fixture.grant.clone()
     }

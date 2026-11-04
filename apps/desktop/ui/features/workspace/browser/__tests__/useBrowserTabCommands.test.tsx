@@ -8,7 +8,7 @@ import { useBrowserTabCommands } from '../useBrowserTabCommands.js';
 
 const mocks = vi.hoisted(() => ({
   windowChange: null as null | ((label: string, detached: boolean) => void),
-  agentOpened: null as null | ((tab: { tabId: string; label: string; url: string }) => void),
+  agentOpened: null as null | ((tab: { tabId: string; label: string; url: string; owner?: object }) => void),
   agentClosed: null as null | ((label: string) => void),
   agentReleased: null as null | ((label: string) => void),
   closeRetry: null as null | ((outcome: { label: string; owner: string; state: string }) => void),
@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../../../platform/tauri/browser.js', () => ({
   browserClose: mocks.browserClose,
-  onAgentBrowserTabOpened: vi.fn((handler: (tab: { tabId: string; label: string; url: string }) => void) => {
+  onAgentBrowserTabOpened: vi.fn((handler: (tab: { tabId: string; label: string; url: string; owner?: object }) => void) => {
     if (mocks.openedDuringRegistration) handler(mocks.openedDuringRegistration);
     const register = (): (() => void) => {
       mocks.agentOpened = handler;
@@ -190,6 +190,32 @@ test("an agent's tab is shown when no browser is showing", async () => {
   expect(seen.tabs!.tabs.at(-1)).toMatchObject({ id: 'browser:agent-1', webviewLabel: 'browser-agent-1' });
   expect(seen.split).toEqual({ tabId: 'browser:agent-1', side: 'right', group: 'browser' });
   expect(seen.tabs!.activeId).toBe(chat.id);
+});
+
+const taskOwner = {
+  threadId: 'thread-1', taskId: 'task-1', sourceConversationId: 'chat-w', runId: 'run-1', workerId: 'w-1', generation: 1,
+};
+
+test("a background Task agent's page is registered quietly: no project tab, no split, no panel reveal", async () => {
+  await act(async () => root.render(<Harness />));
+
+  await act(async () => mocks.agentOpened?.({ ...agentTab, owner: taskOwner }));
+  await act(async () => mocks.agentClosed?.(agentTab.label));
+  await act(async () => mocks.agentReleased?.(agentTab.label));
+
+  expect(seen.tabs!.tabs).toEqual([chat, browser]);
+  expect(seen.splitCalls).toBe(0);
+  expect(seen.railCalls).toBe(0);
+  expect(seen.route).toBeNull();
+});
+
+test('a Task page in the startup snapshot is never replayed into the project strip', async () => {
+  mocks.agentTabs.mockResolvedValueOnce([{ ...agentTab, owner: taskOwner }]);
+  await act(async () => root.render(<Harness />));
+  await act(async () => { await Promise.resolve(); });
+
+  expect(seen.tabs!.tabs).toEqual([chat, browser]);
+  expect(seen.splitCalls).toBe(0);
 });
 
 test('openBrowserUrl creates a browser tab with the target url and places it in split', async () => {

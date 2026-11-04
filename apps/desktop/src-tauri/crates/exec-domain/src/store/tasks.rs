@@ -1,5 +1,6 @@
 mod page;
 mod personal;
+mod personal_scope;
 mod runtime;
 mod scope;
 mod sql;
@@ -8,6 +9,7 @@ mod types;
 #[cfg(test)]
 mod purpose_tests;
 
+pub use personal_scope::{PersonalScope, PersonalScopeAccess};
 pub use types::{TaskPage, TaskSummary};
 
 #[cfg(test)]

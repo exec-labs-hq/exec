@@ -26,6 +26,8 @@
 //! and `passwords`. The surface only reports page loads to them and hands each
 //! new tab the WebKit configuration `passwords::page` builds.
 
+mod access;
+mod account_watch;
 mod actions;
 mod closing;
 mod data;
@@ -38,12 +40,18 @@ pub(crate) mod mcp;
 pub(crate) mod native_view;
 mod nav_history;
 mod opening;
+mod owner;
+mod page_zoom;
+pub(crate) use page_zoom::to_logical as logical_page_rect;
 mod passwords;
 mod popout;
 mod profile;
+mod reclaim;
 mod reload;
 mod retry;
 mod snapshot;
+mod task_commands;
+mod task_resources;
 mod webview;
 
 use std::collections::{HashMap, HashSet};
@@ -53,6 +61,7 @@ use serde::{Deserialize, Serialize};
 
 // Glob re-export so the hidden items `#[tauri::command]` generates alongside
 // each function travel with them; `generate_handler!` resolves those siblings.
+pub(crate) use access::AccountFence;
 pub use actions::*;
 pub use closing::*;
 pub use data::*;
@@ -60,13 +69,16 @@ pub use history::*;
 pub use import::*;
 pub(crate) use inspector::keep_detached;
 pub(crate) use main_thread::on_main_and_wait;
+pub use owner::{BrowserPageOwner, PageUnavailable, TaskBrowserPage};
 pub use passwords::*;
 pub use popout::*;
 pub use profile::commands::*;
 pub(crate) use profile::resume_removals;
 pub use profile::BrowserProfile;
+pub(crate) use reclaim::reclaim_stale_account_pages;
 pub(crate) use reload::release_all_tabs;
 pub use snapshot::*;
+pub use task_commands::*;
 pub use webview::*;
 
 use nav_history::TabNav;
@@ -120,6 +132,9 @@ pub struct AgentBrowserTabSnapshot {
     tab_id: String,
     label: String,
     url: String,
+    /// The Personal Task that owns this page, when native captured one. Such a page is registered
+    /// quietly: it has no project placement and never reveals a panel on its own.
+    owner: Option<BrowserPageOwner>,
 }
 
 /// Per-tab navigation state, keyed by the webview label the UI minted. Managed
@@ -138,6 +153,8 @@ pub struct BrowserState {
     visible_tabs: Mutex<HashSet<String>>,
     /// Pages stepped aside while floating app UI covers their hole.
     frozen_tabs: Mutex<HashSet<String>>,
+    /// Verified Personal owners captured when an agent opened a page (`owner.rs`).
+    owners: Mutex<HashMap<String, owner::OwnedPage>>,
 }
 
 impl BrowserState {
@@ -198,11 +215,23 @@ impl BrowserState {
 
     pub(crate) fn forget_lifecycle(&self, label: &str) {
         self.release_from_agent(label);
+        self.forget_owner(label);
         self.set_visible(label, false);
         self.set_frozen(label, false);
     }
 
-    pub(crate) fn agent_tab_snapshots(&self) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
+    /// Pages still controlled by an agent that `account` may see. A Task page captured for another
+    /// account, or while signed out, is absent rather than described.
+    pub(crate) fn agent_tab_snapshots(
+        &self,
+        account: Option<&str>,
+    ) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
+        let mut snapshots = self.all_agent_tab_snapshots()?;
+        snapshots.retain(|snapshot| self.visible_to(&snapshot.label, account));
+        Ok(snapshots)
+    }
+
+    fn all_agent_tab_snapshots(&self) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
         let labels: Vec<String> = self
             .agent_tabs
             .lock()
@@ -222,12 +251,18 @@ impl BrowserState {
                 Some(AgentBrowserTabSnapshot {
                     tab_id: format!("browser:{id}"),
                     url: tab.current().unwrap_or("about:blank").to_owned(),
+                    owner: self.owner_of(&label).as_ref().map(BrowserPageOwner::from),
                     label,
                 })
             })
             .collect();
         snapshots.sort_by(|left, right| left.label.cmp(&right.label));
         Ok(snapshots)
+    }
+
+    /// Aggregate count for capacity display; it names no page and no owner.
+    pub(crate) fn agent_tab_count(&self) -> Result<usize, String> {
+        Ok(self.all_agent_tab_snapshots()?.len())
     }
 }
 
@@ -247,13 +282,13 @@ mod tests {
             .insert("browser-agent-1".to_owned(), page);
         state.retain_for_agent("browser-agent-1");
 
-        let snapshot = state.agent_tab_snapshots().unwrap();
+        let snapshot = state.agent_tab_snapshots(None).unwrap();
 
         assert_eq!(snapshot.len(), 1);
         assert_eq!(snapshot[0].tab_id, "browser:agent-1");
         assert_eq!(snapshot[0].url, "https://example.test/");
         state.release_from_agent("browser-agent-1");
-        assert!(state.agent_tab_snapshots().unwrap().is_empty());
+        assert!(state.agent_tab_snapshots(None).unwrap().is_empty());
     }
 
     #[test]

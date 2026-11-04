@@ -23,6 +23,7 @@ export interface ConsoleComposerSurfaceProps {
   };
   voice: VoiceClusterProps;
   conversation: HarnessComposerProps;
+  taskPanel?: { hidden: boolean; rightInset: number };
 }
 
 /**
@@ -41,10 +42,12 @@ export function ConsoleComposerSurface({
   task,
   voice,
   conversation,
+  taskPanel,
 }: ConsoleComposerSurfaceProps): React.JSX.Element {
   return (
     <WorkspaceComposerDock
       active={active}
+      presentation={hasTaskConversation ? taskPanel : undefined}
       dockRef={dockRef}
       dockInsets={dockInsets}
       sidebarOpen={sidebarOpen}

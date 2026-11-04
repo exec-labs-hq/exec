@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { openPiMcpExtensionWire } from './extensionWire.js';
 import { piMcpToolResult } from './extensionResult.js';
 import { isRecord, parsePiMcpCatalog } from './wire.js';
+import { projectBranchProperties } from './schemaProjection.js';
 import type { PiMcpCatalog } from './wire.js';
 import type { PiExtensionAPI, PiExtensionContext } from './extensionTypes.js';
 import type { PiMcpExtensionWire } from './extensionWire.js';
@@ -103,8 +104,8 @@ export function installPiMcpExtension(pi: PiExtensionAPI, runtime: SharedRuntime
           name: tool.name,
           label: tool.name,
           description: tool.description ?? tool.name,
-          // Pi accepts plain JSON Schema; preserving it avoids lossy reconstruction.
-          parameters: tool.inputSchema,
+          // Pi accepts plain JSON Schema; branch properties are projected so the model sees them.
+          parameters: projectBranchProperties(tool.inputSchema),
           execute: async (_id, args, signal) => {
             if (!isCurrent() || isScopedUnavailable() || !catalog?.tools.some((item) => item.name === tool.name)) {
               throw new Error('This Exec tool is no longer available.');

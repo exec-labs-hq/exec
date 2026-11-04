@@ -68,6 +68,7 @@ setInterval(()=>{},1000);
             .unwrap()
             .unwrap();
         let grant = Grant {
+            read_only: false,
             thread_id: "thread-test".into(),
             actor: "person:test".into(),
             local_epoch: 1,

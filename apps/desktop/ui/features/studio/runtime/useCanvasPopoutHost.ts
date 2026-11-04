@@ -14,7 +14,8 @@ import { useStudioWorkspace } from './workspace-context.js';
 interface Options {
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
   workspaceTabsRef: { current: WorkspaceTabsState };
-  setRouteDirect: (route: string) => void;
+  /** The project host shows its live view when a canvas returns. A task host omits it and never navigates. */
+  setRouteDirect?: (route: string) => void;
   onError: (message: string) => void;
 }
 
@@ -54,11 +55,15 @@ export function useCanvasPopoutHost(options: Options) {
     let mounted = true;
     const stops: Array<() => void> = [];
     const keep = (stop: () => void) => (mounted ? void stops.push(stop) : stop());
+    // Every host hears every window's events; only the host that owns the tab may act on one.
+    const owns = (tabId: string) => latest.current.workspaceTabsRef.current.tabs.some((tab) => tab.kind === 'canvas' && tab.id === tabId);
     void on('studio://popout-returned', ({ tabId }) => {
+      if (!owns(tabId)) return;
       latest.current.setWorkspaceTabs(setDetached(tabId, false));
-      latest.current.setRouteDirect('live');
+      latest.current.setRouteDirect?.('live');
     }).then(keep);
     void on('studio://popout-tab-change', ({ tabId, ...change }) => {
+      if (!owns(tabId)) return;
       latest.current.setWorkspaceTabs((state) => updateCanvasTab(state, tabId, change));
     }).then(keep);
     return () => {

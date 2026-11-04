@@ -1,5 +1,6 @@
 export type ErrorCode =
   | "not_found"
+  | "read_only"
   | "invalid_arguments"
   | "busy"
   | "conflict"

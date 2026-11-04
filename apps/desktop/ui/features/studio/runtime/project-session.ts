@@ -69,7 +69,10 @@ export function createProjectSession(
     getEpoch: () => epoch,
     isCurrent,
   });
+  // Native granted view-only access: no person edit, import, paste or undo is ever admitted.
+  const readOnly = tab.readOnly === true;
   const getCanEdit = () =>
+    !readOnly &&
     live() &&
     !cleanup &&
     view.state === "ready" &&
@@ -192,7 +195,7 @@ export function createProjectSession(
           history: () => view.history,
           getViewportSize: input.viewportSize,
           settleInput: input.settle,
-          queue,
+          queue: readOnly ? { admit: () => false, drain: queue.drain } : queue,
           onRefused: () => {
             unsafe = true;
             fail(new Error("Canvas capacity reached"));

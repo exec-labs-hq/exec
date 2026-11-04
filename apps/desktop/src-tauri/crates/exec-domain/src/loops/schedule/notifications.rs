@@ -35,6 +35,15 @@ pub async fn notification_pass(
     store: &Arc<Store>,
     user_id: &str,
 ) -> PassOutcome {
+    // Personal tasks read and write their own durable state in one transaction.
+    // A failed pass leaves their rows as they were and never blocks delivery.
+    let personal_store = store.clone();
+    let personal_user = user_id.to_string();
+    let _ = tokio::task::spawn_blocking(move || {
+        personal_store.reconcile_personal_notifications(&personal_user, now_ms())
+    })
+    .await;
+
     let condition_store = store.clone();
     let condition_user = user_id.to_string();
     let Ok(Ok(open)) =

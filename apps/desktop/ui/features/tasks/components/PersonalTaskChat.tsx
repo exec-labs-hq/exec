@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
 import { ThreadAssistantMessage, TranscriptViewport, parseMessageAttachments, useHarnessThreadView, useOutputCopy } from '../../conversations/transcript/public.js';
+import { collectPersonalResults } from '../model/personal-result-collect.js';
 import { personalStopCopy } from '../model/personal-stop-copy.js';
 import { personalLiveTails } from '../model/personal-live-tail.js';
 import { projectPersonalContent, serializePersonalContent } from '../model/personal-projection.js';
+import { usePersonalFocus } from '../runtime/usePersonalFocus.js';
 import { usePersonalStop } from '../runtime/usePersonalStop.js';
 import type { LiveTaskChatProps } from './LiveTaskChat.js';
 import { PersonalQuestionSource, type PersonalOpenQuestions } from './PersonalQuestionSource.js';
@@ -24,11 +26,14 @@ export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
     conversationId: props.conversationId, run, hasOlder: view.hasOlder, pending: view.decisionsByItemId,
     settled: view.settledByItemId, questions: questions?.byWorkerId,
   }), [props.conversationId, run, view.hasOlder, view.items, view.decisionsByItemId, view.settledByItemId, questions]);
+  const focus = usePersonalFocus(run?.threadId, content);
+  const { onResultsObserved } = props;
+  useEffect(() => { onResultsObserved?.(collectPersonalResults(content)); }, [content, onResultsObserved]);
   const sources = useMemo(() => [{ body: serializePersonalContent(content), artifactId: null }], [content]);
   const clipboard = useOutputCopy(sources);
   const tails = personalLiveTails(view.visibleTails, view.items, props.conversationId);
   const actions: PersonalRowActions = {
-    conversationId: props.conversationId, stopCheckingId: stop.checkingId, questions,
+    conversationId: props.conversationId, focusWorkerId: focus.workerId, onFocused: focus.done, stopCheckingId: stop.checkingId, questions,
     onStop: (row) => { void stop.request(row.presentationId, row.title); },
     onCompose: props.onCompose, onOpenResource: props.onOpenResource,
   };

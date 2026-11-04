@@ -63,3 +63,14 @@ test('native Notifications API preserves commands, cursor nullability, and condi
     ['exec_reconcile_notifications', { source: 'loops', open: [open] }],
   ]);
 });
+
+test('the target parser accepts personal targets and rejects malformed ones', async () => {
+  const api = await import('../api.js');
+  const resolve = (value: unknown) => { mocks.invokeFinite.mockResolvedValueOnce(value); return api.resolveNotificationTarget('id'); };
+  await expect(resolve({ kind: 'personal_chat', chatId: 'c', workId: 'w', resultId: 'r' })).resolves.toEqual({ kind: 'personal_chat', chatId: 'c', workId: 'w', resultId: 'r' });
+  await expect(resolve({ kind: 'personal_chat', chatId: 'c' })).resolves.toEqual({ kind: 'personal_chat', chatId: 'c' });
+  await expect(resolve({ kind: 'personal_index', notice: null })).resolves.toEqual({ kind: 'personal_index', notice: null });
+  await expect(resolve({ kind: 'personal_chat', chatId: '' })).rejects.toThrow();
+  await expect(resolve({ kind: 'personal_chat', chatId: 'c', workId: 4 })).rejects.toThrow();
+  await expect(resolve({ kind: 'personal_chat' })).rejects.toThrow();
+});

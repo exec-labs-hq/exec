@@ -78,7 +78,8 @@ async fn serve(
     permit: tokio::sync::OwnedSemaphorePermit,
 ) -> Result<Response<Vec<u8>>, ServiceError> {
     let deadline = Deadline::command();
-    let (project, grant) = authority::project(&state, &reference.0, None, deadline).await?;
+    let (project, grant) =
+        authority::project_readable(&state, &reference.0, None, deadline).await?;
     let registry = state.media.clone();
     let hash = reference.1;
     let ext = reference.2;

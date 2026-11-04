@@ -20,6 +20,14 @@ pub fn accept_user_turn_in_transaction(
         name_conversation_from_first_task(transaction, input, attachments)?;
     }
     personal_wake_reset::reset_after_human_turn(transaction, input, &outcome)?;
+    if matches!(outcome, AppendOutcome::Appended { .. }) {
+        personal_memory_intake::enqueue_human_item(
+            transaction,
+            input.item.user_id,
+            input.item.conversation_id,
+            outcome.item_id(),
+        );
+    }
     Ok(ordinal)
 }
 

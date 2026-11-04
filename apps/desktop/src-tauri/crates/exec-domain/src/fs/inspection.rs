@@ -23,32 +23,7 @@ pub fn inspect_file(path: &Path) -> Result<FileMetadata, ServiceError> {
         .read(&mut prefix)
         .map_err(|_| fs_error("The repository file could not be inspected."))?;
     prefix.truncate(read);
-    let invalid_utf8 = std::str::from_utf8(&prefix)
-        .err()
-        .is_some_and(|error| error.error_len().is_some());
-    let binary = prefix.contains(&0)
-        || invalid_utf8
-        || (!prefix.is_empty()
-            && prefix
-                .iter()
-                .filter(|byte| byte.is_ascii_control() && !matches!(byte, b'\n' | b'\r' | b'\t'))
-                .count()
-                * 10
-                > prefix.len());
-    let content_kind = if binary {
-        ContentKind::Binary
-    } else {
-        ContentKind::Text
-    };
-    let mode = if binary {
-        FileMode::Binary
-    } else if metadata.len() <= EDITABLE_LIMIT {
-        FileMode::Editable
-    } else if metadata.len() <= LARGE_FILE_LIMIT {
-        FileMode::LargeReadonly
-    } else {
-        FileMode::MetadataOnly
-    };
+    let (content_kind, mode) = classify(&prefix, metadata.len());
     let modified_at = metadata
         .modified()
         .ok()
@@ -69,6 +44,39 @@ pub fn inspect_file(path: &Path) -> Result<FileMetadata, ServiceError> {
         mode,
     })
 }
+
+/// Content kind and mode from the first bytes and the size, so every reader classifies the same way.
+pub(super) fn classify(prefix: &[u8], len: u64) -> (ContentKind, FileMode) {
+    let invalid_utf8 = std::str::from_utf8(prefix)
+        .err()
+        .is_some_and(|error| error.error_len().is_some());
+    let binary = prefix.contains(&0)
+        || invalid_utf8
+        || (!prefix.is_empty()
+            && prefix
+                .iter()
+                .filter(|byte| byte.is_ascii_control() && !matches!(byte, b'\n' | b'\r' | b'\t'))
+                .count()
+                * 10
+                > prefix.len());
+    let content_kind = if binary {
+        ContentKind::Binary
+    } else {
+        ContentKind::Text
+    };
+    let mode = if binary {
+        FileMode::Binary
+    } else if len <= EDITABLE_LIMIT {
+        FileMode::Editable
+    } else if len <= LARGE_FILE_LIMIT {
+        FileMode::LargeReadonly
+    } else {
+        FileMode::MetadataOnly
+    };
+    (content_kind, mode)
+}
+
+pub(super) const SNIFF: usize = SNIFF_BYTES;
 
 pub fn language_for_path(path: &Path) -> &'static str {
     match path

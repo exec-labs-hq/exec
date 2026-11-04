@@ -23,6 +23,7 @@ import { replaceMedia } from "./ops/media-replace";
 import { duplicateProject } from "./ops/duplicate";
 import { copyClipboard, prepareClipboard, commitClipboard } from "./ops/clipboard";
 import { readSelection } from "./ops/selection";
+import { requireSessionAccess } from './read-only';
 export class HostRuntime {
   readonly projects: Projects;
   private tail: Promise<unknown> = Promise.resolve();
@@ -113,6 +114,7 @@ export class HostRuntime {
         args.blobDir as string,
         args.clientId as string,
         args.actor as string,
+        args.readOnly === true,
       );
       let vector: Uint8Array | undefined;
       try {
@@ -140,6 +142,7 @@ export class HostRuntime {
       return {};
     }
     const session = this.projects.get(args.projectId as string);
+    requireSessionAccess(session, op);
     if (op === "project.duplicate")
       return duplicateProject(
         session,
@@ -270,8 +273,7 @@ export class HostRuntime {
     if (op.startsWith("generation."))
       return dispatchGeneration(session, op, args);
     if (op === "files.changed") return changed(session, args.paths as string[]);
-    if (op === "files.resolve")
-      return resolveConflict(session, args.choice as string);
+    if (op === "files.resolve") return resolveConflict(session, args.choice as string);
     if (op === "screenshot" || op === "export.png") {
       await loadMedia(session);
       return screenshot(

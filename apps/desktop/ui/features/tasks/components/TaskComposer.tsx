@@ -38,6 +38,11 @@ export interface TaskComposerRuntimeProps {
   onInvokeCommand: HarnessComposerProps['onInvokeCommand'];
   onInterrupt: HarnessComposerProps['onInterrupt'];
   onOpenAgentSettings: () => void;
+  /** Removable chips the person attached (for example Ask about this). They send only with the person's own Send. */
+  contextItems?: HarnessComposerProps['contextItems'];
+  onRemoveContextItem?: HarnessComposerProps['onRemoveContextItem'];
+  onContextCleared?: HarnessComposerProps['onContextCleared'];
+  onContextConsumed?: HarnessComposerProps['onContextConsumed'];
 }
 
 export interface TaskComposerProps extends TaskComposerRuntimeProps,
@@ -75,6 +80,10 @@ export function TaskComposer({
   onInvokeCommand,
   onInterrupt,
   onOpenAgentSettings,
+  contextItems,
+  onRemoveContextItem,
+  onContextCleared,
+  onContextConsumed,
 }: TaskComposerProps): React.JSX.Element {
   const swarm = useConversationSwarm(
     reuseActiveConversation ? activeTaskConversationId : null,
@@ -128,6 +137,10 @@ export function TaskComposer({
       terminalAgents={homeEntry?.terminalAgents}
       onTerminalAgentChange={homeEntry?.onTerminalAgentChange}
       onOpenAgentSettings={onOpenAgentSettings}
+      contextItems={contextItems}
+      onRemoveContextItem={onRemoveContextItem}
+      onContextCleared={onContextCleared}
+      onContextConsumed={onContextConsumed}
     />
   );
 }

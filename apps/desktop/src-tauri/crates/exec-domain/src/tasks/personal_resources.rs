@@ -14,7 +14,7 @@ const UNAVAILABLE_FILE: &str = "Unavailable file";
 pub enum PersonalResourceTarget {
     File { relative: String },
     Artifact { slug: String, draft: bool },
-    Canvas { slug: String },
+    Canvas { slug: String, draft: bool },
 }
 
 impl PersonalResourceTarget {
@@ -27,7 +27,9 @@ impl PersonalResourceTarget {
             Self::Artifact { slug, draft: true } => {
                 Some(format!(".exec/.drafts/artifacts/{slug}/"))
             }
-            Self::Canvas { slug } => Some(format!("canvases/{slug}/")),
+            Self::Canvas { slug, draft: false } => Some(format!("canvases/{slug}/")),
+            // Unsaved Canvas drafts live outside the folder, so no declared file points into them.
+            Self::Canvas { draft: true, .. } => None,
         }
     }
 }
@@ -89,13 +91,13 @@ pub(super) fn normalize(reference: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-fn file_id(thread_id: &str, relative: &str) -> String {
+pub(super) fn file_id(thread_id: &str, relative: &str) -> String {
     let digest = Sha256::digest(format!("exec.personal.file.v1\0{thread_id}\0{relative}"));
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("file_{}", &hex[..32])
 }
 
-fn file_version(folder: &Path, relative: &str) -> String {
+pub(super) fn file_version(folder: &Path, relative: &str) -> String {
     let metadata = folder.join(relative).symlink_metadata().ok();
     let modified = metadata
         .as_ref()
@@ -197,5 +199,48 @@ pub(super) fn discovered(
     started: Instant,
     budget: Duration,
 ) -> Vec<PersonalResourceCandidate> {
-    personal_manifests::discover(folder, started, budget)
+    let drafts = crate::paths::drafts_path_for_task_scope(folder);
+    personal_manifests::discover(folder, drafts.as_deref(), started, budget)
+}
+
+/// Ordinary result files of the owned Task folder, from one bounded no-follow listing. Nothing
+/// ties these to a worker, so `claim` stays absent. The second value says the listing was cut.
+pub(super) fn task_files(
+    folder: &Path,
+    thread_id: &str,
+    budget: Duration,
+) -> (Vec<PersonalResourceCandidate>, bool) {
+    let listing = crate::fs::list_task_files(folder, budget);
+    let candidates = listing
+        .files
+        .into_iter()
+        .map(|file| {
+            let name = file
+                .relative
+                .rsplit('/')
+                .next()
+                .unwrap_or(&file.relative)
+                .to_string();
+            let markdown = Path::new(&name).extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
+            });
+            PersonalResourceCandidate {
+                descriptor: PersonalResource {
+                    resource_id: file_id(thread_id, &file.relative),
+                    kind: if markdown {
+                        PersonalResourceKind::Document
+                    } else {
+                        PersonalResourceKind::File
+                    },
+                    title: safe_title(&name, UNAVAILABLE_FILE),
+                    version: format!("{}-{}", file.modified_at, file.size),
+                    state: PersonalResourceState::Saved,
+                },
+                target: PersonalResourceTarget::File {
+                    relative: file.relative,
+                },
+            }
+        })
+        .collect();
+    (candidates, listing.truncated)
 }

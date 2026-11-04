@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 const READ_BUDGET: Duration = Duration::from_secs(3);
 /// Eight declared results plus at most eight Artifacts and eight Canvases.
 const MAX_RESOURCES: usize = 24;
-/// Eight Artifacts and eight Canvases are discovered per Task, plus eight drafts.
-const MAX_INVENTORY: usize = 24;
+/// Eight saved and eight draft Artifacts, and eight saved and eight draft Canvases, per Task.
+const MAX_INVENTORY: usize = 32;
 
 #[cfg(test)]
 #[path = "personal_wait_tests.rs"]

@@ -124,6 +124,8 @@ async fn cancellation(
                 message: "This coding conversation was closed before it connected.".into(),
                 retryable: true,
             }),
+            // One close ack for the cancelled create and one per close pass.
+            ack(),
             ack(),
             ack(),
         ],

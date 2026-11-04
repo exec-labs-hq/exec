@@ -71,6 +71,7 @@ export function ArtifactView({
   const isEmpty = session.status === 'ready' && !hasContent;
   const openPicker = onOpenArtifact ? () => setPickerOpen(true) : undefined;
 
+  const readOnly = tab.readOnly === true;
   const strip = (() => {
     // What just went wrong outranks what is merely true, so a failed action is never hidden behind the version banner.
     if (session.notice) {
@@ -84,7 +85,7 @@ export function ArtifactView({
       return {
         message: `Viewing ${versionId}, an earlier version.`,
         actions: [
-          { label: 'Restore this version', onClick: () => report(onRestoreVersion?.(tab.id, versionId), 'Could not restore this version.') },
+          ...(readOnly ? [] : [{ label: 'Restore this version', onClick: () => report(onRestoreVersion?.(tab.id, versionId), 'Could not restore this version.') }]),
           { label: 'Back to latest', onClick: () => onSelectVersion?.(tab.id, null) },
         ],
       };

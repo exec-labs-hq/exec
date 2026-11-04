@@ -165,6 +165,10 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'organization_mutation_get', area: 'cloud', lane: 'unary' },
   { name: 'organization_update', area: 'cloud', lane: 'unary' },
   { name: 'organization_usage_get', area: 'cloud', lane: 'unary' },
+  { name: 'personal_browser_pages', area: 'filesystem', lane: 'unary' },
+  { name: 'personal_resource_list', area: 'filesystem', lane: 'unary' },
+  { name: 'personal_resource_open', area: 'filesystem', lane: 'unary' },
+  { name: 'personal_resource_save', area: 'filesystem', lane: 'unary' },
   { name: 'plan_board_list', area: 'plans', lane: 'unary' },
   { name: 'plan_file_read', area: 'plans', lane: 'unary' },
   { name: 'pty_close', area: 'pty', lane: 'stream' },
@@ -390,6 +394,10 @@ export type CoreOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
+  | 'personal_browser_pages'
+  | 'personal_resource_list'
+  | 'personal_resource_open'
+  | 'personal_resource_save'
   | 'plan_board_list'
   | 'plan_file_read'
   | 'pty_close'
@@ -604,6 +612,10 @@ export type UnaryOperationName =
   | 'organization_mutation_get'
   | 'organization_update'
   | 'organization_usage_get'
+  | 'personal_browser_pages'
+  | 'personal_resource_list'
+  | 'personal_resource_open'
+  | 'personal_resource_save'
   | 'plan_board_list'
   | 'plan_file_read'
   | 'read_dir'

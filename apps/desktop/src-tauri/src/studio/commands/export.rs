@@ -19,7 +19,7 @@ pub(crate) async fn studio_export_code(
     format: String,
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(&webview, &state).await?;
-    let (project, _) = authority::project(&state, &project_id, None, deadline).await?;
+    let (project, _) = authority::project_readable(&state, &project_id, None, deadline).await?;
     if !matches!(format.as_str(), "jsx" | "tailwind") || node_id.is_some() == node_ids.is_some() {
         return Err(errors::invalid());
     }

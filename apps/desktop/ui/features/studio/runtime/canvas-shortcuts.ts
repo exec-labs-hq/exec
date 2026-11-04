@@ -45,7 +45,7 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
     return;
   }
   // Saving an unsaved canvas is not an edit, so it works on a read-only canvas too.
-  if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's' && current.tab.draft) {
+  if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's' && current.tab.draft && !current.tab.readOnly) {
     event.preventDefault(); void workspaceRef.current?.publishNamed(current.tab.id);
     return;
   }

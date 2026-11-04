@@ -8,6 +8,8 @@ use serde_json::json;
 mod canvas_effect_tests;
 #[path = "app_studio_isolated_tests.rs"]
 mod isolated_tests;
+#[path = "app_studio_personal_tests.rs"]
+mod personal_tests;
 #[path = "app_studio_scope_tests.rs"]
 mod scope_tests;
 #[path = "app_studio_test_support.rs"]

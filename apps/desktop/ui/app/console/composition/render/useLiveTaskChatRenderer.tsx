@@ -1,28 +1,70 @@
-import { LiveTaskChat } from '../../../../features/tasks/public.js';
+import { TaskPage, createPersonalResourceInventory, createPersonalResourceResolver, type TaskPageProps } from '../../../../features/tasks/public.js';
+import { dismissWorkspaceTabViews, releaseTaskBrowserAdmissions } from '../../../../features/workspace/public.js';
+import { listPersonalResources, openPersonalResource, savePersonalResource } from '../../../../platform/tauri/personal-resources.js';
+import { browserTaskList, browserTaskOpen } from '../../../../platform/tauri/browser-task.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleRootState } from '../runtime/useConsoleRootState.js';
 import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLauncher.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
+import type { useTaskAskAbout } from '../runtime/useTaskAskAbout.js';
+import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
+import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
+import { renderTaskResourceViewer } from './taskResourceViewer.js';
 
 interface LiveTaskChatRendererInput {
   conversation: ReturnType<typeof useConsoleConversationCore>;
   root: ReturnType<typeof useConsoleRootState>;
   review: ReturnType<typeof useConsoleReviewLauncher>;
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;
+  shell: ReturnType<typeof useConsoleShellRuntime>;
+  workspaceCommands: ReturnType<typeof useConsoleWorkspaceCommands>;
+  onTaskPanelPresentation: NonNullable<TaskPageProps['onPresentationChange']>;
+  askAbout?: ReturnType<typeof useTaskAskAbout>;
 }
 
 /** Keeps active task chat rendering aligned with the dock clearance. */
-export function useLiveTaskChatRenderer({ conversation, review, root, workspace }: LiveTaskChatRendererInput) {
-  return (conversationId: string): React.JSX.Element => (
-    <LiveTaskChat
+export function useLiveTaskChatRenderer({ conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation }: LiveTaskChatRendererInput) {
+  const onCompose = (conversationId: string) => (text: string) => {
+    // Without `replace`, an unsent draft is kept and the text is only prefilled into an empty one.
+    conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
+    conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+  };
+  // The task's own thread is native's owner scope for every resource call. It is read for exactly this chat:
+  // the loaded snapshot when it is this chat's, else the task summary's scope. Never derived from the chat id.
+  const taskThreadIdFor = (conversationId: string): string | null => {
+    const snapshot = conversation.activeTaskSnapshot;
+    if (snapshot && snapshot.binding.id === conversationId && snapshot.binding.threadId) return snapshot.binding.threadId;
+    const task = conversation.activeTask;
+    return task && task.conversationId === conversationId && task.scopeId ? task.scopeId : null;
+  };
+  return (conversationId: string): React.JSX.Element => {
+    const taskThreadId = () => taskThreadIdFor(conversationId);
+    const resolver = createPersonalResourceResolver({ open: openPersonalResource, browserOpen: browserTaskOpen, releaseBrowser: releaseTaskBrowserAdmissions }, taskThreadId);
+    return (
+    <TaskPage
+      accountId={root.currentUser?.id ?? null}
+      isVisible={root.routeState?.isLive ?? true}
+      resolver={resolver}
+      inventory={createPersonalResourceInventory({ list: listPersonalResources, browserList: browserTaskList }, taskThreadId, conversationId)}
+      closeGuard={(tab) => dismissWorkspaceTabViews([tab])}
+      onPresentationChange={onTaskPanelPresentation}
+      // Same Projects policy as opening a Canvas: the viewer gets the whole workspace. The user can reopen either rail.
+      onViewerOpened={() => workspace.setWorkspaceRailVisibility({ sidebarOpen: false, filesPanelOpen: false })}
+      renderViewer={(entry, context) => renderTaskResourceViewer({
+        worktreePath: workspace.activeThread?.worktreePath ?? null,
+        navigate: shell.navigate,
+        openBrowserUrl: workspaceCommands.openBrowserUrl,
+        onCompose: onCompose(conversationId),
+        save: async (args) => {
+          const threadId = taskThreadId();
+          if (!threadId) throw new Error('This result cannot be saved right now.');
+          return savePersonalResource({ threadId, ...args });
+        },
+      })(entry, context)}
       purpose={conversation.activeTask?.purpose}
       taskKnown={conversation.activeTask !== null}
       conversationId={conversationId}
-      onCompose={(text) => {
-        // Without `replace`, an unsent draft is kept and the text is only prefilled into an empty one.
-        conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
-        conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
-      }}
+      onCompose={onCompose(conversationId)}
       initialSnapshot={conversation.activeTaskSnapshot}
       resumeState={root.conversationResumeStates[conversationId]}
       worktreePath={workspace.activeThread?.worktreePath ?? null}
@@ -43,5 +85,6 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace 
         if (['ready', 'idle', 'failed', 'closed'].includes(state)) void root.taskRuntimeState.refreshTasks();
       }}
     />
-  );
+    );
+  };
 }

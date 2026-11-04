@@ -25,6 +25,11 @@ export function ownsNativePage(label: string, claim: PageClaim): boolean {
   return owners.get(label) === claim;
 }
 
+/** The claim currently owning `label`'s page, if any. Compare it by identity, never inspect it. */
+export function currentNativePageClaim(label: string): PageClaim | undefined {
+  return owners.get(label);
+}
+
 /** Whether no pane owns `label`'s page, so a late page has nobody to show it. */
 export function isNativePageUnowned(label: string): boolean {
   return !owners.has(label);

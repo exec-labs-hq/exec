@@ -55,6 +55,16 @@ impl Store {
             request,
             body_sha256,
         )? {
+            // A replay may be the first chance to queue memory intake that failed earlier.
+            if state != RequestedSendState::Conflict {
+                personal_memory_intake::enqueue_human_item(
+                    &tx,
+                    input.item.user_id,
+                    input.item.conversation_id,
+                    request,
+                );
+                tx.commit()?;
+            }
             return Ok(state);
         }
         let metadata = serde_json::to_string(&SendMetadata {

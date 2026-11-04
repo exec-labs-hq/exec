@@ -24,7 +24,7 @@ export interface PdfDocumentViewProps {
   onPageCount?: (count: number) => void;
   onScaleChange?: (scale: number) => void;
   onReload: () => void;
-  onOpenExternally: () => void;
+  onOpenExternally: (() => void) | null;
   findOpen: boolean;
   onFindOpenChange: (open: boolean) => void;
   showThumbnails: boolean;

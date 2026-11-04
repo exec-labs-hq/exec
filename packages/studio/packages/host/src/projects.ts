@@ -15,10 +15,18 @@ export class Projects {
     blobDir: string,
     clientId: string,
     actor: string,
+    readOnly = false,
   ) {
     if (!actor.startsWith("person:"))
       throw new HostError("invalid_arguments", "Canvas actor is invalid.");
     let session = [...this.sessions.values()].find((item) => item.dir === dir);
+    if (session && session.readOnly !== readOnly) {
+      if (session.clients.size || [...session.runs.values()].some((run) => run.phase === 'running'))
+        throw new HostError('busy', 'Close this canvas before opening it again.');
+      await session.dispose(session.readOnly);
+      this.sessions.delete(session.id);
+      session = undefined;
+    }
     if (!session) {
       if (this.sessions.size >= 12) {
         const idle = [...this.sessions.values()]
@@ -35,7 +43,7 @@ export class Projects {
         await idle.dispose();
         this.sessions.delete(idle.id);
       }
-      session = await loadSession(dir, wiringDir, blobDir, this.emit);
+      session = await loadSession(dir, wiringDir, blobDir, this.emit, readOnly);
       if (this.sessions.has(session.id)) {
         await session.dispose();
         throw new HostError(

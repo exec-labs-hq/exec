@@ -1,7 +1,6 @@
 import { lazy, Suspense } from 'react';
 
 import type { DocumentFormat } from '../../../../../entities/workspace/model/documents.js';
-import { openWorkspacePathExternal } from '../../../../../platform/tauri/files/system.js';
 import { LOADING_COPY, noticeCopy, sizeLabel } from '../../model/messages.js';
 import { DocumentMessage } from '../../pdf/components/DocumentMessage.js';
 import type { PdfZoomMode } from '../../pdf/model/contracts.js';
@@ -16,7 +15,8 @@ const PdfDocumentView = lazy(async () => ({
 
 interface DocumentBodyProps {
   state: DocumentOpenState;
-  path: string;
+  /** Absent for a file with no path to hand to another app. */
+  onOpenExternally: (() => void) | null;
   oversizeText: boolean;
   format: DocumentFormat;
   url: string | null;
@@ -32,7 +32,7 @@ interface DocumentBodyProps {
 /** Selects a final viewer or the precise calm notice for its open state. */
 export function DocumentBody({
   state,
-  path,
+  onOpenExternally,
   oversizeText,
   format,
   url,
@@ -53,7 +53,7 @@ export function DocumentBody({
         copy={copy}
         glyph={glyph}
         actionLabel={copy.action === 'tryAgain' ? 'Try again' : 'Open in default app'}
-        onAction={copy.action === 'tryAgain' ? onReload : () => void openWorkspacePathExternal(path)}
+        onAction={copy.action === 'tryAgain' ? onReload : onOpenExternally ?? undefined}
       />
     );
   }
@@ -71,7 +71,7 @@ export function DocumentBody({
           onPageCount={onPageCount}
           onScaleChange={onScaleChange}
           onReload={onReload}
-          onOpenExternally={() => void openWorkspacePathExternal(path)}
+          onOpenExternally={onOpenExternally}
           findOpen={findOpen}
           onFindOpenChange={onFindOpenChange}
           showThumbnails={showThumbnails}
@@ -89,5 +89,5 @@ export function DocumentBody({
     opened.format,
     sizeLabel(overLimit ? opened.sizeLimit : EDITOR_TEXT_LIMIT_BYTES),
   );
-  return <DocumentMessage copy={copy} glyph={glyph} actionLabel="Open in default app" onAction={() => void openWorkspacePathExternal(path)} />;
+  return <DocumentMessage copy={copy} glyph={glyph} actionLabel="Open in default app" onAction={onOpenExternally ?? undefined} />;
 }

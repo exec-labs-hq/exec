@@ -45,6 +45,14 @@ export {
 } from './files/model/file-search.js';
 export type { WorkspaceFileTreeNode } from './files/model/file-tree.js';
 export { WorkspaceTabContentAdapter } from './components/WorkspaceTabContentAdapter.js';
+export {
+  WorkspaceResourceContentAdapter,
+  isWorkspaceResourceTab,
+} from './components/WorkspaceResourceContentAdapter.js';
+export type {
+  WorkspaceResourceContentAdapterProps,
+  WorkspaceResourceTab,
+} from './components/WorkspaceResourceContentAdapter.js';
 export type {
   WorkspaceOutputOpen,
   WorkspaceTabContentAdapterProps,
@@ -83,6 +91,10 @@ export {
   type WorkspaceSplit,
 } from './tabs/model/selectWorkspaceLayout.js';
 export { WorkspaceTabStrip } from './tabs/WorkspaceTabStrip.js';
+export { WorkspaceTabItem, WorkspaceTabListFrame, WorkspaceTabStripFrame } from './tabs/WorkspaceTabItem.js';
+export { WorkspaceTabStripIcon } from './tabs/WorkspaceTabStripIcon.js';
+export { loadIconManifest } from './files/model/material-icons.js';
+export type { IconManifest } from './files/model/material-icons.js';
 export type { WorkspaceTabStripProps } from './tabs/WorkspaceTabStrip.js';
 export { WorkspaceComposerDock } from './layout/WorkspaceComposerDock.js';
 export { useWorkspaceRailControls } from './layout/useWorkspaceRailControls.js';
@@ -103,3 +115,5 @@ export { WorkspaceChrome } from './screens/WorkspaceChrome.js';
 export { WorkspaceScreen } from './screens/WorkspaceScreen.js';
 export { WorkspaceRightPanelHost } from './right-panel/WorkspaceRightPanelHost.js';
 export type { RightPanelProps } from './right-panel/model.js';
+export { dismissWorkspaceTabViews } from './tabs/useWorkspaceTabDismissal.js';
+export { releaseTaskBrowserPages, releaseTaskBrowserAdmissions } from './browser/public.js';

@@ -56,6 +56,8 @@ export function deserializeCanvasTab(value: unknown): CanvasWorkspaceTab | null 
     projectId: item.projectId as string, slug: item.slug as string,
     threadId: item.threadId as string, pageId: item.pageId as string | null,
     ...(item.draft === true ? { draft: true } : {}),
+    // View-only access only ever narrows what a window may do, so it survives the round trip.
+    ...(item.readOnly === true ? { readOnly: true } : {}),
     ...(typeof item.pinned === 'boolean' ? { pinned: item.pinned } : {}),
     ...(typeof item.unpinnedIndex === 'number' && Number.isInteger(item.unpinnedIndex)
       && item.unpinnedIndex >= 0 ? { unpinnedIndex: item.unpinnedIndex } : {}),

@@ -184,6 +184,14 @@ impl Store {
                 }
                 content_blocks::synchronize_artifact_links(&transaction, &item_id, now)?;
             }
+            personal_memory_intake::enqueue_assistant_message(
+                &transaction,
+                &user_id,
+                conversation_id,
+                event,
+                &item_result,
+                now,
+            );
             recompute_output_disposition(&transaction, &turn_id)?;
         }
         transaction.commit()?;

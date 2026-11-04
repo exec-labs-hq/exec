@@ -1,8 +1,10 @@
 import { searchLargeFile } from './workspace-large-file.js';
+import { registerProjectNavigationHandlers } from './project-navigation-handlers.js';
 import type { OperationKind, OperationSnapshot } from '../../ui/platform/tauri/operations.js';
 import type { PlaywrightTauriHost } from './tauri-host.js';
 
 export function registerProjectAndGitHandlers(host: PlaywrightTauriHost): void {
+  registerProjectNavigationHandlers(host);
   const { workspace } = host.state;
   const operations = new Map<string, OperationSnapshot<any>>();
   let opSeq = 1;
@@ -213,10 +215,20 @@ export function registerProjectAndGitHandlers(host: PlaywrightTauriHost): void {
   for (const cmd of ['authorize_studio_mcp', 'authorize_studio_worktree', 'authorize_studio_worktrees']) {
     host.registerHandler(cmd, async () => ({ authorized: true }));
   }
-  host.registerHandler('open_document', async (args) => ({
-    capabilityId: 'doc-cap-1', name: String(args.path ?? '').split('/').pop() ?? 'document.pdf',
+  host.registerHandler('open_document', async (args) => {
+    // A personal chat file is named by identity only: the path stays empty and nothing else is accepted.
+    const personal = args.personal as Record<string, unknown> | undefined;
+    if (personal) {
+      const extra = Object.keys(personal).find(key => !['thread_id', 'resource_id', 'claim'].includes(key));
+      if (extra || args.path !== '' || args.generation) {
+        throw { code: 'io_failed', message: 'This file is unavailable.', retryable: true };
+      }
+    }
+    return {
+    capabilityId: 'doc-cap-1', name: String(args.path || personal?.resource_id || '').split('/').pop() ?? 'document.pdf',
     size: 1024, format: { kind: 'pdf', extension: 'pdf' }, viewerKind: 'pdf', sizeLimit: 50 * 1024 * 1024,
-  }));
+    };
+  });
   host.registerHandler('git_status', async () => workspace.gitChanges);
   host.registerHandler('git_review_status', async () => workspace.gitChanges);
   host.registerHandler('git_file_head', async () => workspace.gitBaseContent);

@@ -36,9 +36,31 @@ async fn run<T: Send + 'static>(
     thread_id: &str,
     job: impl FnOnce(ArtifactGrant) -> Result<T, ServiceError> + Send + 'static,
 ) -> Result<T, ServiceError> {
+    run_as(state, thread_id, false, job).await
+}
+
+/// For commands that only read or show: an archived personal chat is served with a view-only grant.
+async fn run_read<T: Send + 'static>(
+    state: &ArtifactState,
+    thread_id: &str,
+    job: impl FnOnce(ArtifactGrant) -> Result<T, ServiceError> + Send + 'static,
+) -> Result<T, ServiceError> {
+    run_as(state, thread_id, true, job).await
+}
+
+async fn run_as<T: Send + 'static>(
+    state: &ArtifactState,
+    thread_id: &str,
+    readable: bool,
+    job: impl FnOnce(ArtifactGrant) -> Result<T, ServiceError> + Send + 'static,
+) -> Result<T, ServiceError> {
     let epoch = state.auth.transition_epoch();
     let permit = state.admit().await?;
-    let grant = state.authorize_thread(thread_id).await?;
+    let grant = if readable {
+        state.authorize_thread_readable(thread_id).await?
+    } else {
+        state.authorize_thread(thread_id).await?
+    };
     work::run(state.auth.clone(), epoch, move || {
         let _permit = permit;
         job(grant)
@@ -78,7 +100,7 @@ pub(crate) async fn artifact_project_list(
     draft: Option<bool>,
 ) -> Result<ListResponse, ServiceError> {
     let root = Root::from_draft_flag(draft);
-    let artifacts = run(&state, &thread_id, move |grant| {
+    let artifacts = run_read(&state, &thread_id, move |grant| {
         list_artifacts(&grant, root)
     })
     .await?;
@@ -95,7 +117,7 @@ pub(crate) async fn artifact_project_read_file(
     version_id: Option<String>,
 ) -> Result<ArtifactFile, ServiceError> {
     let root = Root::from_draft_flag(draft);
-    run(&state, &thread_id, move |grant| {
+    run_read(&state, &thread_id, move |grant| {
         read_files(
             &grant,
             root,
@@ -188,7 +210,7 @@ pub(crate) async fn artifact_project_copy_path(
     draft: Option<bool>,
 ) -> Result<String, ServiceError> {
     let root = Root::from_draft_flag(draft);
-    run(&state, &thread_id, move |grant| {
+    run_read(&state, &thread_id, move |grant| {
         let dir = source_dir(&grant, root, &slug, None)?;
         Ok(dir.to_string_lossy().into_owned())
     })
@@ -202,7 +224,7 @@ pub(crate) async fn artifact_project_changed_since(
     thread_id: String,
     since: i64,
 ) -> Result<ListResponse, ServiceError> {
-    let artifacts = run(&state, &thread_id, move |grant| {
+    let artifacts = run_read(&state, &thread_id, move |grant| {
         changed_since(&grant, since)
     })
     .await?;
@@ -233,7 +255,7 @@ pub(crate) async fn artifact_project_reveal(
     draft: Option<bool>,
 ) -> Result<(), ServiceError> {
     let root = Root::from_draft_flag(draft);
-    run(&state, &thread_id, move |grant| {
+    run_read(&state, &thread_id, move |grant| {
         let dir = source_dir(&grant, root, &slug, None)?;
         tauri_plugin_opener::reveal_item_in_dir(&dir).map_err(|_| unavailable())
     })

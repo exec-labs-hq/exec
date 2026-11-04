@@ -19,8 +19,9 @@ export interface DocumentChromeProps {
   thumbnailsOpen: boolean;
   onToggleThumbnails: (() => void) | null;
   onOpenFind: (() => void) | null;
-  onOpenExternally: () => void;
-  onShowInFolder: () => void;
+  /** Both are absent for a file that has no path to hand to the system. */
+  onOpenExternally: (() => void) | null;
+  onShowInFolder: (() => void) | null;
 }
 
 /** Document controls that stay stable through loading, error, and ready states. */
@@ -74,7 +75,7 @@ export function DocumentChrome({
         </div>
       ) : null}
       {onOpenFind ? <DocumentChromeButton label="Find" onClick={onOpenFind}><Search size={14} strokeWidth={1.5} aria-hidden /></DocumentChromeButton> : null}
-      <DocumentChromeButton label="Open in default app" onClick={onOpenExternally}><ExternalLink size={14} strokeWidth={1.5} aria-hidden /></DocumentChromeButton>
+      {onOpenExternally ? <DocumentChromeButton label="Open in default app" onClick={onOpenExternally}><ExternalLink size={14} strokeWidth={1.5} aria-hidden /></DocumentChromeButton> : null}
       <DocumentChromeButton ref={overflowRef} label="More actions" onClick={openMenu}><MoreHorizontal size={14} strokeWidth={1.5} aria-hidden /></DocumentChromeButton>
       <DocumentChromeMenu
         target={menuTarget}

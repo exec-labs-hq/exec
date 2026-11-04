@@ -18,12 +18,10 @@ pub(super) fn project_durable_lifecycle(
 ) -> Result<(), String> {
     let stopping = pending_stop_targets(connection, run_id)?;
     for worker in workers.iter_mut() {
-        if stopping.contains(&(worker.id.clone(), worker.generation))
-            && !matches!(
-                worker.liveness,
-                WorkerLiveness::Stopped | WorkerLiveness::Failed
-            )
-        {
+        // The targets are only unsettled attempts, so a closed or failed
+        // conversation is not terminal yet: the attempt settles on confirmed
+        // quiescence, and until then the worker is still Stopping.
+        if stopping.contains(&(worker.id.clone(), worker.generation)) {
             worker.liveness = WorkerLiveness::Stopping;
         }
     }

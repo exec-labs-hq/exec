@@ -87,3 +87,17 @@ test('closes a late capability after the pane has moved to another path', async 
   expect(mocks.closeDocument).toHaveBeenCalledWith('late_capability');
   expect(current?.state).toEqual({ phase: 'opening' });
 });
+
+test('a personal result is opened by identity with an empty path', async () => {
+  mocks.openDocument.mockResolvedValue(source('cap-personal'));
+  const personal = { thread_id: 't', resource_id: 'file_1', claim: null };
+  function PersonalProbe(): React.JSX.Element {
+    current = useDocumentCapability('', personal);
+    return <span>{current.state.phase}</span>;
+  }
+  const el = document.createElement('div');
+  const r = createRoot(el);
+  await act(async () => r.render(<PersonalProbe />));
+  expect(mocks.openDocument).toHaveBeenCalledWith('', undefined, personal);
+  await act(async () => r.unmount());
+});

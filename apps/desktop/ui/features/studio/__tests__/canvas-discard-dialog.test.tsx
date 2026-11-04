@@ -26,9 +26,9 @@ test("it names the canvas and explains Save and Keep as draft", async () => {
   await render({ tabId: "t", title: "Landing" });
   const dialog = document.querySelector<HTMLDialogElement>('[role="alertdialog"]')!;
   expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Save this canvas?');
-  expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toContain('Save adds it to your project.');
-  expect(dialog.textContent).toContain('"Landing" is not saved yet. Save adds it to your project.');
-  expect(dialog.textContent).toContain('Keep as draft closes it and lets you reopen it later from Open canvas.');
+  expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toContain('Save keeps it in your saved work.');
+  expect(dialog.textContent).toContain('"Landing" is not saved yet. Save keeps it in your saved work.');
+  expect(dialog.textContent).toContain('Keep as draft closes it so you can reopen it later.');
   expect(button('Close')).toBeUndefined();
 });
 

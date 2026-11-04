@@ -23,7 +23,7 @@ vi.mock('../../../../features/conversations/public.js', () => ({
 }));
 vi.mock('../../../../features/voice/public.js', () => ({ useVoiceTranscriptDelivery: () => undefined }));
 vi.mock('../../../../features/notifications/public.js', () => ({
-  useNotificationOpener: () => vi.fn(), NotificationInbox: () => null,
+  useNotificationOpener: () => vi.fn(), NotificationInbox: () => null, TasksNotice: () => null,
 }));
 vi.mock('../../../../features/tasks/public.js', async () => ({
   ...(await vi.importActual<object>('../../../../features/tasks/public.js')),
@@ -61,7 +61,7 @@ function Console({ account }: { account: string }) {
   const shell = { navigate: vi.fn() };
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace } as never);
   const ports = { composer, conversation, root, shell, workspace, home: {}, document: { documentAgent: agent, canvasAgent: agent },
-    canvasComposer: {}, workspaceCommands: {} } as never;
+    canvasComposer: {}, workspaceCommands: {}, taskPanel: { hideComposer: false, composerRightInset: 0 }, askAbout: { items: [], remove: () => undefined, clear: () => undefined, add: () => undefined } } as never;
   return <><ConsoleHomeRegion ports={ports} /><ConsoleComposerRegion ports={ports} /></>;
 }
 

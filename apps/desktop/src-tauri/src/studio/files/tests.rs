@@ -12,6 +12,7 @@ impl Fixture {
         fs::create_dir(&root).unwrap();
         let root = root.canonicalize().unwrap();
         let grant = Grant {
+            read_only: false,
             thread_id: "thread".into(),
             actor: "person:test".into(),
             local_epoch: 1,

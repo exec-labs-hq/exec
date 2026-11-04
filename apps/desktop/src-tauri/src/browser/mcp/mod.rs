@@ -44,9 +44,12 @@ pub fn browser_mcp_status() -> BrowserMcpStatus {
 /// ownership from a child webview it cannot inspect.
 #[tauri::command]
 pub fn browser_agent_tabs(
+    app: tauri::AppHandle,
     state: State<'_, BrowserState>,
+    auth: State<'_, std::sync::Arc<crate::auth::AuthService>>,
 ) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
-    state.agent_tab_snapshots()
+    crate::browser::reclaim_stale_account_pages(&app);
+    state.agent_tab_snapshots(auth.current_user_id().as_deref())
 }
 
 #[derive(serde::Serialize)]
@@ -61,7 +64,7 @@ pub struct BrowserAgentCapacity {
 pub fn browser_agent_capacity(
     state: State<'_, BrowserState>,
 ) -> Result<BrowserAgentCapacity, String> {
-    let active = state.agent_tab_snapshots()?.len();
+    let active = state.agent_tab_count()?;
     Ok(BrowserAgentCapacity {
         active,
         limit: capacity::MAX_AGENT_TABS,

@@ -11,8 +11,8 @@ interface DocumentChromeMenuProps {
   onDismiss: () => void;
   zoomMode: PdfZoomMode | null;
   onZoomModeChange: (mode: PdfZoomMode) => void;
-  onOpenExternally: () => void;
-  onShowInFolder: () => void;
+  onOpenExternally: (() => void) | null;
+  onShowInFolder: (() => void) | null;
 }
 
 /** Overflow actions preserve document controls when a split pane is narrow. */
@@ -53,16 +53,20 @@ export function DocumentChromeMenu({
           />
         </>
       ) : null}
-      <WorkspaceMenuRow
-        label="Show in Folder"
-        icon={FolderGlyph}
-        onClick={() => { onDismiss(); onShowInFolder(); }}
-      />
-      <WorkspaceMenuRow
-        label="Open in Default App"
-        icon={LinkGlyph}
-        onClick={() => { onDismiss(); onOpenExternally(); }}
-      />
+      {onShowInFolder ? (
+        <WorkspaceMenuRow
+          label="Show in Folder"
+          icon={FolderGlyph}
+          onClick={() => { onDismiss(); onShowInFolder(); }}
+        />
+      ) : null}
+      {onOpenExternally ? (
+        <WorkspaceMenuRow
+          label="Open in Default App"
+          icon={LinkGlyph}
+          onClick={() => { onDismiss(); onOpenExternally(); }}
+        />
+      ) : null}
     </WorkspacePopoverMenu>
   );
 }

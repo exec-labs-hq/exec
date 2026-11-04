@@ -47,6 +47,11 @@ fn normalize_url(input: &str) -> Result<Url, String> {
 /// dropped event only costs a chrome refresh, never correctness.
 fn emit_state(app: &AppHandle, label: &str, loading: bool) {
     let state = app.state::<BrowserState>();
+    // Never publish an earlier account's private URL or title into the current console. One
+    // atomic load, so this is safe in a WebKit callback.
+    if !state.account_live(label) {
+        return;
+    }
     let Ok(mut tabs) = state.tabs.lock() else {
         return;
     };
@@ -86,8 +91,14 @@ fn record_navigation(app: &AppHandle, label: &str, url: &str) {
 /// browser tab resolve, so no browser command can ever reach an app window's
 /// own webview.
 pub(crate) fn tab_webview(app: &AppHandle, label: &str) -> Result<tauri::Webview, String> {
-    let known = app
-        .state::<BrowserState>()
+    let state = app.state::<BrowserState>();
+    // A Task page belongs to the account it was captured for. A retained label from an earlier
+    // account looks like a closed tab, and its page is reclaimed through the internal path.
+    if let Err(error) = state.check_access(label) {
+        super::reclaim::reclaim_account_page(app, label);
+        return Err(error);
+    }
+    let known = state
         .tabs
         .lock()
         .map_err(|_| "Browser state is unavailable.")?
@@ -128,7 +139,8 @@ fn set_visible(webview: &tauri::Webview, visible: bool) -> Result<(), String> {
 /// Create the child webview bound to `label` inside the calling window,
 /// positioned over the UI's hole. If the webview already exists and the caller
 /// hosts it (a remounted pane, or a popout adopting a moved page), it is only
-/// re-placed and shown, and its live state is re-sent to the new chrome.
+/// re-placed and shown, and its live state is re-sent to the new chrome. With `task`, a missing
+/// page is created only for a pending person admission (see `owner.rs`), otherwise it is refused.
 #[tauri::command]
 pub fn browser_create(
     app: AppHandle,
@@ -137,7 +149,11 @@ pub fn browser_create(
     label: String,
     url: String,
     rect: Rect,
+    task: Option<bool>,
 ) -> Result<(), String> {
+    super::reclaim::reclaim_stale_account_pages(&app);
+    state.check_access(&label)?;
+    let rect = super::page_zoom::to_logical(&app, &window, rect);
     if let Ok(webview) = tab_webview(&app, &label) {
         if !hosts(&window, &webview) {
             return Ok(());
@@ -150,6 +166,11 @@ pub fn browser_create(
         return Ok(());
     }
 
+    // A Task page is only adopted when it exists, or created once for a person admission native
+    // issued. A page that closed is never recreated from the label a pane still holds.
+    if task == Some(true) && !state.has_pending_person_page(&label) {
+        return Err("That browser tab is no longer open.".to_owned());
+    }
     open_page(
         &app,
         &window,
@@ -281,7 +302,13 @@ const AGENT_TAB_SIZE: (f64, f64) = (1280.0, 800.0);
 /// Open tab `label` at `url` for an agent, hidden in the Console window until
 /// the person shows it (`browser_create` then places and shows the page).
 /// Main thread only: WebKit creates webviews there.
-pub(crate) fn open_agent_tab(app: &AppHandle, label: &str, url: &str) -> Result<(), String> {
+pub(crate) fn open_agent_tab(
+    app: &AppHandle,
+    label: &str,
+    url: &str,
+    owner: Option<exec_domain::orchestration::service::PersonalOwner>,
+    fence: Option<super::AccountFence>,
+) -> Result<(), String> {
     let window = app
         .get_window(super::popout::CONSOLE_WINDOW_LABEL)
         .ok_or_else(|| "The Exec window is not open.".to_owned())?;
@@ -299,6 +326,10 @@ pub(crate) fn open_agent_tab(app: &AppHandle, label: &str, url: &str) -> Result<
     // Hidden in the same main-thread turn it was added, so it never paints.
     set_visible(&tab_webview(app, label)?, false)?;
     state.set_visible(label, false);
+    // The owner is recorded in the same turn as the agent claim, so no snapshot sees one without the other.
+    if let Some(owner) = owner {
+        state.capture_owner(label, owner, fence);
+    }
     state.retain_for_agent(label);
     Ok(())
 }
@@ -343,6 +374,7 @@ pub fn browser_back(
     state: State<'_, BrowserState>,
     label: String,
 ) -> Result<(), String> {
+    state.check_access(&label)?;
     let armed = {
         let mut tabs = state
             .tabs
@@ -365,6 +397,7 @@ pub fn browser_forward(
     state: State<'_, BrowserState>,
     label: String,
 ) -> Result<(), String> {
+    state.check_access(&label)?;
     let armed = {
         let mut tabs = state
             .tabs
@@ -448,7 +481,7 @@ pub fn browser_set_bounds(
     if !hosts(&window, &webview) {
         return Ok(());
     }
-    place(&webview, rect)
+    place(&webview, super::page_zoom::to_logical(&app, &window, rect))
 }
 
 /// Show the webview only while its tab is the active pane; hide it otherwise so

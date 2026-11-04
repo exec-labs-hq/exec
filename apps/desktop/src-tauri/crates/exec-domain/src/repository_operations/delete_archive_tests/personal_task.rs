@@ -10,6 +10,15 @@ async fn personal_archive_deletion_removes_owned_run_children_and_scope_without_
     let scope = f.private.work_scopes.join("thread-1");
     std::fs::create_dir_all(&scope).unwrap();
     std::fs::write(scope.join("personal.txt"), "personal work").unwrap();
+    let drafts = f.private.root.join("work_drafts/thread-1/canvases/draft");
+    let sibling = f
+        .private
+        .root
+        .join("work_drafts/other-thread/canvases/draft");
+    for folder in [&drafts, &sibling] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("canvas.json"), "{}").unwrap();
+    }
     let child = f.private.conversations.join("personal-worker");
     std::fs::create_dir_all(&child).unwrap();
     std::fs::write(child.join("worker.txt"), "worker history").unwrap();
@@ -87,6 +96,11 @@ async fn personal_archive_deletion_removes_owned_run_children_and_scope_without_
         "{:?}",
         result.terminal_error
     );
+    assert!(
+        !f.private.root.join("work_drafts/thread-1").exists(),
+        "unsaved Canvas drafts go with the chat's folder"
+    );
+    assert!(sibling.exists(), "another chat's drafts are untouched");
     let db = f.store.lock_connection().unwrap();
     let leftovers: i64 = db
         .query_row(

@@ -24,3 +24,8 @@ test('own catalog kinds keep their presentation and unknown kinds keep saved dis
     display: { title: 'Saved Run', inboxBody: 'Saved result is available.' },
   }) })).toMatchObject({ title: 'Saved Run', headline: 'Saved result is available.', action: null });
 });
+
+test('personal kinds present fixed copy and a chat action', () => {
+  expect(notificationView(row('personal.work.needs_answer'))).toMatchObject({ headline: 'A task needs your answer', sourceLabel: 'Tasks', needsAction: true, action: { label: 'Open chat' } });
+  expect(notificationView({ ...row('personal.work.ready'), shape: 'event', severity: 'info' })).toMatchObject({ headline: 'Work finished', needsAction: false });
+});

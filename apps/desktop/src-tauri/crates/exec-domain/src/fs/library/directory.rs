@@ -40,7 +40,9 @@ impl Directory {
         }
     }
 
-    pub(super) fn entries(&self) -> io::Result<Box<dyn Iterator<Item = io::Result<OsString>>>> {
+    pub(in crate::fs) fn entries(
+        &self,
+    ) -> io::Result<Box<dyn Iterator<Item = io::Result<OsString>>>> {
         #[cfg(unix)]
         {
             use std::os::fd::AsRawFd;
@@ -125,6 +127,12 @@ impl Directory {
                 .custom_flags(0x02000000 | 0x00200000)
                 .open(self.path.join(name))
         }
+    }
+
+    /// The directory descriptor itself, so a caller can anchor `openat`/`renameat` to it.
+    #[cfg(unix)]
+    pub(in crate::fs) fn as_file(&self) -> &File {
+        &self.handle
     }
 
     pub(in crate::fs) fn from_child(handle: File, _path: PathBuf) -> Self {

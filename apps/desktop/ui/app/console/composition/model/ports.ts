@@ -1,3 +1,4 @@
+import type { useTaskAskAbout } from '../runtime/useTaskAskAbout.js';
 import type { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
 import type { useConsoleLibrary } from '../runtime/useConsoleLibrary.js';
 import type { useConsoleComposerRuntime } from '../runtime/useConsoleComposerRuntime.js';
@@ -12,6 +13,7 @@ import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspace
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
 import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLauncher.js';
 import type { useTerminalTabCommands } from '../../../../features/terminal/public.js';
+import type { TaskPanelPresentation } from '../../../../features/tasks/public.js';
 import type { useLiveTaskChatRenderer } from '../render/useLiveTaskChatRenderer.js';
 import type { useWorkspaceTabContentRenderer } from '../render/useWorkspaceTabContentRenderer.js';
 import type { useWorkspaceTabStripRenderer } from '../render/useWorkspaceTabStripRenderer.js';
@@ -27,6 +29,10 @@ export interface ConsoleCompositionPorts {
   library: ReturnType<typeof useConsoleLibrary>;
   plans: ReturnType<typeof usePlansAssembly>;
   root: ReturnType<typeof useConsoleRootState>;
+  /** Geometry the one personal composer must follow while the resource panel is open. */
+  taskPanel: TaskPanelPresentation;
+  /** Ask about this chips for the active personal chat's one composer. */
+  askAbout: ReturnType<typeof useTaskAskAbout>;
   render: {
     renderLiveTaskChat: ReturnType<typeof useLiveTaskChatRenderer>;
     renderWorkspaceTabContent: ReturnType<typeof useWorkspaceTabContentRenderer>;

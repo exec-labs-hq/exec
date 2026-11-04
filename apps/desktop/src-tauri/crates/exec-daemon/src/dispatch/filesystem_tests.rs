@@ -7,6 +7,12 @@ use crate::dispatch::RequestContext;
 #[path = "filesystem/isolated_tests.rs"]
 mod isolated;
 
+#[path = "filesystem/personal_resources_tests.rs"]
+mod personal_resources;
+
+#[path = "filesystem/personal_resource_write_tests.rs"]
+mod personal_resource_writes;
+
 #[path = "filesystem/studio_tests.rs"]
 mod studio;
 

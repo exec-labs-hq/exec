@@ -2,7 +2,7 @@
 use exec_domain::reliability::ServiceError;
 use serde::Serialize;
 
-use super::{run, Shared};
+use super::{run_read, Shared};
 use crate::artifacts::files::Root;
 use crate::artifacts::model::ArtifactOpenSnapshot;
 use crate::artifacts::operations::open_artifact;
@@ -29,7 +29,7 @@ pub(crate) async fn artifact_project_open(
     let started = std::time::Instant::now();
     let result = async {
         let root = Root::from_draft_flag(draft);
-        let (grant, snapshot) = run(&state, &thread_id, move |grant| {
+        let (grant, snapshot) = run_read(&state, &thread_id, move |grant| {
             let snapshot = open_artifact(
                 &grant,
                 root,

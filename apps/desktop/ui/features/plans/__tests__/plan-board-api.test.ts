@@ -1,7 +1,10 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ invokeFinite: vi.fn(), preview: { value: false } }));
-vi.mock('../../../platform/tauri/client.js', () => ({ invokeFinite: mocks.invokeFinite }));
+vi.mock('../../../platform/tauri/client.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../platform/tauri/client.js')>(),
+  invokeFinite: mocks.invokeFinite,
+}));
 vi.mock('../../../platform/tauri/runtime.js', () => ({
   get isBrowserPreview() { return mocks.preview.value; },
 }));

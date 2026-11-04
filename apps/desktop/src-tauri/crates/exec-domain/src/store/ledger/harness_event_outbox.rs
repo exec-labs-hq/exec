@@ -16,6 +16,11 @@ pub(crate) fn enqueue_harness_event_outbox(
     conversation_id: &str,
     now: i64,
 ) -> Result<(), LedgerError> {
+    // Personal chats feed memory only through `personal_memory_intake`; this
+    // legacy path would queue tool, error and worker events from them.
+    if super::personal_memory_intake::in_personal_thread(transaction, conversation_id) {
+        return Ok(());
+    }
     if should_ingest(kind, &envelope.event) {
         enqueue_raw_event(
             transaction,

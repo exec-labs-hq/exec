@@ -8,10 +8,16 @@ export interface NativePageRect {
   height: number;
 }
 
-/** Read a rounded logical rect from the placeholder hole a native page sits over. */
+/**
+ * Read a rounded rect from the placeholder hole a native page sits over, in CSS pixels.
+ * Native converts to logical points with the parent webview's real page zoom, so this must
+ * never scale itself.
+ */
 export function rectOf(element: HTMLElement | null): NativePageRect | null {
   if (!element) return null;
   const bounds = element.getBoundingClientRect();
+  const values = [bounds.left, bounds.top, bounds.width, bounds.height];
+  if (!values.every(Number.isFinite)) return null;
   return {
     x: Math.round(bounds.left),
     y: Math.round(bounds.top),

@@ -9,6 +9,7 @@ fn wiring_regression_publication_retires_stale_wiring_without_deleting_its_files
     let worktree = worktree.canonicalize().unwrap();
     let root = root.canonicalize().unwrap();
     let grant = Grant {
+        read_only: false,
         thread_id: "thread".into(),
         actor: "person:test".into(),
         local_epoch: 1,

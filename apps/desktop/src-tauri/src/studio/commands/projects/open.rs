@@ -25,7 +25,7 @@ pub(crate) async fn studio_project_open(
         let authority_observation = observation.authority();
         let (deadline, _admission) = admission(&webview, &state).await?;
         observation.admission_finished();
-        let grant = authority::authorize_observed(
+        let grant = authority::authorize_readable_observed(
             &state,
             &thread_id,
             deadline,
@@ -38,7 +38,7 @@ pub(crate) async fn studio_project_open(
             let expected = grant.clone();
             let authority_observation = authority_observation.clone();
             async move {
-                let current = authority::authorize_observed(
+                let current = authority::authorize_readable_observed(
                     &state,
                     &expected.thread_id,
                     deadline,
@@ -62,7 +62,7 @@ pub(crate) async fn studio_project_open(
             before_effect,
         )
         .await?;
-        let (current, _) = authority::project_observed(
+        let (current, _) = authority::project_readable_observed(
             &state,
             &opened.project.id,
             Some(&client_id),

@@ -4,13 +4,16 @@ const MARKDOWN_EXTENSION: &str = "md";
 
 mod directory;
 mod entries;
+mod handle;
 mod inspection;
 mod library;
 mod markdown;
 mod markdown_name;
 mod markdown_restore;
+mod pinned;
 mod read;
 mod readable;
+mod task_files;
 mod types;
 mod workspace;
 mod write;
@@ -20,6 +23,7 @@ pub use entries::{
     create_workspace_entry_in_directory, has_windows_reserved_stem,
     rename_workspace_entry_in_place, workspace_file_entry,
 };
+pub use handle::{read_regular_file, sha256_hex, HandleRead};
 pub use inspection::{inspect_file, language_for_path, EDITABLE_LIMIT};
 pub use library::{
     library_root, list_library_files, list_library_generations, LibraryFile, LibraryFiles,
@@ -30,8 +34,10 @@ pub use markdown::{
 };
 pub use markdown_name::{create_rename_destination, markdown_file_name};
 pub use markdown_restore::restore_markdown_file_in_worktree;
+pub use pinned::{pin_regular_file, PinnedFile};
 pub use read::{read_file_contents, read_file_range_contents, search_large_file_contents};
 pub(crate) use readable::{relative_file_is_readable, relative_regular_file};
+pub use task_files::{list_task_files, TaskFile, TaskFiles, TASK_FILES_MAX};
 pub use types::{
     ContentKind, FileChunk, FileContents, FileEntry, FileEntryKind, FileMetadata, FileMode,
     FileSearchMatch, FileSearchPage,

@@ -2,6 +2,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { stubMeasuredHole } from './holeLayout.js';
+
 import type { BrowserWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import { BrowserView } from '../BrowserView.js';
 
@@ -49,6 +51,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  stubMeasuredHole();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div');
   document.body.append(host);
@@ -298,4 +301,22 @@ test('the start page offers no page-only tools', async () => {
     host.querySelector<HTMLButtonElement>('button[aria-label="Grab page element"]')!.click();
   });
   expect(host.querySelector('button[aria-label="Grab page element"]')!.getAttribute('aria-pressed')).toBe('false');
+});
+
+test('a Task page keeps its native page when the pane goes, and a closed one says so instead of reopening', async () => {
+  await act(async () => root.render(<BrowserView tab={tab} taskPage />));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(mocks.browserCreate).toHaveBeenCalledWith('browser-1', 'https://example.com', expect.any(Object), { task: true });
+  await act(async () => root.render(<></>));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(mocks.browserRelease).not.toHaveBeenCalled();
+
+  mocks.browserCreate.mockClear();
+  mocks.browserCreate.mockRejectedValueOnce(new Error('That browser tab is no longer open.'));
+  await act(async () => root.render(<BrowserView tab={tab} taskPage />));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+  expect(host.textContent).toContain('This page closed. Open it again from the Task');
+  expect(host.textContent).not.toContain('Search or enter address');
+  expect(mocks.browserCreate).toHaveBeenCalledTimes(1);
 });

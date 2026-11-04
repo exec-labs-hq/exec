@@ -138,7 +138,7 @@ async fn open(
             Target {
                 call_id: context.call_id.clone(),
                 canvas: None,
-                worktree: Some(worktree),
+                worktree,
                 run_id: None,
             },
             Some(title),

@@ -14,7 +14,13 @@ use std::time::{Duration, Instant};
 const LISTED_PER_ROOT: usize = 32;
 const KEPT_PER_KIND: usize = 8;
 
-pub(super) fn discover(folder: &Path, started: Instant, budget: Duration) -> Vec<Candidate> {
+/// `drafts` is the native-owned folder holding this Task's unsaved Canvases, when it has one.
+pub(super) fn discover(
+    folder: &Path,
+    drafts: Option<&Path>,
+    started: Instant,
+    budget: Duration,
+) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = Vec::new();
     let roots = [(true, ".exec/.drafts/artifacts"), (false, "artifacts")];
     let mut batches = Vec::new();
@@ -23,9 +29,17 @@ pub(super) fn discover(folder: &Path, started: Instant, budget: Duration) -> Vec
             artifact(folder, root, slug, draft)
         }));
     }
-    batches.push(valid_in_root(folder, "canvases", started, budget, |slug| {
-        canvas(folder, slug, started, budget)
-    }));
+    // Unsaved work comes first so a draft and its saved copy keep one reachable identity.
+    let canvases = drafts
+        .filter(|base| base.symlink_metadata().is_ok_and(|meta| meta.is_dir()))
+        .into_iter()
+        .map(|base| (base, true))
+        .chain([(folder, false)]);
+    for (base, draft) in canvases {
+        batches.push(valid_in_root(base, "canvases", started, budget, |slug| {
+            canvas(base, slug, draft, started, budget)
+        }));
+    }
     for candidate in batches.into_iter().flatten() {
         // A draft and saved copy share one identity; keep unsaved work reachable first.
         if !found
@@ -178,7 +192,13 @@ fn artifact(folder: &Path, root: &str, slug: &str, draft: bool) -> Option<Candid
     })
 }
 
-fn canvas(folder: &Path, slug: &str, started: Instant, budget: Duration) -> Option<Candidate> {
+fn canvas(
+    folder: &Path,
+    slug: &str,
+    draft: bool,
+    started: Instant,
+    budget: Duration,
+) -> Option<Candidate> {
     let directory = format!("canvases/{slug}");
     let bytes = read_limited(
         folder,
@@ -223,10 +243,15 @@ fn canvas(folder: &Path, slug: &str, started: Instant, budget: Duration) -> Opti
             kind: PersonalResourceKind::Canvas,
             title: safe_title(&manifest.title, "Canvas"),
             version: format!("m{}", &hex[..16]),
-            state: PersonalResourceState::Saved,
+            state: if draft {
+                PersonalResourceState::Draft
+            } else {
+                PersonalResourceState::Saved
+            },
         },
         target: Target::Canvas {
             slug: slug.to_string(),
+            draft,
         },
     })
 }

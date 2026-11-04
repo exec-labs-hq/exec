@@ -122,6 +122,7 @@ const WRONG_SITE: &str = "This tab is no longer on the site for that password.";
 /// The password origin of the page a tab shows now, from the shell's own
 /// navigation record (never from the UI).
 fn tab_origin(browser: &BrowserState, label: &str) -> Option<String> {
+    browser.check_access(label).ok()?;
     let tabs = browser.tabs.lock().ok()?;
     origin::password_origin(tabs.get(label)?.current()?)
 }

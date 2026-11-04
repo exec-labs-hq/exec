@@ -103,6 +103,11 @@ pub(super) fn dispatch(
                 return to_json(&());
             };
             let args: ReconcileArgs = decode(payload)?;
+            // Personal task notices come from native durable state only. The
+            // renderer is not a producer for them.
+            if args.source == "personal" {
+                return Err(refused("That notification kind is not available.".into()));
+            }
             let now = services.now_ms();
             let writes: Vec<NotificationWrite> = args
                 .open

@@ -8,7 +8,21 @@ export interface GenerationDocumentIdentity {
   generation_id: string;
 }
 
-export const openDocument = (path: string, generation?: GenerationDocumentIdentity): Promise<DocumentSource> =>
+/**
+ * A personal chat's file, named by identity only. Native re-derives and checks the file and mints a
+ * capability for exactly it, so no registered root is widened. Pass an empty path.
+ */
+export interface PersonalDocumentIdentity {
+  thread_id: string;
+  resource_id: string;
+  claim?: { worker_id: string; generation: number; report_revision: number } | null;
+}
+
+export const openDocument = (
+  path: string,
+  generation?: GenerationDocumentIdentity,
+  personal?: PersonalDocumentIdentity,
+): Promise<DocumentSource> =>
   isBrowserPreview
     ? Promise.resolve({
       capabilityId: 'mock',
@@ -18,7 +32,11 @@ export const openDocument = (path: string, generation?: GenerationDocumentIdenti
       viewerKind: 'unsupported',
       sizeLimit: 0,
     })
-    : invokeFinite<DocumentSource>('open_document', { path, ...(generation ? { generation } : {}) });
+    : invokeFinite<DocumentSource>('open_document', {
+      path,
+      ...(generation ? { generation } : {}),
+      ...(personal ? { personal: { ...personal, claim: personal.claim ?? null } } : {}),
+    });
 
 /** Closes a capability idempotently, so document teardown never has to probe it. */
 export const closeDocument = (capabilityId: string): Promise<void> =>

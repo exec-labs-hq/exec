@@ -9,7 +9,7 @@ import { selectOperationStatus } from './model/canvas-composer-target.js';
 
 /** Supplies the one persistent dock from final runtime ports. */
 export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
-  const { canvasComposer, composer, conversation, document, root, shell, workspace, workspaceCommands } = ports;
+  const { canvasComposer, composer, conversation, document, root, shell, taskPanel, askAbout, workspace, workspaceCommands } = ports;
   const promptDocument = conversation.promptDocument;
   const composerOwnerTab = conversation.composerOwnerTab;
   const promptCanvas = conversation.promptCanvas;
@@ -45,6 +45,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
       active={root.routeState.isLive}
       dockRef={conversation.composerDockRef}
       dockInsets={conversation.composerDockInsets}
+      taskPanel={{ hidden: taskPanel.hideComposer, rightInset: taskPanel.composerRightInset }}
       sidebarOpen={workspace.sidebarOpen}
       showRight={workspace.showRight}
       voiceMode={root.voice.status.voiceMode}
@@ -52,7 +53,13 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
       hasActiveThread={workspace.activeThread !== null}
       task={{
         scopeId: conversation.activeTask?.scopeId ?? root.taskRuntimeState.taskState.scopeId,
-        runtime: composer.taskComposerRuntime,
+        runtime: {
+          ...composer.taskComposerRuntime,
+          contextItems: askAbout.items,
+          onRemoveContextItem: askAbout.remove,
+          onContextCleared: askAbout.clear,
+          onContextConsumed: askAbout.clear,
+        },
       }}
       voice={{
         state: root.voice.status.sessionState,

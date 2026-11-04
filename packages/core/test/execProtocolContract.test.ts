@@ -29,11 +29,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 362);
-  assert.equal(inventory.core_command_count, 220);
-  assert.equal(inventory.shell_command_count, 142);
+  assert.equal(inventory.command_count, 370);
+  assert.equal(inventory.core_command_count, 226);
+  assert.equal(inventory.shell_command_count, 144);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 220);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 226);
   for (const name of ['orchestration_messages_list', 'orchestration_send', 'orchestration_children_page',
     'orchestration_save_adhoc_as_role', 'orchestration_raise_run_budget',
     'orchestration_thread_sessions', 'orchestration_thread_session_seen',
@@ -45,6 +45,14 @@ test('the derived command inventory matches the authored operations contract', a
       { name, scope: 'core', lane: 'unary', area: 'user_mcp_servers' });
   }
   assert.equal(inventory.commands.find((command) => command.name === 'pick_attachments')?.scope, 'shell');
+  assert.deepEqual(inventory.commands.find((command) => command.name === 'personal_browser_pages'), {
+    name: 'personal_browser_pages', scope: 'core', lane: 'unary', area: 'filesystem',
+  });
+  for (const name of ['browser_task_list', 'browser_task_open']) {
+    assert.deepEqual(inventory.commands.find((command) => command.name === name), {
+      name, scope: 'shell', lane: 'shell', area: 'browser',
+    });
+  }
   assert.deepEqual(inventory.commands.find((command) => command.name === 'authorize_studio_worktree'), {
     name: 'authorize_studio_worktree', scope: 'core', lane: 'unary', area: 'filesystem',
   });

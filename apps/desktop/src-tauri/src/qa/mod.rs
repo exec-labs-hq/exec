@@ -11,13 +11,17 @@ mod native;
 ))]
 mod server;
 
+mod window_policy;
+pub(crate) use window_policy::new_window_plan;
+
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use tauri::{AppHandle, Manager};
 
 const QA_IDENTIFIER: &str = "com.exec.app.qa";
 const DEV_IDENTIFIER: &str = "com.exec.app";
 static WINDOWS_READY: AtomicBool = AtomicBool::new(false);
+static DISPLAY_ID: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn enabled() -> bool {
     cfg!(all(
@@ -108,6 +112,7 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
                 .ok_or("QA virtual display did not become ready")?;
             native::place(&handle, "console", display.display_id, false)?;
             native::place(&handle, "auth", display.display_id, false)?;
+            DISPLAY_ID.store(display.display_id, Ordering::Release);
             WINDOWS_READY.store(true, Ordering::Release);
             let target = if dev_attach_enabled()
                 && handle
@@ -140,6 +145,35 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Show an app-owned window on the owned virtual display without activating
+/// Exec, then require it visible and contained there. Blocks on the main
+/// thread: call from `spawn_blocking`, never from an OS callback.
+#[cfg(all(
+    target_os = "macos",
+    any(debug_assertions, feature = "isolated-release-qa")
+))]
+pub(crate) fn show_isolated(app: &AppHandle, label: &str) -> Result<(), String> {
+    let display_id = DISPLAY_ID.load(Ordering::Acquire);
+    if display_id == 0 || !windows_ready() {
+        return Err("QA virtual display is not ready".into());
+    }
+    native::place(app, label, display_id, true)?;
+    let info = native::info(app, label)?;
+    if info.visible && info.contained && info.display_id == display_id {
+        Ok(())
+    } else {
+        Err("Isolated window left the virtual display".into())
+    }
+}
+
+#[cfg(not(all(
+    target_os = "macos",
+    any(debug_assertions, feature = "isolated-release-qa")
+)))]
+pub(crate) fn show_isolated(_app: &AppHandle, _label: &str) -> Result<(), String> {
+    Err("QA mode requires a macOS QA-enabled build".into())
 }
 
 #[cfg(not(all(

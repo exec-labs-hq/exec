@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import socket
 from pathlib import Path
 
@@ -32,12 +33,19 @@ def request(payload, root):
     return response["result"]
 
 
+def window_label(value):
+    if value in ("console", "auth") or re.fullmatch(r"canvas-popout-[A-Za-z0-9_:-]{1,64}", value):
+        return value
+    raise argparse.ArgumentTypeError("window must be console, auth, or canvas-popout-<tab id>")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dev", action="store_true", help="Control an opt-in ordinary dev app")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("status")
-    commands.add_parser("capture")
+    for name in ("status", "capture"):
+        command = commands.add_parser(name)
+        command.add_argument("--window", type=window_label, help="Exact console, auth, or canvas-popout label")
     commands.add_parser("smoke-fixture")
     commands.add_parser("clear-fixture")
     for name in ("click", "type", "scroll"):
@@ -69,7 +77,10 @@ def dispatch(args, root):
             "smoke-fixture": "smokeFixture",
             "clear-fixture": "clearFixture",
         }[args.command]
-        result = request({"op": operation}, root)
+        payload = {"op": operation}
+        if getattr(args, "window", None):
+            payload["label"] = args.window
+        result = request(payload, root)
         if args.command == "capture":
             descriptor = os.open(root / "qa-last-frame.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
             with os.fdopen(descriptor, "w") as file:

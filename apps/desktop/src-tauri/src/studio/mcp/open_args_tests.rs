@@ -18,7 +18,7 @@ fn args(value: Value) -> Map<String, Value> {
 fn create(title: &str, worktree: &str) -> OpenRequest {
     OpenRequest::Create {
         title: title.to_owned(),
-        worktree: worktree.to_owned(),
+        worktree: Some(worktree.to_owned()),
     }
 }
 fn existing(canvas: &str) -> OpenRequest {
@@ -139,12 +139,19 @@ fn valid_create_keeps_title_and_explicit_worktree() {
 }
 
 #[test]
-fn absent_worktree_defaults_to_the_hello_workspace_and_is_refused_without_one() {
+fn absent_worktree_defaults_to_the_hello_workspace_and_stays_unset_without_one() {
     assert_eq!(
         parse_open(&args(json!({"create": {"title": "T"}})), Some(HELLO)).unwrap(),
         create("T", HELLO)
     );
-    refused(json!({"create": {"title": "T"}}), None);
+    // A personal chat has no hello workspace: the daemon derives its folder from the principal.
+    assert_eq!(
+        parse_open(&args(json!({"create": {"title": "T"}})), None).unwrap(),
+        OpenRequest::Create {
+            title: "T".to_owned(),
+            worktree: None
+        }
+    );
 }
 
 #[test]
@@ -266,9 +273,4 @@ fn each_refusal_names_the_exact_field() {
             "{value}"
         );
     }
-    // No explicit worktree and no admitted workspace to default to.
-    assert_eq!(
-        message(json!({"create": {"title": "T"}}), None),
-        "The canvas_open arguments are not valid (field: create.worktree)."
-    );
 }

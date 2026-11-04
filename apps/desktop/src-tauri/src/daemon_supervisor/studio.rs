@@ -12,16 +12,17 @@ impl DaemonSupervisor {
         self: &std::sync::Arc<Self>,
         thread_id: String,
         conversation_id: Option<String>,
+        allow_read_only: bool,
     ) -> Result<Value, ServiceError> {
+        // Only an opening or reading caller may be handed a view-only grant; the flag is omitted
+        // otherwise, so every other caller behaves exactly as before.
+        let mut payload = json!({"thread_id":thread_id,"conversation_id":conversation_id});
+        if allow_read_only {
+            payload["allow_read_only"] = Value::Bool(true);
+        }
         read::authority_read_with(
             Duration::from_secs(8),
-            |wait| {
-                self.studio_authority_once(
-                    "authorize_studio_worktree",
-                    json!({"thread_id":thread_id,"conversation_id":conversation_id}),
-                    wait,
-                )
-            },
+            |wait| self.studio_authority_once("authorize_studio_worktree", payload.clone(), wait),
             |deadline| self.wait_for_authority_connection(deadline),
         )
     }

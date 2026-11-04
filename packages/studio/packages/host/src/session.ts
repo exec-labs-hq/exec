@@ -73,6 +73,7 @@ export class ProjectSession {
     readonly blobDir: string,
     fileHashes: Record<string, string>,
     readonly emit: (event: HostEvent) => void,
+    readonly readOnly = false,
   ) {
     const { project, graph } = ValidatedSessionDocument.consume(admission);
     this.project = project;
@@ -120,7 +121,7 @@ export class ProjectSession {
         }),
     });
     this.reservations = new RunReservations(this);
-    this.preview = new PreviewJob(() => renderPreview(this));
+    this.preview = new PreviewJob(async () => { if (!this.readOnly) await renderPreview(this); });
     this.autosave = new Autosave(
       () => this.save(),
       () =>
@@ -128,6 +129,7 @@ export class ProjectSession {
           message: "The canvas could not save. Try again.",
         }),
     );
+    if (this.readOnly) this.autosave.stop();
     this.updated = (update, rawOrigin) => {
       const origin =
         rawOrigin && typeof rawOrigin === "object" && "actor" in rawOrigin
@@ -199,6 +201,7 @@ export class ProjectSession {
     return changed;
   }
   async cache() {
+    if (this.readOnly) return;
     this.binding.flush();
     await this.cacheWriter.request();
   }
@@ -214,6 +217,7 @@ export class ProjectSession {
     return this.textOperation(() => this.writeText(force));
   }
   private async writeText(force: boolean) {
+    if (this.readOnly) throw new HostError("read_only", "This canvas is read only.");
     this.binding.flush();
     const changed = force ? [] : await this.changedFiles();
     if (changed.length) {
@@ -261,6 +265,6 @@ export class ProjectSession {
         this.project.doc.destroy();
         this.disposed = true;
       },
-    }, discard));
+    }, discard || this.readOnly));
   }
 }

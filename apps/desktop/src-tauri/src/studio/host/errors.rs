@@ -35,6 +35,7 @@ pub(crate) fn response(error: &Value) -> ServiceError {
         .unwrap_or("internal");
     match code {
         "not_found" => ServiceError::new(code, "This canvas item is no longer available.", false),
+        "read_only" => ServiceError::new(code, "This canvas is read only.", false),
         "invalid_arguments" => {
             super::invalid_reason::from_details(error.get("details")).unwrap_or_else(invalid)
         }

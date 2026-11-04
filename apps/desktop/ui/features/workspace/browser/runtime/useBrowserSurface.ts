@@ -2,19 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   browserBack,
-  browserCreate,
   browserForward,
   browserNavigate,
-  browserRelease,
   browserReload,
-  browserSetBounds,
-  browserSetVisible,
   onBrowserCloseRetry,
   onBrowserState,
 } from '../../../../platform/tauri/browser.js';
-import { rectOf, useNativePageBounds } from '../../../../components/native-page/useNativePageBounds.js';
+import { useNativePageBounds } from '../../../../components/native-page/useNativePageBounds.js';
 import { initialBrowserSurfaceState, type BrowserSurfaceState } from '../model/types.js';
-import { claimNativePage, isNativePageUnowned, ownsNativePage, relinquishNativePage } from './nativePageOwner.js';
+import { useNativeBrowserPage } from './useNativeBrowserPage.js';
+import { setUsableBounds } from './usableRect.js';
 import { useBrowserFreeze, type BrowserFreeze } from './useBrowserFreeze.js';
 
 /** The commands the chrome drives, plus the live state it renders. */
@@ -28,13 +25,8 @@ export interface BrowserSurface {
   freeze: BrowserFreeze;
   /** Whether the tab has a page. A new tab has none: it shows the start page. */
   opened: boolean;
-}
-
-/** The native command schedules its own bounded close retry after an error. */
-function releaseNativePage(label: string): void {
-  void browserRelease(label).catch((error: unknown) => {
-    console.error('[browser] failed to release native page; native cleanup will retry:', error);
-  });
+  /** A Task page that closed natively. It is not recreated: the Task resource must be opened again. */
+  unavailable: boolean;
 }
 
 /**
@@ -52,11 +44,18 @@ function releaseNativePage(label: string): void {
  * A new tab (no address) has no webview: it shows the start page, and its
  * webview is created at the first address it navigates to. Agent pages stay
  * hidden after their pane unmounts while their bounded native tab lease lasts.
+ *
+ * `isVisible` is false while the panel holding this tab is hidden. A hidden
+ * pane never creates or shows a native page, and one that turns hidden lets
+ * its page go exactly as an unmounting pane does. A page is also never created
+ * until its hole has real bounds, so a collapsed panel cannot flash a guess.
  */
 export function useBrowserSurface(
   label: string,
   initialUrl: string,
   retainWhileAgentOwnsPage = false,
+  isVisible = true,
+  taskPage = false,
 ): BrowserSurface {
   const holeRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<BrowserSurfaceState>(() => initialBrowserSurfaceState(initialUrl));
@@ -65,63 +64,34 @@ export function useBrowserSurface(
   const opened = openUrl !== null;
   const latestUrl = useRef(initialUrl);
   latestUrl.current = state.url || initialUrl;
+  const [unavailable, setUnavailable] = useState(false);
   const resetMissingNativePage = useCallback((): void => {
+    // A closed Task page stays closed. Its saved address is reopened from the Task's resources.
+    if (taskPage) setUnavailable(true);
     setOpenUrl(null);
     setState((current) => ({ ...current, loading: false }));
-  }, []);
+  }, [taskPage]);
   const recreateNativePage = useCallback((): void => {
+    if (taskPage && unavailable) return;
     const url = latestUrl.current.trim();
     if (!url) return;
     setState((current) => ({ ...current, loading: true }));
     setOpenUrl(url);
-  }, []);
+  }, [taskPage, unavailable]);
 
   // Read when the pane lets its page go, so a chat handing its tab to the
   // person changes what happens on unmount without recreating the page.
   const retainRef = useRef(retainWhileAgentOwnsPage);
   retainRef.current = retainWhileAgentOwnsPage;
 
-  // A mounted pane owns its native page. Inactive workspace panes release it
-  // and later restore their saved address. Agent pages remain hidden only while
-  // their native owner holds one of its globally bounded leases. Pages are
-  // keyed by label, so only the pane holding the latest claim may let one go.
-  useEffect(() => {
-    if (openUrl === null) return;
-    const claim = claimNativePage(label);
-    const letGo = (): void => {
-      if (retainRef.current) void browserSetVisible(label, false).catch(() => {});
-      else releaseNativePage(label);
-    };
-    const rawRect = rectOf(holeRef.current);
-    const rect = (rawRect && rawRect.width > 0 && rawRect.height > 0)
-      ? rawRect
-      : { x: 300, y: 100, width: 800, height: 600 };
-    void browserCreate(label, openUrl, rect).then(() => {
-      if (ownsNativePage(label, claim)) {
-        void browserSetVisible(label, true).catch(() => {});
-      } else if (isNativePageUnowned(label)) {
-        // Every pane left before this page existed; nobody will show it.
-        letGo();
-      }
-    }).catch((err) => {
-      if (!ownsNativePage(label, claim)) return;
-      console.error('[browser] browserCreate failed:', err);
-      resetMissingNativePage();
-    });
-    return () => {
-      relinquishNativePage(label, claim, letGo);
-    };
-    // openUrl is the seed for a brand-new webview; later addresses arrive via
-    // navigate(), so re-running on url changes would wrongly recreate the tab.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [label, opened, resetMissingNativePage]);
+  useNativeBrowserPage({ label, openUrl, isVisible, holeRef, retainRef, onMissing: resetMissingNativePage, task: taskPage });
 
   // The page is a native layer above all web content; while a menu or dialog
   // covers it, the page area shows a still image of itself instead.
-  const freeze = useBrowserFreeze(label, holeRef, opened);
+  const freeze = useBrowserFreeze(label, holeRef, opened && isVisible);
 
   // Keep the webview pinned to the hole.
-  useNativePageBounds(holeRef, label, opened, browserSetBounds);
+  useNativePageBounds(holeRef, label, opened && isVisible, setUsableBounds);
 
   // Mirror live navigation state. Subscription may resolve after mount, so an
   // unmount before then is honoured by unlistening as soon as it arrives.
@@ -165,11 +135,11 @@ export function useBrowserSurface(
 
   const navigate = useCallback((url: string): void => {
     const trimmed = url.trim();
-    if (!trimmed) return;
+    if (!trimmed || unavailable) return;
     setState((current) => ({ ...current, loading: true }));
     if (opened) void browserNavigate(label, trimmed);
     else setOpenUrl(trimmed);
-  }, [label, opened]);
+  }, [label, opened, unavailable]);
 
   const back = useCallback((): void => {
     if (opened) void browserBack(label);
@@ -190,5 +160,5 @@ export function useBrowserSurface(
     });
   }, [label, opened, recreateNativePage, resetMissingNativePage]);
 
-  return { holeRef, state, navigate, back, forward, reload, freeze, opened };
+  return { holeRef, state, navigate, back, forward, reload, freeze, opened, unavailable };
 }

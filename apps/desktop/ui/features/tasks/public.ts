@@ -22,3 +22,19 @@ export type {
   PersonalResourceOpenPort,
   PersonalResourceOpenRequest,
 } from './model/personal-types.js';
+export { TaskPage, CLOSED_PANEL_PRESENTATION } from './screens/TaskPage.js';
+export type { TaskPageProps, TaskPanelPresentation } from './screens/TaskPage.js';
+export type {
+  PanelCloseGuard,
+  PanelInventoryItem,
+  PanelInventoryPort,
+  PanelResolveResult,
+  PanelResourceResolverPort,
+} from './model/resource-panel-ports.js';
+export type { PanelClaim, PanelEntry, PanelResourceRef } from './model/resource-panel-types.js';
+export type { ResourceViewerContext } from './components/TaskResourcePanel.js';
+export { createPersonalResourceResolver } from './runtime/personal-resource-resolver.js';
+export { createPersonalResourceInventory } from './runtime/personal-resource-inventory.js';
+export type { PanelLifecycle } from './model/resource-panel-lifecycle.js';
+export type { TaskViewerContext } from './screens/TaskResourceSurface.js';
+export { clearPersonalFocus, publishPersonalFocus } from './model/personal-focus.js';

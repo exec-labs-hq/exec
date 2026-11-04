@@ -60,6 +60,7 @@ async fn lab() -> Lab {
         wiring_dir: wiring,
         blob_dir: blobs.clone(),
         grant: Grant {
+            read_only: false,
             thread_id: "thread-fixture".into(),
             actor: "person:test".into(),
             local_epoch: 1,

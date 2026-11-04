@@ -103,6 +103,7 @@ async fn thirteen_sequential_real_canvases_reuse_exchange_and_native_idle_capaci
             wiring_dir: wiring.clone(),
             blob_dir: blobs.clone(),
             grant: Grant {
+                read_only: false,
                 thread_id: "thread-fixture".into(),
                 actor: "person:test".into(),
                 local_epoch: 1,
