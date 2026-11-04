@@ -40,6 +40,7 @@ mod hash;
 mod item_upserts;
 mod items;
 mod output;
+mod personal_wake_reset;
 mod protocol;
 mod records;
 mod requests;
@@ -58,6 +59,8 @@ mod validation;
 mod harness_event_outbox_tests;
 #[cfg(test)]
 mod item_origin_tests;
+#[cfg(test)]
+mod personal_wake_reset_tests;
 #[cfg(test)]
 mod reasoning_tests;
 #[cfg(test)]

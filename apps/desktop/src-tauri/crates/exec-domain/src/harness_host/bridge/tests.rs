@@ -1205,3 +1205,26 @@ fn the_core_root_resolver_finds_the_exec_core_package_from_the_crate_dir() {
 
     assert!(is_exec_core(&resolved.join("package.json")));
 }
+
+#[test]
+fn physical_sessions_keep_quarantined_bindings_that_current_sessions_hide() {
+    let shared = shared_with(Arc::new(RecordingObserver::default()));
+    shared.observe_binding_generation("session-b", 1);
+    shared.observe_binding_generation("session-a", 2);
+    shared
+        .quarantined_sessions
+        .lock()
+        .unwrap()
+        .insert("session-b".into());
+
+    // Core still holds the quarantined slot, so its cap must count it.
+    assert_eq!(
+        shared.physical_session_ids(),
+        vec!["session-a", "session-b"]
+    );
+    assert_eq!(shared.current_session_ids(), vec!["session-a"]);
+    shared
+        .terminal
+        .store(true, std::sync::atomic::Ordering::Release);
+    assert!(shared.physical_session_ids().is_empty());
+}

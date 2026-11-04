@@ -38,12 +38,20 @@ pub(super) struct FakeManaged {
     pub open_turns: Mutex<HashSet<String>>,
     pub fail_next_outage: Mutex<u32>,
     pub fail_next_prompt: Mutex<u32>,
+    /// Prompts the Host refuses because it is full, before the session is attached.
+    pub host_full_prompts: Mutex<u32>,
+    /// The Host reads as full, so no bind should be attempted.
+    pub host_full: Mutex<bool>,
     store: Mutex<Option<Arc<Store>>>,
 }
 
 const CAP_CHECK_SQL: &str = "SELECT 1 FROM mcp_conversation_capabilities WHERE conversation_id=?1 AND revoked_at_ms IS NULL";
 
 impl ManagedExecutor for FakeManaged {
+    fn has_session_room(&self, _: &str, _: &str) -> bool {
+        !*self.host_full.lock().unwrap()
+    }
+
     fn create_session(&self, req: &ManagedLaunchRequest, _: i64) -> Result<String, ExecutorError> {
         let mut outage = self.fail_next_outage.lock().unwrap();
         if *outage > 0 {
@@ -60,6 +68,12 @@ impl ManagedExecutor for FakeManaged {
     }
 
     fn deliver_prompt(&self, cid: &str, prompt: &str, _: i64) -> Result<(), ExecutorError> {
+        let mut full = self.host_full_prompts.lock().unwrap();
+        if *full > 0 {
+            *full -= 1;
+            return Err(ExecutorError::capacity_wait("full"));
+        }
+        drop(full);
         let mut fail_p = self.fail_next_prompt.lock().unwrap();
         if *fail_p > 0 {
             *fail_p -= 1;

@@ -11,6 +11,7 @@ use rusqlite::{params, Connection};
 use super::dispatch_dependencies::dependencies;
 use super::identity::{agent_by_id, Agent};
 use super::lease::purge_lapsed;
+use super::session_budget::host_session_room;
 use crate::orchestration::delegate::DispatchPolicy;
 use crate::orchestration::delegation_policy::{
     MAX_RSI_WORKTREES_PER_COHORT, MAX_WORKTREE_DEPTH, PARENT_WINDOW_DEFAULT, PARENT_WINDOW_MAX,
@@ -77,8 +78,10 @@ pub(super) fn build(
         now_ms,
     };
     let (running, waiting) = machine_load(connection, &user_id)?;
+    let session_room = host_session_room(connection, &user_id, policy.loaded_sessions.as_deref())?;
     let capacity = Capacity {
         global_free: free(policy.machine_running_ceiling, running),
+        session_free: free(session_room, 0),
         waiting_free: free(WAITING_AGENTS_MAX, waiting),
         per_parent_window: PARENT_WINDOW_DEFAULT,
         max_rsi_worktrees_per_parent: MAX_RSI_WORKTREES_PER_COHORT as u32,
@@ -140,16 +143,29 @@ fn rows(
         let role = RoleSnapshot::from_json(&candidate.role_snapshot)?;
         let names: Vec<String> =
             serde_json::from_str(&candidate.depends_on).map_err(|e| e.to_string())?;
+        let deadline_at_ms = if names.is_empty() {
+            candidate.enqueued_at_ms.saturating_add(QUEUE_DEADLINE_MS)
+        } else {
+            super::personal_deadline::deadline_at_ms(
+                connection,
+                run_id,
+                &candidate.parent_id,
+                &candidate.depends_on,
+                candidate.enqueued_at_ms,
+            )?
+        };
         let name = candidate.name.as_deref().unwrap_or(&candidate.queue_id);
         rows.push(QueuedRow {
             path: format!("{}/{name}", candidate.parent_path),
             enqueued_at_ms: candidate.enqueued_at_ms,
-            deadline_at_ms: candidate.enqueued_at_ms + QUEUE_DEADLINE_MS,
+            deadline_at_ms,
             isolation: SwarmIsolation::parse(&candidate.isolation)
                 .ok_or("A queued item has an unknown isolation.")?,
             mutating: role.mutation == MutationCapability::Mutating,
             coordinator: role.can_delegate,
             wake: false,
+            // The preferred candidate decides: a terminal-first row starts without a Host session.
+            needs_session: role.candidates.first().is_some_and(|c| c.mode == "managed"),
             harness: role
                 .candidates
                 .first()

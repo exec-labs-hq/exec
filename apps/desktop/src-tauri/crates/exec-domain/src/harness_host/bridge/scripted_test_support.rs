@@ -46,6 +46,7 @@ impl EventObserver for Observer {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn scripted_ready_bridge(
     ready: protocol::SessionReadyResult,
 ) -> (Arc<HarnessHostBridge>, Arc<AtomicUsize>) {
@@ -70,6 +71,7 @@ pub(crate) fn scripted_ready_bridge(
     result
 }
 
+#[cfg(test)]
 pub(crate) fn scripted_response_bridge(
     responses: Vec<Result<HarnessResponse, HarnessFailure>>,
 ) -> (Arc<HarnessHostBridge>, Arc<AtomicUsize>) {
@@ -78,10 +80,13 @@ pub(crate) fn scripted_response_bridge(
 }
 
 pub(crate) type ScriptedRequestLog = Arc<Mutex<Vec<(String, String)>>>;
+/// Effort of each recorded `session.send`, in order. Never records text or tokens.
+pub(crate) type ScriptedSendEfforts = Arc<Mutex<Vec<Option<String>>>>;
 
 struct RecordingWriter {
     bytes: Vec<u8>,
     requests: ScriptedRequestLog,
+    efforts: ScriptedSendEfforts,
 }
 impl Write for RecordingWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -90,6 +95,12 @@ impl Write for RecordingWriter {
             let line: Vec<_> = self.bytes.drain(..=end).collect();
             let frame: serde_json::Value = serde_json::from_slice(&line).unwrap();
             if frame["t"] == "request" {
+                if frame["payload"]["op"] == "session.send" {
+                    self.efforts
+                        .lock()
+                        .unwrap()
+                        .push(frame["payload"]["effort"].as_str().map(str::to_owned));
+                }
                 self.requests.lock().unwrap().push((
                     frame["id"].as_str().unwrap().into(),
                     frame["payload"]["op"].as_str().unwrap().into(),
@@ -106,12 +117,26 @@ impl Write for RecordingWriter {
 pub(crate) fn scripted_recording_bridge(
     responses: Vec<Result<HarnessResponse, HarnessFailure>>,
 ) -> (Arc<HarnessHostBridge>, Arc<AtomicUsize>, ScriptedRequestLog) {
+    let (bridge, count, log, _) = scripted_recording_bridge_with_efforts(responses);
+    (bridge, count, log)
+}
+
+pub(crate) fn scripted_recording_bridge_with_efforts(
+    responses: Vec<Result<HarnessResponse, HarnessFailure>>,
+) -> (
+    Arc<HarnessHostBridge>,
+    Arc<AtomicUsize>,
+    ScriptedRequestLog,
+    ScriptedSendEfforts,
+) {
+    let efforts: ScriptedSendEfforts = Arc::new(Mutex::new(Vec::new()));
     let observer = Arc::new(Observer);
     let log: ScriptedRequestLog = Arc::new(Mutex::new(Vec::new()));
     let writer = HostWriter::spawn(
         RecordingWriter {
             bytes: Vec::new(),
             requests: log.clone(),
+            efforts: efforts.clone(),
         },
         WRITER_LIMITS,
     );
@@ -167,5 +192,10 @@ pub(crate) fn scripted_recording_bridge(
             });
         }
     });
-    (Arc::new(HarnessHostBridge { shared }), requests, log)
+    (
+        Arc::new(HarnessHostBridge { shared }),
+        requests,
+        log,
+        efforts,
+    )
 }

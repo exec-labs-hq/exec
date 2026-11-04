@@ -21,7 +21,7 @@ Identity is proven by the session capability and is never a tool argument.
 
 | Tool | Scope | Contract |
 |---|---|---|
-| `orchestration_catalog` | delegate | Whether Swarm is on for the chat (`swarm.enabled`, with a `reason` when it is not), ready roles and coding agents, and the room left to start more agents. Read it before the first delegation. It stays callable when Swarm is off. |
+| `orchestration_catalog` | delegate | Whether Swarm is on for the chat (`swarm.enabled`, with a `reason` when it is not), ready roles and coding agents, and the room left to start more agents. Read it before the first delegation. `capacity.canStartManaged` is advice, not a reservation: it is true only when a terminal worker could start and a Host session has room, so it is false while the Host is full even though `canStartReadOnly` and `canStartMutating` (terminal workers, unchanged) stay true. It stays callable when Swarm is off. |
 | `orchestration_delegate` | delegate | `items` holds `1..64` entries, all or nothing. Each item has a `task` and exactly one of `role` or `spec`. Optional: `name`, `title`, `agent`, `isolation`, `baseCommitSha`, `dependsOn`, `key`. `isolation` is `"shared"` (default) or `"worktree"`. `window` is `1..16`. A repeat with the same `key` and parameters returns the stored receipts. |
 | `orchestration_send` | member | Hub-and-spoke message. `kind` is `status`, `question`, `answer`, `hint`, `directive`, or `result`. A `result` may carry `metrics` of at most 4096 UTF-8 bytes and is the only way a worker finishes. |
 | `orchestration_status` | member | Cursor delta of messages and roster rows. Above 12 direct children it returns a per-state digest plus full rows for children that need attention. |
@@ -81,10 +81,32 @@ A Run keeps at most 8 MiB of reports, and a result that would pass it is refused
 
 | Scope | Tools |
 |---|---|
-| `none` | No orchestration tool. Task threads, Canvas sessions, and sessions outside a tree. |
+| `none` | No orchestration tool. Legacy Task threads, Canvas sessions, and sessions outside a tree. |
 | `member` | `orchestration_send`, `orchestration_status`, `orchestration_wait`, `orchestration_report`. |
 | `delegate` | Every orchestration tool. |
 | `readback` | Only `orchestration_send`, so a finished worker can repeat its own result for ten minutes. |
+
+### Personal Task chats
+
+An owned Task conversation with explicit personal purpose receives Delegate access and one chat Run with budget 1000 in its own folder.
+Legacy Task conversations remain ineligible, and connected user MCP sources remain excluded.
+The existing Swarm switch gates new delegation without cancelling accepted work.
+
+Personal worker views add optional `personalReceipt` and `waitingOn` fields.
+A current explicit receipt becomes Ready only after native validation of its declared artifact references; fallback reports remain Finished without a report and unresolved files remain Partly finished.
+Produced relative file paths belong in the structured result `artifacts` array.
+`waitingOn` contains `kind` (`writer_busy` or `dependency_pending`) and optional native `workerId` and `title`.
+These queue facts come from stored dependencies and the current file-ownership record, without changing dispatch or lease policy.
+
+A personal worker with an unresolved outbound question parks without a fallback report or question timeout.
+The first accepted owned human answer renews that exact current grant for at most 12 hours, preserving its role and permissions.
+Replayed or refused answers cannot renew it, and revoked, closed, archived, foreign or old-generation grants stay invalid.
+Detached resume rotates the secret within the renewed deadline.
+
+Startup preserves eligible personal control roots on the same Run and generation, interrupts their stale open turns and revokes old process grants.
+The existing lazy resume path issues fresh credentials when pending work wakes the chat.
+A personal writer with uncertain prior changes stops with an interruption receipt instead of automatically repeating those changes.
+Project and Loop recovery policies remain unchanged.
 
 ## Isolation modes
 
@@ -151,3 +173,13 @@ Language-neutral cases live in `docs/contracts/orchestration-vectors/`:
 - `role_resolver.json`
 
 A second implementation of these rules must pass every case.
+
+## Host capacity for managed workers
+
+Coordinators need continuation headroom under the depth limit of 4.
+Core enforces the physical cap of 32 across ready attachments and all pending startups.
+Native admission estimates available slots from known ready and quarantined bindings plus managed startup reservations; an unknown Starting epoch queues new managed work.
+An idle or waiting worker detached by the existing reaper no longer reserves an unused physical slot, and its eventual wake still passes Core's atomic limit.
+An in-flight non-worker startup is backstopped by the typed Core `capacity_exhausted` error, which maps to `HARNESS_CAPACITY_CODE` (`harness_capacity_exhausted`).
+A native bind that hits it defers the same worker, and a resume NAK keeps the worker resumable.
+The catalog flag is advisory and adds no MCP method.

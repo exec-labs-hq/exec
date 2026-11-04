@@ -16,6 +16,21 @@ use super::orchestrator::SWARM_ORCHESTRATOR_FILES;
 use super::publish_first_use;
 
 const NAME: &str = "exec-swarm-orchestrator";
+
+#[test]
+fn personal_coordinator_skill_is_published_with_truthful_delegation_guidance() {
+    let text = skill_body("exec-personal-coordinator").expect("personal coordinator skill");
+    assert!(text.contains("swarm.enabled"));
+    assert!(text.contains("dependsOn") && text.contains("builtin_writer"));
+    assert!(text.contains("Finished without a report"));
+    assert!(text.contains("Partly finished"));
+    assert!(
+        text.contains("produced relative artifact paths") && text.contains("structured result")
+    );
+    assert!(text.contains("`artifacts`") && text.contains("`kind=result`"));
+    assert!(text.contains("swarm_off") && text.contains("duplicate_name"));
+    assert!(!text.contains('\u{2014}'));
+}
 const FILE_NAMES: [&str; 10] = [
     "SKILL.md",
     "normal-swarm.md",
@@ -102,7 +117,7 @@ fn rust_sources(dir: &Path, out: &mut String) {
 
 #[test]
 fn swarm_orchestrator_skill_files_snapshot() {
-    assert_eq!(skills().len(), 8);
+    assert_eq!(skills().len(), 9);
     let declared: Vec<&str> = files().iter().map(|f| f.path).collect();
     assert_eq!(declared, FILE_NAMES);
     for f in files() {

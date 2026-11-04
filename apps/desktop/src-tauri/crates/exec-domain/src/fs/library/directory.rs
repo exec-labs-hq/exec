@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub(super) struct Directory {
+pub(in crate::fs) struct Directory {
     #[cfg(unix)]
     handle: File,
     #[cfg(not(unix))]
@@ -18,7 +18,7 @@ fn component(name: &OsStr) -> io::Result<std::ffi::CString> {
 }
 
 impl Directory {
-    pub(super) fn open(path: &Path) -> io::Result<Self> {
+    pub(in crate::fs) fn open(path: &Path) -> io::Result<Self> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -69,7 +69,7 @@ impl Directory {
         ))
     }
 
-    pub(super) fn regular_or_directory(&self, name: &OsStr) -> io::Result<bool> {
+    pub(in crate::fs) fn regular_or_directory(&self, name: &OsStr) -> io::Result<bool> {
         #[cfg(unix)]
         {
             use std::os::fd::AsRawFd;
@@ -98,7 +98,7 @@ impl Directory {
         }
     }
 
-    pub(super) fn child(&self, name: &OsStr) -> io::Result<File> {
+    pub(in crate::fs) fn child(&self, name: &OsStr) -> io::Result<File> {
         #[cfg(unix)]
         {
             use std::os::fd::{AsRawFd, FromRawFd};
@@ -127,7 +127,7 @@ impl Directory {
         }
     }
 
-    pub(super) fn from_child(handle: File, _path: PathBuf) -> Self {
+    pub(in crate::fs) fn from_child(handle: File, _path: PathBuf) -> Self {
         Self {
             #[cfg(unix)]
             handle,

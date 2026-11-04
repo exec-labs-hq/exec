@@ -59,6 +59,11 @@ impl HarnessHostBridge {
         self.shared.current_session_ids()
     }
 
+    /// [`Self::current_session_ids`] plus quarantined bindings: what core's cap counts.
+    pub fn physical_session_ids(&self) -> Vec<String> {
+        self.shared.physical_session_ids()
+    }
+
     pub fn has_active_turns(&self) -> bool {
         !self.shared.active_turns.lock().unwrap().is_empty()
     }

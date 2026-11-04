@@ -34,12 +34,19 @@ export interface ComposerMentionSource {
  * Swarm is one setting of the chat, owned by the host app. The composer only shows and flips it,
  * so it never learns how or where the setting is stored.
  */
-export interface ComposerSwarmPort {
+export interface ComposerSwarmChoice {
   enabled: boolean;
+  applyToSession: (conversationId: string) => Promise<void>;
+  /** Retire the draft only after its first message was accepted. */
+  onSessionAccepted?: (conversationId: string) => void;
+}
+
+export interface ComposerSwarmPort extends ComposerSwarmChoice {
+  /** Native settings or the selected agent/mode currently prevent delegation. */
+  disabledReason?: string | null;
+  refreshAvailability?: () => void;
   /** Saved at once for an existing chat, and held until the first message otherwise. */
   onChange: (enabled: boolean) => void;
-  /** Saves a choice made before the chat existed, once its session is ready to receive a message. */
-  applyToSession: (conversationId: string) => Promise<void>;
   /** Why the last change was not saved, when it was not. */
   error: string | null;
   /** Forgets that error once the person has seen it. */

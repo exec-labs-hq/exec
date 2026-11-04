@@ -1,10 +1,12 @@
 //! A worker ends (T3b), the dispatcher reacts, and an isolated worktree that is
 //! no longer wanted is removed.
 
-use super::delegate::dispatch_policy;
 use super::OrchestrationService;
 use crate::orchestration::refusal::ServiceRefusal;
-use crate::store::orchestration::PruneTarget;
+use crate::store::orchestration::{PruneTarget, WorkerContext};
+
+#[path = "initial_prompt_failure.rs"]
+mod initial_prompt_failure;
 
 /// How a worker ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,16 @@ impl OrchestrationService {
             self.store
                 .settle_worker_attempt(worker_id, generation, state, code, now_ms)?
         };
+        self.finish_finalization(worker_id, context, ended, now_ms)
+    }
+
+    fn finish_finalization(
+        &self,
+        worker_id: &str,
+        context: WorkerContext,
+        ended: bool,
+        now_ms: i64,
+    ) -> Result<Finalized, ServiceRefusal> {
         let mut done = Finalized {
             ended,
             ..Finalized::default()
@@ -86,8 +98,11 @@ impl OrchestrationService {
     pub fn dispatch(&self, run_id: &str, now_ms: i64) -> Result<(), ServiceRefusal> {
         let audience = self.store.orchestration_run_audience(run_id)?;
         let settings = self.ports.sources.settings(&audience)?;
-        self.store
-            .orchestration_dispatch(run_id, &dispatch_policy(&settings), now_ms)?;
+        self.store.orchestration_dispatch(
+            run_id,
+            &self.dispatch_policy(&audience, &settings),
+            now_ms,
+        )?;
         Ok(())
     }
 

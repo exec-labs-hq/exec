@@ -39,7 +39,9 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         onConfirmLeave: shell.confirmLeave,
         onNavigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
         onOpenThread: (threadId) => shell.navigateExplicitly(`thread:${threadId}`),
-        onOpenWorkspace: ports.workspaceCommands.openThreadConversation,
+        onOpenWorkspace: (threadId, conversationId) => {
+          void shell.runExplicitThreadAction(threadId, () => ports.workspaceCommands.openThreadConversation(threadId, conversationId));
+        },
       }}
       notifications={{
         active: route === 'notifications',

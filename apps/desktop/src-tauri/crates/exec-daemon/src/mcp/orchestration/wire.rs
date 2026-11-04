@@ -48,6 +48,7 @@ pub(crate) fn register(
                 terminal_agents,
                 runtime.clone(),
                 session,
+                daemon_runtime.clone(),
             ),
             runtime: daemon_runtime.clone(),
             worktrees: Arc::new(RsiWorktrees::new(runtime)),

@@ -7,12 +7,14 @@ import { Waypoints, X } from 'lucide-react';
  * leftwards into the icon, the word Swarm and a close mark, which says that choosing it turns Swarm
  * off. It opens over its neighbours from a fixed slot, so nothing in the row moves when it opens.
  */
-export function ComposerSwarmChip({ onDisable }: { onDisable: () => void }): React.JSX.Element {
+export function ComposerSwarmChip({ onDisable, disabledReason }: { onDisable: () => void; disabledReason?: string | null }): React.JSX.Element {
   return (
     <span className="relative size-6 shrink-0">
       <button
         type="button"
         onClick={onDisable}
+        disabled={!!disabledReason}
+        title={disabledReason ?? undefined}
         aria-label="Turn off Swarm"
         className="group absolute right-0 top-0 z-10 inline-flex h-6 items-center rounded-pill text-primary outline-none hover:bg-card focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/70"
       >

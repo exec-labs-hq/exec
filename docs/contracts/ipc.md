@@ -86,6 +86,15 @@ delete an archived repository worktree. Cleanup removes its saved Git references
 Exec-owned chat records and private files, preserving the project repository and
 shared coding-agent histories. Failed cleanup retains the archive for retry.
 
+Personal workers returned by `orchestration_get_thread` and `orchestration_list_active`
+may carry `personalReceipt` with generation, report revision, explicit/fallback source,
+status and declared/resolved artifact counts. Native verifies the owned personal root
+and resolves at most eight current-generation result references inside its private
+Task folder. Explicit successful reports with all references resolved (including zero
+references) are `ready`; missing or unsafe references are `partly_finished`; fallback
+results are `finished_without_report`. Unknown or bounded-out checks stay `checking`.
+This additive receipt contains no filesystem paths or provider transcript text.
+
 `load_tasks` accepts optional `archived: boolean` (default `false`). Archived
 queries are owner-scoped and retain the existing bounded cursor pagination; they
 never create or require a task execution folder. `start_delete_archived_task`
@@ -1390,3 +1399,9 @@ Viewport reports optionally include at most sixteen document-space obstacles.
 Both native and Host validate finite positive rectangle arrays atomically.
 Omission/empty clears the previous snapshot; bounds stay in the existing admitted
 client and capped per-page presentation memory. No authority/history is added.
+
+### Catalog managed-capacity flag
+
+`orchestration_catalog` returns `capacity.canStartManaged` next to `canStartReadOnly` and `canStartMutating`.
+It is an additive bound, not a reservation, and is false while the Host session cap of 32 is full.
+Details are in `orchestration.md`.

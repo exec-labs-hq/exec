@@ -137,6 +137,7 @@ export interface HarnessSessionOperationEvent extends DiagnosticBase {
       | 'unknown_session'
       | 'unsupported_capability'
       | 'invalid_request'
+      | 'capacity_exhausted'
       | 'native_protocol_error'
       | 'timeout'
       | 'internal_error';

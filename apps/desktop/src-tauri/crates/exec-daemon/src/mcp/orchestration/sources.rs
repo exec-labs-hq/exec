@@ -32,6 +32,7 @@ pub(crate) struct DaemonSources {
     terminal_agents: Arc<TerminalAgentService>,
     runtime: Handle,
     session: Arc<crate::capabilities::SessionAuthority>,
+    host: Arc<super::runtime::DaemonRuntime>,
 }
 
 impl DaemonSources {
@@ -41,6 +42,7 @@ impl DaemonSources {
         terminal_agents: Arc<TerminalAgentService>,
         runtime: Handle,
         session: Arc<crate::capabilities::SessionAuthority>,
+        host: Arc<super::runtime::DaemonRuntime>,
     ) -> Arc<Self> {
         Arc::new(Self {
             store,
@@ -48,6 +50,7 @@ impl DaemonSources {
             terminal_agents,
             runtime,
             session,
+            host,
         })
     }
 
@@ -101,6 +104,10 @@ impl DelegationSources for DaemonSources {
             rsi_swarm_enabled,
             machine_running_ceiling: machine_active_workers_ceiling(),
         })
+    }
+
+    fn loaded_sessions(&self, audience: &Audience) -> Option<Vec<String>> {
+        self.host.loaded_sessions(&audience.user_id)
     }
 
     fn directory(&self, audience: &Audience) -> Result<RoleDirectory, ServiceRefusal> {

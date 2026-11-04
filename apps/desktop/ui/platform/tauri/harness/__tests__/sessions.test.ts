@@ -74,6 +74,21 @@ test('native session lifecycle preserves attachment and command payloads', async
   ]);
 });
 
+test('personal session creation sends an explicit purpose and stable retry identity', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeHarness.mockResolvedValue({ op: 'acknowledged' });
+  const api = await import('../sessions.js');
+  const options = { purpose: 'personal' as const, requestId: 'ad735498-c874-45fe-bb85-8887866342e7' };
+  await api.createHarnessSession('legacy-scope', 'pi', null, undefined, options);
+  await api.createHarnessSession('legacy-scope', 'pi', null, undefined, options);
+  expect(mocks.invokeHarness.mock.calls).toEqual(Array.from({ length: 2 }, () => [
+    'harness_session_create', {
+      thread_id: 'legacy-scope', harness_id: 'pi', model_id: null,
+      purpose: 'personal', request_id: options.requestId,
+    },
+  ]));
+});
+
 test('an ordinary project creation carries its stable retry identity without personal purpose', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeHarness.mockResolvedValue({ op: 'acknowledged' });

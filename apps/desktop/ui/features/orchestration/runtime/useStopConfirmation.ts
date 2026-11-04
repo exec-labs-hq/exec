@@ -49,7 +49,7 @@ export function useStopConfirmation(refresh: () => Promise<void>) {
     setCheckingWorkerId(current.target.id);
     setDialog({ ...current, error: STALE_STOP_MESSAGE, canRetry: false, needsPreviewRefresh: true });
     try {
-      const preview = await orchestrationStopPreview(current.target.id);
+      const preview = await orchestrationStopPreview(current.preview.workerId);
       setDialog({
         target: current.target,
         preview,
@@ -79,7 +79,7 @@ export function useStopConfirmation(refresh: () => Promise<void>) {
     }
     setConfirming(true);
     try {
-      await orchestrationStopScope(current.target.id, current.preview.treeVersion);
+      await orchestrationStopScope(current.preview.workerId, current.preview.treeVersion);
       setDialog(null);
       await refresh();
     } catch (error) {

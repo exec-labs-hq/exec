@@ -23,6 +23,9 @@ test('Home preserves Plan, Free flow, Loop setup and terminal routing with attac
     expect(free).toHaveBeenLastCalledWith('repo', expect.stringContaining('Fix audio'), { harnessId: 'codex', modelId: 'model' }, pasted, 'Fix audio', expect.stringContaining('Keep these notes.'));
     await expect(entry.onCapture('Fix audio', 'free-flow', pasted, 'Fix audio')).resolves.toBe(false);
     expect(free).toHaveBeenLastCalledWith('repo', 'Fix audio', { harnessId: 'codex', modelId: 'model' }, pasted, 'Fix audio');
+    const swarm = { enabled: true, applyToSession: vi.fn(async () => undefined) };
+    await Reflect.apply(entry.onCapture, null, ['Split audio', 'free-flow', [], 'Split audio', swarm]);
+    expect(free).toHaveBeenLastCalledWith('repo', 'Split audio', { harnessId: 'codex', modelId: 'model' }, [], 'Split audio', undefined, swarm);
     free.mockClear();
     entry.onCapture('Monitor builds', 'loop', pasted, 'Monitor builds');
     expect(loop).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'repo', goal: expect.stringContaining('Keep these notes.') }));

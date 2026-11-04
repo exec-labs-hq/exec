@@ -120,6 +120,51 @@ impl HarnessHostRuntime {
         gate
     }
 
+    /// Native lifecycle callers share the same admission as create and resume.
+    pub async fn admit_conversation_attachment(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, ServiceError> {
+        tokio::time::timeout(
+            deadlines::HARNESS_NATIVE_DEADLINE,
+            self.attachment_gate(user_id, conversation_id).lock_owned(),
+        )
+        .await
+        .map_err(|_| {
+            ServiceError::new(
+                HARNESS_TIMEOUT_CODE,
+                "The coding agent is still stopping. Try again.",
+                true,
+            )
+        })
+    }
+
+    /// Keep attachment-before-thread ordering within one existing deadline.
+    pub async fn admit_initial_delivery(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        conversation_id: &str,
+    ) -> Result<(tokio::sync::OwnedMutexGuard<()>, OwnedRwLockReadGuard<()>), ServiceError> {
+        tokio::time::timeout(deadlines::HARNESS_NATIVE_DEADLINE, async {
+            let attachment = self
+                .attachment_gate(user_id, conversation_id)
+                .lock_owned()
+                .await;
+            let thread = self.admit_thread_execution(user_id, thread_id).await;
+            (attachment, thread)
+        })
+        .await
+        .map_err(|_| {
+            ServiceError::new(
+                HARNESS_TIMEOUT_CODE,
+                "The coding agent is still stopping. Try again.",
+                true,
+            )
+        })
+    }
+
     pub(crate) fn require_scoped_session(
         &self,
         user_id: &str,

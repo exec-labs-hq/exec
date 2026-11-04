@@ -131,6 +131,36 @@ pub(super) fn remove_paths(paths: &[PathBuf]) -> Result<(), ServiceError> {
     Ok(())
 }
 
+/// A personal chat owns exactly its native Task folder, never a legacy shared scope.
+pub(super) fn owned_personal_scope_path(
+    private: &PrivateRoots,
+    thread: &Thread,
+) -> Result<PathBuf, ServiceError> {
+    let expected = private.work_scopes.join(&thread.id);
+    if thread.kind != crate::store::ThreadKind::Task
+        || thread.repository_id.is_some()
+        || !thread.branch.is_empty()
+        || Path::new(&thread.worktree_path) != expected
+    {
+        return Err(io_error(
+            "The archived task folder could not be safely removed.",
+        ));
+    }
+    validate_path(&private.work_scopes, &expected)?;
+    for path in [&private.work_scopes, &expected] {
+        match path.canonicalize() {
+            Ok(canonical) if canonical == *path => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => {
+                return Err(io_error(
+                    "The archived task folder could not be safely removed.",
+                ))
+            }
+        }
+    }
+    Ok(expected)
+}
+
 pub(super) fn legacy_blob_paths(
     private: &PrivateRoots,
     stored_paths: &[String],

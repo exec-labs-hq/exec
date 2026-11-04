@@ -18,7 +18,7 @@ import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { DocumentPromptTarget } from './document-target.js';
 import type { ComposerOperationStatus } from './operation-status.js';
 import type { ComposerDraftAck, ComposerDraftRequest } from './draft-request.js';
-import type { ComposerMentionSource, ComposerSelectorAccessory, ComposerSwarmPort } from './composer-ports.js';
+import type { ComposerMentionSource, ComposerSelectorAccessory, ComposerSwarmChoice, ComposerSwarmPort } from './composer-ports.js';
 
 export interface RepositoryOption {
   id: string;
@@ -94,6 +94,7 @@ export interface HarnessComposerProps {
     workMode: HomeWorkMode,
     pastedText: readonly PromptPastedTextAttachment[],
     displayText: string,
+    swarm?: ComposerSwarmChoice,
   ) => void | boolean | Promise<void | boolean>;
   /** The repository-backed Home work mode. Plan is intentionally the default. */
   homeWorkMode?: HomeWorkMode;

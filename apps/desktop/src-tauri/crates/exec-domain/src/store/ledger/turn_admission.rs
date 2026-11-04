@@ -13,12 +13,13 @@ pub fn accept_user_turn_in_transaction(
             "user item and turn boundary do not match".into(),
         ));
     }
-    append_item_in_transaction(transaction, &input.item)?;
+    let outcome = append_item_in_transaction(transaction, &input.item)?;
     let ordinal = begin_turn_in_transaction(transaction, &input.turn)?;
     insert_user_attachments_in_transaction(transaction, &input.item, attachments)?;
     if ordinal == 1 {
         name_conversation_from_first_task(transaction, input, attachments)?;
     }
+    personal_wake_reset::reset_after_human_turn(transaction, input, &outcome)?;
     Ok(ordinal)
 }
 

@@ -70,6 +70,20 @@ pub async fn create_thread_conversation_with_capability(
         thread_id.clone(),
     )
     .await?;
+    if capability.is_none() && !scope.is_repository_thread {
+        let check_store = runtime.store.clone();
+        let (check_user, check_thread) = (user_id.clone(), thread_id.clone());
+        if run_ledger(move || {
+            check_store
+                .personal_task_thread(&check_user, &check_thread)
+                .map(|thread| thread.is_some())
+                .map_err(LedgerError::Database)
+        })
+        .await?
+        {
+            return Err(ledger_error(LedgerError::NotOwned));
+        }
+    }
     if planning_request.is_some() {
         publish_planner_guide(std::path::Path::new(&scope.working_directory)).map_err(|_| {
             ServiceError::new(

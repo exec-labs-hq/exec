@@ -45,6 +45,66 @@ pub async fn send_conversation_text(
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
 
+    send_bound_text(
+        runtime,
+        user_id,
+        conversation_id,
+        text,
+        origin,
+        effort,
+        binding,
+    )
+    .await
+}
+
+/// Initial delivery already owns attachment and thread admissions. Do not reconnect
+/// or reacquire the thread read lock behind an archive writer waiting on that lock.
+pub async fn send_admitted_conversation_text(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    conversation_id: String,
+    text: String,
+    effort: Option<String>,
+    _admission: &OwnedRwLockReadGuard<()>,
+) -> Result<(), ServiceError> {
+    if text.trim().is_empty() || text.len() > crate::store::ledger::MAX_TEXT_BYTES {
+        return Err(ServiceError::new(
+            "task_too_large",
+            "This task is too large to send as one message.",
+            false,
+        ));
+    }
+    validate_effort(effort.as_deref())?;
+    require_writable_transcript(&runtime)?;
+    let store = runtime.store.clone();
+    let (user, conversation) = (user_id.clone(), conversation_id.clone());
+    let binding = run_ledger(move || {
+        store
+            .active_conversation_binding(&user, &conversation)?
+            .ok_or(LedgerError::UnknownConversation)
+    })
+    .await?;
+    send_bound_text(
+        runtime,
+        user_id,
+        conversation_id,
+        text,
+        ContentOrigin::SystemGenerated,
+        effort,
+        binding,
+    )
+    .await
+}
+
+async fn send_bound_text(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    conversation_id: String,
+    text: String,
+    origin: ContentOrigin,
+    effort: Option<String>,
+    binding: ConversationBinding,
+) -> Result<(), ServiceError> {
     let item_id = Uuid::new_v4().to_string();
     let turn_id = Uuid::new_v4().to_string();
     let append_store = runtime.store.clone();

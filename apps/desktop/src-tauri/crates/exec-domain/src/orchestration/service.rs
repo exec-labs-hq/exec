@@ -11,6 +11,7 @@ mod delegate;
 mod fallback;
 mod finalize;
 mod lease;
+mod personal;
 mod ports;
 mod promote;
 mod report;

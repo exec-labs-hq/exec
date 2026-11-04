@@ -26,11 +26,13 @@ pub struct Entry {
 
 /// Settings that decide what the dispatcher may start. Read by the caller, so
 /// the same pass runs on a delegate, a settle, and a reconciler tick.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispatchPolicy {
     pub rsi_swarm_enabled: bool,
     /// Agents that may run at once on this machine.
     pub machine_running_ceiling: i64,
+    /// Conversations the live Host holds, for the Host session bound. `None`: unknown, so Host-bound work waits.
+    pub loaded_sessions: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

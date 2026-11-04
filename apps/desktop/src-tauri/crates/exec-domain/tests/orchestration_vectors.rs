@@ -125,6 +125,7 @@ fn row(value: &Value) -> QueuedRow {
         coordinator: flag(value, "coordinator", false),
         wake: flag(value, "wake", false),
         harness: value["harness"].as_str().unwrap_or("codex").into(),
+        needs_session: flag(value, "needsSession", false),
         caller_worktree_depth: number(value, "callerWorktreeDepth", 0),
         caller_worktree_key: value["callerWorktreeKey"]
             .as_str()
@@ -182,6 +183,7 @@ fn dispatcher_vectors() {
         };
         let capacity = Capacity {
             global_free: number(limits, "globalFree", 16) as u32,
+            session_free: number(limits, "sessionFree", 32) as u32,
             waiting_free: number(limits, "waitingFree", 64) as u32,
             per_parent_window: number(limits, "perParentWindow", 8) as u32,
             max_rsi_worktrees_per_parent: number(limits, "maxRsiWorktreesPerParent", 4) as u32,

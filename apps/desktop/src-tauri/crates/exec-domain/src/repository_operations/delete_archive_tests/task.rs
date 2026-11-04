@@ -2,7 +2,7 @@ use super::*;
 use crate::operation::OperationManager;
 use crate::repository_operations::archive_test_support::Supervisor;
 
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let f = Fixture::new(false);
     let scope = f.private.work_scopes.join("thread-1");
     std::fs::create_dir_all(&scope).unwrap();

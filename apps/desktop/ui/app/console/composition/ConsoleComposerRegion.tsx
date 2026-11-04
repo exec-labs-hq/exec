@@ -18,6 +18,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
   const delegatedChat = composerOwnerTab?.kind === 'chat' && composerOwnerTab.delegation !== undefined;
   const swarm = useConversationSwarm(
     composerOwnerTab?.kind === 'chat' && !delegatedChat ? composerOwnerTab.sessionId ?? null : null,
+    root.currentUser?.id ?? null,
   );
   const offerSwarm = !promptDocument && !delegatedChat;
   const statusInput = {

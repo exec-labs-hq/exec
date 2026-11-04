@@ -239,7 +239,7 @@ fn start_admits_the_owned_loop_as_a_queued_pursuit_with_no_work_tree_yet() {
         .run("user-1", run_id)
         .unwrap()
         .unwrap();
-    assert_eq!(run.repository_id, "repository-1");
+    assert_eq!(run.repository_id.as_deref(), Some("repository-1"));
     assert_eq!(
         run.thread_id, None,
         "the session start makes the work tree, later"

@@ -272,6 +272,11 @@ pub struct WorkerView {
     pub latest_report_source: Option<String>,
     /// Monotonic report revision for a parent that polls the full run view.
     pub latest_report_revision: Option<i64>,
+    /// Personal-only result proof. Paths and worker text never enter this receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_receipt: Option<super::personal_receipts::PersonalWorkerReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<super::personal_waits::PersonalWaitingOn>,
     /// Fresh daemon-authored status mirrored from the worker folder.
     pub status_state: Option<WorkerLiveness>,
     /// Bounded companion to [`Self::status_state`].

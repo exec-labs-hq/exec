@@ -22,6 +22,7 @@ pub(super) fn row(queue_id: &str, parent: &str) -> QueuedRow {
         coordinator: false,
         wake: false,
         harness: "codex".into(),
+        needs_session: false,
         caller_worktree_depth: 0,
         caller_worktree_key: "thread_1".into(),
         dependencies: vec![],
@@ -43,6 +44,7 @@ pub(super) fn snapshot(rows: Vec<QueuedRow>) -> Snapshot {
 pub(super) fn capacity() -> Capacity {
     Capacity {
         global_free: 16,
+        session_free: 32,
         waiting_free: 64,
         per_parent_window: 8,
         max_rsi_worktrees_per_parent: 4,

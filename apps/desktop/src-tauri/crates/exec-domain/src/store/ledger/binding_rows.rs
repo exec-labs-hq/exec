@@ -25,19 +25,24 @@ pub fn thread_last_active_binding_from_connection(
     user_id: &str,
     thread_id: &str,
 ) -> Result<Option<ConversationBinding>, LedgerError> {
-    let binding = connection
-        .query_row(
-            "SELECT c.id, c.thread_id, c.title, c.harness_id, c.native_session_id, \
-                    c.selected_model_id, c.adapter_version, c.transcript_protocol, \
-                    c.state, c.last_sequence, \
-                    c.created_at, c.updated_at \
-             FROM threads AS t \
-             JOIN conversations AS c ON c.id = t.last_active_conversation_id \
-             WHERE t.id = ?1 AND t.user_id = ?2 AND c.deleted_at IS NULL \
-               AND c.archived_at IS NULL",
-            params![thread_id, user_id],
-            binding_from_row,
-        )
-        .optional()?;
+    // Task child activity can advance the thread pointer. Restore only a
+    // visible Task, retaining an explicit visible selection when one exists.
+    let binding = connection.query_row(
+        &format!("SELECT conversation.id,conversation.thread_id,conversation.title,conversation.harness_id,
+            conversation.native_session_id,conversation.selected_model_id,conversation.adapter_version,
+            conversation.transcript_protocol,conversation.state,conversation.last_sequence,
+            conversation.created_at,conversation.updated_at
+         FROM threads AS thread
+         JOIN conversations AS conversation ON conversation.thread_id=thread.id AND conversation.user_id=thread.user_id
+         WHERE thread.id=?1 AND thread.user_id=?2
+           AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL
+           AND ((thread.kind<>'task' AND conversation.id=thread.last_active_conversation_id)
+             OR (thread.kind='task' AND thread.last_active_conversation_id IS NOT NULL
+               AND thread.deleted_at IS NULL AND thread.state='active' AND {}))
+         ORDER BY (conversation.id=thread.last_active_conversation_id) DESC,
+           conversation.updated_at DESC,conversation.id DESC LIMIT 1",
+            crate::store::tasks::VISIBLE_TASK_CONVERSATION_SQL),
+        params![thread_id,user_id],binding_from_row,
+    ).optional()?;
     Ok(binding)
 }

@@ -1,6 +1,7 @@
 mod archive_delete;
 mod archive_delete_rows;
 mod archive_restore;
+mod archive_task_purge;
 mod connection;
 pub(super) mod errors;
 mod harnesses;

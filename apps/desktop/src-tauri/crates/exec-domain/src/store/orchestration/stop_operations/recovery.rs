@@ -89,7 +89,24 @@ impl Store {
                        AND attempt.state IN ('admitting','running'))
                    OR EXISTS(SELECT 1 FROM worktree_write_leases AS lease
                      WHERE lease.holder_worker_id=target.worker_id
-                       AND lease.holder_generation=target.generation))",
+                       AND lease.holder_generation=target.generation)
+                   OR EXISTS(SELECT 1 FROM orchestration_worker_attempts attempt
+                     JOIN orchestration_workers worker ON worker.id=attempt.worker_id
+                     JOIN runs run ON run.id=worker.run_id
+                     JOIN orchestration_stop_operations cleanup ON cleanup.operation_id=target.operation_id
+                       AND cleanup.run_id=run.id
+                     JOIN threads thread ON thread.id=run.thread_id AND thread.user_id=run.user_id
+                     JOIN conversations parent ON parent.id=run.parent_conversation_id
+                       AND parent.user_id=run.user_id AND parent.thread_id=run.thread_id
+                     JOIN conversations child ON child.id=attempt.child_conversation_id
+                       AND child.user_id=run.user_id AND child.thread_id=run.thread_id
+                     WHERE attempt.worker_id=target.worker_id AND attempt.generation=target.generation
+                       AND worker.parent_worker_id IS NOT NULL AND attempt.interface_mode='managed'
+                       AND attempt.state='failed' AND attempt.failure_code='quiescence_unconfirmed'
+                       AND child.state<>'closed' AND parent.purpose='personal'
+                       AND thread.kind='task' AND thread.repository_id IS NULL AND thread.branch=''
+                       AND thread.loop_id IS NULL AND run.trigger='chat'
+                       AND run.repository_id IS NULL AND run.loop_id IS NULL))",
                 [operation_id],
                 |row| row.get(0),
             )

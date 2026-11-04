@@ -91,7 +91,7 @@ export class PendingStartups {
       throw new AdapterError('invalid_request', 'This coding conversation is already connecting.', true);
     }
     if (this.owners.size >= MAX_ACTIVE_HARNESS_SESSIONS) {
-      throw new AdapterError('invalid_request', 'Exec already has the maximum number of coding conversations connected.', true);
+      throw new AdapterError('capacity_exhausted', 'Exec already has the maximum number of coding conversations connected.', true);
     }
     const owner = new PendingStartup(sessionId);
     this.owners.set(sessionId, owner);

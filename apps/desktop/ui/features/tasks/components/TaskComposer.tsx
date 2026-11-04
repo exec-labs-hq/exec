@@ -4,6 +4,7 @@ import { HarnessComposer } from '../../conversations/composer/components/public.
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
 import type { SessionTargetRequest } from '../../conversations/model/session-target.js';
 import type { HarnessComposerProps, HomeWorkMode } from '../../conversations/composer/model/contracts.js';
+import { useConversationSwarm } from '../../orchestration/public.js';
 
 export interface TaskComposerHomeEntry {
   options: NonNullable<HarnessComposerProps['repositoryOptions']>;
@@ -20,6 +21,8 @@ export interface TaskComposerHomeEntry {
 }
 
 export interface TaskComposerRuntimeProps {
+  /** Signed-in account that owns the Swarm draft; null means signed out. */
+  accountId: string | null;
   activeTaskConversationId: string | null;
   activeTaskSnapshot: HarnessConversationSnapshot | undefined;
   activeTaskReady: SessionReadyResult | undefined;
@@ -60,6 +63,7 @@ export function TaskComposer({
   draftContextId,
   draftRequest,
   onDraftRequestHandled,
+  accountId,
   activeTaskConversationId,
   activeTaskSnapshot,
   activeTaskReady,
@@ -72,6 +76,10 @@ export function TaskComposer({
   onInterrupt,
   onOpenAgentSettings,
 }: TaskComposerProps): React.JSX.Element {
+  const swarm = useConversationSwarm(
+    reuseActiveConversation ? activeTaskConversationId : null,
+    accountId,
+  );
   const activeHarnessId = reuseActiveConversation
     ? activeTaskSnapshot?.binding.harnessId ?? activeTaskReady?.binding.harnessId ?? null
     : layout === 'home'
@@ -91,6 +99,7 @@ export function TaskComposer({
 
   return (
     <HarnessComposer
+      swarm={swarm}
       layout={layout}
       placeholder="What would you like to do?"
       activeHarnessId={activeHarnessId}

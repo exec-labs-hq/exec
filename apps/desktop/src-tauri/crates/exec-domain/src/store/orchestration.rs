@@ -9,6 +9,7 @@ mod attempt_settle;
 mod attempts;
 mod audience;
 mod bind;
+mod bind_defer;
 mod capacity;
 mod capacity_view;
 mod confirmed_stop;
@@ -39,6 +40,11 @@ mod messages_questions;
 mod messages_retention;
 mod parent_wakes;
 mod peek;
+mod personal_deadline;
+mod personal_receipts;
+mod personal_startup;
+mod personal_waits;
+mod personal_wake_budget;
 mod promotion;
 mod queue;
 mod receipts;
@@ -54,6 +60,7 @@ mod send;
 mod send_limits;
 mod send_store;
 mod send_target;
+mod session_budget;
 mod skills;
 mod startup_reconciliation;
 mod status;
@@ -67,6 +74,10 @@ mod worker_digest;
 mod worker_rows;
 mod worker_view;
 mod worktree_ledger;
+
+pub(crate) use personal_receipts::PersonalResult;
+pub use personal_receipts::{PersonalReceiptStatus, PersonalReportSource, PersonalWorkerReceipt};
+pub use personal_waits::{PersonalWaitKind, PersonalWaitingOn};
 
 #[cfg(test)]
 #[path = "orchestration/admission_m8_tests.rs"]
@@ -125,7 +136,7 @@ mod tests;
 #[path = "orchestration/thread_sessions_tests.rs"]
 mod thread_sessions_tests;
 
-pub use attempts::ConversationWorker;
+pub use attempts::{ConversationWorker, InitialPromptFailure};
 pub use audience::Audience;
 pub use bind::Bind;
 pub use capacity::CapacitySnapshot;
@@ -165,6 +176,7 @@ pub use reports::ReportPage;
 pub use reseat::ReseatProfile;
 pub use runtime_events::TerminalRuntimeEvent;
 pub use send::{send, Delivered, SendReceipt};
+pub use session_budget::HOST_SESSION_CAP;
 pub use status::{EnvelopePage, Status, StatusQuery, ROSTER_PAGE, ROSTER_PAGE_MAX};
 pub use status_roster::{DigestRow, PageCursor, RosterRow};
 pub use stop_operations::{
@@ -192,3 +204,17 @@ pub use worktree_ledger::{IsolatedWorkspace, WorktreeFacts};
 
 #[cfg(test)]
 pub(crate) use identity::agent_for_conversation as external_actor_for_test;
+
+#[cfg(test)]
+#[path = "orchestration/personal_deadline_tests.rs"]
+mod personal_deadline_tests;
+
+#[cfg(test)]
+#[path = "orchestration/bind_defer_tests.rs"]
+mod bind_defer_tests;
+
+#[cfg(test)]
+#[path = "orchestration/session_budget_tests.rs"]
+mod session_budget_tests;
+
+pub(crate) use stop_operations::personal_archive_ready;

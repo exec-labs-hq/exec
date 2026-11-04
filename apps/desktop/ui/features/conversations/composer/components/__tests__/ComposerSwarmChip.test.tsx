@@ -46,3 +46,13 @@ it('opens over its neighbours from a fixed slot, so the picker row never shifts'
   expect(slot.className).toMatch(/\brelative\b.*\bsize-6\b.*\bshrink-0\b/);
   expect(slot.querySelector('button')!.className).toMatch(/\babsolute\b.*\bright-0\b/);
 });
+
+it('keeps its saved ON state visible but disables changes with the availability reason', async () => {
+  const onDisable = vi.fn();
+  await act(async () => root.render(createElement(ComposerSwarmChip, { onDisable, disabledReason: 'Delegation is off in Settings.' })));
+  const chip = host.querySelector('button')!;
+  expect(chip.disabled).toBe(true);
+  expect(chip.title).toBe('Delegation is off in Settings.');
+  await act(async () => chip.click());
+  expect(onDisable).not.toHaveBeenCalled();
+});

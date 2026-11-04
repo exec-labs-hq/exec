@@ -27,6 +27,23 @@ pub(super) struct Shared {
 }
 
 impl Shared {
+    /// Ready session bindings known to this epoch, quarantined ones included.
+    /// Core separately owns pending startups, including in-flight user requests.
+    pub(super) fn physical_session_ids(&self) -> Vec<String> {
+        if self.terminal.load(Ordering::Acquire) {
+            return Vec::new();
+        }
+        let mut ids: Vec<String> = self
+            .binding_generations
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        ids.sort();
+        ids
+    }
+
     pub(super) fn current_session_ids(&self) -> Vec<String> {
         if self.terminal.load(Ordering::Acquire) {
             return Vec::new();

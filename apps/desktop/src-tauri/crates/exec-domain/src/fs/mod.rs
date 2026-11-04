@@ -10,6 +10,7 @@ mod markdown;
 mod markdown_name;
 mod markdown_restore;
 mod read;
+mod readable;
 mod types;
 mod workspace;
 mod write;
@@ -30,6 +31,7 @@ pub use markdown::{
 pub use markdown_name::{create_rename_destination, markdown_file_name};
 pub use markdown_restore::restore_markdown_file_in_worktree;
 pub use read::{read_file_contents, read_file_range_contents, search_large_file_contents};
+pub(crate) use readable::relative_file_is_readable;
 pub use types::{
     ContentKind, FileChunk, FileContents, FileEntry, FileEntryKind, FileMetadata, FileMode,
     FileSearchMatch, FileSearchPage,

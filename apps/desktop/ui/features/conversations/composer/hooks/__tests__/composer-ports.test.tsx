@@ -9,9 +9,15 @@ import { useHarnessComposerController } from '../useHarnessComposerController.js
 
 const inventory = [{
   harnessId: 'codex', displayName: 'Codex', readiness: 'ready', enabled: true,
+  supportsLoops: true,
   capabilities: { modelSelection: 'native_default_only', commandDiscovery: 'none' },
   models: [{ id: 'm', displayName: 'M', isDefault: true }],
 }] as unknown as HarnessInventoryItem[];
+const delegation = vi.hoisted(() => ({ enabled: true }));
+vi.mock('../../../../orchestration/api/settings.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../orchestration/api/settings.js')>(),
+  orchestrationGetSettings: vi.fn(async () => ({ delegationEnabled: delegation.enabled })),
+}));
 vi.mock('../../../../agents/public.js', () => ({
   readLastChatAgent: () => null, rememberLastChatAgent: vi.fn(),
   useReadyHarnesses: () => ({ status: 'ready', items: inventory }),
@@ -29,7 +35,8 @@ const makeSource = (select = true): ComposerMentionSource & { search: ReturnType
   search: vi.fn((query: string) => ({ options: options.filter((o) => o.label.toLowerCase().includes(query.toLowerCase())), truncated: false })),
   onSelect: vi.fn(() => select),
 });
-type Extra = Partial<Pick<HarnessComposerProps, 'mentionSource' | 'selectorAccessory' | 'contextItems' | 'swarm' | 'documentTarget' | 'destination'>> & { canvas?: boolean };
+type Extra = Partial<Pick<HarnessComposerProps, 'mentionSource' | 'selectorAccessory' | 'contextItems' | 'swarm' | 'documentTarget' | 'destination'
+  | 'onCapture' | 'selectedRepositoryId' | 'homeWorkMode' | 'terminalAgents'>> & { canvas?: boolean };
 function Probe({ canvas = true, ...extra }: Extra) {
   seen = useHarnessComposerController({
     activeHarnessId: 'codex', activeModelId: 'm', activeConversationId: 'chat', isWorking: false, isUnavailable: false,
@@ -47,6 +54,8 @@ const key = (name: string, extra: Partial<KeyboardEvent> = {}) => {
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div'); document.body.append(host); root = createRoot(host); vi.clearAllMocks();
+  delegation.enabled = true;
+  Reflect.set(inventory[0]!, 'supportsLoops', true);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 const type = (text: string) => act(async () => seen.input.onTextChange(text));
@@ -179,4 +188,60 @@ test('the Swarm chip is offered before the Send to picker while Swarm is on, and
   expect(chip.compareDocumentPosition(sendTo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   seen.selector.onDisableSwarm!();
   expect(onChange).toHaveBeenCalledWith(false);
+});
+
+test.each(['settings', 'agent'] as const)('the actual composer disables Swarm for %s without restricting its own picker', async (blocked) => {
+  delegation.enabled = blocked !== 'settings';
+  Reflect.set(inventory[0]!, 'supportsLoops', blocked !== 'agent');
+  const onChange = vi.fn();
+  const swarm = { enabled: false, onChange, applyToSession: vi.fn(async () => undefined), error: null, clearError: vi.fn() };
+  await act(async () => root.render(<Probe swarm={swarm} />));
+  expect(seen.tools?.panel).toHaveProperty('swarmDisabledReason', blocked === 'settings'
+    ? 'Delegation is off in Settings.' : 'This agent cannot use Exec tools.');
+  await act(async () => seen.tools!.panel.onToggleSwarm());
+  expect(onChange).not.toHaveBeenCalled();
+  expect(seen.selector.inventory).toHaveLength(1);
+  expect(seen.selector.inventory[0]!.harnessId).toBe('codex');
+});
+
+test('opening prompt tools refreshes changed delegation settings without a poller', async () => {
+  const swarm = { enabled: false, onChange: vi.fn(), applyToSession: vi.fn(async () => undefined), error: null, clearError: vi.fn() };
+  await act(async () => root.render(<Probe swarm={swarm} />));
+  expect(seen.tools!.panel.swarmDisabledReason).toBeNull();
+  delegation.enabled = false;
+  await act(async () => seen.tools!.button.onToggle());
+  expect(seen.tools!.panel.swarmDisabledReason).toBe('Delegation is off in Settings.');
+  delegation.enabled = true;
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(seen.tools!.panel.swarmDisabledReason).toBeNull();
+});
+
+test.each(['plan', 'loop'] as const)('project %s preserves the draft while explaining that Swarm needs Free flow', async (homeWorkMode) => {
+  const onChange = vi.fn();
+  const swarm = { enabled: true, onChange, applyToSession: vi.fn(async () => undefined), error: null, clearError: vi.fn() };
+  await act(async () => root.render(<Probe swarm={swarm} selectedRepositoryId="repo" onCapture={vi.fn()} homeWorkMode={homeWorkMode} />));
+  expect(seen.tools!.panel.swarmDisabledReason).toBe('Swarm is available in Free flow.');
+  expect(seen.tools!.panel.swarmOn).toBe(true);
+  await act(async () => seen.tools!.panel.onToggleSwarm());
+  expect(onChange).not.toHaveBeenCalled();
+  await act(async () => root.render(<Probe swarm={swarm} selectedRepositoryId="repo" onCapture={vi.fn()} homeWorkMode="free-flow" />));
+  expect(seen.tools!.panel.swarmDisabledReason).toBeNull();
+  expect(seen.tools!.panel.swarmOn).toBe(true);
+});
+
+test('a Terminal selection disables Swarm without removing the selected agent or its saved draft', async () => {
+  const agent = { id: 'terminal:codex', name: 'Codex terminal', icon: 'codex' };
+  const swarm = { enabled: true, onChange: vi.fn(), applyToSession: vi.fn(async () => undefined), error: null, clearError: vi.fn() };
+  await act(async () => root.render(<Probe swarm={swarm} terminalAgents={[agent]} />));
+  await act(async () => seen.selector.onTerminalAgentChange(agent));
+  expect(seen.tools!.panel.swarmDisabledReason).toBe('Swarm is unavailable for Terminal agents.');
+  expect(seen.tools!.panel.swarmOn).toBe(true);
+  expect(seen.selector.aimedTerminalAgent).toEqual(agent);
+});
+
+test('an unknown saved switch keeps its read failure reason through canonical availability wiring', async () => {
+  const swarm = { enabled: false, onChange: vi.fn(), applyToSession: vi.fn(async () => undefined),
+    error: null, clearError: vi.fn(), disabledReason: 'Swarm could not be checked. Try again.' };
+  await act(async () => root.render(<Probe swarm={swarm} />));
+  expect(seen.tools!.panel.swarmDisabledReason).toBe('Swarm could not be checked. Try again.');
 });

@@ -6,6 +6,7 @@ export interface TaskSummary {
   conversationId: string;
   scopeId: string;
   title: string;
+  purpose?: 'personal' | null;
   harnessDisplayName: string | null;
   modelDisplayName: string | null;
   state: TaskState;

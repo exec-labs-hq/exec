@@ -10,6 +10,13 @@ use exec_domain::store::orchestration::{insert_message, InsertOutcome, NewMessag
 use exec_domain::store::Store;
 const TURN_END_REMINDER: &str = "Your turn ended without calling `orchestration_send` with `kind: \"result\"`. If your task is complete, report your result to `\"parent\"` now; otherwise continue working.";
 
+#[cfg(test)]
+#[path = "personal_question_tests.rs"]
+mod personal_question_tests;
+
+#[path = "personal_question_wait.rs"]
+mod personal_question_wait;
+
 #[allow(clippy::too_many_arguments)]
 pub fn on_managed_turn_ended(
     store: &Store,
@@ -31,6 +38,9 @@ pub fn on_managed_turn_ended(
     };
     if state != "active" {
         return Ok(TurnEndOutcome::AlreadySettlingOrEnded);
+    }
+    if personal_question_wait::park(store, worker_id, generation, now_ms)? {
+        return Ok(TurnEndOutcome::WaitingForAnswer);
     }
     if let Some(outcome) =
         park_coordinator(store, worker_id, generation, parent_id.is_empty(), now_ms)?

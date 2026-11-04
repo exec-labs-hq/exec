@@ -1378,3 +1378,16 @@ test('no adapter can put a blank tool name on the wire', async () => {
   // A blank title is omitted, never sent as an empty string.
   assert.ok(sent.filter((event) => event.kind === 'item_upsert').every((event) => event.title !== ''));
 });
+
+test('the 33rd session is refused with the typed retryable capacity code', async () => {
+  const harness = setup();
+  for (let index = 0; index < 32; index += 1) await openSession(harness, `session-${index}`);
+  await openSession(harness, 'session-over');
+
+  const refused = responses(harness).at(-1);
+  assert.equal(refused?.t, 'response');
+  if (refused?.t !== 'response') return;
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error?.code, 'capacity_exhausted');
+  assert.equal(refused.error?.retryable, true);
+});

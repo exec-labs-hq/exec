@@ -15,6 +15,8 @@ interface LiveTaskChatRendererInput {
 export function useLiveTaskChatRenderer({ conversation, review, root, workspace }: LiveTaskChatRendererInput) {
   return (conversationId: string): React.JSX.Element => (
     <LiveTaskChat
+      purpose={conversation.activeTask?.purpose}
+      taskKnown={conversation.activeTask !== null}
       conversationId={conversationId}
       onCompose={(text) => {
         conversation.postComposerDraftRequest({ targetTabId: conversationId, text, replace: true });

@@ -31,9 +31,8 @@ pub trait TaskArchiveSupervisor: Send + Sync {
     ) -> TaskArchiveCloseFuture<'a>;
 }
 
-/// Archive one standalone Task through the native lifecycle rather than merely
-/// hiding it in the renderer. A Task is a conversation inside a shared scope,
-/// so only the conversation is soft-archived and its durable history remains.
+/// Archive a Task through confirmed native cleanup. Personal chats stop their
+/// Run first; legacy Tasks close only their own conversation. History remains.
 pub async fn archive_task_conversation_for_user(
     supervisor: &dyn TaskArchiveSupervisor,
     store: Arc<Store>,
@@ -49,6 +48,26 @@ pub async fn archive_task_conversation_for_user(
     .await
     .map_err(|_| ServiceError::internal())?
     .map_err(|_| ServiceError::internal())?;
+
+    let stop_store = store.clone();
+    let stop_user = user_id.clone();
+    let stop_conversation = conversation_id.clone();
+    tokio::task::spawn_blocking(move || {
+        stop_store.prepare_personal_task_archive(
+            &stop_user,
+            &stop_conversation,
+            chrono::Utc::now().timestamp_millis(),
+        )
+    })
+    .await
+    .map_err(|_| ServiceError::internal())?
+    .map_err(|_| {
+        ServiceError::new(
+            "task_archive_pending",
+            "This task is still stopping. Try again.",
+            true,
+        )
+    })?;
 
     let _lease = supervisor
         .close_task_conversation(&user_id, &thread_id, &conversation_id)
@@ -67,11 +86,23 @@ pub async fn archive_task_conversation_for_user(
     .map_err(|_| ServiceError::internal())?
     .map_err(|_| {
         ServiceError::new(
-            "task_unavailable",
-            "This task is no longer available.",
+            "task_archive_pending",
+            "This task is still stopping. Try again.",
             true,
         )
     })?;
 
     Ok(ArchivedTaskResult { conversation_id })
 }
+
+#[cfg(test)]
+#[path = "personal_archive_tests.rs"]
+mod personal_archive_tests;
+
+#[cfg(test)]
+#[path = "personal_archive_restore_tests.rs"]
+mod personal_archive_restore_tests;
+
+#[cfg(test)]
+#[path = "personal_archive_recovery_tests.rs"]
+mod personal_archive_recovery_tests;

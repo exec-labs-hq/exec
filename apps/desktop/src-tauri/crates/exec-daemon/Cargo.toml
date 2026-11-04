@@ -46,4 +46,5 @@ security-framework = "3"
 
 [dev-dependencies]
 exec-domain = { path = "../exec-domain", features = ["test-support"] }
+rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
 tempfile = "3"

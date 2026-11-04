@@ -2,8 +2,14 @@
 
 mod archive;
 mod load;
+mod personal_receipts;
 mod service;
 
+#[cfg(test)]
+mod personal_receipt_tests;
+
+#[cfg(test)]
+mod personal_tests;
 #[cfg(test)]
 mod tests;
 

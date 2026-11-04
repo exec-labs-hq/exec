@@ -7,6 +7,10 @@
 use super::*;
 use crate::sessions::requirements::supports_exec_mcp;
 
+#[cfg(test)]
+#[path = "personal_worker_resume_tests.rs"]
+mod personal_worker_tests;
+
 /// What a reattached chat's new process is started with, if anything.
 ///
 /// Only the person's own chat gets one, the same chats that get one when created. A delegated
@@ -48,7 +52,7 @@ pub(crate) async fn prepare_resume_capability(
 }
 
 /// The ledger half of [`prepare_resume_capability`]: the capability, or `None` for a conversation
-/// that is not the person's own chat in a repository.
+/// that is not the person's own repository chat or personal Task.
 pub(super) fn issue_resume_capability(
     store: &Store,
     user_id: &str,
@@ -56,13 +60,21 @@ pub(super) fn issue_resume_capability(
     conversation_id: &str,
     now_ms: i64,
 ) -> Result<Option<String>, LedgerError> {
+    if let Some(secret) = store
+        .issue_personal_worker_resume_capability(user_id, thread_id, conversation_id, now_ms)
+        .map_err(LedgerError::Database)?
+    {
+        return Ok(Some(secret));
+    }
     let Some(thread) = store
         .thread(user_id, thread_id)
         .map_err(LedgerError::Database)?
     else {
         return Ok(None);
     };
-    if !matches!(thread.kind, ThreadKind::Repository) {
+    if !matches!(thread.kind, ThreadKind::Repository)
+        && !is_personal_task_conversation(store, user_id, thread_id, conversation_id)?
+    {
         return Ok(None);
     }
     if is_loop_or_delegated(store, thread_id, conversation_id)? {

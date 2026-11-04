@@ -8,7 +8,9 @@ Whether you want **1 single agent** (`items: [1 item]`) or a **swarm of agents**
 Before your first `orchestration_delegate` call in a task, call `orchestration_catalog` with `{}`. It returns:
 
 - `roles`: Built-in and Settings roles, each with `roleId`, `name`, `description`, `mutation` (`"read_only"` or `"mutating"`), and candidate `agents` (`agentId`, `mode`: `"managed"` or `"terminal"`, `tier`: `"tools"` or `"observed"`, `ready: bool`, `reason?`).
-- `capacity`: `canStartReadOnly`, `canStartMutating`, `activeInRun`, `queueDepth`, `writeLeaseHolder`, `depthRemaining`, `worktreeDepthRemaining`, `rsiWorktreesFree`, `rsiWorktreesMax`, `windowFree`, `windowSize`, `runBudgetLeft`.
+- `capacity`: `canStartReadOnly`, `canStartMutating`, `canStartManaged`, `activeInRun`, `queueDepth`, `writeLeaseHolder`, `depthRemaining`, `worktreeDepthRemaining`, `rsiWorktreesFree`, `rsiWorktreesMax`, `windowFree`, `windowSize`, `runBudgetLeft`.
+  `canStartManaged` adds the shared session limit to the other capacity checks.
+  These flags are advice, not reservations; accepted work can remain queued while capacity is unavailable.
 - `adhoc`: `allowed`, `mayCreateWriters`, `rsiSwarmEnabled`, `maxInstructionChars` (`4000`), `childMutationCeiling`, `canDelegate`, and `agents` (with available `models` and `efforts`).
 
 Capacity is live advice, never a lock. If a slot or write lease is busy when you call `orchestration_delegate`, your item is safely `queued`, not dropped.

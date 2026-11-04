@@ -6,6 +6,8 @@ use super::inputs::DependencyInput;
 use super::{
     child_worktree_key, BlockReason, Capacity, Decision, QueuedRow, Snapshot, SwarmIsolation,
 };
+use crate::orchestration::address::AgentPath;
+use crate::orchestration::delegation_policy::MAX_DELEGATION_DEPTH;
 
 /// Capacity as it shrinks while rows start, so one call never overcommits.
 struct Remaining {
@@ -14,6 +16,7 @@ struct Remaining {
     window: u32,
     window_by_parent: BTreeMap<String, u32>,
     rsi_max: usize,
+    session: u32,
     provider: BTreeMap<String, u32>,
     children: BTreeMap<String, u32>,
     rsi: BTreeMap<String, Vec<String>>,
@@ -38,6 +41,7 @@ pub(super) fn start_in_order(
         window: capacity.per_parent_window,
         window_by_parent: snapshot.window_by_parent.clone(),
         rsi_max: capacity.max_rsi_worktrees_per_parent as usize,
+        session: capacity.session_free,
         provider: capacity.provider_free.clone(),
         children: snapshot.active_children_by_parent.clone(),
         rsi: snapshot.active_rsi_by_parent.clone(),
@@ -102,6 +106,25 @@ fn fair_order(
     ordered
 }
 
+/// Host sessions that must be free before `row` may start.
+///
+/// A new managed coordinator holds its session while its own children queue, so
+/// 32 of them could fill the Host with no room left for any leaf to ever exist.
+/// It therefore starts only if the whole chain it may still delegate through can
+/// attach: itself plus one session per remaining depth (`MAX_DELEGATION_DEPTH`
+/// minus its depth), so a depth-1 coordinator needs 4 and a depth-4 one needs 1.
+/// Leaves and wakes need exactly one.
+fn session_need(row: &QueuedRow) -> u32 {
+    if !(row.coordinator && !row.wake) {
+        return 1;
+    }
+    let Ok(path) = AgentPath::parse(&row.path) else {
+        return u32::MAX;
+    };
+    let depth = path.depth();
+    1 + u32::try_from((MAX_DELEGATION_DEPTH - depth).max(0)).unwrap_or(0)
+}
+
 impl Remaining {
     fn admit(&mut self, row: &QueuedRow) -> Admit {
         let key = if row.wake {
@@ -115,11 +138,15 @@ impl Remaining {
         let spots = if row.coordinator && !row.wake { 2 } else { 1 };
         let has_room = self.global >= spots
             && (!row.coordinator || row.wake || self.waiting > 0)
+            && (!row.needs_session || self.session >= session_need(row))
             && self.provider.get(&row.harness).is_none_or(|free| *free > 0);
         if !has_room {
             return Admit::Wait;
         }
         self.global -= 1;
+        if row.needs_session {
+            self.session -= 1;
+        }
         if let Some(free) = self.provider.get_mut(&row.harness) {
             *free -= 1;
         }

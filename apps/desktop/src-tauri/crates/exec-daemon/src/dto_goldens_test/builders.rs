@@ -178,6 +178,8 @@ pub(super) fn core_domain_goldens() -> Value {
             latest_report: Some("All auth tests passed.".into()),
             latest_report_source: Some("explicit".into()),
             latest_report_revision: Some(1),
+            personal_receipt: None,
+            waiting_on: None,
             status_state: Some(WorkerLiveness::Working),
             headline: Some("Verifying session epochs".into()),
             task: Some("Audit auth transitions.".into()),

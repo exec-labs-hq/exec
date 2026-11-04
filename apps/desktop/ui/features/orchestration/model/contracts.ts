@@ -1,3 +1,5 @@
+import type { PersonalWorkerReceipt } from './personal-receipt.js';
+
 /**
  * Renderer contracts for native-managed delegation.
  *
@@ -52,6 +54,13 @@ export interface WorkerView {
   /** Distinguishes an explicit worker report from a captured final message. */
   latestReportSource?: WorkerReportSource | null;
   latestReportRevision?: number | null;
+  personalReceipt?: PersonalWorkerReceipt;
+  /** Personal-only queue facts resolved from native dependencies and file ownership. */
+  waitingOn?: {
+    kind: 'writer_busy' | 'dependency_pending';
+    workerId?: string;
+    title?: string;
+  };
   lastEventAtMs: number;
   startedAtMs: number | null;
   endedAtMs: number | null;

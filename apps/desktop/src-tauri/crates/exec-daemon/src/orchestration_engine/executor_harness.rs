@@ -13,12 +13,12 @@ use std::sync::{Arc, Mutex};
 use exec_domain::harness_host::protocol::{
     HarnessRequest, HarnessResponse, SessionInjectFailReason, SessionInjectRequest,
 };
-use exec_domain::harness_host::runtime::{send_conversation_text, HarnessHostRuntime};
+use exec_domain::harness_host::runtime::{
+    send_conversation_text, HarnessHostRuntime, HARNESS_CAPACITY_CODE,
+};
 use exec_domain::orchestration::eligibility::supports_exec_mcp;
 use exec_domain::sessions::requirements::enforces_read_only;
-use exec_domain::store::ledger::{
-    BindNativeSession, ContentOrigin, ConversationState, NewConversationBinding,
-};
+use exec_domain::store::ledger::{BindNativeSession, ContentOrigin, NewConversationBinding};
 use exec_domain::store::Store;
 use exec_domain::tasks::TaskService;
 use tokio::runtime::Handle;
@@ -32,6 +32,9 @@ use super::executor_select::ExecutorError;
 #[path = "executor_harness_state.rs"]
 mod state;
 use state::{build_session_create, conversation_owner, settle_open_turns};
+
+#[path = "executor_personal_initial.rs"]
+mod personal_initial;
 
 pub struct HarnessManagedExecutor {
     store: Arc<Store>,
@@ -59,8 +62,14 @@ impl HarnessManagedExecutor {
         })
     }
 
-    fn ensure_native_session(&self, cid: &str, now_ms: i64) -> Result<String, ExecutorError> {
+    fn ensure_native_session(
+        &self,
+        cid: &str,
+        now_ms: i64,
+        personal: bool,
+    ) -> Result<String, ExecutorError> {
         let (uid, req, native_id) = build_session_create(&self.store, &self.tokens, cid)?;
+        let expected_harness = req.harness_id.0.clone();
         let connected = self
             .harness
             .current_session_ids(&uid)
@@ -74,8 +83,12 @@ impl HarnessManagedExecutor {
             .runtime
             .block_on(self.harness.clone().request(uid.clone(), create))
             .map_err(|e| {
-                let st = ConversationState::Failed;
-                let _ = self.store.set_conversation_state(&uid, cid, st, now_sec);
+                if e.code == HARNESS_CAPACITY_CODE {
+                    // Core created nothing, so the conversation is not failed: the
+                    // caller defers and repeats this same create.
+                    return ExecutorError::capacity_wait(e.message);
+                }
+                let _ = self.store.mark_non_worker_create_failed(&uid, cid, now_sec);
                 ExecutorError::pre_start("spawn_failed", e.message)
             })?;
         let HarnessResponse::SessionReadyResult(r) = resp else {
@@ -84,6 +97,9 @@ impl HarnessManagedExecutor {
                 "Unexpected response",
             ));
         };
+        if personal {
+            personal_initial::validate_ready(&r, cid, &expected_harness)?;
+        }
         let contract = r.capabilities.terminal_assistant_contract.to_string();
         let reconcile = r.capabilities.native_reconciliation.to_string();
         self.store
@@ -104,6 +120,14 @@ impl HarnessManagedExecutor {
 }
 
 impl ManagedExecutor for HarnessManagedExecutor {
+    fn has_session_room(&self, user_id: &str, conversation_id: &str) -> bool {
+        // Unknown (Host starting) waits for the next tick; quarantined sessions still count.
+        self.harness.physical_session_ids(user_id).is_ok_and(|ids| {
+            ids.iter().any(|id| id == conversation_id)
+                || (ids.len() as i64) < exec_domain::store::orchestration::HOST_SESSION_CAP
+        })
+    }
+
     fn create_session(
         &self,
         req: &ManagedLaunchRequest,
@@ -165,7 +189,13 @@ impl ManagedExecutor for HarnessManagedExecutor {
 
     fn deliver_prompt(&self, cid: &str, prompt: &str, now_ms: i64) -> Result<(), ExecutorError> {
         validate_managed_opening(prompt)?;
-        let uid = self.ensure_native_session(cid, now_ms)?;
+        if self
+            .personal_initial_delivery(cid, prompt, now_ms)?
+            .is_some()
+        {
+            return Ok(());
+        }
+        let uid = self.ensure_native_session(cid, now_ms, false)?;
         let effort = self
             .efforts
             .lock()
@@ -276,3 +306,7 @@ impl ManagedExecutor for HarnessManagedExecutor {
 #[cfg(test)]
 #[path = "executor_harness_retry_tests.rs"]
 mod retry_tests;
+
+#[cfg(test)]
+#[path = "executor_initial_tests.rs"]
+mod initial_tests;

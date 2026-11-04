@@ -4,6 +4,10 @@ use super::super::{db_error, Store};
 use super::admission_support::record_observation;
 pub(super) use super::attempt_settle::settle_worker_attempt_in_transaction;
 
+#[path = "initial_prompt_failure.rs"]
+mod initial_prompt_failure;
+pub use initial_prompt_failure::InitialPromptFailure;
+
 /// A generation-fenced worker selected for conversation cancellation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationWorker {

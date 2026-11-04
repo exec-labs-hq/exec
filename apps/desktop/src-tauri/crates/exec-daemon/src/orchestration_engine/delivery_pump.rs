@@ -12,8 +12,14 @@ use super::executor_managed::{
 };
 use super::executor_select::SwarmExecutors;
 
+#[path = "delivery_personal_settled.rs"]
+mod settled;
 #[path = "delivery_wake.rs"]
 mod wake;
+
+#[cfg(test)]
+#[path = "delivery_personal_settled_tests.rs"]
+mod personal_settled_tests;
 
 pub const DELIVERY_CLAIM_TIMEOUT_MS: i64 = 300_000;
 pub const PARENT_NOTIFICATION_BATCH_MS: i64 = 2_000;
@@ -198,14 +204,15 @@ fn pump_managed(s: &Store, ex: &SwarmExecutors, rec: &Rec, now: i64) -> Result<u
     let cap = mid_turn_capability(&rec.3);
     let (mut delivered, mut phase, mut force_in_band) = (0u32, live_phase(s, rec)?, false);
     let parked = matches!(phase.as_str(), "waiting" | "idle");
-    let rows = if parked {
+    let mut rows = if parked {
         undelivered_wake_messages(&*s.lock_connection()?, &rec.0, 200)?
     } else {
         undelivered(s, &rec.0)?
     };
+    delivered += settled::receipt(s, rec, &mut rows, now)?;
     if parked {
-        if let Some(delivered) = wake::parked(s, ex, rec, &rows, now)? {
-            return Ok(delivered);
+        if let Some(woken) = wake::parked(s, ex, rec, &rows, now)? {
+            return Ok(delivered + woken);
         }
     }
     let wake = |mid: &str, tok: &str, p: &str| -> Result<bool, String> {

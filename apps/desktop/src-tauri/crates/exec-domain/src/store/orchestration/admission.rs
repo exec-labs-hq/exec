@@ -32,6 +32,7 @@ fn task_thread_requires_repository(
                 AND parent.user_id = thread.user_id
                 AND parent.deleted_at IS NULL
                WHERE thread.id = ?2 AND thread.user_id = ?3 AND thread.kind = 'task'
+                 AND parent.purpose IS NOT 'personal'
              )",
             params![parent_conversation_id, thread_id, user_id],
             |row| row.get(0),
@@ -41,8 +42,8 @@ fn task_thread_requires_repository(
 }
 
 impl Store {
-    /// Returns whether this owned parent belongs to a task thread, which
-    /// cannot host a Loop because it has no repository worktree.
+    /// Whether this owned Task parent lacks the explicit personal purpose
+    /// required to delegate without a repository worktree.
     pub fn task_thread_requires_repository(
         &self,
         user_id: &str,
@@ -102,8 +103,8 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
 
-        // A Loop owns durable files in a repository worktree. A task thread
-        // has no repository by design, so reject it before creating any state.
+        // Legacy Tasks have no delegation authority. Only an explicitly
+        // personal conversation can allocate a repository-free chat Run.
         // Joining the parent preserves the existing parent-scope validation.
         if task_thread_requires_repository(
             &transaction,

@@ -36,6 +36,7 @@ impl Store {
     }
 
     /// Admit `entries` in one immediate transaction. Each fresh entry carries its resolved role.
+    /// The returned flag is true only when this committed call created new rows.
     pub fn orchestration_delegate_admit(
         &self,
         conversation_id: &str,
@@ -43,7 +44,7 @@ impl Store {
         window: Option<u32>,
         policy: &DispatchPolicy,
         now_ms: i64,
-    ) -> Result<DelegateReply, ServiceRefusal> {
+    ) -> Result<(DelegateReply, bool), ServiceRefusal> {
         let mut connection = self.lock_connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -68,7 +69,7 @@ fn admit(
     window: Option<u32>,
     policy: &DispatchPolicy,
     now_ms: i64,
-) -> Result<DelegateReply, ServiceRefusal> {
+) -> Result<(DelegateReply, bool), ServiceRefusal> {
     let caller = delegating_caller(connection, conversation_id)?;
     // A concurrent call may have created an item since the service looked.
     for entry in &mut entries {
@@ -89,7 +90,7 @@ fn admit(
         )?);
     }
     if created.is_empty() {
-        return reply(connection, &caller, &entries, &[], &[], false);
+        return reply(connection, &caller, &entries, &[], &[], false).map(|reply| (reply, false));
     }
     if let Some(window) = window {
         connection
@@ -109,6 +110,7 @@ fn admit(
         &decisions,
         lease_released,
     )
+    .map(|reply| (reply, true))
 }
 
 /// A caller that holds its worktree's lease gives it up when it delegates a writer

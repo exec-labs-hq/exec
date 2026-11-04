@@ -6,12 +6,9 @@ pub async fn close_conversation_for_durable_stop(
     user: String,
     conversation: String,
 ) -> Result<AcknowledgedResult, ServiceError> {
-    let acknowledgement = acknowledge_conversation_for_durable_stop(
-        runtime.clone(),
-        user.clone(),
-        conversation.clone(),
-    )
-    .await?;
+    let _attachment = super::archive::personal_attachment(&runtime, &user, &conversation).await?;
+    let acknowledgement =
+        acknowledge_attached_stop(runtime.clone(), user.clone(), conversation.clone()).await?;
     let store = runtime.store.clone();
     run_ledger(move || {
         store
@@ -25,6 +22,15 @@ pub async fn close_conversation_for_durable_stop(
 /// Returns only actual native acknowledgement (or known host absence). The
 /// session stop service records that proof before retryable database cleanup.
 pub async fn acknowledge_conversation_for_durable_stop(
+    runtime: Arc<HarnessHostRuntime>,
+    user: String,
+    conversation: String,
+) -> Result<AcknowledgedResult, ServiceError> {
+    let _attachment = super::archive::personal_attachment(&runtime, &user, &conversation).await?;
+    acknowledge_attached_stop(runtime, user, conversation).await
+}
+
+async fn acknowledge_attached_stop(
     runtime: Arc<HarnessHostRuntime>,
     user: String,
     conversation: String,

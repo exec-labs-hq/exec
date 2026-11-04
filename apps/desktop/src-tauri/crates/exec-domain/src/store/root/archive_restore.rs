@@ -61,19 +61,30 @@ impl Store {
     pub fn restore_archived_task(&self, user: &str, id: &str) -> Result<(), String> {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
+        if !crate::store::orchestration::personal_archive_ready(&transaction, user, id)? {
+            return Err("Task work is still stopping.".into());
+        }
         let changed = transaction
             .execute(
-                "UPDATE conversations SET archived_at=NULL,entity_version=entity_version+1 \
-             WHERE id=?1 AND user_id=?2 AND archived_at IS NOT NULL AND deleted_at IS NULL \
-               AND EXISTS(SELECT 1 FROM threads WHERE threads.id=conversations.thread_id \
+                &format!("UPDATE conversations AS conversation SET archived_at=NULL,entity_version=entity_version+1 \
+             WHERE conversation.id=?1 AND conversation.user_id=?2 AND conversation.archived_at IS NOT NULL \
+               AND conversation.deleted_at IS NULL AND {} \
+               AND EXISTS(SELECT 1 FROM threads WHERE threads.id=conversation.thread_id \
                  AND threads.user_id=?2 AND threads.kind='task' AND threads.state='active' \
-                 AND threads.deleted_at IS NULL)",
+                 AND threads.deleted_at IS NULL)",crate::store::tasks::VISIBLE_TASK_CONVERSATION_SQL),
                 params![id, user],
             )
             .map_err(db_error)?;
         if changed != 1 {
             return Err("task archive not found".into());
         }
+        // Explicit restore permits fresh work on the same personal Run. It
+        // never reopens child attempts or their gates, nor restores the queue.
+        transaction.execute(
+            "UPDATE runs SET children_closed_at_ms=NULL
+             WHERE user_id=?1 AND parent_conversation_id=?2 AND phase<>'settled' AND trigger='chat'
+               AND EXISTS(SELECT 1 FROM conversations WHERE id=?2 AND user_id=?1 AND purpose='personal')",
+            params![user,id]).map_err(db_error)?;
         pause_restored_runs(&transaction, user, None, Some(id))?;
         transaction.commit().map_err(db_error)
     }

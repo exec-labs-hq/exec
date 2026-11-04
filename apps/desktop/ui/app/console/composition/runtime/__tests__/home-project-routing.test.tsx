@@ -202,3 +202,33 @@ test.each(['another-view', 'away-and-back', 'another-account'] as const)(
     expect(state.input.feedback.setError).toHaveBeenCalledExactlyOnceWith(null);
   },
 );
+
+test('project Home applies the captured Swarm draft before sending and retains it on failed send', async () => {
+  const { flow } = await setup(); const order: string[] = [];
+  const swarm = { enabled: true, applyToSession: vi.fn(async () => { order.push('swarm'); }),
+    onSessionAccepted: vi.fn() };
+  ports.send.mockImplementationOnce(async () => { order.push('send'); throw new Error('Send failed'); });
+  await act(async () => { await Reflect.apply(flow.startFreeFlow, null,
+    ['repo', 'Split this task', { harnessId: 'codex', modelId: null }, [], 'Split this task', undefined, swarm]); });
+  expect(order).toEqual(['swarm', 'send']);
+  expect(swarm.applyToSession).toHaveBeenCalledWith('new-session');
+  expect(swarm.onSessionAccepted).not.toHaveBeenCalled();
+  await act(async () => { await Reflect.apply(flow.startFreeFlow, null,
+    ['repo', 'Split this task', { harnessId: 'codex', modelId: null }, [], 'Split this task', undefined, swarm]); });
+  expect(ports.create).toHaveBeenCalledOnce();
+  expect(swarm.onSessionAccepted).toHaveBeenCalledWith('new-session');
+});
+
+test('project Home refuses to send until Swarm is saved, and a changed switch retries the same creation identity', async () => {
+  const { flow } = await setup();
+  const applyToSession = vi.fn().mockRejectedValueOnce(new Error('Save failed')).mockResolvedValue(undefined);
+  const invoke = (enabled: boolean) => Reflect.apply(flow.startFreeFlow, null,
+    ['repo', 'Same pending task', { harnessId: 'codex', modelId: null }, [], 'Same pending task', undefined, { enabled, applyToSession }]);
+  await act(async () => { await invoke(true); });
+  expect(ports.send).not.toHaveBeenCalled();
+  await act(async () => { await invoke(false); });
+  expect(ports.create).toHaveBeenCalledOnce();
+  expect(applyToSession.mock.calls).toEqual([['new-session'], ['new-session']]);
+  expect(ports.send).toHaveBeenCalledOnce();
+  expect(ports.send.mock.calls[0]?.[6]).toEqual(ports.create.mock.calls[0]?.[4]);
+});

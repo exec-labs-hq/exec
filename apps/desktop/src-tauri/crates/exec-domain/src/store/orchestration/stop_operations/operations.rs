@@ -1,78 +1,19 @@
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-use super::records::{OperationHeader, OperationInsert};
+use super::queued;
+use super::records::OperationInsert;
 use super::tree::{active_targets, scope_for, scope_rows, target_meta, tree_version};
 use super::{
-    StopOperation, StopOperationCause, StopOperationStart, StopPreview, StopScope, StopTarget,
+    StopOperation, StopOperationCause, StopOperationStart, StopPreview, StopTarget,
     STOP_OPERATION_STALE,
 };
 use crate::store::{db_error, Store};
 
-pub(super) fn operation_from_connection(
-    connection: &Connection,
-    operation_id: &str,
-) -> Result<Option<StopOperation>, String> {
-    let header: Option<OperationHeader> = connection
-        .query_row(
-            "SELECT operation.operation_id,operation.run_id,operation.target_worker_id,
-                    operation.target_generation,operation.scope,operation.cause,operation.state,
-                    operation.target_count,run.user_id,run.thread_id
-             FROM orchestration_stop_operations AS operation
-             JOIN runs AS run ON run.id=operation.run_id
-             WHERE operation.operation_id=?1",
-            [operation_id],
-            |row| {
-                Ok(OperationHeader {
-                    operation_id: row.get(0)?,
-                    run_id: row.get(1)?,
-                    target_worker_id: row.get(2)?,
-                    target_generation: row.get(3)?,
-                    scope: row.get(4)?,
-                    cause: row.get(5)?,
-                    state: row.get(6)?,
-                    target_count: row.get(7)?,
-                    user_id: row.get(8)?,
-                    thread_id: row.get(9)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(db_error)?;
-    let Some(header) = header else {
-        return Ok(None);
-    };
-    let mut statement = connection
-        .prepare(
-            "SELECT worker_id,generation,may_have_mutated
-             FROM orchestration_stop_operation_targets
-             WHERE operation_id=?1 ORDER BY worker_id,generation",
-        )
-        .map_err(db_error)?;
-    let targets = statement
-        .query_map([&header.operation_id], |row| {
-            Ok(StopTarget {
-                worker_id: row.get(0)?,
-                generation: row.get(1)?,
-                may_have_mutated: row.get::<_, i64>(2)? != 0,
-            })
-        })
-        .map_err(db_error)?
-        .map(|row| row.map_err(db_error))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(StopOperation {
-        operation_id: header.operation_id,
-        run_id: header.run_id,
-        target_worker_id: header.target_worker_id,
-        target_generation: header.target_generation,
-        scope: StopScope::parse(&header.scope)?,
-        cause: StopOperationCause::parse(&header.cause)?,
-        state: header.state,
-        target_count: header.target_count,
-        targets,
-        user_id: header.user_id,
-        thread_id: header.thread_id,
-    }))
+fn queued_below_len(rows: &[super::tree::ScopeRow]) -> i64 {
+    queued::queued_only(rows).len() as i64
 }
+
+pub(super) use super::records::operation_from_connection;
 
 pub(super) fn pending_operation_for_target(
     connection: &Connection,
@@ -162,24 +103,35 @@ impl Store {
     /// Compute the exact active attempts a confirmation would stop.
     pub fn stop_preview(&self, user_id: &str, worker_id: &str) -> Result<StopPreview, String> {
         let connection = self.lock_connection()?;
+        if let Some(queued) = queued::resolve(&connection, user_id, worker_id)? {
+            return Ok(queued::preview(&queued));
+        }
+        // A stale queued alias that was promoted resolves to its canonical worker.
+        let canonical = worker_id.strip_prefix("queued_").unwrap_or(worker_id);
         let target = target_meta(&connection, user_id, worker_id)?
+            .or(target_meta(&connection, user_id, canonical)?)
             .ok_or_else(|| "That worker is unavailable.".to_string())?;
         let scope = scope_for(target.target_kind);
-        let rows = scope_rows(&connection, &target.run_id, &target.worker_id, scope)?;
+        let mut rows = scope_rows(&connection, &target.run_id, &target.worker_id, scope)?;
+        let queued_below = queued::below(&connection, &target.run_id, &target.worker_id, scope)?;
+        rows.extend(queued_below);
         let targets = active_targets(&rows);
-        if targets.is_empty() {
+        let queued_count = queued_below_len(&rows);
+        if targets.is_empty() && queued_count == 0 {
             return Err("That worker is no longer active.".to_string());
         }
+        let canonical = target.worker_id.clone();
         Ok(StopPreview {
             run_id: target.run_id,
             worker_id: target.worker_id,
             target_kind: target.target_kind,
             scope,
-            active_target_count: targets.len() as i64,
+            active_target_count: targets.len() as i64 + queued_count,
             active_descendant_count: targets
                 .iter()
-                .filter(|candidate| candidate.worker_id != worker_id)
-                .count() as i64,
+                .filter(|candidate| candidate.worker_id != canonical)
+                .count() as i64
+                + queued_count,
             may_have_partial_changes: targets.iter().any(|target| target.may_have_mutated),
             tree_version: tree_version(scope, &rows),
         })
@@ -197,6 +149,14 @@ impl Store {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
+        if let Some(queued) = queued::resolve(&transaction, user_id, worker_id)? {
+            let started = queued::begin(&transaction, &queued, expected_tree_version, now_ms)?;
+            transaction.commit().map_err(db_error)?;
+            return Ok(started);
+        }
+        if let Some(settled) = queued::settled_or_stale(&transaction, user_id, worker_id)? {
+            return Ok(settled);
+        }
         let target = target_meta(&transaction, user_id, worker_id)?
             .ok_or_else(|| "That worker is unavailable.".to_string())?;
         if let Some(operation_id) = pending_operation_for_target(
@@ -214,17 +174,34 @@ impl Store {
             });
         }
         let scope = scope_for(target.target_kind);
-        let rows = scope_rows(&transaction, &target.run_id, &target.worker_id, scope)?;
+        let mut rows = scope_rows(&transaction, &target.run_id, &target.worker_id, scope)?;
+        let queued_below = queued::below(&transaction, &target.run_id, &target.worker_id, scope)?;
+        rows.extend(queued_below.iter().cloned());
         if tree_version(scope, &rows) != expected_tree_version {
             return Err(STOP_OPERATION_STALE.to_string());
         }
         let targets = active_targets(&rows);
         if targets.is_empty() {
-            return Err("That worker is no longer active.".to_string());
+            if queued_below.is_empty() {
+                return Err("That worker is no longer active.".to_string());
+            }
+            queued::cancel_below(&transaction, &target.run_id, &queued_below, now_ms)?;
+            let started = queued::record_queue_only(
+                &transaction,
+                &target.run_id,
+                &target.worker_id,
+                target.generation,
+                scope,
+                &queued_below,
+                now_ms,
+            )?;
+            transaction.commit().map_err(db_error)?;
+            return Ok(started);
         }
         if any_pending_target(&transaction, &targets)? {
             return Err("A related stop is already in progress.".to_string());
         }
+        queued::cancel_below(&transaction, &target.run_id, &queued_below, now_ms)?;
         let operation_id = insert_operation(
             &transaction,
             &OperationInsert {

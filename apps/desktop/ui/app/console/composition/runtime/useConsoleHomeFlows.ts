@@ -4,7 +4,7 @@ import { recordRepositoryUserNavigation } from '../../../../platform/tauri/proje
 import { createHarnessSession, sendHarnessText } from '../../../../platform/tauri/harness/sessions.js';
 import { errorMessage } from '../../../../platform/tauri/operations.js';
 import { isServiceError } from '../../../../platform/tauri/client.js';
-import type { PromptPastedTextAttachment } from '../../../../features/conversations/public.js';
+import type { ComposerSwarmChoice, PromptPastedTextAttachment } from '../../../../features/conversations/public.js';
 import type { useHomeDraft } from '../../../../features/home/public.js';
 import {
   launchPromptDeliverable,
@@ -16,15 +16,12 @@ import type { useWorkspaceTabsRuntime } from '../../../../features/workspace/pub
 import type { Thread, Workspace } from '../../../../entities/workspace/model/workspace.js';
 import { createUntitledChat, nameChatFromFirstMessage } from '../../../../entities/workspace-tab/model/chat-tabs.js';
 import type { WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
-import type { createHarnessSession as CreateHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
-
-type ReadyByConversation = MutableRefObject<Record<string, Awaited<ReturnType<typeof CreateHarnessSession>>>>;
+type ReadyByConversation = MutableRefObject<Record<string, Awaited<ReturnType<typeof createHarnessSession>>>>;
 type WorkspaceRuntime = ReturnType<typeof useWorkspaceTabsRuntime>;
 type TerminalTabs = ReturnType<typeof useTerminalTabCommands>;
 
 interface ConsoleHomeFlowsInput {
   userId: string | null;
-  /** JSON.stringify([route, activeThreadId]), including the flow's own workspace switch. */
   navigationKey: string;
   feedback: {
     busy: boolean;
@@ -90,6 +87,7 @@ export function useConsoleHomeFlows({
     pastedText: readonly PromptPastedTextAttachment[] = [],
     displayText: string = prompt,
     planningIntent?: string,
+    swarm?: ComposerSwarmChoice,
   ): Promise<boolean> => {
     const outcome = prompt.trim();
     const displayOutcome = displayText.trim();
@@ -125,8 +123,11 @@ export function useConsoleHomeFlows({
       if (!current()) return false;
       request.ready = ready;
       readyByConversation.current[ready.binding.sessionId] = ready;
+      await swarm?.applyToSession(ready.binding.sessionId);
+      if (!current()) return false;
       await sendHarnessText(ready.binding.sessionId, outcome, pastedText, displayOutcome, undefined, undefined, { requestId: request.requestId });
       if (!current()) return false;
+      swarm?.onSessionAccepted?.(ready.binding.sessionId);
       navigation.openThreadWorkspace(thread.id, false, {
         id: ready.binding.sessionId,
         harnessId: ready.binding.harnessId,

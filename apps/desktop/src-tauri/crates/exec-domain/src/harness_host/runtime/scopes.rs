@@ -170,6 +170,28 @@ pub(crate) fn issue_interactive_capability(
         .map_err(LedgerError::Database)
 }
 
+/// Personal purpose is native-owned metadata; legacy Tasks never gain Exec tools.
+pub(super) fn is_personal_task_conversation(
+    store: &Store,
+    user_id: &str,
+    thread_id: &str,
+    conversation_id: &str,
+) -> Result<bool, LedgerError> {
+    let guard = store.lock_connection().map_err(LedgerError::Database)?;
+    guard
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversations AS c
+               JOIN threads AS t ON t.id=c.thread_id
+              WHERE c.id=?3 AND c.user_id=?1 AND c.deleted_at IS NULL
+                AND c.purpose='personal' AND t.id=?2 AND t.user_id=?1
+                AND t.kind='task' AND t.deleted_at IS NULL AND t.state='active'
+                AND t.loop_id IS NULL)",
+            [user_id, thread_id, conversation_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| LedgerError::Database(error.to_string()))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn prepare_conversation_capability(
     store: Arc<Store>,
@@ -197,7 +219,16 @@ pub(crate) async fn prepare_conversation_capability(
                     .map_err(LedgerError::Database)?;
                 Ok((Some(token), false))
             }
-            None if !is_planning && is_repository_thread && supports_exec_mcp(&harness_id) => {
+            None if !is_planning
+                && supports_exec_mcp(&harness_id)
+                && (is_repository_thread
+                    || is_personal_task_conversation(
+                        &store,
+                        &user_id,
+                        &thread_id,
+                        &conversation_id,
+                    )?) =>
+            {
                 let token = issue_interactive_capability(
                     &store,
                     &user_id,
@@ -228,7 +259,7 @@ where
 pub(crate) fn ledger_error(error: LedgerError) -> ServiceError {
     match error {
         LedgerError::CreationRequestConflict => ServiceError::new(
-            crate::store::creation_requests::CREATION_REQUEST_CONFLICT,
+            "creation_request_conflict",
             "This chat request changed. Start a new chat.",
             false,
         ),
@@ -243,6 +274,13 @@ pub(crate) fn ledger_error(error: LedgerError) -> ServiceError {
             false,
         ),
         LedgerError::InvalidEvent(_) => ServiceError::internal(),
+        LedgerError::Database(code) if code == crate::store::runs::PERSONAL_CHAT_ENDED => {
+            ServiceError::new(
+                "personal_chat_ended",
+                "Start a new chat to continue this work.",
+                false,
+            )
+        }
         LedgerError::Database(_) => ServiceError::new(
             "workspace_unavailable",
             "The local workspace is unavailable.",
@@ -250,3 +288,7 @@ pub(crate) fn ledger_error(error: LedgerError) -> ServiceError {
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "personal_capability_tests.rs"]
+mod personal_capability_tests;

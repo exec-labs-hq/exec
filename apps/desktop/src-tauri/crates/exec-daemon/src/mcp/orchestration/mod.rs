@@ -168,8 +168,26 @@ impl Provider for OrchestrationProvider {
         let Principal::Conversation(scope) = principal else {
             return None;
         };
+        let member = if matches!(
+            scope.orchestration,
+            OrchestrationAccess::Member | OrchestrationAccess::Delegate
+        ) && self
+            .service
+            .is_personal_worker(&scope.user_id, &scope.conversation_id)
+        {
+            instructions::PERSONAL_MEMBER
+        } else {
+            instructions::MEMBER
+        };
         match scope.orchestration {
-            OrchestrationAccess::Member => Some(instructions::MEMBER.to_string()),
+            OrchestrationAccess::Delegate
+                if self
+                    .service
+                    .is_personal_root(&scope.user_id, &scope.conversation_id) =>
+            {
+                Some(instructions::PERSONAL.to_string())
+            }
+            OrchestrationAccess::Member => Some(member.to_string()),
             OrchestrationAccess::Delegate if self.service.is_top_level(&scope.conversation_id) => {
                 Some(format!(
                     "{}\n{}",
@@ -177,11 +195,9 @@ impl Provider for OrchestrationProvider {
                     instructions::DELEGATE
                 ))
             }
-            OrchestrationAccess::Delegate => Some(format!(
-                "{}\n{}",
-                instructions::MEMBER,
-                instructions::DELEGATE
-            )),
+            OrchestrationAccess::Delegate => {
+                Some(format!("{}\n{}", member, instructions::DELEGATE))
+            }
             _ => None,
         }
     }

@@ -13,7 +13,7 @@ test('a docked task forwards repeated focus requests without changing its conver
   const host = document.createElement('div');
   const root = createRoot(host);
   const props: TaskComposerProps = {
-    scopeId: 'scope', layout: 'docked', reuseActiveConversation: true,
+    accountId: 'account-a', scopeId: 'scope', layout: 'docked', reuseActiveConversation: true,
     activeTaskConversationId: 'task-chat', focusRequest: 1,
     draftContextId: 'task-chat', draftRequest: { id: 1, targetTabId: 'task-chat', text: 'Explore this project' },
     onDraftRequestHandled: vi.fn(),

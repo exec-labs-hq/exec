@@ -28,7 +28,7 @@ fn failed_initial_prompt_leaves_an_error_without_claiming_user_authorship() {
         "prompt_failed",
         "Authorization: Bearer private-test-credential",
     );
-    super::failure::record(&h.store, &attempt, &cid, &error, NOW + 3).unwrap();
+    super::failure::record(&h.service, &attempt, &cid, &error, NOW + 3).unwrap();
 
     let connection = h.store.lock_connection().unwrap();
     let (state, count): (String, i64) = connection.query_row(

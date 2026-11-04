@@ -1,18 +1,19 @@
 //! Safe, idempotent history for a worker that failed before its first prompt.
 
+use exec_domain::orchestration::service::OrchestrationService;
 use exec_domain::store::ledger::{AppendItem, ContentOrigin, ItemKind, ItemSource};
-use exec_domain::store::Store;
+use exec_domain::store::orchestration::InitialPromptFailure;
 
 use super::super::executor_select::ExecutorError;
 use super::super::launch::AdmittingAttempt;
 
 pub(super) fn record(
-    store: &Store,
+    service: &OrchestrationService,
     attempt: &AdmittingAttempt,
     conversation_id: &str,
     error: &ExecutorError,
     now_ms: i64,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     // Executor errors can include arbitrary provider text. Only code-selected
     // copy enters history; never persist raw errors or process environments.
     let message = match error.code {
@@ -35,22 +36,29 @@ pub(super) fn record(
         "swarm-start-failed:{}:{}",
         attempt.worker_id, attempt.generation
     );
-    store
-        .append_item(AppendItem {
-            id: &uuid::Uuid::new_v4().to_string(),
-            conversation_id,
-            user_id: &attempt.user_id,
-            source: ItemSource::Host,
-            kind: ItemKind::Error,
-            native_event_id: Some(&identity),
-            turn_id: None,
-            parent_item_id: None,
-            content_origin: ContentOrigin::SystemGenerated,
-            rights_basis: "exec_generated",
-            text_content: Some(message),
-            payload_json: Some(&payload),
-            now: (now_ms / 1000).max(1),
+    service
+        .fail_initial_worker_prompt(InitialPromptFailure {
+            worker_id: &attempt.worker_id,
+            generation: attempt.generation,
+            run_id: &attempt.run_id,
+            failure_code: error.code,
+            now_ms,
+            item: AppendItem {
+                id: &uuid::Uuid::new_v4().to_string(),
+                conversation_id,
+                user_id: &attempt.user_id,
+                source: ItemSource::Host,
+                kind: ItemKind::Error,
+                native_event_id: Some(&identity),
+                turn_id: None,
+                parent_item_id: None,
+                content_origin: ContentOrigin::SystemGenerated,
+                rights_basis: "exec_generated",
+                text_content: Some(message),
+                payload_json: Some(&payload),
+                now: (now_ms / 1000).max(1),
+            },
         })
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map(|done| done.ended)
+        .map_err(|e| e.code.to_string())
 }

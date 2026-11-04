@@ -5,6 +5,7 @@ import { planningModePrompt } from '../model/planning-mode-prompt.js';
 import type { TaskComposerHomeEntry } from '../../tasks/components/TaskComposer.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { HomeWorkMode } from '../../conversations/composer/model/contracts.js';
+import type { ComposerSwarmChoice } from '../../conversations/public.js';
 
 export interface HomeAgentSelection {
   harnessId: string | null;
@@ -38,6 +39,7 @@ export interface UseHomeEntryFlowOptions {
     pastedText: Parameters<TaskComposerHomeEntry['onCapture']>[2],
     displayText: string,
     planningIntent?: string,
+    swarm?: ComposerSwarmChoice,
   ) => void | Promise<boolean>;
 }
 
@@ -88,6 +90,7 @@ export function useHomeEntryFlow({
     workMode,
     pastedText,
     displayText,
+    swarm,
   ) => {
     if (!selectedRepositoryId) return false;
     // A Terminal agent is its own way of working: it takes the outcome as
@@ -124,6 +127,15 @@ export function useHomeEntryFlow({
         composed.text,
       );
     }
+    if (swarm) return onStartFreeFlow(
+      selectedRepositoryId,
+      text,
+      homeAgent.harnessId ? { harnessId: homeAgent.harnessId, modelId: homeAgent.modelId } : null,
+      pastedText,
+      displayText,
+      undefined,
+      swarm,
+    );
     return onStartFreeFlow(
       selectedRepositoryId,
       text,

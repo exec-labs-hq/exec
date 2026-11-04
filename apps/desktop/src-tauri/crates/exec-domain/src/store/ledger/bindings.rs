@@ -142,13 +142,17 @@ impl Store {
         let transaction = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let thread_id: Option<String> = transaction
             .query_row(
-                "SELECT thread.id \
+                &format!(
+                    "SELECT thread.id \
                  FROM conversations AS conversation \
                  JOIN threads AS thread ON thread.id = conversation.thread_id \
                  WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
                    AND conversation.deleted_at IS NULL AND conversation.archived_at IS NULL \
                    AND thread.user_id = ?2 AND thread.kind = 'task' \
-                   AND thread.state = 'active' AND thread.deleted_at IS NULL",
+                   AND thread.state = 'active' AND thread.deleted_at IS NULL \
+                   AND {}",
+                    crate::store::tasks::VISIBLE_TASK_CONVERSATION_SQL
+                ),
                 params![conversation_id, user_id],
                 |row| row.get(0),
             )
@@ -156,6 +160,15 @@ impl Store {
         let Some(thread_id) = thread_id else {
             return Err(LedgerError::UnknownConversation);
         };
+        if !crate::store::orchestration::personal_archive_ready(
+            &transaction,
+            user_id,
+            conversation_id,
+        )
+        .map_err(LedgerError::Database)?
+        {
+            return Err(LedgerError::Database("Task work is still stopping.".into()));
+        }
         let changed = transaction.execute(
             "UPDATE conversations SET archived_at = ?1, state = 'closed', updated_at = ?1, \
                  entity_version = entity_version + 1 \

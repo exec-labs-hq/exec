@@ -1114,7 +1114,7 @@ export class HarnessHost {
   private requireSessionCapacity(): void {
     if (this.sessions.size + this.pendingStartups.size >= MAX_ACTIVE_HARNESS_SESSIONS) {
       throw new AdapterError(
-        'invalid_request',
+        'capacity_exhausted',
         'Exec already has the maximum number of coding conversations connected.',
         true,
       );

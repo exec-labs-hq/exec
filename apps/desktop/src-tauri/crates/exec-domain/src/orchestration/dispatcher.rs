@@ -35,6 +35,9 @@ pub struct QueuedRow {
     /// A warm worker to wake, not new work. It skips every check but capacity.
     pub wake: bool,
     pub harness: String,
+    /// Whether starting it attaches a Host session, the one pool bounded at 32.
+    /// A terminal worker holds no Host session and never waits on it.
+    pub needs_session: bool,
     pub caller_worktree_depth: i64,
     /// The worktree the caller works in, which a shared worker also works in.
     pub caller_worktree_key: String,
@@ -61,6 +64,10 @@ pub struct Snapshot {
 pub struct Capacity {
     /// Running spots free. Waiting and parked agents do not use one.
     pub global_free: u32,
+    /// Host session room: 32 minus loaded, idle, parked and reserved sessions.
+    /// Only rows that `needs_session` use it; the rest wait on nothing here.
+    /// A new coordinator also needs headroom for its delegation chain.
+    pub session_free: u32,
     /// Room for agents whose turn ended. With none, no coordinator starts.
     pub waiting_free: u32,
     pub per_parent_window: u32,

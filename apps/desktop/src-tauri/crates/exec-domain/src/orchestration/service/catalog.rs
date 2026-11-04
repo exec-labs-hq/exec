@@ -1,6 +1,5 @@
 //! `orchestration_catalog`: which roles and agents a lead can delegate to right now.
 
-use super::delegate::dispatch_policy;
 use super::OrchestrationService;
 use crate::orchestration::delegation_policy::MAX_DELEGATION_DEPTH;
 use crate::orchestration::refusal::ServiceRefusal;
@@ -113,7 +112,7 @@ impl OrchestrationService {
         };
         let capacity = self.store.orchestration_capacity(
             conversation_id,
-            &dispatch_policy(&settings),
+            &self.dispatch_policy(&audience, &settings),
             now_ms,
         )?;
         let directory = self.ports.sources.directory(&audience)?;

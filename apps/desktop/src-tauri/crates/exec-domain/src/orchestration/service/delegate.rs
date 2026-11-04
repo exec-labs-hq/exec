@@ -7,6 +7,7 @@ use crate::orchestration::delegate_item::DelegateItem;
 use crate::orchestration::delegation_policy::{MAX_DELEGATION_DEPTH, MAX_WORKTREE_DEPTH};
 use crate::orchestration::refusal::ServiceRefusal;
 use crate::orchestration::role_resolver::{resolve_worker_spec, ResolveInput, RolePolicy};
+use crate::store::orchestration::Audience;
 
 #[derive(Debug, Clone)]
 pub struct DelegateRequest {
@@ -15,14 +16,19 @@ pub struct DelegateRequest {
     pub window: Option<u32>,
 }
 
-pub(super) fn dispatch_policy(settings: &DelegationSettings) -> DispatchPolicy {
-    DispatchPolicy {
-        rsi_swarm_enabled: settings.rsi_swarm_enabled,
-        machine_running_ceiling: settings.machine_running_ceiling,
-    }
-}
-
 impl OrchestrationService {
+    pub(super) fn dispatch_policy(
+        &self,
+        audience: &Audience,
+        settings: &DelegationSettings,
+    ) -> DispatchPolicy {
+        DispatchPolicy {
+            rsi_swarm_enabled: settings.rsi_swarm_enabled,
+            machine_running_ceiling: settings.machine_running_ceiling,
+            loaded_sessions: self.ports.sources.loaded_sessions(audience),
+        }
+    }
+
     /// Delegate the items of `request` for the agent behind `conversation_id`.
     ///
     /// Every refusal that needs no role comes first, and a call that repeats an
@@ -37,7 +43,7 @@ impl OrchestrationService {
         self.ports.runtime.settle_workers();
         let audience = self.store.orchestration_audience(conversation_id)?;
         let settings = self.ports.sources.settings(&audience)?;
-        let policy = dispatch_policy(&settings);
+        let policy = self.dispatch_policy(&audience, &settings);
         let mut prepared = self.store.orchestration_delegate_prepare(
             conversation_id,
             &request.items,
@@ -75,13 +81,16 @@ impl OrchestrationService {
                 entry.resolved = Some(resolved);
             }
         }
-        let reply = self.store.orchestration_delegate_admit(
+        let (reply, changed) = self.store.orchestration_delegate_admit(
             conversation_id,
             prepared.entries,
             request.window,
             &policy,
             now_ms,
         )?;
+        if changed {
+            self.announce_change(&prepared.caller.run_id);
+        }
         self.ports.runtime.wake_engine();
         Ok(reply)
     }

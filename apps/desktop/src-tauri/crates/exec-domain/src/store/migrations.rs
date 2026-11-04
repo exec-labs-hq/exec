@@ -3380,6 +3380,9 @@ mod v72_tests;
 #[cfg(test)]
 #[path = "migrations_v73_tests.rs"]
 mod v73_tests;
+#[cfg(test)]
+#[path = "migrations_v74_tests.rs"]
+mod v74_tests;
 
 /// Compute the reset set from the live V38 schema. The named plan bindings and
 /// in-flight lease are part of the rule; only the orchestration prefix matches
@@ -3811,6 +3814,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 73,
         sql: super::migration_sql::v73::SQL,
         suspends_foreign_keys: false,
+    },
+    Migration {
+        version: 74,
+        sql: super::migration_sql::v74::SQL,
+        suspends_foreign_keys: true,
     },
 ];
 
@@ -4510,6 +4518,7 @@ mod tests {
         (71, "f360d7f7bab3f453"),
         (72, "694c7ef1d9d27867"),
         (73, "622f67029eacd58e"),
+        (74, "ab69fd5c53ccd3d1"),
     ];
 
     fn fresh() -> Connection {
@@ -4887,9 +4896,8 @@ mod tests {
     }
 
     #[test]
-    fn task_scope_schema_enforces_kind_ownership_and_one_live_task_scope() {
-        let connection = fresh();
-        run(&connection).unwrap();
+    fn v71_task_scope_schema_enforces_kind_ownership_and_one_live_task_scope() {
+        let connection = super::v66_tests::connection_through(71);
         connection
             .execute(
                 "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','person@example.com',1,1)",

@@ -23,4 +23,10 @@ pub trait DelegationSources: Send + Sync {
     fn directory(&self, audience: &Audience) -> Result<RoleDirectory, ServiceRefusal>;
     /// Which agents are enabled and ready right now, with the models they offer.
     fn eligibility(&self, audience: &Audience) -> Result<EligibilityView, ServiceRefusal>;
+    /// Sessions the live Host physically holds right now (idle, parked and quarantined
+    /// included), or `None` when unknown, which queues Host-bound work for a tick.
+    /// A source with no Host holds none.
+    fn loaded_sessions(&self, _audience: &Audience) -> Option<Vec<String>> {
+        Some(Vec::new())
+    }
 }

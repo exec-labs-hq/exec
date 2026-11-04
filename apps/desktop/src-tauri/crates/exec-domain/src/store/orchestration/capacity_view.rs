@@ -6,6 +6,7 @@ use super::delegate_guards::budget_left;
 use super::delegate_prepare::delegating_caller;
 use super::dispatch_snapshot::{active_children, machine_load, rsi_worktrees, windows};
 use super::lease::holder;
+use super::session_budget::host_session_room;
 use crate::orchestration::delegate::DispatchPolicy;
 use crate::orchestration::delegation_policy::{
     MAX_DELEGATION_DEPTH, MAX_RSI_WORKTREES_PER_COHORT, PARENT_WINDOW_DEFAULT,
@@ -18,6 +19,9 @@ use crate::store::{db_error, Store};
 pub struct CapacityView {
     pub can_start_read_only: bool,
     pub can_start_mutating: bool,
+    /// Whether a Host-attached (managed) worker could start now. A terminal worker
+    /// needs no Host session, so `can_start_*` keeps its meaning and this narrows it.
+    pub can_start_managed: bool,
     pub active_in_run: i64,
     pub queue_depth: i64,
     pub write_lease_holder: Option<String>,
@@ -95,9 +99,12 @@ impl Store {
             )
             .map_err(db_error)?;
         let can_read = spots && window_free > 0;
+        let host_room =
+            host_session_room(&connection, &user_id, policy.loaded_sessions.as_deref())?;
         Ok(CapacityView {
             can_start_read_only: can_read,
             can_start_mutating: can_read && pen_free && may_mutate,
+            can_start_managed: can_read && host_room > 0,
             active_in_run,
             queue_depth,
             write_lease_holder: lease.map(|h| h.path),

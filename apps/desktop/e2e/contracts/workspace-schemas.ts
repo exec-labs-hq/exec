@@ -35,6 +35,12 @@ const worker = obj({
   mayHaveMutated: b, failureCode: nil(s), holdsWriteLease: b,
   path: nil(s), isolation: en('shared', 'worktree'), worktreeId: nil(s), roleSource: en('builtin', 'settings', 'adhoc'),
   savedRoleId: nil(s), openQuestions: n,
+}, {
+  personalReceipt: obj({
+    generation: n, reportRevision: nil(n), source: nil(en('explicit', 'fallback')),
+    status: en('checking', 'ready', 'partly_finished', 'finished_without_report'),
+    declaredArtifacts: n, resolvedArtifacts: n,
+  }),
 });
 const receipt = obj({
   id, roleId: s, state: en('pending', 'queued', 'started', 'refused', 'settled'), workerId: nil(s),

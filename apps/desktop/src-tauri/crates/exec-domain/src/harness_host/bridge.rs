@@ -54,7 +54,7 @@ mod events;
 mod ingress;
 mod lifecycle;
 mod request;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod scripted_test_support;
 mod shared;
 mod termination;
@@ -62,8 +62,10 @@ mod transport;
 mod types;
 mod wire;
 #[cfg(test)]
+pub(crate) use scripted_test_support::{scripted_ready_bridge, scripted_response_bridge};
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) use scripted_test_support::{
-    scripted_ready_bridge, scripted_recording_bridge, scripted_response_bridge,
+    scripted_recording_bridge, scripted_recording_bridge_with_efforts,
 };
 
 pub use discovery::resolve_core_root;

@@ -116,6 +116,8 @@ pub(crate) fn read_queued_workers(
                 latest_report: None,
                 latest_report_source: None,
                 latest_report_revision: None,
+                personal_receipt: None,
+                waiting_on: None,
                 status_state: None,
                 headline: None,
                 task: Some(task),

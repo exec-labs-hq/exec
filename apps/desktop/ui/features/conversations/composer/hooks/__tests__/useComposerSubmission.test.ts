@@ -131,3 +131,21 @@ test('Home waits for accepted delivery before clearing a captured draft', async 
   release(); await sending;
   expect(clearDraft).toHaveBeenCalledOnce();
 });
+
+test('repository Home captures the exact Swarm choice instead of bypassing it', async () => {
+  const applySwarm = vi.fn(); const onCapture = vi.fn(async () => true);
+  await useComposerSubmission(options({ captureMode: true, onCapture, applySwarm, swarmEnabled: true })).sendComposer('Split this work');
+  expect(onCapture).toHaveBeenCalledWith('Split this work', 'plan', [], 'Split this work',
+    expect.objectContaining({ enabled: true, applyToSession: applySwarm }));
+  expect(applySwarm).not.toHaveBeenCalled();
+});
+
+test('only an accepted managed send retires its saved Swarm draft', async () => {
+  const acceptSwarm = vi.fn(); const applySwarm = vi.fn();
+  const onSubmitText = vi.fn().mockRejectedValueOnce(new Error('Send failed')).mockResolvedValue(undefined);
+  const input = options({ acceptSwarm, applySwarm, onSubmitText });
+  await useComposerSubmission(input).sendComposer('Keep this choice');
+  expect(acceptSwarm).not.toHaveBeenCalled();
+  await useComposerSubmission(input).sendComposer('Keep this choice');
+  expect(acceptSwarm).toHaveBeenCalledExactlyOnceWith('session-1');
+});

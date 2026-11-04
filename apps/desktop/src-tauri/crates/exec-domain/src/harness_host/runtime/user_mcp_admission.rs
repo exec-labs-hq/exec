@@ -61,9 +61,9 @@ fn caller_unavailable() -> ServiceError {
         false,
     )
 }
-/// Conversation `c` was never adopted by automation, a delegated worker or an external client.
+/// Conversation `c` is not personal and was never adopted by automation, a worker or an external client.
 /// Marking and later admission both use this one definition so they cannot drift apart.
-pub(super) const PERSON_OWNED: &str = "NOT EXISTS(SELECT 1 FROM orchestration_worker_attempts AS a JOIN orchestration_workers AS w ON w.id=a.worker_id JOIN runs AS r ON r.id=w.run_id
+pub(super) const PERSON_OWNED: &str = "c.purpose IS NULL AND NOT EXISTS(SELECT 1 FROM orchestration_worker_attempts AS a JOIN orchestration_workers AS w ON w.id=a.worker_id JOIN runs AS r ON r.id=w.run_id
         WHERE a.child_conversation_id=c.id AND (w.parent_worker_id IS NOT NULL OR r.trigger<>'chat'))
     AND NOT EXISTS(SELECT 1 FROM runs AS r WHERE r.parent_conversation_id=c.id AND r.trigger<>'chat')
     AND NOT EXISTS(SELECT 1 FROM mcp_conversation_capabilities AS cap WHERE cap.conversation_id=c.id AND cap.external_session_id IS NOT NULL)";
