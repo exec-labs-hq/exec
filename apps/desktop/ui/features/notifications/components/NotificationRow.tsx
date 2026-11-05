@@ -33,8 +33,8 @@ export function NotificationRow({ view, dense = false, onOpen, onDismiss }: Noti
           </span>
           <span className={`mt-0.5 block text-[11.5px] text-muted-foreground ${dense ? 'truncate' : 'line-clamp-2'}`}>{view.headline}</span>
         </span>
-        <NotificationSourceToken label={view.sourceLabel} />
         <span className="shrink-0 text-[11px] text-muted-foreground">{shortAgo(view.occurredAtMs)}</span>
+        <NotificationSourceToken label={view.sourceLabel} />
         {view.action && (
           <span className={`shrink-0 rounded-sm border border-border bg-card px-2.5 py-1 text-[11.5px] font-medium group-hover:bg-muted ${strong}`}>
             {view.action.label}
