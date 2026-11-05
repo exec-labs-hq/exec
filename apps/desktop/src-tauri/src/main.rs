@@ -70,6 +70,7 @@ mod ipc;
 mod ndjson;
 mod operation;
 // macOS privacy-grant deep links + screen-grant detection.
+mod keep_awake;
 mod permissions;
 mod qa;
 pub mod reliability;

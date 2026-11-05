@@ -214,4 +214,8 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
   host.registerHandler('quit_exec', async () => undefined);
   host.registerHandler('cancel_console_close', async () => undefined);
   host.registerHandler('get_local_hostname', async () => 'exec-e2e-host.local');
+  // The browser harness has no process table and cannot hold a machine awake.
+  host.registerHandler('get_process_resources', async () => null);
+  host.registerHandler('keep_awake_supported', async () => false);
+  host.registerHandler('set_keep_awake', async () => false);
 }

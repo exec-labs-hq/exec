@@ -60,3 +60,8 @@ test('a resolved row is muted by its text, not by fading its controls', async ()
   expect(host.querySelector('li')!.className).not.toContain('opacity');
   expect(host.textContent).toContain('Resolved');
 });
+
+test('the source renders as a labelled token, not loose text', async () => {
+  await render();
+  expect(host.querySelector('[aria-label="Source: Tasks"]')).not.toBeNull();
+});

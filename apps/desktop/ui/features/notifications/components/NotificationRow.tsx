@@ -1,3 +1,4 @@
+import { NotificationSourceToken } from './NotificationSourceToken.js';
 import { shortAgo, type NotificationView } from '../model/notification-types.js';
 
 interface NotificationRowProps {
@@ -28,12 +29,12 @@ export function NotificationRow({ view, dense = false, onOpen, onDismiss }: Noti
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className={`truncate text-[12.5px] ${strong} ${view.unread ? 'font-semibold' : 'font-medium'}`}>{view.title}</span>
-            <span className="shrink-0 text-[10.5px] text-muted-foreground">{view.sourceLabel}</span>
             {view.resolved && <span className="shrink-0 text-[10.5px] text-muted-foreground">Resolved</span>}
           </span>
           <span className={`mt-0.5 block text-[11.5px] text-muted-foreground ${dense ? 'truncate' : 'line-clamp-2'}`}>{view.headline}</span>
         </span>
         <span className="shrink-0 text-[11px] text-muted-foreground">{shortAgo(view.occurredAtMs)}</span>
+        <NotificationSourceToken label={view.sourceLabel} />
         {view.action && (
           <span className={`shrink-0 rounded-sm border border-border bg-card px-2.5 py-1 text-[11.5px] font-medium group-hover:bg-muted ${strong}`}>
             {view.action.label}

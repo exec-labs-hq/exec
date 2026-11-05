@@ -35,3 +35,28 @@ export const getLocalHostname = (): Promise<string> =>
     ? Promise.resolve('Abduls-MacBook-Pro.local')
     : invokeFinite<string>('get_local_hostname').catch(() => 'Abduls-MacBook-Pro.local');
 
+
+/** Memory and CPU of Exec and everything it started. `null` where the host cannot report it. */
+export interface ProcessResources {
+  rssBytes: number;
+  cpuPercent: number;
+  processCount: number;
+  top: { name: string; rssBytes: number }[];
+}
+
+export const getProcessResources = (): Promise<ProcessResources | null> =>
+  isBrowserPreview
+    ? Promise.resolve({
+      rssBytes: 1_240_000_000,
+      cpuPercent: 6.4,
+      processCount: 9,
+      top: [{ name: 'Exec', rssBytes: 610_000_000 }, { name: 'codex', rssBytes: 320_000_000 }],
+    })
+    : invokeFinite<ProcessResources | null>('get_process_resources');
+
+/** Whether this host can hold off idle sleep. False in the browser preview and off macOS. */
+export const keepAwakeSupported = (): Promise<boolean> =>
+  isBrowserPreview ? Promise.resolve(false) : invokeFinite<boolean>('keep_awake_supported').catch(() => false);
+
+export const setKeepAwake = (active: boolean): Promise<boolean> =>
+  isBrowserPreview ? Promise.resolve(false) : invokeFinite<boolean>('set_keep_awake', { active });

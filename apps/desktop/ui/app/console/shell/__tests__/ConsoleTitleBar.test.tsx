@@ -31,6 +31,7 @@ function defaultProps(overrides?: Partial<ConsoleTitleBarProps>): ConsoleTitleBa
     showFilesPanelToggle: false,
     filesPanelOpen: false,
     onToggleFilesPanel: vi.fn(),
+    workingAgents: 0,
     notificationsActive: false,
     onOpenNotifications: vi.fn(),
     themeMode: 'dark',

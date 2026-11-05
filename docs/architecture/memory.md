@@ -42,6 +42,11 @@ It reads no database, and codes the interface has no words for are withheld.
 - `memory_trajectory_get` and `memory_trajectory_list` carry each chat's state.
 `memory_chat_processing` answers for up to 100 chats and is what a screen polls, only while a chat on it is waiting or processing.
 `memory_trajectory_process` and `memory_trajectory_skip` answer with the chat's new state, and return it unchanged when they would do nothing, so no screen has to guess an outcome.
+- The free filter treats a person's own ask to keep something ("remember", "from now on", "always", "never", "next time") as a signal.
+Such a chat qualifies with just the ask and an answer, so a short chat is no longer turned away as too small.
+An ask the agent already saved with `memory_remember` nets to zero, so it is not queued again.
+- The throttle on re-processing (one hour and six new messages) protects paid classifier calls.
+A chat the free filter turned away (`scan_points = 0`) never reached one, so new messages earn it another free look once the chat is quiet.
 - The background sweep looks at a bounded window of chats, so its query leaves out chats that are judged and unchanged.
 Otherwise they would fill the window and older unprocessed chats would never be reached.
 - The Processing view lists chats that need attention, are in progress or are waiting, attention first, plus recently finished chats.
