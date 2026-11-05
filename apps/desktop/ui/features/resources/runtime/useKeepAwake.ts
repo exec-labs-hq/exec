@@ -3,6 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { keepAwakeSupported, setKeepAwake } from '../../../platform/tauri/app.js';
 import { KEEP_AWAKE_STORAGE_KEY, parseKeepAwakeMode, shouldStayAwake, type KeepAwakeMode } from '../model/keep-awake.js';
 
+/** Re-asserts a hold that macOS or a crash ended, the way Orca retries its assertion. */
+const REASSERT_MS = 30_000;
+
 function readMode(): KeepAwakeMode {
   try {
     return parseKeepAwakeMode(window.localStorage.getItem(KEEP_AWAKE_STORAGE_KEY));
@@ -13,7 +16,8 @@ function readMode(): KeepAwakeMode {
 
 /**
  * Owns the person's keep-awake choice and mirrors the derived on/off to the native side.
- * The native call is idempotent, and a failed call only means the Mac sleeps as it would anyway.
+ * `active` is what the native side reports it is holding, not what was asked for, so the
+ * indicator never claims a hold that failed to start.
  */
 export function useKeepAwake(workingAgents: number): {
   supported: boolean;
@@ -23,7 +27,8 @@ export function useKeepAwake(workingAgents: number): {
 } {
   const [supported, setSupported] = useState(false);
   const [mode, setModeState] = useState<KeepAwakeMode>(readMode);
-  const active = supported && shouldStayAwake(mode, workingAgents);
+  const [held, setHeld] = useState(false);
+  const wanted = supported && shouldStayAwake(mode, workingAgents);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,8 +37,18 @@ export function useKeepAwake(workingAgents: number): {
   }, []);
 
   useEffect(() => {
-    if (supported) void setKeepAwake(active).catch(() => undefined);
-  }, [supported, active]);
+    if (!supported) return undefined;
+    let cancelled = false;
+    const apply = (): void => {
+      void setKeepAwake(wanted)
+        .then((value) => { if (!cancelled) setHeld(value); })
+        .catch(() => { if (!cancelled) setHeld(false); });
+    };
+    apply();
+    if (!wanted) return () => { cancelled = true; };
+    const timer = setInterval(apply, REASSERT_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [supported, wanted]);
 
   const setMode = useCallback((next: KeepAwakeMode) => {
     setModeState(next);
@@ -44,5 +59,5 @@ export function useKeepAwake(workingAgents: number): {
     }
   }, []);
 
-  return { supported, mode, active, setMode };
+  return { supported, mode, active: wanted && held, setMode };
 }

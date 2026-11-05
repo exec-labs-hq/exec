@@ -59,16 +59,20 @@ fn parse_rows(output: &str) -> Vec<Row> {
         .collect()
 }
 
-/// Exec's own binaries (the app, its daemons and helpers). They are walked through, because the
-/// agents they start live beneath them, but never counted: the figure is what agents use.
+/// Exec's own binaries (the app, execd, memoryd and the other `exec-*` services).
 fn is_exec_owned(name: &str, own_name: &str) -> bool {
-    name == own_name
-        || name.eq_ignore_ascii_case("exec")
-        || name.to_ascii_lowercase().starts_with("exec-")
+    let lower = name.to_ascii_lowercase();
+    name == own_name || lower == "exec" || lower == "execd" || lower.starts_with("exec-")
 }
 
-/// Sums the agent processes under `root`. Pure so the tree walk is testable without a process table.
-fn summarize(rows: &[Row], root: u32, own_name: &str) -> ProcessResources {
+/// Sums the agent processes under `root`. `infrastructure` holds Exec's own helper pids that carry
+/// no Exec-looking name (the Harness Host runs as `node`). Pure so the tree walk is testable without a process table.
+fn summarize(
+    rows: &[Row],
+    root: u32,
+    own_name: &str,
+    infrastructure: &HashSet<u32>,
+) -> ProcessResources {
     let mut children: HashMap<u32, Vec<&Row>> = HashMap::new();
     for row in rows {
         children.entry(row.ppid).or_default().push(row);
@@ -78,7 +82,8 @@ fn summarize(rows: &[Row], root: u32, own_name: &str) -> ProcessResources {
     let mut members: Vec<&Row> = Vec::new();
     while let Some(pid) = queue.pop() {
         if let Some(row) = rows.iter().find(|row| row.pid == pid) {
-            if pid != root && !is_exec_owned(&row.name, own_name) {
+            if pid != root && !infrastructure.contains(&pid) && !is_exec_owned(&row.name, own_name)
+            {
                 members.push(row);
             }
         }
@@ -104,21 +109,45 @@ fn summarize(rows: &[Row], root: u32, own_name: &str) -> ProcessResources {
     }
 }
 
-/// Reads the process table with a fixed argument list (no shell). Unsupported hosts return `None`.
+/// Runs `ps` with a fixed argument list (no shell) and returns its pid and output.
+fn run_ps(columns: &str) -> Option<(u32, String)> {
+    let child = std::process::Command::new("ps")
+        .args(["-axo", columns])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let pid = child.id();
+    let output = child.wait_with_output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| (pid, String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
+/// The Harness Host is the one Exec process that is just `node` (or `tsx`), found by its entry file.
+fn harness_host_pids(commands: &str) -> HashSet<u32> {
+    commands
+        .lines()
+        .filter(|line| line.contains("harness-host/main"))
+        .filter_map(|line| line.split_whitespace().next()?.parse().ok())
+        .collect()
+}
+
+/// Reads the process table. Unsupported hosts return `None`.
 #[tauri::command]
 pub async fn get_process_resources() -> Option<ProcessResources> {
     tauri::async_runtime::spawn_blocking(|| {
         if !cfg!(unix) {
             return None;
         }
-        let output = std::process::Command::new("ps")
-            .args(["-axo", "pid=,ppid=,rss=,pcpu=,comm="])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let rows = parse_rows(&String::from_utf8_lossy(&output.stdout));
+        let (ps_pid, table) = run_ps("pid=,ppid=,rss=,pcpu=,comm=")?;
+        let (commands_pid, commands) = run_ps("pid=,command=")?;
+        // The two `ps` runs measure themselves; they are never an agent's work.
+        let mut infrastructure = harness_host_pids(&commands);
+        infrastructure.extend([ps_pid, commands_pid]);
+        let rows = parse_rows(&table);
         let own_name = std::env::current_exe()
             .ok()
             .and_then(|path| {
@@ -126,7 +155,12 @@ pub async fn get_process_resources() -> Option<ProcessResources> {
                     .map(|name| name.to_string_lossy().into_owned())
             })
             .unwrap_or_default();
-        Some(summarize(&rows, std::process::id(), &own_name))
+        Some(summarize(
+            &rows,
+            std::process::id(),
+            &own_name,
+            &infrastructure,
+        ))
     })
     .await
     .ok()
@@ -152,11 +186,37 @@ mod tests {
                13    12   500  0.5 /bin/zsh\n\
                99     1  9000  9.0 /usr/bin/other\n",
         );
-        let total = summarize(&rows, 10, "app-native");
+        let total = summarize(&rows, 10, "app-native", &HashSet::new());
         assert_eq!(total.process_count, 2);
         assert_eq!(total.rss_bytes, 2500 * 1024);
         assert!((total.cpu_percent - 2.5).abs() < 1e-9);
         assert_eq!(total.top[0].name, "codex");
+    }
+
+    #[test]
+    fn leaves_out_execd_the_harness_host_and_ps_but_counts_what_agents_run() {
+        let rows = parse_rows(
+            "  10     1  1000  1.0 /Applications/Exec.app/app-native\n\
+               11    10  3000  1.0 /Applications/Exec.app/execd\n\
+               12    11  9000  2.0 /usr/local/bin/node\n\
+               13    12  8000  3.0 /usr/local/bin/node\n\
+               14    13  6000  6.0 /usr/local/bin/claude\n\
+               15    11   500  0.5 /bin/zsh\n\
+               16    10   200  0.0 /bin/ps\n",
+        );
+        let infrastructure = HashSet::from([12, 13, 16]);
+        let total = summarize(&rows, 10, "app-native", &infrastructure);
+        let names: Vec<_> = total.top.iter().map(|usage| usage.name.as_str()).collect();
+        assert_eq!(names, ["claude", "zsh"]);
+        assert_eq!(total.rss_bytes, 6500 * 1024);
+    }
+
+    #[test]
+    fn finds_the_harness_host_wrapper_and_its_node_by_entry_file() {
+        let pids = harness_host_pids(
+            "  5 node /x/.bin/tsx src/harness-host/main.ts\n  6 /usr/bin/node --import l src/harness-host/main.ts\n  7 node other.js\n",
+        );
+        assert_eq!(pids, HashSet::from([5, 6]));
     }
 
     #[test]
