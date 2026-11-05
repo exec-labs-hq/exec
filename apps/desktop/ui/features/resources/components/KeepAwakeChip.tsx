@@ -11,8 +11,8 @@ export function KeepAwakeChip({ workingAgents }: { workingAgents: number }): Rea
   const { supported, mode, active, setMode } = useKeepAwake(workingAgents);
   const [open, setOpen] = useState(false);
   if (!supported) return null;
-  const status = `${keepAwakeLabel(mode)} \u00b7 ${active ? 'Active' : 'Inactive'}`;
-  const label = `${KEEP_AWAKE_TITLE}, ${status}`;
+  const status = `${keepAwakeLabel(mode)}, ${active ? 'active' : 'inactive'}`;
+  const label = `${KEEP_AWAKE_TITLE}: ${status}`;
   return (
     <Popover label={KEEP_AWAKE_TITLE} isOpen={open} onOpenChange={setOpen} isModal={false}
       width="16rem" placement="below" alignment="end" hasCloseButton={false} style={{ padding: 0 }}
