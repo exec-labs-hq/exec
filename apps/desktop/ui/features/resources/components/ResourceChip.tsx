@@ -15,7 +15,7 @@ export function ResourceChip(): React.JSX.Element | null {
   const usage = resources ?? { rssBytes: 0, cpuPercent: 0, processCount: 0, top: [] };
   const memory = formatBytes(usage.rssBytes);
   return (
-    <Popover label="Agent resource usage" isOpen={open} onOpenChange={setOpen} isModal={false}
+    <Popover label="Agent resources" isOpen={open} onOpenChange={setOpen} isModal={false}
       width="16rem" placement="below" alignment="end" hasCloseButton={false} style={{ padding: 0 }}
       className="overflow-hidden rounded-card border border-border-strong bg-floating-panel shadow-floating"
       content={(
@@ -45,7 +45,7 @@ export function ResourceChip(): React.JSX.Element | null {
           </p>
         </div>
       )}>
-      <button type="button" aria-label={`Agent resource usage, ${memory} memory`}
+      <button type="button" aria-label={`Agent resources, ${memory} memory`}
         className={`flex h-6 items-center gap-1 rounded-sm px-1.5 text-[11px] font-medium tabular-nums transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${open ? 'bg-muted text-foreground' : TONE[memoryTone(usage.rssBytes)]}`}>
         <Cpu className="size-3" aria-hidden="true" />
         {memory}

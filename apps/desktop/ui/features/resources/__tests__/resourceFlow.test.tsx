@@ -18,7 +18,7 @@ import { ResourceChip } from '../components/ResourceChip.js';
 let root: Root;
 let host: HTMLDivElement;
 let visibility = 'visible';
-const label = () => host.querySelector('button[aria-label^="Agent resource usage"]')?.getAttribute('aria-label');
+const label = () => host.querySelector('button[aria-label^="Agent resources"]')?.getAttribute('aria-label');
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(async () => {
@@ -39,13 +39,13 @@ afterEach(async () => {
 });
 
 test('an agent process appears, is counted, and the chip drops when it exits', async () => {
-  expect(label()).toBe('Agent resource usage, 0 MB memory');
+  expect(label()).toBe('Agent resources, 0 MB memory');
   native.next = () => sample(320, 2);
   await tick(5000);
-  expect(label()).toBe('Agent resource usage, 320 MB memory');
+  expect(label()).toBe('Agent resources, 320 MB memory');
   native.next = () => sample(0, 0);
   await tick(5000);
-  expect(label()).toBe('Agent resource usage, 0 MB memory');
+  expect(label()).toBe('Agent resources, 0 MB memory');
 });
 
 test('a failed or unsupported sample keeps the last good reading', async () => {
@@ -53,10 +53,10 @@ test('a failed or unsupported sample keeps the last good reading', async () => {
   await tick(5000);
   native.next = () => { throw new Error('ps failed'); };
   await tick(5000);
-  expect(label()).toBe('Agent resource usage, 500 MB memory');
+  expect(label()).toBe('Agent resources, 500 MB memory');
   native.next = () => null;
   await tick(5000);
-  expect(label()).toBe('Agent resource usage, 500 MB memory');
+  expect(label()).toBe('Agent resources, 500 MB memory');
 });
 
 test('a hidden window stops sampling and resumes when visible again', async () => {

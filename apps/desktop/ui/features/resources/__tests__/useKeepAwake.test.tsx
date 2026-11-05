@@ -52,6 +52,7 @@ test('hidden entirely where the host cannot keep itself awake', async () => {
 });
 
 test('Off never holds, even while agents work', async () => {
+  window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, 'off');
   await show(5);
   expect(native.held).toBe(false);
   expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: Off, inactive');
@@ -109,10 +110,18 @@ test('a native failure shows inactive instead of claiming a hold', async () => {
   expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: On, inactive');
 });
 
-test('a corrupted stored value starts at Off', async () => {
+test('with nothing chosen it starts on Agent: holds while agents work, not otherwise', async () => {
+  await show(0);
+  expect(native.held).toBe(false);
+  expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: Agent, inactive');
+  await show(4);
+  expect(native.held).toBe(true);
+});
+
+test('a corrupted stored value also starts on Agent', async () => {
   window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, 'banana');
   await show(4);
-  expect(native.held).toBe(false);
+  expect(native.held).toBe(true);
 });
 
 function KEY(): string { return KEEP_AWAKE_STORAGE_KEY; }

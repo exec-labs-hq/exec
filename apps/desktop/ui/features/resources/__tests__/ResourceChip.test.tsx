@@ -26,5 +26,5 @@ afterEach(async () => {
 
 test('the chip is always on screen, reading 0 MB before any agent process exists', async () => {
   await act(async () => root.render(<ResourceChip />));
-  expect(host.querySelector('button[aria-label="Agent resource usage, 0 MB memory"]')).not.toBeNull();
+  expect(host.querySelector('button[aria-label="Agent resources, 0 MB memory"]')).not.toBeNull();
 });

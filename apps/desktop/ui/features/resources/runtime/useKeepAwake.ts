@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { keepAwakeSupported, setKeepAwake } from '../../../platform/tauri/app.js';
-import { KEEP_AWAKE_STORAGE_KEY, parseKeepAwakeMode, shouldStayAwake, type KeepAwakeMode } from '../model/keep-awake.js';
+import { DEFAULT_KEEP_AWAKE_MODE, KEEP_AWAKE_STORAGE_KEY, parseKeepAwakeMode, shouldStayAwake, type KeepAwakeMode } from '../model/keep-awake.js';
 
 /** Re-asserts a hold that macOS or a crash ended, the way Orca retries its assertion. */
 const REASSERT_MS = 30_000;
@@ -10,7 +10,7 @@ function readMode(): KeepAwakeMode {
   try {
     return parseKeepAwakeMode(window.localStorage.getItem(KEEP_AWAKE_STORAGE_KEY));
   } catch {
-    return 'off';
+    return DEFAULT_KEEP_AWAKE_MODE;
   }
 }
 
