@@ -1,6 +1,6 @@
 //! Keeps the Mac from idle-sleeping while the person asks for it (for example during agent runs).
 //!
-//! The assertion is a `caffeinate` child tied to Exec's own pid with `-w`, so it ends by itself if
+//! The assertion is a `/usr/bin/caffeinate` child (`-i` idle sleep, `-s` system sleep on AC power) tied to Exec's own pid with `-w`, so it ends by itself if
 //! Exec crashes or is force-quit. Arguments are a fixed list; no shell is involved.
 
 use std::process::{Child, Command, Stdio};
@@ -13,8 +13,8 @@ fn spawn_assertion() -> Option<Child> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    Command::new("caffeinate")
-        .args(["-i", "-w", &std::process::id().to_string()])
+    Command::new("/usr/bin/caffeinate")
+        .args(["-i", "-s", "-w", &std::process::id().to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

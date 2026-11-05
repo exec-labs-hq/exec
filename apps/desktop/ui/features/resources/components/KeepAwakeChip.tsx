@@ -1,5 +1,5 @@
 import { Popover } from '@astryxdesign/core/Popover';
-import { Eye } from 'lucide-react';
+import { Coffee } from 'lucide-react';
 import { useState } from 'react';
 
 import { KEEP_AWAKE_OPTIONS } from '../model/keep-awake.js';
@@ -26,10 +26,10 @@ export function KeepAwakeChip({ workingAgents }: { workingAgents: number }): Rea
           ))}
         </div>
       )}>
-      <button type="button"
+      <button type="button" title={`Keep computer awake: ${active ? 'on' : 'off'}. Closing the lid still sleeps the Mac.`}
         aria-label={active ? 'Keep computer awake, active' : 'Keep computer awake'}
         className={`relative flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${open ? 'bg-muted text-foreground' : active ? 'text-foreground' : 'text-muted-foreground'}`}>
-        <Eye className="size-3.5" aria-hidden="true" />
+        <Coffee className="size-3.5" aria-hidden="true" />
         {active && <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />}
       </button>
     </Popover>
