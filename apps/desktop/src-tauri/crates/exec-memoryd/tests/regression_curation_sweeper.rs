@@ -120,3 +120,58 @@ fn project_only_completion_hint_skips_ambiguous_active_trajectories() {
         .unwrap();
     assert_eq!(hinted, 0);
 }
+
+fn say(
+    conn: &mut rusqlite::Connection,
+    project: &str,
+    sequence: i64,
+    role: &str,
+    text: &str,
+    at: i64,
+) {
+    ingest_single_event(
+        conn,
+        &IngestEventEnvelope {
+            harness_id: "codex".into(),
+            native_session_id: "asked-session".into(),
+            logical_key: format!("event-{sequence}"),
+            event_kind: "message".into(),
+            sequence,
+            occurred_at: at,
+            role: Some(role.into()),
+            tool_name: None,
+            content: Some(text.into()),
+            result_summary: None,
+            metadata: None,
+            workspace_root: None,
+            project_id: Some(project.into()),
+            outcome: None,
+        },
+        None,
+        "user",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_chat_the_free_filter_turned_away_is_looked_at_again_when_the_person_asks_to_remember() {
+    let mut conn = memory_v2::migrated_database();
+    let project = memory_v2::project(&conn, "proj_asked").project_id;
+    let start = Utc::now().timestamp() - 10_000;
+    say(&mut conn, &project, 0, "user", "hello", start);
+    say(&mut conn, &project, 1, "agent", "hi", start);
+    // Idle long enough, but too small and with no ask: turned away for free.
+    assert_eq!(sweep_once(&mut conn, start + 1_000).unwrap(), 0);
+
+    say(
+        &mut conn,
+        &project,
+        2,
+        "user",
+        "Remember that we use pnpm here",
+        start + 1_100,
+    );
+    say(&mut conn, &project, 3, "agent", "Noted", start + 1_100);
+    // Minutes later, not an hour and not six new messages.
+    assert_eq!(sweep_once(&mut conn, start + 2_200).unwrap(), 1);
+}

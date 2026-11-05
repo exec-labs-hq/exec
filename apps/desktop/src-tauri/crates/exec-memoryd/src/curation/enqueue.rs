@@ -166,10 +166,15 @@ fn select_candidates(
                AND ((completed_hint_at IS NOT NULL AND last_event_at <= ?1 - ?2)
                     OR last_event_at <= ?1 - ?3)
                AND (judged_at IS NULL OR (
-                    last_event_at > judged_at AND judged_at <= ?1 - ?5
-                    AND (SELECT COUNT(*) FROM trajectory_events e
-                         WHERE e.trajectory_id = t.id AND e.is_active = 1)
-                        - COALESCE(judged_event_count, 0) >= ?6))
+                    last_event_at > judged_at
+                    -- The throttle protects paid classifier calls. A chat the free filter
+                    -- turned away (scan_points = 0) never reached one, so new messages
+                    -- earn it another free look straight away.
+                    AND (scan_points = 0 OR (
+                        judged_at <= ?1 - ?5
+                        AND (SELECT COUNT(*) FROM trajectory_events e
+                             WHERE e.trajectory_id = t.id AND e.is_active = 1)
+                            - COALESCE(judged_event_count, 0) >= ?6))))
                AND NOT EXISTS (
                     SELECT 1 FROM sync_queue q WHERE q.subject_id = t.id
                       AND q.work_kind = 'curate_trajectory'

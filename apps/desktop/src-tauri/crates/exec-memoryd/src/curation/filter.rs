@@ -17,9 +17,12 @@ pub enum FilterResult {
 const MIN_EVENTS: usize = 6;
 const MIN_VISIBLE_EVENTS: usize = 3;
 const MIN_POINTS: i64 = 2;
+/// A person asking for something to be kept needs only the ask and an answer.
+const MIN_VISIBLE_EVENTS_WHEN_ASKED: usize = 2;
 
 pub fn evaluate(events: &[FilterEvent]) -> FilterResult {
-    if events.len() < MIN_EVENTS {
+    let asked = user_instructions(events);
+    if events.len() < MIN_EVENTS && asked == 0 {
         return FilterResult::Skip("too_small");
     }
     if !events
@@ -37,12 +40,17 @@ pub fn evaluate(events: &[FilterEvent]) -> FilterResult {
                 .is_some_and(|text| !text.trim().is_empty())
         })
         .count()
-        < MIN_VISIBLE_EVENTS
+        < if asked > 0 {
+            MIN_VISIBLE_EVENTS_WHEN_ASKED
+        } else {
+            MIN_VISIBLE_EVENTS
+        }
     {
         return FilterResult::Skip("not_enough_visible_events");
     }
 
     let mut points = 0;
+    points += asked * 2;
     points += failed_then_succeeded(events) * 2;
     points += user_corrections(events) * 2;
     points += repeated_tools_with_failures(events);
@@ -151,6 +159,36 @@ fn successful_memory_remembers(events: &[FilterEvent]) -> i64 {
         .count() as i64
 }
 
+/// Messages where the person states something to keep. The ask is the strongest signal a
+/// chat can carry and costs nothing to detect, so it never waits for a failure or a retry.
+fn user_instructions(events: &[FilterEvent]) -> i64 {
+    events
+        .iter()
+        .filter(|event| {
+            event.role.as_deref() == Some("user")
+                && event.content.as_deref().is_some_and(is_instruction)
+        })
+        .count()
+        .min(1) as i64
+}
+
+fn is_instruction(text: &str) -> bool {
+    let text = text.to_lowercase();
+    [
+        "remember",
+        "from now on",
+        "going forward",
+        "next time",
+        "in the future",
+        "for future",
+        "don't forget",
+        "always ",
+        "never ",
+    ]
+    .iter()
+    .any(|cue| text.contains(cue))
+}
+
 fn is_agent_role(role: &str) -> bool {
     matches!(role, "agent" | "assistant")
 }
@@ -188,5 +226,30 @@ mod tests {
             event("agent", None, "done"),
         ];
         assert_eq!(evaluate(&events), FilterResult::Points(2));
+    }
+
+    #[test]
+    fn a_short_chat_where_the_person_asks_to_remember_passes() {
+        let events = vec![
+            event("user", None, "Remember that we use pnpm here"),
+            event("agent", None, "Noted"),
+        ];
+        assert_eq!(evaluate(&events), FilterResult::Points(2));
+    }
+
+    #[test]
+    fn a_short_chat_without_an_ask_is_still_too_small() {
+        let events = vec![event("user", None, "hello"), event("agent", None, "hi")];
+        assert_eq!(evaluate(&events), FilterResult::Skip("too_small"));
+    }
+
+    #[test]
+    fn an_ask_the_agent_already_saved_does_not_queue_a_duplicate() {
+        let events = vec![
+            event("user", None, "Always run clippy before committing"),
+            event("tool", Some("memory_remember"), "success"),
+            event("agent", None, "Saved"),
+        ];
+        assert_eq!(evaluate(&events), FilterResult::Skip("insufficient_signal"));
     }
 }
