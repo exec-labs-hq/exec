@@ -3,7 +3,7 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Coffee } from 'lucide-react';
 import { useState } from 'react';
 
-import { KEEP_AWAKE_LID_NOTE, KEEP_AWAKE_OPTIONS, KEEP_AWAKE_TITLE, keepAwakeLabel } from '../model/keep-awake.js';
+import { KEEP_AWAKE_OPTIONS, KEEP_AWAKE_TITLE, keepAwakeLabel } from '../model/keep-awake.js';
 import { useKeepAwake } from '../runtime/useKeepAwake.js';
 
 /** Keep the computer awake: On, Agent (only while an agent works) or Off. */
@@ -35,7 +35,7 @@ export function KeepAwakeChip({ workingAgents }: { workingAgents: number }): Rea
           </div>
         </div>
       )}>
-      <Tooltip content={`${label}. ${KEEP_AWAKE_LID_NOTE}`} hasHoverIndication={false}>
+      <Tooltip content={`Keep awake: ${keepAwakeLabel(mode)}`} hasHoverIndication={false}>
         <button type="button" aria-label={label}
           className={`flex h-7 items-center gap-1 rounded-sm px-1.5 text-[11px] font-medium transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${open ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}>
           <Coffee className={`size-3.5 ${active ? 'text-foreground' : ''}`} aria-hidden="true" />
