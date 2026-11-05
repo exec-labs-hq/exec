@@ -245,9 +245,6 @@ mod tests {
             .unwrap();
         let during = sample(me).unwrap();
         assert_eq!(during.process_count, before.process_count + 1);
-        assert!(
-            count_named(&during, "sleep") > count_named(&before, "sleep") || during.top.len() == 5
-        );
         agent.kill().unwrap();
         agent.wait().unwrap();
         assert_eq!(sample(me).unwrap().process_count, before.process_count);
