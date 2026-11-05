@@ -40,6 +40,7 @@ test('Loop Open workspace runs the explicit thread action around the underlying 
     root: { route: 'loops', routeState: { plansRoute: null }, homeDraft: {},
       currentUser: { id: 'user' }, workspace: { repositories: [], threads: [] } },
     shell: { navigate: vi.fn(), navigateExplicitly, runExplicitThreadAction },
+    lifecycle: { openTaskConversation: vi.fn() },
     workspace: {}, library: {}, workspaceCommands: { openThreadConversation },
   };
   try {

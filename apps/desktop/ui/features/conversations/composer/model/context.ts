@@ -1,3 +1,5 @@
+import { PASTED_TEXT_ATTACHMENT_NAME, type PromptPastedTextAttachment } from '../attachments/public.js';
+
 /**
  * Context a person attaches to a prompt, shown as chips above the composer.
  *
@@ -65,6 +67,11 @@ export interface ComposerContextItem {
   /** What is actually sent, ahead of the person's own words. Empty means the chip only labels structure. */
   text: string;
   glyph?: ComposerContextGlyph;
+  /**
+   * A long body sent as the existing pasted-text attachment instead of message text, so the transcript shows
+   * the normal attachment card and not a wall of text. Such an item leaves `text` empty.
+   */
+  pastedText?: string;
 }
 
 /** The message a submit actually carries: attachments first, then the ask. */
@@ -72,4 +79,11 @@ export function withContext(items: readonly ComposerContextItem[], typed: string
   const attached = items.map((item) => item.text).filter((text) => text !== '').join("\n\n---\n\n");
   if (attached === '') return typed;
   return typed ? `${attached}\n\n---\n\n${typed}` : attached;
+}
+
+/** The chips that carry a pasted body, as the attachments the send pipeline already knows. */
+export function contextPastedText(items: readonly ComposerContextItem[]): PromptPastedTextAttachment[] {
+  return items.flatMap((item) => item.pastedText
+    ? [{ kind: 'pasted-text' as const, id: item.id, name: PASTED_TEXT_ATTACHMENT_NAME, text: item.pastedText }]
+    : []);
 }

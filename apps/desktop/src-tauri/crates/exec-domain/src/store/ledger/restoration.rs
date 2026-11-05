@@ -44,6 +44,7 @@ impl Store {
             items,
             turns,
             tasks,
+            read_only: false,
         }))
     }
 
@@ -96,8 +97,11 @@ impl Store {
             return Err(LedgerError::UnknownConversation);
         };
 
-        let binding = conversation_binding_from_connection(&transaction, user_id, conversation_id)?
-            .ok_or(LedgerError::UnknownConversation)?;
+        // Archived Task history is readable; resume and warm admission use the
+        // stricter active-only lookup and still refuse it.
+        let (binding, read_only) =
+            conversation_history_binding_from_connection(&transaction, user_id, conversation_id)?
+                .ok_or(LedgerError::UnknownConversation)?;
         let items =
             conversation_timeline_tail_from_connection(&transaction, user_id, &binding.id, limit)?;
         let turns = match (items.first(), items.last()) {
@@ -113,11 +117,14 @@ impl Store {
         let tasks =
             conversation_subagent_tasks_from_connection(&transaction, user_id, &binding.id)?;
 
-        transaction.execute(
-            "UPDATE threads SET last_active_conversation_id = ?1 \
-             WHERE id = ?2 AND user_id = ?3",
-            params![conversation_id, thread_id, user_id],
-        )?;
+        // Reading archived history must not select it as the thread's restore target.
+        if !read_only {
+            transaction.execute(
+                "UPDATE threads SET last_active_conversation_id = ?1 \
+                 WHERE id = ?2 AND user_id = ?3",
+                params![conversation_id, thread_id, user_id],
+            )?;
+        }
         transaction.commit()?;
 
         Ok(ThreadConversationRestore {
@@ -125,6 +132,7 @@ impl Store {
             items,
             turns,
             tasks,
+            read_only,
         })
     }
 

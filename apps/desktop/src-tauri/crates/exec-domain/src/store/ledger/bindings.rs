@@ -74,6 +74,17 @@ impl Store {
         conversation_binding_from_connection(&guard, user_id, conversation_id)
     }
 
+    /// Binding for reading history, with archived Task history flagged read-only.
+    /// Never use this to admit new work: execution uses `active_conversation_binding`.
+    pub fn conversation_history_binding(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> Result<Option<(ConversationBinding, bool)>, LedgerError> {
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
+        conversation_history_binding_from_connection(&guard, user_id, conversation_id)
+    }
+
     /// Resolve a binding only while its thread is still eligible for new work.
     /// Archive close uses the broader binding lookup after changing the thread
     /// to `archiving`; every execution path uses this admission-aware lookup.

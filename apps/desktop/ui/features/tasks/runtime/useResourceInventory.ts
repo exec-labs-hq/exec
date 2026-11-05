@@ -9,8 +9,11 @@ export interface ResourceInventory {
   refresh: () => void;
 }
 
-/** Reads the native catalog each time the panel is shown, and on request. Never reveals anything. */
-export function useResourceInventory(port: PanelInventoryPort | undefined, shown: boolean): ResourceInventory {
+/**
+ * Reads the native catalog each time the panel is shown and whenever `version` changes (the chat saw a new
+ * result), so the list stays current without a refresh button. Never reveals anything.
+ */
+export function useResourceInventory(port: PanelInventoryPort | undefined, shown: boolean, version = ''): ResourceInventory {
   const [state, setState] = useState<Pick<ResourceInventory, 'items' | 'status' | 'truncated'>>({ items: [], status: 'idle' });
   const latest = useRef(port);
   latest.current = port;
@@ -34,6 +37,6 @@ export function useResourceInventory(port: PanelInventoryPort | undefined, shown
       () => { if (alive.current && token.current === mine) setState((previous) => ({ ...previous, status: 'failed' })); },
     );
   }, []);
-  useEffect(() => { if (shown) refresh(); }, [shown, refresh]);
+  useEffect(() => { if (shown) refresh(); }, [shown, version, refresh]);
   return { ...state, refresh };
 }

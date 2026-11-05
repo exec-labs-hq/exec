@@ -139,3 +139,38 @@ fn the_renderer_cannot_produce_personal_task_notices() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[test]
+fn a_personal_notice_resolves_to_its_owned_chat_conversation_even_when_archived() {
+    let (daemon, _root) = seeded();
+    daemon
+        .services
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO threads(id,repository_id,user_id,title,kind,last_active,created_at,updated_at,branch,worktree_path)
+               VALUES('chat-thread',NULL,'user-1','Chat','task',1,1,1,'','/tmp/chat-thread');
+             INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,state,created_at,updated_at,purpose,archived_at)
+               VALUES('chat-conversation','chat-thread','user-1','Chat','codex','generated','closed',1,1,'personal',90);
+             INSERT INTO notifications(id,user_id,organization_id,shape,source,kind,severity,dedupe_key,subject_kind,
+                                       subject_id,params,item_count,version,occurred_at_ms,observed_at_ms)
+               VALUES('notice-personal','user-1','','alert','personal','personal.work.needs_answer','action','p','decision','d',
+                      '{\"chatId\":\"chat-thread\"}',1,1,1,1);",
+        )
+        .unwrap();
+    let resolve = |user: &str| {
+        dispatch(
+            &daemon.services,
+            &context(user, None),
+            "exec_resolve_notification_target",
+            json!({ "notification_id": "notice-personal" }),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        resolve("user-1"),
+        json!({"kind":"personal_chat","chatId":"chat-thread","conversationId":"chat-conversation"})
+    );
+    assert_eq!(resolve("user-2")["kind"], "personal_index");
+}

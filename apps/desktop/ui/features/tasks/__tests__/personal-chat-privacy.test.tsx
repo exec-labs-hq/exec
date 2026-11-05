@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { PersonalResource, WorkerView } from '../../orchestration/public.js';
 import type { PersonalResourceOpenPort } from '../model/personal-types.js';
 import { SECRET, spilledDelegate } from '../model/__tests__/personal-fixtures.js';
-import { projectPersonalContent, serializePersonalContent } from '../model/personal-projection.js';
+import { projectPersonalContent } from '../model/personal-projection.js';
+import { serializePersonalContent } from '../model/personal-serialize.js';
 import { chatView, item, mountChat, personalRun, piDelegate, ports, worker } from './personal-chat-fixture.js';
 
 vi.mock('../../conversations/transcript/public.js', async () => (await import('./personal-chat-mocks.js')).transcriptMock());
@@ -53,18 +54,14 @@ test('S14: DOM, copy sources, export and notice text never contain tool, reasoni
   expect(state.host.textContent).toContain('Attachment brief.pdf');
   expect(state.host.querySelectorAll('[data-worker-id="w_a"]')).toHaveLength(1);
   expect(state.host.querySelectorAll('[data-result-id="res-1"]')).toHaveLength(1);
-  const copied = JSON.stringify(ports.copySources.mock.lastCall?.[0]);
-  expect(copied).not.toContain(SECRET);
-  expect(copied).toContain('Work: Comparison - Ready');
-  expect(copied).toContain('Result: Product comparison (Artifact, Saved)');
-  expect(copied).toContain('const answer = 42;');
   const content = projectPersonalContent(items, { conversationId: 'personal', run: personalRun([ready()]) });
   const exported = serializePersonalContent(content);
   const notice = serializePersonalContent(content.slice(-1));
   for (const text of [exported, notice]) { expect(text).not.toContain(SECRET); expect(text).not.toContain('w_foreign'); }
   expect(notice).toContain('"ok":true');
-  await act(async () => state.button('Copy conversation').click());
-  expect(ports.copy).toHaveBeenCalledOnce();
+  expect(state.host.textContent).not.toContain('Copy conversation');
+  // A reply is still streaming, so no reply carries the footer yet.
+  expect(state.host.querySelectorAll('[data-footer]')).toHaveLength(0);
 });
 
 test('the work group sits at the delegate result, between the surrounding messages', async () => {
@@ -112,7 +109,6 @@ test('a coordinator decision uses the transcript components, answers once and th
   await state.render();
   expect(state.host.querySelector('[aria-label="Answered decision"]')?.textContent).toContain('Blue');
   expect(state.host.textContent).not.toContain('Answer Which color?');
-  expect(JSON.stringify(ports.copySources.mock.lastCall?.[0])).toContain('Decision: Which color? - Blue');
 });
 
 test('attachments open through the existing transcript action', async () => {

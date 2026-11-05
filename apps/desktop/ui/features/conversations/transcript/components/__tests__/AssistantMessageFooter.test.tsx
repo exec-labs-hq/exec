@@ -188,3 +188,19 @@ test('selecting a terminal agent invokes onForkToTerminal callback', async () =>
     acceptsLaunchPrompt: true,
   });
 });
+
+test('a surface with no terminal offers only managed agents, and none at all hides the button', async () => {
+  await act(async () => {
+    root.render(<AssistantMessageFooter content="x" createdAt={1} onForkToManaged={mocks.onForkToManaged} />);
+  });
+  const button = host.querySelector('button[aria-label="Continue with agent"]') as HTMLButtonElement;
+  await act(async () => button.click());
+  const labels = Array.from(document.querySelectorAll('[role="menu"] p')).map((el) => el.textContent);
+  expect(labels).toContain('Managed agents');
+  expect(labels).not.toContain('Terminal agents');
+  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(2);
+  await act(async () => {
+    root.render(<AssistantMessageFooter content="x" createdAt={1} />);
+  });
+  expect(host.querySelector('button[aria-label="Continue with agent"]')).toBeNull();
+});

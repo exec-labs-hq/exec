@@ -20,6 +20,38 @@ pub fn conversation_binding_from_connection(
     Ok(binding)
 }
 
+/// History admission only: unlike the resume path above, an archived row is
+/// returned, flagged read-only, but only for an owned, visible Task conversation.
+/// Archived project conversations and hidden worker children stay refused.
+pub(super) fn conversation_history_binding_from_connection(
+    connection: &Connection,
+    user_id: &str,
+    conversation_id: &str,
+) -> Result<Option<(ConversationBinding, bool)>, LedgerError> {
+    let binding = connection
+        .query_row(
+            &format!(
+                "SELECT conversation.id, conversation.thread_id, conversation.title, \
+                        conversation.harness_id, conversation.native_session_id, \
+                        conversation.selected_model_id, conversation.adapter_version, \
+                        conversation.transcript_protocol, conversation.state, \
+                        conversation.last_sequence, conversation.created_at, \
+                        conversation.updated_at, conversation.archived_at IS NOT NULL \
+                 FROM conversations AS conversation \
+                 JOIN threads AS thread ON thread.id = conversation.thread_id \
+                 WHERE conversation.id = ?1 AND conversation.user_id = ?2 \
+                   AND conversation.deleted_at IS NULL \
+                   AND (conversation.archived_at IS NULL \
+                     OR (thread.kind = 'task' AND thread.deleted_at IS NULL AND {}))",
+                crate::store::tasks::VISIBLE_TASK_CONVERSATION_SQL
+            ),
+            params![conversation_id, user_id],
+            |row| Ok((binding_from_row(row)?, row.get::<_, bool>(12)?)),
+        )
+        .optional()?;
+    Ok(binding)
+}
+
 pub fn thread_last_active_binding_from_connection(
     connection: &Connection,
     user_id: &str,

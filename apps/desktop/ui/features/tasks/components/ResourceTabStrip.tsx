@@ -23,7 +23,7 @@ export function ResourceTabStrip({ entries, activeKey, mode, onSelect, onClose, 
   mode: 'docked' | 'replace';
   onSelect: (key: string) => void;
   onClose: (key: string) => void;
-  /** Hides the viewer and returns to chat. Never closes a resource. */
+  /** Leaves the viewer for the sidebar. Never closes a resource. */
   onHide: () => void;
 }): React.JSX.Element {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);

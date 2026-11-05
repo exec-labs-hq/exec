@@ -84,8 +84,10 @@ fn an_open_question_is_one_alert_that_dedupes_across_passes() {
     assert_eq!(partition, "");
     assert_eq!(group, "personal:thread-1");
     assert!(params.contains(&question) && params.contains("worker-a"));
-    // Ids and fixed copy only: nothing the worker said, and no path.
-    assert!(!params.contains("id_rsa") && !params.contains("/Users"));
+    // The words appear once, in the saved display. The banner never has them.
+    let display = DisplaySnapshot::from_saved(&params).unwrap();
+    assert!(display.inbox_body.contains("id_rsa"));
+    assert!(!display.native_body.contains("id_rsa") && !display.title.contains("id_rsa"));
 }
 
 #[test]

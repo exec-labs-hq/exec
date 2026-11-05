@@ -2,9 +2,11 @@
 //!
 //! Facts come straight from durable worker state, read and written in one
 //! transaction: an open question, a failed attempt, a finished result. Nothing
-//! is inferred from progress, and nothing a worker said reaches the inbox, only
-//! ids. Personal notices live in the local partition, like a person's own Loop
-//! notices, because a personal chat belongs to the person and not to a workspace.
+//! is inferred from progress. The chat's title and the question or summary are
+//! read bounded here and cleaned when the display is saved (`personal_display`),
+//! so a row can say what it is about. Personal notices live in the local
+//! partition, like a person's own Loop notices, because a personal chat belongs
+//! to the person and not to a workspace.
 //!
 //! A question alert is keyed on the question and a failure alert on the worker
 //! generation, so an answer, an expiry, a stop and a retry each end the alert
@@ -14,6 +16,7 @@
 use rusqlite::{Connection, TransactionBehavior};
 
 use super::super::{db_error, Store};
+use super::personal_display::{clean, task_title, BODY_MAX, TITLE_MAX};
 use super::reconciliation::reconcile_within;
 use super::NotificationWrite;
 
@@ -67,6 +70,12 @@ fn statement(
     }
 }
 
+/// The row's task name from cleaned candidates, so a name that cleans to
+/// nothing falls through to the next one.
+fn title_of(chat: &str, work: &str) -> String {
+    task_title(&clean(chat, TITLE_MAX), &clean(work, TITLE_MAX))
+}
+
 fn query(
     connection: &Connection,
     sql: String,
@@ -93,7 +102,9 @@ fn conditions(
     let mut open = query(
         connection,
         format!(
-            "SELECT thread.id,worker.id,question.message_id,question.created_at_ms {JOINS}
+            "SELECT thread.id,worker.id,question.message_id,question.created_at_ms,
+                    substr(chat.title,1,200),substr(worker.title,1,200),
+                    substr(question.text,1,600) {JOINS}
              JOIN orchestration_messages question ON question.run_id=worker.run_id
                AND question.from_worker_id=worker.id AND question.from_generation=worker.current_generation
              {OWNED} AND question.kind='question' AND question.from_kind='agent'
@@ -104,12 +115,16 @@ fn conditions(
         |row| {
             let (chat, worker, question): (String, String, String) =
                 (row.get(0)?, row.get(1)?, row.get(2)?);
+            let title = title_of(&row.get::<_, String>(4)?, &row.get::<_, String>(5)?);
+            let text = clean(&row.get::<_, String>(6)?, BODY_MAX);
             Ok(statement(
                 "personal.work.needs_answer",
                 question.clone(),
                 ("decision", question.clone()),
                 chat,
-                serde_json::json!({ "workId": worker, "decisionId": question }),
+                serde_json::json!({
+                    "workId": worker, "decisionId": question, "title": title, "question": text,
+                }),
                 row.get(3)?,
             ))
         },
@@ -117,7 +132,9 @@ fn conditions(
     let failed = query(
         connection,
         format!(
-            "SELECT thread.id,worker.id,worker.current_generation,COALESCE(attempt.ended_at_ms,worker.updated_at_ms)
+            "SELECT thread.id,worker.id,worker.current_generation,COALESCE(attempt.ended_at_ms,worker.updated_at_ms),
+                    substr(chat.title,1,200),substr(worker.title,1,200),
+                    attempt.failure_code
              {JOINS} {OWNED} AND attempt.state='failed' AND worker.state='failed'
              ORDER BY worker.id LIMIT ?2"
         ),
@@ -125,12 +142,14 @@ fn conditions(
         |row| {
             let (chat, worker, generation): (String, String, i64) =
                 (row.get(0)?, row.get(1)?, row.get(2)?);
+            let title = title_of(&row.get::<_, String>(4)?, &row.get::<_, String>(5)?);
+            let code: Option<String> = row.get(6)?;
             Ok(statement(
                 "personal.work.failed",
                 format!("{worker}:{generation}"),
                 ("work", worker.clone()),
                 chat,
-                serde_json::json!({ "workId": worker }),
+                serde_json::json!({ "workId": worker, "title": title, "failureCode": code }),
                 row.get(3)?,
             ))
         },
@@ -143,7 +162,9 @@ fn conditions(
     let ready = query(
         connection,
         format!(
-            "SELECT thread.id,worker.id,worker.current_generation,result.run_seq,result.created_at_ms
+            "SELECT thread.id,worker.id,worker.current_generation,result.run_seq,result.created_at_ms,
+                    substr(chat.title,1,200),substr(worker.title,1,200),
+                    substr(result.text,1,600)
              {JOINS}
              JOIN orchestration_messages result ON result.message_id=(
                SELECT message_id FROM orchestration_messages
@@ -160,12 +181,16 @@ fn conditions(
             let (chat, worker, generation, revision): (String, String, i64, i64) =
                 (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
             let result = format!("{worker}:{generation}:{revision}");
+            let title = title_of(&row.get::<_, String>(5)?, &row.get::<_, String>(6)?);
+            let text = clean(&row.get::<_, String>(7)?, BODY_MAX);
             Ok(statement(
                 "personal.work.ready",
                 result.clone(),
                 ("result", result.clone()),
                 chat,
-                serde_json::json!({ "workId": worker, "resultId": result }),
+                serde_json::json!({
+                    "workId": worker, "resultId": result, "title": title, "summary": text,
+                }),
                 row.get(4)?,
             ))
         },

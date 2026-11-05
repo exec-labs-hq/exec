@@ -7,13 +7,15 @@ import { emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/w
 import { openHarnessConversation } from '../../../platform/tauri/harness/conversations.js';
 import { archiveTaskConversation } from '../../../platform/tauri/harness/tasks.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
+import { isServiceError } from '../../../platform/tauri/client.js';
 import { archiveOutcomeUnknown, reconcileArchive } from '../runtime/task-archive-reconcile.js';
 import type { TaskState } from '../model/task-state.js';
 
 export interface TaskRuntimeNavigationPort {
   confirmLeave: () => Promise<boolean>;
   navigateAfterLeaveConfirmed: (route: string) => void;
-  withLeaveGuard: (action: () => void) => void;
+  /** Captured per open so a newer explicit navigation wins over a late completion. */
+  captureNavigation: () => { current: () => boolean };
   setActiveThreadId: Dispatch<SetStateAction<string | null>>;
   setRouteDirect: (route: string) => void;
 }
@@ -35,6 +37,9 @@ export interface TaskRuntimeStatePort {
   setTaskWorkspaceError: Dispatch<SetStateAction<string | null>>;
 }
 
+/** How a lookup-first open ended. Only 'unavailable' means the task cannot be shown. */
+export type TaskOpenOutcome = 'opened' | 'declined' | 'superseded' | 'unavailable' | 'failed';
+
 interface UseTaskRuntimeOptions {
   navigation: TaskRuntimeNavigationPort;
   task: TaskRuntimeStatePort;
@@ -50,7 +55,8 @@ export function useTaskRuntime({
   workspace,
 }: UseTaskRuntimeOptions): {
   archiveTask: (conversationId: string) => Promise<void>;
-  openTaskConversation: (conversationId: string) => void;
+  /** Resolves how the open ended; only a native-owned conversation is ever shown. */
+  openTaskConversation: (conversationId: string) => Promise<TaskOpenOutcome>;
 } {
   const archivingTasks = useRef(new Set<string>());
   const taskStateRef = useRef(task.taskState);
@@ -66,39 +72,55 @@ export function useTaskRuntime({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const openTaskConversationNow = useCallback((conversationId: string): void => {
-    if (archivingTasks.current.has(conversationId)
-      || !taskStateRef.current.tasks.some(item => item.conversationId === conversationId)) return;
-    task.activeTaskConversationRef.current = conversationId;
-    const currentThreadId = workspace.activeThreadIdRef.current;
-    if (currentThreadId) {
-      const pruned = pruneWorkspaceTabs(workspace.workspaceTabsRef.current, MAX_WORKSPACE_TABS);
-      workspace.workspaceTabsByThreadRef.current[currentThreadId] = pruned;
-      saveStoredWorkspaceTabs(currentThreadId, pruned);
+  const openSequence = useRef(0);
+  /**
+   * Native resolves ownership and archived state first, so list membership never decides.
+   * Every commit follows the lookup and the leave confirmation, and only if this is still
+   * the newest open for this account, mount and navigation intent.
+   */
+  const openTaskConversation = useCallback(async (conversationId: string): Promise<TaskOpenOutcome> => {
+    if (archivingTasks.current.has(conversationId)) return 'unavailable';
+    const listed = taskStateRef.current.tasks.some(item => item.conversationId === conversationId);
+    const intent = navigation.captureNavigation();
+    const sequence = ++openSequence.current;
+    const epoch = scopeEpoch.current;
+    const isCurrent = (): boolean => mounted.current && scopeEpoch.current === epoch
+      && openSequence.current === sequence && intent.current() && !archivingTasks.current.has(conversationId);
+    try {
+      let snapshot: HarnessConversationSnapshot;
+      try {
+        snapshot = await openHarnessConversation(conversationId);
+      } catch (error) {
+        if (!isCurrent()) return 'superseded';
+        const unavailable = isServiceError(error) && error.code === 'conversation_unavailable';
+        if (listed || !unavailable) task.setTaskWorkspaceError(errorMessage(error, "Couldn't open this task. Try again."));
+        return unavailable ? 'unavailable' : 'failed';
+      }
+      if (!isCurrent()) return 'superseded';
+      const mayLeave = await navigation.confirmLeave();
+      if (!isCurrent()) return 'superseded';
+      if (!mayLeave) return 'declined';
+      const currentThreadId = workspace.activeThreadIdRef.current;
+      if (currentThreadId) {
+        const pruned = pruneWorkspaceTabs(workspace.workspaceTabsRef.current, MAX_WORKSPACE_TABS);
+        workspace.workspaceTabsByThreadRef.current[currentThreadId] = pruned;
+        saveStoredWorkspaceTabs(currentThreadId, pruned);
+      }
+      task.activeTaskConversationRef.current = conversationId;
+      task.setActiveTaskConversationId(conversationId);
+      navigation.setActiveThreadId(null);
+      workspace.setWorkspaceTabs(emptyWorkspaceTabs());
+      task.setRestoredConversationSnapshots((current) => ({ ...current, [snapshot.binding.id]: snapshot }));
+      navigation.setRouteDirect('live');
+      // Native marks archived history read-only: it is shown, never warmed or resumed.
+      if (!snapshot.readOnly) warmManagedConversationWhenIdle(snapshot.binding.id);
+      return 'opened';
+    } catch (error) {
+      if (!isCurrent()) return 'superseded';
+      task.setTaskWorkspaceError(errorMessage(error));
+      return 'failed';
     }
-    task.setActiveTaskConversationId(conversationId);
-    navigation.setActiveThreadId(null);
-    workspace.setWorkspaceTabs(emptyWorkspaceTabs());
-    navigation.setRouteDirect('live');
-    void openHarnessConversation(conversationId).then((snapshot) => {
-      task.setRestoredConversationSnapshots((current) => ({
-        ...current,
-        [snapshot.binding.id]: snapshot,
-      }));
-      if (task.activeTaskConversationRef.current === conversationId) {
-        warmManagedConversationWhenIdle(snapshot.binding.id);
-      }
-    }).catch((error) => {
-      if (task.activeTaskConversationRef.current === conversationId) {
-        task.setTaskWorkspaceError(errorMessage(error));
-      }
-    });
   }, [navigation, task, warmManagedConversationWhenIdle, workspace]);
-
-  const openTaskConversation = useCallback((conversationId: string): void => {
-    if (archivingTasks.current.has(conversationId)) return;
-    navigation.withLeaveGuard(() => openTaskConversationNow(conversationId));
-  }, [navigation, openTaskConversationNow]);
 
   const archiveTask = useCallback(async (conversationId: string): Promise<void> => {
     if (archivingTasks.current.has(conversationId)

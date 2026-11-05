@@ -56,7 +56,8 @@ export function parsePanelState(raw: string | null): ResourcePanelState | null {
     }
     const activeKey = typeof data.activeKey === 'string' && seen.has(data.activeKey) ? data.activeKey : null;
     const width = typeof data.width === 'number' ? clampPreferredWidth(data.width) : PANEL_PREFERRED_WIDTH;
-    return { open: data.open === true && entries.length > 0, activeKey, entries, preferredWidth: width, notice: null };
+    // The sidebar overview is a complete view with no tabs, so a saved open sidebar stays open.
+    return { open: data.open === true, activeKey, entries, preferredWidth: width, notice: null };
   } catch {
     return null;
   }

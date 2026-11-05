@@ -57,6 +57,8 @@ mod turns;
 mod validation;
 
 #[cfg(test)]
+mod archived_history_tests;
+#[cfg(test)]
 mod harness_event_outbox_tests;
 #[cfg(test)]
 mod item_origin_tests;

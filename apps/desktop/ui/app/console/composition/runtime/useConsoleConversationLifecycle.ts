@@ -23,7 +23,7 @@ export function useConsoleConversationLifecycle({ conversation, root, shell, wor
     navigation: {
       confirmLeave: shell.confirmLeave,
       navigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
-      withLeaveGuard: shell.withLeaveGuard,
+      captureNavigation: shell.captureExplicitThreadAction,
       setActiveThreadId: workspace.setActiveThreadId,
       setRouteDirect: root.setRouteDirect,
     },

@@ -34,6 +34,7 @@ test('Plan and Loop user thread-open ports record explicit navigation while ordi
     root: { route: 'plans', routeState: { plansRoute: {} }, homeDraft: {},
       currentUser: { id: 'user' }, workspace: { repositories: [], threads: [] } },
     shell: { navigate, navigateExplicitly }, workspace: {}, library: {}, workspaceCommands: {},
+    lifecycle: { openTaskConversation: vi.fn() },
   };
   try {
     await act(async () => root.render(<ConsoleFeatureRoutes ports={ports as never} />));

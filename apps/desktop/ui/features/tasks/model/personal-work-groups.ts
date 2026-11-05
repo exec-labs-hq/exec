@@ -42,7 +42,7 @@ function row(worker: WorkerView, depth: number, questions: QuestionsByWorker, ta
   const ended = ENDED.has(worker.liveness) || worker.liveness === 'stopping';
   const label = personalWorkCopy(worker);
   const active = !['stopped', 'failed', 'stopping'].includes(worker.liveness);
-  return { workerId: canonicalId(worker.id), presentationId: worker.id, depth, title: worker.title,
+  return { workerId: canonicalId(worker.id), presentationId: worker.id, depth, title: worker.title, harnessId: worker.harnessId,
     label, tone: personalWorkTone(worker), cause: personalFailureCause(worker),
     canStop: active && (worker.liveness !== 'ready' || (worker.openQuestions ?? 0) > 0),
     canRetry: worker.liveness === 'stopped' || worker.liveness === 'failed',

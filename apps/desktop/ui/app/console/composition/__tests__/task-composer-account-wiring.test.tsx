@@ -60,7 +60,7 @@ function Console({ account }: { account: string }) {
     activateWorkspaceTab: vi.fn(), composerDockRef: { current: null }, composerDockInsets: null, promptTerminalAgents: [] };
   const shell = { navigate: vi.fn() };
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace } as never);
-  const ports = { composer, conversation, root, shell, workspace, home: {}, document: { documentAgent: agent, canvasAgent: agent },
+  const ports = { composer, conversation, root, shell, workspace, home: {}, lifecycle: { openTaskConversation: vi.fn() }, document: { documentAgent: agent, canvasAgent: agent },
     canvasComposer: {}, workspaceCommands: {}, taskPanel: { hideComposer: false, composerRightInset: 0 }, askAbout: { items: [], remove: () => undefined, clear: () => undefined, add: () => undefined } } as never;
   return <><ConsoleHomeRegion ports={ports} /><ConsoleComposerRegion ports={ports} /></>;
 }

@@ -23,7 +23,7 @@ interface LiveTaskChatRendererInput {
 }
 
 /** Keeps active task chat rendering aligned with the dock clearance. */
-export function useLiveTaskChatRenderer({ conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation }: LiveTaskChatRendererInput) {
+export function useLiveTaskChatRenderer({ conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation, askAbout }: LiveTaskChatRendererInput) {
   const onCompose = (conversationId: string) => (text: string) => {
     // Without `replace`, an unsent draft is kept and the text is only prefilled into an empty one.
     conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
@@ -78,6 +78,23 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
       onReconnect={async () => {
         await conversation.resumeManagedConversation(conversationId);
       }}
+      onFork={askAbout ? ({ harnessId, displayName, text }) => {
+        // Leaving the task can discard unsaved edits, so nothing changes until the shell's leave guard agrees.
+        shell.withLeaveGuard(() => {
+          // The prompt can stay open while another task is opened. A fork must never attach to that one.
+          if (root.taskRuntimeState.activeTaskConversationRef.current !== conversationId) return;
+          askAbout.startFork(harnessId, {
+            id: `fork:${crypto.randomUUID()}`,
+            label: 'Earlier task',
+            detail: `Continue this task with ${displayName}`,
+            text: '',
+            pastedText: text,
+          });
+          root.taskRuntimeState.activeTaskConversationRef.current = null;
+          root.taskRuntimeState.setActiveTaskConversationId(null);
+          conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+        });
+      } : undefined}
       onStartNewChat={() => {
         root.taskRuntimeState.activeTaskConversationRef.current = null;
         root.taskRuntimeState.setActiveTaskConversationId(null);

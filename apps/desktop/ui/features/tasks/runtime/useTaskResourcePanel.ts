@@ -18,10 +18,14 @@ export interface UseTaskResourcePanelInput {
 
 export interface TaskResourcePanelController {
   state: ResourcePanelState;
+  /** True when this chat's panel came back from saved state, so the person's own choice already exists. */
+  restored: boolean;
   openResource: (request: PersonalResourceOpenRequest) => void;
   show: () => void;
   hide: () => void;
   select: (key: string) => void;
+  /** Back to the task overview. Keeps every open resource. */
+  showOverview: () => void;
   retry: (key: string) => void;
   reopenBrowser: (key: string) => void;
   /** Resolves false, leaving the owning tab in place, when the viewer refuses to close. */
@@ -41,9 +45,8 @@ export interface TaskResourcePanelController {
  * different account or chat is a new instance and `alive` fences every late native reply from the old one.
  */
 export function useTaskResourcePanel({ accountId, conversationId, storage, resolver, closeGuard }: UseTaskResourcePanelInput): TaskResourcePanelController {
-  const [state, dispatch] = useReducer(resourcePanelReducer, undefined, () => (
-    accountId ? loadPanelState(storage, accountId, conversationId) : null
-  ) ?? initialPanelState);
+  const [saved] = useState(() => (accountId ? loadPanelState(storage, accountId, conversationId) : null));
+  const [state, dispatch] = useReducer(resourcePanelReducer, undefined, () => saved ?? initialPanelState);
   const stateRef = useRef(state);
   stateRef.current = state;
   const alive = useRef(true);
@@ -139,10 +142,12 @@ export function useTaskResourcePanel({ accountId, conversationId, storage, resol
 
   return {
     state,
+    restored: saved !== null,
     openResource,
     show: useCallback(() => dispatch({ type: 'show' }), []),
     hide: useCallback(() => dispatch({ type: 'hide' }), []),
     select: useCallback((key: string) => dispatch({ type: 'select', key }), []),
+    showOverview: useCallback(() => dispatch({ type: 'overview' }), []),
     retry: useCallback((key: string) => dispatch({ type: 'resolved', key, status: 'checking', tab: null }), []),
     reopenBrowser: useCallback((key: string) => dispatch({ type: 'reopenBrowser', key }), []),
     closeResource,

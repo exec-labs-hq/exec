@@ -13,7 +13,9 @@ impl Store {
     /// the fact changed, offered for delivery again.
     ///
     /// A resolved alert that becomes true again is reopened rather than
-    /// duplicated - the same problem returning is the same row.
+    /// duplicated - the same problem returning is the same row. A dismissal
+    /// answered the earlier statement, so a changed or returning statement is
+    /// shown again instead of staying hidden behind it.
     pub fn upsert_notification(
         &self,
         user_id: &str,
@@ -142,7 +144,8 @@ pub(in crate::store) fn upsert_within(
                    group_key = ?8, resolved_at_ms = NULL, \
                    version = version + CASE WHEN ?9 THEN 1 ELSE 0 END, \
                    delivered_at_ms = CASE WHEN ?9 THEN NULL ELSE delivered_at_ms END, \
-                   read_at_ms = CASE WHEN ?9 THEN NULL ELSE read_at_ms END \
+                   read_at_ms = CASE WHEN ?9 THEN NULL ELSE read_at_ms END, \
+                   dismissed_at_ms = CASE WHEN ?9 THEN NULL ELSE dismissed_at_ms END \
                  WHERE id = ?1",
                 params![
                     id,

@@ -8,6 +8,8 @@ export interface PersonalMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant';
   readonly text: string;
+  /** Unix seconds the message was saved, for the footer timestamp. */
+  readonly createdAt?: number;
   readonly attachments?: readonly PersonalAttachment[];
 }
 
@@ -47,6 +49,8 @@ export interface PersonalWorkRow {
   readonly presentationId: string;
   readonly depth: number;
   readonly title: string;
+  /** The coding agent running this worker, for its icon. Null when native did not say. */
+  readonly harnessId?: string | null;
   readonly label: string;
   readonly tone: PersonalTone;
   readonly cause: string | null;

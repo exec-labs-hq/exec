@@ -2,7 +2,7 @@ import { useUser } from '@clerk/react';
 import { beginRailResize } from '../../../components/layout/beginRailResize.js';
 import { RAIL_WIDTH } from '../../../components/layout/rail-width.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNotifications } from '../../notifications/public.js';
+import { openCount, useNotifications } from '../../notifications/public.js';
 import { useMemoryOverview } from '../../memory/public.js';
 import { DEFAULT_PANELS, type SidebarPanels, type SidebarProps } from './model.js';
 
@@ -118,7 +118,7 @@ export function useSidebarController({
   }, [onResizeWidth]);
 
   return {
-    attentionCount: notifications.openBySource.loops ?? 0,
+    attentionCount: openCount(notifications, 'loops'),
     memoryAttentionCount: memoryOverview?.pending_candidate_count ?? 0,
     openRepositoryTarget,
     paletteOpen,

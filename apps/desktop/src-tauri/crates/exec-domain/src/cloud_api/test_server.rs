@@ -54,6 +54,10 @@ impl Server {
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
+                // A client can refuse an oversized body after its headers; teardown must still join.
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 let Some(request) = read_request(&stream) else {
                     continue;
                 };
@@ -157,4 +161,33 @@ pub(super) fn response(status: &str, extra: &str, body: &[u8]) -> Vec<u8> {
 pub(super) fn declared_only(status: &str, declared: usize) -> Vec<u8> {
     format!("HTTP/1.1 {status}\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n")
         .into_bytes()
+}
+
+#[test]
+fn a_client_that_stops_reading_cannot_hold_server_teardown() {
+    use std::sync::mpsc;
+
+    let (writing, started) = mpsc::channel();
+    let server = Server::start(move |_, _| {
+        writing.send(()).unwrap();
+        Reply::Raw(vec![b'a'; 16 * 1024 * 1024])
+    });
+    let mut client = TcpStream::connect(server.base.trim_start_matches("http://")).unwrap();
+    client
+        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    let (done, finished) = mpsc::channel();
+    let teardown = thread::spawn(move || {
+        drop(server);
+        done.send(()).unwrap();
+    });
+    let bounded = finished.recv_timeout(Duration::from_secs(5)).is_ok();
+    // Release the blocked writer even on a regression, so a failing test leaves no thread behind.
+    drop(client);
+    teardown.join().unwrap();
+    assert!(
+        bounded,
+        "a stalled response held the server's teardown past its I/O budget"
+    );
 }

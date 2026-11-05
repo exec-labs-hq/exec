@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest';
 import type { DraftCloseChoice } from '../../studio/runtime/workspace-discard.js';
 import type { PanelLifecycle } from '../model/resource-panel-lifecycle.js';
 import { guards, owner } from './task-page-resource-state.js';
-import { canvasResolver, canvasTab, click, dirtyEditTab, h, panel, props, readyWith, render, resize, resolverFor, tabs, textarea, useTaskPageHarness, Viewer } from './task-page-resource-fixture.js';
+import { canvasResolver, canvasTab, click, dirtyEditTab, h, panel, props, readyWith, render, resize, resolverFor, tabs, textarea, toggleSidebar, useTaskPageHarness, Viewer } from './task-page-resource-fixture.js';
 
 vi.mock('../../studio/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.studioMock()));
 vi.mock('../../../components/navigation-guard/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.navigationGuardMock()));
@@ -57,10 +57,9 @@ test('the viewer has one compact row: no Resources or Ask about this chrome, Bac
   expect(panel()).toBeNull();
   expect(textarea()).toBe(area);
   expect(area.value).toBe('unsent draft');
-  expect(tabs()).toHaveLength(1);
 });
 
-test('an explicit Open and the Files control ask the host to hide both rails; resize and hide never do', async () => {
+test('an explicit Open and showing a hidden viewer ask the host to hide both rails; resize, hide and the overview never do', async () => {
   const onViewerOpened = vi.fn();
   await render(props({ onViewerOpened }));
   await click('open-foreign');
@@ -71,8 +70,15 @@ test('an explicit Open and the Files control ask the host to hide both rails; re
   await resize(1300);
   await click('Close viewer');
   expect(onViewerOpened).toHaveBeenCalledTimes(1);
-  await click('Files1');
+  await click('open-1');
   expect(onViewerOpened).toHaveBeenCalledTimes(2);
+  await toggleSidebar();
+  await toggleSidebar();
+  expect(onViewerOpened).toHaveBeenCalledTimes(3);
+  await click('Close viewer');
+  await toggleSidebar();
+  await toggleSidebar();
+  expect(onViewerOpened).toHaveBeenCalledTimes(3);
 });
 
 test('leaving the task settles canvases, asks about unsaved text, and allows when clean or after the owner is gone', async () => {

@@ -18,8 +18,8 @@ function rowLines(row: PersonalWorkRow): string[] {
 }
 
 /**
- * The one serializer for copy, export, notices and speech. It accepts only the
- * personal union and writes closed friendly copy for every non-message entry.
+ * Closed friendly copy for personal entries. It accepts only the personal union,
+ * and its only production reader is the fork history, which labels message speakers itself.
  */
 export function serializePersonalContent(content: readonly PersonalContent[]): string {
   return content.map((entry) => {

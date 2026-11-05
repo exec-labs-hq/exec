@@ -1,16 +1,18 @@
 /**
  * The inbox, as the interface understands it.
  *
- * The native layer stores kinds, ids, and counts. Every sentence a person reads
- * is built here, in one catalog, for the same reason the Loop reason codes are:
- * copy is not a migration, an unknown kind degrades to something honest instead
- * of showing its own name, and nothing internal can reach somebody's inbox.
+ * The native layer stores kinds, ids, counts, and a saved `display` snapshot of
+ * the sentences a person reads. This module turns a stored row into what a
+ * surface renders. `CATALOG` describes each kind's producer label, tone, action,
+ * and the fallback sentence for a row that has no saved snapshot. An unknown
+ * kind degrades to something honest instead of showing its own name, and
+ * nothing internal can reach somebody's inbox.
  *
- * A kind is described once. Adding a producer is an entry in `CATALOG` - not a
- * change to the bell, Home, the page, the counts, or the badge.
+ * Adding a producer is an entry in `CATALOG` - not a change to the bell, Home,
+ * the page, the counts, or the badge.
  */
 import type { StatusDotVariant } from '@astryxdesign/core/StatusDot';
-import type { Notification } from './contracts.js';
+import type { Notification, NotificationSummary } from './contracts.js';
 
 /** Legacy facade for notification protocol DTOs used by inbox presentation. */
 export type {
@@ -116,6 +118,37 @@ export interface NotificationView {
   source: string;
 }
 
+const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+
+/** The saved snapshot of what a person reads, written by the native layer. */
+function savedDisplay(params: NotificationParams): Record<string, unknown> | null {
+  const { display } = params;
+  return display && typeof display === 'object' ? (display as Record<string, unknown>) : null;
+}
+
+function titleOf(params: NotificationParams): string {
+  const display = savedDisplay(params);
+  const title =
+    text(display?.inboxTitle) ??
+    text(display?.title) ??
+    text(params.title) ??
+    text(params.loopName) ??
+    text(params.label);
+  return title?.trim() || 'Exec';
+}
+
+function headlineOf(
+  notification: Notification,
+  params: NotificationParams,
+  presentation: KindPresentation | undefined,
+): string {
+  const saved = text(savedDisplay(params)?.inboxBody);
+  if (saved !== undefined) return saved;
+  const issue = text(params.issue);
+  if (issue !== undefined) return [issue, text(params.next)].filter(Boolean).join(' ');
+  return presentation?.headline(notification, params) ?? 'Something needs a look';
+}
+
 /**
  * Present one notification.
  *
@@ -129,14 +162,11 @@ export function notificationView(notification: Notification): NotificationView {
     ? CATALOG[notification.kind]
     : undefined;
   const resolved = notification.resolvedAtMs !== null;
-  const display = params.display && typeof params.display === 'object' ? params.display as Record<string, unknown> : null;
-  const title = typeof display?.title === 'string' ? display.title : typeof params.title === 'string' ? params.title : typeof params.loopName === 'string' ? params.loopName : typeof params.label === 'string' ? params.label : 'Exec';
-  const body = typeof display?.inboxBody === 'string' ? display.inboxBody : typeof params.issue === 'string' ? [params.issue, typeof params.next === 'string' ? params.next : ''].filter(Boolean).join(' ') : presentation?.headline(notification, params) ?? 'Something needs a look';
   return {
     id: notification.id,
-    title: title.trim() || 'Exec',
-    headline: body,
-    sourceLabel: presentation?.sourceLabel ?? notification.source,
+    title: titleOf(params),
+    headline: headlineOf(notification, params, presentation),
+    sourceLabel: text(savedDisplay(params)?.label) ?? presentation?.sourceLabel ?? notification.source,
     tone: resolved ? 'neutral' : (presentation?.tone ?? 'accent'),
     action: presentation?.action?.(notification, params) ?? null,
     unread: notification.readAtMs === null && !resolved,
@@ -148,10 +178,17 @@ export function notificationView(notification: Notification): NotificationView {
   };
 }
 
-/** Sources present in a page, in a stable order, for the filter row. */
-export function sourcesOf(notifications: Notification[]): string[] {
-  const seen = new Set(notifications.map((notification) => notification.source));
-  return [...seen].sort((a, b) => a.localeCompare(b));
+/**
+ * How many conditions are open for a producer and the producers beneath it.
+ *
+ * `loops` includes `loops.engine`, matching how the native store filters a
+ * source, so a tab's count and its rows always agree.
+ */
+export function openCount(summary: NotificationSummary, source: string): number {
+  return Object.entries(summary.openBySource).reduce(
+    (total, [name, count]) => (name === source || name.startsWith(`${source}.`) ? total + count : total),
+    0,
+  );
 }
 
 /**
@@ -178,15 +215,19 @@ export function badgeLabel(unread: number): string | null {
   return unread > 9 ? '9+' : String(unread);
 }
 
-/** Relative, and short: an inbox is scanned, not read. */
+/**
+ * Relative, and short: an inbox is scanned, not read.
+ *
+ * Whole units only, rounded down, so "2h ago" never describes 1h 31m.
+ */
 export function shortAgo(atMs: number, nowMs: number = Date.now()): string {
-  const seconds = Math.max(0, Math.round((nowMs - atMs) / 1000));
+  const seconds = Math.max(0, Math.floor((nowMs - atMs) / 1000));
   if (seconds < 60) return 'just now';
-  const minutes = Math.round(seconds / 60);
+  const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
+  const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
+  const days = Math.floor(hours / 24);
   return days === 1 ? 'yesterday' : `${days}d ago`;
 }
 

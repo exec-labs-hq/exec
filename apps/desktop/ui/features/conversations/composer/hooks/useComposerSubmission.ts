@@ -2,8 +2,9 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react';
 
 import type { HarnessCommand, SessionReadyResult } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import { errorMessage } from '../../../../platform/tauri/operations.js';
-import { SEND_FAILURE_FALLBACK, withContext, type ComposerContextItem } from '../model/context.js';
+import { SEND_FAILURE_FALLBACK, contextPastedText, withContext, type ComposerContextItem } from '../model/context.js';
 import {
+  MAX_ATTACHMENTS,
   formatAttachmentDisplayForSubmit,
   formatAttachmentsForSubmit,
   formatPathAttachmentsForSubmit,
@@ -64,7 +65,7 @@ interface UseComposerSubmissionOptions {
 
 /** Delivers one composer attempt in the capture, terminal, command, then chat order. */
 export function useComposerSubmission({
-  attachments,
+  attachments: draftAttachments,
   captureMode,
   clearDraft,
   clearPendingSwitch,
@@ -104,10 +105,16 @@ export function useComposerSubmission({
   const sendComposer = async (draft: string): Promise<void> => {
     const typed = draft.trim();
     const withCtx = withContext(contextItems, typed);
+    // A chip's pasted body travels like a pasted draft attachment, ahead of the person's own.
+    const attachments = [...contextPastedText(contextItems), ...draftAttachments];
     const pathAttachmentText = formatPathAttachmentsForSubmit(attachments, withCtx);
     const pastedText = pastedTextAttachments(attachments);
     const displayText = formatAttachmentDisplayForSubmit(attachments, withCtx);
     if ((!pathAttachmentText && pastedText.length === 0) || submitting || isSubmitDisabled || (isUnavailable && !terminalDestination)) return;
+    if (attachments.length > MAX_ATTACHMENTS) {
+      setSendError({ message: `Attach up to ${MAX_ATTACHMENTS} files. Remove one and try again.`, text: draft });
+      return;
+    }
     if (!terminalAgent && !harnessId) return;
     if (terminalRequiresRepository) {
       setHomeNotice('terminal-repository-required');

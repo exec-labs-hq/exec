@@ -5,9 +5,17 @@ use crate::loops::sanitize::sanitize_error;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DisplaySnapshot {
+    /// The operating-system banner's title. Fixed copy, never a person's words.
     pub title: String,
     pub inbox_body: String,
     pub native_body: String,
+    /// The inbox row's own title when it differs from the banner's, such as the
+    /// name of the task the notice is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox_title: Option<String>,
+    /// The inbox row's state in a word or two, shown beside the producer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 impl DisplaySnapshot {
     pub fn from_saved(params: &str) -> Option<Self> {
@@ -69,6 +77,8 @@ pub(super) fn saved_params(write: &NotificationWrite) -> Result<String, String> 
         title: sanitize_error(&title, home.as_deref(), 120),
         inbox_body: sanitize_error(&body, home.as_deref(), 400),
         native_body: sanitize_error(&body, home.as_deref(), 120),
+        inbox_title: None,
+        label: None,
     };
     params["display"] =
         serde_json::to_value(display).map_err(|_| "Notification detail is invalid.")?;

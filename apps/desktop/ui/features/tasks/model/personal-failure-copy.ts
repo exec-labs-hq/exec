@@ -9,8 +9,9 @@ export function personalFailureCause(worker: WorkerView): string | null {
     case 'interrupted_before_start': return 'Exec restarted before this finished.';
     case 'agent_unavailable': return 'This agent is not available right now.';
     case 'dependency_failed': return worker.waitingOn?.title
-      ? `Could not start because ${worker.waitingOn.title} did not finish.`
-      : 'Could not start because earlier work did not finish.';
+      ? `${worker.waitingOn.title} did not finish, so this could not start.`
+      : 'Earlier work did not finish, so this could not start.';
+    case 'terminated_by_signal': return 'This was interrupted before it finished.';
     default: return worker.liveness === 'failed' ? 'Something went wrong. Try again.' : null;
   }
 }

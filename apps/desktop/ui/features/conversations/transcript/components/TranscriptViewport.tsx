@@ -11,6 +11,8 @@ interface TranscriptViewportProps {
   scrollRef: MutableRefObject<HTMLDivElement | null>;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
   scrollPaddingBottom: number;
+  /** Space a floating panel covers on the right. The scrollbar stays at the edge of the whole view. */
+  scrollPaddingRight?: number;
   resumeState?: 'resuming' | 'failed';
   onStartNewChat?: () => void;
   onCompose?: (prompt: string) => void;
@@ -43,6 +45,7 @@ export function TranscriptViewport({
   scrollRef,
   onScroll,
   scrollPaddingBottom,
+  scrollPaddingRight = 0,
   resumeState,
   onStartNewChat,
   onCompose,
@@ -74,7 +77,7 @@ export function TranscriptViewport({
       <div
         ref={scrollRef}
         className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto"
-        style={{ paddingBottom: scrollPaddingBottom }}
+        style={{ paddingBottom: scrollPaddingBottom, paddingRight: scrollPaddingRight }}
         aria-live="polite"
         onScroll={onScroll}
       >

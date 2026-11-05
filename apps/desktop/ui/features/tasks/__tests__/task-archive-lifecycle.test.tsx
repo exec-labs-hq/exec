@@ -24,7 +24,7 @@ function mount(confirmLeave = vi.fn(async () => true)) {
   } as unknown as TaskRuntimeStatePort;
   const navigation = {
     confirmLeave, navigate: vi.fn(), navigateAfterLeaveConfirmed: vi.fn(),
-    withLeaveGuard: vi.fn(), setActiveThreadId: vi.fn(), setRouteDirect: vi.fn(),
+    captureNavigation: () => ({ current: () => true }), setActiveThreadId: vi.fn(), setRouteDirect: vi.fn(),
   };
   let runtime!: ReturnType<typeof useTaskRuntime>;
   const root = createRoot(document.createElement('div'));
@@ -40,7 +40,8 @@ function mount(confirmLeave = vi.fn(async () => true)) {
       (task as { taskState: object }).taskState = { ...task.taskState, scopeId };
       await act(async () => root.render(<Harness />));
     },
-    archive: () => runtime.archiveTask('task-a'), open: () => runtime.openTaskConversation('task-a') };
+    archive: () => runtime.archiveTask('task-a'), open: () => act(async () => { await runtime.openTaskConversation('task-a'); }),
+    openPending: () => runtime.openTaskConversation('task-a') };
 }
 
 test('a refused leave prevents archiving the active task', async () => {
@@ -66,23 +67,23 @@ test('background task archive does not invoke the unrelated active surface guard
   } finally { await act(async () => view.root.unmount()); }
 });
 
-test('an earlier open callback cannot admit a task during or after its archive', async () => {
+test('an open waiting on leave confirmation cannot admit a task that starts archiving', async () => {
   let finish!: () => void;
+  let confirm!: (allowed: boolean) => void;
   archive.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
-  const view = mount();
+  const view = mount(vi.fn(() => new Promise<boolean>(resolve => { confirm = resolve; })));
   view.task.activeTaskConversationRef.current = 'task-b';
-  let open!: () => void;
-  view.navigation.withLeaveGuard.mockImplementation(action => { open = action; });
   await view.render();
   try {
-    view.open();
+    const opening = view.openPending();
+    await act(async () => { await Promise.resolve(); });
     let pending!: Promise<void>;
     await act(async () => { pending = view.archive(); });
-    await act(async () => open());
+    let outcome: unknown;
+    await act(async () => { confirm(true); outcome = await opening; });
+    expect(outcome).toBe('superseded');
     expect(view.task.setActiveTaskConversationId).not.toHaveBeenCalled();
     await act(async () => { finish(); await pending; });
-    await act(async () => open());
-    expect(view.task.setActiveTaskConversationId).not.toHaveBeenCalled();
     expect(view.task.activeTaskConversationRef.current).toBe('task-b');
   } finally { await act(async () => view.root.unmount()); }
 });
@@ -91,11 +92,10 @@ test('a failed archive releases admission so the task can be reopened', async ()
   archive.mockRejectedValueOnce(new Error('Unavailable'));
   const view = mount();
   view.task.activeTaskConversationRef.current = 'task-b';
-  view.navigation.withLeaveGuard.mockImplementation(action => action());
   await view.render();
   try {
     await act(async () => view.archive());
-    await act(async () => view.open());
+    await view.open();
     expect(view.task.setActiveTaskConversationId).toHaveBeenCalledWith('task-a');
     expect(view.task.activeTaskConversationRef.current).toBe('task-a');
   } finally { await act(async () => view.root.unmount()); }

@@ -17,6 +17,8 @@ interface ConsoleShellRegionProps {
 export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown, ports }: ConsoleShellRegionProps): React.JSX.Element {
   const { root, shell, workspace, lifecycle, document } = ports;
   const { route, routeState, themeMode, toggleTheme, taskRuntimeState } = root;
+  // A personal task has its own sidebar, so the title bar's right toggle drives it instead of the project's file rail.
+  const taskSidebar = routeState.isLive ? ports.taskPanel.sidebar : null;
   return (
     <>
       <ConsoleTitleBar
@@ -28,9 +30,10 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onBack={shell.goBack}
         onForward={shell.goForward}
         title={ports.composer.topBarFileName}
-        showFilesPanelToggle={routeState.isLive && workspace.activeThread !== null}
-        filesPanelOpen={workspace.showRight}
-        onToggleFilesPanel={() => workspace.showSidePanel('right', !workspace.rightPanel)}
+        showFilesPanelToggle={taskSidebar !== null || (routeState.isLive && workspace.activeThread !== null)}
+        filesPanelOpen={taskSidebar ? taskSidebar.open : workspace.showRight}
+        onToggleFilesPanel={taskSidebar ? taskSidebar.toggle : () => workspace.showSidePanel('right', !workspace.rightPanel)}
+        filesPanelLabel={taskSidebar ? 'Toggle task sidebar' : 'Toggle files panel'}
         notificationsActive={route === 'notifications'
           || (routeState.isSettingsRoute && settingsTabForRoute(route) === 'notifications')}
         onOpenNotifications={() => (

@@ -38,6 +38,8 @@ export interface TaskComposerRuntimeProps {
   onInvokeCommand: HarnessComposerProps['onInvokeCommand'];
   onInterrupt: HarnessComposerProps['onInterrupt'];
   onOpenAgentSettings: () => void;
+  /** The agent a fork chose for the next new task. The person can still change it in the composer. */
+  preferredHarnessId?: string | null;
   /** Removable chips the person attached (for example Ask about this). They send only with the person's own Send. */
   contextItems?: HarnessComposerProps['contextItems'];
   onRemoveContextItem?: HarnessComposerProps['onRemoveContextItem'];
@@ -80,20 +82,22 @@ export function TaskComposer({
   onInvokeCommand,
   onInterrupt,
   onOpenAgentSettings,
+  preferredHarnessId = null,
   contextItems,
   onRemoveContextItem,
   onContextCleared,
   onContextConsumed,
 }: TaskComposerProps): React.JSX.Element {
+  const readOnly = reuseActiveConversation && activeTaskSnapshot?.readOnly === true;
   const swarm = useConversationSwarm(
-    reuseActiveConversation ? activeTaskConversationId : null,
+    reuseActiveConversation && !readOnly ? activeTaskConversationId : null,
     accountId,
   );
   const activeHarnessId = reuseActiveConversation
     ? activeTaskSnapshot?.binding.harnessId ?? activeTaskReady?.binding.harnessId ?? null
     : layout === 'home'
       ? homeEntry?.agent.harnessId ?? null
-      : null;
+      : preferredHarnessId;
   const activeModelId = reuseActiveConversation
     ? activeTaskSnapshot?.binding.selectedModelId ?? activeTaskReady?.binding.modelId ?? null
     : layout === 'home'
@@ -108,7 +112,7 @@ export function TaskComposer({
 
   return (
     <HarnessComposer
-      swarm={swarm}
+      swarm={readOnly ? undefined : swarm}
       layout={layout}
       placeholder="What would you like to do?"
       activeHarnessId={activeHarnessId}
@@ -116,7 +120,7 @@ export function TaskComposer({
       activeConversationId={reuseActiveConversation ? activeTaskConversationId : null}
       isWorking={hasActiveTaskConversation
         && ['working', 'creating'].includes(activeTaskConversationState ?? '')}
-      isUnavailable={(!scopeId && !capturesRepositoryWork) || storageStalled || (hasActiveTaskConversation
+      isUnavailable={readOnly || (!scopeId && !capturesRepositoryWork) || storageStalled || (hasActiveTaskConversation
         && ((!activeTaskSnapshot && !activeTaskReady) || activeTaskConversationState === 'quarantined'))}
       onLoadModels={(harnessId) => onLoadModels(scopeId, harnessId)}
       onEnsureSession={(request) => onEnsureTaskSession(scopeId, request, reuseActiveConversation)}

@@ -23,9 +23,9 @@ pub async fn harness_conversation_snapshot(
         runtime
             .ensure_artifact_recovery()
             .map_err(|_| local_output_read_error())?;
-        let binding = runtime
+        let (binding, read_only) = runtime
             .store
-            .conversation_binding(&user_id, &conversation_id)
+            .conversation_history_binding(&user_id, &conversation_id)
             .map_err(ledger_error)?
             .ok_or(LedgerError::UnknownConversation)
             .map_err(ledger_error)?;
@@ -58,6 +58,7 @@ pub async fn harness_conversation_snapshot(
             items,
             turns,
             tasks,
+            read_only,
         })
     })
     .await

@@ -132,7 +132,10 @@ export function registerMemoryAndNotificationsHandlers(host: PlaywrightTauriHost
     await host.emit('exec://notifications-changed', {});
   });
   host.registerHandler('exec_reconcile_notifications', async () => undefined);
-  host.registerHandler('exec_resolve_notification_target', async () => ({ kind: 'loop_run', loopId: 'loop-1', runId: 'run-1' }));
+  // Native answers a personal chat with the Task thread `chatId` and the `conversationId` the UI opens.
+  host.registerHandler('exec_resolve_notification_target', async (args) => args.notification_id === 'notif-personal'
+    ? { kind: 'personal_chat', chatId: 'chat-thread', conversationId: 'chat-conversation' }
+    : { kind: 'loop_run', loopId: 'loop-1', runId: 'run-1' });
   host.registerHandler('take_notification_activation', async () => {
     // Native returns Option<String>; useNotificationOpener ignores anything but a string.
     const id = notifications.pendingActivationId;

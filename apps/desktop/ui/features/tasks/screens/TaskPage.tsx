@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 
 import { LiveTaskChat, type LiveTaskChatProps } from '../components/LiveTaskChat.js';
 import { ResourcePanelDivider } from '../components/ResourcePanelDivider.js';
 import { TaskResourceScope } from '../components/TaskResourceScope.js';
 import type { PanelCloseGuard, PanelInventoryPort, PanelResourceResolverPort } from '../model/resource-panel-ports.js';
+import { EMPTY_OVERVIEW, overviewKey, type PersonalOverview } from '../model/personal-overview.js';
 import { computePanelLayout } from '../model/resource-panel-geometry.js';
 import type { PanelStoragePort } from '../model/resource-panel-storage.js';
 import { useMeasuredWidth } from '../runtime/useMeasuredWidth.js';
@@ -13,14 +14,18 @@ import { useTaskBrowserPages } from '../runtime/useTaskBrowserPages.js';
 import { TaskResourceSurface, type TaskViewerContext } from './TaskResourceSurface.js';
 import type { PanelEntry } from '../model/resource-panel-types.js';
 
-/** What the single composer needs from the page: space to clear, or to hide while resources replace chat. */
+/**
+ * What the shell needs from the page: space for the single composer to clear (or to hide while resources
+ * replace chat), and the sidebar toggle for the title bar. `sidebar` is null when no task sidebar exists.
+ */
 export interface TaskPanelPresentation {
   readonly hideComposer: boolean;
   readonly composerRightInset: number;
+  readonly sidebar: { readonly open: boolean; readonly toggle: () => void } | null;
 }
-export const CLOSED_PANEL_PRESENTATION: TaskPanelPresentation = { hideComposer: false, composerRightInset: 0 };
+export const CLOSED_PANEL_PRESENTATION: TaskPanelPresentation = { hideComposer: false, composerRightInset: 0, sidebar: null };
 
-export interface TaskPageProps extends Omit<LiveTaskChatProps, 'onOpenResource' | 'onResultsObserved'> {
+export interface TaskPageProps extends Omit<LiveTaskChatProps, 'rightInset' | 'onOpenResource' | 'onResultsObserved' | 'onOverviewObserved' | 'focusWorkerId' | 'onWorkerFocused'> {
   /** Null before sign-in settles. View state is then not persisted. */
   accountId: string | null;
   isVisible?: boolean;
@@ -66,21 +71,58 @@ function TaskPageHost({
     // Only an open for this chat reveals the viewer; a foreign request is ignored by the controller.
     if (request.conversationId === chat.conversationId) { revealed.current = true; onViewerOpened?.(); }
   }, [rawController.openResource, chat.conversationId, onViewerOpened]);
-  const showFiles = useCallback(() => { rawController.show(); revealed.current = true; onViewerOpened?.(); }, [rawController.show, onViewerOpened]);
   const controller = { ...rawController, openResource };
-  const layout = computePanelLayout(contentWidth, state.preferredWidth);
+  // With no resource selected the panel is the narrow task overview. A resource takes the wide viewer.
+  const viewing = state.entries.some((entry) => entry.key === state.activeKey);
+  const layout = computePanelLayout(contentWidth, state.preferredWidth, !viewing);
   const open = state.open;
   const replace = open && layout.mode === 'replace';
+  // The sidebar floats over the chat's right edge, so the chat's scrollbar stays at the far right of the view.
+  const floating = open && !viewing && layout.mode === 'docked';
   const composerRightInset = open && layout.mode === 'docked' ? layout.panelWidth + 1 : 0;
 
+  // What the sidebar lists comes from the chat's own projection, and a new result refreshes the file list.
+  const [overview, setOverview] = useState<PersonalOverview>(EMPTY_OVERVIEW);
+  const observeOverview = useCallback((next: PersonalOverview) => {
+    setOverview((previous) => (overviewKey(previous) === overviewKey(next) ? previous : next));
+  }, []);
+  const [resultsKey, setResultsKey] = useState('');
+  const { observeResults: syncResults } = rawController;
+  const observeResults = useCallback((results: Parameters<typeof syncResults>[0]) => {
+    syncResults(results);
+    setResultsKey(results.map((result) => `${result.resource.kind}:${result.resource.resourceId}`).sort().join('|'));
+  }, [syncResults]);
+  // Files the agent writes itself never appear as a delegated result, so each finished turn also refreshes the list.
+  const [settledTurns, setSettledTurns] = useState(0);
+  const { onStateChange } = chat;
+  const observeState = useCallback((state: string) => {
+    if (state === 'ready' || state === 'idle') setSettledTurns((count) => count + 1);
+    onStateChange(state);
+  }, [onStateChange]);
+  const [focusWorkerId, setFocusWorkerId] = useState<string | null>(null);
+  const clearFocus = useCallback(() => setFocusWorkerId(null), []);
+
+  const { show, hide, restored } = rawController;
+  // A chat with no saved choice opens on its sidebar, once, when there is room beside the chat. A narrow
+  // window never opens it on its own, because there it would cover the conversation.
+  const decidedOpen = useRef(false);
   useEffect(() => {
-    if (!open || !isVisible) { revealed.current = false; return; }
+    if (decidedOpen.current || contentWidth === null) return;
+    decidedOpen.current = true;
+    if (!restored && computePanelLayout(contentWidth, state.preferredWidth, true).mode === 'docked') show();
+  }, [contentWidth, restored, show, state.preferredWidth]);
+  const toggle = useCallback(() => { if (open) hide(); else show(); }, [open, show, hide]);
+
+  // Only a selected resource takes the whole workspace. Showing the overview leaves both rails alone.
+  const viewerShown = open && viewing;
+  useEffect(() => {
+    if (!viewerShown || !isVisible) { revealed.current = false; return; }
     if (!revealed.current) { revealed.current = true; onViewerOpened?.(); }
-  }, [open, isVisible, onViewerOpened]);
+  }, [viewerShown, isVisible, onViewerOpened]);
 
   useEffect(() => {
-    onPresentationChange?.({ hideComposer: replace, composerRightInset });
-  }, [onPresentationChange, replace, composerRightInset]);
+    onPresentationChange?.({ hideComposer: replace, composerRightInset, sidebar: isVisible ? { open, toggle } : null });
+  }, [onPresentationChange, replace, composerRightInset, isVisible, open, toggle]);
   useEffect(() => () => onPresentationChange?.(CLOSED_PANEL_PRESENTATION), [onPresentationChange]);
 
   // Once shown, the panel stays mounted while hidden so editor buffers and viewer state survive, and
@@ -92,19 +134,14 @@ function TaskPageHost({
     <div ref={regionRef} className="relative flex h-full min-h-0 min-w-0">
       {/* Hidden, never unmounted: draft, caret and scroll survive the replace presentation. */}
       <div hidden={replace} className="relative min-h-0 min-w-0 flex-1">
-        <LiveTaskChat {...chat} onOpenResource={openResource} onResultsObserved={controller.observeResults} />
-        {!open && (
-          <button type="button" onClick={showFiles}
-            className="absolute right-3 top-2 z-10 flex h-7 items-center gap-1.5 rounded-sm border border-border bg-background px-2 type-caption text-muted-foreground interactive-surface focus-visible:ring-2 focus-visible:ring-ring">
-            Files{state.entries.length > 0 && <span className="text-foreground">{state.entries.length}</span>}
-          </button>
-        )}
+        <LiveTaskChat {...chat} onStateChange={observeState} rightInset={floating && layout.mode === 'docked' ? layout.panelWidth : 0} onOpenResource={openResource} onResultsObserved={observeResults}
+          onOverviewObserved={observeOverview} focusWorkerId={focusWorkerId} onWorkerFocused={clearFocus} />
       </div>
-      {open && layout.mode === 'docked' && <ResourcePanelDivider panelWidth={layout.panelWidth} onResize={controller.setWidth} />}
+      {open && viewing && layout.mode === 'docked' && <ResourcePanelDivider panelWidth={layout.panelWidth} onResize={controller.setWidth} />}
       {shown.current && (
-        <div hidden={!open} className="flex min-h-0 min-w-0 shrink-0" style={layout.mode === 'docked' ? { width: layout.panelWidth } : { flex: '1 1 0%' }}>
+        <div hidden={!open} className={floating ? 'pointer-events-none absolute inset-y-0 right-0 z-10 flex min-h-0 min-w-0' : 'flex min-h-0 min-w-0 shrink-0'} style={layout.mode === 'docked' ? { width: layout.panelWidth } : { flex: '1 1 0%' }}>
           <TaskResourceScope controller={controller} accountId={accountId} conversationId={chat.conversationId}>
-            <TaskResourceSurface controller={controller} conversationId={chat.conversationId} mode={layout.mode} visible={isVisible && open} otherClose={closeGuard} inventoryPort={inventory}
+            <TaskResourceSurface controller={controller} conversationId={chat.conversationId} mode={layout.mode} visible={isVisible && open} otherClose={closeGuard} inventoryPort={inventory} inventoryVersion={`${resultsKey}#${settledTurns}`} overview={overview} onFocusWork={setFocusWorkerId}
               onGuard={setGuard} renderViewer={renderViewer} />
           </TaskResourceScope>
         </div>
