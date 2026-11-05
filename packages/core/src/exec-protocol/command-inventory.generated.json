@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 370,
+  "command_count": 373,
   "core_command_count": 226,
-  "shell_command_count": 144,
+  "shell_command_count": 147,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -701,6 +701,12 @@
       "area": "operation"
     },
     {
+      "name": "get_process_resources",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "get_repository_defaults",
       "scope": "core",
       "lane": "unary",
@@ -897,6 +903,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "harness"
+    },
+    {
+      "name": "keep_awake_supported",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     },
     {
       "name": "library_list_files",
@@ -1782,6 +1794,12 @@
     },
     {
       "name": "send",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "set_keep_awake",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
