@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import type { PanelInventoryItem, PanelResolveResult } from '../model/resource-panel-ports.js';
 import { panelStorageKey } from '../model/resource-panel-storage.js';
-import { click, memoryStorage, panel, props, readyWith, remount, render, resolverFor, tab, tabs, useTaskPageHarness } from './task-page-resource-fixture.js';
+import { click, memoryStorage, panel, props, readyWith, remount, render, resolverFor, tab, tabs, toggleSidebar, useTaskPageHarness, viewerPanel } from './task-page-resource-fixture.js';
 
 vi.mock('../../studio/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.studioMock()));
 vi.mock('../../../components/navigation-guard/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.navigationGuardMock()));
@@ -31,16 +31,16 @@ test('hide keeps the inventory, and restoration is scoped by account and chat', 
   const { store, storage } = memoryStorage();
   await render(props({ storage }));
   await click('open-1');
-  await click('Close viewer');
+  await toggleSidebar();
   expect(panel()).toBeNull();
   expect(store.has(panelStorageKey('acct', 'chat-1'))).toBe(true);
   await remount();
   await render(props({ storage, accountId: 'acct-2' }));
-  expect(panel()).toBeNull();
+  expect(viewerPanel()).toBeNull();
   await remount();
   await render(props({ storage }));
   expect(panel()).toBeNull();
-  await click('Files1');
+  await toggleSidebar();
   expect(tabs()).toHaveLength(1);
 });
 
@@ -74,11 +74,10 @@ test('the Files inventory lists the native catalog and opening an item carries i
   ]);
   const resolve = vi.fn(async (_input: ResolveInput): Promise<PanelResolveResult> => readyWith(tab));
   await render(props({ inventory: { list }, resolver: { resolve } }));
-  expect(list).not.toHaveBeenCalled();
-  await click('Files');
+  expect(list).toHaveBeenCalledTimes(1);
   expect(panel()!.textContent).toContain('summary.txt');
   expect(panel()!.textContent).toContain('Dashboard');
-  await click('summary.txtFile');
+  await click('summary.txt');
   expect(resolve.mock.calls[0]![0]).toMatchObject({ claim: { workerId: 'w', generation: 1, reportRevision: 2 } });
 });
 

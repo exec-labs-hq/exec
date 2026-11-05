@@ -208,6 +208,8 @@ impl HarnessRequestDiagnostics for NoHarnessRequestDiagnostics {
 }
 
 #[cfg(test)]
+mod archived_snapshot_tests;
+#[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
 mod conversation_request_tests;

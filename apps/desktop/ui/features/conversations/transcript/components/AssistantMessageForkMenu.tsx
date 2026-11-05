@@ -17,7 +17,8 @@ interface AssistantMessageForkMenuProps {
   anchorRef: React.RefObject<HTMLElement | null>;
   bottomInset?: number;
   onSelectManaged: (harnessId: string, displayName: string) => void;
-  onSelectTerminal: (agent: TerminalPromptAgent) => void;
+  /** Absent when the surface has no terminal to continue in, which hides that section. */
+  onSelectTerminal?: (agent: TerminalPromptAgent) => void;
   onClose: () => void;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
@@ -226,8 +227,8 @@ export function AssistantMessageForkMenu({
           ))
         )}
 
-        <SectionLabel>Terminal agents</SectionLabel>
-        {loading && terminalAgents.length === 0 ? (
+        {onSelectTerminal && <SectionLabel>Terminal agents</SectionLabel>}
+        {onSelectTerminal && (loading && terminalAgents.length === 0 ? (
           <QuietRow>Loading agents...</QuietRow>
         ) : terminalAgents.length === 0 ? (
           <QuietRow>No ready terminal agents</QuietRow>
@@ -248,7 +249,7 @@ export function AssistantMessageForkMenu({
               }}
             />
           ))
-        )}
+        ))}
       </div>
     </div>,
     document.body,

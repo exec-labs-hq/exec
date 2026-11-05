@@ -6,18 +6,19 @@ use super::types::PAGE_LIMIT;
 use super::{InboxCursor, InboxFilter, NotificationRecord, NotificationSummary};
 
 impl Store {
-    /// One page of the inbox.
+    /// One page of the inbox, newest first.
     ///
     /// A person's own Loop notices live in the local partition (`organization_id`
     /// of `''`) and are visible whichever workspace is active, so every read and
     /// write here covers the active workspace and that partition.
     ///
-    /// The order is the whole reading experience and it is expressed once, here:
-    /// open alerts that need somebody first and oldest-first among themselves,
-    /// because the thing waiting longest is the thing most likely forgotten;
-    /// then everything unread, newest first; then read; then resolved, quietly
-    /// last. Keyset paging on `(occurred_at_ms, id)` keeps a long history from
-    /// being read to show its first page.
+    /// The order is exactly the paging key, `(occurred_at_ms, id)` descending,
+    /// because keyset paging is only correct when the order and the cursor are
+    /// the same thing. Urgency is not an ordering: the "Needs action" filter and
+    /// the badge carry it, and the page groups rows by day, which only reads
+    /// correctly when time is the order.
+    ///
+    /// A source filter names a family: `loops` includes `loops.engine`.
     pub fn list_notifications(
         &self,
         user_id: &str,
@@ -44,22 +45,17 @@ impl Store {
             next += 2;
         }
         if filter == InboxFilter::Source {
-            clauses.push_str(&format!(" AND source = ?{next}"));
+            clauses.push_str(&format!(
+                " AND (source = ?{next} \
+                       OR substr(source, 1, length(?{next}) + 1) = ?{next} || '.')"
+            ));
         }
         let sql = format!(
             "SELECT id, shape, source, kind, severity, subject_kind, subject_id, group_key, \
                     project_id, reason_code, params, item_count, occurred_at_ms, \
                     resolved_at_ms, read_at_ms \
              FROM notifications WHERE {clauses} \
-             ORDER BY CASE \
-                        WHEN resolved_at_ms IS NOT NULL THEN 3 \
-                        WHEN shape = 'alert' AND severity = 'action' THEN 0 \
-                        WHEN read_at_ms IS NULL THEN 1 \
-                        ELSE 2 END ASC, \
-                      CASE WHEN shape = 'alert' AND severity = 'action' \
-                             AND resolved_at_ms IS NULL \
-                           THEN occurred_at_ms ELSE -occurred_at_ms END ASC, \
-                      id DESC \
+             ORDER BY occurred_at_ms DESC, id DESC \
              LIMIT {PAGE_LIMIT}"
         );
         // Bound positionally in the order the clauses were assembled, so the

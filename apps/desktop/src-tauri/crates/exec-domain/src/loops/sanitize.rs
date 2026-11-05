@@ -69,7 +69,7 @@ pub fn sanitize_error(raw: &str, home: Option<&str>, max_chars: usize) -> String
             });
             continue;
         }
-        if scheme || lowered == "authorization" {
+        if scheme || lowered == "authorization" || is_dangling_secret_name(word) {
             redact_next = 1;
             cleaned.push(word.to_string());
             continue;
@@ -79,31 +79,60 @@ pub fn sanitize_error(raw: &str, home: Option<&str>, max_chars: usize) -> String
     truncate(&cleaned.join(" "), max_chars)
 }
 
+/// Punctuation that can wrap a word in prose, logs, or JSON.
+fn is_wrapper(character: char) -> bool {
+    !character.is_alphanumeric() && !matches!(character, '_' | '-')
+}
+
+/// A secret name: a listed name, or an environment-style key ending in one.
+fn is_secret_name(name: &str) -> bool {
+    let name = name
+        .trim_matches(is_wrapper)
+        .trim_start_matches('-')
+        .to_ascii_lowercase();
+    SECRET_NAMES.contains(&name.as_str())
+        || ["_", "-"].iter().any(|join| {
+            ["key", "token", "secret", "password"]
+                .iter()
+                .any(|tail| name.ends_with(&format!("{join}{tail}")))
+        })
+}
+
+/// `password:` or `"token":` alone, so the value is the next word.
+fn is_dangling_secret_name(word: &str) -> bool {
+    word.strip_suffix([':', '='])
+        .or_else(|| word.strip_suffix("\":"))
+        .is_some_and(is_secret_name)
+}
+
 fn clean_word(word: &str) -> String {
     let word = strip_url_credentials(word);
-    if SECRET_PREFIXES
-        .iter()
-        .any(|prefix| word.starts_with(prefix))
-    {
-        return REDACTED.to_string();
+    if let Some(redacted) = redact_known_key(&word) {
+        return redacted;
     }
     for separator in ['=', ':'] {
         if let Some((name, value)) = word.split_once(separator) {
-            let name = name
-                .trim_start_matches(['-', '"', '\''])
-                .to_ascii_lowercase();
-            if !value.is_empty()
-                && !value.starts_with("//")
-                && SECRET_NAMES.contains(&name.as_str())
-            {
-                return format!(
-                    "{}{separator}{REDACTED}",
-                    &word[..name.len().min(word.len())]
-                );
+            if !value.is_empty() && !value.starts_with("//") && is_secret_name(name) {
+                return format!("{name}{separator}{REDACTED}");
             }
         }
     }
     word
+}
+
+/// A word that is a known key format, possibly wrapped in quotes, backticks,
+/// or brackets, and followed by punctuation. Wrapping is kept.
+fn redact_known_key(word: &str) -> Option<String> {
+    let start = word.find(|character: char| !is_wrapper(character))?;
+    let body = &word[start..];
+    if !SECRET_PREFIXES
+        .iter()
+        .any(|prefix| body.starts_with(prefix))
+    {
+        return None;
+    }
+    let end = body.trim_end_matches(is_wrapper).len();
+    Some(format!("{}{REDACTED}{}", &word[..start], &body[end..]))
 }
 
 fn strip_url_credentials(word: &str) -> String {
@@ -130,60 +159,5 @@ fn truncate(text: &str, max_chars: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn url_credentials_are_removed_but_the_host_stays() {
-        let text = sanitize_error(
-            "fatal: unable to access 'https://user:ghp_abc123@github.com/acme/repo.git/': 403",
-            None,
-            400,
-        );
-        assert!(!text.contains("ghp_abc123") && !text.contains("user:"));
-        assert!(text.contains("github.com/acme/repo.git"));
-    }
-
-    #[test]
-    fn bearer_tokens_and_authorization_values_are_removed() {
-        let text = sanitize_error("401 Authorization: Bearer abc.def.ghi rejected", None, 400);
-        assert!(!text.contains("abc.def.ghi"), "{text}");
-        assert!(text.contains(REDACTED));
-        let basic = sanitize_error("header authorization: Basic dXNlcjpwYXNz failed", None, 400);
-        assert!(!basic.contains("dXNlcjpwYXNz"), "{basic}");
-    }
-
-    #[test]
-    fn named_secrets_and_known_key_formats_are_removed() {
-        let text = sanitize_error(
-            "set --token=abc123 api_key:zzz and OPENAI sk-live-123456 then github_pat_11AAA",
-            None,
-            400,
-        );
-        for secret in ["abc123", "zzz", "sk-live-123456", "github_pat_11AAA"] {
-            assert!(!text.contains(secret), "{secret} leaked in {text}");
-        }
-    }
-
-    #[test]
-    fn the_home_folder_shows_as_a_tilde_and_a_bare_slash_is_left_alone() {
-        let text = sanitize_error("ENOENT /Users/ada/code/app/file", Some("/Users/ada"), 400);
-        assert_eq!(text, "ENOENT ~/code/app/file");
-        assert_eq!(sanitize_error("path /x", Some("/"), 400), "path /x");
-    }
-
-    #[test]
-    fn control_characters_collapse_and_length_is_bounded_on_characters() {
-        assert_eq!(sanitize_error("a\u{0}b\n\n  c\td", None, 400), "a b c d");
-        let long = "é".repeat(500);
-        let cut = sanitize_error(&long, None, 400);
-        assert_eq!(cut.chars().count(), 400);
-        assert!(cut.ends_with('…'));
-    }
-
-    #[test]
-    fn plain_errors_pass_through_unchanged() {
-        let text = "could not resolve host: github.com";
-        assert_eq!(sanitize_error(text, None, 400), text);
-    }
-}
+#[path = "sanitize_tests.rs"]
+mod tests;

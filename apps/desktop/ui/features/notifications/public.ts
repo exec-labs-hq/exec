@@ -9,6 +9,7 @@ export type { NotificationsRouteScreenProps } from './screens/NotificationsRoute
 export type { NotificationState } from './runtime/useNotifications.js';
 export type { OpenCondition } from './model/contracts.js';
 
+export { openCount } from './model/notification-types.js';
 export { openNotification } from './runtime/openNotification.js';
 
 export { useNotificationOpener } from './runtime/useNotificationOpener.js';

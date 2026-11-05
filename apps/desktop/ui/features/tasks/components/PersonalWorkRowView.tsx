@@ -8,6 +8,7 @@ import type { PersonalOpenQuestions } from './PersonalQuestionSource.js';
 
 export interface PersonalRowActions {
   conversationId: string;
+  readOnly?: boolean;
   /** A notification asked for this worker's row. Ephemeral; cleared once shown. */
   focusWorkerId?: string | null;
   onFocused?: () => void;
@@ -36,17 +37,18 @@ export function PersonalWorkRowView({ row, actions }: { row: PersonalWorkRow; ac
       <div className="flex min-w-0 items-center gap-2 py-1">
         <span className="min-w-0 flex-1 break-words type-caption">{row.title}</span>
         <SemanticToken label={row.label} tone={row.tone} />
-        {onCompose && row.canSteer && <button type="button" className={BUTTON} aria-label={`Steer ${row.title}`}
+        {!actions.readOnly && onCompose && row.canSteer && <button type="button" className={BUTTON} aria-label={`Steer ${row.title}`}
           onClick={() => onCompose(steerText(row.title))}>Steer</button>}
-        {onCompose && row.canRetry && <button type="button" className={BUTTON} aria-label={`Try again ${row.title}`}
+        {!actions.readOnly && onCompose && row.canRetry && <button type="button" className={BUTTON} aria-label={`Try again ${row.title}`}
           onClick={() => onCompose(retryText(row.title))}>Try again</button>}
-        {row.canStop && <button type="button" className={BUTTON} aria-label={`Stop ${row.title}`}
+        {!actions.readOnly && row.canStop && <button type="button" className={BUTTON} aria-label={`Stop ${row.title}`}
           disabled={actions.stopCheckingId === row.presentationId} onClick={() => actions.onStop(row)}>Stop</button>}
       </div>
       {row.cause && <p className="pb-1 type-hint normal-case tracking-normal text-muted-foreground">{row.cause}</p>}
       {row.missing.length > 0 && <p className="pb-1 type-hint normal-case tracking-normal text-muted-foreground">
         Could not find: {row.missing.join(', ')}</p>}
-      {row.questions.length > 0 && actions.questions && <AgentQuestions questions={row.questions.map((q) => q.message)}
+      {actions.readOnly && row.questions.map((question) => <p key={question.id} className="type-caption text-muted-foreground">{question.text}</p>)}
+      {!actions.readOnly && row.questions.length > 0 && actions.questions && <AgentQuestions questions={row.questions.map((q) => q.message)}
         insetPx={0} onAnswer={actions.questions.answer} />}
       {row.results.length > 0 && <div className="flex flex-col gap-1.5 pb-2">
         {row.results.map((result) => <PersonalResultCard key={result.id} result={result}

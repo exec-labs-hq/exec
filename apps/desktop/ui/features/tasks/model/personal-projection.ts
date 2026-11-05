@@ -6,8 +6,6 @@ import { canonicalId, inventoryResults } from './personal-results.js';
 import type { PersonalContent, PersonalDecision, PersonalMessage } from './personal-types.js';
 import { buildGroup, ownRun, type QuestionsByWorker } from './personal-work-groups.js';
 
-export { serializePersonalContent } from './personal-serialize.js';
-
 export interface PersonalProjectionInput {
   /** The chat this projection belongs to; a Run for any other conversation is ignored. */
   conversationId?: string;
@@ -25,7 +23,7 @@ function message(item: HarnessLedgerItem): PersonalMessage | null {
   const assistant = item.kind === 'assistant_message' && item.source === 'harness'
     && (item.contentOrigin === undefined || item.contentOrigin === 'harness_generated');
   if ((!human && !assistant) || !item.textContent) return null;
-  if (assistant) return { kind: 'message', id: item.id, role: 'assistant', text: item.textContent };
+  if (assistant) return { kind: 'message', id: item.id, role: 'assistant', text: item.textContent, createdAt: item.createdAt };
   const parsed = parseMessageAttachments(item.textContent);
   if (!parsed.cleanPrompt && !parsed.hasAttachments) return null;
   return { kind: 'message', id: item.id, role: 'user', text: parsed.cleanPrompt,

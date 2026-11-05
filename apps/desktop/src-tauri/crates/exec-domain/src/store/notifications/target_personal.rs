@@ -5,7 +5,7 @@
 //! belongs to that chat. An archived chat stays readable, and nothing here can
 //! start work again. Hidden worker conversations are never a target.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::target::NotificationTarget;
 use crate::store::db_error;
@@ -32,20 +32,28 @@ pub(super) fn resolve(
     params_json: &str,
 ) -> Result<NotificationTarget, String> {
     let saved: serde_json::Value = serde_json::from_str(params_json).unwrap_or_default();
-    let owned = |chat: &str| -> Result<bool, String> {
+    // The chat's conversation when this person owns the thread, else nothing.
+    let owned = |chat: &str| -> Result<Option<String>, String> {
         connection
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM threads thread
+                "SELECT chat.id FROM threads thread
                    JOIN conversations chat ON chat.thread_id=thread.id AND chat.user_id=thread.user_id
                    WHERE thread.id=?1 AND thread.user_id=?2 AND thread.kind='task'
                      AND thread.repository_id IS NULL AND thread.branch='' AND thread.loop_id IS NULL
-                     AND thread.deleted_at IS NULL AND chat.purpose='personal' AND chat.deleted_at IS NULL)",
+                     AND thread.deleted_at IS NULL AND chat.purpose='personal' AND chat.deleted_at IS NULL
+                   ORDER BY chat.created_at LIMIT 1",
                 params![chat, user_id],
                 |row| row.get(0),
             )
+            .optional()
             .map_err(db_error)
     };
-    let Some(chat_id) = text(&saved, "chatId").filter(|chat| owned(chat).unwrap_or(false)) else {
+    let Some((chat_id, conversation_id)) = text(&saved, "chatId").and_then(|chat| {
+        owned(&chat)
+            .ok()
+            .flatten()
+            .map(|conversation| (chat, conversation))
+    }) else {
         return Ok(NotificationTarget::PersonalIndex { notice: Some(GONE) });
     };
     let worker_in_chat = |worker: &str| {
@@ -93,6 +101,7 @@ pub(super) fn resolve(
     });
     Ok(NotificationTarget::PersonalChat {
         chat_id,
+        conversation_id,
         work_id,
         decision_id,
         result_id,

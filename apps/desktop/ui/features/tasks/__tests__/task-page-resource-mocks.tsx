@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { LeaveDecision } from '../../../components/navigation-guard/public.js';
 import type { PersonalResourceOpenRequest, PersonalResult } from '../model/personal-types.js';
 import type { LiveTaskChatProps } from '../components/LiveTaskChat.js';
+import type { PersonalOverview } from '../model/personal-overview.js';
 import { chatMounts, guards, owner } from './task-page-resource-state.js';
 
 /** Factories for vi.mock. Each test file calls vi.mock with `() => import(...)` so hoisting stays per file. */
@@ -33,6 +34,13 @@ const observed: PersonalResult = {
 };
 const workerB: Claim = { workerId: 'worker-b', generation: 5, reportRevision: 9 };
 
+/** What a chat with one worker waiting on the person and one working would announce. */
+export const sampleOverview: PersonalOverview = (() => {
+  const asking = { workerId: 'w-ask', harnessId: 'claude_code', title: 'Pick a venue', label: 'Needs your answer', tone: 'warning' as const, depth: 0, ask: 'Park or beach?' };
+  const working = { workerId: 'w-run', harnessId: 'codex', title: 'Draft the checklist', label: 'Working', tone: 'active' as const, depth: 1, ask: null };
+  return { needsYou: [asking], work: [asking, working], summary: '1 needs you, 1 working' };
+})();
+
 export function FakeLiveTaskChat(props: LiveTaskChatProps): ReactNode {
   useEffect(() => { chatMounts.count += 1; }, []);
   const id = props.conversationId;
@@ -45,6 +53,11 @@ export function FakeLiveTaskChat(props: LiveTaskChatProps): ReactNode {
     button('open-1-worker-b', openRequest(id, 'doc-1', 'Report', workerB)),
     button('open-canvas', openRequest(id, 'canvas-1', 'Layout', null, 'canvas')),
     button('open-foreign', openRequest('other-chat', 'doc-9', 'Foreign')),
-    createElement('button', { onClick: () => props.onResultsObserved?.([observed]) }, 'observe'));
+    createElement('button', { onClick: () => props.onResultsObserved?.([observed]) }, 'observe'),
+    createElement('button', { onClick: () => props.onOverviewObserved?.(sampleOverview) }, 'announce-work'),
+    createElement('output', { 'data-testid': 'right-inset' }, String(props.rightInset ?? 0)),
+    createElement('output', { 'data-testid': 'focus' }, props.focusWorkerId ?? ''),
+    createElement('button', { onClick: () => props.onWorkerFocused?.() }, 'row-focused'),
+    createElement('button', { onClick: () => props.onStateChange?.('ready') }, 'state-ready'));
 }
 export const liveTaskChatMock = () => ({ LiveTaskChat: FakeLiveTaskChat });

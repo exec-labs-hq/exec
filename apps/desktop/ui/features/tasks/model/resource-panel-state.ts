@@ -44,6 +44,7 @@ export function resourcePanelReducer(state: ResourcePanelState, action: Resource
     case 'hide': return state.open ? { ...state, open: false } : state;
     case 'select':
       return state.entries.some((entry) => entry.key === action.key) ? { ...state, open: true, activeKey: action.key } : state;
+    case 'overview': return state.activeKey === null ? state : { ...state, activeKey: null };
     case 'close': {
       const index = state.entries.findIndex((entry) => entry.key === action.key);
       if (index < 0) return state;

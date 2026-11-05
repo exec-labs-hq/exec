@@ -2,14 +2,16 @@ import { ThreadApprovalRequest, ThreadDecisionReceipt, ThreadQuestionRequest, ty
 import type { PersonalDecision } from '../model/personal-types.js';
 
 /** Coordinator questions and permissions reuse the transcript decision components. First answer wins. */
-export function PersonalDecisionCard({ entry, pending, onRespond }: {
+export function PersonalDecisionCard({ entry, pending, onRespond, readOnly = false }: {
   entry: PersonalDecision;
   pending: PendingHarnessDecision | undefined;
+  readOnly?: boolean;
   onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
 }): React.JSX.Element | null {
   if (entry.state === 'answered') {
     return <ThreadDecisionReceipt kind={entry.decision} prompt={entry.prompt} answer={entry.answer} />;
   }
+  if (readOnly) return <p className="text-transcript text-muted-foreground">{entry.prompt}</p>;
   if (!pending) return null;
   const id = pending.request.nativeRequestId;
   return pending.kind === 'approval' ? (

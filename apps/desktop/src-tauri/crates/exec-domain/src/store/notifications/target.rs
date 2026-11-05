@@ -25,7 +25,10 @@ pub enum NotificationTarget {
     /// One of this person's own personal chats. Never a hidden worker.
     #[serde(rename_all = "camelCase")]
     PersonalChat {
+        /// The Task thread, which names the chat to every worker and notice.
         chat_id: String,
+        /// The chat's conversation, which is what the Tasks list opens.
+        conversation_id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         work_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]

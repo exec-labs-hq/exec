@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vitest';
 import type { PanelResourceResolverPort } from '../model/resource-panel-ports.js';
 import type { TaskPanelPresentation } from '../screens/TaskPage.js';
 import { chatMounts, viewerMounts } from './task-page-resource-state.js';
-import { chat, click, h, panel, props, readyWith, render, resize, resolverFor, tab, tabs, textarea, useTaskPageHarness, viewer, Viewer } from './task-page-resource-fixture.js';
+import { chat, click, h, panel, props, readyWith, render, resize, resolverFor, tab, tabs, textarea, toggleSidebar, useTaskPageHarness, viewer, viewerPanel, Viewer } from './task-page-resource-fixture.js';
 
 vi.mock('../../studio/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.studioMock()));
 vi.mock('../../../components/navigation-guard/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.navigationGuardMock()));
@@ -16,16 +16,18 @@ useTaskPageHarness();
 test('legacy Tasks keep the existing chat without a resource panel control', async () => {
   await render(props({ purpose: null }));
   expect(chat()).not.toBeNull();
-  expect([...h.host.querySelectorAll('button')].some((button) => button.textContent === 'Files')).toBe(false);
+  expect(h.presentation?.sidebar ?? null).toBeNull();
+  expect(h.host.querySelector('aside[aria-label="Task viewer"]')).toBeNull();
 });
 
-test('a task opens closed and only an explicit Open reveals the panel', async () => {
+test('a task opens on its sidebar and only an explicit Open takes the viewer', async () => {
   await render(props());
-  expect(panel()).toBeNull();
-  await click('observe');
-  expect(panel()).toBeNull();
-  await click('open-1');
   expect(panel()).not.toBeNull();
+  expect(viewerPanel()).toBeNull();
+  await click('observe');
+  expect(viewerPanel()).toBeNull();
+  await click('open-1');
+  expect(viewerPanel()).not.toBeNull();
   expect(viewer()).not.toBeNull();
   expect(h.host.querySelector('[role="dialog"]')).toBeNull();
 });
@@ -36,9 +38,9 @@ test('resize between docked and replace keeps one viewer and one chat mounted, w
   await click('open-1');
   const area = textarea();
   area.value = 'unsent';
-  expect(seen.at(-1)).toEqual({ hideComposer: false, composerRightInset: 744 });
+  expect(seen.at(-1)).toMatchObject({ hideComposer: false, composerRightInset: 744, sidebar: { open: true } });
   await resize(800);
-  expect(seen.at(-1)).toEqual({ hideComposer: true, composerRightInset: 0 });
+  expect(seen.at(-1)).toMatchObject({ hideComposer: true, composerRightInset: 0 });
   expect(chat().parentElement!.hidden).toBe(true);
   expect(textarea()).toBe(area);
   expect(area.value).toBe('unsent');
@@ -56,15 +58,15 @@ test('background result updates are quiet and a repeat Open selects the existing
   expect(tabs()).toHaveLength(2);
   await click('Close viewer');
   await click('observe');
-  expect(panel()).toBeNull();
-  await click('Files2');
+  expect(viewerPanel()).toBeNull();
+  await click('open-1');
   expect(tabs()[0]!.getAttribute('aria-label')).toContain('Report v2');
 });
 
 test('another chat\'s open request never reveals this panel', async () => {
   await render(props());
   await click('open-foreign');
-  expect(panel()).toBeNull();
+  expect(viewerPanel()).toBeNull();
 });
 
 test('a late reply from a previous account never reaches the new owner', async () => {
@@ -74,9 +76,9 @@ test('a late reply from a previous account never reaches the new owner', async (
   await click('open-1');
   expect(panel()!.textContent).toContain('Opening');
   await render(props({ resolver: slow, accountId: 'acct-2' }));
-  expect(panel()).toBeNull();
+  expect(viewerPanel()).toBeNull();
   await act(async () => { release(); });
-  expect(panel()).toBeNull();
+  expect(viewerPanel()).toBeNull();
   expect(viewer()).toBeNull();
 });
 
@@ -91,11 +93,11 @@ test('hide keeps the viewer mounted with an explicit not-visible flag, then show
   const flags: boolean[] = [];
   await render(props({ renderViewer: (_e, ctx) => { flags.push(ctx.visible); return <Viewer />; } }));
   await click('open-1');
-  await click('Close viewer');
+  await toggleSidebar();
   expect(panel()).toBeNull();
   expect(viewer()).not.toBeNull();
   expect(flags.at(-1)).toBe(false);
-  await click('Files1');
+  await toggleSidebar();
   expect(flags.at(-1)).toBe(true);
   expect(viewerMounts.count).toBe(1);
 });

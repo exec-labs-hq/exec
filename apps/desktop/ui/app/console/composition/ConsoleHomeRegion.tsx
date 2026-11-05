@@ -5,7 +5,7 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { home, root, shell, conversation, composer } = ports;
-  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly);
+  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly, ports.lifecycle.openTaskConversation);
   return (
     <section className="min-h-0 flex-1 overflow-y-auto" hidden={!root.routeState.isHome}>
       <HomePage

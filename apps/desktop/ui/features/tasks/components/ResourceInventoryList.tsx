@@ -4,35 +4,39 @@ import { ArtifactsGlyph, BrowserGlyph, CanvasGlyph, DocumentGlyph, FileGlyph } f
 import { PANEL_COPY, RESOURCE_KIND_LABEL } from '../model/resource-panel-copy.js';
 import type { PanelInventoryItem } from '../model/resource-panel-ports.js';
 import type { ResourceInventory } from '../runtime/useResourceInventory.js';
+import { OVERVIEW_ROW, OverviewSection } from './OverviewSection.js';
 
 const ICON = { file: FileGlyph, document: DocumentGlyph, artifact: ArtifactsGlyph, canvas: CanvasGlyph, browser: BrowserGlyph };
 
-/** Every result this chat has, from native, shown when no resource is selected. */
+const FAILED = ['failed', 'partial'];
+
+/** Everything this task has produced, read from native. It refreshes itself, so there is nothing to press. */
 export function ResourceInventoryList({ inventory, onOpen }: {
   inventory: ResourceInventory;
   onOpen: (item: PanelInventoryItem) => void;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  const failed = FAILED.includes(inventory.status);
+  const loading = inventory.status === 'loading' || inventory.status === 'idle';
+  // Nothing to say yet: the overview shows its own empty state instead of an empty heading.
+  if (inventory.items.length === 0 && !failed && !loading) return null;
   return (
-    <div className="flex min-h-0 flex-col overflow-y-auto">
-      {inventory.items.length === 0 && (
-        <p role="status" className="px-4 py-6 type-caption text-muted-foreground">
-          {inventory.status === 'loading' ? PANEL_COPY.checking : ['failed', 'partial'].includes(inventory.status) ? PANEL_COPY.inventoryFailed : PANEL_COPY.empty}
-        </p>
-      )}
+    <OverviewSection title="Files" count={inventory.items.length > 0 ? inventory.items.length : undefined}>
+      {inventory.items.length === 0 && loading && <p role="status" className="px-4 py-1.5 type-caption text-muted-foreground">Loading files...</p>}
       {inventory.items.map((item) => (
-        <button key={`${item.kind}:${item.resourceId}`} type="button" onClick={() => onOpen(item)}
-          className="flex h-9 min-w-0 items-center gap-2 border-b border-border px-3 text-left type-caption interactive-surface focus-visible:ring-2 focus-visible:ring-ring">
+        <button key={`${item.kind}:${item.resourceId}`} type="button" onClick={() => onOpen(item)} title={`${RESOURCE_KIND_LABEL[item.kind]}: ${item.title}`}
+          className={OVERVIEW_ROW}>
           <Icon icon={ICON[item.kind]} size="xsm" color="inherit" />
-          <span className="min-w-0 flex-1 truncate" title={item.title}>{item.title}</span>
-          <span className="shrink-0 text-muted-foreground">{RESOURCE_KIND_LABEL[item.kind]}{item.state === 'draft' ? ' - draft' : ''}</span>
+          <span className="min-w-0 flex-1 truncate">{item.title}</span>
+          {item.state === 'draft' && <span className="shrink-0 text-muted-foreground">Draft</span>}
         </button>
       ))}
-      {['failed', 'partial'].includes(inventory.status) && inventory.items.length > 0 && (
-        <p role="alert" className="px-4 py-2 type-caption text-danger">{PANEL_COPY.inventoryFailed}</p>
+      {failed && (
+        <div role="alert" className="flex items-center justify-between gap-2 px-4 py-1.5 type-caption text-danger">
+          <span>{PANEL_COPY.inventoryFailed}</span>
+          <button type="button" onClick={inventory.refresh} className="shrink-0 rounded-sm px-1.5 py-0.5 text-foreground interactive-surface focus-visible:ring-2 focus-visible:ring-ring">Try again</button>
+        </div>
       )}
-      {inventory.truncated && <p role="status" className="px-4 py-2 type-caption text-muted-foreground">Showing the available results. More files may exist in this task.</p>}
-      <button type="button" onClick={inventory.refresh}
-        className="m-2 self-start rounded-sm px-2 py-1 type-caption interactive-surface focus-visible:ring-2 focus-visible:ring-ring">Refresh</button>
-    </div>
+      {inventory.truncated && <p role="status" className="px-4 py-1.5 type-caption text-muted-foreground">Showing the latest files. More may exist in this task.</p>}
+    </OverviewSection>
   );
 }

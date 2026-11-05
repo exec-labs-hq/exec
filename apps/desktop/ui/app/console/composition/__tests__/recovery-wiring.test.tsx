@@ -33,7 +33,8 @@ test('critical recovery stays global and voice recovery preserves its asynchrono
     health: { core: { state: 'unavailable', message: 'Exec could not reconnect.' } },
     voice: { status: {}, actions: { retry: voiceRetry } }, coreUnavailable: true,
     coreRecovering: false, coreIncompatible: false, restartedCore: coreRestart,
-  }, shell: { navigate: vi.fn(), closeSettings: vi.fn(), confirmQuit: vi.fn() } } as never }); return null; }
+  }, shell: { navigate: vi.fn(), closeSettings: vi.fn(), confirmQuit: vi.fn() },
+    lifecycle: { openTaskConversation: vi.fn() } } as never }); return null; }
   renderToStaticMarkup(<Capture />);
   const recovery = scene.props.children[1];
   expect(recovery.type).toBe(CoreRecoveryOverlay);

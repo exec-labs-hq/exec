@@ -56,6 +56,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         runtime: {
           ...composer.taskComposerRuntime,
           contextItems: askAbout.items,
+          preferredHarnessId: askAbout.forkHarnessId,
           onRemoveContextItem: askAbout.remove,
           onContextCleared: askAbout.clear,
           onContextConsumed: askAbout.clear,

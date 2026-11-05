@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { CheckGlyph, CopyGlyph, ForkGlyph } from '../../../../components/icons/index.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
+import { useCopyFeedback } from '../runtime/useCopyFeedback.js';
 import { AssistantMessageForkMenu } from './AssistantMessageForkMenu.js';
 
 interface AssistantMessageFooterProps {
@@ -46,32 +47,9 @@ export function AssistantMessageFooter({
   onForkToManaged,
   onForkToTerminal,
 }: AssistantMessageFooterProps): JSX.Element {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback(content);
   const [menuOpen, setMenuOpen] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
   const forkButtonRef = useRef<HTMLButtonElement>(null);
-
-  // Clear the copy-feedback timer on unmount
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    };
-  }, []);
-
-  const handleCopy = async (): Promise<void> => {
-    if (!content || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopied(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 2000);
-    } catch {
-      // Ignore clipboard write failures gracefully
-    }
-  };
 
   const handleToggleClick = (): void => {
     setMenuOpen((open) => !open);
@@ -101,13 +79,13 @@ export function AssistantMessageFooter({
           type="button"
           aria-label={copied ? 'Copied' : 'Copy message'}
           title={copied ? 'Copied' : 'Copy message'}
-          onClick={() => { void handleCopy(); }}
+          onClick={() => { void copy(); }}
           className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground outline-none"
         >
           <Icon icon={copied ? CheckGlyph : CopyGlyph} size="xsm" color="inherit" />
         </button>
 
-        <button
+        {onForkToManaged && <button
           ref={forkButtonRef}
           type="button"
           aria-label="Continue with agent"
@@ -123,9 +101,9 @@ export function AssistantMessageFooter({
           }`}
         >
           <Icon icon={ForkGlyph} size="xsm" color="inherit" />
-        </button>
+        </button>}
 
-        {menuOpen && onForkToManaged && onForkToTerminal && (
+        {menuOpen && onForkToManaged && (
           <AssistantMessageForkMenu
             anchorRef={forkButtonRef}
             bottomInset={bottomInset}

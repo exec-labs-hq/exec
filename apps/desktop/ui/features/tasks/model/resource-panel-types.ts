@@ -59,6 +59,7 @@ export type ResourcePanelAction =
   | { type: 'show' }
   | { type: 'hide' }
   | { type: 'select'; key: string }
+  | { type: 'overview' }
   | { type: 'close'; key: string }
   | { type: 'resolved'; key: string; status: PanelEntryStatus; tab: WorkspaceTab | null; title?: string; reason?: PanelUnavailableReason; canReopen?: boolean }
   | { type: 'reopenBrowser'; key: string }

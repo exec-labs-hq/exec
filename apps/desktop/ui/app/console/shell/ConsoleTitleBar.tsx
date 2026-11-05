@@ -27,6 +27,8 @@ export interface ConsoleTitleBarProps {
   title: string | null;
   showFilesPanelToggle: boolean;
   filesPanelOpen: boolean;
+  /** Names the right toggle for what it opens on this page. */
+  filesPanelLabel?: string;
   onToggleFilesPanel: () => void;
   notificationsActive: boolean;
   onOpenNotifications: () => void;
@@ -52,6 +54,7 @@ export function ConsoleTitleBar({
   title,
   showFilesPanelToggle,
   filesPanelOpen,
+  filesPanelLabel = 'Toggle files panel',
   onToggleFilesPanel,
   notificationsActive,
   onOpenNotifications,
@@ -120,10 +123,10 @@ export function ConsoleTitleBar({
 
       <div className="ml-auto flex items-center gap-1">
         {showFilesPanelToggle && (
-          <Tooltip content="Toggle files panel" hasHoverIndication={false}>
+          <Tooltip content={filesPanelLabel} hasHoverIndication={false}>
             <button
               className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${filesPanelOpen ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-              aria-label="Toggle files panel"
+              aria-label={filesPanelLabel}
               aria-pressed={filesPanelOpen}
               onClick={onToggleFilesPanel}
             >

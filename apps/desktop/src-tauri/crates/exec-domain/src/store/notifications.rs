@@ -28,8 +28,14 @@ mod tests;
 #[cfg(test)]
 mod display_tests;
 #[cfg(test)]
+mod personal_bounds_tests;
+#[cfg(test)]
+mod personal_content_tests;
+#[cfg(test)]
 mod personal_tests;
 #[cfg(test)]
 mod personal_truth_tests;
+#[cfg(test)]
+mod query_tests;
 #[cfg(test)]
 mod target_personal_tests;

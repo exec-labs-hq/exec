@@ -1439,10 +1439,14 @@ Details are in `orchestration.md`.
 
 ### Personal notification targets
 
-`exec_resolve_notification_target` returns an account-checked `personal_chat` target with a Task thread `chatId` and optional `workId`, `decisionId` and `resultId`.
+`exec_resolve_notification_target` returns an account-checked `personal_chat` target with a Task thread `chatId`, the chat's `conversationId` that the Tasks list opens, and optional `workId`, `decisionId` and `resultId`.
 The narrower ids are hints validated against that chat; they never grant execution or filesystem access.
 A missing, foreign or unknown notification returns `personal_index` with neutral recovery copy, while valid Loop targets retain their existing routes.
 Personal chat activation opens its existing route and briefly focuses its matching work row.
+The resolved `conversationId` is opened through `harness_conversation_open`, which checks account ownership natively, so the Task opens even when it is archived or outside the loaded Tasks page.
+Both `harness_conversation_open` and `harness_conversation_snapshot` mark archived Task history with `readOnly: true`; a missing flag in an older snapshot means false.
+Archived history can be read and paged, but native resume/send admission still refuses it and the UI disables work mutations. Active tasks outside the loaded list open normally.
+The view changes only after native lookup and leave confirmation. A newer navigation or account change makes an older open inert; a transient lookup failure keeps the current view and shows recovery copy instead of claiming the task is gone.
 The in-memory focus request expires after 30 seconds and is cleared on account change or consumption.
 
 Personal notices are produced natively from durable current worker attempts in one transaction.

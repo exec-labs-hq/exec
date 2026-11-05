@@ -55,6 +55,8 @@ pub struct HarnessConversationSnapshot {
     pub items: Vec<LedgerItem>,
     pub turns: Vec<LedgerTurn>,
     pub tasks: Vec<crate::store::ledger::HarnessSubagentTask>,
+    /// True for an archived Task's history: show it, never send or resume.
+    pub read_only: bool,
 }
 
 #[derive(Debug, Serialize)]

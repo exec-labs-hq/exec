@@ -47,6 +47,7 @@ fn an_owned_notice_opens_its_chat_with_only_ids_that_still_belong() {
         target,
         NotificationTarget::PersonalChat {
             chat_id: "thread-1".into(),
+            conversation_id: "conversation-1".into(),
             work_id: Some("worker-a".into()),
             decision_id: Some(question),
             result_id: Some(result),
@@ -55,6 +56,7 @@ fn an_owned_notice_opens_its_chat_with_only_ids_that_still_belong() {
     let json = serde_json::to_value(&target).unwrap();
     assert_eq!(json["kind"], "personal_chat");
     assert_eq!(json["chatId"], "thread-1");
+    assert_eq!(json["conversationId"], "conversation-1");
 }
 
 #[test]
@@ -72,6 +74,7 @@ fn missing_narrow_ids_fall_back_to_the_chat_and_never_to_loops() {
         target,
         NotificationTarget::PersonalChat {
             chat_id: "thread-1".into(),
+            conversation_id: "conversation-1".into(),
             work_id: None,
             decision_id: None,
             result_id: None,
@@ -118,6 +121,7 @@ fn another_accounts_notice_reveals_nothing_and_a_foreign_chat_is_refused() {
         open_notice(&s, "user-1", ASK, &params),
         NotificationTarget::PersonalChat {
             chat_id: "thread-1".into(),
+            conversation_id: "conversation-1".into(),
             work_id: Some("worker-a".into()),
             decision_id: None,
             result_id: None,

@@ -11,7 +11,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
   const { root, shell } = ports;
   const { route, routeState, health, voice } = root;
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
-  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly);
+  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly, ports.lifecycle.openTaskConversation);
   const openVoiceSettings = useCallback(() => shell.navigate('perms'), [shell.navigate]);
   return (
     <>

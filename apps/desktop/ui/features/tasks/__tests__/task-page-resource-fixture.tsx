@@ -4,7 +4,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import type { CanvasWorkspaceTab, EditWorkspaceTab, MarkdownWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { PanelResolveResult, PanelResourceResolverPort } from '../model/resource-panel-ports.js';
 import type { PanelStoragePort } from '../model/resource-panel-storage.js';
-import { TaskPage, type TaskPageProps } from '../screens/TaskPage.js';
+import { TaskPage, type TaskPageProps, type TaskPanelPresentation } from '../screens/TaskPage.js';
 import { chatMounts, viewerMounts } from './task-page-resource-state.js';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -31,7 +31,11 @@ export function Viewer(): React.JSX.Element {
 }
 
 /** Mutable harness shared by a test file's helpers: current width, resize trigger, React root and host. */
-export const h = { width: 1200, observer: null as null | (() => void), root: null as unknown as Root, host: null as unknown as HTMLDivElement };
+export const h = {
+  width: 1200, observer: null as null | (() => void), root: null as unknown as Root, host: null as unknown as HTMLDivElement,
+  /** What the page last told the shell, which is where the title bar's sidebar toggle comes from. */
+  presentation: null as TaskPanelPresentation | null,
+};
 
 const rect = (width: number): DOMRect => ({ width, height: 600, top: 0, left: 0, right: width, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
 
@@ -48,6 +52,7 @@ class FakeResizeObserver implements ResizeObserver {
 export function useTaskPageHarness(): void {
   beforeEach(() => {
     h.width = 1200;
+    h.presentation = null;
     chatMounts.count = 0;
     viewerMounts.count = 0;
     vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -64,6 +69,7 @@ export function props(extra: Partial<TaskPageProps> = {}): TaskPageProps {
     purpose: 'personal', accountId: 'acct', conversationId: 'chat-1', worktreePath: null, bottomInset: 0, resolver: ready,
     storage: { getItem: () => null, setItem: () => undefined },
     onViewChanges: () => undefined, onReviewChanges: () => undefined, onReconnect: async () => undefined, onStartNewChat: () => undefined, onStateChange: () => undefined,
+    onPresentationChange: (presentation) => { h.presentation = presentation; },
     renderViewer: () => <Viewer />, ...extra,
   };
 }
@@ -71,6 +77,8 @@ export const render = async (p: TaskPageProps): Promise<void> => { await act(asy
 export const click = async (label: string): Promise<void> => {
   await act(async () => { [...h.host.querySelectorAll('button')].find((b) => b.textContent === label || b.getAttribute('aria-label') === label)!.click(); });
 };
+/** The title bar's right toggle: shows the sidebar, or hides it. */
+export const toggleSidebar = async (): Promise<void> => { await act(async () => { h.presentation!.sidebar!.toggle(); }); };
 export const resize = async (width: number): Promise<void> => { h.width = width; await act(async () => { h.observer?.(); }); };
 export const remount = async (): Promise<void> => { await act(async () => h.root.unmount()); h.root = createRoot(h.host); };
 export const tabs = (): NodeListOf<Element> => h.host.querySelectorAll('[role="tab"]');
@@ -78,5 +86,7 @@ export const textarea = (): HTMLTextAreaElement => h.host.querySelector('textare
 const mountedPanel = (): Element | null => h.host.querySelector('aside[aria-label="Task viewer"]');
 /** The panel a person can see: mounted and not inside a hidden wrapper. */
 export const panel = (): Element | null => { const a = mountedPanel(); return a && !a.closest('[hidden]') ? a : null; };
+/** The panel while a resource viewer (not the sidebar overview) is what it shows. */
+export const viewerPanel = (): Element | null => { const p = panel(); return p && p.querySelector('[data-resource-viewer]') ? p : null; };
 export const chat = (): Element => h.host.querySelector('[data-testid="chat"]')!;
 export const viewer = (): Element | null => h.host.querySelector('[data-testid="viewer"]');

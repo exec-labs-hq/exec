@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import type { PersonalResource } from '../../../orchestration/public.js';
 import { claimedWorkerIds } from '../personal-delegation-refs.js';
 import { personalLiveTails } from '../personal-live-tail.js';
-import { projectPersonalContent, serializePersonalContent } from '../personal-projection.js';
+import { projectPersonalContent } from '../personal-projection.js';
+import { serializePersonalContent } from '../personal-serialize.js';
 import type { PersonalContent, PersonalWork } from '../personal-types.js';
 import { SECRET, item, piDelegate, run, spilledDelegate, worker } from './personal-fixtures.js';
 

@@ -67,10 +67,13 @@ test('native Notifications API preserves commands, cursor nullability, and condi
 test('the target parser accepts personal targets and rejects malformed ones', async () => {
   const api = await import('../api.js');
   const resolve = (value: unknown) => { mocks.invokeFinite.mockResolvedValueOnce(value); return api.resolveNotificationTarget('id'); };
-  await expect(resolve({ kind: 'personal_chat', chatId: 'c', workId: 'w', resultId: 'r' })).resolves.toEqual({ kind: 'personal_chat', chatId: 'c', workId: 'w', resultId: 'r' });
-  await expect(resolve({ kind: 'personal_chat', chatId: 'c' })).resolves.toEqual({ kind: 'personal_chat', chatId: 'c' });
+  const chat = { kind: 'personal_chat', chatId: 'c', conversationId: 'v' };
+  await expect(resolve({ ...chat, workId: 'w', resultId: 'r' })).resolves.toEqual({ ...chat, workId: 'w', resultId: 'r' });
+  await expect(resolve(chat)).resolves.toEqual(chat);
   await expect(resolve({ kind: 'personal_index', notice: null })).resolves.toEqual({ kind: 'personal_index', notice: null });
-  await expect(resolve({ kind: 'personal_chat', chatId: '' })).rejects.toThrow();
-  await expect(resolve({ kind: 'personal_chat', chatId: 'c', workId: 4 })).rejects.toThrow();
+  await expect(resolve({ ...chat, chatId: '' })).rejects.toThrow();
+  await expect(resolve({ ...chat, workId: 4 })).rejects.toThrow();
   await expect(resolve({ kind: 'personal_chat' })).rejects.toThrow();
+  // The conversation is what the Tasks list opens, so a chat without one cannot be opened.
+  await expect(resolve({ kind: 'personal_chat', chatId: 'c' })).rejects.toThrow();
 });

@@ -127,6 +127,8 @@ pub struct ThreadConversationRestore {
     pub items: Vec<LedgerItem>,
     pub turns: Vec<LedgerTurn>,
     pub tasks: Vec<HarnessSubagentTask>,
+    /// Native-owned: an archived Task's history, which must never accept new work.
+    pub read_only: bool,
 }
 
 /// The minimal binding the native event path needs to resolve an event without

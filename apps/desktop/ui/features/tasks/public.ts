@@ -4,11 +4,12 @@ export { useTaskRuntime } from './hooks/useTaskRuntime.js';
 export { useTaskState } from './hooks/useTaskState.js';
 export { useTaskHarnessSession } from './runtime/useTaskHarnessSession.js';
 export { selectActiveTask } from './model/selectActiveTask.js';
-export type { LiveTaskChatProps } from './components/LiveTaskChat.js';
+export type { LiveTaskChatProps, TaskForkRequest } from './components/LiveTaskChat.js';
 export type {
   TaskRuntimeNavigationPort,
   TaskRuntimeStatePort,
   TaskRuntimeWorkspacePort,
+  TaskOpenOutcome,
 } from './hooks/useTaskRuntime.js';
 export type { TaskRuntimeState } from './hooks/useTaskState.js';
 export type { TaskState } from './model/task-state.js';

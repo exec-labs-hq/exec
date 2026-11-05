@@ -1,4 +1,6 @@
 export { ThreadActivityTrace } from './components/ThreadActivityTrace.js';
+export { UserMessageCopy } from './components/UserMessageCopy.js';
+export { AssistantMessageFooter } from './components/AssistantMessageFooter.js';
 export { ThreadAssistantMessage } from './components/ThreadAssistantMessage.js';
 export { ThreadApprovalRequest } from './components/ThreadApprovalRequest.js';
 export { ToolCallRow } from './components/ToolCallRow.js';

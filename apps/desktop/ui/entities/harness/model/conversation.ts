@@ -46,4 +46,6 @@ export interface HarnessConversationSnapshot {
   turns: HarnessLedgerTurn[];
   /** Optional while restoring a snapshot written before task projection support. */
   tasks?: HarnessSubagentTask[];
+  /** Native-owned: archived history that must never accept new work. Absent means writable. */
+  readOnly?: boolean;
 }

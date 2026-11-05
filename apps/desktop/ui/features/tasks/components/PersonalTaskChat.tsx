@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
-import { ThreadAssistantMessage, TranscriptViewport, parseMessageAttachments, useHarnessThreadView, useOutputCopy } from '../../conversations/transcript/public.js';
+import { ThreadAssistantMessage, TranscriptViewport, parseMessageAttachments, useHarnessThreadView } from '../../conversations/transcript/public.js';
+import { personalOverview } from '../model/personal-overview.js';
 import { collectPersonalResults } from '../model/personal-result-collect.js';
 import { personalStopCopy } from '../model/personal-stop-copy.js';
 import { personalLiveTails } from '../model/personal-live-tail.js';
-import { projectPersonalContent, serializePersonalContent } from '../model/personal-projection.js';
+import { footerMessageId } from '../model/personal-footer.js';
+import { forkHistoryText } from '../model/personal-fork.js';
+import { projectPersonalContent } from '../model/personal-projection.js';
 import { usePersonalFocus } from '../runtime/usePersonalFocus.js';
 import { usePersonalStop } from '../runtime/usePersonalStop.js';
 import type { LiveTaskChatProps } from './LiveTaskChat.js';
@@ -16,6 +19,7 @@ const EMPTY_DECISIONS = new Map();
 
 /** The personal surface consumes a projection, never a developer transcript renderer. */
 export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
+  const readOnly = props.initialSnapshot?.readOnly === true;
   const view = useHarnessThreadView(props);
   const run = useRunForParent(props.conversationId);
   const refreshRuns = useOptionalOrchestration()?.refresh;
@@ -29,11 +33,13 @@ export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
   const focus = usePersonalFocus(run?.threadId, content);
   const { onResultsObserved } = props;
   useEffect(() => { onResultsObserved?.(collectPersonalResults(content)); }, [content, onResultsObserved]);
-  const sources = useMemo(() => [{ body: serializePersonalContent(content), artifactId: null }], [content]);
-  const clipboard = useOutputCopy(sources);
+  const { onOverviewObserved, onWorkerFocused } = props;
+  useEffect(() => { onOverviewObserved?.(personalOverview(content)); }, [content, onOverviewObserved]);
+  // The sidebar's request wins over a notification's, and either one is consumed once shown.
+  const rowFocused = useCallback(() => { focus.done(); onWorkerFocused?.(); }, [focus.done, onWorkerFocused]);
   const tails = personalLiveTails(view.visibleTails, view.items, props.conversationId);
   const actions: PersonalRowActions = {
-    conversationId: props.conversationId, focusWorkerId: focus.workerId, onFocused: focus.done, stopCheckingId: stop.checkingId, questions,
+    conversationId: props.conversationId, readOnly, focusWorkerId: props.focusWorkerId ?? focus.workerId, onFocused: rowFocused, stopCheckingId: stop.checkingId, questions,
     onStop: (row) => { void stop.request(row.presentationId, row.title); },
     onCompose: props.onCompose, onOpenResource: props.onOpenResource,
   };
@@ -41,13 +47,17 @@ export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
     const item = view.items.find((candidate) => candidate.id === messageId);
     if (item) void view.actions.openAttachment(item, parseMessageAttachments(item.textContent).attachments, index);
   };
+  const { onFork } = props;
+  const forkFrom = onFork && ((messageId: string, harnessId: string, displayName: string) => {
+    onFork({ harnessId, displayName, text: forkHistoryText(content, messageId, view.hasOlder) });
+  });
   return (
     <>
-      {run && <PersonalQuestionSource key={run.runId} run={run} onChange={setQuestions} />}
+      {run && !readOnly && <PersonalQuestionSource key={run.runId} run={run} onChange={setQuestions} />}
       <TranscriptViewport
         scrollRef={view.liveTail.scrollRef} onScroll={view.liveTail.onScroll}
-        scrollPaddingBottom={props.bottomInset} resumeState={props.resumeState}
-        onStartNewChat={props.onStartNewChat} onCompose={props.onCompose}
+        scrollPaddingBottom={props.bottomInset} scrollPaddingRight={props.rightInset} resumeState={props.resumeState}
+        onStartNewChat={props.onStartNewChat} onCompose={readOnly ? undefined : props.onCompose}
         error={view.error} conversationUnavailable={view.conversationUnavailable} onRetryLoad={view.retryLoad}
         initialLoading={view.initialLoading} hasTranscriptContent={content.length > 0 || tails.length > 0}
         isWorking={view.state === 'working' || view.state === 'creating'} workingSince={view.workingSince}
@@ -56,16 +66,14 @@ export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
         onJumpToLatest={view.jumpToLatest} hasIncompleteOutput={false}
         reconnecting={view.actions.reconnecting} decisionError={view.actions.decisionError}
         transcriptContent={<>
+          {readOnly && <p role="status" className="type-caption text-muted-foreground">This task is archived. You can continue it in a new task.</p>}
           <PersonalTimeline content={content} actions={actions} pending={view.decisionsByItemId ?? EMPTY_DECISIONS}
-            onRespond={view.actions.respond} onOpenAttachment={openAttachment} />
+            onRespond={view.actions.respond} onOpenAttachment={openAttachment} onFork={forkFrom}
+            footerId={footerMessageId(content, view.state === 'working' || view.state === 'creating' || tails.length > 0)} />
           {run?.wakesPausedAtMs != null && <p role="status" aria-label="Work updates" className="type-caption text-muted-foreground">
             Work updates are paused. Send a message to continue.
           </p>}
           {stop.failure && <p role="alert" className="type-caption text-destructive">{stop.failure}</p>}
-          {content.length > 0 && <button type="button" aria-label="Copy conversation"
-            className="self-end rounded-sm px-2 py-1 type-caption text-muted-foreground interactive-surface focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => { void clipboard.copy(); }}>{clipboard.state === 'copied' ? 'Copied' : 'Copy'}</button>}
-          {clipboard.error && <p role="alert" className="type-caption text-destructive">{clipboard.error}</p>}
           <StopConfirmationDialog preview={stop.dialog?.preview ?? null} targetTitle={stop.dialog?.title ?? ''}
             checking={stop.dialog?.refreshing === true && stop.confirming} pending={stop.confirming && !stop.dialog?.refreshing}
             error={stop.dialog?.error ?? null} canConfirm needsPreviewRefresh={stop.dialog?.refreshing ?? false}
