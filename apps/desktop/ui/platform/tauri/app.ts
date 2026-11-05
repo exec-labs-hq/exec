@@ -53,3 +53,10 @@ export const getProcessResources = (): Promise<ProcessResources | null> =>
       top: [{ name: 'Exec', rssBytes: 610_000_000 }, { name: 'codex', rssBytes: 320_000_000 }],
     })
     : invokeFinite<ProcessResources | null>('get_process_resources');
+
+/** Whether this host can hold off idle sleep. False in the browser preview and off macOS. */
+export const keepAwakeSupported = (): Promise<boolean> =>
+  isBrowserPreview ? Promise.resolve(false) : invokeFinite<boolean>('keep_awake_supported').catch(() => false);
+
+export const setKeepAwake = (active: boolean): Promise<boolean> =>
+  isBrowserPreview ? Promise.resolve(false) : invokeFinite<boolean>('set_keep_awake', { active });

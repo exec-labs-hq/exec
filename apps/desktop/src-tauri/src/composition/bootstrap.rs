@@ -32,6 +32,7 @@ pub(super) fn run() {
         // browser_* command. See src/browser/mod.rs.
         .manage(browser::BrowserState::default())
         .manage(computer::ComputerState::default())
+        .manage(crate::keep_awake::KeepAwake::default())
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
         .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {

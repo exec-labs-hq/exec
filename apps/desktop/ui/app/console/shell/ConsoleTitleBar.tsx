@@ -4,7 +4,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { NotificationBell } from '../../../features/notifications/public.js';
-import { AgentActivityChip, ResourceChip } from '../../../features/resources/public.js';
+import { AgentActivityChip, KeepAwakeChip, ResourceChip } from '../../../features/resources/public.js';
 import {
   BackGlyph,
   DarkModeGlyph,
@@ -140,6 +140,7 @@ export function ConsoleTitleBar({
         )}
         <AgentActivityChip working={workingAgents} />
         <ResourceChip />
+        <KeepAwakeChip workingAgents={workingAgents} />
         <NotificationBell active={notificationsActive} onOpen={onOpenNotifications} />
         <Tooltip content={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} hasHoverIndication={false}>
           <button

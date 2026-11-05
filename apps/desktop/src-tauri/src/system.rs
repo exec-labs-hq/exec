@@ -16,7 +16,7 @@ pub struct ProcessUsage {
     pub rss_bytes: u64,
 }
 
-/// Memory and CPU of Exec and every process it started (agents, terminals, helpers).
+/// Memory and CPU of the agents Exec runs, shells and tools included. Exec itself is excluded.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessResources {
@@ -59,8 +59,16 @@ fn parse_rows(output: &str) -> Vec<Row> {
         .collect()
 }
 
-/// Sums the subtree under `root`. Pure so the tree walk is testable without a process table.
-fn summarize(rows: &[Row], root: u32) -> ProcessResources {
+/// Exec's own binaries (the app, its daemons and helpers). They are walked through, because the
+/// agents they start live beneath them, but never counted: the figure is what agents use.
+fn is_exec_owned(name: &str, own_name: &str) -> bool {
+    name == own_name
+        || name.eq_ignore_ascii_case("exec")
+        || name.to_ascii_lowercase().starts_with("exec-")
+}
+
+/// Sums the agent processes under `root`. Pure so the tree walk is testable without a process table.
+fn summarize(rows: &[Row], root: u32, own_name: &str) -> ProcessResources {
     let mut children: HashMap<u32, Vec<&Row>> = HashMap::new();
     for row in rows {
         children.entry(row.ppid).or_default().push(row);
@@ -70,7 +78,9 @@ fn summarize(rows: &[Row], root: u32) -> ProcessResources {
     let mut members: Vec<&Row> = Vec::new();
     while let Some(pid) = queue.pop() {
         if let Some(row) = rows.iter().find(|row| row.pid == pid) {
-            members.push(row);
+            if pid != root && !is_exec_owned(&row.name, own_name) {
+                members.push(row);
+            }
         }
         for child in children.get(&pid).into_iter().flatten() {
             if seen.insert(child.pid) {
@@ -109,7 +119,14 @@ pub async fn get_process_resources() -> Option<ProcessResources> {
             return None;
         }
         let rows = parse_rows(&String::from_utf8_lossy(&output.stdout));
-        Some(summarize(&rows, std::process::id()))
+        let own_name = std::env::current_exe()
+            .ok()
+            .and_then(|path| {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default();
+        Some(summarize(&rows, std::process::id(), &own_name))
     })
     .await
     .ok()
@@ -127,17 +144,18 @@ mod tests {
     }
 
     #[test]
-    fn sums_only_the_subtree_under_the_root() {
+    fn counts_agents_under_exec_but_not_exec_itself() {
         let rows = parse_rows(
-            "  10     1  1000  1.5 /Applications/Exec.app/Exec\n\
-               11    10  2000  2.0 /usr/local/bin/codex\n\
-               12    11   500  0.5 /bin/zsh\n\
+            "  10     1  1000  1.5 /Applications/Exec.app/app-native\n\
+               11    10  4000  4.0 /Applications/Exec.app/exec-daemon\n\
+               12    11  2000  2.0 /usr/local/bin/codex\n\
+               13    12   500  0.5 /bin/zsh\n\
                99     1  9000  9.0 /usr/bin/other\n",
         );
-        let total = summarize(&rows, 10);
-        assert_eq!(total.process_count, 3);
-        assert_eq!(total.rss_bytes, 3500 * 1024);
-        assert!((total.cpu_percent - 4.0).abs() < 1e-9);
+        let total = summarize(&rows, 10, "app-native");
+        assert_eq!(total.process_count, 2);
+        assert_eq!(total.rss_bytes, 2500 * 1024);
+        assert!((total.cpu_percent - 2.5).abs() < 1e-9);
         assert_eq!(total.top[0].name, "codex");
     }
 
