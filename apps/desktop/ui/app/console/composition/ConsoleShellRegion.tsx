@@ -1,4 +1,5 @@
 import { loopRunRoute } from '../../../features/loops/public.js';
+import { countWorkingAgents } from '../../../features/resources/public.js';
 import { ConsoleSidebarRegion } from '../shell/ConsoleSidebarRegion.js';
 import { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
 import type { ComponentProps } from 'react';
@@ -34,6 +35,7 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         filesPanelOpen={taskSidebar ? taskSidebar.open : workspace.showRight}
         onToggleFilesPanel={taskSidebar ? taskSidebar.toggle : () => workspace.showSidePanel('right', !workspace.rightPanel)}
         filesPanelLabel={taskSidebar ? 'Toggle task sidebar' : 'Toggle files panel'}
+        workingAgents={countWorkingAgents(root.harnessConversationStates)}
         notificationsActive={route === 'notifications'
           || (routeState.isSettingsRoute && settingsTabForRoute(route) === 'notifications')}
         onOpenNotifications={() => (

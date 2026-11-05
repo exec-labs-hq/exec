@@ -148,6 +148,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::artifacts::page::commands::artifact_page_release,
             crate::artifacts::page::commands::artifact_pages_set_theme,
             crate::system::get_local_hostname,
+            crate::system::get_process_resources,
         ]);
 
     Box::new(move |invoke| {

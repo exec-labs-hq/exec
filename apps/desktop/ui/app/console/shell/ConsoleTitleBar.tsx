@@ -4,6 +4,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { NotificationBell } from '../../../features/notifications/public.js';
+import { AgentActivityChip, ResourceChip } from '../../../features/resources/public.js';
 import {
   BackGlyph,
   DarkModeGlyph,
@@ -30,6 +31,8 @@ export interface ConsoleTitleBarProps {
   /** Names the right toggle for what it opens on this page. */
   filesPanelLabel?: string;
   onToggleFilesPanel: () => void;
+  /** Agents mid-turn right now. */
+  workingAgents: number;
   notificationsActive: boolean;
   onOpenNotifications: () => void;
   themeMode: 'light' | 'dark';
@@ -56,6 +59,7 @@ export function ConsoleTitleBar({
   filesPanelOpen,
   filesPanelLabel = 'Toggle files panel',
   onToggleFilesPanel,
+  workingAgents,
   notificationsActive,
   onOpenNotifications,
   themeMode,
@@ -134,6 +138,8 @@ export function ConsoleTitleBar({
             </button>
           </Tooltip>
         )}
+        <AgentActivityChip working={workingAgents} />
+        <ResourceChip />
         <NotificationBell active={notificationsActive} onOpen={onOpenNotifications} />
         <Tooltip content={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} hasHoverIndication={false}>
           <button
