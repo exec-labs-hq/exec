@@ -100,35 +100,6 @@ fn a_question_at_the_size_limit_still_reconciles() {
 }
 
 #[test]
-fn a_finished_row_shows_the_reported_summary() {
-    let s = personal();
-    s.insert(&s.message(
-        &s.a,
-        &s.root,
-        MessageKind::Result,
-        "Added the retry test and fixed the race.",
-        "r1",
-    ));
-    set(
-        &s,
-        "UPDATE orchestration_worker_attempts SET state='succeeded',ended_at_ms=1700000000000 WHERE worker_id='worker-a';
-         UPDATE orchestration_workers SET state='completed' WHERE id='worker-a';",
-    );
-    pass(&s);
-    let display = &display_of(&s, "personal.work.ready")["display"];
-    assert!(
-        display.get("label").is_none(),
-        "the summary says it; no state word"
-    );
-    assert_eq!(display["inboxTitle"], "Swarm");
-    assert_eq!(
-        display["inboxBody"],
-        "Added the retry test and fixed the race."
-    );
-    assert_eq!(display["title"], "Work finished");
-}
-
-#[test]
 fn a_failed_row_says_why_in_plain_words_and_never_shows_the_code() {
     let s = personal();
     set(
@@ -203,32 +174,4 @@ fn a_placeholder_chat_name_falls_back_to_the_work_then_to_nothing() {
     );
     pass(&s);
     assert!(title(&s).is_null());
-}
-
-/// A result row never says "finished", even when its task has no name yet.
-#[test]
-fn an_unnamed_tasks_result_row_is_still_titled_without_a_state_word() {
-    let s = personal();
-    set(
-        &s,
-        "UPDATE conversations SET title='New chat' WHERE id='conversation-1';
-         UPDATE orchestration_workers SET title='New chat' WHERE id='worker-a';",
-    );
-    s.insert(&s.message(
-        &s.a,
-        &s.root,
-        MessageKind::Result,
-        "Added the retry test.",
-        "r1",
-    ));
-    set(
-        &s,
-        "UPDATE orchestration_worker_attempts SET state='succeeded',ended_at_ms=1700000000000 WHERE worker_id='worker-a';
-         UPDATE orchestration_workers SET state='completed' WHERE id='worker-a';",
-    );
-    pass(&s);
-    let display = &display_of(&s, "personal.work.ready")["display"];
-    assert_eq!(display["inboxTitle"], "Task update");
-    assert!(display.get("label").is_none());
-    assert_eq!(display["inboxBody"], "Added the retry test.");
 }

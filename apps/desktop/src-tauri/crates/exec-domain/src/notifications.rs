@@ -141,8 +141,10 @@ pub const KINDS: &[KindSpec] = &[
         interrupt: Interrupt::Silent,
     },
     // --- Personal tasks ------------------------------------------------------
-    // Only a person's own intervention interrupts. A finished result is an
-    // event and silent: it waits in the inbox and in its chat.
+    // Only a question that blocks on the person interrupts. A finished result is
+    // not a notification at all: the chat already shows it, and a delegated
+    // worker's hand-off is the coordinator's business, not news. A failure waits
+    // in the inbox as something to act on, but it is not worth a banner.
     KindSpec {
         kind: "personal.work.needs_answer",
         source: "personal",
@@ -155,13 +157,6 @@ pub const KINDS: &[KindSpec] = &[
         source: "personal",
         shape: Shape::Alert,
         severity: Severity::Action,
-        interrupt: Interrupt::Banner,
-    },
-    KindSpec {
-        kind: "personal.work.ready",
-        source: "personal",
-        shape: Shape::Event,
-        severity: Severity::Info,
         interrupt: Interrupt::Silent,
     },
 ];

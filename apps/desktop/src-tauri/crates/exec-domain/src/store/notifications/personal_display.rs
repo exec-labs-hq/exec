@@ -64,40 +64,29 @@ pub(super) fn saved_params(write: &NotificationWrite) -> Result<String, String> 
     }
     let task = take_clean(&mut params, "title", TITLE_MAX);
     let question = take_clean(&mut params, "question", BODY_MAX);
-    let summary = take_clean(&mut params, "summary", BODY_MAX);
     let failure = params
         .get("failureCode")
         .and_then(serde_json::Value::as_str);
-    let (title, banner, label, inbox, fallback_title) = match write.kind.as_str() {
+    let (title, banner, label, inbox) = match write.kind.as_str() {
         "personal.work.needs_answer" => (
             "A task needs your answer",
             "Open the chat to read the question and reply.",
             Some("Needs your answer"),
             question.unwrap_or_else(|| "Open the chat to read the question and reply.".into()),
-            None::<&str>,
         ),
         "personal.work.failed" => (
             "Some work did not finish",
             "Open the chat to see what happened and choose what to do next.",
             Some("Failed"),
             failure_cause(failure).into(),
-            None,
         ),
-        _ => (
-            "Work finished",
-            "Open the chat to see the outcome.",
-            // The words are the outcome. A state label would only repeat it.
-            None,
-            summary.unwrap_or_else(|| "Open the chat to see the outcome.".into()),
-            // An unnamed task's row is still titled, without saying how it ended.
-            Some("Task update"),
-        ),
+        _ => return Err("That notification kind is not available.".into()),
     };
     params["display"] = serde_json::to_value(DisplaySnapshot {
         title: title.into(),
         inbox_body: inbox,
         native_body: banner.into(),
-        inbox_title: task.or_else(|| fallback_title.map(Into::into)),
+        inbox_title: task,
         label: label.map(Into::into),
     })
     .map_err(|_| "Notification detail is invalid.")?;

@@ -27,7 +27,8 @@ test('own catalog kinds keep their presentation and unknown kinds keep saved dis
 
 test('personal kinds present fixed copy and a chat action', () => {
   expect(notificationView(row('personal.work.needs_answer'))).toMatchObject({ headline: 'A task needs your answer', sourceLabel: 'Tasks', needsAction: true, action: { label: 'Open chat' } });
-  expect(notificationView({ ...row('personal.work.ready'), shape: 'event', severity: 'info' })).toMatchObject({ headline: 'Work finished', needsAction: false });
+  // The retired kind degrades to an honest row with no action, never a code or "Work finished".
+  expect(notificationView({ ...row('personal.work.ready'), shape: 'event', severity: 'info' })).toMatchObject({ headline: 'Something needs a look', action: null, needsAction: false });
 });
 
 test('relative time rounds down so it never overstates how long ago', () => {
