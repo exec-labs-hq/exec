@@ -5,6 +5,12 @@
 //! tools, and approvals belong exclusively to `harness_host`.
 
 pub mod bridge;
+mod call_record;
+pub mod commands;
+mod guard;
+pub(crate) use guard::console_only;
 #[allow(dead_code)]
 pub mod protocol;
 mod runtime_paths;
+mod task_status;
+mod tool_output;

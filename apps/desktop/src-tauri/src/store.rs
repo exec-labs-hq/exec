@@ -3,7 +3,7 @@
 //! SQLite state and every query live in `exec-domain` and are owned at runtime
 //! by `execd`. This module only re-exports the domain store types that the
 //! desktop shell still names directly (storage-upgrade preflight types and the
-//! test fixture surface).
+//! test fixture surface). Only the integration tests still name these, so the module is test-only.
 
 pub use exec_domain::store::*;
 

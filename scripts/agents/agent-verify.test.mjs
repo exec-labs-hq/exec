@@ -6,14 +6,23 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
 const runner = readFileSync(new URL('./agent-verify', import.meta.url), 'utf8');
-function cargoGate(name) {
-  const command = runner.match(new RegExp(`^gate ${name}\\s+(?:heavy )?(?:without_packaging_inputs )?in_dir apps/desktop/src-tauri '([^']+)'$`, 'mu'))?.[1];
+function cargoGate(name, directory = 'apps/desktop/src-tauri') {
+  const command = runner.match(new RegExp(`^gate ${name}\\s+(?:heavy )?(?:without_packaging_inputs )?in_dir ${directory} '([^']+)'$`, 'mu'))?.[1];
   assert.ok(command, `${name} must have an inspectable Cargo gate`);
   return command;
 }
 const fmtCommand = cargoGate('tauri-fmt');
 const testCommand = cargoGate('tauri-test');
 const clippyCommand = cargoGate('tauri-clippy');
+
+test('audio engine verification covers formatting, workspace tests and test-only Clippy warnings', () => {
+  assert.match(cargoGate('engine-fmt', 'packages/engine'), /^cargo fmt --all --check$/u);
+  const tests = cargoGate('engine-test', 'packages/engine');
+  assert.match(tests, /cargo test --workspace --locked/u);
+  const clippy = cargoGate('engine-clippy', 'packages/engine');
+  assert.match(clippy, /cargo clippy --workspace --all-targets --locked/u);
+  assert.match(clippy, /-D warnings -D clippy::all/u);
+});
 
 // Test-only code proves --all-targets is covered as well as --workspace.
 const testOnlyWarning = `#[cfg(test)]

@@ -261,3 +261,17 @@ UPDATE_DTO_GOLDENS=1 cargo test --manifest-path apps/desktop/src-tauri/Cargo.tom
 UPDATE_DTO_GOLDENS=1 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -p app-native dto_goldens
 npm --prefix apps/desktop run test:e2e:contracts
 ```
+
+## Voice audio integration
+
+Run the hardware-free voice regression locally with the same gates used by `.github/workflows/voice-audio.yml`:
+
+```bash
+bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy,voice-integration,voice-recording,voice-tools
+```
+
+The native tests compare the real 48 kHz stereo output pump against continuous reference PCM across chunk gaps, genuine EOF and interruption. The Core native integration builds and launches `exec-audiod --loopback` through the production `EngineClient`, `EngineSubstrate` and `LiveVoiceInput`; only provider events and delayed speech events are simulated. It requires native audio build dependencies but no microphone, network, account or provider key. Build failure or a missing engine fails the gate.
+
+`test/integration/voicePlayback.native.ts` is run explicitly by `test:voice-integration`; pure Core tests keep their existing toolchain requirements. The workflow runs on pull requests and manual dispatch using the existing trusted macOS runner. A local pass does not mean that a remote CI run was dispatched.
+
+For actual UI and acoustic validation, complete implementation first, then use the isolated desktop QA skill. Select the pill with `python3 scripts/qa/control.py --dev capture --window companion`. Its controls and Open in Exec stay on the virtual display, and QA placement is not saved as the person's normal pill position. Automated PCM checks do not substitute for listening to the full microphone/speaker/provider path.

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeCredentials } from '../src/voice/realtime/credentials.js';
 
-const tokens = { require: async () => ({ token: 'access-abc' }) };
+const tokens = { require: async () => ({ token: 'access-abc', generation: 17 }) };
 
 test('mint posts with the access token and returns the ephemeral secret', async () => {
   let seenAuth = '';
@@ -25,6 +25,7 @@ test('mint posts with the access token and returns the ephemeral secret', async 
   assert.equal(seenAuth, 'Bearer access-abc');
   assert.equal(secret.value, 'ek_x');
   assert.equal(secret.model, 'gpt-realtime');
+  assert.equal(secret.authGeneration, 17, 'ephemeral secrets retain the native admission used to mint them');
   assert.deepEqual(JSON.parse(seenBody), { model: 'gpt-realtime', voice: 'ash' });
 });
 

@@ -49,6 +49,8 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onOpenUsage={() => shell.navigate('settings:usage')}
         settingsActive={routeState.isSettingsRoute}
         onToggleSettings={() => (routeState.isSettingsRoute ? shell.closeSettings() : shell.navigate('settings'))}
+        onToggleVoice={root.voiceInputEnabled ? () => void root.voice.actions.toggle() : undefined}
+        voiceLive={root.voice.status.live}
         onMouseDown={onTitleBarMouseDown}
         onDoubleClick={onTitleBarDoubleClick}
       />

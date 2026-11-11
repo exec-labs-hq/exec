@@ -1,0 +1,148 @@
+import { expect, test, vi } from 'vitest';
+
+import { matchName, runVoiceTool, squash, type VoiceToolContext } from '../voice-tools.js';
+
+const projects = [
+  { repositoryId: 'r1', repositoryName: 'Exec', threadId: 't1' },
+  { repositoryId: 'r2', repositoryName: 'Exec Studio', threadId: 't2' },
+  { repositoryId: 'r3', repositoryName: 'Tern', threadId: null },
+  { repositoryId: 'r4', repositoryName: 'Vox', threadId: 't4' },
+];
+const ready = [
+  { harnessId: 'claude_code', name: 'Claude Code', models: ['opus-4', 'sonnet-4'] },
+  { harnessId: 'codex', name: 'Codex', models: [] },
+];
+
+function setup(overrides: Partial<VoiceToolContext> = {}) {
+  const chooseDestination = vi.fn();
+  const chooseAgent = vi.fn();
+  const context: VoiceToolContext = {
+    destination: { kind: 'tasks' }, projects, ready, agentPick: null, chooseDestination, chooseAgent, ...overrides,
+  };
+  return { context, chooseDestination, chooseAgent };
+}
+const inProject = { kind: 'project', repositoryId: 'r4', repositoryName: 'Vox' } as const;
+
+test('names are compared by their letters and digits alone', () => {
+  expect(squash('Claude-Code')).toBe('claudecode');
+  expect(squash('  Café  ')).toBe('cafe');
+});
+
+test('an exact name beats a longer one that starts with it, and a tie is reported, not guessed', () => {
+  expect(matchName('exec', projects, (p) => p.repositoryName)).toEqual({ kind: 'one', item: projects[0] });
+  const tie = matchName('ex', projects, (p) => p.repositoryName);
+  expect(tie.kind).toBe('many');
+  expect(matchName('nothing', projects, (p) => p.repositoryName).kind).toBe('none');
+  expect(matchName('', projects, (p) => p.repositoryName).kind).toBe('none');
+});
+
+test('switching to a project changes where work goes, and says where', () => {
+  const { context, chooseDestination } = setup();
+  expect(runVoiceTool('switch_project', { project: 'vox' }, context)).toEqual({ ok: true, workGoesTo: 'Vox' });
+  expect(chooseDestination).toHaveBeenCalledWith({ kind: 'project', repositoryId: 'r4', repositoryName: 'Vox' });
+});
+
+test('spoken filler words, ASR homophones for Exec, and small spelling slips still match', () => {
+  const { context } = setup();
+  expect(runVoiceTool('switch_project', { project: 'exact' }, context)).toEqual({ ok: true, workGoesTo: 'Exec' });
+  expect(runVoiceTool('switch_project', { project: 'exac' }, context)).toEqual({ ok: true, workGoesTo: 'Exec' });
+  expect(runVoiceTool('switch_project', { project: 'Project Exec' }, context)).toEqual({ ok: true, workGoesTo: 'Exec' });
+  expect(runVoiceTool('switch_project', { project: 'the exec project' }, context)).toEqual({ ok: true, workGoesTo: 'Exec' });
+  expect(matchName('codx', ready, (a) => a.name)).toEqual({ kind: 'one', item: ready[1] });
+  expect(matchName('klaudecode', ready, (a) => a.name)).toEqual({ kind: 'one', item: ready[0] });
+});
+
+test('"tasks" goes back to Tasks', () => {
+  const { context, chooseDestination } = setup({ destination: inProject });
+  expect(runVoiceTool('switch_project', { project: 'Tasks' }, context)).toEqual({ ok: true, workGoesTo: 'Tasks' });
+  expect(chooseDestination).toHaveBeenCalledWith({ kind: 'tasks' });
+});
+
+test('a project that cannot take work is refused with the reason, and nothing changes', () => {
+  const { context, chooseDestination } = setup();
+  const out = runVoiceTool('switch_project', { project: 'tern' }, context);
+  expect(out.ok).toBe(false);
+  expect(out.error).toMatch(/no worktree/i);
+  expect(chooseDestination).not.toHaveBeenCalled();
+});
+
+test('a name that matches nothing, or several, answers with what is available', () => {
+  const { context, chooseDestination } = setup();
+  expect(runVoiceTool('switch_project', { project: 'banana' }, context)).toMatchObject({ ok: false, projects: ['Exec', 'Exec Studio', 'Tern', 'Vox'] });
+  expect(runVoiceTool('switch_project', { project: 'ex' }, context)).toMatchObject({ ok: false, projects: ['Exec', 'Exec Studio'] });
+  expect(runVoiceTool('switch_project', {}, context)).toMatchObject({ ok: false });
+  expect(chooseDestination).not.toHaveBeenCalled();
+});
+
+test('an agent and a model are chosen for the project, by the names the person says', () => {
+  const { context, chooseAgent } = setup({ destination: inProject });
+  expect(runVoiceTool('choose_agent', { agent: 'claude', model: 'Sonnet 4' }, context))
+    .toEqual({ ok: true, workGoesTo: 'Vox', agent: 'Claude Code', model: 'sonnet-4' });
+  expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude_code', modelId: 'sonnet-4' });
+});
+
+test('an agent with no model named uses its default', () => {
+  const { context, chooseAgent } = setup({ destination: inProject });
+  runVoiceTool('choose_agent', { agent: 'codex' }, context);
+  expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
+});
+
+test('agents belong to a project: in Tasks the request is explained, not silently accepted', () => {
+  const { context, chooseAgent } = setup();
+  const out = runVoiceTool('choose_agent', { agent: 'codex' }, context);
+  expect(out).toMatchObject({ ok: false });
+  expect(String(out.error)).toMatch(/switch to a project/i);
+  expect(chooseAgent).not.toHaveBeenCalled();
+});
+
+test('an unknown agent or model answers with what is available', () => {
+  const { context, chooseAgent } = setup({ destination: inProject });
+  expect(runVoiceTool('choose_agent', { agent: 'gemini' }, context)).toMatchObject({ ok: false, agents: ['Claude Code', 'Codex'] });
+  expect(runVoiceTool('choose_agent', { agent: 'claude', model: 'haiku' }, context)).toMatchObject({ ok: false, models: ['opus-4', 'sonnet-4'] });
+  expect(runVoiceTool('choose_agent', { agent: 'codex', model: 'gpt-5' }, context)).toMatchObject({ ok: false });
+  expect(chooseAgent).not.toHaveBeenCalled();
+});
+
+test('list_options says where work goes now, and what can be chosen', () => {
+  const { context } = setup({ destination: inProject, agentPick: { harnessId: 'codex', modelId: null } });
+  expect(runVoiceTool('list_options', {}, context)).toEqual({
+    ok: true, workGoesTo: 'Vox', agentChosenOnThisCall: 'codex',
+    projects: ['Exec', 'Exec Studio', 'Tern', 'Vox'],
+    agents: [{ name: 'Claude Code', models: ['opus-4', 'sonnet-4'] }, { name: 'Codex', models: [] }],
+  });
+});
+
+test('an unknown function is refused', () => {
+  expect(runVoiceTool('rm_rf', {}, setup().context)).toEqual({ ok: false, error: 'There is no such function.' });
+});
+
+test('tools in one run see what the earlier ones did, before anything has re-rendered', () => {
+  const { context, chooseAgent } = setup();
+  runVoiceTool('switch_project', { project: 'vox' }, context);
+  // Same context object, no re-render in between: "switch to Vox and use Codex" must not be told work goes to Tasks.
+  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'Vox', agent: 'Codex' });
+  expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
+  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'Vox', agentChosenOnThisCall: 'codex' });
+  runVoiceTool('switch_project', { project: 'tasks' }, context);
+  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'Tasks', agentChosenOnThisCall: null });
+});
+
+test('spoken terminal selection preserves its dispatch kind and exposes no chat models', () => {
+  const { context, chooseAgent } = setup({ destination: inProject, ready: [
+    { kind: 'terminal', harnessId: 'terminal:curated:antigravity', name: 'AGY (Terminal)', models: [] },
+  ] });
+  expect(runVoiceTool('choose_agent', { agent: 'AGY' }, context)).toMatchObject({ ok: true, agent: 'AGY (Terminal)' });
+  expect(chooseAgent).toHaveBeenCalledWith({ kind: 'terminal', harnessId: 'terminal:curated:antigravity', modelId: null });
+  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ agents: [{ name: 'AGY (Terminal)', models: [] }] });
+  expect(runVoiceTool('choose_agent', { agent: 'AGY', model: 'imaginary' }, context).ok).toBe(false);
+});
+
+test('an explicit spoken project choice retains a terminal waiting on Tasks in the same tool run', () => {
+  const terminal = { kind: 'terminal' as const, harnessId: 'terminal:curated:antigravity', modelId: null };
+  const { context } = setup({ agentPick: terminal });
+  runVoiceTool('switch_project', { project: 'Vox' }, context);
+  expect(context.agentPick).toEqual(terminal);
+  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ agentChosenOnThisCall: terminal.harnessId });
+  runVoiceTool('switch_project', { project: 'Exec' }, context);
+  expect(context.agentPick).toBeNull();
+});

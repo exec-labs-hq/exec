@@ -1,3 +1,4 @@
+mod create_kind;
 pub mod handlers;
 pub mod provider;
 pub mod schemas;

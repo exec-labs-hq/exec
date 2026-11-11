@@ -19,7 +19,13 @@ type Inference struct {
 	// and is used only to mint ephemeral client secrets.
 	OpenAIAPIKey, RealtimeModel, RealtimeVoice   string
 	RealtimeAllowedModels, RealtimeAllowedVoices []string
-	Gateway                                      Gateway
+	// GPT-Live is relayed through the API with the same server-held key. LiveModel empty means
+	// the relay default. LiveAllowedVoices empty means every voice the model offers.
+	LiveModel string
+	// LiveDelegateModel is the model that calls functions for the voice. Empty means the relay default.
+	LiveDelegateModel string
+	LiveAllowedVoices []string
+	Gateway           Gateway
 }
 
 // Gateway configures the server-side inference gateway (internal/inference).
@@ -88,9 +94,12 @@ func Load() Config {
 		Inference: Inference{
 			OpenAIAPIKey:          os.Getenv("OPENAI_API_KEY"),
 			RealtimeModel:         stringValue("EXEC_REALTIME_MODEL", "gpt-realtime"),
-			RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "ash"),
+			RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "cedar"),
 			RealtimeAllowedModels: csvValue("EXEC_REALTIME_ALLOWED_MODELS", stringValue("EXEC_REALTIME_MODEL", "gpt-realtime")),
-			RealtimeAllowedVoices: csvValue("EXEC_REALTIME_ALLOWED_VOICES", stringValue("EXEC_REALTIME_VOICE", "ash")),
+			RealtimeAllowedVoices: csvValue("EXEC_REALTIME_ALLOWED_VOICES", stringValue("EXEC_REALTIME_VOICE", "cedar")),
+			LiveModel:             os.Getenv("EXEC_LIVE_MODEL"),
+			LiveDelegateModel:     os.Getenv("EXEC_LIVE_DELEGATE_MODEL"),
+			LiveAllowedVoices:     csvValue("EXEC_LIVE_ALLOWED_VOICES", ""),
 			Gateway:               loadGateway(),
 		}, Auth: Auth{
 			ClerkSecretKey:            os.Getenv("CLERK_SECRET_KEY"),

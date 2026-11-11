@@ -7,38 +7,14 @@ import { SkillsSettingsPage } from '../skills/public.js';
 import { MemorySettingsPage } from '../memory/public.js';
 import { NotificationsPage } from '../../notifications/public.js';
 import { GeneralSettingsPage } from '../general/public.js';
-import { PermissionsSettingsPage } from './PermissionsSettingsPage.js';
-import { SettingsEmpty, SettingsGroup, SettingsHeader } from '../primitives/public.js';
+import { VoiceSettingsPage } from '../voice/public.js';
 import { PrivacyDataSettingsPage } from './PrivacyDataSettingsPage.js';
+import { PermissionsSettingsPage } from './PermissionsSettingsPage.js';
 import { BrowserSettingsPage } from '../browser/public.js';
 import { UsagePage } from '../../usage/public.js';
-import type { IconType } from '@astryxdesign/core/Icon';
 
 import type { NotificationView } from '../../notifications/model/notification-types.js';
-import { VoiceModeGlyph } from '../../../components/icons/index.js';
 import type { SettingsTab } from '../model/routes.js';
-
-function PlaceholderSettingsTab({
-  title,
-  description,
-  icon,
-}: {
-  title: string;
-  description: string;
-  icon: IconType;
-}): React.JSX.Element {
-  return (
-    <>
-      <SettingsHeader id="settings-section-heading" title={title} description={description} icon={icon} />
-      <SettingsGroup>
-        <SettingsEmpty
-          title="Nothing to configure here yet."
-          description="These controls arrive in a later update. Nothing is hidden from you in the meantime."
-        />
-      </SettingsGroup>
-    </>
-  );
-}
 
 /** Maps the selected Settings route to the existing section roots. */
 export function SettingsSectionContent({
@@ -73,10 +49,9 @@ export function SettingsSectionContent({
           )}
         />
       );
-    case 'privacy': return <PrivacyDataSettingsPage />;
     case 'notifications': return <NotificationsPage onOpen={onOpenNotification} embedded />;
-    case 'voice':
-      return <PlaceholderSettingsTab icon={VoiceModeGlyph} title="Voice & Audio" description="Voice controls are available here. Voice sends only your task to the selected coding conversation." />;
+    case 'voice': return <VoiceSettingsPage />;
+    case 'privacy': return <PrivacyDataSettingsPage />;
     case 'general': return <GeneralSettingsPage />;
   }
 }

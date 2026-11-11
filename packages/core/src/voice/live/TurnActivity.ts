@@ -1,0 +1,123 @@
+/**
+ * Whether the voice is thinking: a validated turn is with the service, or work it asked for is
+ * still running, and nothing is audible yet.
+ *
+ * Why: the pill must show Listening, Thinking, Speaking from what really happened, never from a
+ * label or a timer on screen. Thinking begins only when speech that carried a voice was handed to
+ * the service, and ends on audible speech, the person speaking again, a failure or hang-up. The one
+ * timer is a bound for a turn the service never answers, so Thinking cannot stick forever.
+ * How it fits: `LiveVoiceInput` reports each real event here; this reports only changes.
+ */
+
+export const THINKING_TIMEOUT_MS = 20_000;
+/** A forwarded frame this loud carried a voice. */
+const VOICED_RMS = 700;
+
+export class TurnActivity {
+  private turnPending = false;
+  private tasks = 0;
+  private tools = 0;
+  private audible = false;
+  private personTalking = false;
+  private turnVoiced = false;
+  private pushToTalk = false;
+  private micOpen = false;
+  private vadSpeaking = false;
+  private last = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly onChange: (thinking: boolean) => void,
+    private readonly timeoutMs: number = THINKING_TIMEOUT_MS,
+  ) {}
+
+  /** A turn that carried speech was handed to the service. */
+  turnSubmitted(): void {
+    this.turnPending = true;
+    this.clearTimer();
+    this.timer = setTimeout(() => this.turnEnded(), this.timeoutMs);
+    this.refresh();
+  }
+
+  /** The service answered, refused, or the person spoke over the turn: it is no longer pending. */
+  turnEnded(): void {
+    this.turnPending = false;
+    this.clearTimer();
+    this.refresh();
+  }
+
+  setAudible(audible: boolean): void {
+    this.audible = audible;
+    if (audible) this.turnPending = false;
+    if (audible) this.clearTimer();
+    this.refresh();
+  }
+
+  /** The microphone opened for a new turn. */
+  openTurn(pushToTalk: boolean): void {
+    this.micOpen = true;
+    this.pushToTalk = pushToTalk;
+    this.turnVoiced = false;
+    this.syncTalking();
+  }
+
+  /** The microphone closed: a turn that carried a voice is now with the service. */
+  closeTurn(canSubmit: boolean): void {
+    this.micOpen = false;
+    this.vadSpeaking = false;
+    this.syncTalking();
+    this.submitIfVoiced(canSubmit);
+  }
+
+  /** A forwarded frame, by loudness. Quieter than speech is silence or room noise. */
+  observe(level: number): void {
+    if (level >= VOICED_RMS) this.turnVoiced = true;
+  }
+
+  /** A turn counts as submitted only if forwarded audio carried a voice and the line has not failed. */
+  submitIfVoiced(canSubmit: boolean): void {
+    const voiced = this.turnVoiced && canSubmit;
+    this.turnVoiced = false;
+    if (voiced) this.turnSubmitted();
+  }
+
+  /** Hands-free speech detected or ended: the person is talking, which is listening, not thinking. */
+  setVadSpeaking(speaking: boolean): void {
+    this.vadSpeaking = speaking;
+    this.syncTalking();
+  }
+
+  private syncTalking(): void {
+    this.personTalking = (this.micOpen && this.pushToTalk) || this.vadSpeaking;
+    this.refresh();
+  }
+
+  setTasks(count: number): void { this.tasks = count; this.refresh(); }
+  toolStarted(): void { this.tools += 1; this.refresh(); }
+  toolEnded(): void { this.tools = Math.max(0, this.tools - 1); this.refresh(); }
+
+  /** The call is over or restarting: nothing is pending any more. */
+  reset(): void {
+    this.turnPending = false;
+    this.tasks = 0;
+    this.tools = 0;
+    this.audible = false;
+    this.personTalking = false;
+    this.turnVoiced = false;
+    this.vadSpeaking = false;
+    this.clearTimer();
+    this.refresh();
+  }
+
+  private refresh(): void {
+    const thinking = !this.audible && !this.personTalking && (this.turnPending || this.tasks > 0 || this.tools > 0);
+    if (thinking === this.last) return;
+    this.last = thinking;
+    this.onChange(thinking);
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+}

@@ -10,8 +10,11 @@
 @import '@astryxdesign/theme-neutral/theme.css';
 @import 'tailwindcss';
 @import './interaction.css';
+@import './effort-meter.css';
 @import './rows.css';
 @import './pill-loader.css';
+@import './voice-bars.css';
+@import './board.css';
 @import './mermaid-canvas.css';
 
 /**
@@ -133,6 +136,21 @@
   --chart-harness-hermes: #e06c75;
   --chart-harness-commandcode: #e85d75;
   --chart-harness-fallback: #78716c;
+
+  /* Lessons: the pen, the Board it draws on, and the caption. Shared by the screen overlay and the Stage. */
+  /* The Board is paper in both themes: ink on paper reads the same everywhere, like a whiteboard. */
+  --board-paper: #f3f1ea;
+  --board-ink: #2b2a27;
+  --board-grid: color-mix(in srgb, var(--board-ink) 7%, transparent);
+  --board-grid-size: 28px;
+  --font-board-family: 'Bradley Hand', 'Marker Felt', 'Chalkboard SE', 'Segoe Print', cursive;
+  --annotation-stroke: #ff6b57;
+  --annotation-glow: color-mix(in srgb, var(--annotation-stroke) 30%, transparent);
+  --annotation-chip-background: var(--annotation-stroke);
+  --annotation-chip-foreground: #ffffff;
+  --annotation-caption-background: color-mix(in srgb, var(--overlay-background) 88%, transparent);
+  --stroke-width-annotation: 3px;
+  --duration-travel: 520ms;
 
   --font-sans-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', sans-serif;
   --font-display-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable', sans-serif;
@@ -277,6 +295,8 @@
   --overlay-background: #ffffff;
   --overlay-border: rgb(0 0 0 / 14%);
 
+  --annotation-stroke: #e5483a;
+
   --canvas-floor: #ececea;
   --canvas-panel-shadow: 0 0 0 1px rgb(32 32 45 / 4%), 0 2px 8px rgb(32 32 45 / 10%);
 
@@ -339,6 +359,13 @@
   --color-control: var(--control);
   --color-control-foreground: var(--control-foreground);
   --color-floating-panel: var(--floating-panel);
+  --color-board-paper: var(--board-paper);
+  --color-board-ink: var(--board-ink);
+  --color-annotation-stroke: var(--annotation-stroke);
+  --color-annotation-glow: var(--annotation-glow);
+  --color-annotation-chip: var(--annotation-chip-background);
+  --color-annotation-chip-foreground: var(--annotation-chip-foreground);
+  --color-annotation-caption: var(--annotation-caption-background);
   --color-canvas-floor: var(--canvas-floor);
   --color-canvas-selection: var(--canvas-selection);
   --color-canvas-selection-wash: var(--canvas-selection-wash);
@@ -374,6 +401,7 @@
   --font-sans: var(--font-sans-family);
   --font-ui: var(--font-sans-family);
   --font-display: var(--font-display-family);
+  --font-board: var(--font-board-family);
   --font-mono: var(--font-mono-family);
 
   /* Rendered-document scale. Mirrored by the CodeMirror line classes in

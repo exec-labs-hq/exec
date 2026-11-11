@@ -18,14 +18,14 @@ use serde::{Deserialize, Serialize};
 // --- interaction mode -------------------------------------------------------
 
 /// Which of the two summon gestures started this session.
-/// Mode is decided at the hotkey: right Option = push-to-talk, right Option +
-/// right Command = hands-free.
+/// The voice keys always start push-to-talk. Hands-free is started only by click-based
+/// surfaces (the in-app voice button and the tray), which cannot be held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// Mode 1 — hold to talk, release to send. Half-duplex, one exchange.
     PushToTalk,
-    /// Mode 2 — chorded hands-free conversation with barge-in.
+    /// Mode 2 - hands-free conversation with barge-in, started by a click.
     HandsFree,
 }
 
@@ -42,10 +42,13 @@ pub enum SessionState {
     /// Kept for the UI contract (ui/shared/events.ts mirrors it), but the
     /// Voice Input Host never broadcasts it - capture reports as `PttCapture`.
     Listening,
-    /// Mode 1 capture: realtime mic capture until the user releases right Option (S3).
+    /// Mode 1 capture: realtime mic capture until the user releases the voice keys (S3).
     PttCapture,
     /// Mode 2 locked: duplex loop, VAD endpoints turns, barge-in armed (S4/S5).
     HandsfreeLocked,
+    /// A spoken call is up and nobody is talking: the microphone is closed (or muted) and Exec is
+    /// not answering. Keeps the call on screen between turns.
+    OnCall,
     /// Waiting on the LLM; shimmer in the pill (S6).
     Thinking,
     /// Realtime audio output; periwinkle glow (S5-lite).

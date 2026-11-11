@@ -34,6 +34,10 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
     onOpenAgentSettings: () => shell.navigate('settings:agents'),
     onRestorePrompt: (instruction: string) => root.homeDraft.seedPendingComposerDraft(instruction, []),
   };
+  // The same "Talk to Baymax" action as the title bar, offered in both composers.
+  const voice = root.voiceInputEnabled
+    ? { live: root.voice.status.live, onToggle: () => void root.voice.actions.toggle() }
+    : undefined;
   const operationStatus = selectOperationStatus({
     canvas: canvasComposerStatus({ ...statusInput, agent: document.canvasAgent, targetTabId: promptCanvas?.id ?? null }),
     document: documentComposerStatus({ ...statusInput, agent: document.documentAgent, targetTabId: promptDocument?.id ?? null }),
@@ -48,28 +52,19 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
       taskPanel={{ hidden: taskPanel.hideComposer, rightInset: taskPanel.composerRightInset }}
       sidebarOpen={workspace.sidebarOpen}
       showRight={workspace.showRight}
-      voiceMode={root.voice.status.voiceMode}
       hasTaskConversation={Boolean(root.taskRuntimeState.activeTaskConversationId)}
       hasActiveThread={workspace.activeThread !== null}
       task={{
         scopeId: conversation.activeTask?.scopeId ?? root.taskRuntimeState.taskState.scopeId,
         runtime: {
           ...composer.taskComposerRuntime,
+          voice,
           contextItems: askAbout.items,
           preferredHarnessId: askAbout.forkHarnessId,
           onRemoveContextItem: askAbout.remove,
           onContextCleared: askAbout.clear,
           onContextConsumed: askAbout.clear,
         },
-      }}
-      voice={{
-        state: root.voice.status.sessionState,
-        sessionId: root.voice.status.liveSessionId,
-        muted: root.voice.status.muted,
-        onMuteChange: root.voice.actions.setMuted,
-        onActivate: () => void root.voice.actions.activate(),
-        onOpenWork: () => shell.navigate('new'),
-        onEscape: () => undefined,
       }}
       conversation={{
         documentTarget: promptDocument ? {
@@ -137,7 +132,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
           await invokeHarnessCommand(conversationId, commandId, commandSlash, argumentText);
         },
         onInterrupt: async (conversationId) => { await interruptHarnessSession(conversationId); },
-        onEnterVoice: root.voiceInputEnabled ? () => root.voice.actions.setVoiceMode(true) : undefined,
+        voice,
         onOpenAgentSettings: () => shell.navigate('settings:agents'),
         destination: conversation.promptDestination,
         terminalAgents: conversation.promptTerminalAgents,

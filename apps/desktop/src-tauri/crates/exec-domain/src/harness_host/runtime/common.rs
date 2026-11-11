@@ -1,6 +1,6 @@
 //! Imports shared by the runtime implementation leaves.
 
-pub(super) use std::collections::{HashMap, VecDeque};
+pub(super) use std::collections::{HashMap, HashSet, VecDeque};
 pub(super) use std::ffi::OsString;
 pub(super) use std::path::{Path, PathBuf};
 pub(super) use std::sync::atomic::{AtomicU64, Ordering};

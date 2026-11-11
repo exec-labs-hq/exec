@@ -10,61 +10,35 @@
  * selects a harness or model, runs a coding turn, invokes a coding tool, or
  * produces an assistant coding response.
  *
+ * With spoken replies on, the same holds: a request the voice model hands off is
+ * emitted like a transcript, and the desktop reports the agent's outcome back so it
+ * can be spoken.  The voice only says what the agent reported.
+ *
  * Its wire contract accepts no coding command, model selection, or native
  * harness action.
  */
 
 import { randomUUID } from 'node:crypto';
-import { createInterface } from 'node:readline';
-import { ensureModels } from '../audio/models.js';
-import { EngineClient } from '../audio/engineClient.js';
-import { applyEnv, loadConfig, type VoxConfig } from '../config.js';
-import { loadRepoDotenv } from '../env.js';
 import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
-import {
-  VOICE_INPUT_PROTOCOL_VERSION,
-  encodeVoiceInputMessage,
-  parseHostToVoiceInput,
-  type HostToVoiceInput,
-  type VoiceInputToHost,
-} from './protocol.js';
+import { encodeVoiceInputMessage, type HostToVoiceInput, type VoiceInputToHost } from './protocol.js';
 import { VoxAccessTokenHolder } from './accessToken.js';
-import { buildVoiceTaskInputPrompt } from './prompt.js';
-import { VoiceInputSession } from './session.js';
-import { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
-import { RealtimeCredentials } from '../voice/realtime/credentials.js';
-import {
-  noiseReductionForOutputDevice,
-  resolveTranscriptionLanguage,
-  type NoiseReduction,
-} from '../voice/realtime/sessionConfig.js';
-
-interface VoiceBinding {
-  conversationId: string;
-  model: string;
-  voice: string;
-}
-
-interface Runtime {
-  cfg: VoxConfig;
-  engine: EngineClient;
-  substrate: EngineSubstrate;
-  credentials: RealtimeCredentials;
-  engineOk: boolean;
-  noiseReduction: NoiseReduction;
-  unsubscribeEngineEvents(): void;
-}
+import { createDictationSession } from './dictationSession.js';
+import { createLiveBinding, movesCallInPlace } from './liveBinding.js';
+import { snapshotState } from './snapshotState.js';
+import { createHostRuntime } from './bootRuntime.js';
+import { dispatchVoiceCommand } from './hostCommands.js';
+import { attachHostInput } from './hostInput.js';
+import { activateLiveInput } from './liveActivation.js';
+import { retireAuthentication } from './hostAuthentication.js';
+import { VoiceCaptureGate } from './captureGate.js';
+import type { Runtime, VoiceBinding, VoiceHostState } from './hostTypes.js';
 
 let runtime: Runtime | null = null;
-let voiceSession: VoiceInputSession | null = null;
-let voiceBinding: VoiceBinding | null = null;
-let voiceSessionGeneration = 0;
-let pttHeld = false;
-let handsfreeLocked = false;
-let voiceMuted = false;
-let shuttingDown = false;
-let stdinClosedEarly = false;
-const pending: HostToVoiceInput[] = [];
+const state: VoiceHostState = {
+  voiceSession: null, liveInput: null, liveSpeaking: false, liveThinking: false, liveCallUp: false,
+  captureWasOpen: false, voiceBinding: null, voiceSessionGeneration: 0,
+  pttHeld: false, handsfreeLocked: false, voiceMuted: false, shuttingDown: false,
+};
 const diagnostics = DiagnosticRecorder.fromEnvironment('exec.voice-input', 'core');
 configureProcessDiagnostics(diagnostics);
 
@@ -77,8 +51,8 @@ function diag(message: string): void {
 }
 
 function fatal(message: string): void {
-  if (shuttingDown) return;
-  shuttingDown = true;
+  if (state.shuttingDown) return;
+  state.shuttingDown = true;
   diag(`fatal: ${message}`);
   send({ t: 'fatal', message }, () => void diagnostics.close().finally(() => process.exit(1)));
   setTimeout(() => void diagnostics.close().finally(() => process.exit(1)), 2000).unref();
@@ -102,317 +76,194 @@ const accessToken = new VoxAccessTokenHolder((minValiditySeconds, observedGenera
     observed_generation: observedGeneration,
   });
 });
+const captureGate = new VoiceCaptureGate(state, publishSnapshot);
 
-const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false });
-
-input.on('line', (raw) => {
-  const line = raw.trim();
-  if (line.length === 0) return;
-
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    diag('ignoring non-JSON stdin line');
-    return;
-  }
-
-  const message = parseHostToVoiceInput(value);
-  if (!message) {
-    diag('ignoring invalid host message');
-    return;
-  }
-  if (message.t === 'hello') {
-    if (message.v !== VOICE_INPUT_PROTOCOL_VERSION) {
-      fatal(`protocol version mismatch: host v${message.v}, voice input v${VOICE_INPUT_PROTOCOL_VERSION}`);
-    }
-    return;
-  }
-  if (message.t === 'auth_session') {
-    accessToken.update(message.access_token, message.expires_at, message.generation);
-    return;
-  }
-  if (message.t === 'auth_cleared') {
-    accessToken.clear();
-    return;
-  }
-  if (!runtime) {
-    pending.push(message);
-    return;
-  }
-  dispatch(runtime, message);
-});
-
-input.on('close', () => {
-  if (!runtime) {
-    stdinClosedEarly = true;
-    return;
-  }
-  void shutdown(runtime);
+const input = attachHostInput({ accessToken, getRuntime: () => runtime, dispatch, shutdown, fatal, diag,
+  clearAuthentication: () => { captureGate.dispose(); return retireAuthentication(state, runtime, publishSnapshot); },
 });
 
 function dispatch(active: Runtime, message: HostToVoiceInput): void {
-  switch (message.t) {
-    case 'bind_conversation':
-      void bindConversation(active, message.conversation_id, message.realtime_model, message.realtime_voice);
-      return;
-    case 'unbind_conversation':
-      if (voiceBinding?.conversationId === message.conversation_id) void clearBinding(active);
-      return;
-    case 'release_voice':
-      pttHeld = false;
-      handsfreeLocked = false;
-      applyCaptureGate(active);
-      return;
-    case 'toggle_capture':
-      pttHeld = !pttHeld;
-      applyCaptureGate(active);
-      return;
-    case 'ptt_start':
-      pttHeld = true;
-      applyCaptureGate(active);
-      return;
-    case 'ptt_stop':
-      pttHeld = false;
-      applyCaptureGate(active);
-      return;
-    case 'handsfree_start':
-      handsfreeLocked = true;
-      applyCaptureGate(active);
-      return;
-    case 'handsfree_stop':
-      handsfreeLocked = false;
-      applyCaptureGate(active);
-      return;
-    case 'barge_in':
-      voiceSession?.bargeIn();
-      return;
-    case 'set_voice_muted':
-      voiceMuted = message.muted;
-      applyCaptureGate(active);
-      return;
-    case 'retry_voice':
-      if (voiceBinding) void bindConversation(active, voiceBinding.conversationId);
-      return;
-    case 'shutdown':
-      void shutdown(active);
-      return;
-    case 'hello':
-    case 'auth_session':
-    case 'auth_cleared':
-      return;
-  }
-}
-
-function captureOpen(): boolean {
-  return !voiceMuted && (pttHeld || handsfreeLocked);
+  dispatchVoiceCommand(state, active, message, {
+    bindConversation, clearBinding, applyCaptureGate, shutdown, send, diag,
+  });
 }
 
 function applyCaptureGate(active: Runtime, publish = true): void {
-  active.engine.config({ muted: !captureOpen() });
-  if (publish) publishSnapshot();
+  captureGate.apply(active, publish);
 }
 
 async function bindConversation(
   active: Runtime,
-  conversationId: string,
+  conversationId: string | null,
   requestedModel?: string,
   requestedVoice?: string,
+  spokenReplies?: boolean,
+  forceRestart = false,
 ): Promise<void> {
-  if (shuttingDown) return;
-  const previous = voiceBinding;
+  if (state.shuttingDown) return;
+  const previous = state.voiceBinding;
   const binding: VoiceBinding = {
     conversationId,
     model: nonEmpty(requestedModel) ?? previous?.model ?? active.cfg.realtimeModel,
     voice: nonEmpty(requestedVoice) ?? previous?.voice ?? active.cfg.realtimeVoice,
+    spokenReplies: spokenReplies ?? previous?.spokenReplies ?? false,
   };
-  voiceBinding = binding;
-  const generation = ++voiceSessionGeneration;
-  const oldSession = voiceSession;
-  voiceSession = null;
+  // Moving to another chat, or to none, while a spoken call is up must not hang up on the person.
+  // Only the chat the call is recorded against changes; the call, its voice and its settings stay.
+  const sameLiveSettings = state.liveInput !== null && previous !== null
+    && previous.spokenReplies && binding.spokenReplies
+    && previous.model === binding.model && previous.voice === binding.voice;
+  if (!forceRestart && (movesCallInPlace(state.liveInput !== null, previous, binding) || sameLiveSettings)) {
+    state.voiceBinding = binding;
+    diag('moved the call to another chat without hanging up');
+    publishSnapshot();
+    return;
+  }
+  state.voiceBinding = binding;
+  applyCaptureGate(active, false);
+  diag(`bound a conversation (spoken replies ${binding.spokenReplies ? 'on' : 'off'})`);
+  const generation = ++state.voiceSessionGeneration;
+  const oldSession = state.voiceSession;
+  state.voiceSession = null;
   await oldSession?.stop();
-  if (shuttingDown || generation !== voiceSessionGeneration || !active.engineOk) {
+  await stopLive();
+  if (state.shuttingDown || generation !== state.voiceSessionGeneration || !active.engineOk) {
     publishSnapshot(active.engineOk ? null : 'Microphone input is unavailable.');
     return;
   }
+  // Spoken replies need every frame, not only detected speech; dictation keeps the speech gate.
+  active.engine.config({ ship_all: binding.spokenReplies });
+  if (binding.spokenReplies) {
+    startLive(active, binding);
+    publishSnapshot();
+    return;
+  }
+  // Dictation types into a chat. With no chat there is nowhere to put the words, so stay quiet.
+  const dictationTarget = binding.conversationId;
+  if (dictationTarget === null) {
+    publishSnapshot();
+    return;
+  }
 
-  const next = new VoiceInputSession({
+  const next = createDictationSession({
     substrate: active.substrate,
     credentials: active.credentials,
-    config: {
-      model: binding.model,
-      voice: binding.voice,
-      turnDetection: active.cfg.turnDetection,
-      noiseReduction: active.noiseReduction,
-      instructions: buildVoiceTaskInputPrompt(),
-      transcriptionLanguage: resolveTranscriptionLanguage(),
-      surface: 'console',
-    },
-    onSessionStarted: (record) =>
-      send({
-        t: 'realtime_session_started',
-        conversation_id: binding.conversationId,
-        realtime_session_id: record.id,
-        ...(record.predecessorId ? { predecessor_id: record.predecessorId } : {}),
-        provider: record.provider,
-        model: record.model,
-        voice: record.voice,
-        surface: record.surface,
-        started_at: record.startedAt,
-      }),
-    onSessionEnded: (id, reason) =>
-      send({
-        t: 'realtime_session_ended',
-        realtime_session_id: id,
-        reason,
-        ended_at: Date.now(),
-      }),
-    onTranscript: (record) => {
-      if (voiceBinding?.conversationId !== binding.conversationId) return;
-      send({
-        t: 'realtime_transcript',
-        conversation_id: binding.conversationId,
-        realtime_session_id: record.realtimeSessionId,
-        message_id: record.id,
-        text: record.text,
-        created_at: record.createdAt,
-      });
-    },
-    onUsage: (record) =>
-      send({
-        t: 'realtime_usage',
-        realtime_session_id: record.realtimeSessionId,
-        request_id: record.requestId,
-        provider: 'openai',
-        model: record.model,
-        input_tokens: record.inputTokens,
-        output_tokens: record.outputTokens,
-        cached_read_tokens: record.cachedReadTokens,
-        audio_input_tokens: record.audioInputTokens,
-        audio_output_tokens: record.audioOutputTokens,
-        total_tokens: record.totalTokens,
-        created_at: record.createdAt,
-      }),
-    onUnavailable: () => publishSnapshot('Microphone input is temporarily unavailable.'),
+    cfg: active.cfg,
+    noiseReduction: active.noiseReduction,
+    model: binding.model,
+    voice: binding.voice,
+    target: dictationTarget,
+    isTarget: () => state.voiceBinding?.conversationId === dictationTarget,
+    send,
+    publishUnavailable: () => publishSnapshot('Microphone input is temporarily unavailable.'),
     newId: randomUUID,
   });
-  voiceSession = next;
+  state.voiceSession = next;
   try {
     await next.start();
     publishSnapshot();
   } catch (error) {
-    if (voiceSession === next) voiceSession = null;
+    if (state.voiceSession === next) state.voiceSession = null;
     diag(`voice input unavailable (${errorMessage(error)})`);
     publishSnapshot('Microphone input is temporarily unavailable.');
   }
 }
 
+/** Begin the spoken conversation for a binding. It dials only when the person starts talking. */
+function startLive(active: Runtime, binding: VoiceBinding): void {
+  const live = createLiveBinding({
+    conversationId: () => state.voiceBinding?.conversationId ?? null,
+    voice: binding.voice,
+    substrate: active.substrate,
+    apiBaseUrl: active.apiBaseUrl,
+    accessToken: () => accessToken.require(30),
+    send,
+    newId: randomUUID,
+    log: diag,
+    onSpeaking: (speaking) => {
+      state.liveSpeaking = speaking;
+      publishSnapshot();
+    },
+    onThinking: (thinking) => {
+      state.liveThinking = thinking;
+      publishSnapshot();
+    },
+    onCall: (up) => {
+      state.liveCallUp = up;
+      if (!up) state.liveThinking = false;
+      publishSnapshot();
+    },
+    onUnavailable: () => publishSnapshot(VOICE_UNAVAILABLE),
+  });
+  state.liveInput = live;
+  activateLiveInput(live, captureGate.open, state.pttHeld);
+}
+
+async function stopLive(): Promise<void> {
+  const live = state.liveInput;
+  state.liveInput = null;
+  state.liveSpeaking = false;
+  state.liveThinking = false;
+  state.liveCallUp = false;
+  await live?.stop();
+}
+
 async function clearBinding(active: Runtime): Promise<void> {
-  voiceBinding = null;
-  voiceSessionGeneration += 1;
-  const session = voiceSession;
-  voiceSession = null;
+  state.voiceBinding = null;
+  state.voiceSessionGeneration += 1;
+  const session = state.voiceSession;
+  state.voiceSession = null;
   await session?.stop();
-  pttHeld = false;
-  handsfreeLocked = false;
+  await stopLive();
+  state.pttHeld = false;
+  state.handsfreeLocked = false;
   applyCaptureGate(active);
 }
 
 function publishSnapshot(error: string | null = null): void {
-  const binding = voiceBinding;
-  const state = handsfreeLocked ? 'locked' : pttHeld && !voiceMuted ? 'listening' : 'idle';
+  const binding = state.voiceBinding;
+  const snapshot = snapshotState({
+    handsfreeLocked: state.handsfreeLocked,
+    held: state.pttHeld,
+    muted: state.voiceMuted,
+    speaking: state.liveSpeaking,
+    thinking: state.liveThinking,
+    callUp: state.liveCallUp,
+  });
   send({
     t: 'voice_snapshot',
-    ...(binding ? { conversation_id: binding.conversationId } : {}),
-    state: error ? 'error' : state,
-    muted: voiceMuted,
+    ...(binding?.conversationId ? { conversation_id: binding.conversationId } : {}),
+    state: error ? 'error' : snapshot,
+    muted: state.voiceMuted,
     ...(error ? { error } : {}),
   });
 }
 
 async function boot(): Promise<Runtime> {
-  loadRepoDotenv();
-  const cfg = applyEnv(loadConfig());
-  const engine = new EngineClient();
-  let noiseReduction: NoiseReduction = 'near_field';
-  const engineUnsubscribers: Array<() => void> = [];
-  engineUnsubscribers.push(engine.onDevices(({ output }) => {
-    const next = noiseReductionForOutputDevice(output);
-    if (next === noiseReduction) return;
-    noiseReduction = next;
-    if (runtime) {
+  return createHostRuntime({
+    accessToken, send, diag, applyCaptureGate, publishSnapshot,
+    checkCaptureLimit: () => captureGate.check(),
+    running: () => runtime !== null,
+    isShuttingDown: () => state.shuttingDown,
+    spokenReplies: () => state.voiceBinding?.spokenReplies ?? false,
+    onNoiseReduction: (next) => {
+      if (!runtime) return;
       runtime.noiseReduction = next;
-      if (voiceBinding) void bindConversation(runtime, voiceBinding.conversationId);
-    }
-  }));
-  engineUnsubscribers.push(engine.onError((error) => diag(`audio engine: ${error.message}`)));
-  engine.config({
-    ship_all: false,
-    vad_confidence: cfg.sileroVadConfidence,
-    vad_start_ms: cfg.sileroVadStartMs,
-    vad_stop_ms: cfg.sileroVadStopMs,
-    fallback_ms: cfg.turnFallbackMs,
-    pre_speech_ms: cfg.turnPreSpeechMs,
-  });
-
-  let lastLevelAt = 0;
-  engineUnsubscribers.push(engine.onFrame((pcm) => {
-    if (shuttingDown || !runtime) return;
-    const now = Date.now();
-    if (now - lastLevelAt < 33) return;
-    lastLevelAt = now;
-    send({ t: 'level', v: frameRms(pcm) });
-  }));
-
-  let engineOk = true;
-  try {
-    await engine.start();
-  } catch (error) {
-    engineOk = false;
-    diag(`audio engine unavailable (${errorMessage(error)})`);
-  }
-
-  const active: Runtime = {
-    cfg,
-    engine,
-    substrate: new EngineSubstrate(engine),
-    credentials: new RealtimeCredentials({
-      baseURL: process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080',
-      tokens: accessToken,
-    }),
-    engineOk,
-    noiseReduction,
-    unsubscribeEngineEvents: () => {
-      for (const unsubscribe of engineUnsubscribers.splice(0)) unsubscribe();
+      if (state.voiceBinding) void bindConversation(runtime, state.voiceBinding.conversationId);
     },
-  };
-  applyCaptureGate(active, false);
-  send({
-    t: 'ready',
-    v: VOICE_INPUT_PROTOCOL_VERSION,
-    voice_ok: accessToken.get(0) !== null,
-    engine_ok: engineOk,
-    realtime_model: cfg.realtimeModel,
   });
-  publishSnapshot();
-
-  void ensureModels().then(
-    (models) => {
-      if (!shuttingDown) active.engine.config({ silero_model: models.sileroModel, ship_all: false });
-    },
-    (error: unknown) => diag(`voice perception model unavailable (${errorMessage(error)})`),
-  );
-  return active;
 }
 
 async function shutdown(active: Runtime): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
+  if (state.shuttingDown) return;
+  state.shuttingDown = true;
+  captureGate.dispose();
   const hardExit = setTimeout(() => process.exit(0), 4000);
   hardExit.unref();
   try {
-    await voiceSession?.stop();
-    voiceSession = null;
+    await state.voiceSession?.stop();
+    state.voiceSession = null;
+    await stopLive();
     active.unsubscribeEngineEvents();
     await active.engine.stop();
   } catch (error) {
@@ -422,16 +273,8 @@ async function shutdown(active: Runtime): Promise<void> {
   process.exit(0);
 }
 
-function frameRms(pcm: Buffer): number {
-  const samples = pcm.length >> 1;
-  if (samples === 0) return 0;
-  let sum = 0;
-  for (let offset = 0; offset < pcm.length; offset += 2) {
-    const sample = pcm.readInt16LE(offset);
-    sum += sample * sample;
-  }
-  return Math.min(1, Math.sqrt(sum / samples) / 32768);
-}
+/** Shown with a "Try again" action; the desktop recognises this exact sentence. */
+const VOICE_UNAVAILABLE = "Voice isn't available right now. You can keep using text.";
 
 function nonEmpty(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -445,8 +288,7 @@ function errorMessage(error: unknown): string {
 void boot().then(
   (active) => {
     runtime = active;
-    for (const message of pending.splice(0)) dispatch(active, message);
-    if (stdinClosedEarly && !shuttingDown) void shutdown(active);
+    input.ready(active);
   },
   (error: unknown) => {
     diag(`boot failed: ${errorMessage(error)}`);

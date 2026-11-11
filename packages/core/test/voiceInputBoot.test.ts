@@ -31,8 +31,19 @@ const MAIN = readFileSync(
   'utf8',
 );
 
-/** Source with comments stripped, so a mention in prose is not a call site. */
-const CODE = MAIN.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const DICTATION = readFileSync(
+  join(import.meta.dirname, '../src/voice-input/dictationSession.ts'),
+  'utf8',
+);
+
+const strip = (source: string): string =>
+  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+const COMMANDS = readFileSync(new URL('../src/voice-input/hostCommands.ts', import.meta.url), 'utf8');
+const BOOT = readFileSync(new URL('../src/voice-input/bootRuntime.ts', import.meta.url), 'utf8');
+const commandCode = strip(COMMANDS);
+const CODE = strip(MAIN) + '\n' + commandCode.slice(commandCode.indexOf('export function dispatchVoiceCommand'));
+const BOOT_CODE = strip(BOOT);
 
 /**
  * Index of every *call* to `bindConversation`.
@@ -63,15 +74,15 @@ function caseSpan(name: string): [number, number] {
 }
 
 test('the boot sequence does not start a realtime voice session', () => {
-  const bootStart = CODE.indexOf('async function boot()');
+  const bootStart = BOOT_CODE.indexOf('async function createHostRuntime(');
   assert.ok(bootStart > 0, 'Voice Input Host must keep an explicit boot boundary');
-  const readyAt = CODE.indexOf("t: 'ready'", bootStart);
+  const readyAt = BOOT_CODE.indexOf("t: 'ready'", bootStart);
   assert.ok(readyAt > bootStart, 'the ready frame is no longer emitted after boot');
 
-  const bootWindow = CODE.slice(bootStart, readyAt);
+  const bootWindow = BOOT_CODE.slice(bootStart, readyAt);
 
   assert.ok(
-    !bootWindow.includes('new VoiceInputSession'),
+    !/(?:new VoiceInputSession|createDictationSession|createLiveBinding|activateLiveInput|micOpened)\s*\(/.test(bootWindow),
     'boot must not open a microphone before a real Harness conversation is bound',
   );
 });
@@ -108,11 +119,25 @@ test('every other voice call site only re-binds an existing binding', () => {
     const preceding = CODE.slice(Math.max(0, index - 240), index);
     assert.match(
       preceding,
-      /if \(voiceBinding\)|if \(binding\)/,
+      /if \((?:state\.)?voiceBinding\b|if \(binding\)/,
       'a voice call outside bind_conversation must be guarded by an existing binding, ' +
         'or it becomes a second way to open a microphone nobody asked for',
     );
   }
+});
+
+/**
+ * Spoken replies must dial only when the person starts talking. A binding alone (opening a chat) must
+ * never connect, or every open chat would be a billed call.
+ */
+test('binding spoken replies creates the conversation without dialling', () => {
+  const start = CODE.indexOf('function startLive');
+  assert.ok(start > 0, 'startLive is gone');
+  const end = CODE.indexOf('async function stopLive', start);
+  const body = CODE.slice(start, end);
+  assert.match(body, /activateLiveInput\(live, captureGate\.open, state\.pttHeld\)/, 'a replacement inherits capture state without dialing when closed');
+  const gate = CODE.slice(CODE.indexOf('function applyCaptureGate'), CODE.indexOf('async function bindConversation'));
+  assert.match(gate, /captureGate\.apply\(active, publish\)/, 'microphone edges go through the owning capture gate');
 });
 
 test('Voice Input Host has no retired coding-loop dependency', () => {
@@ -125,13 +150,14 @@ test('Voice Input Host has no retired coding-loop dependency', () => {
     "../sidecar/",
   ]) {
     assert.ok(!CODE.includes(forbidden), `Voice Input Host must not import ${forbidden}`);
+    assert.ok(!strip(DICTATION).includes(forbidden), `Dictation must not import ${forbidden}`);
   }
 });
 
 /** The language hint must be supplied wherever the voice session is configured. */
 test('the voice session is configured with a resolved transcription language', () => {
   assert.ok(
-    CODE.includes('resolveTranscriptionLanguage()'),
+    strip(DICTATION).includes('resolveTranscriptionLanguage()'),
     'without a language hint the provider auto-detects on room noise and answers ' +
       'in the wrong language',
   );

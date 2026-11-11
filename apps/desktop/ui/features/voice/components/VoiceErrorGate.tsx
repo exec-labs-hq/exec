@@ -2,10 +2,15 @@ import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-c
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
 
+const END_FAILED_COPY = "Couldn't end the call. Try again.";
+
 export interface VoiceErrorGateProps {
   sessionState: SessionState;
   error: ErrorPayload | null;
   voiceUnavailable: boolean;
+  /** The live call could not be ended. Shown even though the call is still running. */
+  endFailed?: boolean;
+  onEnd?: () => void | Promise<void>;
   onRetryVoice: () => void | Promise<void>;
   onOpenSettings: () => void;
 }
@@ -15,20 +20,25 @@ export function VoiceErrorGate({
   sessionState,
   error,
   voiceUnavailable,
+  endFailed = false,
+  onEnd,
   onRetryVoice,
   onOpenSettings,
 }: VoiceErrorGateProps): React.JSX.Element | null {
-  if (sessionState !== 'error' || !error) return null;
+  if (!error || (!endFailed && sessionState !== 'error')) return null;
+  const retryEnd = endFailed && onEnd !== undefined;
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-30 px-8">
       <div className="pointer-events-auto mx-auto w-full max-w-[720px]">
         <ErrorNotice
           title="Voice needs attention"
-          description={errorMessage(error)}
+          description={retryEnd ? END_FAILED_COPY : errorMessage(error)}
           className="my-2 shadow-panel"
-          action={voiceUnavailable ? { label: 'Try again', onClick: onRetryVoice,
-            failureMessage: "Voice couldn't reconnect. You can continue using text and try again." } : undefined}
+          action={retryEnd ? { label: 'Try again', onClick: onEnd,
+            failureMessage: END_FAILED_COPY }
+            : voiceUnavailable ? { label: 'Try again', onClick: onRetryVoice,
+              failureMessage: "Voice couldn't reconnect. You can continue using text and try again." } : undefined}
           secondaryAction={error.fix_deeplink ? { label: 'Open Settings', onClick: onOpenSettings } : undefined}
         />
       </div>

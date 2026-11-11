@@ -96,12 +96,17 @@ pub(crate) fn queue_chunk(
     active: &mut ActivePlays,
 ) -> Option<ControlOut> {
     let saturated = match active.plays.get_mut(&play) {
+        // A decoder failure already owns the terminal. Late chunks may race
+        // the pump returning its lifecycle slot to this control loop.
+        Some(active) if active.cancelled.load(Ordering::Acquire) => {
+            active.sender = None;
+            false
+        }
         Some(active) => match active.sender.as_ref().map(|sender| sender.try_send(audio)) {
             Some(Ok(())) => false,
-            Some(Err(_)) => {
-                active.cancelled.store(true, Ordering::Release);
-                true
-            }
+            // Claim the terminal atomically: the decoder may have failed
+            // between the cancellation check and this send attempt.
+            Some(Err(_)) => !active.cancelled.swap(true, Ordering::AcqRel),
             None => false,
         },
         None => false,
@@ -225,5 +230,24 @@ mod tests {
             .is_some_and(|active| active.sender.is_none()));
         assert_eq!(ring.tracked_utterance_count(), 0);
         assert!(ring.take_finished().is_empty());
+    }
+
+    #[test]
+    fn late_chunk_after_decoder_failure_cannot_emit_second_terminal() {
+        let ring = OutputRing::new();
+        let (job_tx, job_rx) = mpsc::sync_channel(1);
+        let mut active = ActivePlays::new();
+        let play = PlayIdentity {
+            id: 29,
+            generation: 1,
+        };
+        admit(play, PlayFormat::Pcm16k, 0, &ring, &mut active, &job_tx).unwrap();
+        let job = job_rx.recv().unwrap();
+        // The decoder has emitted its terminal but control has not retired it yet.
+        job.cancelled.store(true, Ordering::Release);
+        ring.abort(play);
+        drop(job);
+        assert!(queue_chunk(play, vec![0; 2], &ring, &mut active).is_none());
+        assert_eq!(ring.tracked_utterance_count(), 0);
     }
 }

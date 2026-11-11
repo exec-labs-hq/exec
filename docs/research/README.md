@@ -13,6 +13,8 @@ These files serve as high-signal domain context for designing Exec's capabilitie
 | [`open-codex-computer-use.md`](open-codex-computer-use.md) | `iFurySt/open-codex-computer-use` | Local Computer Use MCP server, macOS accessibility tree snapshots, native app driving, software cursor overlay. |
 | [`agent-terminal-supervision.md`](agent-terminal-supervision.md) | `Untrivial-ai/agent-orchestrator` | Terminal coding agent supervision, tmux/ConPTY lifecycle detection, activity signals, reaper loop, generation fencing. |
 | [`desktop-auth-superset-orca.md`](desktop-auth-superset-orca.md) | Superset and ORCA local checkouts | Desktop login persistence, native session ownership, refresh/logout ordering, and a file-based Exec proposal. |
+| [`heyclicky-screen-explainer.md`](heyclicky-screen-explainer.md) | HeyClicky official documentation and historical Clicky source | Triggered screenshots, image grounding, overlay coordinates, explanation surfaces and evidence limits. |
+| [`codex-voice-delegation.md`](codex-voice-delegation.md) | Official Codex voice documentation, GPT-Live API and public Codex source | Coding-agent authority, client delegation, transcript ownership and evidence limits. |
 
 ## Guidance for AI Coding Agents
 

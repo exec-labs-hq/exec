@@ -4,7 +4,7 @@ import {
 } from '../../../../features/conversations/public.js';
 import { useRetainedTerminalTabs } from '../../../../features/terminal/public.js';
 import { useTaskRuntime } from '../../../../features/tasks/public.js';
-import { useVoiceConversationBinding } from '../../../../features/voice/public.js';
+import { isLiveVoiceState, useVoiceConversationBinding } from '../../../../features/voice/public.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
@@ -58,16 +58,17 @@ export function useConsoleConversationLifecycle({ conversation, root, shell, wor
   });
   useVoiceConversationBinding({
     activeThread: workspace.activeThread,
+    callActive: isLiveVoiceState(root.voice.status.sessionState),
     composerOwnerTab: conversation.composerOwnerTab,
     conversationRetry: root.conversationRetry,
     coreState: root.health.core?.state,
     refresh: root.refresh,
     setConversationSyncFailed: root.setConversationSyncFailed,
-    setVoiceMode: root.voice.actions.setVoiceMode,
     voiceInputEnabled: root.voiceInputEnabled,
   });
   useRetainedTerminalTabs({
     activeThreadId: workspace.activeThreadId,
+    backgroundRevision: workspace.backgroundTabsRevision,
     workspaceTabs: workspace.workspaceTabs,
     workspaceTabsByThreadRef: workspace.workspaceTabsByThreadRef,
   });

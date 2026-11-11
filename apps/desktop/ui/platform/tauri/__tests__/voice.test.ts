@@ -96,3 +96,23 @@ test('an explicit Voice refusal retains the existing error behavior', async () =
 
   await expect(wake('hands_free')).rejects.toThrow('Exec couldn’t complete that action. Try again.');
 });
+
+test('a call can be bound to no chat, and the project voice agent commands carry their arguments', async () => {
+  const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+  const voice = await import('../voice.js');
+  await voice.bindVoiceConversation(null);
+  expect(debug.mock.calls).toEqual([['[ui-dev] bind_voice_conversation', '']]);
+
+  Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+  vi.resetModules();
+  const agent = await import('../voice-project-agent.js');
+  mocks.invokeFinite.mockResolvedValue(null);
+  await agent.voiceProjectAgentGet('r1');
+  await agent.voiceProjectAgentSet('r1', 'codex', null);
+  await agent.voiceProjectAgentClear('r1');
+  expect(mocks.invokeFinite.mock.calls).toEqual([
+    ['voice_project_agent_get', { repository_id: 'r1' }],
+    ['voice_project_agent_set', { repository_id: 'r1', harness_id: 'codex', model_id: null }],
+    ['voice_project_agent_clear', { repository_id: 'r1' }],
+  ]);
+});

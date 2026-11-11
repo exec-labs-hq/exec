@@ -33,6 +33,8 @@ pub(super) fn run() {
         .manage(browser::BrowserState::default())
         .manage(computer::ComputerState::default())
         .manage(crate::keep_awake::KeepAwake::default())
+        .manage(crate::companion::CompanionStore::default())
+        .manage(crate::teach::TeachState::default())
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
         .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
@@ -152,6 +154,13 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // data-root lock, migrations, Store, durable services, and background work.
     let data_root = app.path().app_data_dir()?;
     app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
+    // Voice preferences are read here, before the tray and hotkey are built, because whether
+    // voice starts at all is decided from them.
+    let voice_settings = Arc::new(crate::voice_settings::VoiceSettingsState::open(&data_root));
+    crate::voice_settings::set_voice_input_enabled(voice_settings.get().enabled);
+    app.manage(voice_settings);
+    app.state::<crate::companion::CompanionStore>()
+        .attach(&data_root);
     // Browser profiles: history, saved passwords, sign-ins. Opened after the
     // instance lock so only one Exec ever writes their files; never fails setup.
     app.manage(browser::BrowserProfile::open(&data_root));
@@ -164,6 +173,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !app.manage(auth_service.clone()) {
         return Err("authentication state was already initialized".into());
     }
+    crate::teach::install_lifecycle(app.handle());
     // The image catalog, paid generation and usage sync read the cloud client from state (contracts 13.0).
     // An invalid base URL is not fatal: those calls then report the existing cloud_unavailable error.
     let _ = crate::cloud_api::register_client(app);
@@ -172,6 +182,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
     app.manage(supervisor.clone());
     supervisor.start_in_background();
+    crate::usage_sync::install(app.handle().clone());
 
     let artifacts_state = artifacts::state::ArtifactState::new(
         app.handle().clone(),

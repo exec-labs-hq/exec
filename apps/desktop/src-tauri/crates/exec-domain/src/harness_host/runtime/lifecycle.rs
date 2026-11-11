@@ -42,6 +42,7 @@ impl HarnessHostRuntime {
             diagnostic_channel,
             admission_gates: Mutex::new(HashMap::new()),
             attachment_gates: Mutex::new(HashMap::new()),
+            sends_in_flight: Mutex::new(HashSet::new()),
             scoped_sessions: Arc::new(Mutex::new(HashMap::new())),
             scoped_session_watchers: Arc::new(Mutex::new(HashMap::new())),
             retired_scoped_sessions: Arc::new(Mutex::new(VecDeque::new())),

@@ -58,3 +58,13 @@ export function useRememberedHarnessModels(harnessId: string | null): HarnessMod
   const store = useSyncExternalStore(subscribe, () => catalogs, () => catalogs);
   return (harnessId ? store[harnessId] : undefined) ?? EMPTY;
 }
+
+/** Every catalog remembered so far, for a surface that offers more than one agent at once. */
+export function useRememberedCatalogs(): Catalogs {
+  return useSyncExternalStore(subscribe, () => catalogs, () => catalogs);
+}
+
+/** The catalog remembered for one agent, read now. For code that runs when something is sent, not when it renders. */
+export function rememberedHarnessModels(harnessId: string): HarnessModel[] {
+  return catalogs[harnessId] ?? EMPTY;
+}

@@ -6,6 +6,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -13,17 +14,23 @@ use exec_fatal_record::FatalRecorder;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 
-use crate::ipc::{
-    emit_all, AudioLevel, ErrorEvent, EV_AUDIO_LEVEL, EV_ERROR, EV_STATE_CHANGED,
-    EV_VOICE_TRANSCRIPT,
-};
+use crate::ipc::{emit_all, AudioLevel, ErrorEvent, EV_AUDIO_LEVEL, EV_ERROR, EV_STATE_CHANGED};
 pub use crate::ndjson::WriteAcceptance;
 use crate::ndjson::{NdjsonWriter, OutboundFrame, WriterLimits};
 use crate::state::{AppState, Mode, SessionState};
 
+use super::call_record::{self, CallRecorder};
 use super::protocol::host;
 use super::protocol::*;
 use super::runtime_paths::resolve_voice_input_launch;
+use super::task_status;
+
+#[path = "auth_admission.rs"]
+mod auth_admission;
+#[path = "live_events.rs"]
+mod live_events;
+#[path = "ptt_edge.rs"]
+mod ptt_edge;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -39,6 +46,7 @@ const WRITER_LIMITS: WriterLimits = WriterLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum CoalescedKey {
     Capture,
+    Ptt,
 }
 
 type VoiceInputWriter = NdjsonWriter<CoalescedKey>;
@@ -65,6 +73,9 @@ struct Shared {
     child: Mutex<Option<Child>>,
     ready: OnceLock<ReadyInfo>,
     inner: Mutex<Inner>,
+    records: CallRecorder,
+    auth_admission: AtomicU64,
+    auth_scope: Mutex<Option<auth_admission::AuthScope>>,
 }
 
 impl Shared {
@@ -170,6 +181,7 @@ impl VoiceInputBridge {
                 format!("failed to initialize Voice Input Host: {error}")
             })?;
 
+        let app_for_records = app.clone();
         let shared = Arc::new(Shared {
             app,
             state_tx: watch::Sender::new(AppState::idle()),
@@ -177,6 +189,9 @@ impl VoiceInputBridge {
             child: Mutex::new(Some(child)),
             ready: OnceLock::new(),
             inner: Mutex::new(Inner::default()),
+            records: CallRecorder::spawn(app_for_records),
+            auth_admission: AtomicU64::new(1),
+            auth_scope: Mutex::new(None),
         });
         spawn_writer_watchdog(&shared);
         forward_diagnostics(stderr);
@@ -222,13 +237,12 @@ impl VoiceInputBridge {
         self.shared.inner.lock().unwrap().muted
     }
 
-    pub fn update_auth(&self, token: String, expires_at: i64, generation: u64) {
-        self.shared
-            .write_priority(&host::auth_session(token, expires_at, generation));
+    pub fn update_auth(&self, token: String, expires_at: i64, _generation: u64) {
+        self.shared.publish_auth(token, expires_at);
     }
 
     pub fn clear_auth(&self) {
-        self.shared.write_priority(&host::auth_cleared());
+        auth_admission::clear_auth(&self.shared.writer);
     }
 
     pub async fn wake_tap(&self) -> WriteAcceptance {
@@ -239,16 +253,28 @@ impl VoiceInputBridge {
         self.shared.write_capture(&host::toggle_capture())
     }
 
-    pub async fn ptt_start(&self) -> WriteAcceptance {
+    pub fn ptt_start(&self) -> WriteAcceptance {
         if self.shared.snoozed("push-to-talk") {
             return WriteAcceptance::Accepted;
         }
         self.shared.inner.lock().unwrap().mode = Some(Mode::PushToTalk);
-        self.shared.write_capture(&host::ptt_start())
+        ptt_edge::write(&self.shared.writer, true)
     }
 
-    pub async fn ptt_stop(&self) -> WriteAcceptance {
-        self.shared.write_priority(&host::ptt_stop())
+    /// Whether voice is paused by the person. Read-only: unlike `snoozed`, it logs and clears nothing.
+    pub fn is_snoozed(&self) -> bool {
+        let inner = self.shared.inner.lock().unwrap();
+        inner
+            .snoozed_until
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    pub fn ptt_stop(&self) -> WriteAcceptance {
+        ptt_edge::write(&self.shared.writer, false)
+    }
+
+    pub fn toggle_handsfree(&self) -> WriteAcceptance {
+        ptt_edge::cancel(&self.shared.writer, &host::handsfree_toggle())
     }
 
     pub async fn lock_handsfree(&self) -> WriteAcceptance {
@@ -259,17 +285,61 @@ impl VoiceInputBridge {
         self.shared.write_capture(&host::handsfree_start())
     }
 
+    /// `None` binds a spoken call that is not tied to a chat (the Tasks destination).
     pub async fn bind_conversation(
         &self,
-        conversation_id: String,
+        conversation_id: Option<String>,
         realtime_model: Option<String>,
         realtime_voice: Option<String>,
+        spoken_replies: bool,
     ) -> WriteAcceptance {
         self.shared.write_normal(&host::bind_conversation(
             conversation_id,
             realtime_model,
             realtime_voice,
+            spoken_replies,
         ))
+    }
+
+    /// Switch spoken replies for the conversation that is already bound.
+    pub async fn set_spoken_replies(&self, enabled: bool) -> WriteAcceptance {
+        self.shared.write_normal(&host::set_spoken_replies(enabled))
+    }
+
+    /// Switch the spoken voice for the conversation that is already bound. Empty means default.
+    pub async fn set_voice(&self, voice: String) -> WriteAcceptance {
+        self.shared.write_normal(&host::set_voice(voice))
+    }
+
+    /// Report what became of a request the spoken conversation made. Returns `Rejected` for a
+    /// kind the host does not know, without writing anything.
+    pub async fn delegation_update(
+        &self,
+        delegation_id: String,
+        kind: &str,
+        text: String,
+    ) -> WriteAcceptance {
+        match host::delegation_update(delegation_id, kind, text) {
+            Some(message) => self.shared.write_normal(&message),
+            None => WriteAcceptance::Rejected,
+        }
+    }
+
+    /// Ask the voice to say one lesson line. Empty text is refused here, as the host refuses it.
+    pub async fn narrate(&self, id: String, text: String) -> WriteAcceptance {
+        if id.is_empty() || text.trim().is_empty() {
+            return WriteAcceptance::Rejected;
+        }
+        self.shared.write_normal(&host::narrate(id, text))
+    }
+
+    /// Answer a function the voice model called. An empty id is refused here, as the host refuses it.
+    pub async fn tool_result(&self, call_id: String, output: String) -> WriteAcceptance {
+        if call_id.is_empty() {
+            return WriteAcceptance::Rejected;
+        }
+        self.shared
+            .write_normal(&host::tool_result(call_id, output))
     }
 
     pub async fn unbind_conversation(&self, conversation_id: String) -> WriteAcceptance {
@@ -278,12 +348,12 @@ impl VoiceInputBridge {
     }
 
     pub async fn release_voice(&self) -> WriteAcceptance {
-        self.shared.write_priority(&host::release_voice())
+        ptt_edge::cancel(&self.shared.writer, &host::release_voice())
     }
 
     pub async fn cancel_capture(&self) -> WriteAcceptance {
         let barge_in = self.shared.write_priority(&host::barge_in());
-        let stop = self.shared.write_priority(&host::handsfree_stop());
+        let stop = ptt_edge::cancel(&self.shared.writer, &host::handsfree_stop());
         if barge_in == WriteAcceptance::Rejected || stop == WriteAcceptance::Rejected {
             WriteAcceptance::Rejected
         } else {
@@ -293,7 +363,14 @@ impl VoiceInputBridge {
 
     pub async fn end_session(&self) -> WriteAcceptance {
         self.shared.inner.lock().unwrap().mode = None;
-        self.cancel_capture().await
+        // Hang up as well as stop listening, so a call that is merely up does not linger.
+        let hang_up = ptt_edge::cancel(&self.shared.writer, &host::end_call());
+        let stopped = self.cancel_capture().await;
+        if hang_up == WriteAcceptance::Rejected {
+            WriteAcceptance::Rejected
+        } else {
+            stopped
+        }
     }
 
     pub async fn snooze(&self, minutes: u64) {
@@ -471,11 +548,9 @@ fn reader_main(
                     .await
                     {
                         Ok(Some(session)) => {
-                            shared.write_priority(&host::auth_session(
-                                session.token,
-                                session.expires_at,
-                                session.generation,
-                            ));
+                            let _ = service.publish_current_voice_session(&session, || {
+                                shared.publish_auth(session.token.clone(), session.expires_at);
+                            });
                         }
                         Ok(None) => {}
                         Err(error) => {
@@ -499,40 +574,51 @@ fn reader_main(
                 );
             }
             VoiceInputToHost::RealtimeSessionStartedMessage(message) => {
-                if let Err(error) = persist_realtime_session_started(shared, &message) {
-                    eprintln!("[voice-input] realtime session start persistence failed: {error}");
-                }
+                shared.records.record(call_record::started(&message));
             }
             VoiceInputToHost::RealtimeSessionEndedMessage(message) => {
-                if let Err(error) = persist_realtime_session_ended(
-                    shared,
-                    &message.realtime_session_id,
-                    &message.reason,
-                    message.ended_at,
-                ) {
-                    eprintln!("[voice-input] realtime session end persistence failed: {error}");
+                shared.records.record(call_record::ended(&message));
+            }
+            // Status is read by the app from its own record: no Console page in the path, so it is
+            // instant and the Console being busy, closed or slow cannot delay what the person hears.
+            VoiceInputToHost::ToolCallMessage(message) if task_status::handles(&message.name) => {
+                let shared = shared.clone();
+                tauri::async_runtime::spawn(async move {
+                    let output = task_status::answer(&shared.app, &message.arguments).await;
+                    shared.write_normal(&host::tool_result(message.call_id, output));
+                });
+            }
+            message @ (VoiceInputToHost::RealtimeTranscriptMessage(_)
+            | VoiceInputToHost::NarrationMessage(_)
+            | VoiceInputToHost::ToolCallMessage(_)
+            | VoiceInputToHost::LessonStepMessage(_)
+            | VoiceInputToHost::LessonAbortedMessage(_)) => {
+                if let Some((event, payload)) = live_events::event(message) {
+                    let _ = shared.app.emit_to("console", event, payload);
                 }
             }
-            VoiceInputToHost::RealtimeTranscriptMessage(message) => emit_all(
-                &shared.app,
-                EV_VOICE_TRANSCRIPT,
-                serde_json::json!({
-                    "messageId": message.message_id,
-                    "text": message.text,
-                    "createdAt": message.created_at,
-                    "conversationId": message.conversation_id,
-                }),
-            ),
             VoiceInputToHost::RealtimeUsageMessage(message) => {
-                if let Err(error) = persist_realtime_usage(shared, &message) {
-                    eprintln!("[voice-input] realtime usage persistence failed: {error}");
-                }
+                shared.records.record(call_record::usage(&message));
             }
         }
     }
     if !shared.inner.lock().unwrap().shutting_down && !state.saw_fatal && ready_tx.is_none() {
         shared.writer.mark_unhealthy();
         emit_voice_runtime_failure(&shared.app);
+    }
+}
+
+/// What the rest of the app calls each situation the voice host can report.
+pub(super) fn session_for(state: VoiceInputState) -> (SessionState, Option<Mode>) {
+    match state {
+        VoiceInputState::Idle => (SessionState::Idle, None),
+        VoiceInputState::Listening => (SessionState::PttCapture, Some(Mode::PushToTalk)),
+        VoiceInputState::Locked => (SessionState::HandsfreeLocked, Some(Mode::HandsFree)),
+        VoiceInputState::Speaking => (SessionState::Speaking, None),
+        VoiceInputState::Thinking => (SessionState::Thinking, None),
+        // A call that is up while nobody talks: keeps the call on screen between turns.
+        VoiceInputState::Connected => (SessionState::OnCall, None),
+        VoiceInputState::Error => (SessionState::Error, None),
     }
 }
 
@@ -563,12 +649,7 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
         }
         reader.last_error.clone_from(&message.error);
     }
-    let (state, mode) = match message.state {
-        VoiceInputState::Idle => (SessionState::Idle, None),
-        VoiceInputState::Listening => (SessionState::PttCapture, Some(Mode::PushToTalk)),
-        VoiceInputState::Locked => (SessionState::HandsfreeLocked, Some(Mode::HandsFree)),
-        VoiceInputState::Error => (SessionState::Error, None),
-    };
+    let (state, mode) = session_for(message.state);
     shared.broadcast(
         state,
         mode,
@@ -578,97 +659,6 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
             message.conversation_id
         },
     );
-}
-
-fn persist_realtime_session_started(
-    shared: &Arc<Shared>,
-    message: &RealtimeSessionStartedMessage,
-) -> Result<(), String> {
-    let store = shared
-        .app
-        .try_state::<Arc<crate::store::Store>>()
-        .ok_or_else(|| "store unavailable".to_string())?;
-    let auth = shared
-        .app
-        .try_state::<Arc<crate::auth::AuthService>>()
-        .ok_or_else(|| "auth unavailable".to_string())?;
-    let user_id = auth
-        .current_user_id()
-        .ok_or_else(|| "signed_out".to_string())?;
-    store.insert_realtime_session(crate::store::NewRealtimeSession {
-        id: &message.realtime_session_id,
-        conversation_id: &message.conversation_id,
-        user_id: &user_id,
-        provider: &message.provider,
-        model: &message.model,
-        voice: &message.voice,
-        predecessor_id: message.predecessor_id.as_deref(),
-        surface: &message.surface,
-        started_at: message.started_at,
-    })
-}
-
-fn persist_realtime_session_ended(
-    shared: &Arc<Shared>,
-    id: &str,
-    reason: &str,
-    ended_at: i64,
-) -> Result<(), String> {
-    let store = shared
-        .app
-        .try_state::<Arc<crate::store::Store>>()
-        .ok_or_else(|| "store unavailable".to_string())?;
-    store.end_realtime_session(id, reason, ended_at)
-}
-
-fn persist_realtime_usage(
-    shared: &Arc<Shared>,
-    message: &RealtimeUsageMessage,
-) -> Result<(), String> {
-    let store = shared
-        .app
-        .try_state::<Arc<crate::store::Store>>()
-        .ok_or_else(|| "store unavailable".to_string())?;
-    let auth = shared
-        .app
-        .try_state::<Arc<crate::auth::AuthService>>()
-        .ok_or_else(|| "auth unavailable".to_string())?;
-    let user_id = auth
-        .current_user_id()
-        .ok_or_else(|| "signed_out".to_string())?;
-    // Stamp the organization that is active right now. The outbox never
-    // rewrites it later, so a Workspace switch cannot re-attribute this event.
-    let organization_id = auth.active_organization_id();
-    store.record_usage_event(crate::store::NewUsageEvent {
-        id: &message.request_id,
-        request_id: &message.request_id,
-        user_id: &user_id,
-        organization_id: organization_id.as_deref(),
-        thread_id: None,
-        realtime_session_id: Some(&message.realtime_session_id),
-        capability: "realtime",
-        path: "direct",
-        provider: &message.provider,
-        model_requested: &message.model,
-        model_resolved: &message.model,
-        status: "ok",
-        cost_source: "",
-        cost_accuracy: "unknown",
-        cost_status: "unavailable",
-        input_tokens: message.input_tokens,
-        output_tokens: message.output_tokens,
-        cached_read_tokens: message.cached_read_tokens,
-        audio_input_tokens: message.audio_input_tokens,
-        audio_output_tokens: message.audio_output_tokens,
-        total_tokens: message.total_tokens,
-        audio_input_ms: 0,
-        audio_output_ms: 0,
-        total_cost_usd: "0",
-        now: message.created_at,
-        synced_at: None,
-    })?;
-    crate::usage_sync::schedule(shared.app.clone());
-    Ok(())
 }
 
 fn emit_voice_runtime_failure(app: &AppHandle) {

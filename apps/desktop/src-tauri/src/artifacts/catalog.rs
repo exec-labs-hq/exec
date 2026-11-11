@@ -24,6 +24,7 @@ fn row_for(grant: &ArtifactGrant, parent: &Path, folder: &str, root: Root) -> Ar
         updated_at: None,
         draft: root.is_draft(),
         missing: true,
+        kind: Default::default(),
     };
     let Ok(dir) = directory(&parent.join(folder), false) else {
         return missing();
@@ -59,6 +60,7 @@ fn row_for(grant: &ArtifactGrant, parent: &Path, folder: &str, root: Root) -> Ar
                 updated_at: Some(manifest.updated_at),
                 draft: root.is_draft(),
                 missing,
+                kind: manifest.kind,
             }
         }
         Err(_) => missing(),

@@ -1,5 +1,6 @@
 import { onHarnessEvent } from '../../../../platform/tauri/harness/events.js';
 import type { TurnDecision, TurnEnd, TurnProgress } from '../model/agent-turn.js';
+import { TurnOutput } from '../model/turn-output.js';
 import { turnFailureMessage } from '../model/turn-failure.js';
 import { progressOf } from '../model/turn-progress.js';
 
@@ -21,19 +22,11 @@ export async function listenForAgentTurn(
   onDecision?: (decision: TurnDecision) => void,
   isStopping: () => boolean = () => false,
 ): Promise<AgentTurnStream> {
-  const completedMessages = new Map<string, string>();
-  const messageDeltas = new Map<string, string>();
+  const output = new TurnOutput();
   const unlisten = await onHarnessEvent((envelope) => {
     if (envelope.sessionId !== sessionId) return;
-    if (envelope.event.kind === 'message_delta') {
-      messageDeltas.set(
-        envelope.event.itemId,
-        `${messageDeltas.get(envelope.event.itemId) ?? ''}${envelope.event.text}`,
-      );
-    }
-    if (envelope.event.kind === 'message_completed') {
-      completedMessages.set(envelope.event.itemId, envelope.event.text);
-    }
+    if (envelope.event.kind === 'message_delta') output.delta(envelope.event.itemId, envelope.event.text);
+    if (envelope.event.kind === 'message_completed') output.completed(envelope.event.itemId, envelope.event.text);
     const progress = onProgress && progressOf(envelope.event);
     if (progress) onProgress?.(progress);
     if (envelope.event.kind === 'approval_request' || envelope.event.kind === 'question') {
@@ -57,9 +50,7 @@ export async function listenForAgentTurn(
 
   let listening = true;
   return {
-    outputText: () => [...completedMessages.values()].at(-1)
-      ?? [...messageDeltas.values()].at(-1)
-      ?? '',
+    outputText: () => output.text(),
     stopListening: () => {
       if (!listening) return;
       listening = false;

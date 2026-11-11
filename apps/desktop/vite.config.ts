@@ -131,7 +131,7 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const host = process.env.TAURI_DEV_HOST;
 
 // Decision: root = 'ui'. With the project root at ui/, dev URLs are exactly
-// /console.html, /auth/ - identical
+// /console.html, /auth/, /companion/ - identical
 // to the relative paths in the built dist/, so Tauri's
 // window URLs never change between dev and release. outDir is ../dist relative
 // to that root, i.e. apps/desktop/dist at the repo level.
@@ -180,6 +180,8 @@ export default defineConfig(({ command }) => {
       input: {
         console: consolePage,
         auth: page('auth'),
+        companion: page('companion'),
+        teach: page('teach'),
       },
       output: {
         // Four pages would otherwise each bundle their own React copy (~45 kB gzip ×4).

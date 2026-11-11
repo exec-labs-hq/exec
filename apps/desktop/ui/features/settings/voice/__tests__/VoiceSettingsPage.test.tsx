@@ -1,0 +1,192 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { PermissionSnapshot } from '../../../../platform/tauri/event-contract.js';
+import type { VoicePreferences, VoiceSettingsView } from '../../../../platform/tauri/voice-settings.js';
+import { VoiceSettingsPage } from '../VoiceSettingsPage.js';
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  set: vi.fn(),
+  permissions: vi.fn(),
+  setup: vi.fn(),
+  restart: vi.fn(),
+  preview: vi.fn(),
+}));
+vi.mock('../../../../platform/tauri/voice-settings.js', () => ({
+  voiceSettingsGet: mocks.get,
+  voiceSettingsSet: mocks.set,
+  voicePreview: mocks.preview,
+}));
+vi.mock('../../../../platform/tauri/permissions.js', () => ({
+  permissionStatus: mocks.permissions,
+  requestPermissionSetup: mocks.setup,
+}));
+vi.mock('../../../../platform/tauri/app.js', () => ({ restartExec: mocks.restart }));
+vi.mock('../../../../components/hooks/use-core-event.js', () => ({ useCoreEvent: () => undefined }));
+
+const base: VoicePreferences = { enabled: true, talkKeys: 'option_command', voice: null, spokenReplies: true };
+const viewOf = (preferences: VoicePreferences, active = true): VoiceSettingsView => ({
+  preferences,
+  active,
+  voices: ['marin', 'cedar'],
+});
+const granted: PermissionSnapshot = {
+  platform: 'macos',
+  accessibility: 'granted',
+  screenRecording: 'granted',
+  microphone: 'granted',
+  inputMonitoring: 'not_granted',
+};
+
+let host: HTMLDivElement;
+let root: Root;
+const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const click = (element: Element | null | undefined) => act(async () => { (element as HTMLElement).click(); });
+const text = () => host.textContent ?? '';
+const button = (name: string) => [...host.querySelectorAll('button')].find((item) => item.textContent === name);
+const keycaps = () => [...host.querySelectorAll('kbd')].map((key) => key.textContent?.replace(/^[⌥⌘⌃]/, '')).filter((name) => name !== 'esc');
+const voiceRadio = (name: string) => [...host.querySelectorAll('[role="radiogroup"][aria-label="Spoken voice"] [role="radio"]')]
+  .find((item) => item.textContent?.startsWith(name)) as HTMLButtonElement | undefined;
+const radio = (name: string) => [...host.querySelectorAll('[role="radio"]')].find((item) => item.textContent === name);
+const toggle = (label: string) => [...host.querySelectorAll('[role="switch"]')]
+  .find((item) => host.querySelector(`label[for="${item.id}"]`)?.textContent === label);
+
+beforeEach(async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  mocks.get.mockResolvedValue(viewOf(base));
+  mocks.set.mockImplementation(async (next: VoicePreferences) => viewOf(next));
+  mocks.permissions.mockResolvedValue(granted);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.clearAllMocks();
+});
+
+async function open() {
+  await act(async () => root.render(<VoiceSettingsPage />));
+  await settle();
+}
+
+test('shows the saved choices, the voices on offer, and that voice is on', async () => {
+  await open();
+  expect(host.querySelector('#settings-section-heading')?.textContent).toBe('Voice');
+  expect(text()).toContain('On');
+  expect(keycaps()).toEqual(['right option', 'right command', 'right option', 'right command']);
+  expect(radio('Option + Command')).toBeUndefined();
+  const options = [...host.querySelectorAll('[role="radiogroup"][aria-label="Spoken voice"] [role="radio"]')]
+    .map((o) => o.querySelector('span:nth-of-type(2)')?.textContent);
+  expect(options).toEqual(['Baymax', 'Willow']);
+  expect(text()).not.toMatch(/marin|cedar|alloy/i);
+  expect(voiceRadio('Baymax')?.getAttribute('aria-checked')).toBe('true');
+  // Only the chosen voice carries the Selected token, so every other row starts with no mark.
+  expect(host.textContent?.match(/Selected/g)).toHaveLength(1);
+  expect(text()).toContain('Push to talk');
+  expect(text()).toContain('Hands-free');
+  expect(text()).toContain('Double-tap the talk shortcut');
+});
+
+test('Change offers the pairs, choosing one saves it, updates the keycaps and closes the choices', async () => {
+  await open();
+  await click(button('Change'));
+  expect(radio('Option + Command')?.getAttribute('aria-checked')).toBe('true');
+  await click(radio('Command + Control'));
+  await settle();
+  expect(mocks.set).toHaveBeenCalledWith({ ...base, talkKeys: 'command_control' });
+  expect(keycaps()).toEqual(['right command', 'right control', 'right command', 'right control']);
+  expect(radio('Command + Control')).toBeUndefined();
+});
+
+test('hands-free uses a deliberate gesture rather than an always-on preference, and Esc stops it', async () => {
+  await open();
+  expect(toggle('Hands-free')).toBeUndefined();
+  expect(text()).toContain('Stop');
+  expect(host.textContent).toContain('esc');
+});
+
+test('choosing a voice saves its name, and "Exec default" saves null', async () => {
+  await open();
+  await click(voiceRadio('Willow'));
+  await settle();
+  expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: 'marin' });
+  await click(voiceRadio('Baymax'));
+  await settle();
+  expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: null });
+});
+
+test('two quick edits are saved in order and the second keeps the first', async () => {
+  const order: VoicePreferences[] = [];
+  mocks.set.mockImplementation(async (next: VoicePreferences) => {
+    order.push(next);
+    return viewOf(next);
+  });
+  await open();
+  await click(button('Change'));
+  await act(async () => {
+    toggle('Spoken replies')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    radio('Option + Control')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  await settle();
+  await settle();
+  expect(order.map((next) => next.spokenReplies)).toEqual([false, false]);
+  expect(order.at(-1)).toEqual({ ...base, spokenReplies: false, talkKeys: 'option_control' });
+});
+
+test('a failed save says so and shows what the app really has', async () => {
+  await open();
+  mocks.set.mockRejectedValueOnce(new Error('disk'));
+  await click(button('Change'));
+  await click(radio('Command + Control'));
+  await settle();
+  await settle();
+  expect(text()).toContain('Could not save that change');
+  expect(keycaps()).toEqual(['right option', 'right command', 'right option', 'right command']);
+});
+
+test('a failed first load is an error, not an empty page', async () => {
+  mocks.get.mockRejectedValue(new Error('down'));
+  await open();
+  expect(text()).toContain('Could not load your voice settings');
+  expect(keycaps()).toEqual([]);
+});
+
+test('turning voice off asks for a restart, and the restart action relaunches Exec', async () => {
+  await open();
+  expect(text()).not.toContain('Restart to turn voice off');
+  await click(toggle('Talk to Baymax'));
+  await settle();
+  expect(mocks.set).toHaveBeenCalledWith({ ...base, enabled: false });
+  expect(text()).toContain('Restart to turn voice off');
+  const restart = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Restart Exec');
+  await click(restart);
+  expect(mocks.restart).toHaveBeenCalledTimes(1);
+});
+
+test('spoken replies is its own switch, saves only itself, and greys out the voice when off', async () => {
+  await open();
+  expect(voiceRadio('Willow')?.disabled).toBe(false);
+  await click(toggle('Spoken replies'));
+  await settle();
+  expect(mocks.set).toHaveBeenLastCalledWith({ ...base, spokenReplies: false });
+  expect(voiceRadio('Willow')?.disabled).toBe(true);
+  await click(toggle('Spoken replies'));
+  await settle();
+  expect(mocks.set).toHaveBeenLastCalledWith({ ...base, spokenReplies: true });
+  expect(voiceRadio('Willow')?.disabled).toBe(false);
+});
+
+test('keeps access management in Permissions without requesting grants from the voice page', async () => {
+  await open();
+  expect(text()).not.toContain('Access');
+  expect(text()).not.toContain('Microphone');
+  expect(text()).not.toContain('Input Monitoring');
+  expect(text()).not.toContain('Screen Recording');
+  expect(text()).not.toContain('Accessibility');
+  expect(text()).not.toContain('Screen explanations');
+  expect(mocks.permissions).not.toHaveBeenCalled();
+  expect(mocks.setup).not.toHaveBeenCalled();
+});

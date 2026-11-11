@@ -114,3 +114,31 @@ test('disables back and forward when canBack and canForward are false', async ()
   expect(backBtn.disabled).toBe(true);
   expect(fwdBtn.disabled).toBe(true);
 });
+
+const voiceButton = (name: string): HTMLButtonElement | null => host.querySelector(`button[aria-label="${name}"]`);
+
+test('an idle call offers Talk to Baymax and starts it on click', async () => {
+  const onToggleVoice = vi.fn();
+  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ onToggleVoice, voiceLive: false })} />); });
+  const button = voiceButton('Talk to Baymax');
+  expect(button).not.toBeNull();
+  expect(button?.getAttribute('aria-pressed')).toBe('false');
+  await act(async () => button?.click());
+  expect(onToggleVoice).toHaveBeenCalledTimes(1);
+});
+
+test('a live call offers End Baymax call instead', async () => {
+  const onToggleVoice = vi.fn();
+  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ onToggleVoice, voiceLive: true })} />); });
+  expect(voiceButton('Talk to Baymax')).toBeNull();
+  const button = voiceButton('End Baymax call');
+  expect(button?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => button?.click());
+  expect(onToggleVoice).toHaveBeenCalledTimes(1);
+});
+
+test('without a voice callback there is no Baymax action at all', async () => {
+  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ voiceLive: true })} />); });
+  expect(voiceButton('Talk to Baymax')).toBeNull();
+  expect(voiceButton('End Baymax call')).toBeNull();
+});

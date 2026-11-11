@@ -387,9 +387,8 @@ test('engine client: play streams begin/chunks/end and resolves on played', asyn
   assert.ok(beginMsg.kind === 'control' && beginMsg.msg.t === 'play_begin');
   assert.equal(beginMsg.msg.format, 'pcm16k');
   assert.equal(beginMsg.msg.generation, 1);
-  assert.deepEqual(seq[begin + 1], { kind: 'chunk', id: 42, generation: 1, audio: c1 });
-  assert.deepEqual(seq[begin + 2], { kind: 'chunk', id: 42, generation: 1, audio: c2 });
-  assert.deepEqual(seq[begin + 3], {
+  assert.deepEqual(seq[begin + 1], { kind: 'chunk', id: 42, generation: 1, audio: Buffer.concat([c1, c2]) });
+  assert.deepEqual(seq[begin + 2], {
     kind: 'control',
     msg: { t: 'play_end', id: 42, generation: 1 },
   });

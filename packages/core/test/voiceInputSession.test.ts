@@ -70,3 +70,31 @@ test('Voice Input Session forwards only final user transcripts and owns no codin
   assert.deepEqual(ended, [{ id: 'voice-session-1', reason: 'shutdown' }]);
   assert.equal(audio.subscriptionCount(), 0, 'stopping a voice session must release engine subscriptions');
 });
+
+test('stopping dictation retires an in-flight connection before it can publish Started', async () => {
+  const host = new FakeHost();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const connect = host.connect.bind(host);
+  host.connect = async (handlers) => { await pending; await connect(handlers); };
+  const started: RealtimeSessionRecord[] = [];
+  const session = new VoiceInputSession({
+    substrate: createSubstrate().substrate,
+    credentials: {} as never,
+    config: { model: 'm', voice: 'v', turnDetection: 'server_vad', noiseReduction: 'near_field', instructions: '', surface: 'console' },
+    makeHost: () => host, newId: () => 'old', onSessionStarted: (record) => started.push(record),
+    onSessionEnded: () => undefined, onTranscript: () => undefined,
+  });
+  const starting = session.start();
+  let stopped = false;
+  const stopping = session.stop().then(() => { stopped = true; });
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(stopped, false, 'the pending connection belongs to retirement');
+  } finally {
+    release();
+    await Promise.all([starting, stopping]);
+  }
+  assert.equal(host.state, 'closed');
+  assert.deepEqual(started, []);
+});

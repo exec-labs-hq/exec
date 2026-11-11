@@ -76,7 +76,7 @@
     },
     "BindConversationMessage": {
       "additionalProperties": false,
-      "description": "Bind microphone input to an existing Harness Host conversation.",
+      "description": "Bind microphone input. With a conversation id the request goes there; without one the call is not tied to a chat and the desktop decides where each request goes.",
       "properties": {
         "conversation_id": {
           "type": "string"
@@ -87,14 +87,63 @@
         "realtime_voice": {
           "type": "string"
         },
+        "spoken_replies": {
+          "description": "Speak replies aloud (GPT-Live) instead of only transcribing. Absent means transcription only.",
+          "type": "boolean"
+        },
         "t": {
           "const": "bind_conversation",
           "type": "string"
         }
       },
       "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "DelegationUpdateMessage": {
+      "additionalProperties": false,
+      "description": "The desktop's report on a request it was given with `realtime_transcript.delegation_id`. `progress` is background the voice may use, `say` is spoken now, `done` and `failed` end the request.",
+      "properties": {
+        "delegation_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "progress",
+            "say",
+            "done",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "const": "delegation_update",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
         "t",
-        "conversation_id"
+        "delegation_id",
+        "kind",
+        "text"
+      ],
+      "type": "object"
+    },
+    "EndCallMessage": {
+      "additionalProperties": false,
+      "description": "Hang up the spoken call. The next time the person talks, a new call starts.",
+      "properties": {
+        "t": {
+          "const": "end_call",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
       ],
       "type": "object"
     },
@@ -141,6 +190,20 @@
       ],
       "type": "object"
     },
+    "HandsfreeToggleMessage": {
+      "additionalProperties": false,
+      "description": "Flip hands-free on or off. Turning it off also hangs up the spoken call.",
+      "properties": {
+        "t": {
+          "const": "handsfree_toggle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
     "HelloMessage": {
       "additionalProperties": false,
       "properties": {
@@ -179,6 +242,9 @@
           "$ref": "#/definitions/ReleaseVoiceMessage"
         },
         {
+          "$ref": "#/definitions/EndCallMessage"
+        },
+        {
           "$ref": "#/definitions/ToggleCaptureMessage"
         },
         {
@@ -194,6 +260,9 @@
           "$ref": "#/definitions/HandsfreeStopMessage"
         },
         {
+          "$ref": "#/definitions/HandsfreeToggleMessage"
+        },
+        {
           "$ref": "#/definitions/BargeInMessage"
         },
         {
@@ -203,9 +272,71 @@
           "$ref": "#/definitions/RetryVoiceMessage"
         },
         {
+          "$ref": "#/definitions/SetSpokenRepliesMessage"
+        },
+        {
+          "$ref": "#/definitions/SetVoiceMessage"
+        },
+        {
+          "$ref": "#/definitions/DelegationUpdateMessage"
+        },
+        {
+          "$ref": "#/definitions/NarrateMessage"
+        },
+        {
+          "$ref": "#/definitions/ToolResultMessage"
+        },
+        {
           "$ref": "#/definitions/ShutdownMessage"
         }
       ]
+    },
+    "LessonAbortedMessage": {
+      "additionalProperties": false,
+      "description": "Retire only this streamed lesson, including partial failures.",
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "lesson_aborted",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "call_id"
+      ],
+      "type": "object"
+    },
+    "LessonStepMessage": {
+      "additionalProperties": false,
+      "description": "One step of a lesson, complete while the rest of the lesson is still being written, so the first sentence can be spoken at once. `step` is JSON text; the desktop validates it before anything is drawn.",
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "step": {
+          "type": "string"
+        },
+        "t": {
+          "const": "lesson_step",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "call_id",
+        "index",
+        "step"
+      ],
+      "type": "object"
     },
     "LevelMessage": {
       "additionalProperties": false,
@@ -221,6 +352,56 @@
       "required": [
         "t",
         "v"
+      ],
+      "type": "object"
+    },
+    "NarrateMessage": {
+      "additionalProperties": false,
+      "description": "Say one lesson line aloud, word for word. `id` names the line; `narration` messages with the same id report when it is audible and when it is over. Only meaningful while a spoken call is up.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "t": {
+          "const": "narrate",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "NarrationMessage": {
+      "additionalProperties": false,
+      "description": "What happened to a line asked for with `narrate`. `started` means it is audible now. Exactly one of the other three follows: `ended` (it was spoken), `interrupted` (the person spoke over it), or `skipped` (it was never heard: no call, or the voice did not take it up).",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "started",
+            "ended",
+            "interrupted",
+            "skipped"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "const": "narration",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "phase"
       ],
       "type": "object"
     },
@@ -307,6 +488,9 @@
     "RealtimeSessionStartedMessage": {
       "additionalProperties": false,
       "properties": {
+        "auth_generation": {
+          "type": "integer"
+        },
         "conversation_id": {
           "type": "string"
         },
@@ -338,7 +522,6 @@
       },
       "required": [
         "t",
-        "conversation_id",
         "realtime_session_id",
         "provider",
         "model",
@@ -358,6 +541,10 @@
         "created_at": {
           "type": "integer"
         },
+        "delegation_id": {
+          "description": "Present when this is a request from the spoken conversation that expects a `delegation_update`.",
+          "type": "string"
+        },
         "message_id": {
           "type": "string"
         },
@@ -374,7 +561,6 @@
       },
       "required": [
         "t",
-        "conversation_id",
         "realtime_session_id",
         "message_id",
         "text",
@@ -385,6 +571,10 @@
     "RealtimeUsageMessage": {
       "additionalProperties": false,
       "properties": {
+        "audio_input_ms": {
+          "description": "Voice time for providers that bill by the second.",
+          "type": "integer"
+        },
         "audio_input_tokens": {
           "type": "integer"
         },
@@ -465,6 +655,42 @@
       ],
       "type": "object"
     },
+    "SetSpokenRepliesMessage": {
+      "additionalProperties": false,
+      "description": "Turn spoken replies on or off for the conversation that is already bound, without rebinding it.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "t": {
+          "const": "set_spoken_replies",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "SetVoiceMessage": {
+      "additionalProperties": false,
+      "description": "Change the spoken voice for the conversation that is already bound. An empty name means the default voice.",
+      "properties": {
+        "t": {
+          "const": "set_voice",
+          "type": "string"
+        },
+        "voice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "voice"
+      ],
+      "type": "object"
+    },
     "SetVoiceMutedMessage": {
       "additionalProperties": false,
       "properties": {
@@ -508,6 +734,54 @@
       ],
       "type": "object"
     },
+    "ToolCallMessage": {
+      "additionalProperties": false,
+      "description": "The delegate model called a function the desktop owns (switch project, choose agent, list options, explain). The desktop runs it and answers with `tool_result` carrying the same `call_id`. `arguments` is the JSON text the model wrote.",
+      "properties": {
+        "arguments": {
+          "type": "string"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "t": {
+          "const": "tool_call",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "call_id",
+        "name",
+        "arguments"
+      ],
+      "type": "object"
+    },
+    "ToolResultMessage": {
+      "additionalProperties": false,
+      "description": "The desktop's answer to a `tool_call`. `output` is JSON text the delegate model reads, so it states plainly what happened (or why it could not), with nothing the person should not hear.",
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "t": {
+          "const": "tool_result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "call_id",
+        "output"
+      ],
+      "type": "object"
+    },
     "UnbindConversationMessage": {
       "additionalProperties": false,
       "properties": {
@@ -543,10 +817,14 @@
       "type": "object"
     },
     "VoiceInputState": {
+      "description": "What the voice is doing right now. `connected` is a spoken call that is up while nobody is talking and the microphone is closed, so the call stays visible between turns and while muted. `thinking` is a validated turn, or work it asked for, pending with nothing audible yet.",
       "enum": [
         "idle",
         "listening",
         "locked",
+        "speaking",
+        "thinking",
+        "connected",
         "error"
       ],
       "type": "string"
@@ -573,6 +851,18 @@
         },
         {
           "$ref": "#/definitions/RealtimeUsageMessage"
+        },
+        {
+          "$ref": "#/definitions/NarrationMessage"
+        },
+        {
+          "$ref": "#/definitions/ToolCallMessage"
+        },
+        {
+          "$ref": "#/definitions/LessonStepMessage"
+        },
+        {
+          "$ref": "#/definitions/LessonAbortedMessage"
         },
         {
           "$ref": "#/definitions/FatalMessage"
@@ -624,6 +914,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "05fb9eb6e96b0b99b4b2bc51625c80a86a1974306d74a1580a656018f86f14a2",
-  "x-protocol-version": 100376246
+  "x-protocol-hash": "939f405cf6dc1280814294080997555813a21787804fc91b29ab785b1ba7f7ab",
+  "x-protocol-version": 2476687452
 }

@@ -45,9 +45,13 @@ export const expandSession = (sessionId: string): Promise<void> =>
 export const collapseToPill = (): Promise<void> =>
   isBrowserPreview ? mockCommand('collapse_to_pill') : invokeFinite('collapse_to_pill');
 
-/** Bind voice capture to an already-created Harness Host conversation. */
-export const bindVoiceConversation = (conversationId: string): Promise<void> =>
-  invokeVoiceInput('bind_voice_conversation', { conversation_id: conversationId });
+/**
+ * Bind voice capture. With a conversation the call is recorded against it; with `null` the call is
+ * not tied to a chat and each spoken request is sent where its destination says.
+ */
+export const bindVoiceConversation = (conversationId: string | null): Promise<void> =>
+  // The key is left out for no chat: the native side reads a missing key as "no chat".
+  invokeVoiceInput('bind_voice_conversation', conversationId === null ? undefined : { conversation_id: conversationId });
 
 export const unbindVoiceConversation = (conversationId: string): Promise<void> =>
   invokeVoiceInput('unbind_voice_conversation', { conversation_id: conversationId });
@@ -58,6 +62,24 @@ export const releaseVoiceInput = (): Promise<void> => invokeVoiceInput('release_
 /** Toggle the exec-audiod-owned microphone privacy gate. */
 export const setVoiceMuted = (muted: boolean): Promise<void> =>
   invokeVoiceInput('set_voice_muted', { muted });
+
+/** What became of a request the person spoke, so the voice can say it. */
+export type DelegationUpdateKind = 'progress' | 'say' | 'done' | 'failed';
+
+export const voiceDelegationUpdate = (
+  delegationId: string,
+  kind: DelegationUpdateKind,
+  text: string,
+): Promise<void> =>
+  invokeVoiceInput('voice_delegation_update', { delegation_id: delegationId, kind, text });
+
+/** Ask the voice to say one lesson line word for word. What happens to it arrives as `voice:narration`. */
+export const narrateLine = (id: string, text: string): Promise<void> =>
+  invokeVoiceInput('voice_narrate', { id, text });
+
+/** Answer a function the voice model called (`voice:tool_call`). `output` is what the model reads, as JSON. */
+export const voiceToolResult = (callId: string, output: unknown): Promise<void> =>
+  invokeVoiceInput('voice_tool_result', { call_id: callId, output: JSON.stringify(output) });
 
 /** Retry the current voice connection while preserving the active conversation. */
 export const retryVoice = (): Promise<void> => invokeVoiceInput('retry_voice');

@@ -1,9 +1,9 @@
+import { createElement, type SVGProps } from 'react';
 import type { IconType } from '@astryxdesign/core/Icon';
 import {
   Activity,
   Archive,
   ArrowUp,
-  AudioLines,
   Bot,
   Boxes,
   CalendarClock,
@@ -46,6 +46,7 @@ import {
   DraftingCompass,
   Paperclip,
   House,
+  Play,
   Plus,
   RotateCw,
   SlidersHorizontal,
@@ -89,13 +90,24 @@ export const AgentGlyph: IconType = Sparkles;
 export const ToolGlyph: IconType = SquareTerminal;
 export const AttachGlyph: IconType = Paperclip;
 export const MicGlyph: IconType = Mic;
-export const VoiceModeGlyph: IconType = AudioLines;
+/** Baymax: pill head with two round eyes joined by a horizontal bridge. */
+export const VoiceModeGlyph: IconType = (props: SVGProps<SVGSVGElement>) =>
+  createElement(
+    'svg',
+    { viewBox: '0 0 24 24', fill: 'currentColor', ...props },
+    createElement('path', {
+      fillRule: 'evenodd',
+      clipRule: 'evenodd',
+      d: 'M9 4H15A8 8 0 0 1 15 20H9A8 8 0 0 1 9 4ZM9.9 11.3H14.1A2.5 2.5 0 1 1 14.1 12.7H9.9A2.5 2.5 0 1 1 9.9 11.3Z',
+    }),
+  );
 export const TextModeGlyph: IconType = MessageSquare;
 export const ConversationsGlyph: IconType = History;
 export const TaskConversationGlyph: IconType = MessageSquare;
 export const WorkspaceGlyph: IconType = Boxes;
 export const ContextGlyph: IconType = Map;
 export const RunGlyph: IconType = ArrowUp;
+export const PlayGlyph: IconType = Play;
 export const ReasoningGlyph: IconType = SlidersHorizontal;
 export const FastGlyph: IconType = Zap;
 export const TargetGlyph: IconType = Target;

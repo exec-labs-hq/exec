@@ -20,3 +20,5 @@ pub(super) mod v71;
 pub(super) mod v72;
 pub(super) mod v73;
 pub(super) mod v74;
+pub(super) mod v75;
+pub(super) mod v76;

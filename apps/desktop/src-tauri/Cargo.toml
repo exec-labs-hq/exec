@@ -136,12 +136,18 @@ core-graphics = { version = "0.24", features = ["elcapitan"] }
 core-foundation = "0.10"
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard", "NSRunningApplication", "NSWorkspace", "libc"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSHTTPCookie", "NSString", "NSURL", "NSUUID"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard", "NSRunningApplication", "NSSound", "NSWorkspace", "libc"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSHTTPCookie", "NSString", "NSURL", "NSUUID", "objc2-core-foundation"] }
 # Built-in browser (src/browser/passwords/page.rs): each tab gets a WebKit
 # configuration carrying the saved-password script in an isolated script world,
 # so page code can never see or call it. Same crate wry already links.
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentWorld", "WKFrameInfo", "WKHTTPCookieStore", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+
+# Looking at the screen for a lesson (src/screen): ScreenCaptureKit takes one picture of one display,
+# Vision reads its text locally; a bounded, masked image can also be sent to the calling agent.
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-graphics", "objc2-core-foundation", "libc", "SCScreenshotManager", "SCShareableContent", "SCStream"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-graphics", "objc2-core-foundation", "VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes", "VNGeometry"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGDirectDisplay"] }
 
 # Retain the same SHA digests while using the upstream Apple ARM64 backend.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]

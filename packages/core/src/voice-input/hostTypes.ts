@@ -1,0 +1,42 @@
+/** Host state shared by composition, engine boot and command dispatch. */
+import type { VoxConfig } from '../config.js';
+import type { EngineClient } from '../audio/engineClient.js';
+import type { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
+import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
+import type { NoiseReduction } from '../voice/realtime/sessionConfig.js';
+import type { VoiceInputSession } from './session.js';
+import type { LiveVoiceInput } from '../voice/live/LiveVoiceInput.js';
+
+export interface VoiceBinding {
+  /** `null` for a spoken call that is not tied to a chat (the Tasks destination). */
+  conversationId: string | null;
+  model: string;
+  voice: string;
+  spokenReplies: boolean;
+}
+
+export interface Runtime {
+  cfg: VoxConfig;
+  apiBaseUrl: string;
+  engine: EngineClient;
+  substrate: EngineSubstrate;
+  credentials: RealtimeCredentials;
+  engineOk: boolean;
+  noiseReduction: NoiseReduction;
+  unsubscribeEngineEvents(): void;
+}
+
+export interface VoiceHostState {
+  voiceSession: VoiceInputSession | null;
+  liveInput: LiveVoiceInput | null;
+  liveSpeaking: boolean;
+  liveThinking: boolean;
+  liveCallUp: boolean;
+  captureWasOpen: boolean;
+  voiceBinding: VoiceBinding | null;
+  voiceSessionGeneration: number;
+  pttHeld: boolean;
+  handsfreeLocked: boolean;
+  voiceMuted: boolean;
+  shuttingDown: boolean;
+}

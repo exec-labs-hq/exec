@@ -40,6 +40,14 @@ function whenTerminalLive(threadId: string, slotId: string): Promise<string | nu
   });
 }
 
+/** Native accepted the reviewed agent command, including its launch prompt. This does not wait for its work. */
+export async function confirmTerminalLaunch(threadId: string, slotId: string, agentName: string): Promise<void> {
+  const wireId = await whenTerminalLive(threadId, slotId);
+  const session = terminalOwner.snapshot(threadId, slotId);
+  if (wireId && session?.state === 'live' && session.wireId === wireId && session.refs > 0) return;
+  throw new Error(`${agentName} could not be started. Check its terminal and try again.`);
+}
+
 async function whenReadyForInput(
   threadId: string,
   slotId: string,

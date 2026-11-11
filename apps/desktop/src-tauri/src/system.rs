@@ -1,7 +1,9 @@
 //! System and host identity queries.
 
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+#[path = "system_voice.rs"]
+mod table;
+use table::{harness_host_pids, parse_rows, summarize};
 
 #[tauri::command]
 pub fn get_local_hostname() -> String {
@@ -27,88 +29,6 @@ pub struct ProcessResources {
     pub top: Vec<ProcessUsage>,
 }
 
-const TOP_PROCESSES: usize = 5;
-
-struct Row {
-    pid: u32,
-    ppid: u32,
-    rss_kb: u64,
-    cpu: f64,
-    name: String,
-}
-
-fn parse_rows(output: &str) -> Vec<Row> {
-    output
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            let pid = parts.next()?.parse().ok()?;
-            let ppid = parts.next()?.parse().ok()?;
-            let rss_kb = parts.next()?.parse().ok()?;
-            let cpu = parts.next()?.parse().ok()?;
-            let command = parts.collect::<Vec<_>>().join(" ");
-            let name = command.rsplit('/').next().unwrap_or(&command).to_string();
-            (!name.is_empty()).then_some(Row {
-                pid,
-                ppid,
-                rss_kb,
-                cpu,
-                name,
-            })
-        })
-        .collect()
-}
-
-/// Exec's own binaries (the app, execd, memoryd and the other `exec-*` services).
-fn is_exec_owned(name: &str, own_name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    name == own_name || lower == "exec" || lower == "execd" || lower.starts_with("exec-")
-}
-
-/// Sums the agent processes under `root`. `infrastructure` holds Exec's own helper pids that carry
-/// no Exec-looking name (the Harness Host runs as `node`). Pure so the tree walk is testable without a process table.
-fn summarize(
-    rows: &[Row],
-    root: u32,
-    own_name: &str,
-    infrastructure: &HashSet<u32>,
-) -> ProcessResources {
-    let mut children: HashMap<u32, Vec<&Row>> = HashMap::new();
-    for row in rows {
-        children.entry(row.ppid).or_default().push(row);
-    }
-    let mut seen = HashSet::from([root]);
-    let mut queue = vec![root];
-    let mut members: Vec<&Row> = Vec::new();
-    while let Some(pid) = queue.pop() {
-        if let Some(row) = rows.iter().find(|row| row.pid == pid) {
-            if pid != root && !infrastructure.contains(&pid) && !is_exec_owned(&row.name, own_name)
-            {
-                members.push(row);
-            }
-        }
-        for child in children.get(&pid).into_iter().flatten() {
-            if seen.insert(child.pid) {
-                queue.push(child.pid);
-            }
-        }
-    }
-    members.sort_by(|a, b| b.rss_kb.cmp(&a.rss_kb).then_with(|| a.pid.cmp(&b.pid)));
-    ProcessResources {
-        rss_bytes: members.iter().map(|row| row.rss_kb * 1024).sum(),
-        cpu_percent: members.iter().map(|row| row.cpu).sum(),
-        process_count: members.len() as u32,
-        top: members
-            .iter()
-            .take(TOP_PROCESSES)
-            .map(|row| ProcessUsage {
-                name: row.name.clone(),
-                rss_bytes: row.rss_kb * 1024,
-            })
-            .collect(),
-    }
-}
-
 /// Runs `ps` with a fixed argument list (no shell) and returns its pid and output.
 fn run_ps(columns: &str) -> Option<(u32, String)> {
     let child = std::process::Command::new("ps")
@@ -124,15 +44,6 @@ fn run_ps(columns: &str) -> Option<(u32, String)> {
         .status
         .success()
         .then(|| (pid, String::from_utf8_lossy(&output.stdout).into_owned()))
-}
-
-/// The Harness Host is the one Exec process that is just `node` (or `tsx`), found by its entry file.
-fn harness_host_pids(commands: &str) -> HashSet<u32> {
-    commands
-        .lines()
-        .filter(|line| line.contains("harness-host/main"))
-        .filter_map(|line| line.split_whitespace().next()?.parse().ok())
-        .collect()
 }
 
 /// Samples the real process table for the agents running below `root`.
@@ -170,6 +81,7 @@ pub async fn get_process_resources() -> Option<ProcessResources> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn local_hostname_is_non_empty() {
@@ -224,9 +136,43 @@ mod tests {
         assert!(parse_rows("garbage\n  1 0 x 0.0 y").is_empty());
     }
 
-    /// Real-process tests all hang children off this test process, so they take turns.
+    /// A private process tree for a real-process test: a shell that starts `script`'s children in its
+    /// own process group.
+    ///
+    /// Why not count the test process's own children: other tests in this binary start and stop
+    /// processes at the same time, so a count taken from the test process changes under the
+    /// assertion. A tree rooted at a process only this test knows about cannot be disturbed.
     #[cfg(unix)]
-    static REAL_PROCESSES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn private_tree(script: &str) -> std::process::Child {
+        use std::os::unix::process::CommandExt;
+        std::process::Command::new("/bin/sh")
+            .args(["-c", script])
+            .process_group(0)
+            .spawn()
+            .expect("sh starts")
+    }
+
+    /// Stops the whole tree, so no `sleep` outlives the test.
+    #[cfg(unix)]
+    fn end_tree(mut root: std::process::Child) {
+        let _ = std::process::Command::new("/bin/kill")
+            .args(["-TERM", "--", &format!("-{}", root.id())])
+            .status();
+        let _ = root.wait();
+    }
+
+    /// Waits until the tree has `count` agent processes, so a slow `fork` is not mistaken for a miss.
+    #[cfg(unix)]
+    fn settle(root: u32, count: u32) -> ProcessResources {
+        for _ in 0..50 {
+            let usage = sample(root).expect("ps works");
+            if usage.process_count == count {
+                return usage;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        sample(root).expect("ps works")
+    }
 
     #[cfg(unix)]
     fn count_named(usage: &ProcessResources, name: &str) -> usize {
@@ -236,47 +182,32 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_real_process_appears_is_counted_and_drops_when_it_exits() {
-        let _turn = REAL_PROCESSES.lock().unwrap_or_else(|e| e.into_inner());
-        let me = std::process::id();
-        let before = sample(me).expect("ps works");
-        let mut agent = std::process::Command::new("/bin/sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
-        let during = sample(me).unwrap();
-        assert_eq!(during.process_count, before.process_count + 1);
-        agent.kill().unwrap();
-        agent.wait().unwrap();
-        assert_eq!(sample(me).unwrap().process_count, before.process_count);
+        // The shell is the root and is not counted; the two `sleep`s it starts are the agents.
+        let root = private_tree("sleep 30 & sleep 30 & wait");
+        assert_eq!(settle(root.id(), 2).process_count, 2);
+        let _ = std::process::Command::new("/usr/bin/pkill")
+            .args(["-P", &root.id().to_string()])
+            .status();
+        assert_eq!(settle(root.id(), 0).process_count, 0);
+        end_tree(root);
     }
 
     #[cfg(unix)]
     #[test]
     fn a_stand_in_harness_host_is_hidden_but_what_it_starts_is_counted() {
-        let _turn = REAL_PROCESSES.lock().unwrap_or_else(|e| e.into_inner());
-        let me = std::process::id();
-        let before = sample(me).unwrap();
-        // The shell's command line carries the host entry file; its `sleep` stands in for an agent CLI.
-        let mut host = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 30; true # harness-host/main"])
-            .spawn()
-            .unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        let during = sample(me).unwrap();
+        // The inner shell's command line carries the host entry file; its `sleep` stands in for an agent CLI.
+        let root = private_tree("sh -c 'sleep 30; true # harness-host/main' & wait");
+        let during = settle(root.id(), 1);
         assert_eq!(
-            during.process_count,
-            before.process_count + 1,
+            during.process_count, 1,
             "only the child is an agent process"
         );
         assert_eq!(
             count_named(&during, "sh"),
-            count_named(&before, "sh"),
+            0,
             "the host itself stays hidden"
         );
-        let _ = std::process::Command::new("/usr/bin/pkill")
-            .args(["-P", &host.id().to_string()])
-            .status();
-        host.kill().unwrap();
-        host.wait().unwrap();
+        assert_eq!(count_named(&during, "sleep"), 1);
+        end_tree(root);
     }
 }

@@ -78,6 +78,19 @@ export function useTaskHarnessSession(ports: TaskSessionPorts) {
     return prepare(ready, ticket);
   }, [capture, ports, prepare]);
 
+  /** An explicit lesson follow-up may continue its owned chat even when another chat is visible. */
+  const ensureOwnedTaskHarnessSession = useCallback(async (conversationId: string): Promise<TaskSessionReady> => {
+    const ticket = capture();
+    ticket.assertCurrent();
+    const snapshot = await openHarnessConversation(conversationId);
+    ticket.assertCurrent();
+    if (snapshot.readOnly) throw new Error('This task is archived. Open another task to continue.');
+    const ready = ports.harnessReadyByConversation.current[conversationId]
+      ?? await ports.resumeManagedConversation(conversationId);
+    ticket.assertCurrent();
+    return prepare(ready, ticket, ports.activeTaskConversationId === conversationId);
+  }, [capture, ports, prepare]);
+
   const invokeTaskHarnessCommand = useCallback(async (
     conversationId: string, commandId: string, commandSlash: string, argumentText: string | null,
   ): Promise<void> => {
@@ -89,5 +102,5 @@ export function useTaskHarnessSession(ports: TaskSessionPorts) {
     commandTickets.current.delete(conversationId);
   }, [activate, capture]);
 
-  return { ensureTaskHarnessSession, invokeTaskHarnessCommand, submitTaskHarnessText };
+  return { ensureTaskHarnessSession, ensureOwnedTaskHarnessSession, invokeTaskHarnessCommand, submitTaskHarnessText };
 }

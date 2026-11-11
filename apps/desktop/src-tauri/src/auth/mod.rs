@@ -28,6 +28,7 @@ pub mod session_sync;
 #[cfg(test)]
 mod session_tests;
 mod transitions;
+mod voice_publication;
 mod workspace_session;
 
 pub use callback_dispatch::enqueue_browser_callback;

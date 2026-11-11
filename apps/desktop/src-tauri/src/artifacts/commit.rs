@@ -11,6 +11,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use exec_domain::manifests::artifact::ArtifactKind;
+use exec_domain::manifests::explanation::BOARD_FILE;
+use exec_domain::manifests::explanation_validate::validate_board;
 use exec_domain::reliability::ServiceError;
 
 use super::commit_paths::{
@@ -94,6 +97,13 @@ impl State {
         let writes = checked_writes(request.writes)?;
         let deletes = checked_deletes(request.deletes, &writes)?;
         let new_title = request.title.map(super::files::title).transpose()?;
+        // An explanation's lesson is checked here, before anything is staged, so a script the
+        // renderer cannot draw never becomes a version.
+        if self.manifest.kind == ArtifactKind::Explanation {
+            if let Some((_, _, board)) = writes.iter().find(|(name, _, _)| name == BOARD_FILE) {
+                validate_board(board.as_bytes()).map_err(|message| invalid(&message))?;
+            }
+        }
 
         let mut files: BTreeSet<String> = self.manifest.files.iter().cloned().collect();
         for (name, _) in &deletes {

@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const REQUEST: &str = "ad735498-c874-45fe-bb85-8887866342e7";
 
-struct Fixture {
-    runtime: Arc<HarnessHostRuntime>,
+pub(super) struct Fixture {
+    pub(super) runtime: Arc<HarnessHostRuntime>,
     tasks: Arc<TaskService>,
-    count: Arc<AtomicUsize>,
+    pub(super) count: Arc<AtomicUsize>,
     _directory: tempfile::TempDir,
 }
 
-fn fixture(first_fails: bool) -> Fixture {
+pub(super) fn fixture(first_fails: bool) -> Fixture {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(crate::store::tests::store_with_conversation());
     let runtime = Arc::new(HarnessHostRuntime::new(
@@ -58,7 +58,7 @@ fn fixture(first_fails: bool) -> Fixture {
     }
 }
 
-fn input() -> SessionSendInput {
+pub(super) fn input() -> SessionSendInput {
     SessionSendInput {
         conversation_id: "conversation-1".into(),
         text: "Fix the audio issue".into(),
@@ -70,7 +70,10 @@ fn input() -> SessionSendInput {
     }
 }
 
-async fn send(f: &Fixture, input: SessionSendInput) -> Result<AcknowledgedResult, ServiceError> {
+pub(super) async fn send(
+    f: &Fixture,
+    input: SessionSendInput,
+) -> Result<AcknowledgedResult, ServiceError> {
     harness_session_send(
         SessionSendContext {
             runtime: f.runtime.clone(),
@@ -84,7 +87,15 @@ async fn send(f: &Fixture, input: SessionSendInput) -> Result<AcknowledgedResult
     .await
 }
 
-fn complete_first_turn(f: &Fixture) {
+/// What the Host's own "turn finished" event does: the conversation stops being busy.
+pub(super) fn host_finishes_the_turn(f: &Fixture) {
+    let RuntimeState::Running { bridge, .. } = &*f.runtime.state.lock().unwrap() else {
+        panic!("fixture runs a Host");
+    };
+    bridge.end_turn_for_test("conversation-1");
+}
+
+pub(super) fn complete_first_turn(f: &Fixture) {
     let id: String = f
         .runtime
         .store

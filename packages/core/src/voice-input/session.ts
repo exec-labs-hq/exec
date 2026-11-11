@@ -53,13 +53,14 @@ export class VoiceInputSession {
   private recoveryFailures = 0;
   private readonly maxRecoveryFailures = 3;
   private unavailableReported = false;
+  private authGeneration: number | undefined;
 
   constructor(private readonly deps: VoiceInputSessionDeps) {
     this.runtime = new VoiceInputRuntime({ substrate: deps.substrate });
     this.manager = new RealtimeSessionManager({
       makeHost: () => this.makeHost(),
       loadState: () => ({ tasks: [], transcript: [] }),
-      onSessionStarted: deps.onSessionStarted,
+      onSessionStarted: (record) => deps.onSessionStarted({ ...record, authGeneration: this.authGeneration }),
       onSessionEnded: deps.onSessionEnded,
       newId: deps.newId,
       now: deps.now ?? (() => Date.now()),
@@ -85,6 +86,7 @@ export class VoiceInputSession {
           }
         },
       });
+      if (this.stopped) return;
       this.runtime.setHost(this.manager.host);
     } catch (error) {
       this.runtime.stop();
@@ -138,6 +140,7 @@ export class VoiceInputSession {
     while (!this.stopped && this.recoveryFailures < this.maxRecoveryFailures) {
       try {
         await this.manager.rollover(reason);
+        if (this.stopped) return;
         this.runtime.setHost(this.manager.host);
         this.recoveryFailures = 0;
         return;
@@ -164,7 +167,11 @@ export class VoiceInputSession {
       noiseReduction: config.noiseReduction,
       instructions: config.instructions,
       transcriptionLanguage: config.transcriptionLanguage,
-      getClientSecret: () => credentials.mint({ model: config.model, voice: config.voice }),
+      getClientSecret: async () => {
+        const secret = await credentials.mint({ model: config.model, voice: config.voice });
+        this.authGeneration = secret.authGeneration;
+        return secret;
+      },
     });
   }
 }

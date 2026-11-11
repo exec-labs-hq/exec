@@ -55,6 +55,23 @@ pub(super) fn current(
     )?)
 }
 
+pub(super) fn voice_digest(
+    services: &Services,
+    user_id: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    let args: VoiceDigestArgs = decode(payload)?;
+    to_json(
+        &services
+            .runtime
+            .block_on(operations::conversations::harness_voice_task_digest(
+                services.harness.clone(),
+                user_id,
+                args.about,
+            ))?,
+    )
+}
+
 pub(super) fn restore(
     services: &Services,
     user_id: String,
@@ -162,6 +179,14 @@ struct RenameArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct VoiceDigestArgs {
+    /// What the person said the task is about, if they named one.
+    #[serde(default)]
+    about: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ThreadArgs {
     thread_id: String,
 }
@@ -197,7 +222,7 @@ struct ItemArgs {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, SnapshotArgs};
+    use super::{decode, SnapshotArgs, VoiceDigestArgs};
 
     #[test]
     fn desktop_conversation_snapshots_use_the_established_snake_case_keys() {
@@ -215,5 +240,25 @@ mod tests {
             "conversationId": "conversation-1"
         }))
         .is_err());
+    }
+
+    // Wrong outcome: a caller naming whose tasks to read. The person always comes from the authenticated
+    // transport, so a payload carrying one is refused rather than trusted.
+    #[test]
+    fn the_voice_digest_takes_only_an_optional_task_name_and_never_a_person() {
+        assert_eq!(
+            decode::<VoiceDigestArgs>(serde_json::json!({}))
+                .unwrap()
+                .about,
+            None
+        );
+        let named = decode::<VoiceDigestArgs>(serde_json::json!({ "about": "billing" })).unwrap();
+        assert_eq!(named.about.as_deref(), Some("billing"));
+        for smuggled in [
+            serde_json::json!({ "user_id": "someone-else" }),
+            serde_json::json!({ "about": "x", "limit": 500 }),
+        ] {
+            assert!(decode::<VoiceDigestArgs>(smuggled).is_err());
+        }
     }
 }

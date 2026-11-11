@@ -7,7 +7,7 @@ import { CoreRecoveryOverlay } from '../../shell/CoreRecoveryOverlay.js';
 vi.mock('../../../../features/notifications/public.js', () => ({ useNotificationOpener: () => vi.fn() }));
 vi.mock('../../../../features/settings/public.js', () => ({ SettingsOverlay: () => null,
   settingsTabForRoute: () => 'general', routeForSettingsTab: () => 'settings' }));
-vi.mock('../../../../features/voice/public.js', () => ({ VoiceErrorGate: () => null }));
+vi.mock('../../../../features/voice/public.js', () => ({ VoiceErrorGate: () => null, VoiceCallPillContainer: () => null }));
 vi.mock('../ConsoleComposerRegion.js', () => ({ ConsoleComposerRegion: () => null }));
 vi.mock('../ConsoleFeatureRoutes.js', () => ({ ConsoleFeatureRoutes: () => null }));
 vi.mock('../ConsoleHomeRegion.js', () => ({ ConsoleHomeRegion: () => null }));
@@ -27,14 +27,20 @@ test('voice health recovery retries voice while preserving the conversation runt
 test('critical recovery stays global and voice recovery preserves its asynchronous action', async () => {
   const coreRestart = vi.fn();
   const voiceRetry = vi.fn().mockResolvedValue(undefined);
+  const endCall = vi.fn();
+  const mute = vi.fn();
+  const lessonStop = vi.fn();
   let scene!: ReturnType<typeof ConsoleOverlayRegion>;
   function Capture() { scene = ConsoleOverlayRegion({ ports: { root: {
     route: 'settings', routeState: { isSettingsRoute: true }, currentUser: null,
     health: { core: { state: 'unavailable', message: 'Exec could not reconnect.' } },
-    voice: { status: {}, actions: { retry: voiceRetry } }, coreUnavailable: true,
+    voice: { status: { sessionState: 'listening', muted: true }, actions: { retry: voiceRetry, end: endCall, setMuted: mute } },
+    coreUnavailable: true,
     coreRecovering: false, coreIncompatible: false, restartedCore: coreRestart,
   }, shell: { navigate: vi.fn(), closeSettings: vi.fn(), confirmQuit: vi.fn() },
-    lifecycle: { openTaskConversation: vi.fn() } } as never }); return null; }
+    lifecycle: { openTaskConversation: vi.fn() },
+    composer: { lesson: { progress: { step: 2, total: 5 }, stop: lessonStop }, voiceDestination: { destination: { kind: 'tasks' }, open: null, openChatAgent: null, agentPick: null, tasksAgent: { openTask: null, home: { harnessId: 'pi', modelId: null } },
+      chooseDestination: vi.fn(), chooseAgent: vi.fn() } } } as never }); return null; }
   renderToStaticMarkup(<Capture />);
   const recovery = scene.props.children[1];
   expect(recovery.type).toBe(CoreRecoveryOverlay);
@@ -45,6 +51,15 @@ test('critical recovery stays global and voice recovery preserves its asynchrono
   await scene.props.children[2].props.onRetryVoice();
   expect(voiceRetry).toHaveBeenCalledOnce();
   expect(coreRestart).not.toHaveBeenCalled();
+  // The call pill is mounted with the live voice state, the destination and the mute and end actions.
+  expect(scene.props.children[3].props).toMatchObject({
+    sessionState: 'listening', muted: true, destination: { kind: 'tasks' }, open: null, agentPick: null, tasksAgent: { openTask: null, home: { harnessId: 'pi', modelId: null } },
+  });
+  expect(scene.props.children[3].props.onEnd).toBe(endCall);
+  expect(scene.props.children[3].props.onMuteChange).toBe(mute);
+  // The lesson being taught shows on the pill, and the person can stop it from there.
+  expect(scene.props.children[3].props.lesson).toEqual({ step: 2, total: 5 });
+  expect(scene.props.children[3].props.onStopLesson).toBe(lessonStop);
 });
 
 test('critical recovery covers the window above Settings and floating project errors', () => {

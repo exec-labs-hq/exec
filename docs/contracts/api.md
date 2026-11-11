@@ -15,6 +15,27 @@ Public exact GET/HEAD `/auth/continue`, `/auth/exec.css` and `/auth/exec-wordmar
 
 Queries (including an explicit empty query), bodies and other methods are refused. Each asset is at most 64 KiB; responses declare exact type and length, no-store, no-referrer, nosniff and a CSP allowing only same-origin styles/images. Writes and the final flush share a five-second deadline; unsupported deadline control fails closed. This local write bound does not change streaming endpoint deadlines. Deployment of these routes is required before a packaged client presents this hosted page.
 
+## Voice Live relay
+
+Served by `internal/voicelive` through `internal/http/handlers/voice_live.go`.
+
+| Route | Body | Budget |
+|---|---|---|
+| `GET /v1/voice/live` | WebSocket upgrade, `Authorization: Bearer` | 30 min per session, 10 min without client frames, 2 sessions per person |
+
+Why a relay: GPT-Live does not accept short-lived client secrets (measured: a secret minted for realtime is refused with 401, and there is no live minting endpoint), so the desktop cannot connect with its own credential. The API connects upstream with the server-held key and passes frames through. The desktop never holds the provider key.
+
+The relay checks four things and nothing else:
+
+- **Start.** The first client frame must be `session.start`. It is rebuilt from an allowlist (`instructions`, the output voice, the delegation); model and voice are checked against server configuration, and `session.tools` or any other field is dropped. The delegation is either `client` (the acknowledgement delay capped at 800 ms) or `responses`, which is function calling: the caller sends up to 12 plain function tools (`name` matching `^[a-z][a-z0-9_]{0,63}$`, a description of at most 4 KiB, a JSON Schema object of at most 16 KiB), and each is rebuilt field by field. Hosted tools (web search, code interpreter, MCP, shell) are refused. The delegate model and `tool_choice: auto` are set by the server (`EXEC_LIVE_DELEGATE_MODEL`, default `gpt-5.1`), never by the caller.
+- **Events.** After the start, only `session.input_audio.append`, `session.input_audio.mute`, `session.input_audio.unmute`, `session.thinking.append`, `session.commentary.append`, `session.instructions.append`, `response.create`, `response.item.create` and `session.close` pass upstream. `response.item.create` is only accepted for a `function_call_output` with a call id and an output of at most 16 KiB, so a caller can answer a function call but cannot put words in the delegate model's conversation. Anything else is answered with an `unsupported_event` error frame and never forwarded.
+- **Errors.** Upstream `error` frames keep their code and the command they answer, and carry a generic message. The provider text is logged server-side only.
+- **Limits.** Per-person session cap (HTTP 429 `voice_busy` before the upgrade), maximum session length, and an idle timeout.
+
+Audio is never decoded or stored. The voice time the service reports at close is logged as `voice_seconds`; the desktop records the same figure in its usage outbox. Configuration: `OPENAI_API_KEY` (shared with realtime), optional `EXEC_LIVE_MODEL`, `EXEC_LIVE_DELEGATE_MODEL` and `EXEC_LIVE_ALLOWED_VOICES`.
+
+The delegate model is billed to the server key in tokens, on top of the voice seconds. It runs only while the person has a call up, and only when the voice hands something over.
+
 ## Inference Gateway
 
 Served by `internal/inference` through `internal/http/handlers/inference*.go`.

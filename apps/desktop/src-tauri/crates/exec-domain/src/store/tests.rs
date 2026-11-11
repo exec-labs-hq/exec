@@ -356,7 +356,10 @@ fn the_usage_outbox_records_drains_and_marks_synced_exactly_once() {
                                          // Re-record request-1 (e.g. a retry path): must not duplicate.
     record("u1-dup", "request-1", None);
 
-    let (owner, pending) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+    let (owner, pending) = store
+        .next_unsynced_usage_batch("user-1", 100)
+        .unwrap()
+        .unwrap();
     assert_eq!(owner, None, "legacy rows carry no organization owner");
     assert_eq!(
         pending.len(),
@@ -365,9 +368,12 @@ fn the_usage_outbox_records_drains_and_marks_synced_exactly_once() {
     );
     assert_eq!(pending[0].request_id, "request-1");
 
-    store.mark_usage_synced("request-1", 99).unwrap();
+    store.mark_usage_synced("user-1", "request-1", 99).unwrap();
     assert!(
-        store.next_unsynced_usage_batch(100).unwrap().is_none(),
+        store
+            .next_unsynced_usage_batch("user-1", 100)
+            .unwrap()
+            .is_none(),
         "a reconciled row must not resurface"
     );
 }
@@ -420,15 +426,21 @@ fn the_usage_drain_groups_by_the_organization_that_owned_the_work() {
     record_owned_usage(&store, "request-side-1", Some("org_side"), 2);
     record_owned_usage(&store, "request-acme-2", Some("org_acme"), 3);
 
-    let (owner, batch) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+    let (owner, batch) = store
+        .next_unsynced_usage_batch("user-1", 100)
+        .unwrap()
+        .unwrap();
     assert_eq!(owner.as_deref(), Some("org_acme"));
     let ids: Vec<&str> = batch.iter().map(|e| e.request_id.as_str()).collect();
     assert_eq!(ids, vec!["request-acme-1", "request-acme-2"]);
 
     for id in ids {
-        store.mark_usage_synced(id, 10).unwrap();
+        store.mark_usage_synced("user-1", id, 10).unwrap();
     }
-    let (owner, batch) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+    let (owner, batch) = store
+        .next_unsynced_usage_batch("user-1", 100)
+        .unwrap()
+        .unwrap();
     assert_eq!(owner.as_deref(), Some("org_side"));
     assert_eq!(batch.len(), 1);
 }
@@ -444,13 +456,17 @@ fn a_retired_usage_event_cannot_wedge_the_drain_behind_it() {
 
     store
         .mark_usage_unsendable(
+            "user-1",
             &["request-rejected".to_string()],
             "organization_forbidden",
             5,
         )
         .unwrap();
 
-    let (owner, batch) = store.next_unsynced_usage_batch(100).unwrap().unwrap();
+    let (owner, batch) = store
+        .next_unsynced_usage_batch("user-1", 100)
+        .unwrap()
+        .unwrap();
     assert_eq!(owner.as_deref(), Some("org_acme"));
     assert_eq!(batch.len(), 1);
     assert_eq!(batch[0].request_id, "request-current");
@@ -585,7 +601,7 @@ fn a_realtime_session_for_an_unknown_conversation_names_the_missing_conversation
         .insert_realtime_session(NewRealtimeSession {
             id: "realtime-1",
             // A bare UUID, exactly the shape the Voice Input Host boot session used.
-            conversation_id: "55d7ba26-ffad-4992-9db8-654738466a75",
+            conversation_id: Some("55d7ba26-ffad-4992-9db8-654738466a75"),
             user_id: "user-1",
             provider: "openai",
             model: "gpt-realtime",
@@ -615,7 +631,7 @@ fn a_realtime_session_for_a_real_conversation_still_persists() {
     store
         .insert_realtime_session(NewRealtimeSession {
             id: "realtime-1",
-            conversation_id: "conversation-1",
+            conversation_id: Some("conversation-1"),
             user_id: "user-1",
             provider: "openai",
             model: "gpt-realtime",
@@ -648,7 +664,7 @@ fn a_realtime_session_records_its_rollover_lineage() {
     // manager opens rt-1, then rolls over to rt-2 linked back to rt-1.
     let base = NewRealtimeSession {
         id: "rt-1",
-        conversation_id: "conversation-1",
+        conversation_id: Some("conversation-1"),
         user_id: "user-1",
         provider: "openai",
         model: "gpt-realtime",
@@ -668,10 +684,10 @@ fn a_realtime_session_records_its_rollover_lineage() {
         })
         .unwrap();
     store
-        .end_realtime_session("rt-1", "context_limit", 2)
+        .end_realtime_session("user-1", "rt-1", "context_limit", 2)
         .unwrap();
     store
-        .end_realtime_session("rt-1", "transport_lost", 9)
+        .end_realtime_session("user-1", "rt-1", "transport_lost", 9)
         .unwrap(); // no overwrite
 
     let connection = store.connection.lock().unwrap();
@@ -854,4 +870,34 @@ fn current_schema_omits_plan_worktree_bindings() {
         )
         .unwrap();
     assert_eq!(count, 0);
+}
+
+/// A Tasks call has no chat yet. It must still be recorded, so its voice time is metered.
+#[test]
+fn a_realtime_session_may_exist_before_any_conversation() {
+    let store = store_with_conversation();
+    store
+        .insert_realtime_session(NewRealtimeSession {
+            id: "rt-tasks",
+            conversation_id: None,
+            user_id: "user-1",
+            provider: "openai",
+            model: "gpt-live-1",
+            voice: "marin",
+            predecessor_id: None,
+            surface: "console",
+            started_at: 1,
+        })
+        .expect("a call without a chat is recorded");
+    let stored: Option<String> = store
+        .connection
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT conversation_id FROM realtime_sessions WHERE id='rt-tasks'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, None);
 }

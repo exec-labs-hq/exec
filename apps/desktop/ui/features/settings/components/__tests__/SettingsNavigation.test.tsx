@@ -63,7 +63,7 @@ test('places Orchestration directly after Agents and supports the full keyboard 
   await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
   await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })));
   expect(onTabChange).toHaveBeenNthCalledWith(4, 'general');
-  expect(onTabChange).toHaveBeenNthCalledWith(5, 'privacy');
+  expect(onTabChange).toHaveBeenNthCalledWith(5, 'permissions');
 });
 
 test('places Memory after Skills in the Settings rail', async () => {
@@ -79,4 +79,16 @@ test('places Memory after Skills in the Settings rail', async () => {
   expect(usageIndex).toBe(memoryIndex + 1);
   expect(tabs[memoryIndex]?.id).toBe('settings-tab-memory');
   expect(tabs[memoryIndex]?.getAttribute('aria-selected')).toBe('true');
+});
+
+test('places Privacy & Data directly after Voice', async () => {
+  await act(async () => root.render(<SettingsNavigation activeTab="privacy" onTabChange={vi.fn()} />));
+
+  const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const names = tabs.map((tab) => tab.textContent);
+  const privacyIndex = names.indexOf('Privacy & Data');
+
+  expect(privacyIndex).toBe(names.indexOf('Voice') + 1);
+  expect(tabs[privacyIndex]?.id).toBe('settings-tab-privacy');
+  expect(tabs[privacyIndex]?.getAttribute('aria-selected')).toBe('true');
 });

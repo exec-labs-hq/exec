@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::*;
-use crate::artifacts::operations::{discard_draft, write_artifact_files};
+use crate::artifacts::operations::{create_artifact, discard_draft, write_artifact_files};
 use crate::artifacts::test_support::{files, grant};
 
 #[test]

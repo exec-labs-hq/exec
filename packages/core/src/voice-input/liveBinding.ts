@@ -1,0 +1,154 @@
+/**
+ * Connects the spoken conversation to the voice host's wire protocol.
+ *
+ * Why: `main.ts` owns the process (stdin, the audio engine, the capture gate) and is already large.
+ * Everything specific to spoken replies lives here, so the host only decides when to create one.
+ * How it fits: `bindConversation` in `main.ts` calls `createLiveBinding` when the desktop asks for
+ * spoken replies; the returned object is driven by the capture gate and by `delegation_update`.
+ */
+
+import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
+import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
+import { LiveVoiceInput } from '../voice/live/LiveVoiceInput.js';
+import type { VoiceInputToHost } from './protocol.js';
+
+/** Provider and model recorded for a spoken conversation, so the session ledger names what ran. */
+export const LIVE_PROVIDER = 'openai';
+export const LIVE_MODEL = 'gpt-live-1';
+/** Voice time is metered by the second, one usage record per call. */
+const MS_PER_SECOND = 1000;
+/** Measured handoff arrival drift exhausted 700ms; one second covers that trace with bounded startup latency. */
+export const LIVE_PLAYOUT_BUFFER_MS = 1_000;
+
+export interface LiveBindingArgs {
+  /**
+   * The chat a call is recorded against, read when the call starts and when a request is made.
+   * `null` while the call is not tied to a chat; the desktop decides where each request goes.
+   */
+  conversationId(): string | null;
+  voice: string | null;
+  substrate: AudioSubstrate;
+  /** The Exec API, e.g. `http://127.0.0.1:8080`. */
+  apiBaseUrl: string;
+  accessToken(): Promise<string | { token: string; generation: number }>;
+  send(message: VoiceInputToHost): void;
+  /** The voice started or stopped speaking; the host publishes a snapshot. */
+  onSpeaking(speaking: boolean): void;
+  /** A validated turn or its work is pending with nothing audible yet. */
+  onThinking?(thinking: boolean): void;
+  /** A call came up or went down, so the host can keep it visible between turns. */
+  onCall(up: boolean): void;
+  /** The conversation could not be reached after retries. */
+  onUnavailable(): void;
+  newId(): string;
+  /** Lifecycle breadcrumbs for the host log. Never the person's words. */
+  log?(message: string): void;
+  socketFactory?: RealtimeSocketFactory;
+  minSpeechMs?: number;
+}
+
+/** `http://host` becomes `ws://host`, `https://host` becomes `wss://host`. */
+export function relayUrl(apiBaseUrl: string): string {
+  return `${apiBaseUrl.replace(/\/$/, '').replace(/^http/, 'ws')}/v1/voice/live`;
+}
+
+export interface CallSettings {
+  conversationId: string | null;
+  model: string;
+  voice: string;
+  spokenReplies: boolean;
+}
+
+/**
+ * Whether a new binding only moves a running spoken call to another chat. If so the call stays up:
+ * hanging up because the person opened a Task or another chat would cut Exec off mid-answer.
+ * Anything else about the call changing (voice, model, replies on or off) restarts it as before.
+ */
+export function movesCallInPlace(callRunning: boolean, previous: CallSettings | null, next: CallSettings): boolean {
+  return callRunning && previous !== null && previous.spokenReplies && next.spokenReplies
+    && previous.conversationId !== next.conversationId
+    && previous.model === next.model && previous.voice === next.voice;
+}
+
+export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
+  const { send } = args;
+  const log = args.log ?? (() => undefined);
+  let authGeneration: number | undefined;
+  let activeCallId: string | null = null;
+  return new LiveVoiceInput({
+    substrate: args.substrate,
+    url: relayUrl(args.apiBaseUrl),
+    authorization: async () => {
+      const credential = await args.accessToken();
+      authGeneration = typeof credential === 'string' ? undefined : credential.generation;
+      return typeof credential === 'string' ? credential : credential.token;
+    },
+    voice: args.voice,
+    playoutBufferMs: LIVE_PLAYOUT_BUFFER_MS,
+    minSpeechMs: args.minSpeechMs ?? (args.socketFactory ? 0 : 300),
+    ...(args.socketFactory ? { socketFactory: args.socketFactory } : {}),
+    newId: args.newId,
+    onSpeaking: args.onSpeaking,
+    ...(args.onThinking ? { onThinking: args.onThinking } : {}),
+    onDiagnostic: log,
+    onNarration: (id, phase) => send({ t: 'narration', id, phase }),
+    onToolCall: ({ callId, name, args }) => send({ t: 'tool_call', call_id: callId, name, arguments: JSON.stringify(args) }),
+    onLessonStep: (callId, index, title, step) => send({
+      t: 'lesson_step', call_id: callId, index, ...(title === null ? {} : { title }), step: JSON.stringify(step),
+    }),
+    onLessonAborted: (callId) => send({ t: 'lesson_aborted', call_id: callId }),
+    onUnavailable: args.onUnavailable,
+    onSessionStarted: ({ id, startedAt }) => {
+      log(`live call started (${id})`);
+      activeCallId = id;
+      args.onCall(true);
+      const conversationId = args.conversationId();
+      send({
+        t: 'realtime_session_started',
+        ...(conversationId === null ? {} : { conversation_id: conversationId }),
+        realtime_session_id: id,
+        ...(authGeneration === undefined ? {} : { auth_generation: authGeneration }),
+        provider: LIVE_PROVIDER,
+        model: LIVE_MODEL,
+        voice: args.voice ?? 'default',
+        surface: 'console',
+        started_at: startedAt,
+      });
+    },
+    onSessionEnded: (id, reason, voiceSeconds) => {
+      log(`live call ended (${id}): ${reason}, ${voiceSeconds}s of voice`);
+      if (activeCallId === id) { activeCallId = null; args.onCall(false); }
+      const now = Date.now();
+      send({ t: 'realtime_session_ended', realtime_session_id: id, reason, ended_at: now });
+      if (voiceSeconds <= 0) return;
+      send({
+        t: 'realtime_usage',
+        realtime_session_id: id,
+        request_id: `${id}:voice`,
+        provider: LIVE_PROVIDER,
+        model: LIVE_MODEL,
+        input_tokens: 0,
+        output_tokens: 0,
+        cached_read_tokens: 0,
+        audio_input_tokens: 0,
+        audio_output_tokens: 0,
+        total_tokens: 0,
+        audio_input_ms: Math.round(voiceSeconds * MS_PER_SECOND),
+        created_at: now,
+      });
+    },
+    onRequest: (task, sessionId) => {
+      log(`live request handed to the conversation (${task.id})`);
+      const conversationId = args.conversationId();
+      send({
+        t: 'realtime_transcript',
+        ...(conversationId === null ? {} : { conversation_id: conversationId }),
+        realtime_session_id: sessionId,
+        message_id: `${sessionId}:request:${task.id}`,
+        delegation_id: task.id,
+        text: task.request.slice(0, 8000),
+        created_at: Date.now(),
+      });
+    },
+  });
+}

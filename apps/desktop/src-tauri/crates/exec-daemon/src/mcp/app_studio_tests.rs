@@ -17,6 +17,15 @@ mod support;
 use support::{catalog, lab, lab_with, open_create, Hello, Hold, NATIVE};
 
 #[test]
+fn the_authorization_fixture_starts_no_perpetual_worker_engine() {
+    let lab = lab();
+    assert!(
+        lab.daemon.loop_engine.is_none(),
+        "authorization fixtures must not start background workers against disposable state"
+    );
+}
+
+#[test]
 fn a_retained_managed_call_carries_its_verified_principal_and_authorizes_its_owned_worktree() {
     let lab = lab();
     let held = open_create(&lab, "call-1");

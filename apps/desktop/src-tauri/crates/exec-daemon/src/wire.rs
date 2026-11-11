@@ -73,6 +73,12 @@ pub enum ClientTransportFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         principal: Option<WirePrincipal>,
     },
+    /// Historical voice accounting from a native-verified call owner. It cannot execute work.
+    VoiceRecord {
+        correlation_id: String,
+        principal: WirePrincipal,
+        record: serde_json::Value,
+    },
     /// Reply to a daemon credential request. The bearer exists only in this
     /// user-only local frame and is discarded immediately after the cloud
     /// request completes. It is never debug-formatted, logged, or persisted.

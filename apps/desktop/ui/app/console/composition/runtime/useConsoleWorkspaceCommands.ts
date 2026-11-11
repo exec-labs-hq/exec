@@ -47,6 +47,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     navigate: shell.navigate,
     openTerminalAgentTab: terminal.openTerminalAgentTab,
     openFreshTerminalAgentTab: terminal.openFreshTerminalAgentTab,
+    stageFreshTerminalAgentTab: terminal.stageFreshTerminalAgentTab,
     sendTerminalPrompt,
     workspaceTabs: workspace.workspaceTabs,
   });

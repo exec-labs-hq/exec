@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import type { HarnessModelEffort } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import { modelEffortLabel } from '../model/model-effort.js';
@@ -77,16 +77,15 @@ export function EffortMeter({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
 
-  // The previous index lags one commit behind render, so a raise or lower is
-  // known here without extra state. Stepping up fires the surge, bloom, and
-  // elastic squash-and-stretch pop; stepping down fires a calm damped dip.
-  // The `clamped` key on animated nodes remounts them so keyframes replay cleanly.
-  const prevIndexRef = useRef(clamped);
-  const increasing = clamped > prevIndexRef.current;
-  const decreasing = clamped < prevIndexRef.current;
-  useEffect(() => {
-    prevIndexRef.current = clamped;
-  }, [clamped]);
+  // Which way the last step went, remembered until the next one. Stepping up fires the surge, bloom, and
+  // elastic squash-and-stretch pop; stepping down fires a calm damped dip. It is state, not a value read
+  // during render: an owner that confirms the pick and re-renders this meter a moment later (the call
+  // pill does, through the Console) must not end the effect early. The `clamped` key on animated
+  // nodes remounts them so keyframes replay cleanly on every step.
+  const [step, setStep] = useState<{ index: number; direction: 'up' | 'down' | null }>({ index: clamped, direction: null });
+  if (step.index !== clamped) setStep({ index: clamped, direction: clamped > step.index ? 'up' : 'down' });
+  const increasing = step.direction === 'up';
+  const decreasing = step.direction === 'down';
 
   const surgeTier = getEffortSurgeTier(clamped, count, efforts[clamped]?.id);
   const isUltra = surgeTier === 'bright';

@@ -83,3 +83,77 @@ test('flush drops the device buffer and ends the segment (barge-in)', async () =
   sub.play(Buffer.from([2]));
   assert.equal(f.plays.length, 2);
 });
+
+/** Engine whose play() settles only when the test says so, and drains its chunks. */
+function controlledEngine() {
+  const plays: Array<{
+    id: number;
+    chunks: Buffer[];
+    resolve: () => void;
+    reject: (e: Error) => void;
+  }> = [];
+  const engine: EngineLike = {
+    onFrame: () => () => undefined,
+    onEvent: () => () => undefined,
+    play(id, chunks) {
+      return new Promise<void>((resolve, reject) => {
+        const rec = { id, chunks: [] as Buffer[], resolve, reject };
+        plays.push(rec);
+        void (async () => {
+          for await (const c of chunks) rec.chunks.push(c);
+        })();
+      });
+    },
+    flush: () => undefined,
+  };
+  return { engine, plays };
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+const liveQueue = (sub: EngineSubstrate) => (sub as unknown as { queue: unknown }).queue;
+
+test('unexpected play rejection retires the segment; next audio opens a fresh one', async () => {
+  const f = controlledEngine();
+  const sub = new EngineSubstrate(f.engine);
+  sub.play(Buffer.from([1]));
+  f.plays[0].reject(new Error('engine stream failed'));
+  await tick();
+  assert.equal(liveQueue(sub), null, 'dead producer queue is not retained');
+  sub.play(Buffer.from([2]));
+  assert.equal(f.plays.length, 2);
+  await tick();
+  assert.deepEqual(f.plays[1].chunks, [Buffer.from([2])]);
+  assert.deepEqual(f.plays[0].chunks, [Buffer.from([1])], 'old segment gets no new PCM');
+});
+
+test('unexpected play resolution retires the segment; next audio opens a fresh one', async () => {
+  const f = controlledEngine();
+  const sub = new EngineSubstrate(f.engine);
+  sub.play(Buffer.from([1]));
+  f.plays[0].resolve();
+  await tick();
+  assert.equal(liveQueue(sub), null);
+  sub.play(Buffer.from([2]));
+  assert.equal(f.plays.length, 2);
+  await tick();
+  assert.deepEqual(f.plays[1].chunks, [Buffer.from([2])]);
+  assert.deepEqual(f.plays[0].chunks, [Buffer.from([1])]);
+});
+
+test('stale settlement after flush does not clear the replacement segment', async () => {
+  const f = controlledEngine();
+  const sub = new EngineSubstrate(f.engine);
+  sub.play(Buffer.from([1]));
+  sub.flush();
+  sub.play(Buffer.from([2])); // replacement segment B
+  assert.equal(f.plays.length, 2);
+  const replacement = liveQueue(sub);
+  f.plays[0].reject(new Error('flushed'));
+  await tick();
+  assert.equal(liveQueue(sub), replacement, 'replacement queue preserved');
+  sub.play(Buffer.from([3]));
+  assert.equal(f.plays.length, 2, 'still one live segment');
+  await tick();
+  assert.deepEqual(f.plays[1].chunks, [Buffer.from([2]), Buffer.from([3])]);
+  assert.deepEqual(f.plays[0].chunks, [Buffer.from([1])], 'discarded PCM never replayed');
+});

@@ -9,6 +9,7 @@ import {
 
 interface UseRetainedTerminalTabsOptions {
   activeThreadId: string | null;
+  backgroundRevision?: number;
   workspaceTabs: WorkspaceTabsState;
   workspaceTabsByThreadRef: MutableRefObject<Record<string, WorkspaceTabsState>>;
 }
@@ -22,6 +23,7 @@ interface UseRetainedTerminalTabsOptions {
  */
 export function useRetainedTerminalTabs({
   activeThreadId,
+  backgroundRevision,
   workspaceTabs,
   workspaceTabsByThreadRef,
 }: UseRetainedTerminalTabsOptions): void {
@@ -39,11 +41,13 @@ export function useRetainedTerminalTabs({
         slotId: tab.slotId,
         cwd: tab.cwd,
         launch: tab.launch,
+        startOnRetain: tab.startOnRetain,
       });
     }
 
     const backgroundTerminals: RetainedTerminalTab[] = [];
-    for (const threadTabs of Object.values(workspaceTabsByThreadRef.current)) {
+    for (const [threadId, threadTabs] of Object.entries(workspaceTabsByThreadRef.current)) {
+      if (threadId === activeThreadId) continue;
       for (const tab of threadTabs.tabs) {
         if (tab.kind !== 'terminal' || tab.pausedByArchive) continue;
         const key = `${tab.threadId}:${tab.slotId}`;
@@ -54,6 +58,7 @@ export function useRetainedTerminalTabs({
           slotId: tab.slotId,
           cwd: tab.cwd,
           launch: tab.launch,
+          startOnRetain: tab.startOnRetain,
         });
       }
     }
@@ -67,7 +72,7 @@ export function useRetainedTerminalTabs({
     const remainingSlots = MAX_RETAINED_TERMINALS - cappedActive.length;
     const cappedBackground = remainingSlots > 0 ? backgroundShells.slice(-remainingSlots) : [];
     return [...agents, ...cappedActive, ...cappedBackground];
-  }, [workspaceTabs.tabs, activeThreadId]);
+  }, [workspaceTabs.tabs, activeThreadId, backgroundRevision]);
 
   useTerminalTabRetention(retainedTabs);
 }

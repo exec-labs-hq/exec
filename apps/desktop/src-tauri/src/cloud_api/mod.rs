@@ -18,7 +18,6 @@ use tauri::{AppHandle, Manager};
 pub use exec_domain::cloud_api::Request;
 
 use exec_domain::cloud_api::CloudApiClient;
-use gateway::DesktopCloudGateway;
 
 /// Registers the one shared cloud client every desktop cloud call reads from state (contracts 13.0).
 /// An invalid or insecure `EXEC_API_BASE_URL` leaves it unregistered, so calls fail with
@@ -30,15 +29,7 @@ pub(crate) fn register_client<R: tauri::Runtime>(app: &impl Manager<R>) -> bool 
     }
 }
 
-pub(crate) async fn send<T: DeserializeOwned>(
-    app: &AppHandle,
-    request: Request<'_>,
-) -> Result<T, crate::reliability::ServiceError> {
-    let gateway = DesktopCloudGateway::new(app.clone());
-    exec_domain::cloud_api::send(&gateway, request).await
-}
-
-/// Like `send`, but fails with `account_changed` unless the AuthService
+/// Fails with `account_changed` unless the AuthService
 /// transition epoch still equals `expected_transition_epoch` after credential
 /// resolution, immediately before dispatch, and after the response. Pass
 /// `Grant.local_epoch`; the persisted `account_epoch` is a different value.

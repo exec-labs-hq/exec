@@ -316,8 +316,7 @@ fn run_engine(loopback: bool) -> i32 {
                     // Order matters: bump the epoch first so every worker
                     // rejects stale audio, then empty the ring, then close
                     // the chunk pipes so a blocked decoder unblocks.
-                    counters.flush_epoch.fetch_add(1, Ordering::Relaxed);
-                    ring.flush();
+                    crate::duplex::flush_output(&counters, &ring);
                     active_plays.clear();
                 }
                 ControlIn::PlayBegin { play, format } => {

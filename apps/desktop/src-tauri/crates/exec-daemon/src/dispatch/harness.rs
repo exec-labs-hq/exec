@@ -37,6 +37,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "harness_thread_current_conversations"
             | "harness_thread_restore"
             | "harness_transcript_integrity"
+            | "harness_voice_task_digest"
     )
 }
 
@@ -58,6 +59,7 @@ pub(super) fn dispatch(
             conversations::current(services, user_id, payload)
         }
         "harness_thread_restore" => conversations::restore(services, user_id, payload),
+        "harness_voice_task_digest" => conversations::voice_digest(services, user_id, payload),
         "harness_conversation_open" => conversations::open(services, user_id, payload),
         "harness_conversation_snapshot" => conversations::snapshot(services, user_id, payload),
         "harness_item_content_blocks" => conversations::content_blocks(services, user_id, payload),

@@ -9,6 +9,7 @@ import (
 	"github.com/exec/api/internal/media"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/organizations"
+	"github.com/exec/api/internal/voicepreview"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -17,6 +18,8 @@ type Dependencies struct {
 	Webhook           *handlers.ClerkWebhook
 	Usage             *handlers.Usage
 	Realtime          *handlers.Realtime
+	VoiceLive         *handlers.VoiceLive
+	VoicePreview      *voicepreview.Handler
 	Organizations     *handlers.Organizations
 	OrganizationUsage *handlers.OrganizationUsage
 	Orchestration     *handlers.Orchestration
@@ -61,6 +64,9 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		if d.Realtime != nil {
 			p.Post("/v1/realtime/client_secret", d.Realtime.ClientSecret)
 		}
+		if d.VoicePreview != nil {
+			p.Post("/v1/voice/preview", d.VoicePreview.Preview)
+		}
 		if d.Organizations != nil {
 			mountOrganizations(p, d.Organizations, d.OrganizationUsage, d.OrganizationMemberships)
 		}
@@ -76,6 +82,11 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		// Chat is authenticated but outside finiteRequest: a model may take
 		// longer than 15s, so the handler owns its own deadlines.
 		r.With(d.Authenticate).Post("/v1/inference/chat", d.Inference.Chat)
+	}
+	if d.VoiceLive != nil {
+		// A voice session is a long-lived socket the relay bounds itself, so it sits outside
+		// finiteRequest like chat does.
+		r.With(d.Authenticate).Get("/v1/voice/live", d.VoiceLive.Connect)
 	}
 	if d.Media != nil {
 		r.With(d.Authenticate).Get("/v1/media/models", d.Media.Models)

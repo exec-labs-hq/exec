@@ -1,9 +1,24 @@
 export { useVoiceConversationBinding } from './runtime/useVoiceConversationBinding.js';
+export { useVoiceAdmission } from './runtime/useVoiceAdmission.js';
+export type { VoiceAdmission } from './runtime/voice-admission.js';
+export { withBrief } from './model/brief.js';
+export { useVoiceDestination } from './runtime/useVoiceDestination.js';
+export type { TeachingPort } from './runtime/teaching-hold.js';
+export { useVoiceTools } from './runtime/useVoiceTools.js';
 export { useVoiceTranscriptDelivery } from './runtime/useVoiceTranscriptDelivery.js';
-export { useVoiceRuntime } from './hooks/useVoiceRuntime.js';
+export { isLiveVoiceState, useVoiceRuntime } from './hooks/useVoiceRuntime.js';
+export { VoiceCallPillContainer } from './components/VoiceCallPillContainer.js';
 export { VoiceErrorGate } from './components/VoiceErrorGate.js';
 export type {
   VoiceRuntime,
   VoiceRuntimeActions,
   VoiceRuntimeStatus,
 } from './hooks/useVoiceRuntime.js';
+export {
+  destinationLabel,
+  projectOptions,
+  resolveProjectAgent,
+  startingDestination,
+  TASKS_DESTINATION,
+} from './model/destination.js';
+export type { AgentChoice, ProjectOption, ReadyAgent, VoiceDestination } from './model/destination.js';

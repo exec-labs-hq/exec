@@ -21,6 +21,8 @@ export interface ArtifactListEntry {
   updatedAt: string | null;
   draft: boolean;
   missing: boolean;
+  /** Present only for an explanation (a lesson). Absent means an ordinary artifact. */
+  kind?: 'explanation';
 }
 
 export interface ArtifactOpenSnapshot {
@@ -36,6 +38,8 @@ export interface ArtifactOpenSnapshot {
   versions: ArtifactVersionEntry[];
   files: string[];
   updatedAt: string;
+  /** Present only for an explanation (a lesson). Absent means an ordinary artifact. */
+  kind?: 'explanation';
   /** Lets `artifactPageOpen` show this view in a page; null while the artifact has no HTML. */
   pageToken: string | null;
 }

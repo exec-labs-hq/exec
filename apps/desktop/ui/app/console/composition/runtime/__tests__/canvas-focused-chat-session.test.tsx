@@ -13,8 +13,19 @@ vi.mock('../../../../../features/conversations/public.js', () => ({
   useSubmitHarnessText: () => ({ submitHarnessText: ports.submit }),
 }));
 vi.mock('../../../../../features/tasks/public.js', () => ({ useTaskHarnessSession: () => ({}) }));
-vi.mock('../../../../../features/voice/public.js', async () =>
-  import('../../../../../features/voice/runtime/useVoiceTranscriptDelivery.js'));
+vi.mock('../../../../../features/teaching/public.js', () => ({
+  useLessonPlayer: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
+}));
+vi.mock('../../../../../features/voice/public.js', async () => ({
+  ...(await import('../../../../../features/voice/runtime/useVoiceTranscriptDelivery.js')),
+  isLiveVoiceState: () => false,
+  useVoiceTools: () => undefined,
+  projectOptions: () => [],
+  useVoiceAdmission: () => async () => { throw new Error('not used here'); },
+  useVoiceDestination: () => ({
+    destination: { kind: 'tasks' }, agentPick: null, chooseAgent: () => undefined, chooseDestination: () => undefined,
+  }),
+}));
 vi.mock('../../../../../platform/tauri/events.js', () => ({
   on: async (_name: string, listener: (value: VoiceTranscriptPayload) => void) => {
     ports.voice = listener;
@@ -36,8 +47,9 @@ function Harness({ publishedCanvas = false }: { publishedCanvas?: boolean }) {
   seen = useConsoleComposerRuntime({
     conversation: { composerOwnerTab: chat, promptCanvas: publishedCanvas ? canvas : null,
       setComposerSendFailure: failure },
-    root: { harnessReadyByConversation: { current: {} }, taskRuntimeState: {},
-      homeDraft: { startLoopDraft: vi.fn() }, routeState: { isLive: true } },
+    root: { workspace: { repositories: [], threads: [] }, voice: { status: { sessionState: 'idle' } }, harnessReadyByConversation: { current: {} },
+      taskRuntimeState: { taskState: { scopeId: null }, activeTaskConversationId: null },
+      homeDraft: { startLoopDraft: vi.fn(), homeAgent: { harnessId: null, modelId: null } }, routeState: { isLive: true } },
     shell: { navigate: vi.fn() },
     workspace: { activeThread: { id: 'thread' }, workspaceTabs: { tabs: [chat, canvas], activeId: 'chat' } },
   } as never);

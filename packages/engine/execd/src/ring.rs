@@ -7,16 +7,10 @@
 //! speech *now*; the buffers closer to the device stay small (≤ ~50 ms device
 //! ring, dropped by the speaker callback on flush, + ~15 ms OS buffer — see
 //! `duplex.rs`), so silence is near-immediate.
-//! Data flow: `decode.rs push()/finish() → OutputRing → duplex.rs pull()`.
-//!
-//! Plain English: this is a waiting line of sound, guarded by a single door
-//! lock so only one thread rummages in it at a time (never an audio-hardware
-//! thread — those use separate lock-free buffers). The decoder drops labelled
-//! batches of sound in the back; the playback pump takes sound out the front.
-//! Each label is a playback identity. When the last drop of an utterance leaves
-//! the line, its identity goes on a "finished" list the pump collects, which is how
-//! the core eventually hears "played". Flush empties the whole line on the
-//! spot, and anything emptied that way is never reported as finished.
+//! Only pump/decoder/control threads lock this queue, never audio callbacks.
+//! The decoder adds labelled sound; the playback pump takes it from the front.
+//! A completed identity reaches "finished" after its last sample is pulled.
+//! Flush clears queued audio without reporting it finished.
 
 use crate::protocol::{PlayIdentity, SAMPLE_RATE};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -65,6 +59,7 @@ struct Inner {
     total: usize,
     /// Samples discarded because the playback queue was already full.
     dropped: u64,
+    last_source: Option<PlayIdentity>,
 }
 
 /// Thread-safe flushable queue of utterance-tagged PCM. See module docs.
@@ -91,6 +86,7 @@ impl OutputRing {
                 truncated: HashSet::new(),
                 total: 0,
                 dropped: 0,
+                last_source: None,
             }),
         }
     }
@@ -105,8 +101,8 @@ impl OutputRing {
 
     /// Append decoded PCM for `id`. Order of calls is play order. Only ids
     /// currently registered (via `begin`, not yet completed or flushed) may
-    /// queue audio. On overflow, retain the oldest accepted audio and drop
-    /// the new tail so playback stays bounded and the decoder never waits.
+    /// queue audio. On overflow, retain accepted audio and drop the new tail.
+    /// This primitive never waits; the decoder paces its pushes separately.
     pub fn push(&self, play: impl Into<PlayIdentity>, pcm: &[i16]) -> PushOutcome {
         let play = play.into();
         if pcm.is_empty() {
@@ -219,6 +215,7 @@ impl OutputRing {
             written += take;
             let play = seg.play;
             let seg_empty = seg.pos == seg.data.len();
+            g.last_source = Some(play);
             if seg_empty {
                 g.segs.pop_front();
             }
@@ -266,11 +263,24 @@ impl OutputRing {
         g.retired.clear();
         g.truncated.clear();
         g.total = 0;
+        g.last_source = None;
     }
 
     /// Samples currently queued (16 kHz mono), used for metrics/pacing.
     pub fn depth_samples(&self) -> usize {
         self.inner.lock().unwrap().total
+    }
+
+    /// Free PCM capacity for the sole decoder producer's paced pushes.
+    pub fn available_samples(&self) -> usize {
+        MAX_OUTPUT_SAMPLES.saturating_sub(self.inner.lock().unwrap().total)
+    }
+
+    /// The source most recently pulled stays open across gaps, until its actual EOF.
+    pub fn source_is_open(&self) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.last_source
+            .is_some_and(|play| g.queued.contains_key(&play))
     }
 
     /// Total decoded samples dropped at the bounded playback queue since the

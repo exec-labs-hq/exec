@@ -34,6 +34,7 @@ interface ConsoleRuntimeFeaturesProps {
 export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntimeFeaturesProps): React.JSX.Element {
   const terminal = useTerminalTabCommands({
     activeThread: workspace.activeThread,
+    stageWorkspaceTabsForThread: workspace.stageWorkspaceTabsForThread,
     setRouteDirect: root.setRouteDirect,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     workspaceTabs: workspace.workspaceTabs,
@@ -52,15 +53,16 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
   const plans = usePlansAssembly({ root, workspace, captureExplicitThreadAction: shell.captureExplicitThreadAction });
   const conversation = useConsoleConversationCore({ root, shell, workspace });
   const lifecycle = useConsoleConversationLifecycle({ conversation, root, shell, workspace });
-  const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace });
-  const review = useConsoleReviewLauncher({ composer, root, terminal, workspace });
-  const workspaceCommands = useConsoleWorkspaceCommands({
+  const workspaceCommands = useConsoleWorkspaceCommands({ conversation, root, shell, terminal, workspace });
+  const composer = useConsoleComposerRuntime({
+    terminalDelivery: workspaceCommands.prefillTerminalAgentPrompt,
     conversation,
+    openTaskConversation: lifecycle.openTaskConversation,
     root,
     shell,
-    terminal,
     workspace,
   });
+  const review = useConsoleReviewLauncher({ composer, root, terminal, workspace });
   const library = useConsoleLibrary({ root, shell, workspace, commands: workspaceCommands, conversation });
   useConsoleDocumentTitle(composer.topBarFileName);
   const document = useConsoleDocumentRuntime({

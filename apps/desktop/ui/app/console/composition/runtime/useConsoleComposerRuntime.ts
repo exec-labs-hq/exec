@@ -4,8 +4,12 @@ import {
   useEnsureHarnessSession,
   useSubmitHarnessText,
 } from '../../../../features/conversations/public.js';
+import type { TaskOpenOutcome } from '../../../../features/tasks/public.js';
+import { resolveVoiceConversation } from './voice-conversation-owner.js';
 import { useTaskHarnessSession } from '../../../../features/tasks/public.js';
-import { useVoiceTranscriptDelivery } from '../../../../features/voice/public.js';
+import { useConsoleVoiceDestination } from './useConsoleVoiceDestination.js';
+import { useLessonPlayer } from '../../../../features/teaching/public.js';
+import { isLiveVoiceState, useVoiceTools, useVoiceTranscriptDelivery } from '../../../../features/voice/public.js';
 import { getHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
 import type { HomeLoopDraft } from '../../../../features/home/public.js';
@@ -16,7 +20,9 @@ import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceRuntime } from './useConsoleWorkspaceRuntime.js';
 
 interface ConsoleComposerRuntimeInput {
+  terminalDelivery?: Parameters<typeof useConsoleVoiceDestination>[0]['terminalDelivery'];
   conversation: ReturnType<typeof useConsoleConversationCore>;
+  openTaskConversation?: (conversationId: string) => Promise<TaskOpenOutcome>;
   root: ReturnType<typeof useConsoleRootState>;
   shell: ReturnType<typeof useConsoleShellRuntime>;
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;
@@ -27,9 +33,18 @@ function isFileTab(tab: WorkspaceTab | null | undefined) {
 }
 
 /** Assembles the final Composer and task session ports without duplicate state. */
-export function useConsoleComposerRuntime({ conversation, root, shell, workspace }: ConsoleComposerRuntimeInput) {
-  const { ensureHarnessSession, startFreshHarnessSession } = useEnsureHarnessSession({
+export function useConsoleComposerRuntime({
+  conversation,
+  openTaskConversation,
+  root,
+  shell,
+  workspace,
+  terminalDelivery,
+}: ConsoleComposerRuntimeInput) {
+  const { ensureHarnessSession, startBackgroundChat, startFreshHarnessSession } = useEnsureHarnessSession({
     activeThread: workspace.activeThread,
+    activeThreadIdRef: workspace.activeThreadIdRef,
+    accountId: root.currentUser?.id ?? null,
     composerOwnerTab: conversation.composerOwnerTab,
     harnessReadyByConversation: root.harnessReadyByConversation,
     resumeManagedConversation: conversation.resumeManagedConversation,
@@ -83,9 +98,52 @@ export function useConsoleComposerRuntime({ conversation, root, shell, workspace
     root.homeDraft.startLoopDraft(draft);
     shell.navigate('loop-new');
   }, [root.homeDraft, shell.navigate]);
-  useVoiceTranscriptDelivery({
+  const voice = useConsoleVoiceDestination({
+    terminalDelivery,
+    conversation,
+    project: { ensure: ensureHarnessSession, startInThread: startBackgroundChat, submit: submitHarnessText, resume: conversation.resumeManagedConversation },
+    root,
+    tasks: { ensure: taskHarness.ensureTaskHarnessSession, ensureOwned: taskHarness.ensureOwnedTaskHarnessSession, submit: taskHarness.submitTaskHarnessText },
+    workspace,
+  });
+  const lesson = useLessonPlayer(isLiveVoiceState(root.voice.status.sessionState));
+  useVoiceTools({
+    destination: voice.destination,
+    projects: voice.projects,
+    agentPick: voice.agentPick,
+    chooseDestination: voice.chooseDestination,
+    chooseAgent: voice.chooseAgent,
+    teaching: lesson.teaching,
+    ownerConversationId: voice.ownerConversationId,
+  });
+  const onOpenConversation = useCallback(async (conversationId: string | null): Promise<boolean> => {
+    const intent = shell.captureExplicitThreadAction();
+    if (!conversationId) { root.setRouteDirect('live'); return true; }
+    try {
+      const target = await resolveVoiceConversation(conversationId);
+      if (!intent.current()) return false;
+      if (!target.thread) return (await openTaskConversation?.(conversationId)) === 'opened';
+      if (!(await shell.confirmLeave()) || !intent.current()) return false;
+      await intent.recordThreadUse(target.thread.id);
+      if (!intent.current()) return false;
+      root.setRestoredConversationSnapshots((current) => ({ ...current, [conversationId]: target.snapshot }));
+      workspace.openThreadWorkspace(target.thread.id, false, {
+        id: conversationId, harnessId: target.snapshot.binding.harnessId, modelId: target.snapshot.binding.selectedModelId,
+      });
+      return true;
+    } catch {
+      if (intent.current()) shell.setRepositoryFlowError("Couldn't open this conversation. Try again.");
+      return false;
+    }
+  }, [openTaskConversation, root, shell, workspace]);
+  const delivery = useVoiceTranscriptDelivery({
+    callLive: isLiveVoiceState(root.voice.status.sessionState),
+    admit: voice.admit,
+    admitToConversation: voice.admitToConversation,
     composerOwnerTab: conversation.composerOwnerTab,
     ensureHarnessSession,
+    teaching: lesson.teaching,
+    onOpenConversation,
     setComposerSendFailure: conversation.setComposerSendFailure,
     submitHarnessText,
   });
@@ -105,7 +163,21 @@ export function useConsoleComposerRuntime({ conversation, root, shell, workspace
     startHomeLoop,
     submitHarnessText,
     taskComposerRuntime,
+    lesson: { progress: lesson.progress, stop: lesson.stop },
     topBarFileName: activeFileTab?.title ?? null,
+    voiceDestination: {
+      agentPick: voice.agentPick,
+      chooseAgent: voice.chooseAgent,
+      chooseDestination: voice.chooseDestination,
+      destination: voice.destination,
+      open: voice.open,
+      openChatAgent: voice.openChatAgent,
+      openRequest: delivery.openRequest,
+      pickAgent: voice.pickAgent,
+      loadModels: voice.loadModels,
+      projects: voice.projects,
+      tasksAgent: voice.tasksAgent,
+    },
     workspaceTitle,
   };
 }

@@ -255,30 +255,31 @@ pub fn spawn_loopback(
         // The "room": a fixed delay line seeded with silence.
         let mut room: std::collections::VecDeque<f32> =
             std::collections::VecDeque::from(vec![0.0; block * LOOPBACK_DELAY_TICKS]);
-        let mut last_epoch = counters.flush_epoch.load(Ordering::Relaxed);
-        while counters.run.load(Ordering::Relaxed) {
-            let epoch = counters.flush_epoch.load(Ordering::Relaxed);
-            if epoch != last_epoch {
-                last_epoch = epoch;
-                dev_cons.clear(); // the "speaker" honors flush like real hw
-            }
-            let popped = dev_cons.pop_slice(&mut out);
-            counters
-                .samples_played
-                .fetch_add(popped as u64, Ordering::Relaxed);
-            out[popped..].fill(0.0); // silence keeps the room's clock honest
-            for s in &out {
-                room.push_back(*s * LOOPBACK_GAIN);
-            }
-            // What left the room LOOPBACK_DELAY_TICKS ago reaches the "mic".
-            for _ in 0..block {
-                let echoed = room.pop_front().unwrap_or(0.0);
-                if in_prod.try_push(echoed).is_err() {
-                    counters.input_overruns.fetch_add(1, Ordering::Relaxed);
+        let mut clock = crate::loopback_clock::SystemClock::new();
+        crate::loopback_clock::drive(
+            &mut clock,
+            tick,
+            || counters.run.load(Ordering::Relaxed),
+            || {
+                // The "speaker" honors flush like real hw: clear, account, acknowledge.
+                crate::duplex::honor_flush(&counters, &mut dev_cons);
+                let popped = dev_cons.pop_slice(&mut out);
+                counters
+                    .samples_played
+                    .fetch_add(popped as u64, Ordering::Relaxed);
+                out[popped..].fill(0.0); // silence keeps the room's clock honest
+                for s in &out {
+                    room.push_back(*s * LOOPBACK_GAIN);
                 }
-            }
-            std::thread::sleep(tick);
-        }
+                // What left the room LOOPBACK_DELAY_TICKS ago reaches the "mic".
+                for _ in 0..block {
+                    let echoed = room.pop_front().unwrap_or(0.0);
+                    if in_prod.try_push(echoed).is_err() {
+                        counters.input_overruns.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            },
+        );
     })
 }
 

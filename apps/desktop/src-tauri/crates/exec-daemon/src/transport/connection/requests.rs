@@ -142,6 +142,9 @@ fn request_worker(
             ConnectionRequest::Unary(ref request) => Some(OutboundFrame::Unary(unary_response(
                 &services, &job, request,
             ))),
+            ConnectionRequest::VoiceRecord { .. } => {
+                super::voice_records::outbound(&services, &job)
+            }
             ConnectionRequest::Stream(ref request) => {
                 stream_response(&services, &job, request, stream_requests.as_ref())
                     .map(OutboundFrame::Control)
@@ -204,20 +207,17 @@ fn unary_response(
         );
     };
     let payload = protocol_to_json(&request.operation.payload);
-    dispatch(services, principal, job, name, payload)
+    dispatch(services, principal, job, correlation_id, name, payload)
 }
 
 fn dispatch(
     services: &Services,
     principal: exec_domain::VerifiedPrincipal,
     job: &ConnectionJob,
+    correlation_id: String,
     name: String,
     payload: serde_json::Value,
 ) -> exec_protocol::UnaryResponse {
-    let correlation_id = match &job.request {
-        ConnectionRequest::Unary(request) => request.correlation_id.clone(),
-        ConnectionRequest::Stream(_) => unreachable!("unary dispatch requires a unary request"),
-    };
     let context = RequestContext {
         principal,
         subscriber_id: job.subscriber_id.clone(),

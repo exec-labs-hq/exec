@@ -10,6 +10,8 @@ use std::sync::Mutex;
 use core_graphics::display::{CGDisplay, CGRect};
 #[cfg(target_os = "macos")]
 use objc2::{msg_send, runtime::AnyObject};
+#[cfg(any(target_os = "macos", test))]
+mod identity;
 #[cfg(target_os = "macos")]
 mod virtual_display;
 #[cfg(target_os = "macos")]

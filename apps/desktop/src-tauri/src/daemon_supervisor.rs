@@ -16,6 +16,7 @@ mod routing;
 mod service;
 mod session;
 mod studio;
+mod voice_accounting;
 
 use std::path::PathBuf;
 use std::process::Child;
@@ -188,9 +189,20 @@ impl DaemonSupervisor {
         operation: String,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, ServiceError> {
+        self.call_within(operation, payload, 45_000)
+    }
+
+    /// [`Self::call`] with a shorter deadline, for a caller that must answer a person quickly (the
+    /// voice) and would rather say "unavailable" than wait out the default.
+    pub(crate) fn call_within(
+        self: &Arc<Self>,
+        operation: String,
+        payload: serde_json::Value,
+        deadline_ms: i64,
+    ) -> Result<serde_json::Value, ServiceError> {
         let client = self.connected_client()?;
         let idempotency_key = request_key(&payload);
-        match client.call(&operation, payload, &idempotency_key, 45_000) {
+        match client.call(&operation, payload, &idempotency_key, deadline_ms) {
             Ok(value) => Ok(value),
             Err(DaemonClientError::Operation(error)) => terminal_error(error),
             Err(DaemonClientError::Transport(_)) => {

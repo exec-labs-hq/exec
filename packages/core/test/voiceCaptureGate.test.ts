@@ -15,28 +15,31 @@
  * a closed gate means no frame leaves the engine, not merely that something
  * downstream ignores it.
  *
- * The state lives in `voice-input/main.ts`, which is a process entry point that cannot
- * be imported without booting the audio engine and a provider websocket. The truth
- * table is therefore re-implemented here from the same rule, and a source-level
- * check asserts the host still routes every message through the gate. If the two
- * ever disagree, the wiring test fails.
+ * The process delegates its capture boundary to the importable VoiceCaptureGate.
+ * The truth table exercises that actual gate; source checks retain the invariant
+ * that every microphone command reaches it and only the gate writes runtime mute.
  */
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { VoiceCaptureGate } from '../src/voice-input/captureGate.js';
 
-const MAIN = readFileSync(join(import.meta.dirname, '../src/voice-input/main.ts'), 'utf8');
+const MAIN = ['main.ts', 'hostCommands.ts', 'bootRuntime.ts', 'captureGate.ts']
+  .map((file) => readFileSync(join(import.meta.dirname, '../src/voice-input', file), 'utf8'))
+  .join('\n');
 const CODE = MAIN.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
-/** The rule under test, stated once. */
+/** Exercise the production getter without starting a process, timer or audio device. */
 function captureOpen(state: {
   voiceMuted: boolean;
   pttHeld: boolean;
   handsfreeLocked: boolean;
 }): boolean {
-  return !state.voiceMuted && (state.pttHeld || state.handsfreeLocked);
+  return new VoiceCaptureGate({
+    ...state, captureWasOpen: false, shuttingDown: false, voiceBinding: null, liveInput: null,
+  }, () => undefined).open;
 }
 
 const CLOSED = { voiceMuted: false, pttHeld: false, handsfreeLocked: false };
@@ -174,13 +177,13 @@ test('the gate is the only writer of the engine mute flag', () => {
   assert.equal(
     writes.length,
     1,
-    `expected exactly one mute writer (applyCaptureGate), found ${writes.length}`,
+    `expected exactly one runtime mute writer (VoiceCaptureGate.apply), found ${writes.length}`,
   );
-  const gateStart = CODE.indexOf('function applyCaptureGate');
-  const gateEnd = CODE.indexOf('\n}', gateStart);
+  const gateStart = CODE.indexOf('apply(active: CaptureRuntime, publish = true)');
+  const gateEnd = CODE.indexOf('\n  }', gateStart);
   const index = writes[0].index ?? -1;
   assert.ok(
     index > gateStart && index < gateEnd,
-    'the single mute write must live inside applyCaptureGate',
+    'the single runtime mute write must live inside VoiceCaptureGate.apply',
   );
 });

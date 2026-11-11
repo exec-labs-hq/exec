@@ -21,7 +21,19 @@ vi.mock('../../../../features/conversations/public.js', () => ({
   useEnsureHarnessSession: () => ({ ensureHarnessSession: vi.fn(), startFreshHarnessSession: vi.fn() }),
   useSubmitHarnessText: () => ({ submitHarnessText: vi.fn() }),
 }));
-vi.mock('../../../../features/voice/public.js', () => ({ useVoiceTranscriptDelivery: () => undefined }));
+vi.mock('../../../../features/teaching/public.js', () => ({
+  useLessonPlayer: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
+}));
+vi.mock('../../../../features/voice/public.js', async () => ({
+  isLiveVoiceState: () => false,
+  projectOptions: () => [],
+  useVoiceTranscriptDelivery: () => ({ openRequest: () => undefined }),
+  useVoiceTools: () => undefined,
+  useVoiceAdmission: () => async () => { throw new Error('not used here'); },
+  useVoiceDestination: () => ({
+    destination: { kind: 'tasks' }, agentPick: null, chooseAgent: () => undefined, chooseDestination: () => undefined,
+  }),
+}));
 vi.mock('../../../../features/notifications/public.js', () => ({
   useNotificationOpener: () => vi.fn(), NotificationInbox: () => null, TasksNotice: () => null,
 }));

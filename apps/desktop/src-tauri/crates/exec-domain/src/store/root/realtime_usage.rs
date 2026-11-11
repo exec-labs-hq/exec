@@ -1,14 +1,18 @@
 use super::super::*;
 
+#[path = "usage_ownership.rs"]
+mod ownership;
+
 impl Store {
     /// Open a realtime session row and, when it continues a prior session,
     /// record the lineage link (feature 2026-07-27, T11). This is the writer the
     /// `realtime_sessions` table (T5.A) was created for: the rollover manager
     /// emits one of these per session so a multi-hour conversation is a single
     /// auditable chain. Idempotent on the session id.
-    #[allow(dead_code)]
     pub fn insert_realtime_session(&self, session: NewRealtimeSession<'_>) -> Result<(), String> {
-        self.lock_connection()?
+        let connection = self.lock_connection()?;
+        ownership::session(&connection, &session)?;
+        connection
             .execute(
                 "INSERT INTO realtime_sessions( \
                    id,conversation_id,user_id,provider,model,voice,predecessor_id,surface,started_at \
@@ -26,24 +30,29 @@ impl Store {
                     session.started_at,
                 ],
             )
-            .map_err(|error| parented_db_error(error, "conversation", session.conversation_id))?;
+            .map_err(|error| match session.conversation_id {
+                Some(conversation_id) => parented_db_error(error, "conversation", conversation_id),
+                None => db_error(error),
+            })?;
         Ok(())
     }
 
     /// Close a realtime session with the reason it ended. Only sets the end
     /// fields once, so a redelivered close does not overwrite the first reason.
-    #[allow(dead_code)]
     pub fn end_realtime_session(
         &self,
+        user_id: &str,
         id: &str,
         reason: &str,
         ended_at: i64,
     ) -> Result<(), String> {
-        self.lock_connection()?
+        let connection = self.lock_connection()?;
+        ownership::existing_session(&connection, user_id, id)?;
+        connection
             .execute(
                 "UPDATE realtime_sessions SET ended_at=?2, end_reason=?3 \
-                 WHERE id=?1 AND ended_at IS NULL",
-                params![id, ended_at, reason],
+                 WHERE id=?1 AND user_id=?4 AND ended_at IS NULL",
+                params![id, ended_at, reason, user_id],
             )
             .map_err(db_error)?;
         Ok(())
@@ -51,9 +60,10 @@ impl Store {
 
     /// Record one usage event into the local outbox. Idempotent on request_id:
     /// a re-record after a server write succeeded must not create a duplicate.
-    #[allow(dead_code)]
     pub fn record_usage_event(&self, usage: NewUsageEvent<'_>) -> Result<(), String> {
-        self.lock_connection()?
+        let connection = self.lock_connection()?;
+        ownership::usage(&connection, &usage)?;
+        connection
             .execute(
                 "INSERT INTO usage_events( \
                    id,request_id,user_id,organization_id,thread_id,realtime_session_id,capability,path,provider, \
@@ -106,15 +116,18 @@ impl Store {
     ///
     /// Events retired with `unsendable_reason` are excluded so a permanently
     /// rejected event can never wedge the drain behind it.
-    #[allow(dead_code)]
-    pub fn next_unsynced_usage_batch(&self, limit: i64) -> Result<Option<UsageBatch>, String> {
+    pub fn next_unsynced_usage_batch(
+        &self,
+        user_id: &str,
+        limit: i64,
+    ) -> Result<Option<UsageBatch>, String> {
         let connection = self.lock_connection()?;
         let owner: Option<Option<String>> = connection
             .query_row(
                 "SELECT organization_id FROM usage_events \
-                 WHERE synced_at IS NULL AND unsendable_reason IS NULL \
+                 WHERE user_id=?1 AND synced_at IS NULL AND unsendable_reason IS NULL \
                  ORDER BY created_at, request_id LIMIT 1",
-                [],
+                params![user_id],
                 |row| row.get(0),
             )
             .optional()
@@ -130,12 +143,12 @@ impl Store {
                         total_cost_usd,created_at \
                  FROM usage_events \
                  WHERE synced_at IS NULL AND unsendable_reason IS NULL \
-                   AND organization_id IS ?1 \
+                   AND organization_id IS ?1 AND user_id=?3 \
                  ORDER BY created_at, request_id LIMIT ?2",
             )
             .map_err(db_error)?;
         let rows = statement
-            .query_map(params![owner, limit], |row| {
+            .query_map(params![owner, limit, user_id], |row| {
                 Ok(PendingUsageEvent {
                     request_id: row.get(0)?,
                     provider: row.get(1)?,
@@ -163,9 +176,9 @@ impl Store {
     /// organization the person has since left.
     ///
     /// The reason is a short safe code, never a provider or server message.
-    #[allow(dead_code)]
     pub fn mark_usage_unsendable(
         &self,
+        user_id: &str,
         request_ids: &[String],
         reason: &str,
         now: i64,
@@ -176,12 +189,12 @@ impl Store {
             let mut statement = transaction
                 .prepare(
                     "UPDATE usage_events SET unsendable_reason=?2, updated_at=?3 \
-                     WHERE request_id=?1 AND synced_at IS NULL",
+                     WHERE request_id=?1 AND user_id=?4 AND synced_at IS NULL",
                 )
                 .map_err(db_error)?;
             for request_id in request_ids {
                 statement
-                    .execute(params![request_id, reason, now])
+                    .execute(params![request_id, reason, now, user_id])
                     .map_err(db_error)?;
             }
         }
@@ -190,12 +203,16 @@ impl Store {
     }
 
     /// Mark a usage row reconciled once the server has accepted it.
-    #[allow(dead_code)]
-    pub fn mark_usage_synced(&self, request_id: &str, now: i64) -> Result<(), String> {
+    pub fn mark_usage_synced(
+        &self,
+        user_id: &str,
+        request_id: &str,
+        now: i64,
+    ) -> Result<(), String> {
         self.lock_connection()?
             .execute(
-                "UPDATE usage_events SET synced_at=?2, updated_at=?2 WHERE request_id=?1",
-                params![request_id, now],
+                "UPDATE usage_events SET synced_at=?2, updated_at=?2 WHERE request_id=?1 AND user_id=?3",
+                params![request_id, now, user_id],
             )
             .map_err(db_error)?;
         Ok(())

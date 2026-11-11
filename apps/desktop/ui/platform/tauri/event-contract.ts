@@ -16,6 +16,7 @@ export type SessionState =
   | 'listening'
   | 'ptt_capture'
   | 'handsfree_locked'
+  | 'on_call'
   | 'thinking'
   | 'speaking'
   | 'acting'
@@ -103,7 +104,43 @@ export interface StateChangedPayload {
 }
 
 export interface VoiceMutedPayload { muted: boolean; }
-export interface VoiceTranscriptPayload { messageId: string; text: string; createdAt: number; }
+export interface VoiceTranscriptPayload {
+  messageId: string;
+  text: string;
+  createdAt: number;
+  /** Set when the person asked for something by voice and the reply will be spoken: report back with it. */
+  delegationId?: string | null;
+  /** The conversation the spoken request belongs to, when the call is tied to one. */
+  conversationId?: string | null;
+}
+
+/** What became of a lesson line asked for with `narrateLine`: `started` is audible now, and one of the others ends it. */
+export type NarrationPhase = 'started' | 'ended' | 'interrupted' | 'skipped';
+export interface VoiceNarrationPayload {
+  id: string;
+  phase: NarrationPhase;
+}
+
+/** The voice model called a function the Console owns. Answer with `voiceToolResult`. */
+export interface VoiceToolCallPayload {
+  callId: string;
+  name: string;
+  /** JSON text the model wrote. */
+  arguments: string;
+}
+
+/** One lesson step, complete while the rest of the lesson is still being written. `step` is JSON text. */
+export interface VoiceLessonStepPayload {
+  callId: string;
+  index: number;
+  title: string | null;
+  step: string;
+}
+
+/** A lesson being written was abandoned (call ended or the model failed): drop its partial steps. */
+export interface VoiceLessonAbortedPayload {
+  callId: string;
+}
 
 /** 30 Hz mic energy: one overall level + up to 16 bands for the waveform bars. */
 export interface AudioLevelPayload {
@@ -135,6 +172,7 @@ export interface PermissionSnapshot {
   accessibility: PermissionState;
   screenRecording: PermissionState;
   microphone: PermissionState;
+  inputMonitoring: PermissionState;
 }
 
 /** Route the console should show: 'live', a static page key, or 'session:<id>'. */
@@ -179,6 +217,10 @@ export interface EventPayloadMap {
   'state:changed': StateChangedPayload;
   'voice:muted': VoiceMutedPayload;
   'voice:transcript': VoiceTranscriptPayload;
+  'voice:narration': VoiceNarrationPayload;
+  'voice:tool_call': VoiceToolCallPayload;
+  'voice:lesson_step': VoiceLessonStepPayload;
+  'voice:lesson_aborted': VoiceLessonAbortedPayload;
   'audio:level': AudioLevelPayload;
   error: ErrorPayload;
   'perms:changed': PermissionSnapshot;

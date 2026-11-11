@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-use crate::computer::{capture, ComputerState, DisplayGeometry};
+use crate::computer::{ComputerState, DisplayGeometry};
 
 use super::native::{self, Input, WindowInfo};
 
@@ -177,7 +177,8 @@ impl Session {
                 let (label, info) = self.visible_window(request.label.as_deref())?;
                 Ok(
                     json!({ "pid": std::process::id(), "label": label, "window": info,
-                    "displayId": self.display.display_id }),
+                    "displayId": self.display.display_id,
+                    "screenCaptureGranted": core_graphics::access::ScreenCaptureAccess.preflight() }),
                 )
             }
             "capture" => self.capture(request.label.as_deref()),
@@ -194,29 +195,38 @@ impl Session {
 
     fn capture(&mut self, label: Option<&str>) -> Result<Value, String> {
         let (label, before) = self.visible_window(label)?;
-        let frame = capture::capture(&self.display).ok_or("QA capture unavailable")?;
-        let (image_width, image_height) = frame.dimensions();
-        let image = frame.jpeg(0.9).ok_or("QA frame encoding failed")?;
+        let view = crate::ui_webview::find(&self.app, &label).ok_or("QA app view unavailable")?;
+        let image = tauri::async_runtime::block_on(crate::browser::snapshot_image(
+            &view,
+            crate::browser::SnapshotFormat::Png,
+        ))?;
+        let (image_width, image_height) = (image.width, image.height);
+        let image = image.bytes;
         let (_, after) = self.visible_window(Some(&label))?;
         if before.window_number != after.window_number
             || before.view_x != after.view_x
             || before.view_y != after.view_y
             || after.screen_width <= 0.0
             || after.screen_height <= 0.0
+            || after.view_width <= 0.0
+            || after.view_height <= 0.0
             || image_width == 0
             || image_height == 0
         {
             return Err("QA window changed during capture".into());
         }
-        let scale_x = image_width as f64 / after.screen_width;
-        let scale_y = image_height as f64 / after.screen_height;
+        let scale_x = image_width as f64 / after.view_width;
+        let scale_y = image_height as f64 / after.view_height;
+        if (scale_x - scale_y).abs() > 0.01 {
+            return Err("QA captured window does not match its viewport".into());
+        }
         let view_rect = json!({
-            "x": after.view_x * scale_x,
-            "y": after.view_y * scale_y,
+            "x": 0,
+            "y": 0,
             "width": after.view_width * scale_x,
             "height": after.view_height * scale_y,
         });
-        let path = self.root.join("qa-frame.jpg");
+        let path = self.root.join("qa-frame.png");
         write_private(&path, &image)?;
         let id = self.next_frame;
         self.next_frame = self.next_frame.saturating_add(1);
@@ -228,7 +238,7 @@ impl Session {
         });
         Ok(
             json!({ "pid": std::process::id(), "label": label, "window": after,
-            "displayId": self.display.display_id, "frameId": id, "path": path,
+            "displayId": self.display.display_id, "frameId": id, "path": path, "captureSource": "webview",
             "imageWidth": image_width, "imageHeight": image_height,
             "viewRect": view_rect }),
         )

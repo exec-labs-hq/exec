@@ -8,7 +8,7 @@ use objc2::{
     runtime::{AnyClass, AnyObject},
 };
 
-use super::DisplayGeometry;
+use super::{identity, DisplayGeometry};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -47,6 +47,14 @@ pub(crate) fn extend_display(display_id: u32) -> Result<(), i32> {
 }
 
 pub(super) fn create() -> Option<(*mut AnyObject, DisplayGeometry)> {
+    // A prior process can leave its identity registered with WindowServer. Reusing
+    // the former fixed serial makes initWithDescriptor fail even for a new owner.
+    let existing: Vec<u32> = CGDisplay::active_displays()
+        .ok()?
+        .into_iter()
+        .map(|id| CGDisplay::new(id).serial_number())
+        .collect();
+    let serial = identity::choose(&existing, uuid::Uuid::new_v4().as_u128() as u32)?;
     unsafe {
         let desc_cls = AnyClass::get(c"CGVirtualDisplayDescriptor")?;
         let disp_cls = AnyClass::get(c"CGVirtualDisplay")?;
@@ -74,7 +82,7 @@ pub(super) fn create() -> Option<(*mut AnyObject, DisplayGeometry)> {
         let _: () = msg_send![desc, setSizeInMillimeters: size];
         let _: () = msg_send![desc, setProductID: 0x1234u32];
         let _: () = msg_send![desc, setVendorID: 0x3456u32];
-        let _: () = msg_send![desc, setSerialNum: 0x0001u32];
+        let _: () = msg_send![desc, setSerialNum: serial];
 
         let disp_alloc: *mut AnyObject = msg_send![disp_cls, alloc];
         let disp: *mut AnyObject = msg_send![disp_alloc, initWithDescriptor: desc];

@@ -6,13 +6,14 @@ export {
   SearchRowGlyph, SettingsGlyph, ShieldGlyph, SidebarToggleGlyph, SkillsGlyph, TeamGlyph,
   UsageGlyph, WarningGlyph, WorkspacesRowGlyph,
 } from './navigation.js';
+export { VOICE_FACES } from './baymax-faces.js';
 export {
   ActivityGlyph, AddRepositoryGlyph, AgentGlyph, ArchiveGlyph, AttachGlyph, BrowserGlyph, CanvasGlyph, CheckGlyph,
   ClockGlyph, CodeGlyph, CollapseComposerGlyph, ComputerGlyph, ContextGlyph, ConversationsGlyph, CreatePullRequestGlyph,
   DescribeGlyph, DocumentGlyph, EndGlyph, EventTriggerGlyph, ExpandComposerGlyph, FastForwardGlyph,
   FastGlyph, FeedbackGlyph, FileGlyph, FolderGlyph, FolderOpenGlyph, GitHubGlyph,
   HarnessGlyph, HomeGlyph, ImageFileGlyph, ImportGlyph, KeyboardGlyph, KeyGlyph, LaptopGlyph, LockGlyph, LoopGlyph, MicGlyph,
-  MoreGlyph, MuteGlyph, NewGlyph, PlanGlyph, ReasoningGlyph, RecentsGlyph, RecoveryGlyph, RefreshGlyph,
+  MoreGlyph, MuteGlyph, NewGlyph, PlanGlyph, PlayGlyph, ReasoningGlyph, RecentsGlyph, RecoveryGlyph, RefreshGlyph,
   RepositoriesGlyph, RepoGlyph, RunGlyph, ScaffoldGlyph, ScheduleTriggerGlyph, TakeOverGlyph, TargetGlyph,
   TaskConversationGlyph, TasksGlyph, TemplateGlyph, TextModeGlyph, ThreadsGlyph, ToolGlyph,
   VoiceModeGlyph, WorkGlyph, WorkspaceGlyph,
