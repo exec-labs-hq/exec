@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef } from 'react';
 
 import type { TerminalLaunch } from './session-owner/contracts.js';
-import { terminalOwner } from './terminalRuntime.js';
+import { terminalOwner, terminalViewRecord } from './terminalRuntime.js';
 
 export interface RetainedTerminalTab {
   threadId: string;
   slotId: string;
   cwd: string;
   launch: TerminalLaunch;
+  startOnRetain?: true;
 }
 
 const keyOf = (tab: RetainedTerminalTab): string => `${tab.threadId}\u0000${tab.slotId}`;
@@ -22,6 +23,11 @@ export function useTerminalTabRetention(tabs: readonly RetainedTerminalTab[]): v
       if (held.has(key)) continue;
       terminalOwner.retain(tab.threadId, tab.slotId, tab.cwd, tab.launch);
       held.set(key, tab);
+      if (tab.startOnRetain) {
+        const record = terminalViewRecord(tab.threadId, tab.slotId);
+        terminalOwner.setDataHandler(tab.threadId, tab.slotId, tab.cwd, data => record.term.write(data), tab.launch);
+        void terminalOwner.reveal(tab.threadId, tab.slotId, tab.cwd, tab.launch);
+      }
     }
     for (const [key, tab] of [...held]) {
       if (wanted.has(key)) continue;

@@ -1,0 +1,123 @@
+/** Dispatch validated commands without owning process or session lifetime. */
+import type { Runtime, VoiceHostState } from './hostTypes.js';
+import type { HostToVoiceInput, VoiceInputToHost } from './protocol.js';
+
+export interface CommandPorts {
+  bindConversation(active: Runtime, id: string | null, model?: string, voice?: string, spoken?: boolean, force?: boolean): Promise<void>;
+  clearBinding(active: Runtime): Promise<void>;
+  applyCaptureGate(active: Runtime): void;
+  shutdown(active: Runtime): Promise<void>;
+  send(message: VoiceInputToHost): void;
+  diag(message: string): void;
+}
+
+export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, message: HostToVoiceInput, ops: CommandPorts): void {
+  switch (message.t) {
+    case 'bind_conversation':
+      void ops.bindConversation(
+        active,
+        message.conversation_id ?? null,
+        message.realtime_model,
+        message.realtime_voice,
+        message.spoken_replies,
+      );
+      return;
+    case 'unbind_conversation':
+      if (message.conversation_id && state.voiceBinding?.conversationId === message.conversation_id) void ops.clearBinding(active);
+      return;
+    case 'release_voice':
+      state.pttHeld = false;
+      state.handsfreeLocked = false;
+      ops.applyCaptureGate(active);
+      return;
+    case 'end_call':
+      state.pttHeld = false;
+      state.handsfreeLocked = false;
+      // Retire the session before closing capture can submit a new silence tail.
+      void state.liveInput?.endCall();
+      ops.applyCaptureGate(active);
+      return;
+    case 'toggle_capture':
+      state.pttHeld = !state.pttHeld;
+      ops.applyCaptureGate(active);
+      return;
+    case 'ptt_start':
+      state.pttHeld = true;
+      ops.applyCaptureGate(active);
+      return;
+    case 'ptt_stop':
+      state.pttHeld = false;
+      ops.applyCaptureGate(active);
+      return;
+    case 'handsfree_start':
+      state.handsfreeLocked = true;
+      ops.applyCaptureGate(active);
+      return;
+    case 'handsfree_stop':
+      state.handsfreeLocked = false;
+      ops.applyCaptureGate(active);
+      return;
+    case 'handsfree_toggle':
+      state.pttHeld = false;
+      state.handsfreeLocked = !state.handsfreeLocked;
+      if (!state.handsfreeLocked) void state.liveInput?.endCall();
+      ops.applyCaptureGate(active);
+      return;
+    case 'barge_in':
+      state.voiceSession?.bargeIn();
+      state.liveInput?.bargeIn();
+      return;
+    case 'set_spoken_replies':
+      if (state.voiceBinding && state.voiceBinding.spokenReplies !== message.enabled) {
+        void ops.bindConversation(active, state.voiceBinding.conversationId, undefined, undefined, message.enabled);
+      }
+      return;
+    case 'set_voice': {
+      const voice = message.voice.trim() === '' ? active.cfg.realtimeVoice : message.voice;
+      if (state.voiceBinding && state.voiceBinding.voice !== voice) {
+        void ops.bindConversation(active, state.voiceBinding.conversationId, undefined, voice, state.voiceBinding.spokenReplies);
+      }
+      return;
+    }
+    case 'narrate':
+      if (state.liveInput) state.liveInput.narrate(message.id, message.text);
+      else ops.send({ t: 'narration', id: message.id, phase: 'skipped' });
+      return;
+    case 'tool_result':
+      state.liveInput?.toolResult(message.call_id, parseToolOutput(message.output));
+      return;
+    case 'delegation_update':
+      ops.diag(`live update for ${message.delegation_id}: ${message.kind}`);
+      state.liveInput?.update(message.delegation_id, message.kind, message.text);
+      return;
+    case 'set_voice_muted':
+      state.voiceMuted = message.muted;
+      if (state.voiceMuted) {
+        state.voiceSession?.bargeIn();
+        state.liveInput?.bargeIn();
+      }
+      ops.applyCaptureGate(active);
+      return;
+    case 'retry_voice':
+      if (state.voiceBinding) {
+        void ops.bindConversation(active, state.voiceBinding.conversationId, undefined, undefined, state.voiceBinding.spokenReplies, true);
+      }
+      return;
+    case 'shutdown':
+      void ops.shutdown(active);
+      return;
+    case 'hello':
+    case 'auth_session':
+    case 'auth_cleared':
+      return;
+  }
+}
+
+/** The desktop's answer is JSON text; one that is not still reaches the model, as plain text. */
+function parseToolOutput(output: string): unknown {
+  try {
+    return JSON.parse(output);
+  } catch {
+    return { ok: false, note: output.slice(0, 500) };
+  }
+}

@@ -34,3 +34,12 @@ test('rejected voice retry stays scoped and explains the next action', async () 
   expect(host.textContent).not.toContain('internal native detail');
   expect(button('Try again')).toBeDefined();
 });
+test('a failed end stays visible while the call is live and retry ends the call, not reconnects', async () => {
+  const end = vi.fn().mockResolvedValue(undefined);
+  await act(async () => root.render(<VoiceErrorGate sessionState="on_call" voiceUnavailable={false} endFailed
+    error={{ kind: 'voice_end_failed', message: "Couldn't end the call. Try again.", transient: true }}
+    onRetryVoice={retry} onEnd={end} onOpenSettings={settings} />));
+  expect(host.textContent).toContain("Couldn't end the call. Try again.");
+  await act(async () => button('Try again')!.click());
+  expect(end).toHaveBeenCalledOnce(); expect(retry).not.toHaveBeenCalled();
+});

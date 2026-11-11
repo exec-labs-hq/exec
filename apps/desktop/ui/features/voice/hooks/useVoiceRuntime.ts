@@ -1,20 +1,15 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   cancel,
+  endSession,
   releaseVoiceInput,
   retryVoice,
   setVoiceMuted,
   wake,
 } from '../../../platform/tauri/voice.js';
 import { getState } from '../../../platform/tauri/state.js';
+import { voiceSettingsGet } from '../../../platform/tauri/voice-settings.js';
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
 
@@ -22,10 +17,16 @@ const LIVE_STATES: ReadonlySet<SessionState> = new Set([
   'listening',
   'ptt_capture',
   'handsfree_locked',
+  'on_call',
   'thinking',
   'speaking',
   'acting',
 ]);
+
+/** True while the person is talking to Exec or Exec is answering. */
+export const isLiveVoiceState = (state: SessionState): boolean => LIVE_STATES.has(state);
+
+const END_FAILED: ErrorPayload = { kind: 'voice_end_failed', message: "Couldn't end the call. Try again.", transient: true };
 
 export interface VoiceRuntimeStatus {
   error: ErrorPayload | null;
@@ -33,15 +34,19 @@ export interface VoiceRuntimeStatus {
   muted: boolean;
   sessionState: SessionState;
   unavailable: boolean;
-  voiceMode: boolean;
+  /** True while the person is talking to Exec or Exec is answering. */
+  live: boolean;
 }
 
 export interface VoiceRuntimeActions {
   activate: () => Promise<void>;
+  /** Hang up the call, whatever it is doing. */
+  end: () => Promise<void>;
   release: () => Promise<void>;
   retry: () => Promise<void>;
   setMuted: (muted: boolean) => void;
-  setVoiceMode: Dispatch<SetStateAction<boolean>>;
+  /** Hang up a live call, or start one. The one action every "Talk to Baymax" button runs. */
+  toggle: () => Promise<void>;
 }
 
 export interface VoiceRuntime {
@@ -60,7 +65,6 @@ export function useVoiceRuntime({
   const liveIdRef = useRef<string | null>(null);
   const [error, setError] = useState<ErrorPayload | null>(null);
   const [muted, setMutedState] = useState(false);
-  const [voiceMode, setVoiceMode] = useState(false);
   const unavailable = error?.message === "Voice isn't available right now. You can keep using text.";
 
   useCoreEvent('error', setError);
@@ -69,6 +73,11 @@ export function useVoiceRuntime({
   // Pull once on mount: a fast Voice Input Host boot failure broadcasts its error before
   // any window's listeners exist and tauri never replays it. Seed only if no
   // live event has moved us off idle yet, so a real transition always wins.
+  // Prime the cached preferences, so the first call already knows whether replies are spoken.
+  useEffect(() => {
+    void voiceSettingsGet().catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     void getState().then(({ state, error: snapshotError, muted: snapshotMuted }) => {
       if (state) setSessionState((current) => (current === 'idle' ? state.state : current));
@@ -94,6 +103,15 @@ export function useVoiceRuntime({
 
   const retry = useCallback(() => retryVoice(), []);
   const release = useCallback(() => releaseVoiceInput(), []);
+  // A hang up that fails leaves the call as it is, with its controls, and says so so it can be retried.
+  const end = useCallback(async (): Promise<void> => {
+    try {
+      await endSession();
+      setError((current) => (current?.kind === END_FAILED.kind ? null : current));
+    } catch {
+      setError(END_FAILED);
+    }
+  }, []);
   const setMuted = useCallback((nextMuted: boolean): void => {
     setMutedState(nextMuted);
     void setVoiceMuted(nextMuted).catch(() => {
@@ -108,8 +126,11 @@ export function useVoiceRuntime({
         : cancel()
   ), [retry, sessionState, unavailable]);
 
+  const live = isLiveVoiceState(sessionState);
+  const toggle = useCallback((): Promise<void> => (live ? end() : activate()), [live, end, activate]);
+
   return {
-    actions: { activate, release, retry, setMuted, setVoiceMode },
-    status: { error, liveSessionId, muted, sessionState, unavailable, voiceMode },
+    actions: { activate, end, release, retry, setMuted, toggle },
+    status: { error, liveSessionId, muted, sessionState, unavailable, live },
   };
 }

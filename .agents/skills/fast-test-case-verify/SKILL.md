@@ -36,7 +36,7 @@ bash scripts/agents/agent-verify --only tauri-clippy         # Rust host lint on
 bash scripts/agents/agent-verify --with-build                 # + packaging checks (release sidecars, desktop bundle)
 ```
 
-Gates: line-budget, line-budget-test, memory-reset-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, reliability-faults, go, engine-rust, runtime-diagnostics, tauri-fmt, tauri-test, tauri-clippy.
+Gates: line-budget, line-budget-test, memory-reset-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, reliability-faults, go, engine-fmt, engine-test, engine-clippy, runtime-diagnostics, voice-integration, voice-recording, voice-tools, qa-window-labels, tauri-fmt, tauri-test, tauri-clippy.
 Shared contracts (`exec-protocol`, `migrations/`, IPC types) touch every consumer: run the full set, not `--only`.
 The Rust host checks are three independent gates (`tauri-fmt`, `tauri-test`, `tauri-clippy`)
 that run concurrently: Cargo holds its target-directory lock only while compiling, so Clippy

@@ -225,7 +225,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       isStopping: interrupt.isStopping,
       isWorking: props.isWorking || scopedTarget?.onStop !== undefined,
       layout,
-      onEnterVoice: props.onEnterVoice,
+      voice: props.voice,
       onInterrupt: interrupt.requestInterrupt,
       ...(scopedTarget?.onStop ? { onStopDocument: scopedTarget.onStop } : {}),
       onKeyDown: handleInputKeyDown,

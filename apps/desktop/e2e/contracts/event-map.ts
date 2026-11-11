@@ -10,6 +10,10 @@ export const CORE_EVENT_NAMES: ReadonlySet<string> = new Set(
 export const SHELL_EVENT_NAMES: ReadonlySet<string> = new Set([
   ...Object.values(EVENTS),
   'voice:transcript',
+  'voice:narration',
+  'voice:tool_call',
+  'voice:lesson_step',
+  'voice:lesson_aborted',
   'studio://file-operation',
   'studio://drop',
   'studio://sync',

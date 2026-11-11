@@ -39,7 +39,7 @@ export const DESTINATION_ITEMS: readonly PaletteItem[] = [
   page('settings:usage', 'Usage', 'Go to', UsageGlyph, ['billing', 'limits', 'cost']),
   page('notifications', 'Notifications', 'Go to', NotificationGlyph, ['alerts', 'inbox']),
   page('skills', 'Skills', 'Go to', SkillsGlyph),
-  page('voice', 'Voice & Audio', 'Go to', MicGlyph, ['microphone', 'speech']),
+  page('voice', 'Voice', 'Go to', MicGlyph, ['microphone', 'speech']),
   page('perms', 'Tools & Perms', 'Go to', ShieldGlyph, ['permissions', 'security']),
   page('profile', 'Profile', 'Go to', ProfileGlyph, ['account']),
   page('settings', 'Settings', 'Go to', SettingsGlyph, ['preferences']),

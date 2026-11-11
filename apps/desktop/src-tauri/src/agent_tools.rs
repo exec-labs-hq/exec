@@ -13,6 +13,7 @@ use crate::artifacts::mcp::{self as artifacts, ArtifactTools};
 use crate::browser::mcp::BrowserTools;
 use crate::computer::tools::{self as computer, ComputerTools};
 use crate::studio::mcp::StudioTools;
+use crate::teach::tools::ExplainTools;
 
 /// Canvas tools share one prefix and need the daemon-retained call context (contracts 12.1).
 const CANVAS_PREFIX: &str = "canvas_";
@@ -24,6 +25,7 @@ pub struct AgentTools {
     browser: BrowserTools,
     computer: ComputerTools,
     studio: StudioTools,
+    explain: ExplainTools,
 }
 
 impl AgentTools {
@@ -34,7 +36,8 @@ impl AgentTools {
             artifacts: ArtifactTools::new(app.clone()),
             browser: BrowserTools::new(app.clone()),
             computer: ComputerTools::new(app.clone()),
-            studio: StudioTools::new(app),
+            studio: StudioTools::new(app.clone()),
+            explain: ExplainTools::new(app),
         }
     }
 
@@ -53,6 +56,7 @@ impl ToolProvider for AgentTools {
         tools.extend(self.computer.catalog());
         tools.extend(self.studio.catalog());
         tools.extend(self.artifacts.catalog());
+        tools.extend(self.explain.catalog());
         tools
     }
 
@@ -62,6 +66,7 @@ impl ToolProvider for AgentTools {
             self.computer.instructions(),
             self.studio.instructions(),
             self.artifacts.instructions(),
+            self.explain.instructions(),
         ];
         let joined = parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         (!joined.is_empty()).then_some(joined)
@@ -79,6 +84,12 @@ impl ToolProvider for AgentTools {
             return self
                 .artifacts
                 .call_with_context(session, None, tool, arguments, timeout);
+        }
+        if ExplainTools::owns(tool) {
+            // Teaching is granted to one verified conversation, so a call without context is refused.
+            return self
+                .explain
+                .call_with_context(None, tool, arguments, timeout);
         }
         self.owner(tool).call(session, tool, arguments, timeout)
     }
@@ -104,6 +115,11 @@ impl ToolProvider for AgentTools {
             return self
                 .artifacts
                 .call_with_context(session, context, tool, arguments, timeout);
+        }
+        if ExplainTools::owns(tool) {
+            return self
+                .explain
+                .call_with_context(context, tool, arguments, timeout);
         }
         let result = self.owner(tool).call(session, tool, arguments, timeout);
         crate::mcp_effect::check().map_err(|_| {

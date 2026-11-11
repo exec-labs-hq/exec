@@ -21,6 +21,135 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 | **Auth** | `auth_*` | `src-tauri/src/auth/` | `ui/platform/tauri/auth.ts` |
 | **Voice** | `voice_*` | `src-tauri/src/voice_input/` | `ui/platform/tauri/voice.ts` |
 
+### Spoken replies
+
+With spoken replies on, `voice:transcript` carries `delegationId` for a request the person made by voice. The Console sends the text to the bound conversation like typed text, follows that turn, and reports with `voice_delegation_update {delegation_id, kind, text}` where `kind` is `progress`, `say`, `done` or `failed`. `text` is clipped to 4,000 characters natively and spoken in a shortened form by the voice host. `bind_conversation` carries `spoken_replies`, and `voice_settings_set` switches it on the open conversation without rebinding. Without `delegationId` a transcript is plain dictation and nothing is reported back.
+
+### Voice destination
+
+Spoken work goes to one of two destinations, shown on the call.
+**Tasks** is the default: a Personal task is continued if one is on screen, otherwise a new one is created with the agent Home would use.
+**Project** is the open project: the chat that is open is continued with its own agent, and a different agent picked on the call starts a new chat.
+The agent for a project is resolved in this order: a pick on the call, the chat already open, the project's saved voice agent, the agent used last if it is ready, the first ready agent.
+A chosen agent that is not ready is named to the person and never replaced.
+
+`bind_voice_conversation` takes an optional `conversation_id`. With none, the call is not tied to a chat and the Console decides where each request goes. The key is omitted, never sent as null.
+Binding is kept while voice is on, on every screen. Moving between screens during a call moves the recorded chat without hanging up.
+
+The saved agent is owned by the core service through `voice_project_agent_get`, `voice_project_agent_set`, and `voice_project_agent_clear`.
+Their payloads are strict (unknown fields are refused) and never carry the person, which always comes from the authenticated transport.
+Call accounting uses a native-only `VoiceRecord` frame on the authenticated core connection. The shell retains the verified user and organization at credential admission; Core echoes its monotonic `auth_generation` on `realtime_session_started`. A missing or unknown admission cannot claim a call. End and late usage retain the original owner, including after logout or account changes. This retained identity can authorize accounting only; renderers cannot invoke `voice_realtime_record` or outbox operations.
+Native credential publication is fenced by the auth transition lock. A user or organization change discards pending voice intents and sends `auth_cleared` before replacement credentials; a same-scope refresh preserves the call. Clear closes capture and pending connections and aborts lessons without cancelling admitted background work.
+`realtime_sessions.conversation_id` is optional (schema v75), and a call without a chat is still recorded and metered.
+
+### Voice task status
+
+The voice answers "how is it going", "what were we working on" and "is it done" with the `task_status` function, including for work from an earlier call or from before the app restarted.
+The shell answers it itself: the call never goes through the Console page, and the coding agent is never asked, so it is instant and cannot disturb a running task.
+It calls the core operation `harness_voice_task_digest` (payload `{about?}`, strict, the person always comes from the authenticated transport) within 3 seconds.
+Past that, or when the engine is down, the voice is told status is unavailable and says so plainly.
+The answer is a read-only summary derived from the ledger, never a second stored copy: up to 6 recent chats, open ones first, each with where it is (project or Tasks), title, agent, the latest request and the first one, state, how long it has run or been quiet, the number of steps, the last 5 steps and the agent's latest words, every text clipped.
+`about` narrows the answer by project, title, agent or request words; when it matches nothing, `aboutMatched` is false and all recent tasks are offered.
+The read uses its own read-only connection, so it never waits for a ledger write.
+`working` is reported only while the Host is running a turn for that chat. A turn left open by an earlier run of the app is `unknown`, and the person is sent to the chat.
+The index `conversations_user_recent_idx` (schema v76) keeps the recent-chats read the same cost however much history exists.
+
+A conversation takes one request at a time.
+A send claims its conversation first and is refused with `conversation_busy` before anything is saved when the Host is already running a turn for it, or another send of it is still being delivered.
+The voice tells the person the agent is still on the last request. No failed turn is left in the chat.
+A chat is busy only when the Host is running a turn for it and the ledger still shows that turn open.
+The ledger alone would lock a chat forever after a restart, and the Host alone would refuse a send that lands just as a turn ends.
+
+### Floating call pill
+
+While a call is live and the Console is not the window in front, the call pill floats above other apps in its own small window (label `companion`).
+Only one pill shows at a time: in the Console while it is in front, floating otherwise.
+The Console owns the call.
+It sends the pill's state with `companion_sync` (`null` hides it), and the pill sends its controls back through `companion_action`, which the shell forwards to the Console as `companion://action` (`mute`, `unmute`, `end`, `open_console`, `stop_lesson`).
+`open_console` first brings the Console to the front in the shell, then reaches the Console like the others, because only the Console knows which conversation the latest spoken request went to.
+It shows that conversation, or only the Console when no request has been spoken yet.
+Optional `choices` (at most 32 of `{id, name}`, each bounded to 80 Unicode characters without control characters, ids unique) and `selected` (an id in `choices`) let the pill offer where spoken work goes.
+The Console builds the list: Tasks first, then the projects voice can reach, always including the current place.
+Optional `agents` (at most 32 of `{id, name}`; ids unique, and `agent.harnessId` must be one of them) lets the pill offer which coding agent does the work.
+Optional `models` (at most 96 of `{id, name, isDefault?, efforts?}` for the current agent only, each rung `{id, name}` with at most 8 per model; ids unique), `model` (an id in `models`) and `effort` (a rung of that model) let the pill offer which of that agent's models does the work and how hard it thinks.
+The Console builds the lists from the ready agents and the catalog the Composer remembers for the current agent, marks the model the call resolved (the agent's default when none is named), and omits them while the agent cannot change, which is while a Task is open.
+The pill draws them with the same agent list, effort popover and model list as the prompt box, so the two cannot differ.
+Picking an agent or model uses the same choice as the destination: a project remembers it for the call, and Tasks changes the agent Home would use.
+Effort is the model's own ladder and is shared with the Composer, so a rung picked on the pill is the one typed messages use, and spoken requests carry the same effort the Composer would send for that model.
+All text is bounded to 80 Unicode characters without control characters, and the whole state is refused if `model` is not listed or `effort` is not one of that model's rungs.
+The pill sends a pick through `companion_choose(kind, id)` with `kind` one of `place`, `agent`, `model` or `effort`, which the shell forwards to the Console as `companion://choose` (`{kind, id}`) only when the id is in the last list it was given for that kind (an effort only for the current model); the Console turns it back into a destination or agent itself.
+`companion_menu_side(extra)` says which side of the pill, `above` or `below`, a menu of `extra` points would open on, and changes nothing, so the page can lay itself out for that side before the window grows.
+`companion_menu(extra)` makes the pill's window `extra` points taller (0 to 360; 0 restores it) so its destination, agent or model menu fits (only one is open at a time), in a single native frame change so the pill does not move, and returns the same side.
+While a menu is open the shell watches the mouse buttons and sends `companion://dismiss` to the pill when one goes down outside its window, because the pill never becomes the key window and would not otherwise hear of a click elsewhere.
+The pill is hidden after a short fade, so the window stays up for a moment after the call ends unless the call comes back.
+It changes only the window's size and place; the pill's remembered position stays the pill's own.
+The shell keeps the last state so a window that opens late draws the right thing, and the person's last position in memory.
+Each command checks its caller: `companion_sync` accepts only the Console, the others only the pill.
+The state is validated natively: a known live call state, and a short single-line destination. Optional `endFailed` defaults to false; an unsuccessful End leaves the live call visible with a retry action. Lesson Stop remains available while muted.
+Optional `agent` contains `harnessId`, `harnessName`, and an optional paired `modelId` and `modelName`. Each name/id is bounded to 80 Unicode characters without control characters. The Console resolves this identity from the same project or Tasks selection used for admission; unresolved identities are omitted. The companion renders compact harness/model marks with the full names in an accessible tooltip. Older state payloads without `agent` remain valid.
+The window is a non-activating panel on macOS, so using it never pulls focus from the app in front.
+If the pill cannot be shown while a call needs it, the Console ends the call, so an open microphone is never unseen.
+
+Positions are in logical points, because screens of different density report pixels in their own scale.
+
+### Call states
+
+The voice host reports `connected` when a spoken call is up and nobody is talking, which the app calls `on_call`.
+It keeps the call on screen between turns and while muted.
+`end_call` (host message, sent by `end_session`) hangs up the call; the next time the person talks, a new one starts.
+A call with no activity for 45 seconds hangs up by itself.
+
+### Teaching
+
+An agent can teach by voice: one sentence Exec says, and marks drawn while it is said.
+
+```text
+person asks by voice -> Console delivers it and calls teach_begin(conversation)
+agent -> explain_step / screen_read / explain_end (MCP) -> grants validate -> teach://step -> Console player
+player -> voice_narrate(line) -> voice:narration started -> teach_present(step) -> overlay or Stage draws
+```
+
+- **Scoped capability.** `explain_step`, `explain_end` and `screen_read` are listed as acting outside Exec, so external clients are refused unless allowed.
+  A call works only for the conversation named by the verified call identity, and only while it holds a grant from `teach_begin`.
+  A grant ends with the lesson, with `teach_stop` or `teach_end`, or after 20 idle minutes, and at most eight run at once.
+  `teach_begin` accepts an optional `owner_conversation_id` separate from the synthetic voice lesson grant key. Follow-ups and Open in Exec resolve that exact owned conversation. `teach_set_follow_ups` optionally fences updates by grant key. Account changes invalidate grants, frames and pending handoffs.
+  Teaching never edits files, and a refusal tells the agent why in plain words.
+- **Agent drawing guidance.** `explain_step` advertises the native operation names and geometry fields (`op`, `at`, `rect`, `from`, `to`, `points`), with worked examples checked against the real board validator. A requested board uses a board anchor even when screen context informed the lesson. A frame anchor is for marks directly over the captured screen.
+- **Validation.** Each step is checked with the whole lesson against the board contract (`board.json`) before anything is drawn or spoken.
+  A frame anchor must name a capture that `screen_read` returned to that same conversation.
+  A renderer receives only a step that passed, by index, never raw agent output.
+- **Screen reading.** `screen_read` is checked against the grant first, so nothing is captured without one.
+  It captures the display under the pointer with ScreenCaptureKit, without Exec's windows, reads the words on this computer with Vision, and adds labels from the accessibility tree.
+  The agent gets a bounded image as MCP image content beside text and 0 to 1 fractions of the same display. Secure-field regions are masked before the image is encoded.
+  A recognized password field and text over it are left out. AX field values are not queried; ordinary visible text, including text in editors, can appear in the screenshot and OCR.
+  Accessibility permission, known sensitive front/visible windows, and a secure focused field with unknown bounds gate the read. Ordinary incomplete accessibility trees are permitted. Screen changes during the read discard the result.
+  A read is refused when Exec itself is in front or the front app cannot be identified: excluding Exec's windows would reveal background content without a matching privacy tree. The person can switch to the window to explain and use the shortcut again. Known secure-field masking covers the front window's accessibility tree; it does not detect every secret in arbitrary pixels or other windows.
+  System login, SecurityAgent and screen-saver front surfaces are refused before capture. A visible SecurityAgent credential prompt also blocks export. A background loginwindow wallpaper owner alone does not block an otherwise ordinary screen.
+  The frame cache retains geometry, not pixels. The selected harness receives the image and can send it to its provider or retain it in conversation history; Pi supports storing tool images as transcript artifacts. There is no claim that screenshots stay local or are never retained.
+  Voice requests about an actual screen use `start_task` and the existing conversation grant. The direct voice `explain` tool is for screen-independent board lessons. Agents refresh `screen_read` before explaining changed screen content; there is no continuous video feed or automatic step-completion detector.
+- **Windows.** The overlay is one transparent, click-through, non-activating window per display, exactly on it, label `teach-overlay-<display>`.
+  The Stage is an ordinary window, label `teach-stage`.
+  Both load `/teach/` and listen for `teach://scene` and `teach://fade` on their own label only.
+  If a display moved since the capture, its marks are not drawn.
+  Only `teach-stage` receives window dragging permission; screen overlays remain click-through. Isolated QA can control that exact Stage label, never overlay labels.
+  `teach_open_console` begins a bounded, correlated handoff; the Console acknowledges the exact destination using `completed_handoff`. Only a successful acknowledgement restores the Console and hides the Stage. Failure leaves the lesson visible. Follow-up clicks preserve the Stage and do not raise the Console.
+- **Speech sync.** `voice_narrate` asks the voice to say a line.
+  `voice:narration {id, phase}` reports `started` (audible), then one of `ended`, `interrupted` or `skipped`.
+  Speaking over a line stops the lesson and tells the agent.
+  Results of the same request are held until the lesson has finished, so nothing talks over it.
+  A malformed, over-limit, cancelled or timed-out streamed lesson emits `voice:lesson_aborted {callId}`. Cleanup stops only that lesson, including pending grants and native finish calls; late callbacks cannot publish follow-ups or answers. Function answers remain valid JSON within a UTF-8 byte budget, and argument streams and lesson steps are bounded before execution.
+- **Pill.** `companion_sync` accepts `lesson: {step, total}` (1 to 40), and the pill's new action `stop_lesson` reaches the Console.
+  The pill position is saved in `companion-position.json` when a call ends and restored on the next launch while it is on a connected screen.
+- **Usage.** Voice usage is stored by the core service.
+  The shell drains it with `usage_outbox_next` and `usage_outbox_settle`, posting each batch to the organization that owned it, and retiring only what the cloud proved it can never accept.
+  Store queries and settlements are scoped to the authenticated user. Optional `expected_user_id` is a comparison-only denial fence, never an identity override. Cloud dispatch checks the admitted account and transition epoch. Startup and native auth changes schedule a bounded drain, so returning to an account retries its retained rows.
+
+### Projects other than the open one
+
+A call can send work to any project that has a worktree that is not archived.
+The work starts a new chat in the project's most recently used worktree, added to the tabs without opening it.
+A project with no worktree is refused out loud: voice never creates a branch or a folder.
+
 ### Modification Rule
 
 Library inventory uses `library_list_files` with strict snake_case arguments
@@ -1453,3 +1582,25 @@ Personal notices are produced natively from durable current worker attempts in o
 An open question or current failed attempt stays an alert until its actual condition changes.
 Completed work with an explicit report creates a deduplicated silent information notice with neutral wording; resource readiness still comes from native result resolution.
 Renderer reconciliation cannot publish personal notices.
+
+### Baymax voice shortcuts
+
+The selected right-hand modifier pair works inside Exec and in ordinary desktop apps.
+Holding it starts push-to-talk; releasing it closes that capture gate. Two short taps
+toggle a hands-free call. The `handsfree_toggle` Voice Input Host command changes the
+mode atomically in Core, so two queued toggles cannot collapse into one. Turning it
+off closes the microphone and ends the call. Escape also ends the call.
+
+Spoken capture has a hard three-minute maximum from the microphone-open edge, for
+both held and hands-free input. At the deadline Core clears both capture intents,
+mutes native input and closes the turn through the usual end-of-turn silence path.
+It keeps the live call and existing background work alive; a new hotkey gesture can
+open a fresh request in the same context. Repeated starts and chat moves do not
+extend an open request. Authentication retirement and shutdown invalidate its timer.
+Dictation is unchanged. The pill does not show the limit; real pending work
+uses `Working`. An empty capture does not fabricate work or force a task into existence.
+
+Native permission checks belong to one gesture admission. Release or Escape invalidates
+older pending checks. A completed double-tap admits its own permission-checked request.
+Priority stop commands atomically remove pending capture starts while preserving unrelated
+normal work. Account changes continue to retire every queued voice intent.

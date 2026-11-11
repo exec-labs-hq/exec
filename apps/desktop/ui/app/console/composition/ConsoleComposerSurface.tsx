@@ -3,9 +3,7 @@ import type { ComponentProps, RefObject } from 'react';
 import { WorkspaceComposerDock } from '../../../features/workspace/public.js';
 import { TaskComposer, type TaskComposerRuntimeProps } from '../../../features/tasks/public.js';
 import { ComposerOperationStrip, HarnessComposer } from '../../../features/conversations/public.js';
-import { VoiceCluster } from '../../../features/voice/components/VoiceCluster.js';
 
-type VoiceClusterProps = ComponentProps<typeof VoiceCluster>;
 type HarnessComposerProps = ComponentProps<typeof HarnessComposer>;
 
 export interface ConsoleComposerSurfaceProps {
@@ -14,14 +12,12 @@ export interface ConsoleComposerSurfaceProps {
   dockInsets: { left: number; right: number } | null;
   sidebarOpen: boolean;
   showRight: boolean;
-  voiceMode: boolean;
   hasTaskConversation: boolean;
   hasActiveThread: boolean;
   task: {
     scopeId: string | null;
     runtime: TaskComposerRuntimeProps;
   };
-  voice: VoiceClusterProps;
   conversation: HarnessComposerProps;
   taskPanel?: { hidden: boolean; rightInset: number };
 }
@@ -36,11 +32,9 @@ export function ConsoleComposerSurface({
   dockInsets,
   sidebarOpen,
   showRight,
-  voiceMode,
   hasTaskConversation,
   hasActiveThread,
   task,
-  voice,
   conversation,
   taskPanel,
 }: ConsoleComposerSurfaceProps): React.JSX.Element {
@@ -52,7 +46,6 @@ export function ConsoleComposerSurface({
       dockInsets={dockInsets}
       sidebarOpen={sidebarOpen}
       showRight={showRight}
-      voiceMode={voiceMode}
       taskOrNoThread={hasTaskConversation || !hasActiveThread}
       hasDocument={conversation.documentTarget != null}
       renderTaskSurface={() => (
@@ -72,7 +65,6 @@ export function ConsoleComposerSurface({
         </>
       )}
       renderDocumentSurface={() => <HarnessComposer {...conversation} />}
-      renderVoiceSurface={() => <VoiceCluster {...voice} />}
       renderConversationSurface={() => <HarnessComposer {...conversation} />}
     />
   );

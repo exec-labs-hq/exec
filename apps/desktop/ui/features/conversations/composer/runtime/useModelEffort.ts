@@ -45,6 +45,15 @@ export function setModelEffort(modelId: string, effort: string): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * The effort a message to this model should carry right now: the one chosen for it, else its own
+ * default, else none. Read at send time, so work that is not sent from a Composer (a spoken request)
+ * carries exactly what the Composer would send for the same model.
+ */
+export function currentModelEffort(model: HarnessModel | null | undefined): string | null {
+  return resolveModelEffort(chosen, model).effort;
+}
+
 export function useModelEffort(model: HarnessModel | null): {
   efforts: readonly HarnessModelEffort[];
   effort: string | null;

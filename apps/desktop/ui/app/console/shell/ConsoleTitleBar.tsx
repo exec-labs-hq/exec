@@ -15,6 +15,7 @@ import {
   SettingsGlyph,
   SidebarToggleGlyph,
   UsageGlyph,
+  VoiceModeGlyph,
 } from '../../../components/icons/index.js';
 
 export interface ConsoleTitleBarProps {
@@ -41,6 +42,9 @@ export interface ConsoleTitleBarProps {
   onOpenUsage: () => void;
   settingsActive: boolean;
   onToggleSettings: () => void;
+  /** Starts a Baymax call, or ends the live one. Omitted when voice input is off, which hides the action. */
+  onToggleVoice?: () => void;
+  voiceLive?: boolean;
   onMouseDown: MouseEventHandler<HTMLElement>;
   onDoubleClick: MouseEventHandler<HTMLElement>;
 }
@@ -68,6 +72,8 @@ export function ConsoleTitleBar({
   onOpenUsage,
   settingsActive,
   onToggleSettings,
+  onToggleVoice,
+  voiceLive = false,
   onMouseDown,
   onDoubleClick,
 }: ConsoleTitleBarProps): React.JSX.Element {
@@ -141,6 +147,19 @@ export function ConsoleTitleBar({
         <AgentActivityChip working={workingAgents} />
         <ResourceChip />
         <KeepAwakeChip workingAgents={workingAgents} />
+        {onToggleVoice !== undefined && (
+          <Tooltip content={voiceLive ? 'End Baymax call' : 'Talk to Baymax'} hasHoverIndication={false}>
+            <button
+              type="button"
+              className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface ${voiceLive ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-primary'}`}
+              aria-label={voiceLive ? 'End Baymax call' : 'Talk to Baymax'}
+              aria-pressed={voiceLive}
+              onClick={onToggleVoice}
+            >
+              <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
+        )}
         <NotificationBell active={notificationsActive} onOpen={onOpenNotifications} />
         <Tooltip content={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} hasHoverIndication={false}>
           <button

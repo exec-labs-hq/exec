@@ -79,6 +79,23 @@ impl HarnessHostBridge {
             .contains_key(session_id)
     }
 
+    /// Every conversation the Host is running a turn for right now.
+    pub fn active_turn_session_ids(&self) -> Vec<String> {
+        self.shared
+            .active_turns
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    /// What the Host's own terminal turn event does, for tests that script a finished turn.
+    #[cfg(test)]
+    pub(crate) fn end_turn_for_test(&self, session_id: &str) {
+        self.shared.active_turns.lock().unwrap().remove(session_id);
+    }
+
     /// Ask every active native turn to stop when the shared store has made no
     /// progress for the bounded stall interval. Requests use the priority lane
     /// and remain session-scoped; one failed interrupt does not block the rest.

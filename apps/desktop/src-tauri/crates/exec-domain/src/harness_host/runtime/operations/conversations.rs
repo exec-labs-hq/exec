@@ -1,6 +1,7 @@
 //! conversations operation bodies.
 
 use super::super::*;
+use crate::store::ledger::{DigestPage, DigestQuery};
 
 pub async fn harness_thread_conversation_page(
     runtime: Arc<HarnessHostRuntime>,
@@ -41,6 +42,29 @@ pub async fn harness_thread_current_conversations(
     let store = runtime.store.clone();
     run_ledger(move || {
         store.conversation_list_items_for_sessions(&user_id, &thread_id, &session_ids)
+    })
+    .await
+}
+
+/// What the voice may say about recent chats: derived from the ledger, so it covers typed and spoken
+/// requests alike and survives a restart. What is running comes from the Host's own record of active
+/// turns, the same one the busy guard uses, so "working" is never claimed for a turn nothing is running.
+pub async fn harness_voice_task_digest(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    about: Option<String>,
+) -> Result<DigestPage, ServiceError> {
+    let running = runtime.conversations_with_active_turn(&user_id);
+    let store = runtime.store.clone();
+    let now = chrono::Utc::now().timestamp();
+    run_ledger(move || {
+        store.recent_task_digests(DigestQuery {
+            user_id: &user_id,
+            about: about.as_deref(),
+            limit: 6,
+            now,
+            running_conversations: &running,
+        })
     })
     .await
 }

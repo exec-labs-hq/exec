@@ -18,9 +18,8 @@ test('a document request keeps its progress and actions while a task conversatio
   const open = vi.fn();
   const props = {
     active: true, dockRef: createRef(), dockInsets: { left: 0, right: 0 },
-    sidebarOpen: false, showRight: false, voiceMode: false, hasTaskConversation: true, hasActiveThread: true,
+    sidebarOpen: false, showRight: false, hasTaskConversation: true, hasActiveThread: true,
     task: { scopeId: null, runtime: {} },
-    voice: {},
     conversation: {
       focusRequest: 7,
       draftContextId: 'task-chat', draftRequest: { id: 1, targetTabId: 'task-chat', text: 'Explore this project' },

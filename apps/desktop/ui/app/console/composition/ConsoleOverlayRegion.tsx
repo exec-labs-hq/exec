@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
 import { SettingsOverlay, routeForSettingsTab, settingsTabForRoute } from '../../../features/settings/public.js';
-import { VoiceErrorGate } from '../../../features/voice/public.js';
+import { VoiceCallPillContainer, VoiceErrorGate } from '../../../features/voice/public.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
@@ -35,9 +35,33 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
       <VoiceErrorGate
         sessionState={voice.status.sessionState}
         error={voice.status.error}
+        endFailed={voice.status.error?.kind === 'voice_end_failed'}
+        onEnd={voice.actions.end}
         voiceUnavailable={voice.status.unavailable}
         onRetryVoice={voice.actions.retry}
         onOpenSettings={openVoiceSettings}
+      />
+      <VoiceCallPillContainer
+        sessionState={voice.status.sessionState}
+        muted={voice.status.muted}
+        errorKind={voice.status.error?.kind ?? null}
+        destination={ports.composer.voiceDestination.destination}
+        projects={ports.composer.voiceDestination.projects}
+        open={ports.composer.voiceDestination.open}
+        openChatAgent={ports.composer.voiceDestination.openChatAgent}
+        agentPick={ports.composer.voiceDestination.agentPick}
+        tasksAgent={ports.composer.voiceDestination.tasksAgent}
+        lesson={ports.composer.lesson.progress}
+        sidebarOpen={ports.workspace?.sidebarOpen ?? true}
+        {...(ports.workspace ? { onExpandSidebar: () => ports.workspace.showSidePanel('left', true) } : {})}
+        overlayCovered={Boolean((routeState.isSettingsRoute && !coreUnavailable) || coreUnavailable || coreRecovering || coreIncompatible)}
+        onStopLesson={ports.composer.lesson.stop}
+        onChooseDestination={ports.composer.voiceDestination.chooseDestination}
+        onChooseAgent={ports.composer.voiceDestination.pickAgent}
+        loadModels={ports.composer.voiceDestination.loadModels}
+        onOpenConsole={ports.composer.voiceDestination.openRequest}
+        onMuteChange={voice.actions.setMuted}
+        onEnd={voice.actions.end}
       />
     </>
   );

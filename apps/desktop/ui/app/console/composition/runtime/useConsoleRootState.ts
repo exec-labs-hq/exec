@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
 import type { createHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
+import { spokenRepliesEnabled } from '../../../../platform/tauri/voice-settings.js';
 import { useVoiceRuntime } from '../../../../features/voice/public.js';
 import { useHarnessStorageHealth } from '../../../../features/conversations/public.js';
 import { useTaskState } from '../../../../features/tasks/public.js';
@@ -45,9 +46,12 @@ export function useConsoleRootState() {
   const [conversationSyncFailed, setConversationSyncFailed] = useState(false);
   const [conversationRetry, setConversationRetry] = useState(0);
   const voice = useVoiceRuntime({
-    onLiveSession: () => setRouteDirect((currentRoute) => (
-      currentRoute === 'home' ? 'live' : currentRoute
-    )),
+    // Dictation types into a chat, so leaving Home shows where the words go. A spoken call keeps the
+    // person where they are: the Task or chat it works in opens when the work starts.
+    onLiveSession: () => {
+      if (spokenRepliesEnabled()) return;
+      setRouteDirect((currentRoute) => (currentRoute === 'home' ? 'live' : currentRoute));
+    },
   });
   const storageHealth = useHarnessStorageHealth();
   const taskRuntimeState = useTaskState();

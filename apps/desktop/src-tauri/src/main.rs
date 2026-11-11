@@ -2,7 +2,7 @@
 //! architecture diagram: one voice host and one coding host.
 //!
 //! ```text
-//!   right Option key ───────┐                               ┌→ overlay (the pill)
+//!   voice keys ─────────────┐                               ┌→ overlay (the pill)
 //!   tray menu ──────────────┼→ VoiceInputBridge ───────────┤   show/hide/resize
 //!   webview invokes ────────┘   ⇄ Voice Input Host          ├→ console    (on demand)
 //!                               │ AppState watch channel
@@ -35,8 +35,8 @@
 //! voice surface that appears only when summoned. Loudness for the pill's
 //! waveform arrives straight from the voice host. The
 //! voice keys are physical and deterministic:
-//! hold right Option to capture, release to send, right Option + right Command
-//! for hands-free, and Escape to end voice.
+//! hold the chosen pair (right Option + right Command by default) to capture, release to
+//! send, and Escape to end voice.
 
 // Hide the console window on Windows release builds; harmless elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -49,6 +49,7 @@ mod mcp_effect;
 mod browser;
 // Computer Use mirror surface, screen capture, and telemetry.
 mod cloud_api;
+mod companion;
 mod composition;
 mod computer;
 mod context;
@@ -61,7 +62,7 @@ mod fs;
 mod notification_activation;
 #[allow(dead_code)]
 mod studio;
-// Modifier-only summon source: macOS right Option key.
+// Modifier-only summon source: a pair of macOS right-hand modifier keys.
 mod harness_host;
 mod hotkey;
 mod instance_lock;
@@ -80,11 +81,17 @@ mod ui_webview;
 mod windows_shell;
 mod workspace_paths;
 // Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
+mod screen;
 mod state;
+#[cfg(test)]
 mod store;
 mod tauri_capabilities;
+mod teach;
 mod usage_sync;
+mod voice_cues;
 mod voice_input;
+mod voice_keys;
+mod voice_settings;
 
 #[cfg(test)]
 mod integration_tests;
@@ -101,13 +108,14 @@ use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, Submen
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Listener, Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
-use tokio::sync::watch;
 
-use context::FocusedApp;
+use hotkey::VoiceKeyTracker;
 use ipc::ErrorEvent;
 use reliability::ServiceError;
 use state::{AppState, Mode, SessionState};
 use voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
+use voice_keys::{spawn_voice_key_source, voice_microphone_granted};
+use voice_settings::voice_input_enabled;
 
 // --- tuning constants ----------------------------------------------------------
 
@@ -117,10 +125,6 @@ use voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
 const VOICE_INPUT_START_ATTEMPTS: u8 = 3;
 const VOICE_INPUT_RETRY_BACKOFF: [Duration; 2] =
     [Duration::from_millis(300), Duration::from_secs(1)];
-
-/// Voice remains compiled but dormant until its process and health model are
-/// repaired independently from coding conversations.
-const VOICE_INPUT_ENABLED: bool = false;
 
 /// "Snooze for the rest of today", approximated as 12 h — std has no local
 /// calendar, and a timezone crate isn't worth adding for a menu item yet.
@@ -197,7 +201,7 @@ impl BridgeSlot {
 
     /// The bridge, or `None` while boot is still running (or after it failed).
     fn get(&self, what: &str) -> Option<Arc<VoiceInputBridge>> {
-        if !VOICE_INPUT_ENABLED {
+        if !voice_input_enabled() {
             return None;
         }
         let bridge = self.bridge.lock().unwrap().clone();
@@ -318,11 +322,7 @@ fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
                         if let Ok(Some(session)) =
                             auth::ensure_or_request_refresh(&app, auth.inner(), 10).await
                         {
-                            bridge.update_auth(
-                                session.token,
-                                session.expires_at,
-                                session.generation,
-                            );
+                            let _ = auth.publish_boot_voice_session(&session, bridge.as_ref());
                         }
                     }
                     spawn_state_pump(app, &bridge);
@@ -572,7 +572,7 @@ fn finish_application_setup(
     // The bridge reports a ready-runtime failure internally. This composition
     // root owns the bounded recovery cycle so transient runtime failures never
     // become user-visible technical errors.
-    if VOICE_INPUT_ENABLED {
+    if voice_input_enabled() {
         let focus_rx = context::spawn_focused_app_watcher();
         let tracker: Arc<Mutex<VoiceKeyTracker>> = Arc::default();
         spawn_voice_key_source(app.clone(), slot.clone(), tracker, focus_rx);
@@ -815,7 +815,7 @@ fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
     // rendered in the console PermsPage.
     // A tray submenu would need that same live feed wired in; hardcoded
     // rows here previously claimed ✓ regardless of the real TCC state.
-    let menu = if VOICE_INPUT_ENABLED {
+    let menu = if voice_input_enabled() {
         let wake_item = MenuItemBuilder::with_id("wake", "Start voice").build(app)?;
         let handsfree_item =
             MenuItemBuilder::with_id("handsfree", "Start hands-free").build(app)?;
@@ -844,7 +844,7 @@ fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id("exec-tray")
         .menu(&menu)
         .show_menu_on_left_click(true)
-        .tooltip(if VOICE_INPUT_ENABLED {
+        .tooltip(if voice_input_enabled() {
             "Exec - voice agent"
         } else {
             "Exec"
@@ -898,209 +898,6 @@ fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
     };
     tray.build(app)?;
     Ok(())
-}
-
-// --- voice-key ceremony ----------------------------------------------------------
-
-#[derive(Default)]
-struct VoiceKeyTracker {
-    /// True only when the current right Option press opened push-to-talk.
-    ptt_active: bool,
-    /// True while a direct microphone permission read is in flight. The key-up
-    /// path clears this so a late read can never start capture after release.
-    ptt_pending: bool,
-}
-
-/// Wire physical voice keys into deterministic commands:
-/// right Option down/up = push-to-talk start/stop, right Option + right Command
-/// = hands-free, Escape = end/cancel.
-fn spawn_voice_key_source(
-    app: AppHandle,
-    slot: Arc<BridgeSlot>,
-    tracker: Arc<Mutex<VoiceKeyTracker>>,
-    focus_rx: watch::Receiver<Option<FocusedApp>>,
-) {
-    let ptt_down = {
-        let app = app.clone();
-        let slot = slot.clone();
-        let tracker = tracker.clone();
-        let focus_rx = focus_rx.clone();
-        move || {
-            eprintln!("[hotkey] ptt down");
-            if let Some(session) = slot.get("right Option") {
-                on_ptt_down(&app, &session, &tracker, &focus_rx);
-            }
-        }
-    };
-    let ptt_up = {
-        let slot = slot.clone();
-        let tracker = tracker.clone();
-        move || {
-            eprintln!("[hotkey] ptt up");
-            if let Some(session) = slot.get("right Option release") {
-                on_ptt_up(&session, &tracker);
-            }
-        }
-    };
-    let handsfree = {
-        let app = app.clone();
-        let slot = slot.clone();
-        let tracker = tracker.clone();
-        let focus_rx = focus_rx.clone();
-        move || {
-            eprintln!("[hotkey] handsfree start");
-            if let Some(session) = slot.get("right Option + right Command") {
-                on_handsfree_start(&app, &session, &tracker, &focus_rx);
-            }
-        }
-    };
-    let escape = move || {
-        eprintln!("[hotkey] escape end");
-        if let Some(session) = slot.get("escape") {
-            {
-                let mut t = tracker.lock().unwrap();
-                t.ptt_active = false;
-                t.ptt_pending = false;
-            }
-            let s = session.clone();
-            tauri::async_runtime::spawn(async move { s.end_session().await });
-        }
-    };
-    hotkey::spawn_fn_key_listener(ptt_down, ptt_up, handsfree, escape);
-}
-
-fn on_ptt_down(
-    app: &AppHandle,
-    session: &Arc<VoiceInputBridge>,
-    tracker: &Arc<Mutex<VoiceKeyTracker>>,
-    focus_rx: &watch::Receiver<Option<FocusedApp>>,
-) {
-    // Inside Exec, voice belongs to the session UI. A system-wide key firing
-    // here would start a second, competing capture while the user is typing.
-    if exec_is_frontmost() {
-        return;
-    }
-    if context::is_sensitive_context(&focus_rx.borrow()) {
-        eprintln!("[hotkey] ptt suppressed: sensitive app in focus");
-        return;
-    }
-    {
-        let mut t = tracker.lock().unwrap();
-        if t.ptt_active || t.ptt_pending {
-            return;
-        }
-        t.ptt_pending = true;
-    }
-    let app = app.clone();
-    let s = session.clone();
-    let tracker = tracker.clone();
-    tauri::async_runtime::spawn(async move {
-        if !voice_microphone_granted(&app).await {
-            tracker.lock().unwrap().ptt_pending = false;
-            return;
-        }
-        let should_start = {
-            let mut t = tracker.lock().unwrap();
-            if !t.ptt_pending {
-                false
-            } else {
-                t.ptt_pending = false;
-                t.ptt_active = true;
-                true
-            }
-        };
-        if should_start {
-            s.ptt_start().await;
-        }
-    });
-}
-
-fn on_ptt_up(session: &Arc<VoiceInputBridge>, tracker: &Arc<Mutex<VoiceKeyTracker>>) {
-    let should_stop = {
-        let mut t = tracker.lock().unwrap();
-        if t.ptt_pending {
-            t.ptt_pending = false;
-            false
-        } else {
-            let active = t.ptt_active;
-            t.ptt_active = false;
-            active
-        }
-    };
-    if should_stop {
-        let s = session.clone();
-        tauri::async_runtime::spawn(async move { s.ptt_stop().await });
-    }
-}
-
-fn on_handsfree_start(
-    app: &AppHandle,
-    session: &Arc<VoiceInputBridge>,
-    tracker: &Arc<Mutex<VoiceKeyTracker>>,
-    focus_rx: &watch::Receiver<Option<FocusedApp>>,
-) {
-    // Same rule as push-to-talk: the global chord is for outside Exec only.
-    if exec_is_frontmost() {
-        return;
-    }
-    if context::is_sensitive_context(&focus_rx.borrow()) {
-        eprintln!("[hotkey] handsfree suppressed: sensitive app in focus");
-        return;
-    }
-    {
-        let mut t = tracker.lock().unwrap();
-        t.ptt_active = false;
-    }
-    let app = app.clone();
-    let s = session.clone();
-    tauri::async_runtime::spawn(async move {
-        if voice_microphone_granted(&app).await {
-            s.lock_handsfree().await;
-        }
-    });
-}
-
-/// Check the microphone grant at the Voice admission boundary.
-///
-/// This is deliberately separate from whether the Voice Input Host or an audio
-/// device is healthy. A granted macOS permission cannot make a broken engine
-/// healthy, and an engine failure cannot change the macOS permission row.
-async fn voice_microphone_granted(app: &AppHandle) -> bool {
-    let state = tauri::async_runtime::spawn_blocking(|| permissions::snapshot().microphone)
-        .await
-        .unwrap_or(permissions::PermissionState::Unknown);
-    match state {
-        permissions::PermissionState::Granted => true,
-        permissions::PermissionState::NotGranted => {
-            ipc::emit_all(
-                app,
-                ipc::EV_ERROR,
-                ErrorEvent {
-                    kind: "microphone_permission".into(),
-                    message: "Microphone access is not granted. Open Permissions to allow it."
-                        .into(),
-                    fix_deeplink: None,
-                    transient: false,
-                },
-            );
-            false
-        }
-        permissions::PermissionState::Unknown => {
-            ipc::emit_all(
-                app,
-                ipc::EV_ERROR,
-                ErrorEvent {
-                    kind: "microphone_permission".into(),
-                    message:
-                        "Exec couldn't verify microphone access. Open Permissions and try again."
-                            .into(),
-                    fix_deeplink: None,
-                    transient: false,
-                },
-            );
-            false
-        }
-    }
 }
 
 // --- background pumps -------------------------------------------------------------
@@ -1188,26 +985,6 @@ fn monotonic_millis() -> u64 {
     (EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64).saturating_add(1)
 }
 
-/// Is any Exec window frontmost right now?
-///
-/// Read from the voice-key worker and the overlay poser, both of which need the
-/// answer in a context where blocking is not acceptable. Asking the window for
-/// it instead (`WebviewWindow::is_focused`) posts a message to the main thread
-/// and blocks on the reply, which is what previously let macOS time out the
-/// event tap and abort the process.
-///
-/// Written only from `WindowEvent::Focused`, which the main thread delivers for
-/// every Exec window.
-static EXEC_FRONTMOST: AtomicBool = AtomicBool::new(false);
-
-/// True while any Exec window owns focus.
-///
-/// This is the one gate that keeps the global voice keys out of Exec itself:
-/// inside the app, voice belongs to the session UI, not to a system-wide hotkey.
-pub(crate) fn exec_is_frontmost() -> bool {
-    EXEC_FRONTMOST.load(Ordering::Acquire)
-}
-
 /// Show the Exec Console control center, optionally navigating after the webview is
 /// visible. This is not a session handoff: Exec Console visibility and pill visibility
 /// are independent surfaces.
@@ -1220,6 +997,7 @@ pub(crate) fn show_exec_console_window(app: &AppHandle, page: Option<String>, fo
         return true;
     }
     foreground_app_for_window(app);
+    let _ = console.unminimize();
     let _ = console.show();
     if focus && !qa::isolated() {
         let _ = console.set_focus();
@@ -1242,9 +1020,6 @@ fn show_exec_console_then_collapse_pill(app: &AppHandle) {
 /// TODO(displays): tauri has no display-added/removed event; full multi-
 /// display reactivity needs a native observer later.
 fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
-    if let WindowEvent::Focused(focused) = event {
-        EXEC_FRONTMOST.store(*focused, Ordering::Release);
-    }
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
@@ -1375,7 +1150,7 @@ async fn cancel(
     Ok(session.cancel_capture().await)
 }
 
-/// Enter Mode 2 directly (UI/tray equivalent of the hands-free chord).
+/// Enter Mode 2 directly (click-based surfaces: the tray and the in-app voice button).
 /// Routing: Voice Input Host `handsfree_start`, 1:1.
 #[tauri::command(rename_all = "snake_case")]
 async fn lock_handsfree(
@@ -1456,52 +1231,38 @@ async fn collapse_to_pill(app: AppHandle) -> Result<(), String> {
 #[tauri::command(rename_all = "snake_case")]
 async fn bind_voice_conversation(
     slot: tauri::State<'_, Arc<BridgeSlot>>,
-    store: tauri::State<'_, Arc<store::Store>>,
     auth: tauri::State<'_, Arc<auth::AuthService>>,
-    conversation_id: String,
+    voice_settings: tauri::State<'_, Arc<voice_settings::VoiceSettingsState>>,
+    conversation_id: Option<String>,
 ) -> Result<WriteAcceptance, String> {
-    let user_id = auth
-        .current_user_id()
+    auth.current_user_id()
         .ok_or_else(|| "signed_out".to_string())?;
     let Some(bridge) = slot.get("bind_voice_conversation") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    let (realtime_model, realtime_voice) = resolve_voice_model_profile(&store, &user_id)?;
+    // The person's own pick in Settings wins over the environment. The saved model profile lives
+    // with the core service, which the shell does not read from here.
+    let preferences = voice_settings.get();
+    let realtime_voice = preferences
+        .voice
+        .or_else(|| non_empty_env("EXEC_REALTIME_VOICE"));
     Ok(bridge
-        .bind_conversation(conversation_id, realtime_model, realtime_voice)
+        .bind_conversation(
+            conversation_id,
+            non_empty_env("EXEC_REALTIME_MODEL"),
+            realtime_voice,
+            preferences.spoken_replies,
+        )
         .await)
 }
 
-fn resolve_voice_model_profile(
-    store: &store::Store,
-    user_id: &str,
-) -> Result<(Option<String>, Option<String>), String> {
-    let env_model = non_empty_env("EXEC_REALTIME_MODEL");
-    let env_voice = non_empty_env("EXEC_REALTIME_VOICE");
-    let Some(profile) = store.default_model_profile(user_id, "voice")? else {
-        return Ok((env_model, env_voice));
-    };
-    let model = non_empty(profile.model_id).or(env_model);
-    let voice = serde_json::from_str::<serde_json::Value>(&profile.params_json)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("voice")
-                .and_then(|voice| voice.as_str())
-                .map(str::to_string)
-        })
-        .and_then(non_empty)
-        .or(env_voice);
-    Ok((model, voice))
+fn non_empty_env(key: &str) -> Option<String> {
+    std::env::var(key).ok().and_then(non_empty)
 }
 
 fn non_empty(value: String) -> Option<String> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
-}
-
-fn non_empty_env(key: &str) -> Option<String> {
-    std::env::var(key).ok().and_then(non_empty)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1611,7 +1372,7 @@ fn get_service_health(
         message,
         retryable,
     };
-    if !VOICE_INPUT_ENABLED {
+    if !voice_input_enabled() {
         return vec![core];
     }
     match slot.bridge.lock().unwrap().as_ref() {

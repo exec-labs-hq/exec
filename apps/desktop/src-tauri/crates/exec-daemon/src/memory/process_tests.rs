@@ -15,23 +15,33 @@ async fn unit_child_launch_isolates_notes_and_home_without_changing_owner_argume
     .unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
     let supervisor = Arc::new(
-        MemorySupervisor::with_config(root.path(), binary, Duration::from_secs(3)).unwrap(),
+        // Readiness is not under test: the child never reports healthy, so a long budget keeps the
+        // supervisor from killing it while this test is still observing its arguments.
+        MemorySupervisor::with_config(root.path(), binary, Duration::from_secs(20)).unwrap(),
     );
     let start = tokio::spawn({
         let supervisor = supervisor.clone();
         async move { supervisor.start().await }
     });
     let recorded = root.path().join("memory/arguments");
-    tokio::time::timeout(Duration::from_secs(4), async {
+    // Fail with the supervisor's own error if the launch ends before the child publishes anything,
+    // instead of timing out blind on a file that can no longer appear.
+    tokio::time::timeout(Duration::from_secs(30), async {
         while !recorded.exists() {
+            assert!(
+                !start.is_finished(),
+                "memory launch ended before the child recorded its arguments"
+            );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .unwrap();
+    .expect("child never recorded its arguments");
     let arguments = fs::read_to_string(recorded).unwrap();
     supervisor.stop();
-    let _ = start.await.unwrap();
+    // Readiness never completes for this fake child; the launch is abandoned, not waited out.
+    start.abort();
+    let _ = start.await;
     let args = arguments.lines().collect::<Vec<_>>();
     assert_eq!(args[0], "--data-dir");
     assert_eq!(args[2], "--owner-token");

@@ -80,6 +80,7 @@ export interface RealtimeSessionRecord {
   voice: string;
   surface: 'console' | 'ambient';
   startedAt: number;
+  authGeneration?: number;
 }
 
 export type RolloverReason = 'secret_expiry' | 'context_limit' | 'transport_lost' | 'shutdown';
@@ -108,6 +109,8 @@ export class RealtimeSessionManager {
   private handlers: RealtimeHostHandlers = {};
   private currentHost: RealtimeHost | null = null;
   private currentId: string | null = null;
+  private closing = false;
+  private opening: Promise<void> | null = null;
   /** How many model inference-eliciting calls the manager itself made during
    * rollover. Must stay zero: rollover restores context, it does not prompt. */
   modelCallsDuringRollover = 0;
@@ -139,6 +142,7 @@ export class RealtimeSessionManager {
     const previousHost = this.currentHost;
     // Rebuild the seed before tearing down, from durable state only.
     const state = await this.deps.loadState();
+    if (this.closing) return;
     const snapshot = buildRolloverSnapshot(state);
 
     if (previous) this.deps.onSessionEnded(previous, reason);
@@ -151,16 +155,29 @@ export class RealtimeSessionManager {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
+    await this.opening?.catch(() => undefined);
     if (this.currentId) this.deps.onSessionEnded(this.currentId, 'shutdown');
     await this.currentHost?.close();
     this.currentHost = null;
     this.currentId = null;
   }
 
-  private async open(predecessorId: string | null): Promise<void> {
+  private open(predecessorId: string | null): Promise<void> {
+    const opening = this.openOnce(predecessorId);
+    this.opening = opening;
+    return opening.finally(() => { if (this.opening === opening) this.opening = null; });
+  }
+
+  private async openOnce(predecessorId: string | null): Promise<void> {
+    if (this.closing) return;
     const id = this.deps.newId();
     const host = this.deps.makeHost();
     await host.connect(this.handlers);
+    if (this.closing) {
+      await host.close();
+      return;
+    }
     this.currentHost = host;
     this.currentId = id;
     this.deps.onSessionStarted({

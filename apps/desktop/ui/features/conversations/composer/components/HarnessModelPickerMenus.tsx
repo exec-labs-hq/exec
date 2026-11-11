@@ -1,24 +1,59 @@
+import type { CSSProperties, Ref } from 'react';
+
 import { CheckGlyph } from '../../../../components/icons/index.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { PickerMenuSkeleton } from '../../../../components/skeletons/index.js';
 import { HarnessIcon } from '../../../agents/public.js';
+import type { HarnessInventoryItem } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import type { HarnessModelPickerProps } from '../model/harness-model-picker.js';
 import { useFloatingPosition } from './useFloatingPosition.js';
 
 type HarnessMenuProps = Pick<
   HarnessModelPickerProps,
   | 'harnessId'
-  | 'inventory'
   | 'inventoryLoading'
   | 'onHarnessChange'
-  | 'onOpenAgentSettings'
   | 'onPickerChange'
   | 'onTerminalAgentChange'
   | 'terminalAgent'
   | 'terminalAgents'
->;
+> & {
+  /** Only the name and id of an agent are drawn. */
+  inventory: ReadonlyArray<Pick<HarnessInventoryItem, 'harnessId' | 'displayName'>>;
+  /** Absent where there is no settings page to open (the call pill), which also drops the footer. */
+  onOpenAgentSettings?: () => void;
+};
+
+/** Where a panel sits and how tall it may grow. The prompt box floats it; the call pill places it itself. */
+interface PanelPlacement {
+  panelRef?: Ref<HTMLDivElement>;
+  style?: CSSProperties;
+  className?: string;
+}
 
 export function HarnessPickerMenu({
+  placement: preferredPlacement = 'top',
+  ...props
+}: HarnessMenuProps & { placement?: 'top' | 'bottom' }): React.JSX.Element {
+  const { floatingRef, placement, alignRight, maxHeight } = useFloatingPosition({
+    preferredPlacement,
+    maxAllowedHeight: 280,
+    menuWidth: 240,
+  });
+  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)]' : 'bottom-[calc(100%+6px)]';
+  const alignClass = alignRight ? 'right-0' : 'left-0';
+  return (
+    <HarnessPickerPanel
+      {...props}
+      panelRef={floatingRef}
+      style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
+      className={`absolute ${positionClass} ${alignClass} z-40`}
+    />
+  );
+}
+
+/** The agent list itself. The prompt box and the call pill both draw it. */
+export function HarnessPickerPanel({
   harnessId,
   inventory,
   inventoryLoading = false,
@@ -28,26 +63,20 @@ export function HarnessPickerMenu({
   onTerminalAgentChange,
   terminalAgent,
   terminalAgents = [],
-  placement: preferredPlacement = 'top',
-}: HarnessMenuProps & { placement?: 'top' | 'bottom' }): React.JSX.Element {
-  const { floatingRef, placement, alignRight, maxHeight } = useFloatingPosition({
-    preferredPlacement,
-    maxAllowedHeight: 280,
-    menuWidth: 240,
-  });
+  panelRef,
+  style,
+  className = '',
+}: HarnessMenuProps & PanelPlacement): React.JSX.Element {
   const showsSections = inventory.length > 0 && terminalAgents.length > 0;
-  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)]' : 'bottom-[calc(100%+6px)]';
-  const alignClass = alignRight ? 'right-0' : 'left-0';
-
   return (
     <div
-      ref={floatingRef}
+      ref={panelRef}
       role="listbox"
       aria-label="Choose coding agent"
-      style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
-      className={`absolute ${positionClass} ${alignClass} z-40 flex w-60 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating`}
+      style={style}
+      className={`flex w-60 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating ${className}`}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
       {inventoryLoading && inventory.length === 0 && terminalAgents.length === 0 ? (
         <PickerMenuSkeleton count={3} />
       ) : (
@@ -60,7 +89,7 @@ export function HarnessPickerMenu({
               role="option"
               aria-selected={!terminalAgent && item.harnessId === harnessId}
               onClick={() => { onHarnessChange(item.harnessId); onPickerChange(null); }}
-              className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (!terminalAgent && item.harnessId === harnessId ? 'bg-muted text-foreground' : 'text-foreground')}
+              className={'flex h-8 w-full items-center gap-2 rounded-compact-control px-2.5 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (!terminalAgent && item.harnessId === harnessId ? 'bg-muted text-foreground' : 'text-foreground')}
             >
               <HarnessIcon harnessId={item.harnessId} label="" />
               <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
@@ -75,7 +104,7 @@ export function HarnessPickerMenu({
               role="option"
               aria-selected={agent.id === terminalAgent?.id}
               onClick={() => { onTerminalAgentChange?.(agent); onPickerChange(null); }}
-              className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (agent.id === terminalAgent?.id ? 'bg-muted text-foreground' : 'text-foreground')}
+              className={'flex h-8 w-full items-center gap-2 rounded-compact-control px-2.5 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (agent.id === terminalAgent?.id ? 'bg-muted text-foreground' : 'text-foreground')}
             >
               <HarnessIcon harnessId={agent.icon} label="" />
               <span className="min-w-0 flex-1 truncate">{agent.name}</span>
@@ -85,20 +114,53 @@ export function HarnessPickerMenu({
         </>
       )}
       </div>
-      <div className="shrink-0 border-t border-border p-1">
-        <button
-          type="button"
-          onClick={() => { onPickerChange(null); onOpenAgentSettings(); }}
-          className="flex h-7 w-full items-center rounded-sm px-2 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
-        >
-          Manage agents
-        </button>
-      </div>
+      {onOpenAgentSettings && (
+        <div className="shrink-0 border-t border-border p-1">
+          <button
+            type="button"
+            onClick={() => { onPickerChange(null); onOpenAgentSettings(); }}
+            className="flex h-7 w-full items-center rounded-sm px-2 text-left type-caption text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
+          >
+            Manage agents
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
+type ModelMenuProps = Pick<
+  HarnessModelPickerProps,
+  'modelsLoadFailed' | 'modelsLoading' | 'onModelChange' | 'onPickerChange' | 'onRetryModels'
+> & {
+  effectiveModelId: string | null;
+  modelsForMenu: ReadonlyArray<{ id: string; displayName: string; isDefault?: boolean }>;
+  onBack?: () => void;
+};
+
 export function ModelPickerMenu({
+  placement: preferredPlacement = 'top',
+  ...props
+}: ModelMenuProps & { placement?: 'top' | 'bottom' }): React.JSX.Element {
+  const { floatingRef, placement, alignRight, maxHeight } = useFloatingPosition({
+    preferredPlacement,
+    maxAllowedHeight: 340,
+    menuWidth: 256,
+  });
+  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)]' : 'bottom-[calc(100%+6px)]';
+  const alignClass = alignRight ? 'right-0' : 'left-0';
+  return (
+    <ModelPickerPanel
+      {...props}
+      panelRef={floatingRef}
+      style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
+      className={`absolute ${positionClass} ${alignClass} z-40`}
+    />
+  );
+}
+
+/** The model list itself. The prompt box and the call pill both draw it. */
+export function ModelPickerPanel({
   effectiveModelId,
   modelsForMenu,
   modelsLoadFailed = false,
@@ -106,35 +168,21 @@ export function ModelPickerMenu({
   onModelChange,
   onPickerChange,
   onRetryModels,
-  placement: preferredPlacement = 'top',
   onBack,
-}: Pick<
-  HarnessModelPickerProps,
-  'modelsLoadFailed' | 'modelsLoading' | 'onModelChange' | 'onPickerChange' | 'onRetryModels'
-> & {
-  effectiveModelId: string | null;
-  modelsForMenu: ReadonlyArray<{ id: string; displayName: string; isDefault?: boolean }>;
-  placement?: 'top' | 'bottom';
-  onBack?: () => void;
-}): React.JSX.Element {
-  const { floatingRef, placement, alignRight, maxHeight } = useFloatingPosition({
-    preferredPlacement,
-    maxAllowedHeight: 340,
-    menuWidth: 256,
-  });
+  panelRef,
+  style,
+  className = '',
+}: ModelMenuProps & PanelPlacement): React.JSX.Element {
   const hasExplicitDefault = modelsForMenu.some((m) => m.isDefault);
-  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)]' : 'bottom-[calc(100%+6px)]';
-  const alignClass = alignRight ? 'right-0' : 'left-0';
-
   return (
     <div
-      ref={floatingRef}
+      ref={panelRef}
       role="listbox"
       aria-label="Choose model"
-      style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
-      className={`absolute ${positionClass} ${alignClass} z-40 flex w-64 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating select-none`}
+      style={style}
+      className={`flex w-64 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating select-none ${className}`}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
       {onBack && (
         <div className="flex items-center px-2 pt-1 pb-1.5 type-hint font-medium">
           <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-sm text-primary interactive-surface hover:opacity-85">
@@ -153,7 +201,7 @@ export function ModelPickerMenu({
             role="option"
             aria-selected={isSelected}
             onClick={() => { onModelChange(model.id); onPickerChange(null); }}
-            className={'group flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left type-caption transition-colors duration-(--duration-fast) ' + (isSelected ? 'bg-accent text-foreground' : 'text-foreground interactive-surface')}
+            className={'group flex w-full items-center justify-between rounded-compact-control px-2.5 py-1.5 text-left type-caption transition-colors duration-(--duration-fast) ' + (isSelected ? 'bg-accent text-foreground' : 'text-foreground interactive-surface')}
           >
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium leading-snug">
@@ -189,6 +237,7 @@ export function ModelPickerMenu({
     </div>
   );
 }
+
 
 function SectionLabel({ children }: { children: string }): React.JSX.Element {
   return <p className="px-2 pb-0.5 pt-1.5 type-hint normal-case tracking-normal text-muted-foreground">{children}</p>;

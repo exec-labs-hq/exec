@@ -65,6 +65,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_thread_current_conversations', area: 'harness', lane: 'unary' },
   { name: 'harness_thread_restore', area: 'harness', lane: 'unary' },
   { name: 'harness_transcript_integrity', area: 'harness', lane: 'unary' },
+  { name: 'harness_voice_task_digest', area: 'harness', lane: 'unary' },
   { name: 'library_list_files', area: 'filesystem', lane: 'unary' },
   { name: 'library_list_generations', area: 'filesystem', lane: 'unary' },
   { name: 'load_tasks', area: 'tasks', lane: 'unary' },
@@ -221,10 +222,16 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'terminal_agent_set_executable', area: 'terminal_agents', lane: 'unary' },
   { name: 'terminal_agent_test_draft', area: 'terminal_agents', lane: 'unary' },
   { name: 'trash_workspace_entry', area: 'filesystem', lane: 'unary' },
+  { name: 'usage_outbox_next', area: 'store', lane: 'unary' },
+  { name: 'usage_outbox_settle', area: 'store', lane: 'unary' },
   { name: 'user_mcp_server_list', area: 'user_mcp_servers', lane: 'unary' },
   { name: 'user_mcp_server_remove', area: 'user_mcp_servers', lane: 'unary' },
   { name: 'user_mcp_server_reset', area: 'user_mcp_servers', lane: 'unary' },
   { name: 'user_mcp_server_upsert', area: 'user_mcp_servers', lane: 'unary' },
+  { name: 'voice_project_agent_clear', area: 'store', lane: 'unary' },
+  { name: 'voice_project_agent_get', area: 'store', lane: 'unary' },
+  { name: 'voice_project_agent_set', area: 'store', lane: 'unary' },
+  { name: 'voice_realtime_record', area: 'store', lane: 'unary' },
   { name: 'write_file', area: 'filesystem', lane: 'unary' },
 ] as const;
 
@@ -294,6 +301,7 @@ export type CoreOperationName =
   | 'harness_thread_current_conversations'
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
+  | 'harness_voice_task_digest'
   | 'library_list_files'
   | 'library_list_generations'
   | 'load_tasks'
@@ -450,10 +458,16 @@ export type CoreOperationName =
   | 'terminal_agent_set_executable'
   | 'terminal_agent_test_draft'
   | 'trash_workspace_entry'
+  | 'usage_outbox_next'
+  | 'usage_outbox_settle'
   | 'user_mcp_server_list'
   | 'user_mcp_server_remove'
   | 'user_mcp_server_reset'
   | 'user_mcp_server_upsert'
+  | 'voice_project_agent_clear'
+  | 'voice_project_agent_get'
+  | 'voice_project_agent_set'
+  | 'voice_realtime_record'
   | 'write_file'
 ;
 
@@ -512,6 +526,7 @@ export type UnaryOperationName =
   | 'harness_thread_current_conversations'
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
+  | 'harness_voice_task_digest'
   | 'library_list_files'
   | 'library_list_generations'
   | 'load_tasks'
@@ -656,10 +671,16 @@ export type UnaryOperationName =
   | 'terminal_agent_set_executable'
   | 'terminal_agent_test_draft'
   | 'trash_workspace_entry'
+  | 'usage_outbox_next'
+  | 'usage_outbox_settle'
   | 'user_mcp_server_list'
   | 'user_mcp_server_remove'
   | 'user_mcp_server_reset'
   | 'user_mcp_server_upsert'
+  | 'voice_project_agent_clear'
+  | 'voice_project_agent_get'
+  | 'voice_project_agent_set'
+  | 'voice_realtime_record'
   | 'write_file'
 ;
 

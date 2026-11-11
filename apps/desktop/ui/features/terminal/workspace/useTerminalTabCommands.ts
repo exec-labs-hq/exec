@@ -14,6 +14,7 @@ type TerminalAgent = {
 
 interface UseTerminalTabCommandsOptions {
   activeThread: Thread | null;
+  stageWorkspaceTabsForThread?: (threadId: string, update: (state: WorkspaceTabsState) => WorkspaceTabsState) => void;
   setRouteDirect: (route: string) => void;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
   workspaceTabs: WorkspaceTabsState;
@@ -22,10 +23,12 @@ interface UseTerminalTabCommandsOptions {
 /** Opens shell and agent tabs without duplicating terminal-session ownership. */
 export function useTerminalTabCommands({
   activeThread,
+  stageWorkspaceTabsForThread,
   setRouteDirect,
   setWorkspaceTabs,
   workspaceTabs,
 }: UseTerminalTabCommandsOptions): {
+  stageFreshTerminalAgentTab: (thread: Pick<Thread, 'id' | 'worktreePath'>, agent: TerminalAgent, prompt?: string) => { threadId: string; slotId: string };
   createTerminalAgentTab: (agentId: string, agentName: string, icon: string) => void;
   createTerminalTab: () => void;
   openTerminalAgentTab: (
@@ -111,5 +114,21 @@ export function useTerminalTabCommands({
     return { threadId: thread.id, slotId };
   }, [setRouteDirect, setWorkspaceTabs]);
 
-  return { createTerminalAgentTab, createTerminalTab, openFreshTerminalAgentTab, openTerminalAgentTab };
+  const stageFreshTerminalAgentTab = useCallback((
+    thread: Pick<Thread, 'id' | 'worktreePath'>, agent: TerminalAgent, prompt?: string,
+  ): { threadId: string; slotId: string } => {
+    if (!stageWorkspaceTabsForThread) throw new Error('This project is no longer open.');
+    const slotId = createTerminalSessionId();
+    stageWorkspaceTabsForThread(thread.id, current => {
+      const staged = openTerminalTab(current, {
+        slotId, title: nextTerminalAgentTitle(current, agent.name), threadId: thread.id, cwd: thread.worktreePath,
+        launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon, prompt },
+      }, { activate: current.activeId === '' });
+      return { ...staged, tabs: staged.tabs.map(tab => tab.kind === 'terminal' && tab.slotId === slotId
+        ? { ...tab, startOnRetain: true } : tab) };
+    });
+    return { threadId: thread.id, slotId };
+  }, [stageWorkspaceTabsForThread]);
+
+  return { createTerminalAgentTab, createTerminalTab, openFreshTerminalAgentTab, openTerminalAgentTab, stageFreshTerminalAgentTab };
 }

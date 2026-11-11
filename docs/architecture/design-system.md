@@ -236,7 +236,7 @@ grep -rn 'shadow-xl\|shadow-2xl' apps/desktop/ui/ --include='*.tsx' | grep -v no
 grep -rn 'bg-\[#\|text-\[#\|border-\[#' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'AuthHero'
 
 # Find raw rgba violations
-grep -rn 'rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'VoiceCluster\|Composer'
+grep -rn 'rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'Composer'
 
 # Find raw duration violations
 grep -rn 'duration-[0-9]' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules

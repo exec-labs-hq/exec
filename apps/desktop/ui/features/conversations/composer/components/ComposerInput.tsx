@@ -19,7 +19,7 @@ interface ComposerInputProps {
   isStopping: boolean;
   isWorking: boolean;
   layout: 'home' | 'docked';
-  onEnterVoice?: () => void;
+  voice?: { live: boolean; onToggle: () => void };
   onInterrupt: (conversationId: string) => Promise<void>;
   /** Present while a document request is running; it takes the place of a chat interrupt. */
   onStopDocument?: () => void;
@@ -53,7 +53,6 @@ export function ComposerInput({
   isStopping,
   isWorking,
   layout,
-  onEnterVoice,
   onInterrupt,
   onStopDocument,
   onKeyDown,
@@ -66,8 +65,9 @@ export function ComposerInput({
   terminalDestinationTitle,
   text,
   tools,
+  voice,
 }: ComposerInputProps) {
-  const crowded = Boolean(onEnterVoice || isWorking);
+  const crowded = Boolean(voice || isWorking);
   const actionPadding = tools ? (crowded ? 'pr-40' : 'pr-24') : (crowded ? 'pr-32' : 'pr-12');
   return (
     <>
@@ -113,9 +113,15 @@ export function ComposerInput({
                   </button>
                 </Tooltip>
               )}
-              {onEnterVoice && (
-                <Tooltip content="Switch to voice" hasHoverIndication={false}>
-                  <button type="button" onClick={onEnterVoice} className={`${toolButton} h-8 w-8 justify-center`} aria-label="Switch to voice">
+              {voice && (
+                <Tooltip content={voice.live ? 'End Baymax call' : 'Talk to Baymax'} hasHoverIndication={false}>
+                  <button
+                    type="button"
+                    onClick={voice.onToggle}
+                    aria-pressed={voice.live}
+                    className={`${toolButton} h-8 w-8 justify-center ${voice.live ? 'bg-primary/15 text-primary' : ''}`}
+                    aria-label={voice.live ? 'End Baymax call' : 'Talk to Baymax'}
+                  >
                     <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
                   </button>
                 </Tooltip>

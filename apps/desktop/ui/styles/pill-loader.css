@@ -1,11 +1,15 @@
-/* Pill loader: the app icon's pill with two eyes, used while an agent works.
+/* Pill loader: the app icon's pill with Baymax eyes, used while an agent works.
    One 7.2s loop: the eyes look around together, both blink once, the right eye winks,
-   then the left eye winks. Motion is transform-only. Under reduced motion the pill
-   rests with its eyes open. */
+   then the head tilts curiously as the left eye winks. Motion is transform-only.
+   Under reduced motion the pill rests with its eyes open. */
+.pill-loader-head,
 .pill-loader-eyes,
 .pill-loader-eye {
   transform-box: fill-box;
   transform-origin: center;
+}
+.pill-loader-head {
+  animation: pill-loader-tilt 7200ms var(--motion-ease-standard) infinite;
 }
 .pill-loader-eyes {
   animation: pill-loader-look 7200ms var(--motion-ease-standard) infinite;
@@ -16,6 +20,18 @@
 .pill-loader-eye-right {
   animation: pill-loader-wink-right 7200ms ease-in-out infinite;
 }
+@keyframes pill-loader-tilt {
+  0%,
+  74%,
+  94%,
+  100% {
+    transform: rotate(0deg);
+  }
+  80%,
+  88% {
+    transform: rotate(-7deg);
+  }
+}
 @keyframes pill-loader-look {
   0%,
   6% {
@@ -23,17 +39,25 @@
   }
   12%,
   22% {
-    transform: translate(-2.6px, 0);
+    transform: translate(-2.4px, -0.4px);
   }
   28%,
   38% {
-    transform: translate(2.6px, -1px);
+    transform: translate(2.4px, -0.8px);
   }
   44%,
   50% {
-    transform: translate(0, 1.2px);
+    transform: translate(0, 1px);
   }
   56%,
+  74% {
+    transform: translate(0, 0);
+  }
+  80%,
+  88% {
+    transform: translate(0.8px, 0);
+  }
+  94%,
   100% {
     transform: translate(0, 0);
   }
@@ -50,7 +74,7 @@
   }
   52%,
   86% {
-    transform: scaleY(0.1);
+    transform: scaleY(0.15);
   }
 }
 /* Both eyes blink at 52%, the right eye winks alone at 68%. */
@@ -65,10 +89,11 @@
   }
   52%,
   68% {
-    transform: scaleY(0.1);
+    transform: scaleY(0.15);
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .pill-loader-head,
   .pill-loader-eyes,
   .pill-loader-eye {
     animation: none;

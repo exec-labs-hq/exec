@@ -18,6 +18,10 @@ export const revealAuthWindow = (): Promise<void> =>
 export const isWindowFullscreen = (): Promise<boolean> =>
   isBrowserPreview ? Promise.resolve(false) : getCurrentWindow().isFullscreen();
 
+/** Current native focus, independent of whether an unfocused Console remains visible. */
+export const isWindowFocused = (): Promise<boolean> =>
+  isBrowserPreview ? Promise.resolve(document.hasFocus()) : invokeFinite<boolean>('plugin:window|is_focused', { label: getCurrentWindow().label });
+
 /** Subscribe to window resize and return Tauri's lifecycle teardown function. */
 export const onWindowResized = (handler: () => void): Promise<UnlistenFn> =>
   isBrowserPreview ? Promise.resolve(() => {}) : getCurrentWindow().onResized(() => handler());

@@ -38,6 +38,8 @@ pub enum PermissionKind {
     Accessibility,
     ScreenRecording,
     Microphone,
+    /// Lets Exec see the voice key. A listen-only keyboard tap needs this, not Accessibility.
+    InputMonitoring,
 }
 
 /// A fact reported by the operating system, never a feature-policy decision.
@@ -70,6 +72,7 @@ pub struct PermissionSnapshot {
     pub accessibility: PermissionState,
     pub screen_recording: PermissionState,
     pub microphone: PermissionState,
+    pub input_monitoring: PermissionState,
 }
 
 impl PermissionSnapshot {
@@ -79,6 +82,7 @@ impl PermissionSnapshot {
             accessibility: PermissionState::Unknown,
             screen_recording: PermissionState::Unknown,
             microphone: PermissionState::Unknown,
+            input_monitoring: PermissionState::Unknown,
         }
     }
 }
@@ -89,6 +93,15 @@ extern "C" {
     static kAXTrustedCheckOptionPrompt: CFStringRef;
     fn AXIsProcessTrusted() -> core_foundation::base::Boolean;
     fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> core_foundation::base::Boolean;
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    /// Input Monitoring read, without a prompt. Available since macOS 10.15.
+    fn CGPreflightListenEventAccess() -> bool;
+    /// Registers Exec in the Input Monitoring list and shows the system prompt once.
+    fn CGRequestListenEventAccess() -> bool;
 }
 
 #[cfg(target_os = "macos")]
@@ -116,7 +129,12 @@ pub fn snapshot() -> PermissionSnapshot {
         } else {
             PermissionState::NotGranted
         },
-        microphone: microphone_authorization().state(),
+        microphone: microphone_state(),
+        input_monitoring: if is_input_monitoring_granted() {
+            PermissionState::Granted
+        } else {
+            PermissionState::NotGranted
+        },
     }
 }
 
@@ -127,6 +145,19 @@ pub fn snapshot() -> PermissionSnapshot {
         accessibility: PermissionState::Unknown,
         screen_recording: PermissionState::Unknown,
         microphone: PermissionState::Unknown,
+        input_monitoring: PermissionState::Unknown,
+    }
+}
+
+/// Read just the microphone grant at voice admission, without probing unrelated OS grants.
+pub fn microphone_state() -> PermissionState {
+    #[cfg(target_os = "macos")]
+    {
+        microphone_authorization().state()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        PermissionState::Unknown
     }
 }
 
@@ -187,6 +218,15 @@ pub fn request_setup(
                 let _ = ScreenCaptureAccess.request();
             }
         }
+        PermissionKind::InputMonitoring => {
+            if is_input_monitoring_granted() {
+                open_settings(kind)?;
+            } else {
+                // The documented, person-initiated consent path. A denied request leaves the
+                // row on "Fix", which opens the pane, so the person is never stuck.
+                request_input_monitoring();
+            }
+        }
         PermissionKind::Microphone => match microphone_authorization() {
             MicrophoneAuthorization::NotDetermined => request_microphone(),
             MicrophoneAuthorization::Granted => open_settings(kind)?,
@@ -220,6 +260,9 @@ fn pane_url(kind: PermissionKind) -> &'static str {
         }
         PermissionKind::ScreenRecording => {
             "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+        }
+        PermissionKind::InputMonitoring => {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
         }
     }
 }
@@ -350,6 +393,21 @@ fn request_microphone() {
     }
 }
 
+/// Read Input Monitoring without prompting.
+#[cfg(target_os = "macos")]
+fn is_input_monitoring_granted() -> bool {
+    // SAFETY: a pure current-process read with no arguments and no ownership transfer.
+    unsafe { CGPreflightListenEventAccess() }
+}
+
+/// Ask macOS to register Exec for Input Monitoring and show its own prompt.
+#[cfg(target_os = "macos")]
+fn request_input_monitoring() {
+    // SAFETY: a documented call with no arguments. The return value is only a current read;
+    // the monitor publishes the settled state.
+    let _ = unsafe { CGRequestListenEventAccess() };
+}
+
 /// Ask macOS to register or show the Accessibility setup prompt.
 #[cfg(target_os = "macos")]
 fn request_accessibility() {
@@ -418,5 +476,20 @@ mod tests {
     #[test]
     fn non_prompting_accessibility_read_is_safe_when_untrusted() {
         let _ = super::is_accessibility_trusted();
+    }
+
+    /// The read must never prompt, so it is safe to call here and from the monitor loop.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn non_prompting_input_monitoring_read_is_safe_when_not_granted() {
+        let _ = super::is_input_monitoring_granted();
+    }
+
+    #[test]
+    fn the_snapshot_wire_names_include_input_monitoring() {
+        let wire = serde_json::to_value(PermissionSnapshot::unknown()).unwrap();
+        assert_eq!(wire["inputMonitoring"], "unknown");
+        let kind: super::PermissionKind = serde_json::from_str("\"input_monitoring\"").unwrap();
+        assert_eq!(kind, super::PermissionKind::InputMonitoring);
     }
 }

@@ -122,8 +122,8 @@ fn a_failed_read_never_resolves_an_open_alert() {
         .lock_connection()
         .unwrap()
         .execute(
-            // The ready read then fails inside the same pass.
-            "ALTER TABLE orchestration_messages RENAME COLUMN outcome TO outcome_lost",
+            // The failed read then fails inside the same pass.
+            "ALTER TABLE orchestration_worker_attempts RENAME COLUMN failure_code TO failure_code_lost",
             [],
         )
         .unwrap();
@@ -186,32 +186,32 @@ fn finish(s: &Swarm) {
 }
 
 #[test]
-fn a_ready_result_is_one_silent_event_that_never_interrupts() {
+fn a_finished_result_is_not_a_notification_and_old_ones_are_removed() {
     let s = personal();
     finish(&s);
-    assert_eq!(pass(&s), 1);
-    pass(&s);
-    let ready = rows(&s, "personal.work.ready");
-    assert_eq!(ready.len(), 1);
-    let (shape, severity): (String, String) = s
-        .store
+    assert_eq!(pass(&s), 0);
+    assert!(rows(&s, "personal.work.ready").is_empty());
+    // A row written by an earlier version is removed on the next pass.
+    s.store
         .lock_connection()
         .unwrap()
-        .query_row(
-            "SELECT shape,severity FROM notifications WHERE kind='personal.work.ready'",
+        .execute(
+            "INSERT INTO notifications(id,user_id,organization_id,shape,source,kind,severity,dedupe_key,
+               subject_kind,subject_id,params,item_count,version,occurred_at_ms,observed_at_ms)
+             VALUES('old','user-1','','event','personal','personal.work.ready','info','old','result','r','{}',1,1,1,1)",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!((shape.as_str(), severity.as_str()), ("event", "info"));
+    pass(&s);
+    assert!(rows(&s, "personal.work.ready").is_empty());
     let banners = s
         .store
         .claim_notification_banners("user-1", 3_600_000, NOW + 6)
         .unwrap();
-    assert!(banners.is_empty(), "a ready result must stay silent");
+    assert!(banners.is_empty(), "a finished result must stay silent");
     ask(&s, "q-late");
     // The question belongs to a finished worker: still no alert.
-    assert_eq!(pass(&s), 1);
+    assert_eq!(pass(&s), 0);
 }
 
 #[test]

@@ -80,19 +80,6 @@ impl AuthService {
         })
     }
 
-    /// The organization active in the current signed session, if any.
-    ///
-    /// Used to stamp local usage with the organization that owned the work at
-    /// the moment it happened. Callers must treat `None` as "no organization
-    /// context yet", never as a default organization.
-    pub fn active_organization_id(&self) -> Option<String> {
-        self.session
-            .read()
-            .ok()?
-            .as_ref()
-            .and_then(|session| session.active_organization_id.clone())
-    }
-
     /// Read the verified principal from one session snapshot.
     ///
     /// Consumers that need the user and organization together must use this

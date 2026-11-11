@@ -58,7 +58,8 @@ pub struct NewUsageEvent<'a> {
 #[derive(Debug, Clone)]
 pub struct NewRealtimeSession<'a> {
     pub id: &'a str,
-    pub conversation_id: &'a str,
+    /// `None` for a call that began before any conversation existed.
+    pub conversation_id: Option<&'a str>,
     pub user_id: &'a str,
     pub provider: &'a str,
     pub model: &'a str,
@@ -73,7 +74,6 @@ pub struct NewRealtimeSession<'a> {
 pub type UsageBatch = (Option<String>, Vec<PendingUsageEvent>);
 
 /// An unsynced usage row awaiting reconciliation to the server.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingUsageEvent {

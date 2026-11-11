@@ -40,8 +40,6 @@ mod native {
             image_options: u32,
         ) -> CGImageRef;
         fn CGImageRelease(image: CGImageRef);
-        fn CGImageGetWidth(image: CGImageRef) -> usize;
-        fn CGImageGetHeight(image: CGImageRef) -> usize;
     }
 
     #[link(name = "ImageIO", kind = "framework")]
@@ -140,10 +138,6 @@ mod native {
     }
 
     impl Frame {
-        pub fn dimensions(&self) -> (usize, usize) {
-            unsafe { (CGImageGetWidth(self.0), CGImageGetHeight(self.0)) }
-        }
-
         /// Encode as JPEG at `quality`, from 0.0 (smallest) to 1.0 (best).
         pub fn jpeg(&self, quality: f64) -> Option<Vec<u8>> {
             // SAFETY: the key is an immutable CFString constant exported by ImageIO.
@@ -207,10 +201,6 @@ pub struct Frame;
 
 #[cfg(not(target_os = "macos"))]
 impl Frame {
-    pub fn dimensions(&self) -> (usize, usize) {
-        (0, 0)
-    }
-
     pub fn jpeg(&self, _quality: f64) -> Option<Vec<u8>> {
         None
     }

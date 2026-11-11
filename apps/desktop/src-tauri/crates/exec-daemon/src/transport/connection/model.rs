@@ -133,6 +133,11 @@ pub(crate) struct AuthenticatedConnection {
 pub(super) enum ConnectionRequest {
     Unary(UnaryRequest),
     Stream(StreamRequest),
+    VoiceRecord {
+        correlation_id: String,
+        principal: exec_domain::VerifiedPrincipal,
+        record: serde_json::Value,
+    },
 }
 
 pub(super) struct ConnectionJob {

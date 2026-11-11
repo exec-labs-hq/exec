@@ -55,6 +55,8 @@ mod turn_admission;
 mod turn_binding;
 mod turns;
 mod validation;
+mod voice_digest;
+mod voice_digest_model;
 
 #[cfg(test)]
 mod archived_history_tests;
@@ -77,6 +79,12 @@ mod reasoning_tests;
 #[cfg(test)]
 mod schema_contract_tests;
 #[cfg(test)]
+mod voice_digest_reader_tests;
+#[cfg(test)]
+mod voice_digest_scope_tests;
+#[cfg(test)]
+mod voice_digest_tests;
+#[cfg(test)]
 mod writer_tests;
 
 pub use content_blocks::LedgerContentBlock;
@@ -90,6 +98,7 @@ pub use records::*;
 pub use requests::*;
 pub(crate) use send_requests::RequestedSendState;
 pub use subagent_tasks::HarnessSubagentTask;
+pub use voice_digest_model::{DigestPage, DigestQuery, DigestState, TaskDigest};
 
 /// Largest user-visible text one item may hold. Beyond this the caller stores an
 /// artifact and appends an `artifact_ref` item instead.

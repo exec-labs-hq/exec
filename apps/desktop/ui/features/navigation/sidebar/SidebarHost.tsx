@@ -48,16 +48,19 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
         {collapsed ? (
           <>
             {props.onExpand && <SidebarCollapsedPanelActions active={activePanel} onExpand={props.onExpand} setPanels={controller.setPanels} />}
-            <Tooltip content="Settings" placement="end" hasHoverIndication={false}>
-              <button
-                type="button"
-                className={`${ACTION_ROW_COLLAPSED} mt-auto`}
-                aria-label="Settings"
-                onClick={() => props.onNavigate('settings')}
-              >
-                <Icon icon={SettingsGlyph} size="sm" color="inherit" />
-              </button>
-            </Tooltip>
+            <div className="-mx-2 mt-auto flex flex-col items-center gap-2">
+              <div id="sidebar-voice-dock" data-sidebar-voice-dock="collapsed" className="w-full border-y border-border py-2.5 empty:hidden" />
+              <Tooltip content="Settings" placement="end" hasHoverIndication={false}>
+                <button
+                  type="button"
+                  className={ACTION_ROW_COLLAPSED}
+                  aria-label="Settings"
+                  onClick={() => props.onNavigate('settings')}
+                >
+                  <Icon icon={SettingsGlyph} size="sm" color="inherit" />
+                </button>
+              </Tooltip>
+            </div>
           </>
         ) : (
           <>
@@ -91,6 +94,7 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
               />
             </div>
             <div className="-mx-3 flex flex-col gap-1.5 border-t border-border px-3 pt-2">
+              <div id="sidebar-voice-dock" data-sidebar-voice-dock="expanded" className="-mx-3 border-b border-border px-3 pb-2 empty:hidden" />
               <SidebarParallelAgentsPill
                 activeCount={activeParallelCount}
                 onOpen={() => {

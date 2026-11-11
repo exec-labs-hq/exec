@@ -1,0 +1,91 @@
+/**
+ * The plain dictation session: the person's words are transcribed and typed into the open chat.
+ *
+ * Kept apart from the process entry so the entry holds only the shared call state. Every message
+ * it sends carries the chat it was started for, and a transcript is dropped if the person has
+ * since moved to another chat (`isTarget`).
+ */
+
+import type { VoxConfig } from '../config.js';
+import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
+import type { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
+import { resolveTranscriptionLanguage, type NoiseReduction } from '../voice/realtime/sessionConfig.js';
+import type { VoiceInputToHost } from './protocol.js';
+import { buildVoiceTaskInputPrompt } from './prompt.js';
+import { VoiceInputSession } from './session.js';
+
+export interface DictationArgs {
+  substrate: EngineSubstrate;
+  credentials: RealtimeCredentials;
+  cfg: VoxConfig;
+  noiseReduction: NoiseReduction;
+  model: string;
+  voice: string;
+  /** The chat the words are typed into. */
+  target: string;
+  /** Still the chat the person is on. */
+  isTarget(): boolean;
+  send(message: VoiceInputToHost): void;
+  publishUnavailable(): void;
+  newId(): string;
+}
+
+export function createDictationSession(args: DictationArgs): VoiceInputSession {
+  const { send, target } = args;
+  return new VoiceInputSession({
+    substrate: args.substrate,
+    credentials: args.credentials,
+    config: {
+      model: args.model,
+      voice: args.voice,
+      turnDetection: args.cfg.turnDetection,
+      noiseReduction: args.noiseReduction,
+      instructions: buildVoiceTaskInputPrompt(),
+      transcriptionLanguage: resolveTranscriptionLanguage(),
+      surface: 'console',
+    },
+    onSessionStarted: (record) =>
+      send({
+        t: 'realtime_session_started',
+        conversation_id: target,
+        realtime_session_id: record.id,
+        ...(record.authGeneration === undefined ? {} : { auth_generation: record.authGeneration }),
+        ...(record.predecessorId ? { predecessor_id: record.predecessorId } : {}),
+        provider: record.provider,
+        model: record.model,
+        voice: record.voice,
+        surface: record.surface,
+        started_at: record.startedAt,
+      }),
+    onSessionEnded: (id, reason) =>
+      send({ t: 'realtime_session_ended', realtime_session_id: id, reason, ended_at: Date.now() }),
+    onTranscript: (record) => {
+      if (!args.isTarget()) return;
+      send({
+        t: 'realtime_transcript',
+        conversation_id: target,
+        realtime_session_id: record.realtimeSessionId,
+        message_id: record.id,
+        text: record.text,
+        created_at: record.createdAt,
+      });
+    },
+    onUsage: (record) =>
+      send({
+        t: 'realtime_usage',
+        realtime_session_id: record.realtimeSessionId,
+        request_id: record.requestId,
+        provider: 'openai',
+        model: record.model,
+        input_tokens: record.inputTokens,
+        output_tokens: record.outputTokens,
+        cached_read_tokens: record.cachedReadTokens,
+        audio_input_tokens: record.audioInputTokens,
+        audio_output_tokens: record.audioOutputTokens,
+        total_tokens: record.totalTokens,
+        created_at: record.createdAt,
+      }),
+    onUnavailable: args.publishUnavailable,
+    newId: args.newId,
+  });
+}

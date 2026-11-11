@@ -37,6 +37,7 @@ import { EngineInbound } from './engineInbound.js';
 import type { EngineChildLike, EngineSpawnFn } from './engineProcess.js';
 import { EngineSubscriptions, type EngineDevices, type EngineEvent } from './engineSubscriptions.js';
 import { EngineWriter } from './engineWriter.js';
+import { pcmPlaybackChunks } from './pcmPlaybackChunks.js';
 
 export type { EngineChildLike, EngineSpawnFn } from './engineProcess.js';
 export { EngineFlushedError, EnginePlaybackError, EnginePlaybackTimeoutError } from './enginePlayback.js';
@@ -235,7 +236,7 @@ export class EngineClient {
 
     try {
       await this.writer.write(encodeControl({ t: 'play_begin', ...identity, format }));
-      for await (const chunk of chunks) {
+      for await (const chunk of pcmPlaybackChunks(chunks, format, done)) {
         // Flushed or crashed mid-utterance: sending more audio is pointless.
         if (!this.playback.isActive(identity)) break;
         if (chunk.length > 0) await this.writer.write(encodePlayChunk(identity, chunk));

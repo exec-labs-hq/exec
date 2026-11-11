@@ -23,6 +23,7 @@ test('browser preview fails closed with the unknown permission snapshot', async 
     accessibility: 'unknown',
     screenRecording: 'unknown',
     microphone: 'unknown',
+    inputMonitoring: 'unknown',
   };
 
   await expect(permissionStatus()).resolves.toEqual(expected);
@@ -38,6 +39,7 @@ test('native permission status is finite while OS consent setup stays a direct i
     accessibility: 'granted',
     screenRecording: 'not_granted',
     microphone: 'unknown',
+    inputMonitoring: 'granted',
   };
   const afterSetup: PermissionSnapshot = {
     ...current,

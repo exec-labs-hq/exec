@@ -44,6 +44,7 @@ pub async fn send_conversation_text(
     require_writable_transcript(&runtime)?;
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
+    let _claim = runtime.claim_send(&user_id, &conversation_id).await?;
 
     send_bound_text(
         runtime,

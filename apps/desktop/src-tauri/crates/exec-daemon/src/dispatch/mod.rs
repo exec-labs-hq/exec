@@ -43,7 +43,9 @@ mod store;
 mod support;
 mod tasks;
 mod terminal_agents;
+mod usage_outbox;
 mod user_mcp_servers;
+pub(crate) mod voice;
 mod workspace_paths;
 
 use std::sync::atomic::AtomicBool;
@@ -93,6 +95,8 @@ const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (user_mcp_servers::supports, user_mcp_servers::dispatch),
     (orchestration::supports, orchestration::dispatch),
     (store::supports, store::dispatch),
+    (usage_outbox::supports, usage_outbox::dispatch),
+    (voice::supports, voice::dispatch),
     (notifications::supports, notifications::dispatch),
     (filesystem::supports, filesystem::dispatch),
     (filesystem_effects::supports, filesystem_effects::dispatch),

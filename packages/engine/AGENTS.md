@@ -60,7 +60,7 @@ packages/engine/
 Run the one parallel gate runner (see `.agents/skills/fast-test-case-verify/SKILL.md`), never the commands one by one:
 
 ```bash
-bash scripts/agents/agent-verify --only engine-rust
+bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy
 ```
 
 Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.

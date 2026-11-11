@@ -46,6 +46,7 @@ mod resume_prepared;
 mod scoped_session_control;
 mod scoped_session_open;
 mod scopes;
+mod send_claim;
 mod session_support;
 mod settlement;
 mod support;

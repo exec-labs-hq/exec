@@ -24,6 +24,7 @@ mod remote;
 mod stream;
 mod teardown;
 mod tools;
+mod voice_records;
 
 use std::io::BufReader;
 use std::sync::atomic::AtomicU64;

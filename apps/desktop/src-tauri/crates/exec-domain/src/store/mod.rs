@@ -38,7 +38,7 @@ pub(crate) use root::workspace_types::{ManagedWorktreePath, RelocatableArtifact}
 pub use root::workspace_types::{
     Repository, StoredTerminalAgent, Thread, ThreadKind, WorkspaceStore,
 };
-pub use root::{PublicUser, RepositoryUserNavigation};
+pub use root::{PublicUser, RepositoryUserNavigation, RepositoryVoiceAgent};
 
 use root::errors::{db_error, parented_db_error};
 use root::rows::{repository_from_row, thread_from_row};
@@ -47,6 +47,8 @@ use root::rows::{repository_from_row, thread_from_row};
 /// small, explicit serialization point while WAL keeps read transactions cheap.
 pub struct Store {
     connection: Mutex<Connection>,
+    /// The database file, for read-only work that must never queue behind a write. `None` in memory.
+    path: Option<std::path::PathBuf>,
     closed: std::sync::atomic::AtomicBool,
 }
 

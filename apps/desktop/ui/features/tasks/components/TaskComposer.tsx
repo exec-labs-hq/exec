@@ -38,6 +38,7 @@ export interface TaskComposerRuntimeProps {
   onInvokeCommand: HarnessComposerProps['onInvokeCommand'];
   onInterrupt: HarnessComposerProps['onInterrupt'];
   onOpenAgentSettings: () => void;
+  voice?: HarnessComposerProps['voice'];
   /** The agent a fork chose for the next new task. The person can still change it in the composer. */
   preferredHarnessId?: string | null;
   /** Removable chips the person attached (for example Ask about this). They send only with the person's own Send. */
@@ -82,6 +83,7 @@ export function TaskComposer({
   onInvokeCommand,
   onInterrupt,
   onOpenAgentSettings,
+  voice,
   preferredHarnessId = null,
   contextItems,
   onRemoveContextItem,
@@ -141,6 +143,7 @@ export function TaskComposer({
       terminalAgents={homeEntry?.terminalAgents}
       onTerminalAgentChange={homeEntry?.onTerminalAgentChange}
       onOpenAgentSettings={onOpenAgentSettings}
+      voice={voice}
       contextItems={contextItems}
       onRemoveContextItem={onRemoveContextItem}
       onContextCleared={onContextCleared}

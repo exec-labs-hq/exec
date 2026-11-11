@@ -39,6 +39,7 @@ pub mod host {
         ReleaseVoiceMessage,
         "release_voice"
     );
+    empty!(end_call, EndCallMessage, EndCallMessage, "end_call");
     empty!(
         toggle_capture,
         ToggleCaptureMessage,
@@ -58,6 +59,12 @@ pub mod host {
         HandsfreeStopMessage,
         HandsfreeStopMessage,
         "handsfree_stop"
+    );
+    empty!(
+        handsfree_toggle,
+        HandsfreeToggleMessage,
+        HandsfreeToggleMessage,
+        "handsfree_toggle"
     );
     empty!(barge_in, BargeInMessage, BargeInMessage, "barge_in");
     empty!(
@@ -89,15 +96,60 @@ pub mod host {
     }
 
     pub fn bind_conversation(
-        conversation_id: String,
+        conversation_id: Option<String>,
         realtime_model: Option<String>,
         realtime_voice: Option<String>,
+        spoken_replies: bool,
     ) -> HostToVoiceInput {
         HostToVoiceInput::BindConversationMessage(BindConversationMessage {
             t: "bind_conversation".into(),
             conversation_id,
             realtime_model,
             realtime_voice,
+            spoken_replies: Some(spoken_replies),
+        })
+    }
+
+    /// The outcome of a request the spoken conversation handed to a coding conversation.
+    /// `kind` is one of `progress`, `say`, `done`, `failed`; anything else is refused here so
+    /// the host never receives a frame it would drop.
+    pub fn delegation_update(
+        delegation_id: String,
+        kind: &str,
+        text: String,
+    ) -> Option<HostToVoiceInput> {
+        let kind = match kind {
+            "progress" => DelegationUpdateMessageKind::Progress,
+            "say" => DelegationUpdateMessageKind::Say,
+            "done" => DelegationUpdateMessageKind::Done,
+            "failed" => DelegationUpdateMessageKind::Failed,
+            _ => return None,
+        };
+        Some(HostToVoiceInput::DelegationUpdateMessage(
+            DelegationUpdateMessage {
+                t: "delegation_update".into(),
+                delegation_id,
+                kind,
+                text,
+            },
+        ))
+    }
+
+    /// Say one lesson line aloud, word for word. The host answers with `narration` messages.
+    pub fn narrate(id: String, text: String) -> HostToVoiceInput {
+        HostToVoiceInput::NarrateMessage(NarrateMessage {
+            t: "narrate".into(),
+            id,
+            text,
+        })
+    }
+
+    /// The answer to a function the voice model called. The host matches it by `call_id`.
+    pub fn tool_result(call_id: String, output: String) -> HostToVoiceInput {
+        HostToVoiceInput::ToolResultMessage(ToolResultMessage {
+            t: "tool_result".into(),
+            call_id,
+            output,
         })
     }
 
@@ -105,6 +157,20 @@ pub mod host {
         HostToVoiceInput::UnbindConversationMessage(UnbindConversationMessage {
             t: "unbind_conversation".into(),
             conversation_id,
+        })
+    }
+
+    pub fn set_spoken_replies(enabled: bool) -> HostToVoiceInput {
+        HostToVoiceInput::SetSpokenRepliesMessage(SetSpokenRepliesMessage {
+            t: "set_spoken_replies".into(),
+            enabled,
+        })
+    }
+
+    pub fn set_voice(voice: String) -> HostToVoiceInput {
+        HostToVoiceInput::SetVoiceMessage(SetVoiceMessage {
+            t: "set_voice".into(),
+            voice,
         })
     }
 
@@ -157,6 +223,10 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
             decode!(RealtimeTranscriptMessage, RealtimeTranscriptMessage)
         }
         Some("realtime_usage") => decode!(RealtimeUsageMessage, RealtimeUsageMessage),
+        Some("narration") => decode!(NarrationMessage, NarrationMessage),
+        Some("tool_call") => decode!(ToolCallMessage, ToolCallMessage),
+        Some("lesson_step") => decode!(LessonStepMessage, LessonStepMessage),
+        Some("lesson_aborted") => decode!(LessonAbortedMessage, LessonAbortedMessage),
         Some("fatal") => decode!(FatalMessage, FatalMessage),
         Some("auth_token_required") => decode!(AuthTokenRequiredMessage, AuthTokenRequiredMessage),
         _ => Err(serde_json::Error::io(std::io::Error::new(
@@ -165,3 +235,7 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
         ))),
     }
 }
+
+#[cfg(test)]
+#[path = "protocol_tests.rs"]
+mod tests;

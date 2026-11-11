@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
@@ -8,39 +8,54 @@ import type { ServiceHealthPayload } from '../../../platform/tauri/event-contrac
 
 interface UseVoiceConversationBindingOptions {
   activeThread: Thread | null;
+  /** True while the person is talking or Exec is answering. Rebinding must not cut that off. */
+  callActive: boolean;
   composerOwnerTab: WorkspaceTab | null;
   conversationRetry: number;
   coreState: ServiceHealthPayload['state'] | undefined;
   refresh: () => Promise<ServiceHealthPayload[]>;
   setConversationSyncFailed: Dispatch<SetStateAction<boolean>>;
-  setVoiceMode: Dispatch<SetStateAction<boolean>>;
   voiceInputEnabled: boolean;
 }
 
-/** Claims Voice only for the active worktree's eligible chat conversation. */
+/**
+ * Keeps Voice bound for as long as it is enabled and the runtime is healthy.
+ *
+ * The chat on screen, when it is an eligible project chat, is named so a call is recorded against it
+ * and dictation types into it. On any other screen (Home, a Task, a new chat) Voice is bound to no
+ * chat, so the hotkey works everywhere and each spoken request goes where its destination says.
+ */
 export function useVoiceConversationBinding({
   activeThread,
+  callActive,
   composerOwnerTab,
   conversationRetry,
   coreState,
   refresh,
   setConversationSyncFailed,
-  setVoiceMode,
   voiceInputEnabled,
 }: UseVoiceConversationBindingOptions): void {
+  // Read at the moment of rebinding, not a reason to rebind.
+  const callActiveRef = useRef(callActive);
+  callActiveRef.current = callActive;
   useEffect(() => {
     if (!voiceInputEnabled) return;
-    const sessionId = composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null;
-    if (composerOwnerTab?.kind !== 'chat') return;
-    if (!maySynchronizeConversation(coreState, Boolean(sessionId), Boolean(activeThread))) return;
-    setVoiceMode(false);
+    if (coreState !== 'healthy') return;
+    const chat = composerOwnerTab?.kind === 'chat' ? composerOwnerTab : null;
+    // Only a chat that belongs to the open worktree is named. Anything else binds to no chat rather
+    // than to a chat whose worktree is not the one on screen.
+    const named = chat !== null && maySynchronizeConversation(coreState, Boolean(chat.sessionId), Boolean(activeThread))
+      && (chat.threadId === null || chat.threadId === activeThread?.id)
+      ? chat
+      : null;
     let cancelled = false;
     void (async () => {
       try {
-        await releaseVoiceInput();
-        if (cancelled || composerOwnerTab.kind !== 'chat' || !composerOwnerTab.sessionId || !activeThread
-            || (composerOwnerTab.threadId !== null && composerOwnerTab.threadId !== activeThread.id)) return;
-        await bindVoiceConversation(composerOwnerTab.sessionId);
+        // Releasing drops a held or locked microphone. Do that when moving between chats, never in
+        // the middle of a call, which would hang up on the person while Exec is still answering.
+        if (!callActiveRef.current) await releaseVoiceInput();
+        if (cancelled) return;
+        await bindVoiceConversation(named?.sessionId ?? null);
         if (!cancelled) setConversationSyncFailed(false);
       } catch {
         // A rejection after healthy health can mean the runtime died between
@@ -52,5 +67,6 @@ export function useVoiceConversationBinding({
       }
     })();
     return () => { cancelled = true; };
-  }, [activeThread?.id, composerOwnerTab?.id, conversationRetry, coreState, refresh, voiceInputEnabled]);
+  }, [activeThread?.id, composerOwnerTab?.id, composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
+    conversationRetry, coreState, refresh, voiceInputEnabled]);
 }

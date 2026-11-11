@@ -209,6 +209,8 @@ export class PlaywrightTauriHost {
     }
     if (command === 'plugin:opener|open_url') { this.openedExternalUrls.push(String(args.url ?? '')); return null; }
     if (command === 'plugin:window|is_fullscreen') return false;
+    // The Console under test is the window a person is working in, so it has native focus.
+    if (command === 'plugin:window|is_focused') return true;
     if (command === 'plugin:webview|get_all_webviews') {
       return [{ windowLabel: 'console', label: 'console' }, { windowLabel: 'auth', label: 'auth' }];
     }

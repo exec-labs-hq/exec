@@ -6,11 +6,12 @@
 //! time, so switching Workspaces cannot re-attribute history.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
+use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 
-use crate::cloud_api::{send, Request};
+#[path = "usage_sync_adapters.rs"]
+mod adapters;
 
 const BATCH_SIZE: i64 = 100;
 const MAX_BATCHES_PER_DRAIN: usize = 10;
@@ -33,6 +34,25 @@ const TERMINAL_CODES: &[&str] = &["organization_membership_required", "invalid_r
 /// Whether a server outcome permanently retires the batch that produced it.
 fn is_terminal(code: &str) -> bool {
     TERMINAL_CODES.contains(&code)
+}
+
+/// Start once after native auth is registered. Returning to an account drains its retained rows.
+pub(crate) fn install(app: AppHandle) {
+    let Some(auth) = app.try_state::<Arc<crate::auth::AuthService>>() else {
+        return;
+    };
+    let auth = auth.inner().clone();
+    let mut changes = auth.subscribe_session_changes();
+    if auth.verified_principal_parts().is_some() {
+        schedule(app.clone());
+    }
+    tauri::async_runtime::spawn(async move {
+        while changes.changed().await.is_ok() {
+            if auth.verified_principal_parts().is_some() {
+                schedule(app.clone());
+            }
+        }
+    });
 }
 
 pub fn schedule(app: AppHandle) {
@@ -71,67 +91,67 @@ async fn run(app: AppHandle) {
     }
 }
 
-/// Post one batch, mapping any client-construction failure onto the same safe
-/// error contract the server uses.
-async fn post(
-    app: &AppHandle,
-    segments: &[&str],
-    body: serde_json::Value,
-) -> Result<serde_json::Value, crate::reliability::ServiceError> {
-    send(app, Request::post(segments, body)?).await
+/// One batch from the outbox: who owned the usage, and the events (already in the cloud's shape).
+struct Batch {
+    organization_id: Option<String>,
+    events: Vec<serde_json::Value>,
+}
+
+impl Batch {
+    fn request_ids(&self) -> Vec<String> {
+        self.events
+            .iter()
+            .filter_map(|event| event["requestId"].as_str().map(str::to_string))
+            .collect()
+    }
+}
+
+/// The local outbox. It lives in the core service, which owns the database.
+trait Outbox {
+    async fn next(&self, limit: i64) -> Result<Option<Batch>, String>;
+    async fn synced(&self, request_ids: Vec<String>) -> Result<(), String>;
+    async fn unsendable(&self, request_ids: Vec<String>, reason: &str) -> Result<(), String>;
+}
+
+/// Where a batch goes. A failure carries the server's short code.
+trait Cloud {
+    async fn post(
+        &self,
+        organization_id: Option<&str>,
+        body: serde_json::Value,
+    ) -> Result<(), String>;
 }
 
 async fn drain(app: &AppHandle) -> Result<(), String> {
-    let store = app
-        .try_state::<Arc<crate::store::Store>>()
-        .ok_or_else(|| "store unavailable".to_string())?
-        .inner()
-        .clone();
+    adapters::drain(app).await
+}
 
+/// Sends up to `MAX_BATCHES_PER_DRAIN` batches, oldest owner first, and settles each by what the
+/// cloud answered. Anything that is not a proven permanent refusal is left in the outbox.
+async fn drain_with(outbox: &impl Outbox, cloud: &impl Cloud) -> Result<(), String> {
     for _ in 0..MAX_BATCHES_PER_DRAIN {
-        let Some((organization_id, events)) = store.next_unsynced_usage_batch(BATCH_SIZE)? else {
+        let Some(batch) = outbox.next(BATCH_SIZE).await? else {
             return Ok(());
         };
-        if events.is_empty() {
+        if batch.events.is_empty() {
             return Ok(());
         }
-        let count = events.len();
-        let request_ids = events
-            .iter()
-            .map(|event| event.request_id.clone())
-            .collect::<Vec<_>>();
-        let body = serde_json::json!({ "events": events });
+        let count = batch.events.len();
+        let request_ids = batch.request_ids();
+        let body = serde_json::json!({ "events": batch.events });
 
-        let outcome = match organization_id.as_deref() {
-            // Pre-organization history keeps using the legacy user-scoped route
-            // until it has drained; new events always carry an organization.
-            None => post(app, &["v1", "usage", "events"], body).await,
-            Some(organization) => {
-                post(
-                    app,
-                    &["v1", "organizations", organization, "usage", "events"],
-                    body,
-                )
-                .await
-            }
-        };
-
-        if let Err(error) = outcome {
-            if is_terminal(&error.code) {
+        if let Err(code) = cloud.post(batch.organization_id.as_deref(), body).await {
+            if is_terminal(&code) {
                 // The server will never accept this batch. Retire it with a safe
                 // code so the drain can make progress, rather than retrying
                 // forever or re-attributing it to another organization.
-                let now = chrono::Utc::now().timestamp_millis();
-                store.mark_usage_unsendable(&request_ids, &error.code, now)?;
+                outbox.unsendable(request_ids, &code).await?;
                 continue;
             }
-            return Err(error.code);
+            return Err(code);
         }
 
-        let now = chrono::Utc::now().timestamp_millis();
-        for request_id in request_ids {
-            store.mark_usage_synced(&request_id, now)?;
-        }
+        outbox.synced(request_ids).await?;
         if count < BATCH_SIZE as usize {
             return Ok(());
         }
@@ -140,36 +160,5 @@ async fn drain(app: &AppHandle) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::is_terminal;
-
-    #[test]
-    fn only_a_proven_permanent_refusal_retires_local_usage() {
-        // Retiring an event destroys it, so only outcomes the server has proven
-        // can never be accepted may retire a batch.
-        assert!(is_terminal("organization_membership_required"));
-        assert!(is_terminal("invalid_request"));
-    }
-
-    #[test]
-    fn a_workspace_switch_can_never_destroy_queued_usage() {
-        // Usage belongs to the workspace that was active when the work
-        // happened, so a batch for a workspace that is not active now is
-        // normal. Treating these as terminal is what silently discarded usage.
-        for recoverable in [
-            "organization_not_found",
-            "organization_forbidden",
-            "organization_required",
-            "cloud_unavailable",
-            "usage_unavailable",
-            "signed_out",
-            "session_refreshing",
-            "internal",
-        ] {
-            assert!(
-                !is_terminal(recoverable),
-                "{recoverable} must be retried, never retired"
-            );
-        }
-    }
-}
+#[path = "usage_sync_tests.rs"]
+mod tests;

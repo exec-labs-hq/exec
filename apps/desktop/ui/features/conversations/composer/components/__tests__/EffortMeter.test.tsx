@@ -166,3 +166,21 @@ it('renders nothing when ModelEffortSelector isOpen is false', async () => {
 
   expect(host.innerHTML).toBe('');
 });
+
+it('keeps the step-up effects running when the meter is re-rendered with the same rung', async () => {
+  const render = (activeIndex: number) => act(async () => {
+    root.render(<EffortMeter efforts={SAMPLE_EFFORTS} activeIndex={activeIndex} onSelect={() => {}} label="Effort" />);
+  });
+  await render(0);
+  expect(host.querySelector('.effort-surge')).toBeNull();
+  await render(1);
+  expect(host.querySelector('.effort-surge')).not.toBeNull();
+  // The owner confirming the pick re-renders the meter on the same rung: the surge must not be cut short.
+  await render(1);
+  expect(host.querySelector('.effort-surge')).not.toBeNull();
+  expect(host.querySelector('.effort-handle-pop')).not.toBeNull();
+  // Stepping back down swaps it for the calm dip.
+  await render(0);
+  expect(host.querySelector('.effort-surge')).toBeNull();
+  expect(host.querySelector('.effort-handle-dip')).not.toBeNull();
+});

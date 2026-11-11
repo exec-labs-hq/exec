@@ -17,12 +17,10 @@ function props(overrides: Partial<WorkspaceComposerDockProps> = {}): WorkspaceCo
     dockInsets: { left: 120, right: 240 },
     sidebarOpen: false,
     showRight: false,
-    voiceMode: false,
     taskOrNoThread: false,
     hasDocument: false,
     renderTaskSurface: vi.fn(() => <span>Task</span>),
     renderDocumentSurface: vi.fn(() => <span>Document</span>),
-    renderVoiceSurface: vi.fn(() => <span>Voice</span>),
     renderConversationSurface: vi.fn(() => <span>Conversation</span>),
     ...overrides,
   };
@@ -66,23 +64,16 @@ test('mounts only while live and preserves the dock geometry', async () => {
   expect(dock.firstElementChild?.className).toContain('max-w-[860px]');
 });
 
-test('chooses exactly one surface in task, document, voice, conversation order', async () => {
-  const task = await render({ taskOrNoThread: true, hasDocument: true, voiceMode: true });
+test('chooses exactly one surface in task, document, conversation order', async () => {
+  const task = await render({ taskOrNoThread: true, hasDocument: true });
   expect(task.renderTaskSurface).toHaveBeenCalledOnce();
   expect(task.renderDocumentSurface).not.toHaveBeenCalled();
-  expect(task.renderVoiceSurface).not.toHaveBeenCalled();
   expect(task.renderConversationSurface).not.toHaveBeenCalled();
   expect(host.textContent).toBe('Task');
 
-  const document = await render({ hasDocument: true, voiceMode: true });
+  const document = await render({ hasDocument: true });
   expect(document.renderDocumentSurface).toHaveBeenCalledOnce();
-  expect(document.renderVoiceSurface).not.toHaveBeenCalled();
   expect(host.textContent).toBe('Document');
-
-  const voice = await render({ voiceMode: true });
-  expect(voice.renderVoiceSurface).toHaveBeenCalledOnce();
-  expect(host.textContent).toBe('Voice');
-  expect(host.firstElementChild?.className).toContain('pb-5');
 
   const conversation = await render();
   expect(conversation.renderConversationSurface).toHaveBeenCalledOnce();

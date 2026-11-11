@@ -126,6 +126,8 @@ export interface TerminalWorkerOutcome {
 }
 
 export interface TerminalWorkspaceTab extends WorkspaceTabBase<'terminal'> {
+  /** Runtime-only explicit delivery intent. Never serialized or replayed after reload. */
+  startOnRetain?: true;
   /** Archive stops the process; opening its saved tab must not launch a replacement. */
   pausedByArchive?: true;
   /** Stable worktree-local terminal slot. */

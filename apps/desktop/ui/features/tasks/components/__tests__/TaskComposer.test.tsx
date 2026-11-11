@@ -34,3 +34,25 @@ test('a docked task forwards repeated focus requests without changing its conver
     await act(async () => root.unmount());
   }
 });
+
+test('a task forwards the Talk to Baymax button to its composer', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const voice = { live: false, onToggle: vi.fn() };
+  try {
+    await act(async () => root.render(
+      <TaskComposer
+        accountId="account-a" scopeId="scope" layout="docked" reuseActiveConversation={false}
+        activeTaskConversationId={null} activeTaskSnapshot={undefined} activeTaskReady={undefined}
+        activeTaskConversationState={undefined} storageStalled={false} onLoadModels={async () => []}
+        onEnsureTaskSession={async () => { throw new Error('This test must not create a session.'); }}
+        onSubmitText={vi.fn()} onInvokeCommand={vi.fn()} onInterrupt={vi.fn()} onOpenAgentSettings={vi.fn()}
+        voice={voice}
+      />,
+    ));
+    expect(composer.mock.lastCall?.[0]).toMatchObject({ voice });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

@@ -5,7 +5,7 @@ description: Test Exec's macOS UI on a same-login virtual display with app-local
 
 # Isolated desktop QA
 
-Drive Exec as a person would, but only through `scripts/qa/control.py`. The debug app moves its own window to a virtual display; the control socket sends input to that app's WebKit view without moving the primary pointer or taking primary focus. This isolates **Exec's window**, not every macOS application or system dialog. This skill works from any coding agent that can run local shell commands **and view a local JPEG**. Do not infer UI behavior from `applied: true` or a command exit code; inspect the resulting screenshot.
+Drive Exec as a person would, but only through `scripts/qa/control.py`. The debug app moves its own window to a virtual display; the control socket sends input to that app's WebKit view without moving the primary pointer or taking primary focus. This isolates **Exec's window**, not every macOS application or system dialog. This skill works from any coding agent that can run local shell commands **and view a local PNG or JPEG**. Do not infer UI behavior from `applied: true` or a command exit code; inspect the resulting screenshot.
 
 ## First decide which app is being tested
 
@@ -16,7 +16,7 @@ Drive Exec as a person would, but only through `scripts/qa/control.py`. The debu
 
 Run commands from the repository root, on the **same local macOS login** that owns the Exec process.
 A container, remote shell, different macOS account, or Linux environment cannot use this login's local socket and display.
-The control script locates the socket itself; do not copy or print `qa.token`.
+Captures contain the selected app WebKit viewport as PNG, not a global display rectangle; always use the returned viewRect for input. The control script locates the socket itself; do not copy or print `qa.token`.
 
 ## Hybrid two-stage workflow (`node-repl-testing` + `isolated-desktop-qa`)
 
@@ -51,14 +51,14 @@ Use the same profile option for the entire run. Example for signed-in mode:
 
 ```bash
 python3 scripts/qa/control.py --dev capture
-# View the JPEG at the returned "path" with your agent's image viewer.
-# Choose a point inside the returned viewRect, using JPEG pixel coordinates.
+# View the PNG at the returned "path" with your agent's image viewer.
+# Choose a point inside the returned viewRect, using PNG pixel coordinates.
 python3 scripts/qa/control.py --dev click 700 430
 python3 scripts/qa/control.py --dev capture
-# View the new JPEG and check the visible result.
+# View the new PNG and check the visible result.
 ```
 
-Replace the example coordinates with coordinates from **your** screenshot. The returned `viewRect` marks the WebKit area in image pixels; `control.py` converts those pixels to view-local coordinates. Do not use macOS global coordinates, code-derived CSS positions, or coordinates from an old frame. View the JPEG through the coding agent's passive image reader, not `open`, Preview, or another foreground app.
+Replace the example coordinates with coordinates from **your** screenshot. The returned `viewRect` marks the WebKit area in image pixels; `control.py` converts those pixels to view-local coordinates. Do not use macOS global coordinates, code-derived CSS positions, or coordinates from an old frame. View the PNG through the coding agent's passive image reader, not `open`, Preview, or another foreground app.
 
 Each capture grants **one action within ten seconds**. The action consumes the lease. If inspecting the screenshot took too long, capture again immediately before the action and confirm its PID/window/geometry still match what you inspected. After **every** click, type, or scroll, capture and inspect again. A resize, relaunch, different controller's capture, or changed window requires a new capture. Only one coding agent should drive a given Exec window at a time; independent code work may continue in parallel.
 
@@ -85,7 +85,7 @@ For bridge validation, start/reuse `make qa-dev`, run `python3 scripts/qa/contro
 | Result | Action |
 |---|---|
 | App data/token/socket missing or connection refused | Check profile (`--dev`), local login, and whether the opted-in process is alive. A stale file or an unflagged `make dev` is not a working attachment. |
-| The agent can run commands but cannot view the returned JPEG | Stop visual QA and report the missing image-viewer capability. Source inspection or `applied: true` does not replace looking at the frame. |
+| The agent can run commands but cannot view the returned PNG | Stop visual QA and report the missing image-viewer capability. Source inspection or `applied: true` does not replace looking at the frame. |
 | Window not visible/contained on the expected virtual display, display changed, or capture fails | Stop input. Do not use the primary display or global GUI automation as a fallback. |
 | `QA action needs a fresh frame` or `QA action target or frame changed` | Capture again, recheck the image/window geometry, then retry once. The lease expired, was consumed, or the window changed. |
 | `QA text length invalid` | Shorten the UTF-8 text to 512 bytes or less; send a fresh capture before each additional chunk. |
@@ -95,3 +95,7 @@ For bridge validation, start/reuse `make qa-dev`, run `python3 scripts/qa/contro
 The socket and screenshot are private to the selected app-data root. Treat signed-in frames as sensitive. Stop **only the dev process you started** when finished; do not stop the user's pre-existing stack. For implementation details and platform limits, read [same-login runtime](references/same-login-runtime.md). For temporary UI event tracing during a bug fix, read [diagnostic overlay](references/overlay.md).
 
 For the separate signed-out QA profile, run `make qa-stop` from the repository root when finished. It stops this checkout's QA launcher, app, and port 5174 server, which releases the app's retained memory, then removes only the QA Rust build output. It is safe to run again when QA is already stopped. Do not use `make stop` for QA; that target also stops ordinary development and Docker services.
+
+## Spoken audio acceptance
+
+For a real speaker/microphone/provider test with process-scoped reply capture, follow [physical voice QA](references/voice-physical.md). Keep GUI control on this isolated path. A visual Speaking state alone is not proof of audio quality.

@@ -9,6 +9,7 @@ Inconsistent naming breaks user trust and makes grep useless.
 |---|---|---|
 | Product name | `Exec` | Vox, V-O-X, vox |
 | Main window/surface | `Exec Console` | Vox Hub, Hub, The Hub |
+| AI voice companion | `Baymax` (`Baymax` in compact UI) | Renaming the product or audio services after the companion |
 | Audio engine binary | `exec-audiod` | voxd, Vox Daemon, execd |
 | Future execution daemon binary | `execd` | exec-audiod |
 | Core TS package | `exec-core` | voxy, vox-core |
@@ -47,6 +48,32 @@ The Tauri `rename_all = "snake_case"` attribute handles conversion.
 | `quit_exec` | `quitExec` | Controlled app exit |
 | `restart_core_service` | (internal) | Restart the core runtime |
 | `get_service_health` | `getServiceHealth` | Pull current health state |
+| `voice_settings_get` | `voiceSettingsGet` | Read this device's voice preferences and whether voice is running |
+| `voice_settings_set` | `voiceSettingsSet` | Save the voice preferences (whole object, validated natively) |
+| `voice_delegation_update` | `voiceDelegationUpdate` | Report what became of a request the person spoke, so the voice can say it |
+| `voice_project_agent_get` | `voiceProjectAgentGet` | The agent saved for spoken work in one project (core operation) |
+| `voice_project_agent_set` | `voiceProjectAgentSet` | Save that agent and optional model (core operation) |
+| `voice_project_agent_clear` | `voiceProjectAgentClear` | Forget the saved agent (core operation) |
+| `voice_realtime_record` | (internal) | The voice bridge records a call and its usage with the core, in order (core operation) |
+| `companion_sync` | `companionSync` | The Console shows or hides the floating call pill and tells it what to draw |
+| `companion_state` | `companionState` | The floating pill asks what to draw when it opens |
+| `companion_action` | `companionAct` | The floating pill passes a control (mute, unmute, end, open Console) back |
+| `companion_choose` | `companionChoose` | The floating pill passes the place, agent, model or effort the person picked for spoken work back |
+| `companion_menu` | `companionMenu` | The floating pill makes its window taller or shorter for its destination, agent or model menu |
+| `companion_menu_side` | `companionMenuSide` | The floating pill asks which side of itself a menu would open on, before it makes room |
+| `voice_narrate` | `narrateLine` | Ask the voice to say one lesson line word for word |
+| `teach_begin` | `teachBegin` | The Console lets the agent in one conversation teach for the request just delivered |
+| `teach_stop` | `teachStop` | The person stopped the lesson |
+| `teach_end` | `teachEnd` | The request is over: take the permission back |
+| `teach_present` | `teachPresent` | Draw one validated step on the overlay or the Stage |
+| `teach_fade` | `teachFade` | Fade everything drawn |
+| `voice_tool_result` | `voiceToolResult` | Answer a function the voice model called (`voice:tool_call`) |
+| `teach_submit_step` | `teachSubmitStep` | Add one step of a lesson the voice wrote; validated like an agent's step |
+| `teach_finish` | `teachFinish` | The voice finished writing a lesson |
+| `teach_set_follow_ups` | `teachSetFollowUps` | Show suggested next questions on the Stage |
+| `teach_ask` | `teachAsk` | The Stage asks a suggested question in the chat (Stage only) |
+| `usage_outbox_next` | - | Core operation: the next batch of usage waiting for the cloud |
+| `usage_outbox_settle` | - | Core operation: mark a batch synced, or retire it when the cloud proved it can never accept it |
 
 Never create IPC commands with `open_hub`, `openHub`, or any variant containing "hub" or "vox".
 

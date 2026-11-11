@@ -1,18 +1,18 @@
-//! Voice keys — a listen-only global watcher for right Option, right Command,
-//! and Escape.
+//! Voice keys - a listen-only global watcher for the chosen pair of right-hand modifiers and
+//! Escape.
 //!
-//! Why: the requested summon key is one physical modifier key. Modifier-only hotkeys
+//! Why: the requested summon keys are physical modifier keys. Modifier-only hotkeys
 //! are not registrable through normal accelerator plugins, so the only reliable
-//! way to see right Option going down/up is a low-level event tap.
+//! way to see a modifier going down/up is a low-level event tap. Which key counts, and what
+//! a press means, is decided by the safe state machine in `chord.rs`.
 //! How it fits: OS modifier-flag stream → this CGEventTap → a bounded queue →
 //! the voice-key worker thread → the press/release closures main.rs hands us →
 //! `VoiceInputBridge`.
 //!
 //! Plain English: this file starts two background threads. One quietly watches
-//! for right Option being pressed/released, right Option + right Command, and
-//! Escape. It does nothing else. The other does the actual work of reacting.
-//! It never blocks or eats keys (listen-only). The tap needs macOS Accessibility
-//! permission; without it, macOS refuses to create the tap and we log one line.
+//! for the chosen keys being pressed/released, and Escape. It does nothing else. The other does the actual work of reacting.
+//! It never blocks or eats keys (listen-only). A listen-only tap needs the macOS Input
+//! Monitoring permission; without it, macOS refuses to create the tap and we log one line.
 //!
 //! # Two rules this file exists to enforce
 //!
@@ -34,10 +34,11 @@
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::cell::Cell;
+    use std::cell::RefCell;
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use core_foundation::base::TCFType;
@@ -49,14 +50,14 @@ mod imp {
     };
     use core_graphics::sys::CGEventRef;
 
+    use super::super::chord::{Chord, Gesture, HotkeyConfig};
+
     /// How long each runloop slice runs before we loop back and re-enable the
     /// tap. macOS disables a tap whose callback is ever too slow; re-enabling
     /// once a second is a cheap, self-healing backstop.
     const RUNLOOP_SLICE: Duration = Duration::from_secs(1);
-    /// macOS virtual keycodes for the physical keys Exec cares about.
+    /// macOS virtual keycode for Escape. Modifier keycodes live with the state machine.
     const ESCAPE_KEYCODE: i64 = 53;
-    const RIGHT_COMMAND_KEYCODE: i64 = 54;
-    const RIGHT_OPTION_KEYCODE: i64 = 61;
 
     /// Raw `CGEventType` discriminants.
     ///
@@ -67,10 +68,6 @@ mod imp {
     const EVENT_FLAGS_CHANGED: u32 = 12;
     const EVENT_TAP_DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
     const EVENT_TAP_DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF;
-
-    /// `CGEventFlags` bits for the two modifiers we watch.
-    const FLAG_ALTERNATE: u64 = 0x0008_0000;
-    const FLAG_COMMAND: u64 = 0x0010_0000;
 
     /// Diagnostics the callback may touch: counters only.
     ///
@@ -112,38 +109,23 @@ mod imp {
         user_info: *mut c_void,
     ) -> CGEventRef;
 
-    /// What the tap observed, in the vocabulary the product cares about.
-    ///
-    /// Deliberately a plain `Copy` enum: it crosses a thread boundary from a
-    /// context where allocation is not acceptable.
-    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-    enum Gesture {
-        PushToTalkDown,
-        PushToTalkUp,
-        HandsFree,
-        Escape,
-    }
-
     /// Everything the callback is allowed to touch.
     ///
-    /// `Cell` is sound here because the tap callback only ever runs on the tap
-    /// thread's runloop, and nothing else holds a reference.
+    /// `RefCell` is sound here because the tap callback only ever runs on the tap thread's
+    /// runloop and nothing else holds a reference. The config is two atomics, so reading it
+    /// can neither block nor poison.
     struct TapState {
         gestures: SyncSender<Gesture>,
-        right_option_down: Cell<bool>,
-        right_command_down: Cell<bool>,
-        ptt_started_this_chord: Cell<bool>,
-        handsfree_sent_this_chord: Cell<bool>,
+        config: Arc<HotkeyConfig>,
+        chord: RefCell<Chord>,
     }
 
     impl TapState {
-        fn new(gestures: SyncSender<Gesture>) -> Self {
+        fn new(gestures: SyncSender<Gesture>, config: Arc<HotkeyConfig>) -> Self {
             Self {
                 gestures,
-                right_option_down: Cell::new(false),
-                right_command_down: Cell::new(false),
-                ptt_started_this_chord: Cell::new(false),
-                handsfree_sent_this_chord: Cell::new(false),
+                config,
+                chord: RefCell::new(Chord::default()),
             }
         }
 
@@ -199,63 +181,31 @@ mod imp {
             return event;
         }
 
-        let flags = CGEventGetFlags(event);
-        let option_held = flags & FLAG_ALTERNATE != 0;
-        let command_held = flags & FLAG_COMMAND != 0;
-        match keycode {
-            RIGHT_OPTION_KEYCODE => {
-                if option_held && !state.right_option_down.get() {
-                    state.right_option_down.set(true);
-                    if state.right_command_down.get() {
-                        state.handsfree_sent_this_chord.set(true);
-                        state.emit(Gesture::HandsFree);
-                    } else {
-                        state.ptt_started_this_chord.set(true);
-                        state.emit(Gesture::PushToTalkDown);
-                    }
-                } else if state.right_option_down.get() && !option_held {
-                    state.right_option_down.set(false);
-                    if state.ptt_started_this_chord.get() && !state.handsfree_sent_this_chord.get()
-                    {
-                        state.emit(Gesture::PushToTalkUp);
-                    }
-                    if !state.right_command_down.get() {
-                        state.ptt_started_this_chord.set(false);
-                        state.handsfree_sent_this_chord.set(false);
-                    }
-                }
+        // `try_borrow_mut`, not `borrow_mut`: a panic here would abort the process across the
+        // C boundary. The callback is never re-entered, so a failed borrow means "skip".
+        if let Ok(mut chord) = state.chord.try_borrow_mut() {
+            let release = chord.reconfigure(state.config.keys());
+            if let Some(gesture) = release {
+                state.emit(gesture);
             }
-            RIGHT_COMMAND_KEYCODE => {
-                if command_held && !state.right_command_down.get() {
-                    state.right_command_down.set(true);
-                    if state.right_option_down.get() && !state.handsfree_sent_this_chord.get() {
-                        state.handsfree_sent_this_chord.set(true);
-                        state.emit(Gesture::HandsFree);
-                    }
-                } else if state.right_command_down.get() && !command_held {
-                    state.right_command_down.set(false);
-                    if !state.right_option_down.get() {
-                        state.ptt_started_this_chord.set(false);
-                        state.handsfree_sent_this_chord.set(false);
-                    }
-                }
+            if let Some(gesture) = chord.on_flags(keycode, CGEventGetFlags(event)) {
+                state.emit(gesture);
             }
-            _ => {}
         }
         // Listen-only: never swallow or rewrite the event.
         event
     }
 
-    /// Start the voice-key watcher and its worker.
-    pub fn spawn_fn_key_listener<PD, PU, HF, ES>(
+    /// Start the voice-key watcher and its worker. `config` is read on every key event, so a
+    /// change to the chosen keys applies at once without restarting the tap.
+    pub fn spawn_fn_key_listener<PD, PU, ES>(
+        config: Arc<HotkeyConfig>,
         on_ptt_down: PD,
         on_ptt_up: PU,
-        on_handsfree: HF,
         on_escape: ES,
     ) where
         PD: Fn() + Send + 'static,
         PU: Fn() + Send + 'static,
-        HF: Fn() + Send + 'static,
         ES: Fn() + Send + 'static,
     {
         let (tx, rx) = sync_channel::<Gesture>(GESTURE_QUEUE_DEPTH);
@@ -270,7 +220,6 @@ mod imp {
                     match gesture {
                         Gesture::PushToTalkDown => on_ptt_down(),
                         Gesture::PushToTalkUp => on_ptt_up(),
-                        Gesture::HandsFree => on_handsfree(),
                         Gesture::Escape => on_escape(),
                     }
                 }
@@ -282,7 +231,7 @@ mod imp {
 
         let tap = std::thread::Builder::new()
             .name("exec-voice-key-tap".into())
-            .spawn(move || run_tap(tx));
+            .spawn(move || run_tap(tx, config));
         if let Err(error) = tap {
             eprintln!("[hotkey] voice-key tap thread not started: {error}; voice keys disabled");
         }
@@ -291,12 +240,13 @@ mod imp {
     /// The tap thread body: build the tap, wire it to this thread's runloop, and
     /// pump the runloop forever. Returns early (thread ends) if macOS refuses
     /// the tap — almost always missing Accessibility permission.
-    fn run_tap(gestures: SyncSender<Gesture>) {
+    fn run_tap(gestures: SyncSender<Gesture>, config: Arc<HotkeyConfig>) {
         // Handed to CoreGraphics, which keeps this pointer for as long as the tap
         // lives. Reclaiming it while the tap is installed would be a
         // use-after-free the moment a key is pressed, so ownership is released
         // here and taken back only on the path where the tap never existed.
-        let state = Box::into_raw(Box::new(TapState::new(gestures)));
+        let starting_keys = config.keys().label();
+        let state = Box::into_raw(Box::new(TapState::new(gestures, config)));
 
         let event_mask: CGEventMask = (1 << EVENT_FLAGS_CHANGED) | (1 << EVENT_KEY_DOWN);
 
@@ -320,8 +270,8 @@ mod imp {
             // SAFETY: `state` came from `Box::into_raw` and has no other owner.
             drop(unsafe { Box::from_raw(state) });
             eprintln!(
-                "[hotkey] voice-key tap not created (grant Accessibility to enable \
-                 right Option / right Command / Escape voice keys)"
+                "[hotkey] voice-key tap not created (grant Input Monitoring to enable the \
+                 voice keys and Escape)"
             );
             return;
         }
@@ -342,7 +292,7 @@ mod imp {
             runloop.add_source(&source, kCFRunLoopDefaultMode);
             CGEventTapEnable(mach_port.as_concrete_TypeRef(), true);
         }
-        eprintln!("[hotkey] voice keys active: hold right Option = PTT, right Option + right Command = hands-free, Escape = end");
+        eprintln!("[hotkey] voice keys active: hold {starting_keys} = PTT, Escape = end");
         let mut reported_disables = 0_u64;
         let mut reported_drops = 0_u64;
         loop {
@@ -381,17 +331,16 @@ pub use imp::spawn_fn_key_listener;
 // The raw modifier watcher is macOS-only today. The signature matches so
 // main.rs wires it unconditionally.
 
-/// No-op on non-macOS: there is no raw right Option watcher yet.
+/// No-op on non-macOS: there is no raw right-hand modifier watcher yet.
 #[cfg(not(target_os = "macos"))]
-pub fn spawn_fn_key_listener<PD, PU, HF, ES>(
+pub fn spawn_fn_key_listener<PD, PU, ES>(
+    _config: std::sync::Arc<super::chord::HotkeyConfig>,
     _on_ptt_down: PD,
     _on_ptt_up: PU,
-    _on_handsfree: HF,
     _on_escape: ES,
 ) where
     PD: Fn() + Send + 'static,
     PU: Fn() + Send + 'static,
-    HF: Fn() + Send + 'static,
     ES: Fn() + Send + 'static,
 {
 }

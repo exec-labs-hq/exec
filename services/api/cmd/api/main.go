@@ -27,6 +27,8 @@ import (
 	"github.com/exec/api/internal/realtime"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
+	"github.com/exec/api/internal/voicelive"
+	"github.com/exec/api/internal/voicepreview"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -124,6 +126,20 @@ func main() {
 				AllowedVoices: cfg.Inference.RealtimeAllowedVoices,
 				HTTP:          &http.Client{Transport: transport},
 			}}
+		}
+		if cfg.Inference.OpenAIAPIKey != "" {
+			httpDeps.VoicePreview = &voicepreview.Handler{
+				APIKey: cfg.Inference.OpenAIAPIKey, HTTP: &http.Client{Transport: transport},
+			}
+		}
+		if relay, err := voicelive.New(voicelive.Config{
+			APIKey:        cfg.Inference.OpenAIAPIKey,
+			Model:         cfg.Inference.LiveModel,
+			DelegateModel: cfg.Inference.LiveDelegateModel,
+			AllowedVoices: cfg.Inference.LiveAllowedVoices,
+			Logger:        logger,
+		}); err == nil {
+			httpDeps.VoiceLive = &handlers.VoiceLive{Relay: relay}
 		}
 	}
 

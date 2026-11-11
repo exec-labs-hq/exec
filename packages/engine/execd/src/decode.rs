@@ -21,14 +21,18 @@ use crate::duplex::Counters;
 use crate::protocol::{encode_control_out, ControlOut, PlayFormat, PlayIdentity};
 use crate::resample::{f32_to_i16, i16_to_f32, StreamResampler};
 use crate::ring::{OutputRing, PushOutcome};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often blocked chunk-waits re-check the flush counter. Bounds how
 /// stale a decode can run after a flush: well under barge-in's 150 ms budget.
 const FLUSH_POLL: Duration = Duration::from_millis(25);
+/// Only the decoder worker waits; device callbacks keep their lock-free path.
+const OUTPUT_POLL: Duration = Duration::from_millis(5);
+/// A stuck output must settle even when a continuous source never sends EOF.
+const OUTPUT_STALL: Duration = Duration::from_secs(2);
 
 /// One utterance to decode and enqueue for playback.
 pub struct PlayJob {
@@ -41,15 +45,15 @@ pub struct PlayJob {
     /// Flush-counter value when the job was created. If the shared counter
     /// has moved past this, the job is already dead.
     pub flush_generation: u64,
-    /// True when the chunk pipe saturated. This is distinct from a normal
-    /// `play_end` sender drop, which closes the same channel.
+    /// True when input saturation or stalled output made the source incomplete.
+    /// This differs from a normal `play_end` sender drop on the same channel.
     pub cancelled: Arc<AtomicBool>,
 }
 
 /// Worker entry point: decode jobs until the job channel closes (engine
 /// shutdown). Runs on its own thread so chunk pairing/resampling never delay
-/// the audio pumps or the control loop. Only `counters.flush_epoch` is read
-/// from the shared state.
+/// the audio pumps or the control loop. Flush and shutdown are checked while
+/// waiting for decoded PCM capacity.
 pub fn run_decoder(
     jobs: Receiver<PlayJob>,
     ring: Arc<OutputRing>,
@@ -63,20 +67,21 @@ pub fn run_decoder(
         let play = job.play;
         let flush_generation = job.flush_generation;
         let result = match job.format {
-            PlayFormat::Pcm16k => decode_pcm(job, &ring, &counters.flush_epoch),
-            PlayFormat::Pcm24k => decode_pcm_resampled(job, &ring, &counters.flush_epoch, 24_000),
+            PlayFormat::Pcm16k => decode_pcm(job, &ring, &counters),
+            PlayFormat::Pcm24k => decode_pcm_resampled(job, &ring, &counters, 24_000),
         };
         if counters.flush_epoch.load(Ordering::Relaxed) != flush_generation {
             continue;
         }
         match result {
             DecodeResult::Completed => ring.finish(play),
-            DecodeResult::Truncated => {
-                ring.finish(play);
+            DecodeResult::Stalled => {
                 let _ = out_tx.send_terminal(encode_control_out(&ControlOut::Error {
                     message: format!("utterance {} exceeded the playback buffer", play.id),
                     play: Some(play),
                 }));
+                // Retire only after the terminal lane accepted the error.
+                ring.abort(play);
             }
             DecodeResult::Cancelled => ring.abort(play),
             DecodeResult::Flushed => {}
@@ -86,9 +91,59 @@ pub fn run_decoder(
 
 enum DecodeResult {
     Completed,
-    Truncated,
+    Stalled,
     Cancelled,
     Flushed,
+}
+
+fn claim_stall(job: &PlayJob) -> DecodeResult {
+    if job
+        .cancelled
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        DecodeResult::Stalled
+    } else {
+        DecodeResult::Cancelled
+    }
+}
+
+/// The decoder is the sole PCM producer. Between capacity and push, the pump
+/// can only free space; flush removes registration so push cannot resurrect it.
+/// Keep at most the current decoded block while bounded chunk pipes back up.
+fn push_pcm(
+    job: &PlayJob,
+    ring: &OutputRing,
+    counters: &Counters,
+    mut pcm: &[i16],
+) -> Result<(), DecodeResult> {
+    let mut progressed = Instant::now();
+    while !pcm.is_empty() {
+        if !counters.run.load(Ordering::Relaxed) || job.cancelled.load(Ordering::Acquire) {
+            return Err(DecodeResult::Cancelled);
+        }
+        if counters.flush_epoch.load(Ordering::Relaxed) != job.flush_generation {
+            return Err(DecodeResult::Flushed);
+        }
+        let count = pcm.len().min(ring.available_samples());
+        if count > 0 {
+            match ring.push(job.play, &pcm[..count]) {
+                PushOutcome::Queued => {
+                    pcm = &pcm[count..];
+                    progressed = Instant::now();
+                    continue;
+                }
+                PushOutcome::Ignored => return Err(DecodeResult::Flushed),
+                PushOutcome::Truncated => return Err(claim_stall(job)),
+            }
+        }
+        if progressed.elapsed() >= OUTPUT_STALL {
+            // Control must ignore late chunks while terminal retirement catches up.
+            return Err(claim_stall(job));
+        }
+        std::thread::sleep(OUTPUT_POLL);
+    }
+    Ok(())
 }
 
 // --- raw PCM path -----------------------------------------------------------
@@ -96,10 +151,10 @@ enum DecodeResult {
 /// Pass-through for `pcm16k`: bytes are already wire-format PCM. Only two
 /// jobs here: pair bytes into i16 samples (a chunk may split a sample across
 /// a boundary) and keep checking for flush.
-fn decode_pcm(job: PlayJob, ring: &OutputRing, flush_epoch: &AtomicU64) -> DecodeResult {
+fn decode_pcm(job: PlayJob, ring: &OutputRing, counters: &Counters) -> DecodeResult {
+    let flush_epoch = &counters.flush_epoch;
     let mut carry: Option<u8> = None; // low byte of a sample split across chunks
     let mut samples: Vec<i16> = Vec::with_capacity(4096);
-    let mut truncated = false;
     loop {
         if job.cancelled.load(Ordering::Acquire) {
             return DecodeResult::Cancelled;
@@ -124,18 +179,16 @@ fn decode_pcm(job: PlayJob, ring: &OutputRing, flush_epoch: &AtomicU64) -> Decod
                     carry = Some(*low);
                 }
                 samples.extend(pairs.iter().map(|p| i16::from_le_bytes(*p)));
-                truncated |= ring.push(job.play, &samples) == PushOutcome::Truncated;
+                if let Err(result) = push_pcm(&job, ring, counters, &samples) {
+                    return result;
+                }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 if job.cancelled.load(Ordering::Acquire) {
                     return DecodeResult::Cancelled;
                 }
-                return if truncated {
-                    DecodeResult::Truncated
-                } else {
-                    DecodeResult::Completed
-                };
+                return DecodeResult::Completed;
             }
         }
         if flush_epoch.load(Ordering::Relaxed) != job.flush_generation {
@@ -151,16 +204,16 @@ fn decode_pcm(job: PlayJob, ring: &OutputRing, flush_epoch: &AtomicU64) -> Decod
 fn decode_pcm_resampled(
     job: PlayJob,
     ring: &OutputRing,
-    flush_epoch: &AtomicU64,
+    counters: &Counters,
     src_hz: u32,
 ) -> DecodeResult {
+    let flush_epoch = &counters.flush_epoch;
     let mut resampler = StreamResampler::new(src_hz, crate::protocol::SAMPLE_RATE);
     let mut carry: Option<u8> = None;
     let mut samples: Vec<i16> = Vec::with_capacity(4096);
     let mut as_f32: Vec<f32> = Vec::with_capacity(4096);
     let mut resampled: Vec<f32> = Vec::with_capacity(4096);
     let mut out: Vec<i16> = Vec::with_capacity(4096);
-    let mut truncated = false;
     loop {
         if job.cancelled.load(Ordering::Acquire) {
             return DecodeResult::Cancelled;
@@ -191,7 +244,9 @@ fn decode_pcm_resampled(
                 resampler.process(&as_f32, &mut resampled);
                 out.clear();
                 f32_to_i16(&resampled, &mut out);
-                truncated |= ring.push(job.play, &out) == PushOutcome::Truncated;
+                if let Err(result) = push_pcm(&job, ring, counters, &out) {
+                    return result;
+                }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
@@ -204,11 +259,9 @@ fn decode_pcm_resampled(
                 resampler.finish(&mut resampled);
                 out.clear();
                 f32_to_i16(&resampled, &mut out);
-                truncated |= ring.push(job.play, &out) == PushOutcome::Truncated;
-                return if truncated {
-                    DecodeResult::Truncated
-                } else {
-                    DecodeResult::Completed
+                return match push_pcm(&job, ring, counters, &out) {
+                    Ok(()) => DecodeResult::Completed,
+                    Err(result) => result,
                 };
             }
         }
@@ -221,236 +274,9 @@ fn decode_pcm_resampled(
 // --- tests ----------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::mpsc;
+#[path = "decode_tests.rs"]
+mod tests;
 
-    fn play(id: u32) -> PlayIdentity {
-        PlayIdentity { id, generation: 1 }
-    }
-
-    fn spawn_worker(
-        ring: &Arc<OutputRing>,
-        counters: &Arc<Counters>,
-    ) -> (
-        mpsc::SyncSender<PlayJob>,
-        std::thread::JoinHandle<()>,
-        mpsc::Receiver<Vec<u8>>,
-    ) {
-        let (job_tx, job_rx) = mpsc::sync_channel(16);
-        let (out_tx, terminal_rx, _control_rx, _realtime_rx) =
-            crate::output::Outbox::test(Arc::clone(counters));
-        let ring2 = Arc::clone(ring);
-        let counters2 = Arc::clone(counters);
-        let handle = std::thread::spawn(move || run_decoder(job_rx, ring2, counters2, out_tx));
-        (job_tx, handle, terminal_rx)
-    }
-
-    #[test]
-    fn pcm_passthrough_handles_split_samples_and_finishes() {
-        let ring = Arc::new(OutputRing::new());
-        let counters = Arc::new(Counters::new());
-        let (jobs, worker, _control_rx) = spawn_worker(&ring, &counters);
-
-        let (chunk_tx, chunk_rx) = mpsc::channel();
-        ring.begin(1);
-        jobs.send(PlayJob {
-            play: play(1),
-            format: PlayFormat::Pcm16k,
-            chunks: chunk_rx,
-            flush_generation: 0,
-            cancelled: Arc::new(AtomicBool::new(false)),
-        })
-        .unwrap();
-
-        // Samples 100, 200, 300 as s16le, split awkwardly across chunks so
-        // one sample straddles a boundary.
-        let bytes: Vec<u8> = [100i16, 200, 300]
-            .iter()
-            .flat_map(|s| s.to_le_bytes())
-            .collect();
-        chunk_tx.send(bytes[..3].to_vec()).unwrap();
-        chunk_tx.send(bytes[3..].to_vec()).unwrap();
-        drop(chunk_tx); // play_end
-
-        drop(jobs); // shutdown after this job
-        worker.join().unwrap();
-
-        let mut buf = [0i16; 8];
-        assert_eq!(ring.pull(&mut buf), 3);
-        assert_eq!(&buf[..3], &[100, 200, 300]);
-        assert_eq!(ring.take_finished(), vec![1]);
-    }
-
-    #[test]
-    fn pcm24k_downlink_is_resampled_to_the_wire_rate_and_finishes() {
-        // The realtime model emits 24 kHz PCM; exec-audiod resamples to 16 kHz. A
-        // 24000-sample block (1 s) must land as ~16000 samples (2:3 ratio).
-        let ring = Arc::new(OutputRing::new());
-        let counters = Arc::new(Counters::new());
-        let (jobs, worker, _control_rx) = spawn_worker(&ring, &counters);
-
-        let (chunk_tx, chunk_rx) = mpsc::channel();
-        ring.begin(7);
-        jobs.send(PlayJob {
-            play: play(7),
-            format: PlayFormat::Pcm24k,
-            chunks: chunk_rx,
-            flush_generation: 0,
-            cancelled: Arc::new(AtomicBool::new(false)),
-        })
-        .unwrap();
-
-        // 24000 samples of a low-frequency tone (well below Nyquist so the
-        // resample is clean), streamed as s16le bytes.
-        let samples: Vec<i16> = (0..24_000)
-            .map(|i| ((i as f32 / 24_000.0 * 50.0 * std::f32::consts::TAU).sin() * 8000.0) as i16)
-            .collect();
-        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
-        chunk_tx.send(bytes).unwrap();
-        drop(chunk_tx); // play_end
-        drop(jobs);
-        worker.join().unwrap();
-
-        let mut total = 0usize;
-        let mut buf = [0i16; 4096];
-        loop {
-            let n = ring.pull(&mut buf);
-            if n == 0 {
-                break;
-            }
-            total += n;
-        }
-        // 24000 @ 24k -> ~16000 @ 16k. Allow a small tolerance for the
-        // resampler's transient tail.
-        assert!(
-            (15_500..=16_500).contains(&total),
-            "expected ~16000 wire samples, got {total}"
-        );
-        assert_eq!(ring.take_finished(), vec![7]);
-    }
-
-    #[test]
-    fn flush_mid_stream_kills_utterance_without_finish() {
-        let ring = Arc::new(OutputRing::new());
-        let counters = Arc::new(Counters::new());
-        let (jobs, worker, _control_rx) = spawn_worker(&ring, &counters);
-
-        let (chunk_tx, chunk_rx) = mpsc::channel();
-        ring.begin(7);
-        jobs.send(PlayJob {
-            play: play(7),
-            format: PlayFormat::Pcm16k,
-            chunks: chunk_rx,
-            flush_generation: 0,
-            cancelled: Arc::new(AtomicBool::new(false)),
-        })
-        .unwrap();
-        chunk_tx.send(vec![0u8; 640]).unwrap();
-
-        // Barge-in: bump the flush counter, flush the ring, then end chunks.
-        counters.flush_epoch.fetch_add(1, Ordering::Relaxed);
-        ring.flush();
-        drop(chunk_tx);
-
-        drop(jobs);
-        worker.join().unwrap();
-        assert!(ring.take_finished().is_empty(), "killed → never finished");
-        assert_eq!(ring.depth_samples(), 0);
-    }
-
-    #[test]
-    fn truncated_utterance_reports_buffer_error_without_finishing() {
-        let ring = Arc::new(OutputRing::new());
-        let counters = Arc::new(Counters::new());
-        let (jobs, worker, control_rx) = spawn_worker(&ring, &counters);
-        let (chunk_tx, chunk_rx) = mpsc::channel();
-        let id = 12;
-        ring.begin(id);
-        jobs.send(PlayJob {
-            play: play(id),
-            format: PlayFormat::Pcm16k,
-            chunks: chunk_rx,
-            flush_generation: 0,
-            cancelled: Arc::new(AtomicBool::new(false)),
-        })
-        .unwrap();
-        chunk_tx
-            .send(vec![0; (crate::protocol::SAMPLE_RATE as usize * 2 + 1) * 2])
-            .unwrap();
-        drop(chunk_tx);
-        drop(jobs);
-        worker.join().unwrap();
-
-        let mut pulled = vec![0; crate::protocol::SAMPLE_RATE as usize * 2];
-        assert_eq!(ring.pull(&mut pulled), pulled.len());
-        assert!(ring.take_finished().is_empty());
-
-        let error: ControlOut =
-            serde_json::from_slice(&control_rx.try_recv().unwrap()[5..]).unwrap();
-        assert_eq!(
-            error,
-            ControlOut::Error {
-                message: "utterance 12 exceeded the playback buffer".into(),
-                play: Some(play(id)),
-            }
-        );
-    }
-
-    #[test]
-    fn cancelled_chunk_pipe_never_finishes_its_partial_utterance() {
-        let ring = Arc::new(OutputRing::new());
-        let counters = Arc::new(Counters::new());
-        let (jobs, worker, control_rx) = spawn_worker(&ring, &counters);
-        let (chunk_tx, chunk_rx) = mpsc::channel();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let id = 13;
-        ring.begin(id);
-        jobs.send(PlayJob {
-            play: play(id),
-            format: PlayFormat::Pcm16k,
-            chunks: chunk_rx,
-            flush_generation: 0,
-            cancelled: Arc::clone(&cancelled),
-        })
-        .unwrap();
-        chunk_tx.send(vec![0; 320]).unwrap();
-        cancelled.store(true, Ordering::Release);
-        drop(chunk_tx); // the same sender drop as a saturated chunk pipe
-        drop(jobs);
-        worker.join().unwrap();
-
-        assert_eq!(ring.depth_samples(), 0);
-        assert!(
-            ring.take_finished().is_empty(),
-            "incomplete audio must not play"
-        );
-        assert!(
-            control_rx.try_recv().is_err(),
-            "decoder must not send played"
-        );
-    }
-
-    #[test]
-    fn stale_queued_job_is_skipped_entirely() {
-        let ring = Arc::new(OutputRing::new());
-        let counters = Arc::new(Counters::new());
-        counters.flush_epoch.store(5, Ordering::Relaxed);
-        let (jobs, worker, _control_rx) = spawn_worker(&ring, &counters);
-        let (chunk_tx, chunk_rx) = mpsc::channel();
-        chunk_tx.send(vec![1u8, 0, 2, 0]).unwrap();
-        drop(chunk_tx);
-        jobs.send(PlayJob {
-            play: play(3),
-            format: PlayFormat::Pcm16k,
-            chunks: chunk_rx,
-            flush_generation: 4, // older than the current counter → dead on arrival
-            cancelled: Arc::new(AtomicBool::new(false)),
-        })
-        .unwrap();
-        drop(jobs);
-        worker.join().unwrap();
-        assert_eq!(ring.depth_samples(), 0);
-        assert!(ring.take_finished().is_empty());
-    }
-}
+#[cfg(test)]
+#[path = "decode_stream_tests.rs"]
+mod stream_tests;

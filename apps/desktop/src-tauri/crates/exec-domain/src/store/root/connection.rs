@@ -157,8 +157,13 @@ impl Store {
         .map_err(|error| error.to_string())?;
         let _ = crate::store::conversations::heal_attached_placeholder_titles(&connection);
 
+        let path = connection
+            .path()
+            .filter(|path| !path.is_empty() && *path != ":memory:")
+            .map(std::path::PathBuf::from);
         let store = Self {
             connection: Mutex::new(connection),
+            path,
             closed: std::sync::atomic::AtomicBool::new(false),
         };
         // Data-driven model selection (T6.D): built-in defaults exist from the

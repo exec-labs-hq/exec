@@ -78,12 +78,33 @@ describe('open parent navigation', () => {
   afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
   const clickParent = async () => { await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Open parent parent"]')!.click()); };
 
-  it('reveals an open parent immediately even when history cannot be fetched', async () => {
+  it('validates native ownership before revealing an already open parent and retains its cached tab', async () => {
+    let resolve!: (value: HarnessConversationSnapshot) => void;
+    openHarnessConversation.mockReturnValue(new Promise<HarnessConversationSnapshot>(done => { resolve = done; }));
     await act(async () => root.render(<Harness />));
+    const cachedParent = probe.tabs.tabs.find(tab => tab.id === 'parent');
     await clickParent();
-    expect(host.querySelector('[aria-label="Conversation parent"]')).not.toBeNull();
-    expect(openHarnessConversation).not.toHaveBeenCalled();
+    expect(openHarnessConversation).toHaveBeenCalledWith('parent');
+    expect(host.querySelector('[aria-label="Conversation parent"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Conversation worker"]')).not.toBeNull();
+    await act(async () => resolve({ ...snapshot, binding: { ...snapshot.binding, title: 'Refreshed metadata' } }));
+    expect(host.querySelector('[aria-label="Conversation parent"]')?.textContent).toBe('parent');
+    expect(probe.tabs.tabs.find(tab => tab.id === 'parent')).toBe(cachedParent);
+    expect(probe.tabs.tabs.filter(tab => tab.id === 'parent')).toHaveLength(1);
+    expect(probe.warm).toHaveBeenCalledWith('parent');
+    expect(probe.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps the cached parent hidden when native ownership cannot be verified', async () => {
+    await act(async () => root.render(<Harness />));
+    const cachedParent = probe.tabs.tabs.find(tab => tab.id === 'parent');
+    await clickParent();
+    expect(openHarnessConversation).toHaveBeenCalledWith('parent');
+    expect(host.querySelector('[aria-label="Conversation parent"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Conversation worker"]')).not.toBeNull();
+    expect(probe.tabs.tabs.find(tab => tab.id === 'parent')).toBe(cachedParent);
     expect(probe.warm).not.toHaveBeenCalled();
+    expect(probe.error).toHaveBeenCalledWith('Conversation history could not be loaded. Try again.');
   });
 
   it.each(['left', 'right'] as const)('reveals the parent in its %s split without closing the other pane', async (side) => {

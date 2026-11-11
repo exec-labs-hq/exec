@@ -60,6 +60,12 @@ export class EngineSubstrate implements AudioSubstrate {
     });
   }
 
+  onSpeechEnd(cb: () => void): () => void {
+    return this.engine.onEvent((ev) => {
+      if (ev.kind === 'speech_end') cb();
+    });
+  }
+
   play(pcm: Buffer): void {
     if (!this.queue) this.openSegment();
     this.queue!.put(pcm);
@@ -79,8 +85,16 @@ export class EngineSubstrate implements AudioSubstrate {
     const chunks: AsyncIterable<Buffer> = {
       [Symbol.asyncIterator]: () => queue.drain(END) as AsyncIterator<Buffer>,
     };
-    // An EngineFlushedError is the expected outcome of a barge-in, not a fault.
-    void this.engine.play(id, chunks, this.format).catch(() => undefined);
+    // Any settlement (flush rejection, engine failure, or an unexpected early
+    // resolve) means this segment has no consumer. Retire it only if it is still
+    // the live one, so a stale settlement cannot clear a replacement segment.
+    // There is no error surface on this seam, so the cause is not reported here.
+    const retire = (): void => {
+      if (this.queue !== queue) return;
+      queue.put(END);
+      this.queue = null;
+    };
+    void this.engine.play(id, chunks, this.format).then(retire, retire);
   }
 
   private endSegment(): void {

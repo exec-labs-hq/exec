@@ -1,0 +1,155 @@
+/* Voice bars: five slim bars (they take the colour of their badge) that say what the call is doing without a word. They are a
+   state signal, not a level meter, so nothing here follows the microphone. Transform and opacity only.
+   Listening breathes, speaking moves faster, working sweeps across, and a call that is up but quiet
+   (or muted) rests as a still, symmetric silhouette. Under reduced motion every state rests. */
+.voice-bars {
+  display: flex;
+  height: 1rem;
+  align-items: center;
+  gap: 2px;
+}
+.voice-bar {
+  width: 3px;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  transform: scaleY(var(--rest, 0.4));
+  transform-origin: center;
+}
+.voice-bar:nth-child(1),
+.voice-bar:nth-child(5) {
+  --rest: 0.3;
+  --peak: 0.55;
+}
+.voice-bar:nth-child(2),
+.voice-bar:nth-child(4) {
+  --rest: 0.5;
+  --peak: 0.8;
+}
+.voice-bar:nth-child(3) {
+  --rest: 0.75;
+  --peak: 1;
+}
+.voice-bars[data-state='resting'] {
+  opacity: 0.6;
+}
+.voice-bars[data-state='listening'] .voice-bar {
+  animation: voice-bar-listen 1400ms ease-in-out infinite;
+}
+.voice-bars[data-state='speaking'] .voice-bar {
+  animation: voice-bar-speak 640ms ease-in-out infinite;
+}
+.voice-bars[data-state='working'] .voice-bar {
+  animation: voice-bar-work 1300ms ease-in-out infinite;
+}
+.voice-bar:nth-child(2) {
+  animation-delay: 120ms;
+}
+.voice-bar:nth-child(3) {
+  animation-delay: 240ms;
+}
+.voice-bar:nth-child(4) {
+  animation-delay: 80ms;
+}
+.voice-bar:nth-child(5) {
+  animation-delay: 180ms;
+}
+@keyframes voice-bar-listen {
+  0%,
+  100% {
+    transform: scaleY(var(--rest, 0.4));
+  }
+  50% {
+    transform: scaleY(calc(var(--rest, 0.4) + 0.2));
+  }
+}
+@keyframes voice-bar-speak {
+  0%,
+  100% {
+    transform: scaleY(var(--rest, 0.4));
+  }
+  50% {
+    transform: scaleY(var(--peak, 1));
+  }
+}
+@keyframes voice-bar-work {
+  0%,
+  100% {
+    transform: scaleY(var(--rest, 0.4));
+    opacity: 0.35;
+  }
+  50% {
+    transform: scaleY(var(--rest, 0.4));
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-bars .voice-bar {
+    animation: none;
+    opacity: 1;
+    transform: scaleY(var(--rest, 0.4));
+  }
+}
+
+/* The floating call pill and its menus ease in and out instead of cutting. Durations are the shared
+   tokens, which are zero under reduced motion, so nothing here needs its own guard. A menu grows from
+   the edge it hangs from. Its panel's own shadow is dropped: the window is no taller than the menu,
+   so the shadow would be cut off in a straight line at the window's edge. */
+@keyframes pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+@keyframes pill-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+.pill-in {
+  animation: pill-in var(--duration-medium) var(--motion-ease-standard) both;
+}
+
+.pill-out {
+  animation: pill-out var(--duration-medium) var(--motion-ease-standard) both;
+  pointer-events: none;
+}
+
+/* The menu eases with transitions, not keyframes, so pressing its button mid-fade turns it around from
+   wherever it is instead of snapping to nothing and starting over. */
+.menu-pop,
+.menu-rest {
+  --menu-away: translateY(var(--menu-shift)) scale(0.97);
+  transition:
+    opacity var(--duration-medium) var(--motion-ease-standard),
+    transform var(--duration-medium) var(--motion-ease-standard);
+
+  &[data-side='above'] {
+    --menu-shift: 6px;
+    transform-origin: bottom;
+  }
+
+  &[data-side='below'] {
+    --menu-shift: -6px;
+    transform-origin: top;
+  }
+
+  &[data-closing='true'] {
+    opacity: 0;
+    transform: var(--menu-away);
+    transition-duration: var(--duration-fast);
+    pointer-events: none;
+  }
+
+  & > * {
+    box-shadow: none;
+  }
+}
+
+.menu-rest {
+  opacity: 0;
+  transform: var(--menu-away);
+}

@@ -12,7 +12,7 @@
 
 /** The minimal access-token source (VoxAccessTokenHolder satisfies it). */
 export interface AccessTokenSource {
-  require(minValiditySeconds?: number, timeoutMs?: number): Promise<{ token: string }>;
+  require(minValiditySeconds?: number, timeoutMs?: number): Promise<{ token: string; generation?: number }>;
 }
 
 export interface RealtimeCredentialsOptions {
@@ -34,6 +34,7 @@ export interface RealtimeSecret {
   expiresAt: number;
   model: string;
   voice: string;
+  authGeneration?: number;
 }
 
 export class RealtimeCredentials {
@@ -71,6 +72,7 @@ export class RealtimeCredentials {
       expiresAt: parseExpiry(body.expiresAt ?? body.expires_at),
       model: body.model ?? '',
       voice: body.voice ?? '',
+      ...(token.generation === undefined ? {} : { authGeneration: token.generation }),
     };
   }
 }

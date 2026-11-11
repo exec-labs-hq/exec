@@ -14,13 +14,15 @@ use crate::artifacts::files::{content_dir, not_found, ArtifactGrant, Root};
 use crate::artifacts::lock::with_lock;
 use crate::artifacts::manifest::read_manifest;
 use crate::artifacts::operations::{
-    artifact_row, create_artifact, find_artifact, list_artifacts, open_artifact, read_files,
-    FilePatchEdit, MAX_AGENT_READ_BYTES,
+    artifact_row, create_artifact_of_kind, find_artifact, list_artifacts, open_artifact,
+    read_files, FilePatchEdit, MAX_AGENT_READ_BYTES,
 };
 use crate::artifacts::operations_write::{
     patch_artifact_file_for_id, write_artifact_files_for_id, EditRequest,
 };
 use crate::artifacts::page::inspect;
+
+use super::create_kind::create_kind;
 
 type Args = Map<String, Value>;
 
@@ -103,7 +105,8 @@ fn open(app: &AppHandle, grant: &ArtifactGrant, args: &Args) -> Result<Value, Se
             .get("title")
             .and_then(Value::as_str)
             .unwrap_or("Untitled artifact");
-        let created = create_artifact(grant, Root::Drafts, raw_title)?;
+        let created =
+            create_artifact_of_kind(grant, Root::Drafts, raw_title, create_kind(create)?)?;
         let ident = ArtifactIdent {
             artifact_id: created.artifact_id.clone(),
             slug: created.slug.clone(),

@@ -9,7 +9,6 @@ test('Settings routes retain their legacy aliases and safe fallback', () => {
   expect(settingsTabForRoute('workspace')).toBe('general');
   expect(settingsTabForRoute('voice')).toBe('voice');
   expect(settingsTabForRoute('perms')).toBe('permissions');
-  expect(settingsTabForRoute('settings:privacy')).toBe('privacy');
   expect(settingsTabForRoute('settings:mcp')).toBe('mcp');
   expect(settingsTabForRoute('settings:orchestration')).toBe('orchestration');
   expect(settingsTabForRoute('settings:generation')).toBe('generation');
@@ -19,6 +18,8 @@ test('Settings routes retain their legacy aliases and safe fallback', () => {
   expect(settingsTabForRoute('settings:browser:import')).toBe('browser');
   expect(settingsTabForRoute('settings:browser-control')).toBe('browser');
   expect(settingsTabForRoute('settings:browser-control:import')).toBe('browser');
+  expect(settingsTabForRoute('settings:privacy')).toBe('privacy');
+  expect(settingsTabForRoute('settings:privacy-data')).toBe('privacy');
   expect(settingsTabForRoute('settings:retired')).toBe('general');
 });
 
@@ -33,6 +34,7 @@ test('Settings tabs retain their navigation route forms', () => {
   expect(routeForSettingsTab('memory')).toBe('settings:memory');
   expect(routeForSettingsTab('archive')).toBe('settings:archive');
   expect(routeForSettingsTab('browser')).toBe('settings:browser');
+  expect(routeForSettingsTab('privacy')).toBe('settings:privacy');
 });
 
 test('Agents, Orchestration, and Browser settings use distinct role-specific glyphs', () => {

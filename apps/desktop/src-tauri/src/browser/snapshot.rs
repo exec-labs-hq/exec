@@ -33,18 +33,47 @@ pub async fn browser_snapshot(
     snapshot_data_url(&webview).await
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum SnapshotFormat {
+    Jpeg,
+    #[cfg_attr(
+        not(any(debug_assertions, feature = "isolated-release-qa")),
+        allow(dead_code)
+    )]
+    Png,
+}
+
+/// A native WebKit viewport snapshot, including its actual backing-pixel dimensions.
+pub(crate) struct SnapshotImage {
+    pub bytes: Vec<u8>,
+    pub width: usize,
+    pub height: usize,
+}
+
 /// Capture any native child page as a JPEG data URL. Shared with artifact pages, which freeze
 /// under app menus the same way.
 pub(crate) async fn snapshot_data_url(webview: &tauri::Webview) -> Result<String, String> {
-    let (sender, receiver) = oneshot::channel::<Option<Vec<u8>>>();
-    capture(webview, sender)?;
-    let bytes = tokio::time::timeout(SNAPSHOT_TIMEOUT, receiver)
+    let image = snapshot_image(webview, SnapshotFormat::Jpeg).await?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(image.bytes);
+    Ok(format!("data:image/jpeg;base64,{encoded}"))
+}
+
+/// Shared app-local capture. The caller must resolve and authorize the target view first.
+pub(crate) async fn snapshot_image(
+    webview: &tauri::Webview,
+    format: SnapshotFormat,
+) -> Result<SnapshotImage, String> {
+    let (sender, receiver) = oneshot::channel::<Option<SnapshotImage>>();
+    capture(webview, sender, format)?;
+    let image = tokio::time::timeout(SNAPSHOT_TIMEOUT, receiver)
         .await
         .map_err(|_| "The page snapshot timed out.".to_owned())?
         .map_err(|_| "The page snapshot was dropped.".to_owned())?
         .ok_or_else(|| "The page could not be captured.".to_owned())?;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-    Ok(format!("data:image/jpeg;base64,{encoded}"))
+    if image.width == 0 || image.height == 0 {
+        return Err("The page snapshot has no pixels.".to_owned());
+    }
+    Ok(image)
 }
 
 /// Hide or restore the native page without changing which tab is active, so
@@ -77,18 +106,22 @@ pub fn browser_set_frozen(
 #[cfg(target_os = "macos")]
 fn capture(
     webview: &tauri::Webview,
-    sender: oneshot::Sender<Option<Vec<u8>>>,
+    sender: oneshot::Sender<Option<SnapshotImage>>,
+    format: SnapshotFormat,
 ) -> Result<(), String> {
     use block2::RcBlock;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
 
-    // NSBitmapImageFileType.JPEG
-    const JPEG: usize = 3;
+    // NSBitmapImageFileType: keep browser previews JPEG; QA preserves transparency with PNG.
+    let file_type: usize = match format {
+        SnapshotFormat::Jpeg => 3,
+        SnapshotFormat::Png => 4,
+    };
 
     let sender = Mutex::new(Some(sender));
     super::native_view::with_native_view(webview, move |view| {
-        let send = move |bytes: Option<Vec<u8>>| {
+        let send = move |bytes: Option<SnapshotImage>| {
             if let Some(sender) = sender.lock().ok().and_then(|mut slot| slot.take()) {
                 let _ = sender.send(bytes);
             }
@@ -108,6 +141,11 @@ fn capture(
                 if rep.is_null() {
                     return None;
                 }
+                let width: isize = msg_send![rep, pixelsWide];
+                let height: isize = msg_send![rep, pixelsHigh];
+                if width <= 0 || height <= 0 {
+                    return None;
+                }
                 let factor: *mut AnyObject = msg_send![class!(NSNumber), numberWithDouble: 0.9f64];
                 let key: *mut AnyObject = msg_send![
                     class!(NSString),
@@ -116,7 +154,7 @@ fn capture(
                 let properties: *mut AnyObject =
                     msg_send![class!(NSDictionary), dictionaryWithObject: factor, forKey: key];
                 let data: *mut AnyObject =
-                    msg_send![rep, representationUsingType: JPEG, properties: properties];
+                    msg_send![rep, representationUsingType: file_type, properties: properties];
                 if data.is_null() {
                     return None;
                 }
@@ -127,7 +165,11 @@ fn capture(
                     getBytes: bytes.as_mut_ptr().cast::<std::ffi::c_void>(),
                     length: length
                 ];
-                Some(bytes)
+                Some(SnapshotImage {
+                    bytes,
+                    width: width as usize,
+                    height: height as usize,
+                })
             }))
             .ok()
             .flatten();
@@ -148,7 +190,8 @@ fn capture(
 #[cfg(not(target_os = "macos"))]
 fn capture(
     _webview: &tauri::Webview,
-    sender: oneshot::Sender<Option<Vec<u8>>>,
+    sender: oneshot::Sender<Option<SnapshotImage>>,
+    _format: SnapshotFormat,
 ) -> Result<(), String> {
     let _ = sender.send(None);
     Ok(())

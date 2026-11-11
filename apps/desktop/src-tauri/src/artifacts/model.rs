@@ -3,6 +3,8 @@
 //! The matching TypeScript lives in `ui/platform/tauri/artifacts.ts`; `model_tests` pins the wire names.
 use serde::Serialize;
 
+use exec_domain::manifests::artifact::ArtifactKind;
+
 use super::manifest::ArtifactVersionRecord;
 
 /// Identity of one artifact, returned by create, rename, and publish.
@@ -31,6 +33,9 @@ pub(crate) struct ArtifactRow {
     pub(crate) updated_at: Option<String>,
     pub(crate) draft: bool,
     pub(crate) missing: bool,
+    /// Present on the wire only for an explanation, so existing artifacts serialize unchanged.
+    #[serde(skip_serializing_if = "ArtifactKind::is_artifact")]
+    pub(crate) kind: ArtifactKind,
 }
 
 /// Everything the tab needs to show an artifact. File bytes are never included: the page
@@ -51,6 +56,8 @@ pub(crate) struct ArtifactOpenSnapshot {
     pub(crate) versions: Vec<ArtifactVersionRecord>,
     pub(crate) files: Vec<String>,
     pub(crate) updated_at: String,
+    #[serde(skip_serializing_if = "ArtifactKind::is_artifact")]
+    pub(crate) kind: ArtifactKind,
 }
 
 /// A file read for the inspector or an agent.

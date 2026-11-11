@@ -160,4 +160,40 @@ export function registerArtifactBrowserTerminalAndVoiceHandlers(host: Playwright
     });
   }
   for (const navCmd of ['snooze', 'open_exec_console', 'expand_session', 'collapse_to_pill']) host.registerHandler(navCmd, async () => undefined);
+  registerSpokenConversationHandlers(host);
+}
+
+/**
+ * The spoken conversation, the call pill, lessons and voice settings. The fake shell takes each
+ * command and answers as an idle, signed-in shell would: nothing is spoken, no lesson is playing,
+ * and the saved choices are the defaults. Specs that need more override the command they care about.
+ */
+function registerSpokenConversationHandlers(host: PlaywrightTauriHost): void {
+  for (const command of ['voice_delegation_update', 'voice_narrate', 'voice_tool_result']) {
+    host.registerHandler(command, async () => 'accepted');
+  }
+  for (const command of ['teach_begin', 'teach_stop', 'teach_end', 'teach_fade', 'teach_set_follow_ups', 'teach_ask',
+    'teach_open_console', 'companion_sync', 'companion_action', 'companion_choose', 'voice_realtime_record', 'voice_project_agent_clear', 'usage_outbox_settle']) {
+    host.registerHandler(command, async () => undefined);
+  }
+  for (const command of ['teach_submit_step', 'teach_finish']) host.registerHandler(command, async () => 0);
+  host.registerHandler('teach_present', async () => true);
+  host.registerHandler('teach_snapshot', async () => ({ conversationId: null, scenes: [], followUps: [] }));
+  host.registerHandler('companion_state', async () => null);
+  host.registerHandler('companion_menu', async () => 'below');
+  host.registerHandler('companion_menu_side', async () => 'below');
+  host.registerHandler('voice_project_agent_get', async () => null);
+  host.registerHandler('voice_project_agent_set', async (args) => ({
+    repositoryId: String(args.repository_id), harnessId: String(args.harness_id),
+    modelId: typeof args.model_id === 'string' ? args.model_id : null, updatedAtMs: 0,
+  }));
+  host.registerHandler('usage_outbox_next', async () => null);
+  let preferences = { enabled: false, talkKeys: 'option_command', voice: null as string | null, spokenReplies: true };
+  const view = () => ({ preferences, active: false, voices: ['marin', 'cedar', 'alloy', 'ash'] });
+  host.registerHandler('voice_settings_get', async () => view());
+  host.registerHandler('voice_preview', async () => ({ mime: 'audio/mpeg', audio: '' }));
+  host.registerHandler('voice_settings_set', async (args) => {
+    preferences = { ...preferences, ...(args.preferences as typeof preferences) };
+    return view();
+  });
 }

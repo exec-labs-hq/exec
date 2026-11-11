@@ -3,13 +3,14 @@ import type { PermissionSnapshot } from './event-contract.js';
 import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
 
-export type PermissionKind = 'accessibility' | 'screen_recording' | 'microphone';
+export type PermissionKind = 'accessibility' | 'screen_recording' | 'microphone' | 'input_monitoring';
 
 const MOCK_PERMISSION_SNAPSHOT: PermissionSnapshot = {
   platform: 'unknown',
   accessibility: 'unknown',
   screenRecording: 'unknown',
   microphone: 'unknown',
+  inputMonitoring: 'unknown',
 };
 
 /** A finite direct read for the Settings page's initial permission status. */

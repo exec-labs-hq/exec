@@ -8,7 +8,7 @@ use exec_domain::reliability::ServiceError;
 
 use super::files::{ArtifactGrant, Root, MAX_ARTIFACT_BYTES};
 use super::model::ArtifactRef;
-use super::operations::{create_artifact, open_artifact, read_files};
+use super::operations::{create_artifact_of_kind, open_artifact, read_files};
 use super::operations_lifecycle::discard_draft_for_id;
 use super::operations_write::{write_artifact_files_for_id, EditRequest};
 
@@ -45,7 +45,8 @@ pub(crate) fn duplicate_artifact(
             writes.insert(file.path, file.content);
         }
     }
-    let created = create_artifact(grant, Root::Drafts, &copy_title(&source.title))?;
+    let created =
+        create_artifact_of_kind(grant, Root::Drafts, &copy_title(&source.title), source.kind)?;
     if writes.is_empty() {
         return Ok(created);
     }
@@ -73,7 +74,7 @@ pub(crate) fn duplicate_artifact(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::artifacts::operations::{list_artifacts, write_artifact_files};
+    use crate::artifacts::operations::{create_artifact, list_artifacts, write_artifact_files};
     use crate::artifacts::page::origin_key;
     use crate::artifacts::test_support::{files, grant};
 

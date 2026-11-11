@@ -6,12 +6,10 @@ export interface WorkspaceComposerDockProps {
   dockInsets: { left: number; right: number } | null;
   sidebarOpen: boolean;
   showRight: boolean;
-  voiceMode: boolean;
   taskOrNoThread: boolean;
   hasDocument: boolean;
   renderTaskSurface: () => ReactNode;
   renderDocumentSurface: () => ReactNode;
-  renderVoiceSurface: () => ReactNode;
   renderConversationSurface: () => ReactNode;
   /** Task-owned geometry: the dock hides (still mounted) or clears a right-hand panel. */
   presentation?: { hidden?: boolean; rightInset?: number };
@@ -27,12 +25,10 @@ export function WorkspaceComposerDock({
   dockInsets,
   sidebarOpen,
   showRight,
-  voiceMode,
   taskOrNoThread,
   hasDocument,
   renderTaskSurface,
   renderDocumentSurface,
-  renderVoiceSurface,
   renderConversationSurface,
   presentation,
 }: WorkspaceComposerDockProps): React.JSX.Element | null {
@@ -42,9 +38,7 @@ export function WorkspaceComposerDock({
     ? renderTaskSurface()
     : hasDocument
       ? renderDocumentSurface()
-      : voiceMode
-        ? renderVoiceSurface()
-        : renderConversationSurface();
+      : renderConversationSurface();
 
   return (
     /* Workspace-owned voice anchor: follows the center column as either side
@@ -53,10 +47,7 @@ export function WorkspaceComposerDock({
       ref={dockRef}
       hidden={dockInsets === null || presentation?.hidden === true}
       style={dockInsets ? { left: dockInsets.left, right: dockInsets.right + (presentation?.rightInset ?? 0) } : undefined}
-      className={
-        'pointer-events-none absolute bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6 ' +
-        (voiceMode ? 'pb-5' : '')
-      }
+      className="pointer-events-none absolute bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6"
     >
       <div
         className={

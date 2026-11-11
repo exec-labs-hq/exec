@@ -13,7 +13,10 @@ use crate::auth::AuthService;
 pub(crate) fn handles_core_unary(name: &str) -> bool {
     if matches!(
         name,
-        "authorize_studio_worktree"
+        "voice_realtime_record"
+            | "usage_outbox_next"
+            | "usage_outbox_settle"
+            | "authorize_studio_worktree"
             | "authorize_studio_mcp"
             | "authorize_studio_worktrees"
             | "authorize_mcp_tool"
@@ -194,6 +197,7 @@ mod tests {
 
     #[test]
     fn native_studio_authorization_is_not_forwarded_from_a_webview() {
+        assert!(!handles_core_unary("voice_realtime_record"));
         assert!(!handles_core_unary("authorize_studio_worktree"));
         // Canonical 12.4: the two retained-call operations are native-only too, even though they are
         // generated core operations; a webview must never reach them with a UI-supplied call id.
@@ -202,6 +206,12 @@ mod tests {
         assert!(!handles_core_unary("authorize_mcp_tool"));
         assert!(!handles_core_unary("retain_mcp_work"));
         assert!(!handles_core_unary("finish_mcp_work"));
+    }
+
+    #[test]
+    fn native_accounting_settlement_is_not_forwarded_from_a_webview() {
+        assert!(!handles_core_unary("usage_outbox_next"));
+        assert!(!handles_core_unary("usage_outbox_settle"));
     }
 
     #[test]

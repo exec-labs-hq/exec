@@ -12,7 +12,7 @@ use crate::services::Services;
 use crate::transport::connection::model::{FrameContext, OutboundFrame};
 use crate::transport::connection::outbound::send_control;
 use crate::transport::stream::StreamRequests;
-use crate::wire::{ClientTransportFrame, WirePrincipal};
+use crate::wire::ClientTransportFrame;
 
 pub(super) fn handle(
     frame: serde_json::Value,
@@ -38,13 +38,16 @@ pub(super) fn handle(
         "subscribe" => handle_subscribe(frame, context.controls, subscription)?,
         "resume" => handle_resume(frame, context.controls, subscription)?,
         "session_update" if context.supports_native_session => {
-            handle_session_update(frame, context.services, context.connection_id)
+            super::session_publication::handle(frame, context.services, context.connection_id)
         }
         "credential_response" if context.supports_native_session => {
             handle_credential_response(frame, context.services, context.connection_id)
         }
         "shell_effect_response" if context.supports_native_session => {
             handle_shell_effect_response(frame, context.services, context.connection_id)
+        }
+        "voice_record" if context.supports_native_session => {
+            super::voice_records::enqueue(frame, context)?
         }
         "tool_catalog" if context.supports_native_session => handle_tool_catalog(frame, context),
         "tool_result" if context.supports_native_session => {
@@ -180,35 +183,6 @@ fn invalid_frame() -> ServiceError {
     )
 }
 
-fn handle_session_update(frame: serde_json::Value, services: &Services, connection_id: &str) {
-    if let Ok(ClientTransportFrame::SessionUpdate {
-        session_epoch,
-        principal,
-    }) = serde_json::from_value(frame)
-    {
-        if !services
-            .session
-            .accepts_update(connection_id, session_epoch)
-        {
-            return;
-        }
-        let principal = principal.filter(valid_principal);
-        let user = principal.as_ref().map(|p| p.user_id.as_str());
-        if services.accounts.observe_session(user).is_err() {
-            services.session.update(connection_id, session_epoch, None);
-            return;
-        }
-        if !persist_public_user(services, principal.as_ref()) {
-            return;
-        }
-        services.session.update(
-            connection_id,
-            session_epoch,
-            principal.map(WirePrincipal::into_verified),
-        );
-    }
-}
-
 fn handle_credential_response(frame: serde_json::Value, services: &Services, connection_id: &str) {
     if let Ok(ClientTransportFrame::CredentialResponse {
         request_id,
@@ -267,30 +241,6 @@ fn handle_tool_result(frame: serde_json::Value, services: &Services, connection_
             .app_tools
             .settle(connection_id, &call_id, outcome.into());
     }
-}
-
-fn persist_public_user(services: &Services, principal: Option<&WirePrincipal>) -> bool {
-    let Some(user) = principal.and_then(|principal| principal.user.as_ref()) else {
-        return true;
-    };
-    services.store.upsert_user(user).is_ok()
-}
-
-fn valid_principal(principal: &WirePrincipal) -> bool {
-    !principal.user_id.trim().is_empty()
-        && principal.user_id.len() <= 256
-        && principal
-            .user
-            .as_ref()
-            .is_none_or(|user| user.id == principal.user_id)
-        && principal
-            .organization_id
-            .as_ref()
-            .is_none_or(|value| !value.trim().is_empty() && value.len() <= 256)
-        && principal
-            .organization_role
-            .as_ref()
-            .is_none_or(|value| !value.trim().is_empty() && value.len() <= 256)
 }
 
 fn handle_subscribe(

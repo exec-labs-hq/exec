@@ -122,7 +122,9 @@ pub(super) fn lab_with(announced: Hello) -> Lab {
     let (worktree, foreign) = (scratch.join("worktree"), scratch.join("foreign"));
     fs::create_dir_all(&worktree).unwrap();
     fs::create_dir_all(&foreign).unwrap();
-    let daemon = crate::boot::boot(&scratch.join("data")).unwrap();
+    // These tests drive retained calls directly; perpetual workers and the
+    // Memory child must not outlive this disposable authorization fixture.
+    let daemon = crate::boot::boot_test_fixture(&scratch.join("data")).unwrap();
     daemon.services.store.lock_connection().unwrap().execute_batch(&format!(
         "INSERT INTO users(id,email,updated_at,last_seen_at)
            VALUES('user-1','a@example.test',1,1),('user-2','b@example.test',1,1);

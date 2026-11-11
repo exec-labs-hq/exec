@@ -51,6 +51,8 @@ async fn deliver_prepared_session_send(
     }: PreparedSessionSend,
     request: Option<SendIdentity>,
 ) -> Result<AcknowledgedResult, ServiceError> {
+    // Held until the agent has acknowledged the turn, so a second request cannot slip in between.
+    let _claim = runtime.claim_send(&user_id, &conversation_id).await?;
     let item_id = request
         .as_ref()
         .map(|request| request.id.clone())

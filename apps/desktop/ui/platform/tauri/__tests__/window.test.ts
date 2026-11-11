@@ -3,10 +3,12 @@ import { afterEach, expect, test, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getCurrentWindow: vi.fn(),
   openUrl: vi.fn(),
+  invoke: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: mocks.getCurrentWindow }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: mocks.openUrl }));
+vi.mock('../client.js', () => ({ invokeFinite: mocks.invoke }));
 
 afterEach(() => {
   Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
@@ -22,6 +24,7 @@ test('browser preview retains system-browser behavior and inert window calls', a
 
   await api.openExternalUrl('https://exec.example/docs');
   await expect(api.isWindowFullscreen()).resolves.toBe(false);
+  await expect(api.isWindowFocused()).resolves.toBe(document.hasFocus());
   const unlisten = await api.onWindowResized(vi.fn());
   await api.toggleWindowMaximize();
   await api.startWindowDragging();
@@ -31,6 +34,18 @@ test('browser preview retains system-browser behavior and inert window calls', a
   expect(unlisten).toBeTypeOf('function');
   expect(mocks.openUrl).not.toHaveBeenCalled();
   expect(mocks.getCurrentWindow).not.toHaveBeenCalled();
+});
+
+test('native focus reads use the bounded current-window command rather than document visibility', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.getCurrentWindow.mockReturnValue({ label: 'console' });
+  mocks.invoke.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const api = await import('../window.js');
+  await expect(api.isWindowFocused()).resolves.toBe(false);
+  await expect(api.isWindowFocused()).resolves.toBe(true);
+  expect(mocks.invoke.mock.calls).toEqual([
+    ['plugin:window|is_focused', { label: 'console' }], ['plugin:window|is_focused', { label: 'console' }],
+  ]);
 });
 
 test('native window calls preserve teardown, debounce, and swallowed operation errors', async () => {

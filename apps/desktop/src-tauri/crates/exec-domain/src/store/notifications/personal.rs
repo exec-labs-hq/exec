@@ -1,8 +1,8 @@
 //! The personal-task notification producer.
 //!
 //! Facts come straight from durable worker state, read and written in one
-//! transaction: an open question, a failed attempt, a finished result. Nothing
-//! is inferred from progress. The chat's title and the question or summary are
+//! transaction: an open question or a failed attempt. A finished result is not
+//! a notification: the chat already shows it. Nothing is inferred from progress. The chat's title and the question or summary are
 //! read bounded here and cleaned when the display is saved (`personal_display`),
 //! so a row can say what it is about. Personal notices live in the local
 //! partition, like a person's own Loop notices, because a personal chat belongs
@@ -24,9 +24,6 @@ const SOURCE: &str = "personal";
 /// Past this many open alerts the read fails: a partial list must never reach
 /// a reconcile that resolves what it does not mention.
 const ALERT_CAP: i64 = 200;
-/// Events are never resolved, so a bounded recent window is safe.
-const READY_CAP: i64 = 100;
-const READY_WINDOW_MS: i64 = 48 * 60 * 60 * 1000;
 
 /// Delegated workers' current attempts inside active personal chats.
 const JOINS: &str = "
@@ -92,11 +89,7 @@ fn query(
 }
 
 /// Every personal condition that is true now, from one connection.
-fn conditions(
-    connection: &Connection,
-    user_id: &str,
-    now_ms: i64,
-) -> Result<Vec<NotificationWrite>, String> {
+fn conditions(connection: &Connection, user_id: &str) -> Result<Vec<NotificationWrite>, String> {
     // An open question is waiting on the person while its worker still runs.
     // Answered, expired, stopped and replaced questions all carry resolved_at_ms.
     let mut open = query(
@@ -136,6 +129,7 @@ fn conditions(
                     substr(chat.title,1,200),substr(worker.title,1,200),
                     attempt.failure_code
              {JOINS} {OWNED} AND attempt.state='failed' AND worker.state='failed'
+               AND COALESCE(attempt.failure_code,'')<>'dependency_failed'
              ORDER BY worker.id LIMIT ?2"
         ),
         &[&user_id, &(ALERT_CAP + 1)],
@@ -158,44 +152,6 @@ fn conditions(
     if open.len() as i64 > ALERT_CAP {
         return Err("Too many open personal conditions to reconcile.".to_string());
     }
-    let ready_since = now_ms - READY_WINDOW_MS;
-    let ready = query(
-        connection,
-        format!(
-            "SELECT thread.id,worker.id,worker.current_generation,result.run_seq,result.created_at_ms,
-                    substr(chat.title,1,200),substr(worker.title,1,200),
-                    substr(result.text,1,600)
-             {JOINS}
-             JOIN orchestration_messages result ON result.message_id=(
-               SELECT message_id FROM orchestration_messages
-               WHERE run_id=worker.run_id AND from_worker_id=worker.id
-                 AND from_generation=worker.current_generation AND kind='result'
-               ORDER BY run_seq DESC LIMIT 1)
-             {OWNED} AND attempt.state='succeeded' AND worker.state='completed'
-               AND result.outcome='ok' AND result.result_source='reported'
-               AND result.created_at_ms>=?3
-             ORDER BY result.created_at_ms DESC,worker.id LIMIT ?2"
-        ),
-        &[&user_id, &READY_CAP, &ready_since],
-        |row| {
-            let (chat, worker, generation, revision): (String, String, i64, i64) =
-                (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
-            let result = format!("{worker}:{generation}:{revision}");
-            let title = title_of(&row.get::<_, String>(5)?, &row.get::<_, String>(6)?);
-            let text = clean(&row.get::<_, String>(7)?, BODY_MAX);
-            Ok(statement(
-                "personal.work.ready",
-                result.clone(),
-                ("result", result.clone()),
-                chat,
-                serde_json::json!({
-                    "workId": worker, "resultId": result, "title": title, "summary": text,
-                }),
-                row.get(4)?,
-            ))
-        },
-    )?;
-    open.extend(ready);
     Ok(open)
 }
 
@@ -214,7 +170,15 @@ impl Store {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        let open = conditions(&transaction, user_id, now_ms)?;
+        // "Work finished" rows were retired. Events are never resolved, so the
+        // old ones are removed here rather than left in the list for good.
+        transaction
+            .execute(
+                "DELETE FROM notifications WHERE user_id=?1 AND kind='personal.work.ready'",
+                [user_id],
+            )
+            .map_err(db_error)?;
+        let open = conditions(&transaction, user_id)?;
         reconcile_within(&transaction, user_id, "", SOURCE, &open, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(open.len())

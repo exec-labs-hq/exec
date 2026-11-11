@@ -1,4 +1,5 @@
 //! Creating, listing, locating, and reading artifacts. Nothing here writes outside `create_artifact`.
+use exec_domain::manifests::artifact::ArtifactKind;
 use exec_domain::reliability::ServiceError;
 
 use super::files::{
@@ -31,6 +32,15 @@ pub(crate) fn create_artifact(
     root: Root,
     raw_title: &str,
 ) -> Result<ArtifactRef, ServiceError> {
+    create_artifact_of_kind(grant, root, raw_title, ArtifactKind::Artifact)
+}
+
+pub(crate) fn create_artifact_of_kind(
+    grant: &ArtifactGrant,
+    root: Root,
+    raw_title: &str,
+    kind: ArtifactKind,
+) -> Result<ArtifactRef, ServiceError> {
     grant.require_writable()?;
     let clean_title = title(raw_title)?.to_owned();
     let content_parent = content_root(grant, root, true)?;
@@ -50,6 +60,9 @@ pub(crate) fn create_artifact(
             updated_at: now.clone(),
             current_version: 0,
             files: Vec::new(),
+            kind,
+            origin_conversation_id: None,
+            origin_turn_id: None,
         };
         write_manifest(&content, &manifest)?;
         write_versions(&wiring, &Default::default())?;
@@ -135,6 +148,7 @@ pub(crate) fn open_artifact(
             versions: log.versions.clone(),
             files,
             updated_at: manifest.updated_at,
+            kind: manifest.kind,
         })
     })
 }

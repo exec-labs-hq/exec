@@ -27,6 +27,9 @@ use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+#[path = "ndjson_replace.rs"]
+mod replacement;
+
 /// What happened to a frame a caller handed over.
 ///
 /// `Rejected` is a real outcome the caller must handle, not an error to unwrap:

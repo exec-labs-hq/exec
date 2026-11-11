@@ -43,7 +43,7 @@ export function defaultConfig(): VoxConfig {
     cwd: '.',
     voiceHost: 'gpt',
     realtimeModel: 'gpt-realtime',
-    realtimeVoice: 'ash',
+    realtimeVoice: 'cedar',
     turnDetection: 'server_vad',
     sileroVadConfidence: 0.7,
     sileroVadStartMs: 120,

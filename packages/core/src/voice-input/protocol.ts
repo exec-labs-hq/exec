@@ -1,10 +1,5 @@
-/**
- * Voice Input Host protocol.
- *
- * This NDJSON contract is intentionally limited to microphone capture,
- * realtime transcription, and process lifecycle.
- * Coding tasks never cross this boundary.  Final user transcripts are
- * delivered by the desktop to the selected Harness Host conversation.
+/** Voice Input Host NDJSON contract: capture, spoken requests and process lifecycle.
+ * Coding work stays in the desktop's selected Harness Host conversation.
  */
 
 export { VOICE_INPUT_PROTOCOL_VERSION } from './protocol.generated.js';
@@ -25,12 +20,17 @@ export interface AuthClearedMessage {
   t: 'auth_cleared';
 }
 
-/** Bind microphone input to an existing Harness Host conversation. */
+/**
+ * Bind microphone input. With a conversation id the request goes there; without one the call is
+ * not tied to a chat and the desktop decides where each request goes.
+ */
 export interface BindConversationMessage {
   t: 'bind_conversation';
-  conversation_id: string;
+  conversation_id?: string;
   realtime_model?: string;
   realtime_voice?: string;
+  /** Speak replies aloud (GPT-Live) instead of only transcribing. Absent means transcription only. */
+  spoken_replies?: boolean;
 }
 
 export interface UnbindConversationMessage {
@@ -40,6 +40,11 @@ export interface UnbindConversationMessage {
 
 export interface ReleaseVoiceMessage {
   t: 'release_voice';
+}
+
+/** Hang up the spoken call. The next time the person talks, a new call starts. */
+export interface EndCallMessage {
+  t: 'end_call';
 }
 
 export interface ToggleCaptureMessage {
@@ -62,6 +67,11 @@ export interface HandsfreeStopMessage {
   t: 'handsfree_stop';
 }
 
+/** Flip hands-free on or off. Turning it off also hangs up the spoken call. */
+export interface HandsfreeToggleMessage {
+  t: 'handsfree_toggle';
+}
+
 export interface BargeInMessage {
   t: 'barge_in';
 }
@@ -75,8 +85,51 @@ export interface RetryVoiceMessage {
   t: 'retry_voice';
 }
 
+/** Turn spoken replies on or off for the conversation that is already bound, without rebinding it. */
+export interface SetSpokenRepliesMessage {
+  t: 'set_spoken_replies';
+  enabled: boolean;
+}
+
+/** Change the spoken voice for the conversation that is already bound. An empty name means the default voice. */
+export interface SetVoiceMessage {
+  t: 'set_voice';
+  voice: string;
+}
+
+/**
+ * Say one lesson line aloud, word for word. `id` names the line; `narration` messages with the same
+ * id report when it is audible and when it is over. Only meaningful while a spoken call is up.
+ */
+export interface NarrateMessage {
+  t: 'narrate';
+  id: string;
+  text: string;
+}
+
 export interface ShutdownMessage {
   t: 'shutdown';
+}
+
+/**
+ * The desktop's report on a request it was given with `realtime_transcript.delegation_id`.
+ * `progress` is background the voice may use, `say` is spoken now, `done` and `failed` end the request.
+ */
+export interface DelegationUpdateMessage {
+  t: 'delegation_update';
+  delegation_id: string;
+  kind: 'progress' | 'say' | 'done' | 'failed';
+  text: string;
+}
+
+/**
+ * The desktop's answer to a `tool_call`. `output` is JSON text the delegate model reads, so it states
+ * plainly what happened (or why it could not), with nothing the person should not hear.
+ */
+export interface ToolResultMessage {
+  t: 'tool_result';
+  call_id: string;
+  output: string;
 }
 
 export type HostToVoiceInput =
@@ -86,17 +139,29 @@ export type HostToVoiceInput =
   | BindConversationMessage
   | UnbindConversationMessage
   | ReleaseVoiceMessage
+  | EndCallMessage
   | ToggleCaptureMessage
   | PttStartMessage
   | PttStopMessage
   | HandsfreeStartMessage
   | HandsfreeStopMessage
+  | HandsfreeToggleMessage
   | BargeInMessage
   | SetVoiceMutedMessage
   | RetryVoiceMessage
+  | SetSpokenRepliesMessage
+  | SetVoiceMessage
+  | DelegationUpdateMessage
+  | NarrateMessage
+  | ToolResultMessage
   | ShutdownMessage;
 
-export type VoiceInputState = 'idle' | 'listening' | 'locked' | 'error';
+/**
+ * What the voice is doing right now. `connected` is a spoken call that is up while nobody is
+ * talking and the microphone is closed, so the call stays visible between turns and while muted.
+ * `thinking` is a validated turn, or work it asked for, pending with nothing audible yet.
+ */
+export type VoiceInputState = 'idle' | 'listening' | 'locked' | 'speaking' | 'thinking' | 'connected' | 'error';
 
 export interface ReadyMessage {
   t: 'ready';
@@ -121,8 +186,9 @@ export interface LevelMessage {
 
 export interface RealtimeSessionStartedMessage {
   t: 'realtime_session_started';
-  conversation_id: string;
+  conversation_id?: string;
   realtime_session_id: string;
+  auth_generation?: number;
   predecessor_id?: string;
   provider: string;
   model: string;
@@ -141,11 +207,13 @@ export interface RealtimeSessionEndedMessage {
 /** A finalized, user-authored transcript.  It has not been persisted yet. */
 export interface RealtimeTranscriptMessage {
   t: 'realtime_transcript';
-  conversation_id: string;
+  conversation_id?: string;
   realtime_session_id: string;
   message_id: string;
   text: string;
   created_at: number;
+  /** Present when this is a request from the spoken conversation that expects a `delegation_update`. */
+  delegation_id?: string;
 }
 
 export interface RealtimeUsageMessage {
@@ -161,6 +229,49 @@ export interface RealtimeUsageMessage {
   audio_output_tokens: number;
   total_tokens: number;
   created_at: number;
+  /** Voice time for providers that bill by the second. */
+  audio_input_ms?: number;
+}
+
+/**
+ * What happened to a line asked for with `narrate`. `started` means it is audible now. Exactly one of
+ * the other three follows: `ended` (it was spoken), `interrupted` (the person spoke over it), or
+ * `skipped` (it was never heard: no call, or the voice did not take it up).
+ */
+export interface NarrationMessage {
+  t: 'narration';
+  id: string;
+  phase: 'started' | 'ended' | 'interrupted' | 'skipped';
+}
+
+/**
+ * The delegate model called a function the desktop owns (switch project, choose agent, list options,
+ * explain). The desktop runs it and answers with `tool_result` carrying the same `call_id`.
+ * `arguments` is the JSON text the model wrote.
+ */
+export interface ToolCallMessage {
+  t: 'tool_call';
+  call_id: string;
+  name: string;
+  arguments: string;
+}
+
+/**
+ * One step of a lesson, complete while the rest of the lesson is still being written, so the first
+ * sentence can be spoken at once. `step` is JSON text; the desktop validates it before anything is drawn.
+ */
+export interface LessonStepMessage {
+  t: 'lesson_step';
+  call_id: string;
+  index: number;
+  title?: string;
+  step: string;
+}
+
+/** Retire only this streamed lesson, including partial failures. */
+export interface LessonAbortedMessage {
+  t: 'lesson_aborted';
+  call_id: string;
 }
 
 export interface FatalMessage {
@@ -182,6 +293,10 @@ export type VoiceInputToHost =
   | RealtimeSessionEndedMessage
   | RealtimeTranscriptMessage
   | RealtimeUsageMessage
+  | NarrationMessage
+  | ToolCallMessage
+  | LessonStepMessage
+  | LessonAbortedMessage
   | FatalMessage
   | AuthTokenRequiredMessage;
 
@@ -191,81 +306,7 @@ export interface VoiceInputProtocolSchema {
   voice_input_to_host: VoiceInputToHost;
 }
 
-type UnknownRecord = Record<string, unknown>;
-const MAX_PROTOCOL_STRING_LENGTH = 8_192;
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function string(value: unknown): string | null {
-  return typeof value === 'string' && value.length <= MAX_PROTOCOL_STRING_LENGTH ? value : null;
-}
-
-function optionalString(value: unknown): string | undefined | null {
-  return value === undefined ? undefined : string(value);
-}
-
-function integer(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
-}
-
-function emptyMessage(t: string, value: UnknownRecord): { t: string } | null {
-  return Object.keys(value).every((key) => key === 't') ? { t } : null;
-}
-
-/**
- * Parse only the narrow Voice Input Host command set.
- *
- * Unknown messages are rejected before dispatch so a stale desktop cannot
- * regain a hidden route into the retired coding runtime.
- */
-export function parseHostToVoiceInput(value: unknown): HostToVoiceInput | null {
-  if (!isRecord(value) || typeof value.t !== 'string') return null;
-  switch (value.t) {
-    case 'hello': {
-      const v = integer(value.v);
-      return v === null ? null : { t: 'hello', v };
-    }
-    case 'auth_session': {
-      const accessToken = string(value.access_token);
-      const expiresAt = integer(value.expires_at);
-      const generation = integer(value.generation);
-      return accessToken === null || expiresAt === null || generation === null
-        ? null
-        : { t: 'auth_session', access_token: accessToken, expires_at: expiresAt, generation };
-    }
-    case 'auth_cleared': return emptyMessage('auth_cleared', value) as AuthClearedMessage | null;
-    case 'bind_conversation': {
-      const conversationId = string(value.conversation_id);
-      const model = optionalString(value.realtime_model);
-      const voice = optionalString(value.realtime_voice);
-      return conversationId === null || model === null || voice === null
-        ? null
-        : {
-            t: 'bind_conversation',
-            conversation_id: conversationId,
-            ...(model === undefined ? {} : { realtime_model: model }),
-            ...(voice === undefined ? {} : { realtime_voice: voice }),
-          };
-    }
-    case 'unbind_conversation': {
-      const conversationId = string(value.conversation_id);
-      return conversationId === null ? null : { t: 'unbind_conversation', conversation_id: conversationId };
-    }
-    case 'release_voice': return emptyMessage('release_voice', value) as ReleaseVoiceMessage | null;
-    case 'toggle_capture': return emptyMessage('toggle_capture', value) as ToggleCaptureMessage | null;
-    case 'ptt_start': return emptyMessage('ptt_start', value) as PttStartMessage | null;
-    case 'ptt_stop': return emptyMessage('ptt_stop', value) as PttStopMessage | null;
-    case 'handsfree_start': return emptyMessage('handsfree_start', value) as HandsfreeStartMessage | null;
-    case 'handsfree_stop': return emptyMessage('handsfree_stop', value) as HandsfreeStopMessage | null;
-    case 'barge_in': return emptyMessage('barge_in', value) as BargeInMessage | null;
-    case 'set_voice_muted': return typeof value.muted === 'boolean' ? { t: 'set_voice_muted', muted: value.muted } : null;
-    case 'retry_voice': return emptyMessage('retry_voice', value) as RetryVoiceMessage | null;
-    case 'shutdown': return emptyMessage('shutdown', value) as ShutdownMessage | null;
-    default: return null;
-  }
-}
+export { parseHostToVoiceInput } from './protocolParse.js';
 
 export function encodeVoiceInputMessage(message: VoiceInputToHost): string {
   return `${JSON.stringify(message)}\n`;

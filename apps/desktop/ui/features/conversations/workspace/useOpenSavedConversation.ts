@@ -3,7 +3,7 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import type { HarnessConversationSnapshot } from '../../../entities/harness/model/conversation.js';
 import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import { openStoredChatTab } from '../../../entities/workspace-tab/model/chat-tabs.js';
-import { revealTab, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { openHarnessConversation } from '../../../platform/tauri/harness/conversations.js';
 import { revealWorkspaceSplitTab, type WorkspaceSplit } from '../../workspace/tabs/public.js';
 
@@ -45,15 +45,9 @@ export function useOpenSavedConversation({
       setWorkspaceSplit((current) => revealWorkspaceSplitTab(current, workspaceTabsRef.current, tabId));
       setRouteDirect('live');
     };
-    const existing = workspaceTabsRef.current.tabs.find((tab) => tab.kind === 'chat' && tab.sessionId === item.conversationId);
-    if (existing) {
-      setWorkspaceTabs((current) => revealTab(current, existing.id));
-      reveal(existing.id);
-      return true;
-    }
     try {
       const snapshot = await openHarnessConversation(item.conversationId);
-      if (activeThreadIdRef.current !== threadId) return false;
+      if (activeThreadIdRef.current !== threadId || snapshot.binding.threadId !== threadId) return false;
       const restored = workspaceTabsRef.current.tabs.find((tab) => tab.kind === 'chat' && tab.sessionId === snapshot.binding.id);
       setRestoredConversationSnapshots((current) => ({
         ...current,

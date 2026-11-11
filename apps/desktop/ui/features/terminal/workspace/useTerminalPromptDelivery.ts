@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
+import { confirmTerminalLaunch } from '../runtime/terminalPromptDelivery.js';
 import {
   findTerminalAgentTab,
   launchPromptDeliverable,
@@ -28,6 +29,7 @@ interface UseTerminalPromptDeliveryOptions {
     agent: TerminalPromptAgent,
     prompt?: string,
   ) => { threadId: string; slotId: string };
+  stageFreshTerminalAgentTab?: UseTerminalPromptDeliveryOptions['openFreshTerminalAgentTab'];
   sendTerminalPrompt: (
     threadId: string,
     slotId: string,
@@ -45,12 +47,13 @@ export function useTerminalPromptDelivery({
   navigate,
   openTerminalAgentTab,
   openFreshTerminalAgentTab,
+  stageFreshTerminalAgentTab,
   sendTerminalPrompt,
   workspaceTabs,
 }: UseTerminalPromptDeliveryOptions): {
   openAgentSettings: () => void;
   submitTerminalAgentPrompt: (agent: TerminalPromptAgent, text: string) => Promise<void>;
-  prefillTerminalAgentPrompt: (agent: TerminalPromptAgent, text: string, targetThreadId?: string | null, submit?: boolean) => Promise<void>;
+  prefillTerminalAgentPrompt: (agent: TerminalPromptAgent, text: string, targetThreadId?: string | null, submit?: boolean, options?: { confirmLaunch?: boolean; background?: boolean }) => Promise<void>;
   submitTerminalTabPrompt: (terminal: TerminalPromptTarget, text: string) => Promise<void>;
 } {
   const submitTerminalAgentPrompt = useCallback(async (
@@ -72,18 +75,22 @@ export function useTerminalPromptDelivery({
     text: string,
     targetThreadId?: string | null,
     submit = false,
+    options?: { confirmLaunch?: boolean; background?: boolean },
   ): Promise<void> => {
     const thread = (targetThreadId && threads ? threads.find((t) => t.id === targetThreadId) : null)
       ?? (targetThreadId && activeThread?.id === targetThreadId ? activeThread : null)
       ?? (!targetThreadId ? activeThread : null);
-    if (!thread) throw new Error('Open a Project before sending this to a terminal.');
+    if (!thread || (options?.background && thread.state !== 'active')) throw new Error('Open a Project before sending this to a terminal.');
+    const openFresh = options?.background ? stageFreshTerminalAgentTab : openFreshTerminalAgentTab;
+    if (!openFresh) throw new Error('This project is no longer open.');
     if (agent.acceptsLaunchPrompt && launchPromptDeliverable(text)) {
-      openFreshTerminalAgentTab(thread, agent, text);
+      const target = openFresh(thread, agent, text);
+      if (options?.confirmLaunch) await confirmTerminalLaunch(target.threadId, target.slotId, agent.name);
       return;
     }
-    const target = openFreshTerminalAgentTab(thread, agent);
+    const target = openFresh(thread, agent);
     await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text, submit);
-  }, [activeThread, openFreshTerminalAgentTab, sendTerminalPrompt, threads]);
+  }, [activeThread, openFreshTerminalAgentTab, stageFreshTerminalAgentTab, sendTerminalPrompt, threads]);
 
   const submitTerminalTabPrompt = useCallback(async (
     terminal: TerminalPromptTarget,

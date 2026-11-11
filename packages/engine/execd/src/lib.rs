@@ -14,7 +14,9 @@ pub mod daemon;
 mod decode;
 mod detect;
 mod duplex;
+mod loopback_clock;
 mod output;
+mod output_pump;
 mod playback;
 mod protocol;
 mod replay;
@@ -22,6 +24,12 @@ mod resample;
 mod ring;
 
 #[cfg(test)]
+mod loopback_clock_tests;
+#[cfg(test)]
+mod output_flush_tests;
+#[cfg(test)]
 mod output_pump_tests;
+#[cfg(test)]
+mod output_stream_tests;
 #[cfg(test)]
 mod ring_tests;

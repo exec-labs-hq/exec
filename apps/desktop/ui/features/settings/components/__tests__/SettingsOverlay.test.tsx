@@ -17,7 +17,7 @@ beforeEach(async () => {
   document.body.append(host);
   root = createRoot(host);
   close.mockClear();
-  await act(async () => root.render(<SettingsOverlay activeTab="privacy" onTabChange={vi.fn()} onClose={close} />));
+  await act(async () => root.render(<SettingsOverlay activeTab="general" onTabChange={vi.fn()} onClose={close} />));
 });
 
 afterEach(async () => {

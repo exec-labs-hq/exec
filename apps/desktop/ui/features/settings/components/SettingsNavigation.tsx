@@ -31,10 +31,10 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = 
   { id: 'skills', label: 'Skills', icon: ToolGlyph },
   { id: 'memory', label: 'Memory', icon: MemoryGlyph },
   { id: 'usage', label: 'Usage', icon: UsageGlyph },
-  { id: 'voice', label: 'Voice & Audio', icon: VoiceModeGlyph },
+  { id: 'voice', label: 'Voice', icon: VoiceModeGlyph },
+  { id: 'privacy', label: 'Privacy & Data', icon: LockGlyph },
   { id: 'archive', label: 'Archive', icon: ArchiveGlyph },
   { id: 'permissions', label: 'Permissions', icon: ShieldGlyph },
-  { id: 'privacy', label: 'Privacy & Data', icon: LockGlyph },
 ];
 
 /** The vertical rail for the full-window Settings overlay. */

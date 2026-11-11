@@ -32,26 +32,27 @@ use crate::aec::{AecBackend, AEC_BLOCK};
 use crate::detect::CaptureFrame;
 use crate::output::Outbox;
 use crate::protocol::{
-    encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, PlayIdentity,
-    FRAME_SAMPLES, SAMPLE_RATE,
+    encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, FRAME_SAMPLES,
+    SAMPLE_RATE,
 };
-use crate::resample::{downmix_to_mono, i16_to_f32, StreamResampler, UplinkResampler};
+use crate::resample::{downmix_to_mono, StreamResampler, UplinkResampler};
 use crate::ring::OutputRing;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+pub(crate) use crate::output_pump::run_output_pump;
 
 // --- shared engine state ---------------------------------------------------
 
 /// Pump cycle period. Short enough that flush/played react fast; long
 /// enough that two extra threads cost ~0 CPU.
-const PUMP_TICK: Duration = Duration::from_millis(5);
+pub(crate) const PUMP_TICK: Duration = Duration::from_millis(5);
 
 /// Device-side ring capacity in milliseconds. Everything past the flushable
 /// OutputRing lives here + the OS buffer (~15 ms), keeping worst-case
@@ -67,14 +68,26 @@ const INPUT_RING_MS: usize = 500;
 const FAR_RING_SAMPLES: usize = SAMPLE_RATE as usize;
 
 /// Counters and flags shared by callbacks, pumps and the control loop.
-/// All lock-free (`Atomic*` = numbers safely shared between threads).
+/// Callback-facing state is atomic. Only the ordinary pump and control workers take the flush gate.
 pub struct Counters {
+    /// Orders a flush against the output pump's render pass (never held while
+    /// sleeping or doing I/O). The speaker callback never takes it.
+    pub(crate) flush_gate: Mutex<()>,
+    #[cfg(test)]
+    pub output_cycles: AtomicU64,
     /// Bumped once per `flush`. Every audio holder compares against its
     /// last-seen value and discards stale sound when it changes.
     pub flush_epoch: AtomicU64,
     /// Interleaved device samples the speaker callback has consumed.
-    /// Played-deadlines are measured against this.
     pub samples_played: AtomicU64,
+    /// Interleaved device samples the callback discarded to honor a flush.
+    /// Played-deadlines are measured against `samples_played + samples_discarded`:
+    /// everything the pump pushed has either been heard or been thrown away.
+    pub samples_discarded: AtomicU64,
+    /// Newest flush epoch whose device-ring clear the callback has finished
+    /// (and accounted in `samples_discarded`). The pump publishes no
+    /// post-flush audio until this reaches its epoch.
+    pub cleared_epoch: AtomicU64,
     /// Mic samples dropped because the input ring was full.
     pub input_overruns: AtomicU64,
     /// Times the device ring ran dry while audio was still queued.
@@ -97,12 +110,56 @@ impl Default for Counters {
     }
 }
 
+/// Barge-in on the control side: publish the new epoch and empty the ring.
+/// `between` runs after the epoch is visible and before the ring is emptied,
+/// so tests can place the pump and the device callback inside that window.
+pub(crate) fn flush_output_with(counters: &Counters, ring: &OutputRing, between: impl FnOnce()) {
+    // Holding the gate makes publish-epoch + empty-ring atomic with respect to the pump's
+    // render pass: a pass either finished writing before the epoch changed (so the callback's
+    // clear removes its output) or starts after the ring is empty. The callback only sees the
+    // new epoch after this point, so no old pump write can land behind its clear.
+    let _gate = counters
+        .flush_gate
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    counters.flush_epoch.fetch_add(1, Ordering::Relaxed);
+    between();
+    ring.flush();
+}
+
+/// Production flush: no test hook.
+pub fn flush_output(counters: &Counters, ring: &OutputRing) {
+    flush_output_with(counters, ring, || {});
+}
+
+/// Speaker side of a flush. Real and fake callbacks all call this first. It compares the
+/// requested epoch with the acknowledged one (shared state, not thread-local history), so a
+/// flush requested before the callback thread even started is still honored: clear the device
+/// ring, count the discarded samples, then acknowledge the epoch (Release) so the pump may
+/// publish post-flush audio. Lock-free and allocation-free.
+pub fn honor_flush(counters: &Counters, cons: &mut HeapCons<f32>) {
+    let epoch = counters.flush_epoch.load(Ordering::Acquire);
+    if epoch == counters.cleared_epoch.load(Ordering::Relaxed) {
+        return;
+    }
+    let discarded = cons.clear();
+    counters
+        .samples_discarded
+        .fetch_add(discarded as u64, Ordering::Relaxed);
+    counters.cleared_epoch.store(epoch, Ordering::Release);
+}
+
 impl Counters {
     /// Fresh counters with `run` already true.
     pub fn new() -> Self {
         Self {
+            flush_gate: Mutex::new(()),
+            #[cfg(test)]
+            output_cycles: AtomicU64::new(0),
             flush_epoch: AtomicU64::new(0),
             samples_played: AtomicU64::new(0),
+            samples_discarded: AtomicU64::new(0),
+            cleared_epoch: AtomicU64::new(0),
             input_overruns: AtomicU64::new(0),
             output_underruns: AtomicU64::new(0),
             frames_captured: AtomicU64::new(0),
@@ -149,150 +206,6 @@ pub fn make_rings(
         (dev_prod, dev_cons),
         (far_prod, far_cons),
     )
-}
-
-// --- output pump ------------------------------------------------------------
-
-/// Playback side worker. Every 5 ms: report finished utterances whose last
-/// sample reached the device, then move audio from the flushable OutputRing
-/// toward the device ring (resampled + interleaved), tapping the same
-/// samples into the far ring for the echo canceller.
-///
-/// Runs until `counters.run` clears. Owns the device-ring producer and the
-/// far-ring producer exclusively.
-pub fn run_output_pump(
-    out_spec: SideSpec,
-    ring: Arc<OutputRing>,
-    counters: Arc<Counters>,
-    mut dev_prod: HeapProd<f32>,
-    mut far_prod: HeapProd<i16>,
-    out_tx: Outbox,
-    terminal_lifecycle_tx: SyncSender<PlayIdentity>,
-) {
-    let channels = out_spec.channels;
-    let mut resampler = StreamResampler::new(SAMPLE_RATE, out_spec.rate);
-    // (play identity, device-sample index that must be consumed) in FIFO order.
-    let mut deadlines: VecDeque<(PlayIdentity, u64)> = VecDeque::new();
-    let mut samples_pushed: u64 = 0;
-    let mut last_epoch = counters.flush_epoch.load(Ordering::Relaxed);
-    let mut pull16 = vec![0i16; 1600]; // ≤100 ms of 16 k audio per cycle
-    let mut pull_f32: Vec<f32> = Vec::with_capacity(1600);
-    let mut resampled: Vec<f32> = Vec::with_capacity(8192);
-    // Interleaved device-rate samples produced but not yet pushed (device
-    // ring was full). Always a whole number of frames.
-    let mut carry: Vec<f32> = Vec::with_capacity(8192);
-    // True once the resampler tail was drained after the ring went idle,
-    // so we do not emit endless silence pads.
-    let mut tail_drained = true;
-
-    while counters.run.load(Ordering::Relaxed) {
-        // Settle "played": everything with a deadline at or before what the
-        // device has actually consumed has fully left the engine.
-        let played = counters.samples_played.load(Ordering::Relaxed);
-        while deadlines.front().is_some_and(|(_, d)| *d <= played) {
-            let (play, _) = deadlines.pop_front().unwrap();
-            if out_tx
-                .send_terminal(encode_control_out(&ControlOut::Played { play }))
-                .is_ok()
-                && terminal_lifecycle_tx.try_send(play).is_err()
-            {
-                counters.run.store(false, Ordering::Release);
-            }
-        }
-
-        let epoch = counters.flush_epoch.load(Ordering::Relaxed);
-        if epoch != last_epoch {
-            last_epoch = epoch;
-            // Flush: utterances not settled above are killed — never "played".
-            deadlines.clear();
-            carry.clear();
-            // Fresh resampler drops the ≤10 ms of flushed audio inside it.
-            resampler = StreamResampler::new(SAMPLE_RATE, out_spec.rate);
-            tail_drained = true;
-        }
-
-        // Failed plays already have a terminal error in the dedicated output
-        // lane. Releasing their control-loop lifecycle does not depend on
-        // speaker progress, so do it even when the device ring is stalled.
-        for play in ring.take_retired() {
-            if terminal_lifecycle_tx.try_send(play).is_err() {
-                counters.run.store(false, Ordering::Release);
-            }
-        }
-
-        // Underrun = device ring empty while audio is queued behind it.
-        if samples_pushed > 0
-            && dev_prod.is_empty()
-            && (ring.depth_samples() > 0 || !carry.is_empty())
-        {
-            counters.output_underruns.fetch_add(1, Ordering::Relaxed);
-        }
-
-        // Move audio toward the device, whole frames only so multi-channel
-        // interleaving never slips out of alignment.
-        let vacant = dev_prod.vacant_len();
-        let mut space = vacant - vacant % channels;
-
-        if space > 0 && !carry.is_empty() {
-            let n = space.min(carry.len());
-            let pushed = dev_prod.push_slice(&carry[..n]);
-            samples_pushed += pushed as u64;
-            carry.drain(..pushed);
-            space -= pushed;
-        }
-
-        if space > 0 {
-            let want16 = ((space / channels) as u64 * SAMPLE_RATE as u64 / out_spec.rate as u64)
-                .min(pull16.len() as u64) as usize;
-            let pulled = if want16 > 0 {
-                ring.pull(&mut pull16[..want16])
-            } else {
-                0
-            };
-            if pulled > 0 {
-                tail_drained = false;
-                // Far-end tap: exactly the samples queued toward the device.
-                // AEC3's delay estimator aligns them with the echo later.
-                let _ = far_prod.push_slice(&pull16[..pulled]);
-                pull_f32.clear();
-                i16_to_f32(&pull16[..pulled], &mut pull_f32);
-                resampled.clear();
-                resampler.process(&pull_f32, &mut resampled);
-                for s in &resampled {
-                    for _ in 0..channels {
-                        carry.push(*s);
-                    }
-                }
-                let n = space.min(carry.len());
-                let n = n - n % channels;
-                if n > 0 {
-                    let pushed = dev_prod.push_slice(&carry[..n]);
-                    samples_pushed += pushed as u64;
-                    carry.drain(..pushed);
-                }
-            } else if !tail_drained && ring.depth_samples() == 0 {
-                // Ring went idle: push the resampler's ~2 ms internal tail
-                // out once, so the very end of the last utterance plays.
-                resampled.clear();
-                resampler.finish(&mut resampled);
-                for s in &resampled {
-                    for _ in 0..channels {
-                        carry.push(*s);
-                    }
-                }
-                tail_drained = true;
-            }
-            // Deadline: when every device sample produced so far (pushed +
-            // still in carry) has been consumed, the utterance has fully
-            // left to the device. ≤10 ms early if audio sits in the
-            // resampler tail — inaudible for a completion signal.
-            for play in ring.take_finished() {
-                deadlines.push_back((play, samples_pushed + carry.len() as u64));
-            }
-        }
-
-        std::thread::sleep(PUMP_TICK);
-    }
 }
 
 // --- capture pump ----------------------------------------------------------
@@ -666,16 +579,12 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let mut tmp = vec![0f32; 4096 - 4096 % channels.max(1)];
-    let mut last_epoch = counters.flush_epoch.load(Ordering::Relaxed);
     device
         .build_output_stream::<T, _, _>(
             config,
             move |data, _| {
-                let epoch = counters.flush_epoch.load(Ordering::Relaxed);
-                if epoch != last_epoch {
-                    last_epoch = epoch;
-                    cons.clear(); // flush: drop queued audio right now
-                }
+                // Flush: drop queued audio right now, account it, acknowledge.
+                honor_flush(&counters, &mut cons);
                 let mut filled = 0;
                 while filled < data.len() {
                     let want = (data.len() - filled).min(tmp.len());
@@ -801,10 +710,9 @@ mod tests {
         ring.push(2, &vec![2000i16; 16_000]);
         ring.finish(2);
         std::thread::sleep(Duration::from_millis(30));
-        counters.flush_epoch.fetch_add(1, Ordering::Relaxed);
-        ring.flush();
+        flush_output(&counters, &ring);
         // Fake device honors flush like the real callback does.
-        dev_cons.clear();
+        honor_flush(&counters, &mut dev_cons);
         std::thread::sleep(Duration::from_millis(100));
 
         counters.run.store(false, Ordering::Relaxed);

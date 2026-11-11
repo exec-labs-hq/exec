@@ -1,10 +1,10 @@
 //! Pure isolated-QA window policy: which labels may be controlled and how a
 //! new native window must be built. No native calls, so it is unit tested.
 
-/// Windows the QA socket may status or capture: the two app windows and
-/// native Canvas popouts. Anything else (browser panes, arbitrary labels) is refused.
+/// Exact app windows and native Canvas popouts; arbitrary panes and screen overlays are refused.
 pub(super) fn label_allowed(label: &str) -> bool {
-    matches!(label, "console" | "auth") || crate::studio::popout::popout_tab_id(label).is_some()
+    matches!(label, "console" | "auth" | "teach-stage" | "companion")
+        || crate::studio::popout::popout_tab_id(label).is_some()
 }
 
 /// Labels a status or capture request may inspect, in lookup order.
@@ -40,7 +40,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_console_auth_and_canvas_popouts_are_controllable() {
+    fn only_exact_app_windows_and_canvas_popouts_are_controllable() {
         assert!(label_allowed("console") && label_allowed("auth"));
         assert!(label_allowed("canvas-popout-tab_1"));
         for bad in [
@@ -68,5 +68,24 @@ mod tests {
         let normal = new_window_plan(false);
         assert!(normal.visible && normal.focusable && normal.center);
         assert!(!normal.place_on_virtual_display);
+    }
+
+    #[test]
+    fn teaching_stage_is_controllable_but_screen_overlays_are_not() {
+        assert!(label_allowed("companion"));
+        assert_eq!(candidate_labels(Some("companion")).unwrap(), ["companion"]);
+        assert!(label_allowed("teach-stage"));
+        assert_eq!(
+            candidate_labels(Some("teach-stage")).unwrap(),
+            ["teach-stage"]
+        );
+        for label in [
+            "teach-overlay-1",
+            "teach-stage-child",
+            "teach-",
+            "companion-child",
+        ] {
+            assert!(!label_allowed(label));
+        }
     }
 }

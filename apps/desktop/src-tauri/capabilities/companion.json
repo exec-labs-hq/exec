@@ -1,0 +1,10 @@
+{
+  "identifier": "companion",
+  "description": "The floating call pill: it listens for what to draw and drags by its body. Nothing else.",
+  "windows": ["companion"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging"
+  ]
+}

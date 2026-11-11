@@ -162,6 +162,8 @@ pub struct HarnessHostRuntime {
     pub diagnostic_channel: String,
     pub admission_gates: Mutex<HashMap<ThreadAdmissionKey, Weak<RwLock<()>>>>,
     pub attachment_gates: Mutex<HashMap<ConversationAttachmentKey, Weak<AsyncMutex<()>>>>,
+    /// Conversations with a send between admission and the agent's acknowledgement.
+    pub sends_in_flight: Mutex<HashSet<String>>,
     pub scoped_sessions: Arc<Mutex<HashMap<String, ScopedSessionOwnership>>>,
     pub scoped_session_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ScopedSessionSignal>>>>,
     /// Review sessions that have been closed, newest last.

@@ -3,6 +3,8 @@ mod fence;
 mod file_records;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod observation_race_tests;
 mod persisted;
 pub mod private_file;
 #[cfg(test)]
@@ -102,6 +104,12 @@ impl AccountAuthority {
 
 impl AuthSessionPort for AccountAuthority {
     fn current_account(&self) -> Result<Option<AccountLease>, AccountError> {
+        // Read and apply observations in one order. An older read must not
+        // revoke capabilities already admitted by a newer account observation.
+        let mut observed = self
+            .observed
+            .lock()
+            .map_err(|_| AccountError::Unavailable)?;
         let result = self.source.read();
         // Uncertainty denies new effects, but is not evidence of sign-out.
         // Keep the last observation and live-session fences until a verified
@@ -110,10 +118,6 @@ impl AuthSessionPort for AccountAuthority {
             return result;
         }
         let active = result.as_ref().ok().and_then(|value| value.clone());
-        let mut observed = self
-            .observed
-            .lock()
-            .map_err(|_| AccountError::Unavailable)?;
         if observed.as_ref() != Some(&active) {
             revoke::except(&self.store, active.as_ref())?;
             *observed = Some(active);

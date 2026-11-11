@@ -29,6 +29,8 @@ export interface WorkspaceTabsRuntime {
     boundSession?: BoundHarnessSession,
   ) => void;
   reconcileCanvasTabClose: (threadId: string | null, tab: CanvasWorkspaceTab) => boolean;
+  backgroundTabsRevision: number;
+  stageWorkspaceTabsForThread: (threadId: string, update: (state: WorkspaceTabsState) => WorkspaceTabsState) => void;
   updateWorkspaceTabsForThread: (threadId: string, update: (state: WorkspaceTabsState) => WorkspaceTabsState) => void;
   setActiveThreadId: Setter<string | null>;
   setWorkspaceTabs: Setter<WorkspaceTabsState>;
@@ -44,6 +46,7 @@ export function useWorkspaceTabsRuntime({
   const { setActiveTaskConversationId, setRouteDirect } = navigation;
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [workspaceTabs, setWorkspaceTabs] = useState(emptyWorkspaceTabs);
+  const [backgroundTabsRevision, setBackgroundTabsRevision] = useState(0);
   const activeThreadIdRef = useRef<string | null>(null);
   const workspaceTabsRef = useRef(workspaceTabs);
   const workspaceTabsByThreadRef = useRef<Record<string, WorkspaceTabsState>>({});
@@ -123,9 +126,25 @@ export function useWorkspaceTabsRuntime({
     }
   }, []);
 
+  // Explicit admission may create a target's cache; ordinary updates still require an existing owner.
+  const stageWorkspaceTabsForThread = useCallback((threadId: string, update: (state: WorkspaceTabsState) => WorkspaceTabsState): void => {
+    const active = activeThreadIdRef.current === threadId;
+    const current = active ? workspaceTabsRef.current
+      : workspaceTabsByThreadRef.current[threadId] ?? loadStoredWorkspaceTabs(threadId) ?? emptyWorkspaceTabs();
+    const next = update(current);
+    workspaceTabsByThreadRef.current[threadId] = next;
+    saveStoredWorkspaceTabs(threadId, next);
+    if (active) {
+      workspaceTabsRef.current = next;
+      setWorkspaceTabs(next);
+    } else setBackgroundTabsRevision(revision => revision + 1);
+  }, []);
+
   return {
     activeThreadId,
     activeThreadIdRef,
+    backgroundTabsRevision,
+    stageWorkspaceTabsForThread,
     openThreadWorkspace,
     reconcileCanvasTabClose,
     updateWorkspaceTabsForThread,

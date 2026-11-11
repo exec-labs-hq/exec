@@ -146,6 +146,7 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
 
   host.registerHandler('harness_thread_conversation_page', async (args) => ({ items: toListItems(String(args.thread_id ?? 'wt-main')), nextCursor: null }));
   host.registerHandler('harness_thread_current_conversations', async (args) => toListItems(String(args.thread_id ?? 'wt-main')));
+  host.registerHandler('harness_voice_task_digest', async () => ({ tasks: [], aboutMatched: true }));
   host.registerHandler('harness_thread_restore', async (args) => {
     const threadId = String(args.thread_id ?? 'wt-main');
     const found = [...conversations.values()].find((c) => c.binding.threadId === threadId) ?? ensureConversation('conv-main', threadId);

@@ -537,6 +537,42 @@
       "area": "store"
     },
     {
+      "name": "companion_action",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_choose",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_menu",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_menu_side",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_state",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_sync",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "computer_agent_capacity",
       "scope": "shell",
       "lane": "shell",
@@ -898,6 +934,12 @@
     },
     {
       "name": "harness_transcript_integrity",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_voice_task_digest",
       "scope": "core",
       "lane": "unary",
       "area": "harness"
@@ -2151,6 +2193,72 @@
       "area": "shell"
     },
     {
+      "name": "teach_ask",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_begin",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_end",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_fade",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_finish",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_open_console",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_present",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_set_follow_ups",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_snapshot",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_stop",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "teach_submit_step",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "terminal_agent_catalog",
       "scope": "core",
       "lane": "unary",
@@ -2205,6 +2313,18 @@
       "area": "shell"
     },
     {
+      "name": "usage_outbox_next",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "usage_outbox_settle",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
       "name": "user_mcp_server_list",
       "scope": "core",
       "lane": "unary",
@@ -2227,6 +2347,66 @@
       "scope": "core",
       "lane": "unary",
       "area": "user_mcp_servers"
+    },
+    {
+      "name": "voice_delegation_update",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_narrate",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_project_agent_clear",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "voice_project_agent_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "voice_project_agent_set",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "voice_realtime_record",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "voice_preview",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_settings_get",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_settings_set",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_tool_result",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     },
     {
       "name": "wake",

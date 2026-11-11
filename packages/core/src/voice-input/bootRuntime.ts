@@ -1,0 +1,111 @@
+/** Engine startup/device subscriptions, independent of live-call composition. */
+import { EngineClient } from '../audio/engineClient.js';
+import { ensureModels } from '../audio/models.js';
+import { applyEnv, loadConfig } from '../config.js';
+import { loadRepoDotenv } from '../env.js';
+import { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
+import { RealtimeCredentials } from '../voice/realtime/credentials.js';
+import { noiseReductionForOutputDevice, type NoiseReduction } from '../voice/realtime/sessionConfig.js';
+import type { VoxAccessTokenHolder } from './accessToken.js';
+import type { Runtime } from './hostTypes.js';
+import { VOICE_INPUT_PROTOCOL_VERSION, type VoiceInputToHost } from './protocol.js';
+
+interface BootPorts {
+  accessToken: VoxAccessTokenHolder;
+  send(message: VoiceInputToHost): void;
+  diag(message: string): void;
+  running(): boolean;
+  isShuttingDown(): boolean;
+  spokenReplies(): boolean;
+  onNoiseReduction(next: NoiseReduction): void;
+  applyCaptureGate(active: Runtime, publish: boolean): void;
+  publishSnapshot(): void;
+  checkCaptureLimit?(): void;
+}
+
+const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
+
+export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
+  loadRepoDotenv();
+  const cfg = applyEnv(loadConfig());
+  const engine = new EngineClient();
+  let noiseReduction: NoiseReduction = 'near_field';
+  const engineUnsubscribers: Array<() => void> = [];
+  engineUnsubscribers.push(engine.onDevices(({ output }) => {
+    const next = noiseReductionForOutputDevice(output);
+    if (next === noiseReduction) return;
+    noiseReduction = next;
+    ports.onNoiseReduction(next);
+  }));
+  engineUnsubscribers.push(engine.onError((error) => ports.diag(`audio engine: ${error.message}`)));
+  engine.config({
+    vad_confidence: cfg.sileroVadConfidence,
+    vad_start_ms: cfg.sileroVadStartMs,
+    vad_stop_ms: cfg.sileroVadStopMs,
+    fallback_ms: cfg.turnFallbackMs,
+    pre_speech_ms: cfg.turnPreSpeechMs,
+  });
+
+  let lastLevelAt = 0;
+  engineUnsubscribers.push(engine.onFrame((pcm) => {
+    if (ports.isShuttingDown() || !ports.running()) return;
+    ports.checkCaptureLimit?.();
+    const now = Date.now();
+    if (now - lastLevelAt < 33) return;
+    lastLevelAt = now;
+    ports.send({ t: 'level', v: frameRms(pcm) });
+  }));
+
+  let engineOk = true;
+  try {
+    await engine.start();
+  } catch (error) {
+    engineOk = false;
+    ports.diag(`audio engine unavailable (${errorMessage(error)})`);
+  }
+
+  const apiBaseUrl = process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080';
+  const active: Runtime = {
+    cfg,
+    apiBaseUrl,
+    engine,
+    substrate: new EngineSubstrate(engine),
+    credentials: new RealtimeCredentials({
+      baseURL: apiBaseUrl,
+      tokens: ports.accessToken,
+    }),
+    engineOk,
+    noiseReduction,
+    unsubscribeEngineEvents: () => {
+      for (const unsubscribe of engineUnsubscribers.splice(0)) unsubscribe();
+    },
+  };
+  ports.applyCaptureGate(active, false);
+  ports.send({
+    t: 'ready',
+    v: VOICE_INPUT_PROTOCOL_VERSION,
+    voice_ok: ports.accessToken.get(0) !== null,
+    engine_ok: engineOk,
+    realtime_model: cfg.realtimeModel,
+  });
+  ports.publishSnapshot();
+
+  void ensureModels().then(
+    (models) => {
+      if (!ports.isShuttingDown()) active.engine.config({ silero_model: models.sileroModel, ship_all: ports.spokenReplies() });
+    },
+    (error: unknown) => ports.diag(`voice perception model unavailable (${errorMessage(error)})`),
+  );
+  return active;
+}
+
+function frameRms(pcm: Buffer): number {
+  const samples = pcm.length >> 1;
+  if (samples === 0) return 0;
+  let sum = 0;
+  for (let offset = 0; offset < pcm.length; offset += 2) {
+    const sample = pcm.readInt16LE(offset);
+    sum += sample * sample;
+  }
+  return Math.min(1, Math.sqrt(sum / samples) / 32768);
+}
