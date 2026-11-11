@@ -116,6 +116,9 @@ test('the real live input submits once, ignores further microphone frames and re
   assert.equal(audioFrames(socket).length, before + 3, 'overdue real input cannot reach the provider');
   assert.equal(socket.closed, false, 'closing capture must not hang up or cancel tools');
   assert.equal(thinking.at(-1), true);
+  // The delegate's acknowledgement is heard first; the finished work is told after it, as in a real call.
+  socket.emit({ type: 'session.output_audio.delta', delta: pcm(9000).toString('base64') });
+  await tick(650);
   live.input.update('existing', 'done', 'Finished after the cutoff.');
   await tick(10);
   assert.ok(socket.sentFrames().some(frame => JSON.stringify(frame).includes('Finished after the cutoff.')));

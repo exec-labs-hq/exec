@@ -183,10 +183,11 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     if (state.destination.kind === 'project' || agent.kind === 'terminal') {
       state.chooseAgent(agent, state.destination.kind === 'project' ? state.destination.repositoryId : 'tasks');
     } else {
-      state.chooseAgent(null, 'tasks');
+      // A terminal picked for Tasks is replaced by this agent. With nothing picked there is nothing to clear.
+      if (state.agentPick) state.chooseAgent(null, 'tasks');
       if (openTaskAgent === null) root.homeDraft.setHomeAgent({ harnessId: agent.harnessId, modelId: agent.modelId });
     }
-  }, [state.destination, state.chooseAgent, openTaskAgent, root.homeDraft.setHomeAgent]);
+  }, [state.destination, state.agentPick, state.chooseAgent, openTaskAgent, root.homeDraft.setHomeAgent]);
   // Read an agent's model catalog the way the Composer does: Tasks in the Tasks scope, else in the open project.
   const taskScopeId = root.taskRuntimeState.taskState.scopeId;
   const projectId = workspace.activeRepository?.id ?? null;

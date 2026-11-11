@@ -56,9 +56,11 @@ export function CompanionApp(): React.JSX.Element | null {
   const choices = state?.choices ?? [];
   const agents = state?.agents ?? [];
   const models = state?.models ?? [];
+  // A list with one entry offers nothing to choose, unless that entry is not the one in use yet.
+  const onlyAgentInUse = agents.length === 1 && state?.agent?.harnessId === agents[0]?.id;
   const available = useMemo(
-    () => ({ place: choices.length > 1, agent: agents.length > 0, model: models.length > 0 }),
-    [choices.length, agents.length, models.length],
+    () => ({ place: choices.length > 1, agent: agents.length > 0 && !onlyAgentInUse, model: models.length > 0 }),
+    [choices.length, agents.length, onlyAgentInUse, models.length],
   );
   const menu = useCompanionMenu(available);
   const { reset } = menu;
