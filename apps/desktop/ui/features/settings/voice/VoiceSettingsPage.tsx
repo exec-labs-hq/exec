@@ -39,7 +39,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
         )
       ) : (
         <>
-          <SettingsGroup title="Voice" labelledBy="voice-on-heading">
+          <SettingsGroup title="Baymax" labelledBy="voice-on-heading">
             <SettingsRow
               title="Talk to Baymax"
               description="Baymax listens while you hold the talk keys, or until you end a hands-free call. What you say goes to Exec's voice service, and requests go to the selected coding conversation."

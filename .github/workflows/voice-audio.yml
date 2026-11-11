@@ -48,5 +48,10 @@ jobs:
       - name: Install Core dependencies
         run: npm --prefix packages/core ci
 
+      # The desktop crate's Tauri build requires every bundled resource to exist. The verify gates
+      # drop the sidecars and the harness bundle, but not this helper, so it is built here.
+      - name: Stage the notification helper
+        run: npm --prefix apps/desktop run prepare-exec-notify
+
       - name: Verify audio continuity and the native voice path
         run: bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy,voice-integration,voice-recording,voice-tools

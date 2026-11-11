@@ -43,6 +43,7 @@ export const TAURI_PLUGIN_COMMANDS = new Set<string>([
   'plugin:event|emit_to',
   'plugin:opener|open_url',
   'plugin:window|is_fullscreen',
+  'plugin:window|is_focused',
   'plugin:window|toggle_maximize',
   'plugin:window|start_dragging',
   'plugin:window|internal_on_mousedown',
