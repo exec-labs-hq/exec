@@ -16,6 +16,7 @@ import { useCoreEvent } from '../../../components/hooks/index.js';
 const LIVE_STATES: ReadonlySet<SessionState> = new Set([
   'listening',
   'ptt_capture',
+  'ptt_arming',
   'handsfree_locked',
   'on_call',
   'thinking',

@@ -1,41 +1,37 @@
-//! Correlated handoff state. No window or authentication APIs are used here.
+//! Which account and conversation a lesson belongs to, and the lesson kept for it. No window or authentication APIs are used here.
 use super::ownership::Owner;
-use tokio::sync::oneshot;
+use super::save::SavedLesson;
 
 #[derive(Default)]
 pub(super) struct Navigation {
     owner: Option<Owner>,
-    next_id: u64,
-    pending: Option<(u64, Owner, oneshot::Sender<()>)>,
+    /// The lesson last kept, by the grant that taught it, until its chat takes it.
+    lesson: Option<(String, SavedLesson)>,
 }
 impl Navigation {
     pub fn bind(&mut self, owner: Owner) {
-        self.pending = None;
         self.owner = Some(owner);
     }
     pub fn invalidate(&mut self) {
-        self.pending = None;
         self.owner = None;
+        self.lesson = None;
+    }
+    pub fn remember_lesson(&mut self, owner: &Owner, grant_key: &str, lesson: SavedLesson) -> bool {
+        if self.owner.as_ref() != Some(owner) {
+            return false;
+        }
+        self.lesson = Some((grant_key.to_owned(), lesson));
+        true
+    }
+    /// The lesson kept for `grant_key`, once: the chat that shows it takes it.
+    pub fn take_lesson(&mut self, grant_key: &str) -> Option<SavedLesson> {
+        if self.lesson.as_ref()?.0 != grant_key {
+            return None;
+        }
+        self.lesson.take().map(|(_, lesson)| lesson)
     }
     pub fn owner(&self) -> Option<Owner> {
         self.owner.clone()
-    }
-    pub fn handoff(&mut self) -> Option<(u64, oneshot::Receiver<()>)> {
-        let owner = self.owner.clone()?;
-        self.next_id = self.next_id.wrapping_add(1);
-        let (sender, receiver) = oneshot::channel();
-        self.pending = Some((self.next_id, owner, sender));
-        Some((self.next_id, receiver))
-    }
-    pub fn complete(&mut self, id: u64, owner: &Owner) -> bool {
-        if !self.pending.as_ref().is_some_and(|(pending, captured, _)| {
-            *pending == id && captured == owner && self.owner.as_ref() == Some(owner)
-        }) {
-            return false;
-        }
-        self.pending
-            .take()
-            .is_some_and(|(_, _, sender)| sender.send(()).is_ok())
     }
 }
 #[cfg(test)]
@@ -50,24 +46,33 @@ mod tests {
         }
     }
     #[test]
-    fn only_the_current_owner_and_correlated_ack_complete_handoff() {
+    fn a_save_started_before_invalidate_cannot_restore_its_lesson() {
         let mut nav = Navigation::default();
         nav.bind(owner(1));
-        let (id, mut receiver) = nav.handoff().unwrap();
-        assert!(!nav.complete(id + 1, &owner(1)));
-        assert!(!nav.complete(id, &owner(2)));
-        assert!(receiver.try_recv().is_err());
-        assert!(nav.complete(id, &owner(1)));
-        assert!(receiver.try_recv().is_ok());
-        assert!(!nav.complete(id, &owner(1)));
+        let captured = nav.owner().unwrap();
+        let saved = SavedLesson::sample("old-account-artifact");
+        nav.invalidate();
+        assert!(!nav.remember_lesson(&captured, "conversation", saved));
+        assert!(nav.take_lesson("conversation").is_none());
+        nav.bind(owner(2));
+        assert!(!nav.remember_lesson(&captured, "conversation", SavedLesson::sample("old")));
+        assert!(nav.take_lesson("conversation").is_none());
     }
     #[test]
-    fn a_replacement_lesson_cancels_the_old_handoff() {
+    fn a_kept_lesson_is_taken_once_and_only_by_its_own_chat() {
         let mut nav = Navigation::default();
-        nav.bind(owner(1));
-        let (id, mut receiver) = nav.handoff().unwrap();
-        nav.bind(owner(2));
-        assert!(!nav.complete(id, &owner(1)));
-        assert!(receiver.try_recv().is_err());
+        let captured = owner(1);
+        nav.bind(captured.clone());
+        assert!(nav.remember_lesson(&captured, "conversation", SavedLesson::sample("a1")));
+        assert!(nav.take_lesson("another").is_none());
+        let taken = nav.take_lesson("conversation").expect("its chat takes it");
+        assert_eq!(taken.reference()["artifactId"], "a1");
+        assert!(nav.take_lesson("conversation").is_none(), "taken once");
+        assert!(nav.remember_lesson(&captured, "conversation", SavedLesson::sample("a2")));
+        nav.invalidate();
+        assert!(
+            nav.take_lesson("conversation").is_none(),
+            "signing out forgets it"
+        );
     }
 }

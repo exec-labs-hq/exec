@@ -22,6 +22,7 @@
 //! always-on microphone path.
 
 pub mod silero;
+mod watch;
 
 use crate::output::Outbox;
 use crate::protocol::{
@@ -43,6 +44,8 @@ pub struct DetectConfig {
     pub ship_all: bool,
     /// Hard privacy stop. Muted capture does not leave this detector.
     pub muted: bool,
+    /// While muted, report `speech_start` only (see `watch.rs`).
+    pub watch_speech: bool,
     /// Path to the Silero VAD ONNX model; no path = no perception at all.
     pub silero_model: Option<String>,
     /// Silero probability at/above which a window counts as speech.
@@ -63,6 +66,7 @@ impl Default for DetectConfig {
         Self {
             ship_all: true,
             muted: false,
+            watch_speech: false,
             silero_model: None,
             vad_confidence: 0.7,
             vad_start_ms: 120,
@@ -82,6 +86,9 @@ impl DetectConfig {
         }
         if let Some(v) = patch.muted {
             self.muted = v;
+        }
+        if let Some(v) = patch.watch_speech {
+            self.watch_speech = v;
         }
         if let Some(v) = &patch.silero_model {
             self.silero_model = Some(v.clone());
@@ -278,6 +285,7 @@ impl Detector {
     pub fn apply_config(&mut self, patch: &ConfigPatch, outs: &mut Vec<DetectOut>) {
         let old_silero = self.cfg.silero_model.clone();
         let old_muted = self.cfg.muted;
+        let old_watch = self.cfg.watch_speech;
         self.cfg.apply(patch);
 
         if let Some(vad) = &mut self.vad {
@@ -316,6 +324,13 @@ impl Detector {
         if self.cfg.muted != old_muted {
             self.uplink_resampler.reset();
         }
+        // What the detector hears changed, so talking that is already under
+        // way must be confirmed afresh to be reported as `speech_start`.
+        if self.cfg.muted != old_muted || self.cfg.watch_speech != old_watch {
+            if let Some(vad) = &mut self.vad {
+                vad.restart_debounce();
+            }
+        }
     }
 
     /// Process one 20 ms frame (320 s16 samples). Appends, in order: VAD
@@ -323,6 +338,9 @@ impl Detector {
     /// (which at `speech_start` includes the whole pre-roll, oldest first).
     pub fn process_frame(&mut self, frame: &CaptureFrame, outs: &mut Vec<DetectOut>) {
         if self.cfg.muted {
+            if self.cfg.watch_speech {
+                self.watch_frame(frame, outs);
+            }
             return;
         }
         let pcm = frame.pcm.as_slice();

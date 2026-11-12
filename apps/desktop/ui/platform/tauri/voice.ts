@@ -29,11 +29,11 @@ export const endSession = (): Promise<void> => invokeVoiceInput('end_session');
 export const snooze = (mins: number): Promise<void> =>
   isBrowserPreview ? mockCommand('snooze', { mins }) : invokeFinite('snooze', { mins });
 
-/** Open the Exec Console on a core-relayed route. */
-export const openExecConsole = (page: string): Promise<void> =>
-  isBrowserPreview
-    ? mockCommand('open_exec_console', { page })
-    : invokeFinite('open_exec_console', { page });
+/** Bring the Exec Console forward, on `page` when given (a Console route key), else as it is. */
+export const openExecConsole = (page?: string): Promise<void> => {
+  const args = page === undefined ? {} : { page };
+  return isBrowserPreview ? mockCommand('open_exec_console', args) : invokeFinite('open_exec_console', args);
+};
 
 /** Open the Exec Console on a session route. */
 export const expandSession = (sessionId: string): Promise<void> =>
@@ -58,6 +58,9 @@ export const unbindVoiceConversation = (conversationId: string): Promise<void> =
 
 /** Release microphone capture without affecting the Harness Host session. */
 export const releaseVoiceInput = (): Promise<void> => invokeVoiceInput('release_voice_input');
+
+/** Stop the voice mid-sentence, as a lesson's stop button does. The microphone and the call stay as they are. */
+export const stopSpeaking = (): Promise<void> => invokeVoiceInput('voice_stop_speaking');
 
 /** Toggle the exec-audiod-owned microphone privacy gate. */
 export const setVoiceMuted = (muted: boolean): Promise<void> =>

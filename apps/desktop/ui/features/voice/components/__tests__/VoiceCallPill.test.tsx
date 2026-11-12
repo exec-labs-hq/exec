@@ -28,6 +28,8 @@ test('it names where work goes and says what the call is doing to a screen reade
   await show();
   expect(host.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('Baymax. Voice call. Work goes to Tasks.');
   expect(host.querySelector('[role=status]')?.textContent).toBe('Listening');
+  const mark = host.querySelector('.pill-loader-head')?.closest('span.rounded-pill');
+  expect(mark?.className).toContain('size-10');
 });
 
 test('mute flips the current state and end ends the call', async () => {

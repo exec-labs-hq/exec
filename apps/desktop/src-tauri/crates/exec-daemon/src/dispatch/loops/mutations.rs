@@ -1,5 +1,6 @@
 //! Owner-scoped Loop archive.
 
+use exec_domain::event_sink::{EventScope, EventSink};
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
@@ -34,6 +35,12 @@ fn archive(
             services.now_ms(),
         )
         .map_err(mutation_error)?;
+    services.loop_runtime.wake();
+    services.events.publish(
+        EventScope::Everyone,
+        "exec://loops-changed",
+        serde_json::Value::Null,
+    );
     to_json(&archived)
 }
 

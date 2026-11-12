@@ -6,7 +6,6 @@ use crate::loops::schedule::{from_ms, shortest_interval_seconds, to_ms, Schedule
 use crate::loops::settings::{LoopSettings, PauseSource, PlanPolicy, SchedulePause};
 use crate::loops::LoopSlug;
 
-const DUE_LOOP_LIMIT: i64 = 100;
 pub(super) const SCHEDULE_COLUMNS: &str = "
   lp.id,lp.user_id,lp.organization_id,lp.repository_id,lp.slug,
   lp.name,lp.goal,lp.schedule_json,lp.schedule_state,
@@ -213,35 +212,5 @@ impl Store {
             )
             .optional()
             .map_err(db_error)
-    }
-
-    /// List due enabled Loop schedules in stable due-time order.
-    pub fn due_loops(
-        &self,
-        user_id: &str,
-        now_ms: i64,
-        limit: i64,
-    ) -> Result<Vec<LoopSchedule>, String> {
-        let limit = limit.clamp(1, DUE_LOOP_LIMIT);
-        let connection = self.lock_connection()?;
-        let mut statement = connection
-            .prepare(&format!(
-                "SELECT {SCHEDULE_COLUMNS}
-                 FROM loops AS lp
-                 JOIN repositories AS repository
-                   ON repository.id=lp.repository_id
-                  AND repository.user_id=lp.user_id
-                  AND repository.deleted_at IS NULL
-                 WHERE lp.user_id=?1 AND lp.archived_at_ms IS NULL
-                   AND lp.schedule_state='enabled' AND lp.schedule_json IS NOT NULL
-                   AND (lp.next_due_at_ms IS NULL OR lp.next_due_at_ms<=?2)
-                 ORDER BY (lp.next_due_at_ms IS NULL) DESC,lp.next_due_at_ms ASC,lp.id ASC
-                 LIMIT ?3"
-            ))
-            .map_err(db_error)?;
-        let rows = statement
-            .query_map(params![user_id, now_ms, limit], schedule_from_row)
-            .map_err(db_error)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_error)
     }
 }

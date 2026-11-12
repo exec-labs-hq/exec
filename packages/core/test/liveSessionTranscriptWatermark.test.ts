@@ -189,7 +189,7 @@ test('requestNarration sends the verbatim request only while live', async () => 
   const before = socket.sent.length;
   assert.equal(session.requestNarration('Open the "File" menu'), true);
   assert.equal(socket.sent.length, before + 1);
-  assert.match(JSON.stringify(socket.sentFrames().at(-1)), /Say this to the person, word for word, and nothing else: \\"Open the 'File' menu\\"/);
+  assert.equal(socket.sentFrames().at(-1)?.content, 'Open the "File" menu', 'the line itself, never an instruction the voice could read aloud');
   await session.close();
   assert.equal(session.requestNarration('Late'), false);
 });

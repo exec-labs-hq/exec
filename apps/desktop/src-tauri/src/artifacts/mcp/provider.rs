@@ -78,7 +78,8 @@ impl ArtifactTools {
     }
 }
 
-fn resolve_grant(
+/// The grant for the thread of a verified tool caller. Teaching saves lessons through it too.
+pub(crate) fn resolve_grant(
     state: &Arc<ArtifactState>,
     context: Option<&WireToolContext>,
 ) -> Result<ArtifactGrant, ServiceError> {

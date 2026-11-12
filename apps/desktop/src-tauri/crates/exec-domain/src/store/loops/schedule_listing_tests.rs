@@ -58,3 +58,39 @@ fn schedule_definition_list_is_owner_scoped_and_org_less() {
     assert!(payload.get("workers").is_none());
     assert_eq!(payload["schedule"]["times"], serde_json::json!(["09:30"]));
 }
+
+#[test]
+fn corrupt_persisted_row_does_not_hide_healthy_loop_definitions() {
+    let store = fixture();
+    store
+        .create_loop(&CreateLoop {
+            settings: Default::default(),
+            id: "loop-healthy",
+            user_id: "user-1",
+            organization_id: "",
+            repository_id: "repository-1",
+            name: "Healthy sweep",
+            goal: "Inspect the service.",
+            schedule: &schedule(),
+            time_limit_seconds: 3_600,
+            state: ScheduleState::Enabled,
+            now_ms: NOW_MS,
+        })
+        .unwrap();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "INSERT INTO loops(
+               id,user_id,organization_id,repository_id,slug,name,goal,
+               schedule_json,schedule_state,time_limit_seconds,next_due_at_ms,
+               created_at_ms,updated_at_ms
+             ) VALUES('loop-corrupt','user-1','','repository-1','corrupt-loop','Corrupt','Broken','not-json','enabled',3600,1,?1,?1)",
+            rusqlite::params![NOW_MS + 10],
+        )
+        .unwrap();
+
+    let definitions = store.loop_schedule_definitions("user-1").unwrap();
+    assert_eq!(definitions.len(), 1);
+    assert_eq!(definitions[0].loop_id, "loop-healthy");
+}

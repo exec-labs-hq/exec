@@ -82,7 +82,7 @@ impl Store {
         let row = connection
             .query_row(
                 "SELECT lp.name,lp.goal,lp.time_limit_seconds,run.attempt_no,run.pursuit_id,
-                        run.pursuit_deadline_at_ms,run.thread_id,run.previous_run_id,run.loop_id
+                        run.pursuit_deadline_at_ms,COALESCE(run.thread_id,(SELECT s.thread_id FROM agent_start_requests s WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt) AND s.user_id=run.user_id AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')),run.previous_run_id,run.loop_id
                  FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
                  JOIN repositories repo ON repo.id=run.repository_id AND repo.id=lp.repository_id AND repo.user_id=run.user_id AND repo.deleted_at IS NULL
                  WHERE run.id=?1 AND run.user_id=?2 AND run.pursuit_id IS NOT NULL",

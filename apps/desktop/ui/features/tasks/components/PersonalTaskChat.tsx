@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { subscribeArtifactChanges } from '../../artifacts/runtime/artifact-changes.js';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
 import { ThreadAssistantMessage, TranscriptViewport, parseMessageAttachments, useHarnessThreadView } from '../../conversations/transcript/public.js';
 import { personalOverview } from '../model/personal-overview.js';
@@ -26,6 +27,18 @@ export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
   const [questions, setQuestions] = useState<PersonalOpenQuestions | null>(null);
   const refresh = useCallback(() => { void refreshRuns?.(); }, [refreshRuns]);
   const stop = usePersonalStop(refresh);
+  const runThreadId = run?.threadId;
+  const hasDraftResource = run?.personalResources?.some((item) => item.state === 'draft') ?? false;
+  useEffect(() => {
+    if (hasDraftResource) refresh();
+  }, [props.conversationId, hasDraftResource, refresh]);
+  useEffect(() => {
+    const offConversation = subscribeArtifactChanges(props.conversationId, refresh);
+    const offThread = runThreadId && runThreadId !== props.conversationId
+      ? subscribeArtifactChanges(runThreadId, refresh)
+      : undefined;
+    return () => { offConversation(); offThread?.(); };
+  }, [props.conversationId, runThreadId, refresh]);
   const content = useMemo(() => projectPersonalContent(view.items, {
     conversationId: props.conversationId, run, hasOlder: view.hasOlder, pending: view.decisionsByItemId,
     settled: view.settledByItemId, questions: questions?.byWorkerId,

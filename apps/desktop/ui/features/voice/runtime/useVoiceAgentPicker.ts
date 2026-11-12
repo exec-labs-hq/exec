@@ -12,7 +12,7 @@ import { usePillModels, type PillModels } from './usePillModels.js';
 export function useVoiceAgentPicker(
   items: readonly AvailableHarness[], agent: AgentChoice | null, locked: AgentChoice | null,
   onChoose: (agent: AgentChoice) => void, loadModels: (id: string) => Promise<readonly HarnessModel[]>,
-  live: boolean, tasks: boolean,
+  live: boolean, _tasks?: boolean,
 ): PillModels & { terminalName: string | null } {
   const { items: catalog } = useTerminalAgentCatalog();
   const terminals = useMemo(() => launchableTerminalAgents(catalog), [catalog]);
@@ -21,8 +21,8 @@ export function useVoiceAgentPicker(
   const agents = useMemo(() => agentChoices([
     ...items.filter(item => locked === null || item.harnessId === locked.harnessId)
       .map(item => ({ harnessId: item.harnessId, name: item.displayName || formatHarnessName(item.harnessId) })),
-    ...terminals.map(item => ({ harnessId: item.id, name: `${item.displayName} (Terminal${tasks ? ' - choose a project' : ''})` })),
-  ], agent?.harnessId ?? null), [items, locked, terminals, tasks, agent?.harnessId]);
+    ...terminals.map(item => ({ harnessId: item.id, name: item.displayName })),
+  ], agent?.harnessId ?? null), [items, locked, terminals, agent?.harnessId]);
   const choose = useCallback((pick: CompanionPick) => {
     if (pick.kind === 'agent') {
       if (!agents.some(item => item.id === pick.id)) return;

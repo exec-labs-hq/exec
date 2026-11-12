@@ -21,6 +21,7 @@ interface BootPorts {
   applyCaptureGate(active: Runtime, publish: boolean): void;
   publishSnapshot(): void;
   checkCaptureLimit?(): void;
+  onSpeechStart(): void;
 }
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -80,6 +81,7 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
       for (const unsubscribe of engineUnsubscribers.splice(0)) unsubscribe();
     },
   };
+  engineUnsubscribers.push(active.substrate.onSpeechStart(() => ports.onSpeechStart()));
   ports.applyCaptureGate(active, false);
   ports.send({
     t: 'ready',

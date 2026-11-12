@@ -1,6 +1,6 @@
 import type { LayoutSize } from './layout.js';
 
-/** Metrics of the classes `BoardSurface` gives Stage text and label chips. */
+/** Metrics of the classes `BoardSurface` gives Board text and label chips. */
 export interface Metrics {
   readonly glyph: number;
   readonly line: number;

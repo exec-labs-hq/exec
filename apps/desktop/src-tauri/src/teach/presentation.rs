@@ -1,4 +1,4 @@
-//! Present validated lesson steps on their owned display surface.
+//! Present validated lesson steps on the display they were captured from.
 use super::{
     state::{Scene, TeachState, SCENE_EVENT},
     windows,
@@ -45,6 +45,10 @@ pub(super) fn show_step(
                 .cloned()
         })
         .ok_or("That step is not part of this lesson.")?;
+    // Only a step about the screen is drawn. Any other is read in the lesson's own tab once it is kept.
+    if step["anchor"]["type"].as_str() != Some("frame") {
+        return Ok(false);
+    }
     let scene = Scene {
         lesson_id: present.lesson_id,
         title: present.title,
@@ -55,25 +59,15 @@ pub(super) fn show_step(
         say_ms: present.say_ms.min(MAX_SAY_MS),
     };
     state.next_generation();
-    let label = match step["anchor"]["type"].as_str() {
-        Some("frame") => {
-            let id = step["anchor"]["frameId"].as_str().unwrap_or_default();
-            let frame = state
-                .frame(id)
-                .ok_or("That screen capture is no longer available.")?;
-            match windows::overlay_for(app, &frame)? {
-                Some(_) => windows::overlay_label(frame.display_id),
-                None => return Ok(false),
-            }
-        }
-        _ => {
-            windows::stage(app)?;
-            windows::STAGE_LABEL.to_owned()
-        }
-    };
-    state.record_conversation_id(Some(present.conversation_id));
+    let id = step["anchor"]["frameId"].as_str().unwrap_or_default();
+    let frame = state
+        .frame(id)
+        .ok_or("That screen capture is no longer available.")?;
+    if windows::overlay_for(app, &frame)?.is_none() {
+        return Ok(false);
+    }
     state.record_scene(scene.clone());
-    app.emit_to(label, SCENE_EVENT, scene)
+    app.emit_to(windows::overlay_label(frame.display_id), SCENE_EVENT, scene)
         .map_err(|e| e.to_string())?;
     drop(owner_guard);
     Ok(true)

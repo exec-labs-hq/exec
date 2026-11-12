@@ -6,7 +6,9 @@ import { TALK_KEYS_OPTIONS, talkKeycaps } from '../model/preferences.js';
 import { ShortcutKeys } from './ShortcutKeys.js';
 
 /** The keys that talk to Exec. The pair is shown as keycaps, and Change offers the other pairs. */
-export function VoiceShortcutsGroup({ talkKeys, onChange }: {
+export function VoiceShortcutsGroup({ name, talkKeys, onChange }: {
+  /** The name of the voice in use, as the voice answers to it. */
+  name: string;
   talkKeys: TalkKeys;
   onChange: (talkKeys: TalkKeys) => void;
 }): React.JSX.Element {
@@ -15,7 +17,7 @@ export function VoiceShortcutsGroup({ talkKeys, onChange }: {
     <SettingsGroup title="Shortcuts" labelledBy="voice-shortcut-heading">
       <SettingsRow
         title="Push to talk"
-        description="Hold both right-hand keys to talk to Baymax from any app. Release to send."
+        description={`Hold both right-hand keys to talk to ${name} from any app. Release to send.`}
         control={(
           <>
             <ShortcutKeys keys={talkKeycaps(talkKeys)} />

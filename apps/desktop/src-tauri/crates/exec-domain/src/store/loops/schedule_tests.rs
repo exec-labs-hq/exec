@@ -5,7 +5,7 @@ use crate::loops::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
 use crate::loops::LoopSlug;
 use crate::store::Store;
 
-fn fixture() -> Store {
+pub(super) fn fixture() -> Store {
     let store = Store::open_in_memory().unwrap();
     store
         .lock_connection()
@@ -22,7 +22,7 @@ fn fixture() -> Store {
     store
 }
 
-fn create_unscheduled_loop(store: &Store, id: &str, now_ms: i64) -> LoopRecord {
+pub(super) fn create_unscheduled_loop(store: &Store, id: &str, now_ms: i64) -> LoopRecord {
     let slug = LoopSlug::parse(&format!("loop-{id}")).unwrap();
     store
         .create_unscheduled_loop(&CreateUnscheduledLoop {
@@ -38,7 +38,7 @@ fn create_unscheduled_loop(store: &Store, id: &str, now_ms: i64) -> LoopRecord {
         .unwrap()
 }
 
-fn schedule() -> Schedule {
+pub(super) fn schedule() -> Schedule {
     Schedule {
         times: vec!["09:30".into()],
         weekdays: ALL_WEEKDAYS,
@@ -182,4 +182,48 @@ fn paused_schedules_are_not_due() {
 
     assert_eq!(paused.next_due_at_ms, None);
     assert!(store.due_loops("user-1", i64::MAX, 100).unwrap().is_empty());
+}
+
+#[test]
+fn corrupt_persisted_row_does_not_block_or_starve_healthy_due_loops() {
+    let store = fixture();
+    let healthy = create_unscheduled_loop(&store, "healthy", 1_700_000_000_000);
+    let healthy = store
+        .set_loop_schedule(
+            "user-1",
+            &healthy.id,
+            LoopScheduleUpdate {
+                settings: Default::default(),
+                expected_version: healthy.version,
+                schedule: &schedule(),
+                state: ScheduleState::Enabled,
+                time_limit_seconds: 3_600,
+                now_ms: 1_700_000_000_000,
+            },
+        )
+        .unwrap();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "INSERT INTO loops(
+               id,user_id,organization_id,repository_id,slug,name,goal,
+               schedule_json,schedule_state,time_limit_seconds,next_due_at_ms,
+               created_at_ms,updated_at_ms
+             ) VALUES('corrupt-1','user-1','','repository-1','corrupt-loop','Broken','Broken','{\"times\":[]}','enabled',3600,1,1,1)",
+            [],
+        )
+        .unwrap();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE loops SET next_due_at_ms=20 WHERE id=?1",
+            params![&healthy.loop_id],
+        )
+        .unwrap();
+
+    let due = store.due_loops("user-1", 20, 1).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].loop_id, healthy.loop_id);
 }

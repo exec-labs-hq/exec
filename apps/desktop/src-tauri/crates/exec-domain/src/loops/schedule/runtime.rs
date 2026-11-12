@@ -2,15 +2,25 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 
-use tokio::sync::Notify;
+use tokio::sync::watch;
 
 /// Shared handle for waking the runtime when something changes, instead of
 /// waiting out the tick.
 ///
 /// The wake is a hint. Every piece of work is durable in SQLite, so a lost wake
 /// costs latency and never correctness.
+pub struct LoopWakeReceiver {
+    rx: watch::Receiver<u64>,
+}
+
+impl LoopWakeReceiver {
+    pub async fn wait(&mut self) {
+        let _ = self.rx.changed().await;
+    }
+}
+
 pub struct LoopScheduleRuntime {
-    wake: Notify,
+    wake: watch::Sender<u64>,
     /// Since when Exec has been demonstrably available, in wall-clock time.
     ///
     /// A schedule cannot fire while the process is not running, and it cannot
@@ -38,8 +48,9 @@ pub struct PassHealth {
 
 impl LoopScheduleRuntime {
     pub fn new() -> Self {
+        let (wake, _) = watch::channel(0_u64);
         Self {
-            wake: Notify::new(),
+            wake,
             available_since_ms: AtomicI64::new(chrono::Utc::now().timestamp_millis()),
             health: Mutex::new(HashMap::new()),
         }
@@ -47,11 +58,15 @@ impl LoopScheduleRuntime {
 
     /// Ask the runtime to look now rather than at the next tick.
     pub fn wake(&self) {
-        self.wake.notify_waiters();
+        self.wake.send_modify(|generation| {
+            *generation = generation.wrapping_add(1);
+        });
     }
 
-    pub async fn wait_for_wake(&self) {
-        self.wake.notified().await;
+    pub fn subscribe_wakes(&self) -> LoopWakeReceiver {
+        LoopWakeReceiver {
+            rx: self.wake.subscribe(),
+        }
     }
 
     pub fn available_since_ms(&self) -> i64 {

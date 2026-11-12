@@ -20,6 +20,13 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await expect(page.getByRole('heading', { name: 'Nightly Audit' })).toBeVisible();
     await expect(page.getByText('Audit test stability across workspaces.')).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('loop_get').length).toBeGreaterThan(0);
+
+    const backBtn = page.getByRole('button', { name: 'Loops', exact: true });
+    const box = await backBtn.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeLessThan(120);
+    await backBtn.click();
+    await expect(page.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
   });
 
   test('opens needs_human Run from LoopDetailPage, submits answer in LoopRunAnswerBox, and resumes run', async ({
@@ -38,7 +45,6 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await expect(page.getByRole('heading', { name: 'Run 1', exact: true })).toBeVisible();
     await expect(page.getByText('Waiting for your answer')).toBeVisible();
     await expect(page.getByText('Checked 12 modules.')).toBeVisible();
-
     const answerInput = page.getByLabel('Your answer (required)');
     await expect(answerInput).toBeVisible();
     await answerInput.fill('Keep backward-compatible columns for one release cycle.');
@@ -148,7 +154,7 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await expect.poll(() => tauriHost.state.loops.definitions.find((loop) => loop.name === 'Smoke Pipeline')?.state).toBe('enabled');
     await more.click();
     await page.getByRole('menuitem', { name: 'Delete Loop' }).click();
-    await page.getByRole('alertdialog').filter({ has: page.getByRole('heading', { name: 'Delete this schedule?' }) }).getByRole('button', { name: 'Delete schedule' }).click();
+    await page.getByRole('alertdialog').filter({ has: page.getByRole('heading', { name: 'Delete this Loop?' }) }).getByRole('button', { name: 'Delete Loop' }).click();
     await expect(page.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Smoke Pipeline/ })).toHaveCount(0);
     expect(tauriHost.getInvocations('loop_archive')).toHaveLength(1);
@@ -213,6 +219,56 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     expect(tauriHost.getInvocations('loop_run_start')[1]!.args).toEqual(first);
   });
 
+  test('surfaces a retryable error banner instead of onboarding when initial loop_list fails, then recovers on retry', async ({
+    page,
+    tauriHost,
+  }) => {
+    tauriHost.failNext('loop_list', { code: 'unavailable', message: 'Engine starting.', retryable: true });
+    await page.goto('/console.html');
+    await expect.poll(() => tauriHost.getInvocations('loop_list').length).toBeGreaterThanOrEqual(1);
+    tauriHost.failNext('loop_list', { code: 'unavailable', message: 'Engine starting.', retryable: true });
+    await page.getByRole('button', { name: /^Loops/i }).click();
+    await expect(page.getByText("Couldn't load Loops.")).toBeVisible();
+    await expect(page.getByText('Start from a template')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('button', { name: /^Nightly Audit/i }).first()).toBeVisible();
+    await page.getByRole('button', { name: /^Nightly Audit/i }).first().click();
+    await page.getByRole('button', { name: 'View Run' }).click();
+    await expect(page.getByRole('heading', { name: 'Run 1', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Loop', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Nightly Audit' })).toBeVisible();
+  });
+
+  test('creates a scheduled Loop by voice tool call and renders it live on LoopsPage', async ({
+    page,
+    tauriHost,
+  }) => {
+    await page.goto('/console.html');
+    await page.getByRole('button', { name: /^Loops/i }).click();
+    await expect(page.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
+
+    await tauriHost.emit('voice:tool_call', {
+      callId: 'voice-loop-call-1',
+      name: 'create_loop',
+      arguments: JSON.stringify({
+        project: 'Exec',
+        name: 'Voice Security Sweep',
+        goal: 'Scan dependencies for CVEs every weekday morning.',
+        times: ['08:30'],
+        weekdays: ['mon', 'tue', 'wed', 'thu', 'fri'],
+        timezone: 'UTC',
+      }),
+    });
+
+    await expect.poll(() => tauriHost.getInvocations('voice_tool_result').length).toBe(1);
+    const toolReply = JSON.parse(String(tauriHost.getInvocations('voice_tool_result')[0]?.args.output ?? '{}')) as Record<string, unknown>;
+    expect(toolReply).toMatchObject({
+      ok: true,
+      loopName: 'Voice Security Sweep',
+      startedNow: false,
+    });
+    await expect(page.getByRole('button', { name: /^Voice Security Sweep/i })).toBeVisible();
+  });
 });
 
 function openSettledLoop(tauriHost: PlaywrightTauriHost): void {

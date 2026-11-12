@@ -24,7 +24,7 @@ export function LoopConfigurationDrawer(props: LoopConfigurationProps): React.JS
     const previous = document.activeElement as HTMLElement | null;
     const frame = window.requestAnimationFrame(() => {
       setOpen(true);
-      window.requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>('#loop-name')?.focus());
+      window.requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>('input')?.focus());
     });
     return () => {
       window.cancelAnimationFrame(frame);

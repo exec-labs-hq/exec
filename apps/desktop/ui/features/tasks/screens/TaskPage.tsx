@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
+import { useOptionalOrchestration } from '../../orchestration/public.js';
 
 import { LiveTaskChat, type LiveTaskChatProps } from '../components/LiveTaskChat.js';
 import { ResourcePanelDivider } from '../components/ResourcePanelDivider.js';
@@ -9,6 +10,7 @@ import { EMPTY_OVERVIEW, overviewKey, type PersonalOverview } from '../model/per
 import { computePanelLayout } from '../model/resource-panel-geometry.js';
 import type { PanelStoragePort } from '../model/resource-panel-storage.js';
 import { useMeasuredWidth } from '../runtime/useMeasuredWidth.js';
+import { useKeptLesson } from '../../teaching/public.js';
 import { useTaskResourcePanel } from '../runtime/useTaskResourcePanel.js';
 import { useTaskBrowserPages } from '../runtime/useTaskBrowserPages.js';
 import { TaskResourceSurface, type TaskViewerContext } from './TaskResourceSurface.js';
@@ -72,6 +74,19 @@ function TaskPageHost({
     if (request.conversationId === chat.conversationId) { revealed.current = true; onViewerOpened?.(); }
   }, [rawController.openResource, chat.conversationId, onViewerOpened]);
   const controller = { ...rawController, openResource };
+  const refreshRuns = useOptionalOrchestration()?.refresh;
+  const [settledTurns, setSettledTurns] = useState(0);
+  const recordMutation = useCallback(() => {
+    setSettledTurns((count) => count + 1);
+    void refreshRuns?.();
+  }, [refreshRuns]);
+  useKeptLesson(chat.conversationId, (lesson) => {
+    openResource({
+      conversationId: chat.conversationId, workerId: null, generation: null, reportRevision: null,
+      resource: { resourceId: lesson.artifactId, kind: 'artifact', title: lesson.title, version: '', state: lesson.draft ? 'draft' : 'saved' },
+    });
+    recordMutation();
+  });
   // With no resource selected the panel is the narrow task overview. A resource takes the wide viewer.
   const viewing = state.entries.some((entry) => entry.key === state.activeKey);
   const layout = computePanelLayout(contentWidth, state.preferredWidth, !viewing);
@@ -90,10 +105,14 @@ function TaskPageHost({
   const { observeResults: syncResults } = rawController;
   const observeResults = useCallback((results: Parameters<typeof syncResults>[0]) => {
     syncResults(results);
-    setResultsKey(results.map((result) => `${result.resource.kind}:${result.resource.resourceId}`).sort().join('|'));
+    setResultsKey(
+      results
+        .map((r) => `${r.resource.kind}:${r.resource.resourceId}:${r.resource.state}:${r.resource.version}:${r.resource.title}`)
+        .sort()
+        .join('|'),
+    );
   }, [syncResults]);
   // Files the agent writes itself never appear as a delegated result, so each finished turn also refreshes the list.
-  const [settledTurns, setSettledTurns] = useState(0);
   const { onStateChange } = chat;
   const observeState = useCallback((state: string) => {
     if (state === 'ready' || state === 'idle') setSettledTurns((count) => count + 1);
@@ -140,9 +159,9 @@ function TaskPageHost({
       {open && viewing && layout.mode === 'docked' && <ResourcePanelDivider panelWidth={layout.panelWidth} onResize={controller.setWidth} />}
       {shown.current && (
         <div hidden={!open} className={floating ? 'pointer-events-none absolute inset-y-0 right-0 z-10 flex min-h-0 min-w-0' : 'flex min-h-0 min-w-0 shrink-0'} style={layout.mode === 'docked' ? { width: layout.panelWidth } : { flex: '1 1 0%' }}>
-          <TaskResourceScope controller={controller} accountId={accountId} conversationId={chat.conversationId}>
+          <TaskResourceScope controller={controller} accountId={accountId} conversationId={chat.conversationId} onMutate={recordMutation}>
             <TaskResourceSurface controller={controller} conversationId={chat.conversationId} mode={layout.mode} visible={isVisible && open} otherClose={closeGuard} inventoryPort={inventory} inventoryVersion={`${resultsKey}#${settledTurns}`} overview={overview} onFocusWork={setFocusWorkerId}
-              onGuard={setGuard} renderViewer={renderViewer} />
+              onMutate={recordMutation} onGuard={setGuard} renderViewer={renderViewer} />
           </TaskResourceScope>
         </div>
       )}

@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod connections;
 mod credential;
+
+use connections::{BoundConnection, Pending, SessionState};
 
 const CREDENTIAL_WAIT: Duration = Duration::from_secs(25);
 pub(super) const MIN_CREDENTIAL_VALIDITY_MS: i64 = 30_000;
@@ -41,14 +44,7 @@ pub struct SessionAuthority {
     next_request: AtomicU64,
 }
 
-struct SessionState {
-    connection_id: Option<String>,
-    session_epoch: u64,
-    principal: Option<VerifiedPrincipal>,
-    controls: Option<Arc<dyn SessionControl>>,
-    pending: HashMap<String, tokio::sync::oneshot::Sender<CredentialReply>>,
-    pending_effects: HashMap<String, tokio::sync::oneshot::Sender<WireShellEffectResult>>,
-}
+const MAX_BOUND_CONNECTIONS: usize = 16;
 
 enum CredentialReply {
     Available(WireCredential),
@@ -59,10 +55,7 @@ impl Default for SessionAuthority {
     fn default() -> Self {
         Self {
             state: Mutex::new(SessionState {
-                connection_id: None,
-                session_epoch: 0,
-                principal: None,
-                controls: None,
+                connections: Vec::new(),
                 pending: HashMap::new(),
                 pending_effects: HashMap::new(),
             }),
@@ -76,8 +69,10 @@ impl SessionAuthority {
         Arc::new(Self::default())
     }
 
-    /// Binds a newly authenticated channel and cancels credential waits owned
-    /// by a prior channel. The connection id makes a late disconnect harmless.
+    /// Binds a native local channel as passive. It becomes the shell only when
+    /// it declares itself with [`Self::mark_responder`]. Pending waits are
+    /// cancelled only when a signed-in bind changes the effective session, and
+    /// a passive channel never strips a shell's account.
     pub fn bind(
         &self,
         connection_id: String,
@@ -86,11 +81,53 @@ impl SessionAuthority {
         controls: Arc<dyn SessionControl>,
     ) {
         let mut state = lock(&self.state);
-        cancel_pending(&mut state);
-        state.connection_id = Some(connection_id);
-        state.session_epoch = session_epoch;
-        state.principal = principal;
-        state.controls = Some(controls);
+        let before = state.identity();
+        state.drop_pending_for(&connection_id);
+        state
+            .connections
+            .retain(|entry| entry.connection_id != connection_id);
+        if principal.is_some() {
+            for entry in &mut state.connections {
+                if entry.principal != principal && !entry.responder {
+                    entry.principal = None;
+                }
+            }
+        }
+        if state.connections.len() >= MAX_BOUND_CONNECTIONS {
+            let index = state.eviction_index();
+            let evicted = state.connections.remove(index);
+            state.drop_pending_for(&evicted.connection_id);
+        }
+        state.connections.push(BoundConnection {
+            connection_id,
+            session_epoch,
+            principal: principal.clone(),
+            controls,
+            responder: false,
+        });
+        // An unsigned bind cannot move the signed-in authority, so comparing the
+        // effective identity is enough to leave a shell's in-flight waits alone.
+        if state.identity() != before {
+            state.cancel_pending();
+        }
+    }
+
+    /// Declares a bound channel the native shell: it answers credential and
+    /// effect requests, and from now on it outranks passive clients.
+    pub fn mark_responder(&self, connection_id: &str) {
+        let mut state = lock(&self.state);
+        let before = state.identity();
+        let Some(entry) = state
+            .connections
+            .iter_mut()
+            .find(|entry| entry.connection_id == connection_id)
+        else {
+            return;
+        };
+        entry.responder = true;
+        if state.identity() != before {
+            state.cancel_pending();
+        }
     }
 
     /// Publishes a sign-in, account switch, workspace switch, or sign-out from
@@ -102,51 +139,85 @@ impl SessionAuthority {
         principal: Option<VerifiedPrincipal>,
     ) {
         let mut state = lock(&self.state);
-        if state.connection_id.as_deref() != Some(connection_id)
-            || session_epoch < state.session_epoch
-        {
+        let Some(index) = state
+            .connections
+            .iter()
+            .position(|entry| entry.connection_id == connection_id)
+        else {
+            return;
+        };
+        if session_epoch < state.connections[index].session_epoch {
             return;
         }
-        let changed = state.session_epoch != session_epoch || state.principal != principal;
+        let before = state.identity();
+        let changed = state.connections[index].session_epoch != session_epoch
+            || state.connections[index].principal != principal;
+        state.connections[index].session_epoch = session_epoch;
+        state.connections[index].principal = principal.clone();
         if changed {
-            cancel_pending(&mut state);
+            let responder = state.connections[index].responder;
+            for (other, entry) in state.connections.iter_mut().enumerate() {
+                if other != index && entry.principal != principal && (responder || !entry.responder)
+                {
+                    entry.principal = None;
+                }
+            }
+            if state.identity() != before {
+                state.cancel_pending();
+            }
         }
-        state.session_epoch = session_epoch;
-        state.principal = principal;
     }
 
     pub fn unbind(&self, connection_id: &str) {
         let mut state = lock(&self.state);
-        if state.connection_id.as_deref() == Some(connection_id) {
-            cancel_pending(&mut state);
-            state.connection_id = None;
-            state.principal = None;
-            state.controls = None;
+        let before = state.identity();
+        let before_len = state.connections.len();
+        state
+            .connections
+            .retain(|entry| entry.connection_id != connection_id);
+        if state.connections.len() != before_len {
+            state.drop_pending_for(connection_id);
+            if state.identity() != before {
+                state.cancel_pending();
+            }
         }
+    }
+
+    /// Test-only view of which channels declared themselves the native shell.
+    #[cfg(test)]
+    pub(crate) fn responder_ids(&self) -> Vec<String> {
+        let state = lock(&self.state);
+        let ids = state.connections.iter().filter(|entry| entry.responder);
+        ids.map(|entry| entry.connection_id.clone()).collect()
     }
 
     pub fn accepts_update(&self, connection_id: &str, epoch: u64) -> bool {
         let state = lock(&self.state);
-        state.connection_id.as_deref() == Some(connection_id) && epoch >= state.session_epoch
+        state
+            .connections
+            .iter()
+            .any(|entry| entry.connection_id == connection_id && epoch >= entry.session_epoch)
     }
 
     /// Proof of the physical native channel remains valid while the person is signed out.
     pub(crate) fn is_native_connection(&self, connection_id: &str) -> bool {
-        lock(&self.state).connection_id.as_deref() == Some(connection_id)
+        lock(&self.state)
+            .connections
+            .iter()
+            .any(|entry| entry.connection_id == connection_id)
     }
 
     pub fn principal(&self) -> Option<VerifiedPrincipal> {
-        lock(&self.state).principal.clone()
+        lock(&self.state).active().and_then(|c| c.principal.clone())
     }
 
-    /// Returns the principal only while this exact channel is still the active
-    /// native shell. Queued work from a disconnected or superseded channel
-    /// therefore cannot run under a later account's authority.
+    /// Returns the principal only while this exact channel is still bound.
     pub fn principal_for(&self, connection_id: &str) -> Option<VerifiedPrincipal> {
-        let state = lock(&self.state);
-        (state.connection_id.as_deref() == Some(connection_id))
-            .then(|| state.principal.clone())
-            .flatten()
+        lock(&self.state)
+            .connections
+            .iter()
+            .find(|entry| entry.connection_id == connection_id)
+            .and_then(|entry| entry.principal.clone())
     }
 
     pub(crate) fn with_native_principal<T>(
@@ -162,9 +233,9 @@ impl SessionAuthority {
                 true,
             )
         })?;
-        if state.connection_id.as_deref() != Some(connection_id)
-            || state.principal.as_ref() != Some(principal)
-        {
+        if !state.connections.iter().any(|entry| {
+            entry.connection_id == connection_id && entry.principal.as_ref() == Some(principal)
+        }) {
             return Err(signed_out());
         }
         work()
@@ -178,75 +249,18 @@ impl SessionAuthority {
         credential: Option<WireCredential>,
     ) {
         let mut state = lock(&self.state);
-        if state.connection_id.as_deref() != Some(connection_id)
-            || state.session_epoch != session_epoch
-        {
+        let pinned = state
+            .pending
+            .get(&request_id)
+            .is_some_and(|p| p.connection_id == connection_id && p.epoch == session_epoch);
+        if !pinned || !state.is_current(connection_id, session_epoch) {
             return;
         }
-        if let Some(sender) = state.pending.remove(&request_id) {
-            let _ = sender.send(match credential {
+        if let Some(pending) = state.pending.remove(&request_id) {
+            let _ = pending.sender.send(match credential {
                 Some(credential) => CredentialReply::Available(credential),
                 None => CredentialReply::Unavailable,
             });
-        }
-    }
-
-    /// Delegates a narrowly defined OS capability to the native shell. The
-    /// initiating command has already resolved and authorized every daemon
-    /// owned resource; the shell receives only the concrete effect to show or
-    /// perform. A disconnect, account transition, or stalled dialog is finite.
-    pub async fn shell_effect(
-        &self,
-        effect: WireShellEffect,
-    ) -> Result<WireShellEffectResult, ServiceError> {
-        let request_id = format!(
-            "shell-effect-{}",
-            self.next_request.fetch_add(1, Ordering::Relaxed)
-        );
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        let epoch = {
-            let mut state = lock(&self.state);
-            if state.principal.is_none() {
-                return Err(signed_out());
-            }
-            let Some(controls) = state.controls.clone() else {
-                return Err(shell_effect_unavailable());
-            };
-            let epoch = state.session_epoch;
-            state.pending_effects.insert(request_id.clone(), sender);
-            if !controls.request_shell_effect(request_id.clone(), epoch, effect) {
-                state.pending_effects.remove(&request_id);
-                return Err(shell_effect_unavailable());
-            }
-            epoch
-        };
-
-        let result = tokio::time::timeout(SHELL_EFFECT_WAIT, receiver)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .ok_or_else(shell_effect_unavailable)?;
-        if lock(&self.state).session_epoch != epoch {
-            return Err(signed_out());
-        }
-        Ok(result)
-    }
-
-    pub fn accept_shell_effect(
-        &self,
-        connection_id: &str,
-        request_id: String,
-        session_epoch: u64,
-        result: WireShellEffectResult,
-    ) {
-        let mut state = lock(&self.state);
-        if state.connection_id.as_deref() != Some(connection_id)
-            || state.session_epoch != session_epoch
-        {
-            return;
-        }
-        if let Some(sender) = state.pending_effects.remove(&request_id) {
-            let _ = sender.send(result);
         }
     }
 }
@@ -255,14 +269,11 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-fn cancel_pending(state: &mut SessionState) {
-    state.pending.clear();
-    state.pending_effects.clear();
-}
-
 pub(super) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
 #[cfg(test)]
 mod pending_tests;
+#[cfg(test)]
+mod routing_tests;

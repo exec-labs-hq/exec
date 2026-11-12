@@ -10,14 +10,15 @@ import {
   teachPresent,
   teachStop,
 } from '../../../platform/tauri/teach.js';
-import { narrateLine, releaseVoiceInput } from '../../../platform/tauri/voice.js';
+import { narrateLine, stopSpeaking } from '../../../platform/tauri/voice.js';
 import type { TeachingPort } from '../../voice/public.js';
 import { LessonPlayer, type LessonProgress, type PlayerPorts } from './lesson-player.js';
 
+// Each port is called through, so importing this module never reads the platform functions.
 const ports: PlayerPorts = {
-  narrate: narrateLine,
+  narrate: (id, text) => narrateLine(id, text),
   interrupt: () => {
-    void releaseVoiceInput().catch(() => undefined);
+    void stopSpeaking().catch(() => undefined);
   },
   onNarration: (handler) => {
     let stop: (() => void) | undefined;
@@ -31,11 +32,11 @@ const ports: PlayerPorts = {
       stop?.();
     };
   },
-  present: teachPresent,
-  fade: teachFade,
-  grant: teachBegin,
-  stopped: teachStop,
-  revoke: teachEnd,
+  present: (request) => teachPresent(request),
+  fade: () => teachFade(),
+  grant: (conversationId, owner) => teachBegin(conversationId, owner),
+  stopped: (conversationId) => teachStop(conversationId),
+  revoke: (conversationId) => teachEnd(conversationId),
   now: Date.now,
 };
 
@@ -50,7 +51,7 @@ export interface LessonControls {
 
 /**
  * The lesson player, joined to the app: steps arrive from the agent, speech comes from the voice, and
- * drawing goes to the overlay or the Stage. A lesson also stops when the call ends or Escape is
+ * drawing goes to the overlay. A lesson also stops when the call ends or Escape is
  * pressed, and Escape is only taken while a lesson is playing, so it keeps its other meanings.
  */
 export function useLessonPlayer(callLive: boolean): LessonControls {

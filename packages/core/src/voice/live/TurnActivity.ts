@@ -7,9 +7,18 @@
  * the service, and ends on audible speech, the person speaking again, a failure or hang-up. The one
  * timer is a bound for a turn the service never answers, so Thinking cannot stick forever.
  * How it fits: `LiveVoiceInput` reports each real event here; this reports only changes.
+ *
+ * It also says when a sent question has waited in silence for `AWAITING_CUE_MS`, so the person hears
+ * that it is being worked on. Once per question, and never for work that is merely still running.
  */
 
 export const THINKING_TIMEOUT_MS = 20_000;
+/**
+ * Normal conversational replies arrive well inside two seconds and stay silent so talking back
+ * feels like human turn-taking. Only a genuinely slow turn (network stall or heavy pre-speech tool
+ * work) plays the soft awaiting pulse to confirm the turn was not dropped.
+ */
+export const AWAITING_CUE_MS = 2_200;
 /** A forwarded frame this loud carried a voice. */
 const VOICED_RMS = 700;
 
@@ -25,10 +34,13 @@ export class TurnActivity {
   private vadSpeaking = false;
   private last = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private cueTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly onChange: (thinking: boolean) => void,
     private readonly timeoutMs: number = THINKING_TIMEOUT_MS,
+    private readonly onAwaiting: () => void = () => undefined,
+    private readonly cueMs: number = AWAITING_CUE_MS,
   ) {}
 
   /** A turn that carried speech was handed to the service. */
@@ -36,6 +48,12 @@ export class TurnActivity {
     this.turnPending = true;
     this.clearTimer();
     this.timer = setTimeout(() => this.turnEnded(), this.timeoutMs);
+    this.clearCue();
+    // Checked when it fires, so an answer, an interruption or the person talking on cancels it.
+    this.cueTimer = setTimeout(() => {
+      this.cueTimer = null;
+      if (this.turnPending && !this.personTalking) this.onAwaiting();
+    }, this.cueMs);
     this.refresh();
   }
 
@@ -43,13 +61,17 @@ export class TurnActivity {
   turnEnded(): void {
     this.turnPending = false;
     this.clearTimer();
+    this.clearCue();
     this.refresh();
   }
 
   setAudible(audible: boolean): void {
     this.audible = audible;
-    if (audible) this.turnPending = false;
-    if (audible) this.clearTimer();
+    if (audible) {
+      this.turnPending = false;
+      this.clearTimer();
+      this.clearCue();
+    }
     this.refresh();
   }
 
@@ -59,6 +81,13 @@ export class TurnActivity {
     this.pushToTalk = pushToTalk;
     this.turnVoiced = false;
     this.syncTalking();
+  }
+
+  /** An open push-to-talk turn locked hands-free: keep its voiced state and submit if speech already ended. */
+  lockHandsFree(canSubmit: boolean): void {
+    this.pushToTalk = false;
+    this.syncTalking();
+    if (!this.vadSpeaking) this.submitIfVoiced(canSubmit);
   }
 
   /** The microphone closed: a turn that carried a voice is now with the service. */
@@ -106,6 +135,7 @@ export class TurnActivity {
     this.turnVoiced = false;
     this.vadSpeaking = false;
     this.clearTimer();
+    this.clearCue();
     this.refresh();
   }
 
@@ -119,5 +149,10 @@ export class TurnActivity {
   private clearTimer(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+  }
+
+  private clearCue(): void {
+    if (this.cueTimer) clearTimeout(this.cueTimer);
+    this.cueTimer = null;
   }
 }

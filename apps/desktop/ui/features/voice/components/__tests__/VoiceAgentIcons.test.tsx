@@ -26,7 +26,7 @@ test('without a picker, the floating window drags from the mark', async () => {
   expect(host.querySelector('[data-testid=agent-icons]')?.hasAttribute('data-tauri-drag-region')).toBe(true);
 });
 
-test('with a picker the mark is one button that says what it changes and what is chosen now', async () => {
+test('with a picker the mark is one circular button with no chevron that says what it changes and what is chosen now', async () => {
   const toggle = vi.fn();
   await show({ agent: codex, movesWindow: true, picker: { open: false, onToggle: toggle } });
   const button = host.querySelector<HTMLButtonElement>('[data-testid=agent-picker]');
@@ -34,20 +34,21 @@ test('with a picker the mark is one button that says what it changes and what is
   expect(button?.getAttribute('aria-haspopup')).toBe('listbox');
   expect(button?.getAttribute('aria-expanded')).toBe('false');
   expect(button?.hasAttribute('data-tauri-drag-region')).toBe(false);
-  // The prompt box's agent button has a chevron, so this reads as a menu too.
-  expect(button?.querySelector('svg')).not.toBeNull();
+  expect(button?.className).toContain('size-8');
+  expect(button?.className).toContain('rounded-pill');
+  expect(button?.querySelector('svg')).toBeNull();
   await act(async () => { button?.click(); });
   expect(toggle).toHaveBeenCalledTimes(1);
 });
 
-test('an open picker is announced and held as a quiet chip, like the destination beside it', async () => {
+test('the picker is a circular muted button at rest and stronger when open, matching Mute and End', async () => {
   await show({ agent: codex, picker: { open: true, onToggle: vi.fn() } });
   const button = host.querySelector('[data-testid=agent-picker]');
   expect(button?.getAttribute('aria-expanded')).toBe('true');
-  expect(button?.className).toMatch(/(^| )bg-muted/);
+  expect(button?.className).toMatch(/(^| )bg-border-strong/);
   await show({ agent: codex, picker: { open: false, onToggle: vi.fn() } });
-  expect(host.querySelector('[data-testid=agent-picker]')?.className).not.toMatch(/(^| )bg-muted/);
-  expect(host.querySelector('[data-testid=agent-picker]')?.className).toContain('hover:bg-muted');
+  expect(host.querySelector('[data-testid=agent-picker]')?.className).toMatch(/(^| )bg-muted/);
+  expect(host.querySelector('[data-testid=agent-picker]')?.className).toContain('hover:bg-border-strong');
 });
 
 test('when no agent is known the picker still has a mark, so a missing or unready agent can be replaced', async () => {

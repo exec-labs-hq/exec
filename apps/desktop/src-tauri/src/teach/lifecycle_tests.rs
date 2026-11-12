@@ -15,7 +15,6 @@ fn account_retirement_revokes_grants_frames_and_snapshots() {
             height: 100.0,
         },
     );
-    state.record_conversation_id(Some("old-account-chat".into()));
     let old_generation = state.generation();
     state.retire_content();
     assert!(state

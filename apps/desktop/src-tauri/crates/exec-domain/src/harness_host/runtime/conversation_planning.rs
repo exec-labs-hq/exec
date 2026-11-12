@@ -76,3 +76,40 @@ pub(super) async fn recover_planning_environment(
         })
         .transpose()
 }
+
+/// Bind `EXEC_PLANNING_DIR` on Run 2+ and resumed Loop pursuits that reuse an existing plan folder.
+pub(super) async fn recover_loop_planning_environment(
+    runtime: &Arc<HarnessHostRuntime>,
+    user_id: &str,
+    thread_id: &str,
+    run_id: &str,
+) -> Result<Option<PlanningEnvironment>, ServiceError> {
+    let store = runtime.store.clone();
+    let (user_id, thread_id, run_id) = (
+        user_id.to_string(),
+        thread_id.to_string(),
+        run_id.to_string(),
+    );
+    let artifacts = run_ledger(move || {
+        store
+            .loop_run_plan_artifacts(&user_id, &thread_id, &run_id)
+            .map_err(LedgerError::Database)
+    })
+    .await?;
+    artifacts
+        .map(|artifacts| {
+            publish_planner_guide(std::path::Path::new(&artifacts.worktree_path)).map_err(
+                |_| {
+                    ServiceError::new(
+                        "planning_unavailable",
+                        "This plan could not be prepared. Please try again.",
+                        true,
+                    )
+                },
+            )?;
+            Ok(PlanningEnvironment {
+                directory: artifacts.directory,
+            })
+        })
+        .transpose()
+}

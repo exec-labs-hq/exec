@@ -2,7 +2,7 @@
 import type {
  HostToVoiceInput, AuthClearedMessage, ReleaseVoiceMessage, EndCallMessage, ToggleCaptureMessage,
  PttStartMessage, PttStopMessage, HandsfreeStartMessage, HandsfreeStopMessage, HandsfreeToggleMessage, BargeInMessage,
- RetryVoiceMessage, ShutdownMessage,
+ StopSpeakingMessage, RetryVoiceMessage, ShutdownMessage,
 } from './protocol.js';
 
 type UnknownRecord = Record<string, unknown>;
@@ -102,6 +102,7 @@ export function parseHostToVoiceInput(value: unknown): HostToVoiceInput | null {
     case 'handsfree_stop': return emptyMessage('handsfree_stop', value) as HandsfreeStopMessage | null;
     case 'handsfree_toggle': return emptyMessage('handsfree_toggle', value) as HandsfreeToggleMessage | null;
     case 'barge_in': return emptyMessage('barge_in', value) as BargeInMessage | null;
+    case 'stop_speaking': return emptyMessage('stop_speaking', value) as StopSpeakingMessage | null;
     case 'set_voice_muted': return typeof value.muted === 'boolean' ? { t: 'set_voice_muted', muted: value.muted } : null;
     case 'retry_voice': return emptyMessage('retry_voice', value) as RetryVoiceMessage | null;
     case 'set_spoken_replies':

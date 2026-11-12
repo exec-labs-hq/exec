@@ -4,7 +4,7 @@ import type { Primitive } from './primitives.js';
 import { scheduleStep } from './schedule.js';
 
 /**
- * What is on a surface at a given moment: the pure heart of the overlay, the Stage and the Console
+ * What is on a surface at a given moment: the pure heart of the overlay and the Console
  * pane. A surface only keeps the scenes it was sent and asks `visibleMarks` what to draw now, so
  * every surface shows the same lesson the same way and a replay is identical.
  */
@@ -73,7 +73,7 @@ export interface Mark {
 }
 
 export interface SurfaceOptions {
-  readonly surface: 'overlay' | 'stage';
+  readonly surface: 'overlay' | 'board';
   /** Width over height of the drawing area, for macros that need real proportions. */
   readonly aspect: number;
   readonly reducedMotion: boolean;
@@ -96,7 +96,7 @@ interface Placed {
  * A mark appears when its sentence reaches its cue and draws over its duration. `erase` removes the
  * mark it names and `clear` removes everything before it. `clear: 'step'` fades a step's marks when
  * the next step begins; on the overlay everything fades when the lesson ends. A surface that keeps
- * the lesson (the Stage) dims earlier steps instead of leaving them as bright as the current one.
+ * the lesson (a saved lesson's tab) dims earlier steps instead of leaving them as bright as the current one.
  */
 export function visibleMarks(view: LessonView, now: number, options: SurfaceOptions): readonly Mark[] {
   let placed: Placed[] = [];
@@ -153,7 +153,7 @@ function opacityOf(entry: Placed, view: LessonView, now: number, options: Surfac
     if (next && now >= next.startedAt) fade(next.startedAt);
   }
   if (options.surface === 'overlay' && view.fadingFrom !== null) fade(view.fadingFrom);
-  if (options.surface === 'stage') {
+  if (options.surface === 'board') {
     const current = view.scenes.at(-1);
     if (current && scene.index < current.index && now >= current.startedAt) opacity = Math.min(opacity, DIM_OPACITY);
   }

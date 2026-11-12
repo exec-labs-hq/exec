@@ -4,6 +4,7 @@ use rusqlite::{params, OptionalExtension, Transaction};
 
 use super::super::db_error;
 use super::super::notifications::upsert_within;
+use super::lineage::ROOT_PARENT_CONVERSATION;
 use super::report_types::{NextStep, ReportRequest};
 use crate::loops::plan_progress::read_progress;
 use crate::loops::schedule::notifications::condition_write;
@@ -37,14 +38,16 @@ pub(super) fn load(
 ) -> Result<Option<Facts>, String> {
     transaction
         .query_row(
-            "SELECT lp.id,lp.name,run.organization_id,run.repository_id,run.pursuit_id,run.thread_id,
-                    run.parent_conversation_id,run.phase,run.verdict,run.pursuit_deadline_at_ms,
+            &format!("SELECT lp.id,lp.name,run.organization_id,run.repository_id,run.pursuit_id,
+                    COALESCE(run.thread_id,(SELECT s.thread_id FROM agent_start_requests s WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt) AND s.user_id=run.user_id AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')),
+                    COALESCE(run.parent_conversation_id,(SELECT s.conversation_id FROM agent_start_requests s WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt) AND s.user_id=run.user_id AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')),
+                    run.phase,run.verdict,run.pursuit_deadline_at_ms,
                     run.trigger,run.scheduled_for_ms,lp.plan_policy,lp.delete_workspace_on_achieved,
                     lp.schedule_json IS NULL,lp.plan_ref,
                     COALESCE((SELECT first.start_spec_json FROM runs first WHERE first.id=run.pursuit_id AND first.user_id=run.user_id),run.start_spec_json),
-                    COALESCE((SELECT first.parent_conversation_id FROM runs first WHERE first.id=run.pursuit_id AND first.user_id=run.user_id),run.parent_conversation_id)
+                    COALESCE({ROOT},run.parent_conversation_id)
              FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id
-             WHERE run.id=?1 AND run.user_id=?2 AND lp.user_id=run.user_id AND run.pursuit_id IS NOT NULL",
+             WHERE run.id=?1 AND run.user_id=?2 AND lp.user_id=run.user_id AND run.pursuit_id IS NOT NULL", ROOT = ROOT_PARENT_CONVERSATION),
             params![request.run_id, request.user_id],
             |row| {
                 let mut facts = Facts {

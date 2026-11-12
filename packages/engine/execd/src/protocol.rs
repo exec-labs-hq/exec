@@ -119,6 +119,11 @@ pub struct ConfigPatch {
     /// frame or perception event leaves exec-audiod.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
+    /// While muted, still report `speech_start` and nothing else (default
+    /// false): no audio leaves, only the fact that someone is talking, so the
+    /// core can tell a person who keeps talking that they are not heard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch_speech: Option<bool>,
     /// Filesystem path to the Silero VAD ONNX model. Without it the engine
     /// emits no perception events and ships all frames.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,6 +158,7 @@ impl ConfigPatch {
         merge!(
             ship_all,
             muted,
+            watch_speech,
             silero_model,
             vad_confidence,
             vad_start_ms,

@@ -1,8 +1,9 @@
-//! Short sound cues for the push-to-talk key: one when listening starts, one when it ends.
+//! Short boundary sound cues for voice: waking from rest or toggling hands-free, stopping dictation
+//! or warning on unheard speech, reassuring during a multi-second stall, and hanging up a call.
 //!
-//! Why: a held key gives no feedback until the overlay renders; a tone confirms the press and the
-//! release instantly, even when the person is looking at another app.
-//! How it fits: `voice_keys` calls `play` from the OS key callback. `play` never blocks: it hands the
+//! Why: normal back-and-forth turns stay silent like human conversation; cues sound only at state
+//! boundaries or stalls where someone looking at another app would otherwise be unsure.
+//! How it fits: `bridge` and `talk_cues` call `play`. `play` never blocks: it hands the
 //! cue to one dedicated thread that owns the preloaded sounds (AppKit objects are not `Send`), and a
 //! full queue drops the cue instead of waiting. Cues are best effort; a missing sound never affects voice.
 
@@ -13,23 +14,50 @@ use std::sync::OnceLock;
 pub(crate) enum VoiceCue {
     Start,
     Stop,
+    Thinking,
+    End,
 }
 
 const START_WAV: &[u8] = include_bytes!("../sounds/voice-start.wav");
 const STOP_WAV: &[u8] = include_bytes!("../sounds/voice-stop.wav");
+const THINKING_WAV: &[u8] = include_bytes!("../sounds/voice-thinking.wav");
+const END_WAV: &[u8] = include_bytes!("../sounds/voice-end.wav");
 
 /// Cues pending for the player thread. A key press cannot outrun this: presses are seconds apart.
 const QUEUE_DEPTH: usize = 4;
 
 static PLAYER: OnceLock<Option<SyncSender<VoiceCue>>> = OnceLock::new();
 
-/// Decode both sounds now so the first press is as fast as the hundredth.
+#[cfg(test)]
+thread_local! {
+    static TEST_CUES: std::cell::RefCell<Option<Vec<VoiceCue>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn capture_cues(action: impl FnOnce()) -> Vec<VoiceCue> {
+    TEST_CUES.with(|cues| *cues.borrow_mut() = Some(Vec::new()));
+    action();
+    TEST_CUES.with(|cues| cues.borrow_mut().take().unwrap())
+}
+
+/// Decode every sound now so the first press is as fast as the hundredth.
 pub(crate) fn warm_up() {
     let _ = PLAYER.get_or_init(spawn_player);
 }
 
 /// Queue a cue. Safe to call from an OS callback: it never blocks and never panics.
 pub(crate) fn play(cue: VoiceCue) {
+    #[cfg(test)]
+    if TEST_CUES.with(|cues| {
+        if let Some(cues) = cues.borrow_mut().as_mut() {
+            cues.push(cue);
+            true
+        } else {
+            false
+        }
+    }) {
+        return;
+    }
     if let Some(sender) = PLAYER.get_or_init(spawn_player) {
         let _ = sender.try_send(cue);
     }
@@ -43,10 +71,14 @@ fn spawn_player() -> Option<SyncSender<VoiceCue>> {
         .spawn(move || {
             let start = apple::load(START_WAV);
             let stop = apple::load(STOP_WAV);
+            let thinking = apple::load(THINKING_WAV);
+            let end = apple::load(END_WAV);
             for cue in receiver {
                 let sound = match cue {
                     VoiceCue::Start => &start,
                     VoiceCue::Stop => &stop,
+                    VoiceCue::Thinking => &thinking,
+                    VoiceCue::End => &end,
                 };
                 if let Some(sound) = sound {
                     // `play` is a no-op while the same sound is still sounding.
@@ -96,7 +128,7 @@ mod tests {
 
     #[test]
     fn bundled_cues_are_short_wav_files() {
-        for wav in [START_WAV, STOP_WAV] {
+        for wav in [START_WAV, STOP_WAV, THINKING_WAV, END_WAV] {
             let seconds = wav_seconds(wav);
             assert!((0.05..=0.4).contains(&seconds), "cue is {seconds}s");
         }
@@ -107,5 +139,7 @@ mod tests {
     fn bundled_cues_decode_on_macos() {
         assert!(apple::load(START_WAV).is_some());
         assert!(apple::load(STOP_WAV).is_some());
+        assert!(apple::load(THINKING_WAV).is_some());
+        assert!(apple::load(END_WAV).is_some());
     }
 }

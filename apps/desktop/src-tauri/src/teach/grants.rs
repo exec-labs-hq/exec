@@ -55,6 +55,9 @@ pub struct Accepted {
 pub struct Finished {
     pub lesson_id: String,
     pub steps: usize,
+    pub title: Option<String>,
+    /// Every step, each already validated with the whole lesson.
+    pub script: Vec<Value>,
 }
 
 #[derive(Default)]
@@ -186,6 +189,8 @@ impl Grants {
         Ok(Finished {
             lesson_id,
             steps: grant.steps.len(),
+            title: grant.title.clone(),
+            script: grant.steps.clone(),
         })
     }
 

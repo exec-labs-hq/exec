@@ -148,8 +148,8 @@ export interface HarnessComposerProps {
   onInterrupt: (conversationId: string) => Promise<void>;
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
   onModelChange?: (modelId: string | null) => void;
-  /** The "Talk to Baymax" button. Absent when voice is off, which hides it. */
-  voice?: { live: boolean; onToggle: () => void };
+  /** The talk button, named for the voice in use. Absent when voice is off, which hides it. */
+  voice?: { live: boolean; onToggle: () => void; labels: { talk: string; end: string } };
   onOpenAgentSettings: () => void;
   repositoryOptions?: RepositoryOption[];
   selectedRepositoryId?: string | null;

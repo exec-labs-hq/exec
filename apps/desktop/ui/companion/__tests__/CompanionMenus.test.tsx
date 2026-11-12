@@ -174,12 +174,23 @@ test('each menu hangs from its own side: places from the left, the agent and mod
   expect(menu()?.className).toContain('right-0');
 });
 
-test('the agent menu is the prompt box\'s own list: the agents, the current one marked, no settings footer', async () => {
-  native.initial = rich;
+test('the agent menu is the prompt box\'s own list: Chat and Terminal sections, the current one marked, no settings footer', async () => {
+  native.initial = {
+    ...rich,
+    agents: [
+      { id: 'codex', name: 'Codex' },
+      { id: 'pi', name: 'Pi' },
+      { id: 'terminal:curated:antigravity', name: 'Antigravity' },
+    ],
+  };
   await mount();
   await press('agent-picker');
-  expect(rows()).toEqual(['CodexSelected', 'Pi']);
+  expect(rows()).toEqual(['CodexSelected', 'Pi', 'Antigravity']);
+  expect(host.textContent).toContain('Chat');
+  expect(host.textContent).toContain('Terminal');
   expect(host.textContent).not.toContain('Manage agents');
+  await click([...host.querySelectorAll('[role=option]')].find((row) => row.textContent === 'Antigravity'));
+  expect(native.choose).toHaveBeenCalledWith('agent', 'terminal:curated:antigravity');
 });
 
 test('picking an agent tells the shell, closes the menu like the prompt box does, and gives the room back', async () => {

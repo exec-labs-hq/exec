@@ -20,17 +20,22 @@ export async function loopList(): Promise<LoopView[]> {
   return value.map(decodeScheduleDefinition);
 }
 
-export const loopCreate = (definition: LoopDefinitionInput): Promise<void> =>
-  invokeFinite('loop_save', {
+export const loopCreate = async (definition: LoopDefinitionInput): Promise<{ id?: string }> => {
+  const result = await invokeFinite<unknown>('loop_save', {
     action: 'create',
     repository_id: definition.repositoryId,
     name: definition.name,
     goal: definition.goal,
     schedule: definition.schedule,
     time_limit_seconds: definition.timeLimitSeconds,
-    ...(definition.settings ? {settings: definition.settings} : {}),
-    ...(definition.planRef !== undefined ? {plan_ref: definition.planRef} : {}),
+    ...(definition.settings ? { settings: definition.settings } : {}),
+    ...(definition.planRef !== undefined ? { plan_ref: definition.planRef } : {}),
   });
+  const id = typeof result === 'object' && result !== null && 'loopId' in result && typeof result.loopId === 'string'
+    ? result.loopId
+    : undefined;
+  return id ? { id } : {};
+};
 
 export const loopUpdate = (
   loopId: string,

@@ -35,6 +35,8 @@ mod conformance_tests;
 #[cfg(test)]
 mod dto_goldens_test;
 #[cfg(test)]
+mod loops_wire_e2e_tests;
+#[cfg(test)]
 mod tests_e2e;
 
 use std::path::PathBuf;

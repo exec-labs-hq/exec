@@ -11,8 +11,10 @@ pub(super) struct PublishedSession {
 
 impl PublishedSession {
     pub(super) fn new(principal: Option<WirePrincipal>) -> Self {
+        // A restored identity starts at epoch 1, so the first account switch is
+        // epoch 2 and a stale (1, A) republish can never satisfy `epoch >= 2`.
         Self {
-            epoch: 0,
+            epoch: u64::from(principal.is_some()),
             principal,
         }
     }
@@ -76,8 +78,83 @@ impl DaemonSupervisor {
         }
         result
     }
+
+    pub(super) fn invoke_with_session_replay(
+        self: &std::sync::Arc<Self>,
+        client: &exec_daemon::client::DaemonClient,
+        operation: &str,
+        payload: serde_json::Value,
+        idempotency_key: &str,
+        deadline_ms: i64,
+    ) -> Result<serde_json::Value, ServiceError> {
+        let outcome = call_client_with_session_replay(
+            client,
+            operation,
+            payload,
+            idempotency_key,
+            deadline_ms,
+            |client| {
+                // The lock is held across the write so a concurrent publish can
+                // never be followed by an older (epoch, principal) snapshot.
+                let Ok(session) = self.session.lock() else {
+                    return false;
+                };
+                session.principal.clone().is_some_and(|principal| {
+                    client
+                        .update_session(session.epoch, Some(principal))
+                        .is_ok()
+                })
+            },
+        );
+        match outcome {
+            Ok(value) => Ok(value),
+            Err(exec_daemon::client::DaemonClientError::Operation(error)) => {
+                super::terminal_error(error)
+            }
+            Err(exec_daemon::client::DaemonClientError::Transport(_)) => {
+                self.clear_client();
+                self.reconnect_in_background();
+                Err(engine_unavailable())
+            }
+        }
+    }
 }
 
+/// True only for the daemon's own pre-execution gate (`signed_out`). Other
+/// `Unauthorized` errors can come from a cloud 401 after work has started.
+pub(super) fn is_local_signed_out(error: &exec_protocol::TerminalError) -> bool {
+    error.code == exec_protocol::TerminalErrorCode::Unauthorized
+        && serde_json::to_value(error)
+            .ok()
+            .and_then(|value| {
+                value
+                    .pointer("/detail/service_error/code")
+                    .and_then(|code| code.as_str().map(str::to_owned))
+            })
+            .as_deref()
+            == Some("signed_out")
+}
+
+/// Calls once, and after a local `signed_out` republishes the session through
+/// `republish` and retries once with the same idempotency key.
+pub(super) fn call_client_with_session_replay(
+    client: &exec_daemon::client::DaemonClient,
+    operation: &str,
+    payload: serde_json::Value,
+    idempotency_key: &str,
+    deadline_ms: i64,
+    republish: impl FnOnce(&exec_daemon::client::DaemonClient) -> bool,
+) -> Result<serde_json::Value, exec_daemon::client::DaemonClientError> {
+    let outcome = client.call(operation, payload.clone(), idempotency_key, deadline_ms);
+    if matches!(
+        &outcome,
+        Err(exec_daemon::client::DaemonClientError::Operation(err)) if is_local_signed_out(err)
+    ) && republish(client)
+    {
+        return client.call(operation, payload, idempotency_key, deadline_ms);
+    }
+    outcome
+}
 fn identity(principal: &WirePrincipal) -> (&str, Option<&str>, Option<&str>) {
     (
         &principal.user_id,

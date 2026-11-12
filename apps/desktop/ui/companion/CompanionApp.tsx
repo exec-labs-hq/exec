@@ -7,6 +7,7 @@ import { VoiceAgentMenu, VoiceModelMenu } from '../features/voice/components/Voi
 import { modelEffortLabel } from '../features/conversations/model-effort-public.js';
 import { useCompanionMenu } from '../features/voice/runtime/useCompanionMenu.js';
 import { useLingering } from '../features/voice/runtime/useLingering.js';
+import { useTalkKeyCues } from '../features/voice/runtime/useTalkKeyCues.js';
 import {
   companionAct,
   companionState,
@@ -53,6 +54,7 @@ export function CompanionApp(): React.JSX.Element | null {
 
   // The pill fades out when the call ends instead of cutting, so it is drawn a moment past its state.
   const { value: state, leaving } = useLingering(sent, PILL_EXIT_MS);
+  const talk = useTalkKeyCues();
   const choices = state?.choices ?? [];
   const agents = state?.agents ?? [];
   const models = state?.models ?? [];
@@ -81,6 +83,7 @@ export function CompanionApp(): React.JSX.Element | null {
       agent={state.agent ?? null}
       lesson={state.lesson ?? null}
       endFailed={state.endFailed === true}
+      talk={talk}
       picker={available.place ? toggle('place') : null}
       agentPicker={available.agent ? toggle('agent') : null}
       modelPicker={available.model && current ? {

@@ -15,6 +15,7 @@
  */
 
 import type { AudioSubstrate } from '../realtime/audioSubstrate.js';
+import { Hush } from './Hush.js';
 import { rms } from './level.js';
 import { PcmPlayout } from './PcmPlayout.js';
 
@@ -44,18 +45,16 @@ const SPEAKING_HOLD_MS = 600;
  * and its remaining words are then taken for the next line.
  */
 export const LINE_END_QUIET_MS = 1_500;
-/** Stale audio from the old reply is dropped for this long after the person finishes. */
+/** Stale audio from an interrupted reply is dropped for this long from the moment of interruption. */
 export const FLOOR_GRACE_MS = 600;
-/** A recently audible reply still needs the stale-audio grace after the person speaks. */
-const RECENTLY_AUDIBLE_MS = 5_000;
 const MAX_AUDIBLE_MARKERS = 256;
 /** Match the narrator's bounded wait for requested speech to become audible. */
 const REPLY_START_WAIT_MS = 8_000;
 
 export class Playback {
   private floorTaken = false;
+  private interruptedVoice = false;
   private dropUntil = 0;
-  private lastLoudAt = 0;
   private audible = false;
   private hold: ReturnType<typeof setTimeout> | null = null;
   private lineEnd: ReturnType<typeof setTimeout> | null = null;
@@ -70,6 +69,7 @@ export class Playback {
   private expected: ReturnType<typeof setTimeout> | null = null;
   /** Silent PCM also owns a native segment, which must be retired exactly once. */
   private ownsOutput = false;
+  private readonly hushed = new Hush(() => this.deps.onOpen(), () => this.deps.lineEndQuietMs ?? LINE_END_QUIET_MS);
 
   constructor(private readonly deps: PlaybackDeps) {
     this.playout = new PcmPlayout(deps.playoutBufferMs);
@@ -97,13 +97,17 @@ export class Playback {
       || this.outgoing.some((pcm) => rms(pcm) >= LOUD_RMS);
   }
 
-  /** True when what the voice says will be heard: the person is not talking and the old reply is gone. */
+  /** True when what the voice says will be heard: the person is not talking over it and stale tail has passed. */
   get open(): boolean {
-    return !this.floorTaken && Date.now() >= this.dropUntil;
+    return !this.floorTaken && this.clock() >= this.dropUntil && !this.hushed.active;
   }
 
   /** One chunk of the service's audio. Silence is played too, so the stream stays gapless. */
   voice(pcm: Buffer): void {
+    if (this.hushed.active) {
+      if (rms(pcm) >= LOUD_RMS) this.hushed.extend();
+      return;
+    }
     if (!this.open) return;
     // Once loud PCM is in hand, the buffer/queued markers and final quiet period own the reply.
     if (rms(pcm) >= LOUD_RMS) this.cancelExpected();
@@ -184,7 +188,6 @@ export class Playback {
 
   /** UI and lesson cues follow the estimated playhead, including queued silence. */
   private reportLoud(heardAt: number): void {
-    this.lastLoudAt = Date.now();
     this.setSpeaking(true);
     if (!this.open) return;
     this.deps.lines.voiceStarted();
@@ -199,9 +202,23 @@ export class Playback {
     }, Math.max(0, heardAt + (this.deps.lineEndQuietMs ?? LINE_END_QUIET_MS) - this.clock()));
   }
 
+  /** Stop the voice now without taking the person's turn: drop what it is still saying until it is quiet. */
+  hush(): void {
+    this.silence();
+    this.hushed.extend();
+  }
+
+  /** Cut off an active reply now and drop its in-flight tail briefly, then re-open automatically. */
+  interrupt(): void {
+    this.takeFloor();
+    this.releaseFloor();
+  }
+
   /** The person has the floor: stop the voice now and keep stale audio from playing over them. */
   takeFloor(): void {
     const hadOutput = this.ownsOutput;
+    this.interruptedVoice = this.interruptedVoice || this.audible || this.pending;
+    this.hushed.clear();
     this.floorTaken = true;
     this.resetPlayout();
     this.cancelExpected();
@@ -212,18 +229,21 @@ export class Playback {
     this.setSpeaking(false);
   }
 
-  /** The person finished. The voice may answer, once the old reply's last audio has gone by. */
+  /** The person finished. Opens immediately unless an active reply was interrupted and needs tail grace. */
   releaseFloor(): void {
     this.floorTaken = false;
-    const hadRecentVoice = this.audible || (this.lastLoudAt > 0 && Date.now() - this.lastLoudAt < RECENTLY_AUDIBLE_MS);
-    if (!hadRecentVoice) {
-      this.dropUntil = 0;
-      this.cancelOpening();
-      this.deps.onOpen();
+    const interrupted = this.interruptedVoice;
+    this.interruptedVoice = false;
+    if (!interrupted) {
+      if (this.clock() >= this.dropUntil) {
+        this.dropUntil = 0;
+        this.cancelOpening();
+        this.deps.onOpen();
+      }
       return;
     }
     const grace = this.deps.floorGraceMs ?? FLOOR_GRACE_MS;
-    this.dropUntil = Date.now() + grace;
+    this.dropUntil = this.clock() + grace;
     this.cancelOpening();
     this.opening = setTimeout(() => {
       this.opening = null;
@@ -234,8 +254,9 @@ export class Playback {
   /** The call is over: nothing is speaking any more. */
   silence(): void {
     const hadOutput = this.ownsOutput;
+    this.interruptedVoice = false;
+    this.hushed.clear();
     this.resetPlayout();
-    this.cancelExpected();
     this.cancelOpening();
     this.cancelLineEnd();
     if (hadOutput) this.deps.substrate.flush();

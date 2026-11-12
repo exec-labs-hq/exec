@@ -190,3 +190,9 @@ fn a_board_request_means_a_board_anchor_even_when_the_screen_was_read() {
         .description
         .contains("anchor explain_step marks to"));
 }
+
+#[test]
+fn agents_are_told_to_teach_in_spoken_words_and_keep_arrows_off_words() {
+    assert!(INSTRUCTIONS.contains("warm, patient tutor"));
+    assert!(INSTRUCTIONS.contains("never through words"));
+}

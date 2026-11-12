@@ -18,20 +18,31 @@ export const CHOOSE_AGENT = 'choose_agent';
 export const LIST_OPTIONS = 'list_options';
 export const EXPLAIN = 'explain';
 export const TASK_STATUS = 'task_status';
+export const CREATE_LOOP = 'create_loop';
+export const OPEN = 'open';
+export const STOP_TASK = 'stop_task';
+
+/** The Exec screens `open` can show. The desktop maps each to its own route. */
+export const OPEN_SCREENS = [
+  'home', 'loops', 'plans', 'memory', 'library', 'settings', 'agent_settings', 'voice_settings',
+  'permissions', 'notification_settings', 'usage', 'latest_task',
+] as const;
 
 /** Everything `explain` may draw. Mirrors the native validator, which is the authority. */
 const EXPLAIN_DESCRIPTION = [
   'Teach something by voice while drawing it, like a patient tutor at a whiteboard. Use it only when the person explicitly asks',
   'to be taught on the board, for a concept that needs no view of their screen, such as how a loop works. It draws on Exec\'s board and cannot see their screen, windows, images, or UI;',
   'for anything about those, use start_task instead. Write the whole lesson in this one call: 4 to 6 steps, each one short spoken sentence in `say`',
-  'plus the marks drawn while it is spoken. Say each step as you would to a friend, not as a document.',
+  'plus the marks drawn while it is spoken. Write `say` the way a warm, patient tutor talks: plain words and contractions, one idea per step',
+  'that builds on the last, an everyday analogy when it helps, and never a description of the drawing or its coordinates.',
   'Coordinates are 0 to 1 across the anchor, y grows downward. Anchor {"type":"board"} draws on Exec\'s board.',
   'Each op is {"op": NAME, ...fields}. Points are [x, y]; boxes are [x, y, width, height]. Examples:',
   '{"op":"text","at":[0.5,0.14],"text":"for i in 1...3 {"}, {"op":"ellipse","rect":[0.1,0.5,0.12,0.2]},',
   '{"op":"arrow","from":[0.24,0.6],"to":[0.4,0.6]}, {"op":"label","at":[0.1,0.78],"text":"prints 1"},',
   '{"op":"underline","from":[0.08,0.2],"to":[0.4,0.2]}, {"op":"highlight","rect":[0.06,0.1,0.4,0.1]}.',
   'At most 24 ops per step. Put code or short phrases in `text` ops and short names in `label` ops, spread over the board',
-  'so nothing overlaps. A text or label is centered on its `at` point, so keep `at` x between 0.2 and 0.8 for anything longer than a word,',
+  'so nothing overlaps: give each idea its own area, keep every text and label clear of lines, boxes and arrows, and run an arrow',
+  'from the edge of one shape to the edge of the next, never through words. A text or label is centered on its `at` point, so keep `at` x between 0.2 and 0.8 for anything longer than a word,',
   'or it runs off the board. Every other question goes to start_task, never answered from memory.',
 ].join(' ');
 
@@ -73,7 +84,8 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
       'Also use it for anything about what is on their screen, a window, an image, or the UI, including explaining it or guiding them',
       'through an action there: the agent can look at the screen, you cannot.',
       'Pass the request in the person\'s own words with the needed detail. Never answer such questions from memory.',
-      'Do not use it to ask how work already handed over is going: that is task_status.',
+      'Do not use it to ask how work already handed over is going (that is task_status), to create a Loop (that is create_loop),',
+      'to stop that work (that is stop_task), or to show one of Exec\'s own screens (that is open).',
     ].join(' '),
     parameters: {
       type: 'object',
@@ -94,20 +106,91 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
   },
   {
     name: CHOOSE_AGENT,
-    description: 'Choose which coding agent, and optionally which model, does the work in the current project.',
+    description: [
+      'Choose which coding agent, which of its models, and how much reasoning effort does the work. Pass only what the person named.',
+      'Use it for "use Codex", "switch to Opus", "set effort to high", "max effort", or "Sonnet on low".',
+      'Naming only an effort or only a model keeps the current agent. Effort levels depend on the model, and a level it lacks is answered with the ones it has.',
+    ].join(' '),
     parameters: {
       type: 'object',
       properties: {
-        agent: { type: 'string', description: 'The agent name as the person said it, for example "Claude Code" or "Codex".' },
-        model: { type: 'string', description: 'The model name, if the person named one.' },
+        agent: { type: 'string', description: 'The agent name as the person said it, for example "Claude Code" or "Codex". Omit to keep the current agent.' },
+        model: { type: 'string', description: 'The model name, if the person named one. Omit to keep the current model.' },
+        effort: { type: 'string', description: 'The effort level as said, for example "low", "medium", "high", "extra high" or "max". Omit to leave it unchanged.' },
       },
-      required: ['agent'],
+      required: [],
       additionalProperties: false,
     },
   },
   {
     name: LIST_OPTIONS,
     description: 'List the projects, the ready agents with their models, and where work currently goes. Call it when unsure what a name refers to.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: CREATE_LOOP,
+    description: [
+      'Create a Loop in a project so a coding agent pursues a goal on a recurring schedule or on demand until achieved.',
+      'Call this whenever the person asks to create, set up, or schedule a Loop.',
+      'Use the project and coding agent already chosen on this call unless the person names another.',
+      'Convert spoken times to 24-hour HH:MM strings at least 15 minutes apart, and spoken days to three-letter weekday codes.',
+      'Always pass scheduled: true with times (and weekdays when spoken) for a recurring schedule, and scheduled: false for an on-demand Loop.',
+      'A time of day mentioned inside the goal, such as "this morning" or "10:30", is part of the goal and does not make the Loop recurring.',
+      'If the person wants a schedule but gave no time of day, ask what time before calling.',
+      'Set run_now to true only when the person explicitly asks to start the first Run right away.',
+    ].join(' '),
+    parameters: {
+      type: 'object',
+      properties: {
+        goal: { type: 'string', description: 'What the Loop must achieve, in the person\'s own words.' },
+        name: { type: 'string', description: 'Short Loop title (two to six words). Optional.' },
+        project: { type: 'string', description: 'Project name if the person named one.' },
+        scheduled: { type: 'boolean', description: 'True for a recurring schedule, false for a manual on-demand Loop.' },
+        times: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '24-hour HH:MM times at least 15 minutes apart, for example ["09:00", "17:00"].',
+        },
+        weekdays: {
+          type: 'array',
+          items: { type: 'string', enum: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] },
+          description: 'Days of the week when the Loop runs. Leave out for every day.',
+        },
+        timezone: { type: 'string', description: 'IANA timezone such as "UTC" or "America/New_York" if spoken.' },
+        time_limit_minutes: { type: 'number', description: 'Per-Run time limit in minutes (1 to 480) if spoken.' },
+        agent: { type: 'string', description: 'Coding agent name if spoken, for example "Claude Code" or "Codex".' },
+        model: { type: 'string', description: 'Model name for that agent if spoken.' },
+        run_now: { type: 'boolean', description: 'True only if the person asked to start the Loop immediately.' },
+      },
+      required: ['goal'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: OPEN,
+    description: [
+      'Bring the Exec window forward and show one of its own screens, a project, or the task the latest request on this call went to,',
+      'when the person asks to see, open, show, or go to it, such as "show me my Loops", "open voice settings", "open the vox project",',
+      'or "show me that task". It changes only what Exec shows, never where work goes (that is switch_project).',
+      'Pass screen or project, not both. Anything else they want to see, such as a file, a diff, or a web page, goes to start_task.',
+    ].join(' '),
+    parameters: {
+      type: 'object',
+      properties: {
+        screen: { type: 'string', enum: [...OPEN_SCREENS], description: 'An Exec screen. latest_task is the task the latest request on this call went to.' },
+        project: { type: 'string', description: 'A project name as the person said it.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: STOP_TASK,
+    description: [
+      'Stop the work that the latest request on this call started and that is still running, when the person clearly asks to stop,',
+      'cancel, or abort that work or the agent, such as "stop that task" or "cancel it, I changed my mind".',
+      'A bare "stop", "wait", or "enough" said while the voice is talking means stop talking, never this.',
+      'It stops only work asked for on this call. Say what it reports in one short sentence.',
+    ].join(' '),
     parameters: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -148,11 +231,6 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
             required: ['id', 'say', 'anchor', 'ops'],
           },
         },
-        follow_ups: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Up to two short questions the person may ask next, for example "What about a while loop?".',
-        },
       },
       required: ['title', 'steps'],
       additionalProperties: false,
@@ -161,4 +239,4 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
 ];
 
 /** The tools the desktop answers itself: the Console for most, the app's own record for task_status. The rest are handled inside the voice host. */
-export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, EXPLAIN]);
+export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, EXPLAIN, CREATE_LOOP, OPEN, STOP_TASK]);

@@ -4,7 +4,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ChevronLeftGlyph, ChevronRightGlyph } from '../../../components/icons/index.js';
 import type { LoopSchedule } from '../model/contracts.js';
 import { weekdayLabel } from '../model/loop-presentation.js';
-import { isSameDay, monthMatrix, occursOn, weekdayIndex } from '../model/schedule-preview.js';
+import { isSameDay, monthMatrix, weekdayIndex } from '../model/schedule-preview.js';
 
 /** A six-week Monday-first projection of the selected recurrence. */
 export function LoopScheduleCalendar({
@@ -45,7 +45,7 @@ export function LoopScheduleCalendar({
         ))}
         {days.map((day) => {
           const outside = day.getMonth() !== month.getMonth();
-          const expected = occursOn(schedule, day);
+          const expected = (schedule.weekdays & (1 << weekdayIndex(day))) !== 0;
           const isToday = isSameDay(day, today);
           const past = day.getTime() < today.getTime() && !isToday;
           return (

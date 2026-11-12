@@ -7,20 +7,21 @@ import { LiveCall } from './LiveCall.js';
 import type { LiveSession, LiveState } from './LiveSession.js';
 import { LiveUplink } from './LiveUplink.js';
 import { Narrator } from './Narrator.js';
-import { Playback } from './Playback.js';
+import { FLOOR_GRACE_MS, Playback } from './Playback.js';
 import { PreBuffer } from './PreBuffer.js';
+import { PttReplyStage } from './PttReplyStage.js';
 import { RemoteBackend } from './RemoteBackend.js';
 import { runLiveTool } from './runLiveTool.js';
 import { TaskVoice } from './TaskVoice.js';
 import { TurnActivity } from './TurnActivity.js';
 import { ToolCalls } from './ToolCalls.js';
-import { TurnGate } from './TurnGate.js';
 import { TranscriptInterruption } from './TranscriptInterruption.js';
 import type { EndReason, LiveVoiceInputDeps, UpdateKind } from './voiceInputTypes.js';
 import { spokenText } from './spoken.js';
 
 export type { EndReason, LiveVoiceInputDeps, UpdateKind } from './voiceInputTypes.js';
 const CONNECT_ATTEMPTS = 2;
+const DEFAULT_TAIL_SILENCE_MS = 300;
 export class LiveVoiceInput {
   private session: LiveSession | null = null;
   private call: LiveCall | null = null;
@@ -35,7 +36,6 @@ export class LiveVoiceInput {
   private tools: ToolCalls | null = null;
   private taskVoice: TaskVoice | null = null;
   private readonly desktop = new DesktopTools();
-  private readonly turnGate = new TurnGate();
   private readonly preBuffer: PreBuffer;
   private readonly activity: TurnActivity;
   private readonly uplink = new LiveUplink(() => this.inputFailed());
@@ -43,14 +43,18 @@ export class LiveVoiceInput {
   private readonly playback: Playback;
   private readonly backend: RemoteBackend;
   private readonly narrator: Narrator;
+  private readonly pttStage = new PttReplyStage();
+  private replyStartedAtInputMs: number | null = null;
   private readonly unsubscribers: Array<() => void> = [];
   private readonly interruptions = new TranscriptInterruption(() => {
-    this.playback.takeFloor(); this.activity.turnEnded();
+    this.pttStage.reset();
+    if (this.micOpen && !this.pushToTalk) this.playback.takeFloor();
+    else this.playback.interrupt();
+    this.activity.turnEnded();
   });
-
   constructor(private readonly deps: LiveVoiceInputDeps) {
     this.preBuffer = new PreBuffer(deps.preBufferMs);
-    this.activity = new TurnActivity((thinking) => deps.onThinking?.(thinking), deps.thinkingTimeoutMs);
+    this.activity = new TurnActivity((thinking) => deps.onThinking?.(thinking), deps.thinkingTimeoutMs, () => deps.onAwaitingReply?.(), deps.awaitingCueMs);
     this.narrator = new Narrator({
       ask: (text) => {
         if (this.session?.state !== 'live') return false;
@@ -63,12 +67,8 @@ export class LiveVoiceInput {
     this.playback = new Playback({
       substrate: deps.substrate,
       onSpeaking: (speaking) => {
-        if (!this.micOpen) {
-          if (speaking) this.session?.mute();
-          else this.session?.unmute();
-        }
         this.activity.setAudible(speaking);
-        // The badge can rest before a reply ends; TaskVoice also checks the reply's quiet boundary.
+        if (!speaking && !this.playback.pending) this.replyStartedAtInputMs = null;
         if (!speaking) this.taskVoice?.release();
         deps.onSpeaking(speaking);
       },
@@ -85,13 +85,11 @@ export class LiveVoiceInput {
     this.unsubscribers.push(
       this.deps.substrate.onFrame((pcm) => this.onMic(pcm)),
       this.deps.substrate.onSpeechStart(() => {
-        // A late native event after the microphone closed is not the person: it must not cut the reply.
         if (!this.micOpen) return;
-        this.turnGate.markSpeechDetected();
-        if (this.pushToTalk) { this.playback.takeFloor(); this.activity.turnEnded(); }
-        else this.interruptions.begin(this.session?.lastInputEndMs ?? null);
-        if (!this.pushToTalk && this.deps.substrate.onSpeechEnd) this.activity.setVadSpeaking(true);
-        if (!this.dialFailed) this.forwardFrames(this.turnGate.flushIfConfirmed());
+        if (!this.pushToTalk && (this.playback.speaking || this.playback.pending || this.playback.responding)) {
+          this.interruptions.begin(Math.max(this.session?.lastInputEndMs ?? 0, this.replyStartedAtInputMs ?? 0));
+        }
+        if (this.deps.substrate.onSpeechEnd) this.activity.setVadSpeaking(true);
       }),
     );
     const onSpeechEnd = this.deps.substrate.onSpeechEnd?.(() => this.onSpeechEnd());
@@ -105,27 +103,35 @@ export class LiveVoiceInput {
   async endCall(): Promise<void> { this.preBuffer.clear(); await this.hangUp('stopped'); }
 
   micOpened(pushToTalk = true): void {
+    // A held turn that locks hands-free keeps the open microphone and submits any voiced pause.
+    const locking = this.micOpen && this.pushToTalk && !pushToTalk;
     this.interruptions.reset();
     this.micOpen = true;
     this.pushToTalk = pushToTalk;
     this.dialFailed = false;
     this.clearIdle();
-    this.turnGate.open(pushToTalk, this.deps.minSpeechMs ?? 0);
-    this.activity.openTurn(pushToTalk);
+    if (locking) { this.playback.releaseFloor(); this.activity.lockHandsFree(!this.stopped); this.flushPttStage(); this.taskVoice?.release(); }
+    else { this.pttStage.reset(); this.activity.openTurn(pushToTalk); }
     this.session?.unmute();
-    if (pushToTalk) this.playback.takeFloor();
-    if ((this.deps.minSpeechMs ?? 0) <= 0) void this.connect();
+    if (pushToTalk && (this.playback.speaking || this.playback.pending || this.playback.responding)) {
+      this.playback.interrupt();
+      this.activity.turnEnded();
+    }
+    void this.connect();
   }
 
   micClosed(): void {
     this.interruptions.reset();
     this.micOpen = false;
+    this.pushToTalk = false;
     this.activity.closeTurn(!this.dialFailed && !this.stopped);
     this.playback.releaseFloor();
-    if (this.playback.speaking) this.session?.mute();
-    if (this.session?.state === 'live' && this.turnGate.shouldSendTail()
-      && !sendSilence(this.session, this.deps.tailSilenceMs ?? 1500)) this.inputFailed();
-    if (!this.turnGate.shouldSendTail()) this.preBuffer.clear();
+    this.flushPttStage();
+    if (this.session?.state === 'live') {
+      if (!sendSilence(this.session, this.deps.tailSilenceMs ?? DEFAULT_TAIL_SILENCE_MS)) { this.inputFailed(); return; }
+      this.session.mute();
+    }
+    this.taskVoice?.release();
     this.touch();
   }
 
@@ -138,14 +144,21 @@ export class LiveVoiceInput {
   }
 
   narrate(id: string, text: string): void { this.touch(); this.narrator.say(id, text); }
-  bargeIn(): void { this.interruptions.force(); }
   toolResult(callId: string, output: unknown): void { this.touch(); this.desktop.answer(callId, output); }
+  stopSpeaking(): void { this.pttStage.reset(); this.narrator.cancel(); this.playback.hush(); }
+  bargeIn(): void { this.pttStage.reset(); this.interruptions.force(); }
+  private flushPttStage(): void {
+    const staged = this.pttStage.flush();
+    if (staged.length > 0 && this.session) this.replyStartedAtInputMs = this.session.sentAudioMs;
+    for (const pcm of staged) this.playback.voice(pcm);
+  }
   private onSpeechEnd(): void {
     // Late after the key was released, this must not start a floor grace that drops the reply.
-    if (!this.micOpen || this.pushToTalk) return;
-    if (this.interruptions.end()) this.playback.releaseFloor();
-    this.activity.setVadSpeaking(false);
-    this.activity.submitIfVoiced(!this.dialFailed && !this.stopped);
+    if (this.micOpen) this.activity.setVadSpeaking(false);
+    if (!this.micOpen) return;
+    const released = this.interruptions.end();
+    if (!this.pushToTalk && released) this.playback.releaseFloor();
+    if (!this.pushToTalk) this.activity.submitIfVoiced(!this.dialFailed && !this.stopped);
   }
 
   private connect(): Promise<boolean> {
@@ -158,7 +171,7 @@ export class LiveVoiceInput {
     const generation = this.dialGeneration;
     for (let attempt = 1; attempt <= CONNECT_ATTEMPTS && !this.stopped && generation === this.dialGeneration; attempt += 1) {
       const session = createLiveSession(this.deps);
-      const taskVoice = new TaskVoice(session, this.playback);
+      const taskVoice = new TaskVoice(session, this.playback, () => this.micOpen && this.pushToTalk);
       const call: LiveCall = new LiveCall(taskVoice, this.backend, undefined, (count) => {
         if (this.call === call) this.activity.setTasks(count);
       });
@@ -168,50 +181,43 @@ export class LiveVoiceInput {
           recent: () => this.session?.ledger.recent() ?? [], ...(this.deps.onToolCall ? { onToolCall: this.deps.onToolCall } : {}),
         }, invocation, signal),
         lessonAborted: (callId) => this.deps.onLessonAborted?.(callId),
-        lessonStep: (callId, index, title, step) => {
-          this.touch();
-          this.deps.onLessonStep?.(callId, index, title, step);
-        },
+        lessonStep: (callId, index, title, step) => { this.touch(); this.deps.onLessonStep?.(callId, index, title, step); },
       }, this.deps.toolTimeoutMs);
       this.dialing = session;
       try {
         await session.connect({
-          onAudio: (pcm) => { if (this.session === session) this.playback.voice(pcm); },
+          onAudio: (pcm) => this.onSessionAudio(session, pcm),
           onError: ({ code }) => { if (this.session !== session) return;
             if (code === 'input_audio_rate_limit_exceeded' || code === 'input_audio_backpressure') this.inputFailed(); else this.activity.turnEnded(); },
           onTranscript: (role, text, start, end) => {
             if (this.stopped || generation !== this.dialGeneration) return;
-            if (role === 'user' && this.micOpen && !this.pushToTalk) this.interruptions.hear(text, start, end);
+            if (role === 'user' && this.micOpen) {
+              if (this.pushToTalk) this.pttStage.hearUserTranscript(text, end, performance.now(), this.deps.floorGraceMs ?? FLOOR_GRACE_MS);
+              else this.interruptions.hear(text, start, end);
+            } else if (role === 'assistant') this.narrator.heard(text, start);
             this.deps.onTranscript?.(role, text);
           },
           onTool: (event) => { if (!this.stopped && generation === this.dialGeneration) { this.touch(); tools.handle(event); } },
           onState: (state) => this.onState(session, state),
         }).finally(() => { if (this.dialing === session) this.dialing = null; });
       } catch {
-        tools.cancelAll();
-        call.cancelAll();
-        await session.close().catch(() => undefined);
+        tools.cancelAll(); call.cancelAll(); await session.close().catch(() => undefined);
         if (this.stopped || generation !== this.dialGeneration) return false;
         if (attempt < CONNECT_ATTEMPTS) await sleep(this.deps.retryDelayMs ?? 400);
         continue;
       }
       if (this.stopped || generation !== this.dialGeneration) {
-        tools.cancelAll();
-        call.cancelAll();
-        await session.close().catch(() => undefined);
+        tools.cancelAll(); call.cancelAll(); await session.close().catch(() => undefined);
         return false;
       }
-      this.session = session;
-      this.call = call;
-      this.taskVoice = taskVoice;
-      this.tools = tools;
+      this.session = session; this.call = call; this.taskVoice = taskVoice; this.tools = tools;
       this.sessionId = this.deps.newId();
       this.deps.onSessionStarted({ id: this.sessionId, startedAt: Date.now() });
-      for (const pcm of this.preBuffer.drain()) {
-        if (!this.uplink.send(session, pcm)) return false;
+      for (const pcm of this.preBuffer.drain()) { if (!this.uplink.send(session, pcm)) return false; }
+      if (!this.micOpen) {
+        if (!sendSilence(session, this.deps.tailSilenceMs ?? DEFAULT_TAIL_SILENCE_MS)) { this.inputFailed(); return false; }
+        session.mute();
       }
-      if (!this.micOpen && this.turnGate.shouldSendTail()
-        && !sendSilence(session, this.deps.tailSilenceMs ?? 1500)) { this.inputFailed(); return false; }
       this.touch();
       return true;
     }
@@ -234,46 +240,39 @@ export class LiveVoiceInput {
   private async hangUp(reason: EndReason): Promise<void> {
     this.dialGeneration += 1;
     this.dialFailed = false;
-    this.turnGate.reset(); this.interruptions.reset();
+    this.pttStage.reset();
+    this.replyStartedAtInputMs = null;
+    this.interruptions.reset();
     this.activity.reset();
     const session = this.session;
     const call = this.call;
     const sessionId = this.sessionId;
-    this.session = null;
-    this.call = null;
-    this.clearIdle();
-    this.tools?.cancelAll();
-    this.tools = null;
-    this.taskVoice?.clear();
-    this.taskVoice = null;
-    this.desktop.endAll();
-    call?.cancelAll();
-    this.narrator.cancel();
-    this.playback.silence();
-    if (!session || !call) {
-      await this.dialing?.close().catch(() => undefined);
-      await this.connecting;
-      return;
-    }
+    this.session = null; this.call = null; this.clearIdle();
+    this.tools?.cancelAll(); this.tools = null;
+    this.taskVoice?.clear(); this.taskVoice = null;
+    this.desktop.endAll(); call?.cancelAll();
+    this.narrator.cancel(); this.playback.silence();
+    if (!session || !call) { await this.dialing?.close().catch(() => undefined); await this.connecting; return; }
     const diagnostic = this.uplink.finish();
     const { usageSeconds } = await session.close().catch(() => ({ usageSeconds: 0 }));
     this.deps.onDiagnostic?.(diagnostic);
     this.deps.onSessionEnded(sessionId, reason, usageSeconds);
   }
 
-  private onMic(pcm: Buffer): void {
-    if (this.micOpen && !this.dialFailed) this.forwardFrames(this.turnGate.push(pcm));
-  }
-
-  private forwardFrames(frames: Buffer[]): void {
-    if (frames.length === 0) return;
-    for (const frame of frames) {
-      const level = rms(frame);
-      this.activity.observe(level);
-      if (this.session?.state === 'live') { if (!this.uplink.send(this.session, frame)) return; }
-      else this.preBuffer.push(frame);
+  private onSessionAudio(session: LiveSession, pcm: Buffer): void {
+    if (this.session !== session) return;
+    if (this.micOpen && this.pushToTalk) {
+      if (this.playback.open) this.pttStage.push(pcm, session.sentAudioMs, performance.now());
+      return;
     }
-    if (this.session?.state !== 'live') void this.connect();
+    if (!this.playback.speaking && !this.playback.pending && rms(pcm) >= 300) this.replyStartedAtInputMs = session.sentAudioMs;
+    this.playback.voice(pcm);
+  }
+  private onMic(pcm: Buffer): void {
+    if (!this.micOpen || this.dialFailed || pcm.length === 0) return;
+    this.activity.observe(rms(pcm));
+    if (this.session?.state === 'live') { if (!this.uplink.send(this.session, pcm)) return; }
+    else { this.preBuffer.push(pcm); void this.connect(); }
   }
 
   private inputFailed(): void {
@@ -292,8 +291,5 @@ export class LiveVoiceInput {
     }, this.deps.idleMs ?? 45_000);
   }
 
-  private clearIdle(): void {
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = null;
-  }
+  private clearIdle(): void { if (this.idleTimer) clearTimeout(this.idleTimer); this.idleTimer = null; }
 }

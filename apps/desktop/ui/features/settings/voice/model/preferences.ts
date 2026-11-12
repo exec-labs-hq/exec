@@ -1,4 +1,7 @@
+import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS } from '../../../../../../../packages/core/src/voice/characters.js';
 import type { TalkKeys, VoicePreferences, VoiceSettingsView } from '../../../../platform/tauri/voice-settings.js';
+
+export { DEFAULT_VOICE };
 
 type Modifier = 'option' | 'command' | 'control';
 
@@ -22,31 +25,19 @@ export function talkKeycaps(talkKeys: TalkKeys): ReadonlyArray<{ symbol: string;
   return option.keys.map((key) => KEYCAPS[key]);
 }
 
-/** What the person sees for each voice: a name of ours and a few words on how it sounds. */
-const VOICE_CHARACTER: Readonly<Record<string, { name: string; trait: string }>> = {
-  ash: { name: 'Haven', trait: 'Light and calm' },
-  marin: { name: 'Willow', trait: 'Warm and clear' },
-  cedar: { name: 'Baymax', trait: 'Soft, gentle and even, the original' },
-  alloy: { name: 'Sol', trait: 'Neutral and even' },
-  ballad: { name: 'Ember', trait: 'Gentle and expressive' },
-  coral: { name: 'Dawn', trait: 'Friendly and bright' },
-  echo: { name: 'Drift', trait: 'Smooth and measured' },
-  sage: { name: 'Hush', trait: 'Quiet and reassuring' },
-  shimmer: { name: 'Lumen', trait: 'Light and soft' },
-  verse: { name: 'Spark', trait: 'Lively and warm' },
-};
-
-/** The voice Exec uses when none is chosen. It is shown as Baymax, and choosing it saves no voice so the default can change later. */
-export const DEFAULT_VOICE = 'cedar';
-
 /** The name shown for a voice. An unknown voice is never shown by its provider name. */
 export function voiceName(voice: string): string {
-  return VOICE_CHARACTER[voice]?.name ?? 'Another voice';
+  return characterName(voice) ?? 'Another voice';
 }
 
 /** A few words on how a voice sounds. */
 export function voiceTrait(voice: string): string {
-  return VOICE_CHARACTER[voice]?.trait ?? '';
+  return Object.hasOwn(VOICE_CHARACTERS, voice) ? VOICE_CHARACTERS[voice]?.trait ?? '' : '';
+}
+
+/** The name of the voice in use: the one saved, else the default. The same name the voice answers to on a call. */
+export function activeVoiceName(saved: string | null): string {
+  return voiceName(saved ?? DEFAULT_VOICE);
 }
 
 /** The same preferences with some fields changed. */

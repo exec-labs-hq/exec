@@ -19,9 +19,9 @@ export function LoopActionConfirmations({
         onOpenChange={(open) => {
           if (!open) onClearDelete();
         }}
-        title="Delete this schedule?"
+        title="Delete this Loop?"
         description="Existing Run records and reports will be kept."
-        actionLabel="Delete schedule"
+        actionLabel="Delete Loop"
         cancelLabel="Keep"
         actionVariant="destructive"
         onAction={onDelete}

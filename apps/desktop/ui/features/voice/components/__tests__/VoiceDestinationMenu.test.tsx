@@ -24,10 +24,16 @@ test('it is a labelled list of every place, in order, under a quiet heading', as
   expect(options().map((option) => option.textContent)).toEqual(['Tasks', 'vox', 'api']);
 });
 
-test('only the current place is selected, and it is the only one with a check', async () => {
+test('only the current place is selected, and it is marked with a check without a background fill', async () => {
+  await show('tasks');
+  expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+  expect(options().map((option) => option.querySelector('svg') !== null)).toEqual([true, false, false]);
+  expect(options().every((option) => !option.className.split(/\s+/).includes('bg-muted'))).toBe(true);
+
   await show('project:1');
   expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
   expect(options().map((option) => option.querySelector('svg') !== null)).toEqual([false, true, false]);
+  expect(options().every((option) => !option.className.split(/\s+/).includes('bg-muted'))).toBe(true);
 });
 
 test('a row picks its own place by id, once', async () => {

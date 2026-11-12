@@ -37,7 +37,7 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('playing a lesson', () => {
-  it('says a step, draws when it becomes audible, and moves on only when it is over', async () => {
+  it('says a step, draws when it becomes audible, and asks for the next while it is heard so there is no pause', async () => {
     const { player, log, hear, event, presented } = setup();
     await player.begin('c1');
     player.step(event(0));
@@ -46,13 +46,16 @@ describe('playing a lesson', () => {
     expect(log).toEqual(['grant c1', 'say L1:0']);
     hear('L1:0', 'started');
     await tick(10);
-    expect(log).toEqual(['grant c1', 'say L1:0', 'draw 0']);
+    expect(log).toEqual(['grant c1', 'say L1:0', 'draw 0', 'say L1:1']);
     expect(presented[0]).toMatchObject({ conversationId: 'c1', lessonId: 'L1', index: 0, startedAt: 1_000_000 + 10, sayMs: estimateSayMs('Step 0.'), title: 'Lines' });
-    await tick(1500);
-    expect(log).not.toContain('say L1:1');
+    // The next line may already be audible before this one's end is reported: its drawing still waits for it.
+    hear('L1:1', 'started');
+    await tick(10);
+    expect(log).not.toContain('draw 1');
     hear('L1:0', 'ended');
     await tick(10);
-    expect(log.slice(-1)).toEqual(['say L1:1']);
+    expect(log.slice(-1)).toEqual(['draw 1']);
+    expect(log.filter((entry) => entry === 'say L1:1')).toHaveLength(1);
   });
 
   it('the first mark is drawn when the voice is audible, not when the line was asked for', async () => {
@@ -162,8 +165,10 @@ describe('the end of a lesson', () => {
 });
 
 describe('stopping', () => {
-  it('speaking over a line stops the lesson: the agent is told, marks fade, nothing more is said', async () => {
-    const { player, log, hear, event } = setup();
+  it('speaking over a line stops the lesson without cutting the person off: the agent is told, marks fade, nothing more is said', async () => {
+    const { player, ports, log, hear, event } = setup();
+    const interrupt = vi.fn();
+    ports.interrupt = interrupt;
     await player.begin('c1');
     player.step(event(0));
     player.step(event(1));
@@ -171,14 +176,18 @@ describe('stopping', () => {
     hear('L1:0', 'started');
     await tick(10);
     hear('L1:0', 'interrupted');
+    hear('L1:1', 'skipped');
     await tick(10);
     expect(log.slice(-2).sort()).toEqual(['fade', 'stopped c1']);
+    // The person is talking: the voice already stopped, and their turn must not be touched.
+    expect(interrupt).not.toHaveBeenCalled();
     await tick(5000);
-    expect(log).not.toContain('say L1:1');
+    expect(log).not.toContain('draw 1');
     player.step(event(2));
     await tick(10);
     expect(log).not.toContain('say L1:2');
   });
+
 
   it('stopping while waiting for a line wakes it at once and releases anyone waiting for the result', async () => {
     const { player, log, event } = setup();

@@ -54,6 +54,19 @@ pub async fn voice_narrate<R: Runtime>(
     Ok(bridge.narrate(id, line).await)
 }
 
+/// Stop the voice mid-sentence, as a lesson's stop button does. The microphone is left alone.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn voice_stop_speaking<R: Runtime>(
+    webview: Webview<R>,
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+) -> Result<WriteAcceptance, String> {
+    console_only(&webview)?;
+    let Some(bridge) = slot.get("voice_stop_speaking") else {
+        return Ok(WriteAcceptance::Rejected);
+    };
+    Ok(bridge.stop_speaking().await)
+}
+
 /// Answer a function the voice model called (`voice:tool_call`). `output` is JSON text.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn voice_tool_result<R: Runtime>(

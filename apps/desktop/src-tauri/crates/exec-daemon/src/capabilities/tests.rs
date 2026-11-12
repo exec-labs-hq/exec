@@ -236,3 +236,37 @@ fn a_silent_read_declines_instead_of_waiting_behind_a_call_that_may_prompt() {
     release.send(()).unwrap();
     prompting_call.join().unwrap();
 }
+
+#[test]
+fn disconnecting_secondary_local_connection_preserves_primary_shell_session() {
+    let authority = SessionAuthority::new();
+    let (tx_a, _rx_a) = mpsc::sync_channel(4);
+    let (tx_b, _rx_b) = mpsc::sync_channel(4);
+    let user = principal();
+    authority.bind(
+        "desktop-shell".into(),
+        Some(user.clone()),
+        1,
+        Arc::new(Controls { sent: tx_a }),
+    );
+    authority.bind(
+        "secondary-local-client".into(),
+        Some(user.clone()),
+        1,
+        Arc::new(Controls { sent: tx_b }),
+    );
+    assert_eq!(authority.principal_for("desktop-shell"), Some(user.clone()));
+    assert_eq!(
+        authority.principal_for("secondary-local-client"),
+        Some(user.clone())
+    );
+
+    authority.unbind("secondary-local-client");
+    assert_eq!(authority.principal_for("secondary-local-client"), None);
+    assert_eq!(
+        authority.principal_for("desktop-shell"),
+        Some(user.clone()),
+        "disconnecting a secondary local socket must never sign out the still-open desktop shell"
+    );
+    assert_eq!(authority.principal(), Some(user));
+}

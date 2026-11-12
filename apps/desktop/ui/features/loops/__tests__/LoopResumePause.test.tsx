@@ -68,3 +68,23 @@ test('an active resumed Run still opens exactly its newly bound conversation', a
   expect(state.canOpenWorkspace).toBe(true);
   expect(openRun).not.toHaveBeenCalled();
 });
+
+test('a failed source refresh refuses to attach to an already-running receipt', async () => {
+  mocks.resume.mockResolvedValueOnce({runId:'run-other',admitted:false,reasonCode:'already_running'});
+  function NullRefreshProbe() {
+    const [source] = useState(runPage());
+    state = useLoopRunResume(
+      {loopId:'loop-1',runId:'run-1',onBack:vi.fn(),onOpenRun:openRun,onOpenWorkspace:openWorkspace},
+      source,
+      async () => null,
+    );
+    return null;
+  }
+  mocks.target = bound('running', false);
+  await act(async () => root.render(<NullRefreshProbe />));
+  await act(async () => state.setAnswer('Use the approved registry.'));
+  await act(async () => state.resume());
+  expect(state.stage).toBe('idle');
+  expect(state.error).not.toBeNull();
+  expect(openWorkspace).not.toHaveBeenCalled();
+});

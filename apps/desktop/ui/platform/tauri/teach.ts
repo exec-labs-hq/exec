@@ -22,7 +22,7 @@ export interface LessonEndEvent {
   steps: number;
 }
 
-/** One step to draw, as the overlay and the Stage receive it. Mirrors `teach::commands::Scene`. */
+/** One step to draw, as the overlay receives it. Mirrors `teach::commands::Scene`. */
 export interface SceneEvent {
   lessonId: string;
   title: string | null;
@@ -65,18 +65,6 @@ export function teachFinish(conversationId: string): Promise<number> {
   return invokeFinite('teach_finish', { conversation_id: conversationId });
 }
 
-/** Console only. Show suggested next questions under the lesson on the Stage. */
-export function teachSetFollowUps(followUps: readonly string[], conversationId?: string): Promise<void> {
-  if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('teach_set_follow_ups', { follow_ups: followUps, ...(conversationId ? { conversation_id: conversationId } : {}) });
-}
-
-/** Stage only. The person picked a suggested question: the Console asks it in the chat. */
-export function teachAsk(text: string): Promise<void> {
-  if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('teach_ask', { text });
-}
-
 /** Console only. The person stopped the lesson. */
 export function teachStop(conversationId: string): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();
@@ -89,7 +77,7 @@ export function teachEnd(conversationId: string): Promise<void> {
   return invokeFinite('teach_end', { conversation_id: conversationId });
 }
 
-/** Console only. Draw a step now. `false` means it could not be placed (its screen changed). */
+/** Console only. Draw a step over the screen now. `false` means it could not be placed (its screen changed). */
 export function teachPresent(request: PresentRequest): Promise<boolean> {
   if (isBrowserPreview) return Promise.resolve(true);
   return invokeFinite('teach_present', {
@@ -113,26 +101,12 @@ export function teachFade(): Promise<void> {
 
 export interface TeachSnapshot {
   scenes: SceneEvent[];
-  followUps: string[];
-  conversationId?: string | null;
 }
 
-/** Overlay and Stage. What was already sent for the active lesson before this window finished loading. */
+/** Overlay. What was already sent for the active lesson before this window finished loading. */
 export function teachSnapshot(): Promise<TeachSnapshot> {
-  if (isBrowserPreview) return Promise.resolve({ scenes: [], followUps: [] });
-  return invokeFinite<TeachSnapshot>('teach_snapshot').catch(() => ({ scenes: [], followUps: [] }));
-}
-
-/** Stage only. Bring the Console to the front and open the lesson's conversation. */
-export function teachOpenConsole(): Promise<void> {
-  if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('teach_open_console');
-}
-
-/** Console only. Retire the Stage after the correlated owner was successfully displayed. */
-export function teachCompleteHandoff(handoffId: number): Promise<void> {
-  if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('teach_open_console', { completed_handoff: handoffId });
+  if (isBrowserPreview) return Promise.resolve({ scenes: [] });
+  return invokeFinite<TeachSnapshot>('teach_snapshot').catch(() => ({ scenes: [] }));
 }
 
 /**
@@ -152,21 +126,27 @@ export const onLessonStep = (handler: (event: LessonStepEvent) => void): Promise
 export const onLessonEnd = (handler: (event: LessonEndEvent) => void): Promise<UnlistenFn> =>
   subscribe('teach://end', handler);
 
-/** Console only. A question picked on the Stage. */
-export const onTeachAsk = (handler: (event: { text: string; conversationId?: string | null }) => void): Promise<UnlistenFn> =>
-  subscribe('teach://ask', handler);
+/** Console only. A finished lesson was kept for `conversationId`: that chat may take it to show. */
+export const onLessonKept = (handler: (event: { conversationId: string }) => void): Promise<UnlistenFn> =>
+  subscribe('teach://lesson-kept', handler);
 
-/** Console only. The person clicked Open in Exec on the Stage. */
-export const onTeachOpen = (handler: (event: { conversationId?: string | null; handoffId?: number }) => void): Promise<UnlistenFn> =>
-  subscribe('teach://open', handler);
+/** A lesson kept among a chat's results, as an Explanation artifact. */
+export interface KeptLesson {
+  artifactId: string;
+  slug: string;
+  title: string;
+  draft: boolean;
+}
 
-/** Stage only. */
-export const onFollowUps = (handler: (followUps: string[]) => void): Promise<UnlistenFn> =>
-  subscribe('teach://follow-ups', handler);
+/** Console only. Take the lesson kept for this chat, once, to open it in its results. */
+export function teachTakeLesson(conversationId: string): Promise<KeptLesson | null> {
+  if (isBrowserPreview) return Promise.resolve(null);
+  return invokeFinite('teach_take_lesson', { conversation_id: conversationId });
+}
 
-/** Overlay and Stage. */
+/** Overlay. */
 export const onScene = (handler: (event: SceneEvent) => void): Promise<UnlistenFn> =>
   subscribe('teach://scene', handler);
 
-/** Overlay and Stage. */
+/** Overlay. */
 export const onFade = (handler: () => void): Promise<UnlistenFn> => subscribe('teach://fade', () => handler());

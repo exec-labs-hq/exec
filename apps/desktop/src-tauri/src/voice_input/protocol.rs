@@ -68,6 +68,12 @@ pub mod host {
     );
     empty!(barge_in, BargeInMessage, BargeInMessage, "barge_in");
     empty!(
+        stop_speaking,
+        StopSpeakingMessage,
+        StopSpeakingMessage,
+        "stop_speaking"
+    );
+    empty!(
         retry_voice,
         RetryVoiceMessage,
         RetryVoiceMessage,
@@ -229,6 +235,8 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
         Some("lesson_aborted") => decode!(LessonAbortedMessage, LessonAbortedMessage),
         Some("fatal") => decode!(FatalMessage, FatalMessage),
         Some("auth_token_required") => decode!(AuthTokenRequiredMessage, AuthTokenRequiredMessage),
+        Some("unheard_speech") => decode!(UnheardSpeechMessage, UnheardSpeechMessage),
+        Some("awaiting_reply") => decode!(AwaitingReplyMessage, AwaitingReplyMessage),
         _ => Err(serde_json::Error::io(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "unknown voice input protocol message",

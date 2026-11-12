@@ -3,6 +3,7 @@ import type { MouseEventHandler } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
+import { useVoiceName } from '../../../features/voice/public.js';
 import { NotificationBell } from '../../../features/notifications/public.js';
 import { AgentActivityChip, KeepAwakeChip, ResourceChip } from '../../../features/resources/public.js';
 import {
@@ -42,7 +43,7 @@ export interface ConsoleTitleBarProps {
   onOpenUsage: () => void;
   settingsActive: boolean;
   onToggleSettings: () => void;
-  /** Starts a Baymax call, or ends the live one. Omitted when voice input is off, which hides the action. */
+  /** Starts a call with the chosen voice, or ends the live one. Omitted when voice input is off, which hides the action. */
   onToggleVoice?: () => void;
   voiceLive?: boolean;
   onMouseDown: MouseEventHandler<HTMLElement>;
@@ -77,6 +78,7 @@ export function ConsoleTitleBar({
   onMouseDown,
   onDoubleClick,
 }: ConsoleTitleBarProps): React.JSX.Element {
+  const { labels: voiceText } = useVoiceName();
   return (
     /* First chrome row. On macOS the native traffic lights are overlaid on
        the webview and own their own hit area, so the left controls start
@@ -148,11 +150,11 @@ export function ConsoleTitleBar({
         <ResourceChip />
         <KeepAwakeChip workingAgents={workingAgents} />
         {onToggleVoice !== undefined && (
-          <Tooltip content={voiceLive ? 'End Baymax call' : 'Talk to Baymax'} hasHoverIndication={false}>
+          <Tooltip content={voiceLive ? voiceText.end : voiceText.talk} hasHoverIndication={false}>
             <button
               type="button"
               className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface ${voiceLive ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-primary'}`}
-              aria-label={voiceLive ? 'End Baymax call' : 'Talk to Baymax'}
+              aria-label={voiceLive ? voiceText.end : voiceText.talk}
               aria-pressed={voiceLive}
               onClick={onToggleVoice}
             >

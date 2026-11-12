@@ -7,6 +7,7 @@ use crate::exec::plan::{parse_folder_name, PlanDocument};
 use crate::loops::plan_progress::{read_progress, PlanProgress};
 use crate::loops::settings::{LoopSettings, PlanPolicy};
 use crate::sessions::spec::{AgentStartSpec, FrozenSpec};
+use crate::store::loops::lineage::ROOT_PARENT_CONVERSATION;
 
 const UNREADABLE: &str = "The admitted pursuit is unreadable.";
 pub(super) type Plan = Option<(String, Option<PlanProgress>)>;
@@ -34,7 +35,7 @@ struct Facts {
 pub(super) fn view(db: &Connection, user: &str, run: &str) -> Result<View, String> {
     let facts = db
         .query_row(
-            "SELECT run.repository_id,run.thread_id,first.parent_conversation_id,
+            &format!("SELECT run.repository_id,COALESCE(run.thread_id,(SELECT s.thread_id FROM agent_start_requests s WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt) AND s.user_id=run.user_id AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')),{ROOT},
             first.start_spec_json,first.brief_snapshot,first.max_run_seconds,
             lp.goal,lp.time_limit_seconds,lp.harness_id,lp.model_id,lp.effort,
             lp.plan_policy,lp.delete_workspace_on_achieved,lp.plan_ref
@@ -44,7 +45,7 @@ pub(super) fn view(db: &Connection, user: &str, run: &str) -> Result<View, Strin
          JOIN runs first ON first.loop_id=run.loop_id AND first.user_id=run.user_id
            AND first.repository_id=run.repository_id AND first.pursuit_id=run.pursuit_id
          WHERE run.id=?1 AND run.user_id=?2 AND run.pursuit_id IS NOT NULL
-         ORDER BY first.attempt_no ASC LIMIT 1",
+         ORDER BY first.attempt_no ASC LIMIT 1", ROOT = ROOT_PARENT_CONVERSATION),
             params![run, user],
             |row| {
                 Ok(Facts {

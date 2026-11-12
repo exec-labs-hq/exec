@@ -80,7 +80,7 @@ func TestBrowserCompletionPublicAssetsAndHead(t *testing.T) {
 					t.Fatal("asset bytes changed")
 				}
 				if asset.file == "index.html" && method == nethttp.MethodGet {
-					for _, text := range []string{"You're signed in", "Exec is ready. You can safely close this tab.", `href="exec://auth/continue"`} {
+					for _, text := range []string{"You're signed in", "Exec is ready in the desktop app. You can close this tab.", `href="exec://auth/continue"`} {
 						if !bytes.Contains(body, []byte(text)) {
 							t.Fatalf("missing fixed page content %q", text)
 						}

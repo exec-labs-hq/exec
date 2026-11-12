@@ -15,6 +15,7 @@ export type SessionState =
   | 'idle'
   | 'listening'
   | 'ptt_capture'
+  | 'ptt_arming'
   | 'handsfree_locked'
   | 'on_call'
   | 'thinking'
@@ -36,6 +37,8 @@ export const EVENTS = {
   stateChanged: 'state:changed',
   /** Engine-boundary microphone privacy state, mirrored from the canonical snapshot. */
   voiceMuted: 'voice:muted',
+  /** The person kept talking after letting go of the talk keys, so it was not heard. */
+  voiceUnheard: 'voice:unheard',
   /** Mic energy for the waveform, batched to 30 Hz so the webview never chokes. */
   audioLevel: 'audio:level',
   /** Something broke; the pill becomes the error dialog (S8). */
@@ -216,6 +219,7 @@ export interface PublicUser {
 export interface EventPayloadMap {
   'state:changed': StateChangedPayload;
   'voice:muted': VoiceMutedPayload;
+  'voice:unheard': EmptyPayload;
   'voice:transcript': VoiceTranscriptPayload;
   'voice:narration': VoiceNarrationPayload;
   'voice:tool_call': VoiceToolCallPayload;

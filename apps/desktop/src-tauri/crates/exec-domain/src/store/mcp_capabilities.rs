@@ -173,18 +173,15 @@ impl Store {
                    AND capability.conversation_id=?5 AND capability.run_id=?6
                    AND capability.orchestration=?7
                    AND EXISTS(SELECT 1 FROM runs AS run WHERE run.id=capability.run_id
-                     AND run.user_id=?3 AND run.thread_id=?4
-                     AND run.parent_conversation_id=?5 AND run.loop_id IS NOT NULL))"
+                     AND run.user_id=?3 AND run.loop_id IS NOT NULL
+                     AND ((run.thread_id=?4 AND run.parent_conversation_id=?5)
+                          OR (run.parent_conversation_id IS NULL AND (run.thread_id IS NULL OR run.thread_id=?4)
+                              AND EXISTS(SELECT 1 FROM agent_start_requests AS s
+                                         WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt)
+                                           AND s.user_id=?3 AND s.thread_id=?4 AND s.conversation_id=?5
+                                           AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')))))"
                 ),
-                params![
-                    scope.capability_id,
-                    now_ms,
-                    scope.user_id,
-                    scope.thread_id,
-                    scope.conversation_id,
-                    scope.run_id,
-                    scope.orchestration.as_str()
-                ],
+                params![scope.capability_id, now_ms, scope.user_id, scope.thread_id, scope.conversation_id, scope.run_id, scope.orchestration.as_str()],
                 |row| row.get(0),
             )
             .unwrap_or(false)

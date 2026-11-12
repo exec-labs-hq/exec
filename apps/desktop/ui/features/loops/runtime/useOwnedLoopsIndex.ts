@@ -33,7 +33,13 @@ export function useOwnedLoopsIndex(userId: string | null): LoopsContextValue {
     }
     void refresh();
     const hint = () => {if (owner.current === account && account.active) void refresh();};
-    const listeners = [on('exec://loops-changed', hint), on('exec://loop-run-changed', hint)];
+    const listeners = [
+      on('exec://loops-changed', hint),
+      on('exec://loop-run-changed', hint),
+      on('service:health', (payload) => {
+        if (payload?.service === 'core' && payload.state === 'healthy') hint();
+      }),
+    ];
     for (const listener of listeners) void listener.catch(() => {});
     return () => {
       account.active = false; ++account.request;

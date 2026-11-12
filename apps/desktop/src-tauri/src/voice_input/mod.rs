@@ -12,5 +12,6 @@ pub(crate) use guard::console_only;
 #[allow(dead_code)]
 pub mod protocol;
 mod runtime_paths;
+mod talk_cues;
 mod task_status;
 mod tool_output;

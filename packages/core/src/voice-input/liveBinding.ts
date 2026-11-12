@@ -44,7 +44,6 @@ export interface LiveBindingArgs {
   /** Lifecycle breadcrumbs for the host log. Never the person's words. */
   log?(message: string): void;
   socketFactory?: RealtimeSocketFactory;
-  minSpeechMs?: number;
 }
 
 /** `http://host` becomes `ws://host`, `https://host` becomes `wss://host`. */
@@ -85,11 +84,11 @@ export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
     },
     voice: args.voice,
     playoutBufferMs: LIVE_PLAYOUT_BUFFER_MS,
-    minSpeechMs: args.minSpeechMs ?? (args.socketFactory ? 0 : 300),
     ...(args.socketFactory ? { socketFactory: args.socketFactory } : {}),
     newId: args.newId,
     onSpeaking: args.onSpeaking,
     ...(args.onThinking ? { onThinking: args.onThinking } : {}),
+    onAwaitingReply: () => send({ t: 'awaiting_reply' }),
     onDiagnostic: log,
     onNarration: (id, phase) => send({ t: 'narration', id, phase }),
     onToolCall: ({ callId, name, args }) => send({ t: 'tool_call', call_id: callId, name, arguments: JSON.stringify(args) }),

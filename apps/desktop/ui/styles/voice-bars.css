@@ -1,93 +1,55 @@
-/* Voice bars: five slim bars (they take the colour of their badge) that say what the call is doing without a word. They are a
-   state signal, not a level meter, so nothing here follows the microphone. Transform and opacity only.
-   Listening breathes, speaking moves faster, working sweeps across, and a call that is up but quiet
-   (or muted) rests as a still, symmetric silhouette. Under reduced motion every state rests. */
-.voice-bars {
-  display: flex;
-  height: 1rem;
-  align-items: center;
-  gap: 2px;
+/* Holding the talk keys in silence arms hands-free: after a beat a ring fills around the status circle,
+   and the hint beneath fades in with it. The beat and the fill come from the host's own lock time
+   (`--voice-lock-delay`, `--voice-lock-fill` on the circle), so the ring closes into a sealed arc and
+   the padlock clasp settles into its opening. Under reduced motion the duration tokens are zero, so
+   things appear after the same beat without moving, and the ring stays an empty track: the hint says it. */
+.voice-lock-ring,
+.voice-lock-hint {
+  animation: voice-lock-appear var(--duration-medium) var(--motion-ease-standard) var(--voice-lock-delay, 450ms) both;
 }
-.voice-bar {
-  width: 3px;
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: currentColor;
-  transform: scaleY(var(--rest, 0.4));
+.voice-lock-away {
+  animation: voice-lock-leave var(--duration-medium) var(--motion-ease-standard) var(--voice-lock-delay, 450ms) both;
+}
+.voice-lock-progress {
+  stroke-dasharray: 100;
+  animation: voice-lock-fill var(--voice-lock-fill, 750ms) linear var(--voice-lock-delay, 450ms) both;
+}
+.voice-lock-seal {
+  animation: voice-lock-appear var(--duration-fast) var(--motion-ease-standard) both;
+}
+.voice-lock-clasp {
+  transform-box: fill-box;
   transform-origin: center;
+  animation: voice-lock-settle var(--duration-medium) var(--motion-ease-emphasized) both;
 }
-.voice-bar:nth-child(1),
-.voice-bar:nth-child(5) {
-  --rest: 0.3;
-  --peak: 0.55;
-}
-.voice-bar:nth-child(2),
-.voice-bar:nth-child(4) {
-  --rest: 0.5;
-  --peak: 0.8;
-}
-.voice-bar:nth-child(3) {
-  --rest: 0.75;
-  --peak: 1;
-}
-.voice-bars[data-state='resting'] {
-  opacity: 0.6;
-}
-.voice-bars[data-state='listening'] .voice-bar {
-  animation: voice-bar-listen 1400ms ease-in-out infinite;
-}
-.voice-bars[data-state='speaking'] .voice-bar {
-  animation: voice-bar-speak 640ms ease-in-out infinite;
-}
-.voice-bars[data-state='working'] .voice-bar {
-  animation: voice-bar-work 1300ms ease-in-out infinite;
-}
-.voice-bar:nth-child(2) {
-  animation-delay: 120ms;
-}
-.voice-bar:nth-child(3) {
-  animation-delay: 240ms;
-}
-.voice-bar:nth-child(4) {
-  animation-delay: 80ms;
-}
-.voice-bar:nth-child(5) {
-  animation-delay: 180ms;
-}
-@keyframes voice-bar-listen {
-  0%,
-  100% {
-    transform: scaleY(var(--rest, 0.4));
-  }
-  50% {
-    transform: scaleY(calc(var(--rest, 0.4) + 0.2));
+@keyframes voice-lock-appear {
+  from {
+    opacity: 0;
   }
 }
-@keyframes voice-bar-speak {
-  0%,
-  100% {
-    transform: scaleY(var(--rest, 0.4));
-  }
-  50% {
-    transform: scaleY(var(--peak, 1));
+@keyframes voice-lock-leave {
+  to {
+    opacity: 0;
   }
 }
-@keyframes voice-bar-work {
-  0%,
-  100% {
-    transform: scaleY(var(--rest, 0.4));
-    opacity: 0.35;
+@keyframes voice-lock-fill {
+  from {
+    stroke-dashoffset: 100;
   }
-  50% {
-    transform: scaleY(var(--rest, 0.4));
-    opacity: 1;
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes voice-lock-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .voice-bars .voice-bar {
+  .voice-lock-progress {
     animation: none;
-    opacity: 1;
-    transform: scaleY(var(--rest, 0.4));
+    stroke-dashoffset: 100;
   }
 }
 

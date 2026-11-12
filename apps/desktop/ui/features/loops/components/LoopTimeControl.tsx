@@ -9,27 +9,26 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const MINUTES = Array.from({ length: 12 }, (_, index) => index * 5);
 const ROW_HEIGHT = 28;
 
-export function LoopTimeControl({ value, onChange }: { value: string; onChange: (value: string) => void }): React.JSX.Element {
+export function LoopTimeControl({ value, onChange, onCloseComplete }: { value: string; onChange: (value: string) => void; onCloseComplete?: () => void }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const parts = parseLocalTime(value) ?? { hours: 9, minutes: 0 };
-  const commit = (hours: number, minutes: number): void => onChange(formatLocalTime(hours, minutes));
-
+  const close = (): void => { setOpen(false); onCloseComplete?.(); };
   return (
     <>
-      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Time, currently ${value}`} className="flex h-7 items-center gap-2 rounded-sm border border-border bg-background px-2.5 text-[11.5px] tabular-nums text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong focus-visible:border-border-strong" onClick={() => setOpen((current) => !current)}>
+      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Time, currently ${value}`} className="flex h-7 items-center gap-2 rounded-sm border border-border bg-background px-2.5 text-[11.5px] tabular-nums text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong focus-visible:border-border-strong" onClick={() => (open ? close() : setOpen(true))}>
         <span>{formatLocalTime(parts.hours, parts.minutes)}</span>
         <span className="text-muted-foreground"><Icon icon={ChevronDownGlyph} size="xsm" color="inherit" /></span>
       </button>
-      <AnchoredPopover open={open} anchor={anchor} label="Choose a time" width={188} onClose={() => setOpen(false)}>
+      <AnchoredPopover open={open} anchor={anchor} label="Choose a time" width={188} onClose={close}>
         <div className="flex h-[196px]">
-          <TimeColumn label="Hour" values={HOURS} selected={parts.hours} onSelect={(hours) => commit(hours, parts.minutes)} />
+          <TimeColumn label="Hour" values={HOURS} selected={parts.hours} onSelect={(hours) => onChange(formatLocalTime(hours, parts.minutes))} />
           <div className="w-px bg-border" />
-          <TimeColumn label="Minute" values={MINUTES} selected={parts.minutes} onSelect={(minutes) => commit(parts.hours, minutes)} />
+          <TimeColumn label="Minute" values={MINUTES} selected={parts.minutes} onSelect={(minutes) => onChange(formatLocalTime(parts.hours, minutes))} />
         </div>
         <div className="flex items-center justify-between border-t border-border px-2.5 py-1.5">
           <span className="text-[11.5px] text-muted-foreground">24-hour</span>
-          <button type="button" className="rounded-sm px-1.5 py-0.5 text-[11.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground" onClick={() => setOpen(false)}>Done</button>
+          <button type="button" className="rounded-sm px-1.5 py-0.5 text-[11.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground" onClick={close}>Done</button>
         </div>
       </AnchoredPopover>
     </>

@@ -44,7 +44,8 @@ type startRequest struct {
 			Type                   string `json:"type"`
 			AcknowledgementDelayMS int    `json:"acknowledgement_delay_ms"`
 			Responses              struct {
-				Tools []startTool `json:"tools"`
+				Instructions string      `json:"instructions"`
+				Tools        []startTool `json:"tools"`
 			} `json:"responses"`
 		} `json:"delegation"`
 	} `json:"session"`
@@ -58,16 +59,20 @@ type startTool struct {
 }
 
 // delegation builds the delegation the upstream session is started with. Only the function-calling
-// kind is ever passed on, and only as rebuilt function tools: no hosted tools (web search, code
-// execution, MCP, shell), no choice of model, nothing but what is checked here.
+// kind is ever passed on, and only as rebuilt function tools and bounded delegate instructions: no
+// hosted tools (web search, code execution, MCP, shell), no choice of model, nothing but what is checked here.
 func delegation(request startRequest, cfg Config) (map[string]any, error) {
 	if request.Session.Delegation.Type != delegationResponses {
 		delay := min(max(request.Session.Delegation.AcknowledgementDelayMS, 0), maxAcknowledgeMS)
 		return map[string]any{"type": "client", "acknowledgement_delay_ms": delay}, nil
 	}
-	tools := request.Session.Delegation.Responses.Tools
+	responses := request.Session.Delegation.Responses
+	tools := responses.Tools
 	if len(tools) > maxTools {
 		return nil, errors.New("too many tools")
+	}
+	if len(responses.Instructions) > maxInstructionBytes {
+		return nil, errors.New("the delegate instructions are too long")
 	}
 	rebuilt := make([]map[string]any, 0, len(tools))
 	for _, tool := range tools {
@@ -89,6 +94,8 @@ func delegation(request startRequest, cfg Config) (map[string]any, error) {
 		"type": delegationResponses,
 		"responses": map[string]any{
 			"model": cfg.DelegateModel, "tools": rebuilt, "tool_choice": "auto",
+			// The delegate's own rules: route each request to a function, never answer it itself.
+			"instructions": responses.Instructions,
 		},
 	}, nil
 }

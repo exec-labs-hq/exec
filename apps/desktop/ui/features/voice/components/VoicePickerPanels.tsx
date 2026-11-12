@@ -16,13 +16,23 @@ export interface VoiceAgentMenuProps {
   onChoose: (id: string) => void;
 }
 
-/** The prompt box's own agent list, with no "Manage agents" footer because the pill has no settings to open. */
+/** The prompt box's own agent list, with Chat and Terminal sections and no "Manage agents" footer. */
 export function VoiceAgentMenu({ agents, selectedId, onChoose }: VoiceAgentMenuProps): React.JSX.Element {
+  const chat = agents
+    .filter((agent) => !agent.id.startsWith('terminal:'))
+    .map((agent) => ({ harnessId: agent.id, displayName: agent.name }));
+  const terminal = agents
+    .filter((agent) => agent.id.startsWith('terminal:'))
+    .map((agent) => ({ id: agent.id, name: agent.name, icon: agent.id }));
+  const selectedTerminal = terminal.find((agent) => agent.id === selectedId) ?? null;
   return (
     <HarnessPickerPanel
-      harnessId={selectedId}
-      inventory={agents.map((agent) => ({ harnessId: agent.id, displayName: agent.name }))}
+      harnessId={selectedTerminal ? null : selectedId}
+      inventory={chat}
+      terminalAgents={terminal}
+      terminalAgent={selectedTerminal}
       onHarnessChange={onChoose}
+      onTerminalAgentChange={(agent) => onChoose(agent.id)}
       onPickerChange={nothing}
       style={capped}
     />

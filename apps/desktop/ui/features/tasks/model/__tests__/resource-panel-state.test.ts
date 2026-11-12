@@ -76,11 +76,13 @@ describe('resource panel state', () => {
     expect(s).toMatchObject({ open: true, activeKey: null, entries: [] });
   });
 
-  test('patchTab only touches the owning entry', () => {
+  test('patchTab only touches the owning entry and syncs its title when the tab is renamed', () => {
     let s = open(open(initialPanelState, 'a'), 'b');
     s = reduce(s, { type: 'resolved', key: resourceKey(ref('a')), status: 'ready', tab: dirty });
     s = reduce(s, { type: 'patchTab', key: resourceKey(ref('b')), patch: (t) => t });
     expect(s.entries[1]!.tab).toBeNull();
+    s = reduce(s, { type: 'patchTab', key: resourceKey(ref('a')), patch: (t) => ({ ...t, title: 'Published title' }) });
+    expect(s.entries[0]!.title).toBe('Published title');
   });
 });
 

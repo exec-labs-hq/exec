@@ -1,10 +1,13 @@
 export function formatDuration(seconds: number): string {
-  if (seconds % 3600 === 0 && seconds >= 3600) {
-    const hours = seconds / 3600;
-    return hours === 1 ? '1 hour' : `${hours} hours`;
+  if (seconds >= 3600) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const hourLabel = hours === 1 ? '1 hour' : `${hours} hours`;
+    if (minutes === 0) return hourLabel;
+    return `${hourLabel} ${minutes === 1 ? '1 minute' : `${minutes} minutes`}`;
   }
-  if (seconds % 60 === 0) {
-    const minutes = seconds / 60;
+  if (seconds >= 60) {
+    const minutes = Math.floor(seconds / 60);
     return minutes === 1 ? '1 minute' : `${minutes} minutes`;
   }
   return `${seconds} seconds`;

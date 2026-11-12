@@ -46,7 +46,7 @@ test('marks are unchanged until the surface has a size', () => {
 });
 
 
-test('twelve actual service labels fit without estimated box intersections at the minimum Stage size', () => {
+test('twelve actual service labels fit without estimated box intersections at the minimum Board size', () => {
   const size = { width: 454, height: 230 };
   const marks = Array.from({ length: 12 }, (_, n) => label(n, `Service ${n}: background worker`));
   const out = layoutTextMarks(marks, size, false);
@@ -65,7 +65,7 @@ test('twelve actual service labels fit without estimated box intersections at th
   }
 });
 
-test('plain Stage text stays inside its adequate diagram boxes at the minimum canvas width', () => {
+test('plain Board text stays inside its adequate diagram boxes at the minimum canvas width', () => {
   const size = { width: 454, height: 230 };
   const marks: Mark[] = [
     { key: 'box-a', seed: 'a', progress: 1, opacity: 1, primitive: { kind: 'stroke', closed: true, points: [[0.05, 0.3], [0.3, 0.3], [0.3, 0.7], [0.05, 0.7]] } },

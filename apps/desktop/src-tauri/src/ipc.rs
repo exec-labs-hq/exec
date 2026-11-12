@@ -28,6 +28,8 @@ use serde::{Deserialize, Serialize};
 pub const EV_STATE_CHANGED: &str = "state:changed";
 /// Engine-confirmed microphone privacy state, mirrored from Voice Input Host snapshots.
 pub const EV_VOICE_MUTED: &str = "voice:muted";
+/// The person kept talking after letting go of the talk keys, so it was not heard (empty payload).
+pub const EV_VOICE_UNHEARD: &str = "voice:unheard";
 /// Mic level for the waveform, batched to 30 Hz so the webview isn't flooded.
 pub const EV_AUDIO_LEVEL: &str = "audio:level";
 /// Something broke; the pill becomes the error dialog (S8).

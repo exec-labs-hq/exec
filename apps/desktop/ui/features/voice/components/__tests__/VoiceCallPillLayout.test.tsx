@@ -44,9 +44,9 @@ test('the tools sit together after the status without a separate open icon', asy
   expect(tools.querySelector('[aria-label="Open in Exec"]')).toBeNull();
   expect(host.querySelector('[aria-label="Open Exec"]')).not.toBeNull();
   expect(tools.previousElementSibling?.querySelector('[role=status]')).not.toBeNull();
-  // The agent and model stay together as a compact pair.
-  expect(tools.className).toContain('gap-0.5');
-  expect(config.className).toContain('gap-0.5');
+  // The agent and model stay together as a compact pair with uniform 4px spacing matching the call controls.
+  expect(tools.className).toContain('gap-1');
+  expect(config.className).toContain('gap-1');
 });
 
 test('with nothing to choose and no Console to open, the tools leave no empty gap behind', async () => {

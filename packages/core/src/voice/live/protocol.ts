@@ -14,6 +14,8 @@
  * messages we send.
  */
 
+import { DELEGATE_INSTRUCTIONS } from './delegateInstructions.js';
+
 /** PCM16 mono at 24 kHz in both directions, the format exec-audiod already speaks. */
 export const LIVE_SAMPLE_RATE = 24_000;
 /** Bytes of PCM16 per millisecond at the sample rate above. */
@@ -199,6 +201,7 @@ export function startFrame(options: LiveStartOptions): string {
         : {
           type: 'responses',
           responses: {
+            instructions: DELEGATE_INSTRUCTIONS,
             tools: options.tools.map((tool) => ({
               type: 'function',
               name: tool.name,

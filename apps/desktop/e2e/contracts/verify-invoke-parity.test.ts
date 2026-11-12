@@ -94,7 +94,7 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
     const { operations, events } = await loadContracts();
     const shellCount = await checkShellRegistration(operations);
     const eventCount = await checkEventEmitters(events);
-    expect(shellCount).toBe(170);
+    expect(shellCount).toBe(COMMAND_INVENTORY.shell_command_count);
     expect(eventCount).toBe(14);
     for (const ev of events) {
       expect(CORE_EVENT_NAMES.has(ev.event)).toBe(true);

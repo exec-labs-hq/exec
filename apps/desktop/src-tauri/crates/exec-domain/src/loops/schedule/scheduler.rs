@@ -10,6 +10,8 @@ use super::{PassOutcome, LOOPS_PER_PASS};
 
 const TICK_SECONDS: i64 = 30;
 const SLEEP_THRESHOLD_SECONDS: i64 = 5 * 60;
+/// How long an unreadable Loop is left alone before it is looked at again.
+const UNREADABLE_RETRY_MS: i64 = 60 * 60 * 1000;
 
 /// Decide what is due, admit it, and settle what has expired.
 ///
@@ -62,8 +64,8 @@ pub async fn scheduler_pass(
     // Only what is actually due, ordered by how long it has been due. Reading a
     // page of every Loop and filtering here is what let a Loop past the first
     // page never be examined at all.
-    let Ok(Ok(due_loops)) = tokio::task::spawn_blocking(move || {
-        list_store.due_loops(&list_user, now_ms(), LOOPS_PER_PASS)
+    let Ok(Ok(due)) = tokio::task::spawn_blocking(move || {
+        list_store.scan_due_loops(&list_user, now_ms(), LOOPS_PER_PASS)
     })
     .await
     else {
@@ -72,7 +74,31 @@ pub async fn scheduler_pass(
 
     let mut admitted_any = false;
     let mut failed = false;
-    for record in due_loops {
+    let mut unreadable = false;
+    if !due.unreadable.is_empty() {
+        // Reported as a failed pass, then set aside for a while so the same
+        // damaged rows are not re-read and re-logged every tick.
+        eprintln!(
+            "[loops] {} due Loop rows are unreadable: {:?}",
+            due.unreadable.len(),
+            due.unreadable
+        );
+        unreadable = true;
+        let defer_store = store.clone();
+        let defer_user = user_id.to_string();
+        let deferred = tokio::task::spawn_blocking(move || {
+            defer_store.defer_unreadable_loops(
+                &defer_user,
+                &due.unreadable,
+                now_ms() + UNREADABLE_RETRY_MS,
+            )
+        })
+        .await;
+        if !matches!(deferred, Ok(Ok(()))) {
+            eprintln!("[loops] could not set unreadable Loops aside");
+        }
+    }
+    for record in due.schedules {
         let Ok(resolved) = ResolvedSchedule::parse(&record.schedule) else {
             // A schedule that cannot be resolved is a Loop that would silently
             // never run. It is recorded once here rather than retried in silence.
@@ -122,6 +148,9 @@ pub async fn scheduler_pass(
     }
     if failed {
         return Err("admission_failed");
+    }
+    if unreadable {
+        return Err("unreadable_loops");
     }
     Ok(())
 }

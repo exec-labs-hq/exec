@@ -12,13 +12,13 @@ interface StartFrame {
   };
 }
 
-async function sentStartFrame(instructions?: string): Promise<StartFrame> {
+async function sentStartFrame(instructions?: string, voice = 'marin'): Promise<StartFrame> {
   const socket = new FakeRealtimeSocket();
   let socketCreated!: () => void;
   const created = new Promise<void>(resolve => { socketCreated = resolve; });
   const session = createLiveSession({
     substrate: { onFrame: () => () => undefined, onSpeechStart: () => () => undefined, play: () => undefined, flush: () => undefined },
-    url: 'wss://voice.test/live', voice: 'marin', authorization: async () => 'test-only-token',
+    url: 'wss://voice.test/live', voice, authorization: async () => 'test-only-token',
     socketFactory: () => { socketCreated(); return socket; },
     newId: () => 'test-call', onSessionStarted: () => undefined, onSessionEnded: () => undefined,
     onRequest: () => undefined, onSpeaking: () => undefined, onUnavailable: () => undefined,
@@ -40,9 +40,10 @@ async function sentStartFrame(instructions?: string): Promise<StartFrame> {
   }
 }
 
-test('the default session sends one Baymax voice with natural results and truthful delegation', async () => {
+test('the default session sends one named voice with natural results and truthful delegation', async () => {
   const { session: { instructions } } = await sentStartFrame();
-  assert.match(instructions, /You are Baymax/);
+  assert.match(instructions, /You are Willow/, 'the session voice in this harness is marin, which Settings shows as Willow');
+  assert.doesNotMatch(instructions, /Baymax/);
   assert.doesNotMatch(instructions, /\bhelper\b/i, 'the default must not introduce a second speaking persona');
   assert.match(instructions, /in your own voice without narrating internal handoffs/i);
   assert.match(instructions, /without[^.]*attributing each answer to another speaker/i);
@@ -62,7 +63,7 @@ test('the default wire policy preserves tools, exact requests, status, lessons a
   assert.match(instructions, /call task_status/i);
   assert.match(instructions, /Never start a new task for that/i);
   assert.match(instructions, /To explain or teach anything, hand it over too/i);
-  assert.match(instructions, /While a lesson plays, say nothing about it/i);
+  assert.match(instructions, /While a lesson plays, its lines reach you one at a time as commentary\. Say each line exactly as written/i);
   assert.match(instructions, /Say only what a result told you/i);
   assert.match(instructions, /If it failed or you do not know, say so plainly/i);
 });
@@ -76,4 +77,20 @@ test('explicit instruction overrides, including an empty override, remain verbat
   for (const instructions of ['Use these explicit test instructions.', '']) {
     assert.equal((await sentStartFrame(instructions)).session.instructions, instructions);
   }
+});
+
+test('the default policy is friendly and energetic, and states what Exec can do without claiming more', async () => {
+  const { session: { instructions } } = await sentStartFrame();
+  assert.match(instructions, /friendly, upbeat/i);
+  assert.match(instructions, /Do not speak until the person speaks/i, 'energy never means speaking first');
+  for (const ability of [/switches the project/i, /which of its models, and how much effort/i, /creates Loops/i, /lesson on the board/i, /how earlier work is going/i]) {
+    assert.match(instructions, ability);
+  }
+  assert.match(instructions, /Never claim an ability that is not in this list/i);
+  assert.match(instructions, /You cannot see their screen or touch their files yourself/i);
+});
+
+test('the session follows the chosen voice, so a different voice is a differently named companion', async () => {
+  const frame = await sentStartFrame(undefined, 'coral');
+  assert.match(frame.session.instructions, /You are Dawn,/);
 });

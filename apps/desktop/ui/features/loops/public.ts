@@ -26,3 +26,6 @@ export { loopRunRoute } from './model/route.js';
 export type { LoopWorkspaceMetadata } from './model/sidebar-workspace.js';
 
 export { useLoopWorkspaceRefresh } from './runtime/useLoopWorkspaceRefresh.js';
+
+export { buildVoiceLoopDefinition, type VoiceLoopBuildResult, type VoiceLoopScheduleArgs } from './model/voice-loop-schedule.js';
+export { createLoopFromVoice, type CreateLoopFromVoiceInput } from './runtime/create-loop-from-voice.js';

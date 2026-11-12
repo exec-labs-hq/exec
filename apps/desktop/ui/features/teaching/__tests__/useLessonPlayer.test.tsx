@@ -16,12 +16,14 @@ const native = vi.hoisted(() => ({
   onLessonStep: vi.fn(async () => () => undefined),
   onLessonEnd: vi.fn(async () => () => undefined),
   narrateLine: vi.fn(async () => undefined),
+  stopSpeaking: vi.fn(async () => undefined),
   releaseVoiceInput: vi.fn(async () => undefined),
   on: vi.fn(async () => () => undefined),
 }));
 vi.mock('../../../platform/tauri/teach.js', () => native);
 vi.mock('../../../platform/tauri/voice.js', () => ({
   narrateLine: native.narrateLine,
+  stopSpeaking: native.stopSpeaking,
   releaseVoiceInput: native.releaseVoiceInput,
 }));
 vi.mock('../../../platform/tauri/events.js', () => ({ on: native.on }));
@@ -46,6 +48,17 @@ test('a grant given while the call is live survives the app starting up and re-r
   await render(true);
   expect(native.teachBegin).toHaveBeenCalledWith('c1', undefined);
   expect(native.teachStop, 'the agent must not be told the person stopped').not.toHaveBeenCalled();
+});
+
+test('stopping a lesson cuts the voice off and never releases the person\'s microphone', async () => {
+  await render(true);
+  let controls!: ReturnType<typeof useLessonPlayer>;
+  function Holder(): null { controls = useLessonPlayer(true); return null; }
+  await act(async () => { root.render(<Holder />); });
+  await act(async () => { await controls.teaching.begin('c1'); });
+  await act(async () => { controls.stop(); });
+  expect(native.stopSpeaking).toHaveBeenCalledTimes(1);
+  expect(native.releaseVoiceInput).not.toHaveBeenCalled();
 });
 
 test('the call ending stops the lesson and tells the agent', async () => {

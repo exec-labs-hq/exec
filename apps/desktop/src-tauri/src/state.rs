@@ -44,6 +44,8 @@ pub enum SessionState {
     Listening,
     /// Mode 1 capture: realtime mic capture until the user releases the voice keys (S3).
     PttCapture,
+    /// Mode 1 held with nothing said yet: holding on in silence locks hands-free (S3).
+    PttArming,
     /// Mode 2 locked: duplex loop, VAD endpoints turns, barge-in armed (S4/S5).
     HandsfreeLocked,
     /// A spoken call is up and nobody is talking: the microphone is closed (or muted) and Exec is

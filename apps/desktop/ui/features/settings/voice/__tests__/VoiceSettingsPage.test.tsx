@@ -118,6 +118,19 @@ test('choosing a voice saves its name, and "Exec default" saves null', async () 
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: null });
 });
 
+test('every line that names the voice follows the voice that is chosen', async () => {
+  await open();
+  expect(toggle('Talk to Baymax')).toBeDefined();
+  await click(voiceRadio('Willow'));
+  await settle();
+  expect(toggle('Talk to Willow')).toBeDefined();
+  expect(toggle('Talk to Baymax')).toBeUndefined();
+  expect(text()).toContain('Choose how Willow sounds');
+  expect(text()).toContain('talk to Willow from any app');
+  // Baymax stays in the picker as a choice, but nothing says the companion is Baymax any more.
+  expect(text()).not.toMatch(/Talk to Baymax|Baymax listens|Baymax answers|how Baymax/);
+});
+
 test('two quick edits are saved in order and the second keeps the first', async () => {
   const order: VoicePreferences[] = [];
   mocks.set.mockImplementation(async (next: VoicePreferences) => {

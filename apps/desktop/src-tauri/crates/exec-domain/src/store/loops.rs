@@ -15,6 +15,7 @@ mod continuation;
 mod definition_materialization;
 mod engine_queries;
 mod events;
+mod lineage;
 mod live_queries;
 mod loop_creation;
 mod loop_rows;
@@ -43,6 +44,7 @@ mod schedule_availability;
 mod schedule_decisions;
 mod schedule_definition;
 mod schedule_definition_types;
+mod schedule_due;
 mod schedule_listing;
 mod schedule_mutations;
 mod types;
@@ -64,6 +66,7 @@ pub use report_types::{Accepted, NextStep, ReportOutcome, ReportRequest, Reporte
 pub use run_job_types::{ClaimedRunJob, OpenRunCondition, PausedCondition};
 pub use run_page::{PageResume, RunPage};
 pub use schedule_definition_types::LoopDefinition;
+pub use schedule_due::DueLoops;
 pub use types::{
     CreateLoop, CreateUnscheduledLoop, LoopDetail, LoopRecord, LoopSchedule, LoopScheduleAdmission,
     LoopScheduleSkipReason, LoopScheduleUpdate, MissedLoopOccurrence,
@@ -114,6 +117,9 @@ mod schedule_admission_tests;
 #[cfg(test)]
 #[path = "loops/schedule_definition_tests.rs"]
 mod schedule_definition_tests;
+#[cfg(test)]
+#[path = "loops/schedule_due_tests.rs"]
+mod schedule_due_tests;
 #[cfg(test)]
 #[path = "loops/schedule_duration_tests.rs"]
 mod schedule_duration_tests;

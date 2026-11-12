@@ -23,10 +23,12 @@ use super::call_record::{self, CallRecorder};
 use super::protocol::host;
 use super::protocol::*;
 use super::runtime_paths::resolve_voice_input_launch;
-use super::task_status;
+use super::{talk_cues, task_status};
 
 #[path = "auth_admission.rs"]
 mod auth_admission;
+#[path = "call_end.rs"]
+mod call_end;
 #[path = "live_events.rs"]
 mod live_events;
 #[path = "ptt_edge.rs"]
@@ -64,6 +66,10 @@ struct Inner {
     mode: Option<Mode>,
     snoozed_until: Option<Instant>,
     shutting_down: bool,
+    call_id: Option<String>,
+    bound_conversation_id: Option<String>,
+    spoken_replies: bool,
+    end_requested: bool,
 }
 
 struct Shared {
@@ -80,11 +86,25 @@ struct Shared {
 
 impl Shared {
     fn write_priority(&self, message: &HostToVoiceInput) -> WriteAcceptance {
-        self.writer.priority(frame(message))
+        let mut inner = self.inner.lock().unwrap();
+        let accepted = self.writer.priority(frame(message));
+        inner.call_command(message, accepted, false);
+        accepted
     }
 
     fn write_normal(&self, message: &HostToVoiceInput) -> WriteAcceptance {
-        self.writer.normal(frame(message))
+        let mut inner = self.inner.lock().unwrap();
+        let accepted = self.writer.normal(frame(message));
+        inner.call_command(message, accepted, false);
+        accepted
+    }
+
+    fn cancel_call(&self, message: &HostToVoiceInput) -> WriteAcceptance {
+        let hands_free = self.state_tx.borrow().mode == Some(Mode::HandsFree);
+        let mut inner = self.inner.lock().unwrap();
+        let accepted = ptt_edge::cancel(&self.writer, message);
+        inner.call_command(message, accepted, hands_free);
+        accepted
     }
 
     fn write_capture(&self, message: &HostToVoiceInput) -> WriteAcceptance {
@@ -257,24 +277,30 @@ impl VoiceInputBridge {
         if self.shared.snoozed("push-to-talk") {
             return WriteAcceptance::Accepted;
         }
-        self.shared.inner.lock().unwrap().mode = Some(Mode::PushToTalk);
-        ptt_edge::write(&self.shared.writer, true)
-    }
-
-    /// Whether voice is paused by the person. Read-only: unlike `snoozed`, it logs and clears nothing.
-    pub fn is_snoozed(&self) -> bool {
-        let inner = self.shared.inner.lock().unwrap();
-        inner
-            .snoozed_until
-            .is_some_and(|until| Instant::now() < until)
+        let (state, mode) = {
+            let current = self.shared.state_tx.borrow();
+            (current.state, current.mode)
+        };
+        let accepted = ptt_edge::write(&self.shared.writer, true);
+        if accepted != WriteAcceptance::Rejected {
+            let mut inner = self.shared.inner.lock().unwrap();
+            inner.mode = Some(Mode::PushToTalk);
+            inner.ptt_start_cue(state, mode);
+        }
+        accepted
     }
 
     pub fn ptt_stop(&self) -> WriteAcceptance {
-        ptt_edge::write(&self.shared.writer, false)
+        let mode = self.shared.state_tx.borrow().mode;
+        let accepted = ptt_edge::write(&self.shared.writer, false);
+        if accepted != WriteAcceptance::Rejected {
+            self.shared.inner.lock().unwrap().ptt_stop_cue(mode);
+        }
+        accepted
     }
 
     pub fn toggle_handsfree(&self) -> WriteAcceptance {
-        ptt_edge::cancel(&self.shared.writer, &host::handsfree_toggle())
+        self.shared.cancel_call(&host::handsfree_toggle())
     }
 
     pub async fn lock_handsfree(&self) -> WriteAcceptance {
@@ -361,10 +387,15 @@ impl VoiceInputBridge {
         }
     }
 
+    /// Stop the voice mid-sentence. The microphone, hands-free and the call stay as they are.
+    pub async fn stop_speaking(&self) -> WriteAcceptance {
+        self.shared.write_priority(&host::stop_speaking())
+    }
+
     pub async fn end_session(&self) -> WriteAcceptance {
         self.shared.inner.lock().unwrap().mode = None;
         // Hang up as well as stop listening, so a call that is merely up does not linger.
-        let hang_up = ptt_edge::cancel(&self.shared.writer, &host::end_call());
+        let hang_up = self.shared.cancel_call(&host::end_call());
         let stopped = self.cancel_capture().await;
         if hang_up == WriteAcceptance::Rejected {
             WriteAcceptance::Rejected
@@ -574,9 +605,19 @@ fn reader_main(
                 );
             }
             VoiceInputToHost::RealtimeSessionStartedMessage(message) => {
+                shared
+                    .inner
+                    .lock()
+                    .unwrap()
+                    .call_started(message.realtime_session_id.clone());
                 shared.records.record(call_record::started(&message));
             }
             VoiceInputToHost::RealtimeSessionEndedMessage(message) => {
+                shared
+                    .inner
+                    .lock()
+                    .unwrap()
+                    .call_ended(&message.realtime_session_id, &message.reason);
                 shared.records.record(call_record::ended(&message));
             }
             // Status is read by the app from its own record: no Console page in the path, so it is
@@ -600,6 +641,8 @@ fn reader_main(
             VoiceInputToHost::RealtimeUsageMessage(message) => {
                 shared.records.record(call_record::usage(&message));
             }
+            VoiceInputToHost::UnheardSpeechMessage(_) => talk_cues::unheard(&shared.app),
+            VoiceInputToHost::AwaitingReplyMessage(_) => talk_cues::awaiting_reply(),
         }
     }
     if !shared.inner.lock().unwrap().shutting_down && !state.saw_fatal && ready_tx.is_none() {
@@ -608,18 +651,31 @@ fn reader_main(
     }
 }
 
-/// What the rest of the app calls each situation the voice host can report.
-pub(super) fn session_for(state: VoiceInputState) -> (SessionState, Option<Mode>) {
-    match state {
+/// What the rest of the app calls each situation the voice host can report. Hands-free keeps the
+/// microphone open whatever the voice is doing, so it decides the mode over the state's own.
+pub(super) fn session_for(
+    state: VoiceInputState,
+    hands_free: bool,
+) -> (SessionState, Option<Mode>) {
+    let (state, mode) = match state {
         VoiceInputState::Idle => (SessionState::Idle, None),
         VoiceInputState::Listening => (SessionState::PttCapture, Some(Mode::PushToTalk)),
+        VoiceInputState::Arming => (SessionState::PttArming, Some(Mode::PushToTalk)),
         VoiceInputState::Locked => (SessionState::HandsfreeLocked, Some(Mode::HandsFree)),
         VoiceInputState::Speaking => (SessionState::Speaking, None),
         VoiceInputState::Thinking => (SessionState::Thinking, None),
         // A call that is up while nobody talks: keeps the call on screen between turns.
         VoiceInputState::Connected => (SessionState::OnCall, None),
         VoiceInputState::Error => (SessionState::Error, None),
-    }
+    };
+    (
+        state,
+        if hands_free {
+            Some(Mode::HandsFree)
+        } else {
+            mode
+        },
+    )
 }
 
 fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &mut ReaderState) {
@@ -649,7 +705,9 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
         }
         reader.last_error.clone_from(&message.error);
     }
-    let (state, mode) = session_for(message.state);
+    let (state, mode) = session_for(message.state, message.hands_free);
+    let was_hands_free = shared.state_tx.borrow().mode == Some(Mode::HandsFree);
+    talk_cues::hands_free_changed(was_hands_free, mode == Some(Mode::HandsFree));
     shared.broadcast(
         state,
         mode,
@@ -664,3 +722,7 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
 fn emit_voice_runtime_failure(app: &AppHandle) {
     let _ = app.emit("exec:voice-input-runtime-failed", ());
 }
+
+#[cfg(test)]
+#[path = "call_end_tests.rs"]
+mod call_end_tests;

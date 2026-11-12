@@ -6,6 +6,7 @@ export function callStateText(state: SessionState, muted: boolean): string {
   switch (state) {
     case 'listening':
     case 'ptt_capture':
+    case 'ptt_arming':
     case 'handsfree_locked':
       return 'Listening';
     case 'on_call':

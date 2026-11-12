@@ -1,17 +1,45 @@
+import { Icon } from '@astryxdesign/core/Icon';
+
+import { AgentGlyph, WarningGlyph } from '../../../components/icons/index.js';
 import type { LoopRunPause } from '../model/run-page.js';
-import { Panel } from './LoopSurfaceCards.js';
+import { SECTION_LABEL } from './LoopSurfaceState.js';
 
 export function LoopRunIssue({ pause }: { pause: LoopRunPause }): React.JSX.Element {
   return (
     <>
-      <Panel title="What happened">
-        <div className="space-y-2 px-3.5 py-3 text-[12.5px] leading-relaxed text-foreground">
-          <p>{pause.happened}</p>
-          <p className="break-words"><span className="font-medium">Issue: </span>{pause.issue}</p>
-          <p className="text-muted-foreground">{pause.next}</p>
+      <section className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
+        <div className="flex items-center justify-between gap-3 bg-muted/20 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="flex text-act">
+              <Icon icon={WarningGlyph} size="xsm" color="inherit" />
+            </span>
+            <h2 className={SECTION_LABEL}>What happened</h2>
+          </div>
+          <span className="text-[11.5px] text-muted-foreground">{pause.happened}</span>
         </div>
-      </Panel>
-      {pause.question && <Panel title="The agent asked"><p className="whitespace-pre-wrap break-words px-3.5 py-3 text-[13px] leading-relaxed text-foreground">{pause.question}</p></Panel>}
+        <div className="px-4 py-3.5">
+          <p className="break-words text-[13px] leading-relaxed text-foreground">
+            {pause.issue}
+          </p>
+        </div>
+        <div className="bg-muted/10 px-4 py-2.5 text-[12px] text-muted-foreground">
+          {pause.next}
+        </div>
+      </section>
+
+      {pause.question && (
+        <section className="overflow-hidden rounded-card border border-border bg-card/70 shadow-inset-hairline divide-y divide-border">
+          <div className="flex items-center gap-2 bg-muted/20 px-4 py-2.5">
+            <span className="flex text-agent">
+              <Icon icon={AgentGlyph} size="xsm" color="inherit" />
+            </span>
+            <h2 className={SECTION_LABEL}>The agent asked</h2>
+          </div>
+          <p className="whitespace-pre-wrap break-words px-4 py-3.5 text-[13px] leading-relaxed text-foreground">
+            {pause.question}
+          </p>
+        </section>
+      )}
     </>
   );
 }

@@ -28,6 +28,10 @@ export const openRequest = (
   resource: { resourceId, kind, title, version: '1', state: 'saved' },
 });
 
+const observedDraft: PersonalResult = {
+  kind: 'result', id: 'result-1', workerId: null, generation: null, reportRevision: null,
+  resource: { resourceId: 'doc-1', kind: 'document', title: 'Report draft', version: '1', state: 'draft' },
+};
 const observed: PersonalResult = {
   kind: 'result', id: 'result-1', workerId: null, generation: null, reportRevision: null,
   resource: { resourceId: 'doc-1', kind: 'document', title: 'Report v2', version: '2', state: 'saved' },
@@ -53,6 +57,7 @@ export function FakeLiveTaskChat(props: LiveTaskChatProps): ReactNode {
     button('open-1-worker-b', openRequest(id, 'doc-1', 'Report', workerB)),
     button('open-canvas', openRequest(id, 'canvas-1', 'Layout', null, 'canvas')),
     button('open-foreign', openRequest('other-chat', 'doc-9', 'Foreign')),
+    createElement('button', { onClick: () => props.onResultsObserved?.([observedDraft]) }, 'observe-draft'),
     createElement('button', { onClick: () => props.onResultsObserved?.([observed]) }, 'observe'),
     createElement('button', { onClick: () => props.onOverviewObserved?.(sampleOverview) }, 'announce-work'),
     createElement('output', { 'data-testid': 'right-inset' }, String(props.rightInset ?? 0)),

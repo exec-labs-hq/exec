@@ -16,7 +16,7 @@ use super::{COMPANION_LABEL, STATE_EVENT};
 const EXIT: Duration = Duration::from_millis(220);
 
 /// Logical size. The pill is 48 high, with 8 points of transparent inset around its hit target.
-pub(super) const WIDTH: f64 = 360.0;
+pub(super) const WIDTH: f64 = 336.0;
 pub(super) const HEIGHT: f64 = 64.0;
 
 pub(super) fn area_of(monitor: &Monitor) -> Area {

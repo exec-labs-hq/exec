@@ -61,6 +61,20 @@
       ],
       "type": "object"
     },
+    "AwaitingReplyMessage": {
+      "additionalProperties": false,
+      "description": "A spoken question was sent and nothing has answered it audibly yet: it is being worked on.",
+      "properties": {
+        "t": {
+          "const": "awaiting_reply",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
     "BargeInMessage": {
       "additionalProperties": false,
       "properties": {
@@ -266,6 +280,9 @@
           "$ref": "#/definitions/BargeInMessage"
         },
         {
+          "$ref": "#/definitions/StopSpeakingMessage"
+        },
+        {
           "$ref": "#/definitions/SetVoiceMutedMessage"
         },
         {
@@ -357,7 +374,7 @@
     },
     "NarrateMessage": {
       "additionalProperties": false,
-      "description": "Say one lesson line aloud, word for word. `id` names the line; `narration` messages with the same id report when it is audible and when it is over. Only meaningful while a spoken call is up.",
+      "description": "Say one lesson line aloud, as written. `id` names the line; `narration` messages with the same id report when it is audible and when it is over. Only meaningful while a spoken call is up.",
       "properties": {
         "id": {
           "type": "string"
@@ -721,6 +738,20 @@
       ],
       "type": "object"
     },
+    "StopSpeakingMessage": {
+      "additionalProperties": false,
+      "description": "Stop the voice mid-sentence, such as a lesson's stop button. The microphone and the call are untouched.",
+      "properties": {
+        "t": {
+          "const": "stop_speaking",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
     "ToggleCaptureMessage": {
       "additionalProperties": false,
       "properties": {
@@ -799,6 +830,20 @@
       ],
       "type": "object"
     },
+    "UnheardSpeechMessage": {
+      "additionalProperties": false,
+      "description": "The person kept talking after letting go of the talk keys, so what they said was not heard.",
+      "properties": {
+        "t": {
+          "const": "unheard_speech",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
     "VoiceInputProtocolSchema": {
       "additionalProperties": false,
       "description": "Code-generation root.  Runtime frames are one member of either union.",
@@ -817,10 +862,11 @@
       "type": "object"
     },
     "VoiceInputState": {
-      "description": "What the voice is doing right now. `connected` is a spoken call that is up while nobody is talking and the microphone is closed, so the call stays visible between turns and while muted. `thinking` is a validated turn, or work it asked for, pending with nothing audible yet.",
+      "description": "What the voice is doing right now. `connected` is a spoken call that is up while nobody is talking and the microphone is closed, so the call stays visible between turns and while muted. `thinking` is a validated turn, or work it asked for, pending with nothing audible yet. `arming` is the talk keys held with nothing said yet: holding on in silence locks hands-free.",
       "enum": [
         "idle",
         "listening",
+        "arming",
         "locked",
         "speaking",
         "thinking",
@@ -869,6 +915,12 @@
         },
         {
           "$ref": "#/definitions/AuthTokenRequiredMessage"
+        },
+        {
+          "$ref": "#/definitions/UnheardSpeechMessage"
+        },
+        {
+          "$ref": "#/definitions/AwaitingReplyMessage"
         }
       ]
     },
@@ -880,6 +932,10 @@
         },
         "error": {
           "type": "string"
+        },
+        "hands_free": {
+          "description": "Hands-free is locked, whatever `state` says: the microphone stays open while the voice speaks or works.",
+          "type": "boolean"
         },
         "muted": {
           "type": "boolean"
@@ -895,7 +951,8 @@
       "required": [
         "t",
         "state",
-        "muted"
+        "muted",
+        "hands_free"
       ],
       "type": "object"
     }
@@ -914,6 +971,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "939f405cf6dc1280814294080997555813a21787804fc91b29ab785b1ba7f7ab",
-  "x-protocol-version": 2476687452
+  "x-protocol-hash": "23c4216732eeab4e8d9d5959906f8fb515150c0b6a77d54bc5144de23c9ced35",
+  "x-protocol-version": 600056167
 }

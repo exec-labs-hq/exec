@@ -31,6 +31,7 @@ import { attachHostInput } from './hostInput.js';
 import { activateLiveInput } from './liveActivation.js';
 import { retireAuthentication } from './hostAuthentication.js';
 import { VoiceCaptureGate } from './captureGate.js';
+import { TalkKeys } from './talkKeys.js';
 import type { Runtime, VoiceBinding, VoiceHostState } from './hostTypes.js';
 
 let runtime: Runtime | null = null;
@@ -77,6 +78,12 @@ const accessToken = new VoxAccessTokenHolder((minValiditySeconds, observedGenera
   });
 });
 const captureGate = new VoiceCaptureGate(state, publishSnapshot);
+const talkKeys = new TalkKeys(state, {
+  applyCaptureGate: () => { if (runtime) applyCaptureGate(runtime); },
+  watchSpeech: (on) => runtime?.engine.config({ watch_speech: on }),
+  unheard: () => send({ t: 'unheard_speech' }),
+  publish: () => publishSnapshot(),
+});
 
 const input = attachHostInput({ accessToken, getRuntime: () => runtime, dispatch, shutdown, fatal, diag,
   clearAuthentication: () => { captureGate.dispose(); return retireAuthentication(state, runtime, publishSnapshot); },
@@ -84,7 +91,7 @@ const input = attachHostInput({ accessToken, getRuntime: () => runtime, dispatch
 
 function dispatch(active: Runtime, message: HostToVoiceInput): void {
   dispatchVoiceCommand(state, active, message, {
-    bindConversation, clearBinding, applyCaptureGate, shutdown, send, diag,
+    bindConversation, clearBinding, applyCaptureGate, shutdown, send, diag, talkKeys,
   });
 }
 
@@ -200,6 +207,7 @@ function startLive(active: Runtime, binding: VoiceBinding): void {
 }
 
 async function stopLive(): Promise<void> {
+  talkKeys.reset();
   const live = state.liveInput;
   state.liveInput = null;
   state.liveSpeaking = false;
@@ -225,6 +233,7 @@ function publishSnapshot(error: string | null = null): void {
   const snapshot = snapshotState({
     handsfreeLocked: state.handsfreeLocked,
     held: state.pttHeld,
+    arming: talkKeys.isArming,
     muted: state.voiceMuted,
     speaking: state.liveSpeaking,
     thinking: state.liveThinking,
@@ -235,6 +244,7 @@ function publishSnapshot(error: string | null = null): void {
     ...(binding?.conversationId ? { conversation_id: binding.conversationId } : {}),
     state: error ? 'error' : snapshot,
     muted: state.voiceMuted,
+    hands_free: state.handsfreeLocked,
     ...(error ? { error } : {}),
   });
 }
@@ -243,6 +253,7 @@ async function boot(): Promise<Runtime> {
   return createHostRuntime({
     accessToken, send, diag, applyCaptureGate, publishSnapshot,
     checkCaptureLimit: () => captureGate.check(),
+    onSpeechStart: () => talkKeys.heardSpeech(),
     running: () => runtime !== null,
     isShuttingDown: () => state.shuttingDown,
     spokenReplies: () => state.voiceBinding?.spokenReplies ?? false,
@@ -258,6 +269,7 @@ async function shutdown(active: Runtime): Promise<void> {
   if (state.shuttingDown) return;
   state.shuttingDown = true;
   captureGate.dispose();
+  talkKeys.reset();
   const hardExit = setTimeout(() => process.exit(0), 4000);
   hardExit.unref();
   try {
