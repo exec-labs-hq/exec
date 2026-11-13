@@ -2,6 +2,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import * as runsApi from '../../api/runs.js';
+import { LoopConfigurationDefinition } from '../../components/LoopConfigurationDefinition.js';
+import { emptyDraft } from '../../model/loop-configuration.js';
 import type { LoopView } from '../../model/contracts.js';
 import { LoopDetailPage } from '../LoopDetailPage.js';
 
@@ -51,4 +54,39 @@ test('edits a recurring definition, with run history on this page', async () => 
   await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')]
     .find((button) => button.textContent === 'Edit')?.click());
   expect(onEdit).toHaveBeenCalledOnce();
+});
+
+test('manual Loop empty run history does not tell user to wait for a schedule', async () => {
+  vi.spyOn(runsApi, 'loopGet').mockResolvedValueOnce({ runs: { items: [], nextCursor: null } } as never);
+  await act(async () =>
+    root.render(
+      <LoopDetailPage
+        loop={loop({ schedule: null, nextDueAtMs: null })}
+        busy={false}
+        onBack={vi.fn()}
+        onEdit={vi.fn()}
+        onTogglePause={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    ),
+  );
+  expect(host.textContent).toContain('Use Run now');
+  expect(host.textContent).not.toContain('wait for the schedule');
+});
+
+test('clicking Name row label focuses the Name input control', async () => {
+  await act(async () =>
+    root.render(
+      <LoopConfigurationDefinition
+        draft={emptyDraft('project_1')}
+        editing={false}
+        projectOptions={[{ value: 'project_1', label: 'Exec' }]}
+        onUpdate={vi.fn()}
+      />,
+    ),
+  );
+  const nameLabel = [...host.querySelectorAll('label, span')].find((el) => el.textContent === 'Name');
+  expect(nameLabel).toBeDefined();
+  await act(async () => (nameLabel as HTMLElement).click());
+  expect(document.activeElement?.tagName).toBe('INPUT');
 });

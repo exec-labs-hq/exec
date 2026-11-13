@@ -57,6 +57,7 @@ test('expanded card renders status, destination, Mute/Unmute, End call, and Stop
   const stop = vi.fn();
   const { mute, end } = await show({ destinationLabel: 'vox - Codex' });
   expect(host.querySelector('[data-testid=voice-huddle-dock]')).not.toBeNull();
+  expect(host.querySelector('[data-testid=voice-huddle-dock] .pill-loader-head')?.closest('span.rounded-pill')?.className).toContain('size-7');
   expect(host.querySelector('[role=status]')?.textContent).toBe('Listening');
   expect(host.querySelector('[data-testid=destination]')?.textContent).toBe('voxCodex');
 
@@ -157,6 +158,7 @@ test('collapsed vertical mini-totem expands the sidebar and operates Mute/Unmute
     onStopLesson: stop,
   });
   expect(host.querySelector('[data-testid=voice-huddle-collapsed]')).not.toBeNull();
+  expect(host.querySelector('[data-testid=voice-huddle-collapsed] .pill-loader-head')?.closest('span.rounded-pill')?.className).toContain('size-8');
   expect(host.querySelector('[data-testid=voice-huddle-dock]')).toBeNull();
 
   const expandBtn = host.querySelector<HTMLButtonElement>('[data-testid=voice-huddle-expand]');

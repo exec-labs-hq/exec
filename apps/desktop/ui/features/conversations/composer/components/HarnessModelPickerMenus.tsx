@@ -96,7 +96,7 @@ export function HarnessPickerPanel({
               {!terminalAgent && item.harnessId === harnessId && <span className="text-[11px] text-muted-foreground">Selected</span>}
             </button>
           ))}
-          {showsSections && <SectionLabel>Terminal</SectionLabel>}
+          {terminalAgents.length > 0 && <SectionLabel>Terminal</SectionLabel>}
           {terminalAgents.map((agent) => (
             <button
               key={agent.id}

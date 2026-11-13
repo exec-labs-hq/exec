@@ -122,6 +122,13 @@ pub(crate) fn connect_authenticated<T: serde::Serialize>(
             .then(|| options.tool_provider.clone())
             .flatten(),
     );
+    // Before any session update, so execd routes credential requests to the
+    // shell from the first one. Passive local clients never send this.
+    if supports_native_session
+        && (options.credential_responder.is_some() || options.shell_effect_responder.is_some())
+    {
+        write_locked(&writer, &ClientTransportFrame::ShellResponder)?;
+    }
     let tools = match options.tool_provider.clone() {
         Some(provider) if supports_native_session => {
             Some(ToolRunner::publish(provider, writer.clone())?)

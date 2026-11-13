@@ -127,13 +127,14 @@ fn spawn(
     mut stop: watch::Receiver<bool>,
     observer: Option<Arc<dyn SchedulePassObserver>>,
 ) -> JoinHandle<()> {
+    let mut wakes = host.runtime.subscribe_wakes();
     tokio::spawn(async move {
         let mut last = Instant::now();
         while !*stop.borrow() {
             tokio::select! {
                 _=stop.changed()=>{if *stop.borrow() {break;}},
                 _=tokio::time::sleep(TICK)=>{},
-                _=host.runtime.wait_for_wake()=>{},
+                _=wakes.wait()=>{},
             }
             if *stop.borrow() {
                 break;
@@ -163,56 +164,5 @@ fn spawn(
     })
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn controlled_scheduler_waits_for_the_in_flight_blocking_pass_without_aborting_it() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (stop, mut receiver) = watch::channel(false);
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
-        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
-        let task = runtime.spawn(async move {
-            tokio::task::spawn_blocking(move || {
-                ready_tx.send(()).unwrap();
-                let _ = release_rx.recv();
-            })
-            .await
-            .unwrap();
-            if !*receiver.borrow() {
-                let _ = receiver.changed().await;
-            }
-        });
-        ready_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let mut owner = ScheduleControl {
-            stop,
-            tasks: vec![task],
-            joined: 0,
-            panicked: 0,
-        };
-        assert_eq!(owner.join(Duration::from_millis(20)).pending, 1);
-        release_tx.send(()).unwrap();
-        assert_eq!(
-            owner.join(Duration::from_secs(1)),
-            ScheduleShutdown {
-                joined: 1,
-                pending: 0,
-                panicked: 0
-            }
-        );
-    }
-    #[test]
-    fn controlled_scheduler_stop_interrupts_the_long_idle_tick() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (stop, mut receiver) = watch::channel(false);
-        let task = runtime.spawn(async move {
-            tokio::select! {_=receiver.changed()=>{},_=tokio::time::sleep(TICK)=>{}}
-        });
-        let mut owner = ScheduleControl {
-            stop,
-            tasks: vec![task],
-            joined: 0,
-            panicked: 0,
-        };
-        assert_eq!(owner.join(Duration::from_secs(1)).pending, 0);
-    }
-}
+#[path = "controlled_tests.rs"]
+mod tests;

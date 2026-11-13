@@ -49,7 +49,10 @@ export function useLoopRunResume(
       // A live Run can belong to another pursuit. Never open it as this resume.
       const source = await refreshSource();
       if (current !== epoch.current) return;
-      if (source && source.run.resumedBy !== receipt.runId) {
+      if (!source) {
+        setStage('idle'); setError("Couldn't confirm the resume. Try again with the same answer."); return;
+      }
+      if (source.run.resumedBy !== receipt.runId) {
         request.current = null; setStage('idle'); setError(resumeRefusal('loop_working')); return;
       }
       setPending({ runId: receipt.runId, atMs: admittedAt }); setStage('starting');

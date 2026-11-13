@@ -24,7 +24,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use exec_daemon::client::DaemonClientError;
 use exec_domain::reliability::ServiceError;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -202,15 +201,7 @@ impl DaemonSupervisor {
     ) -> Result<serde_json::Value, ServiceError> {
         let client = self.connected_client()?;
         let idempotency_key = request_key(&payload);
-        match client.call(&operation, payload, &idempotency_key, deadline_ms) {
-            Ok(value) => Ok(value),
-            Err(DaemonClientError::Operation(error)) => terminal_error(error),
-            Err(DaemonClientError::Transport(_)) => {
-                self.clear_client();
-                self.reconnect_in_background();
-                Err(engine_unavailable())
-            }
-        }
+        self.invoke_with_session_replay(&client, &operation, payload, &idempotency_key, deadline_ms)
     }
 
     pub(crate) fn restart(self: &Arc<Self>) -> Result<(), ServiceError> {

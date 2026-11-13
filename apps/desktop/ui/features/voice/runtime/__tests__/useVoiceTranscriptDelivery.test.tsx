@@ -10,21 +10,7 @@ import { useVoiceTranscriptDelivery } from '../useVoiceTranscriptDelivery.js';
 const mocks = vi.hoisted(() => ({
   listener: null as null | ((payload: VoiceTranscriptPayload) => void),
   update: vi.fn(async () => undefined),
-  complete: vi.fn(async () => undefined),
   runAdmitted: vi.fn(async () => undefined),
-  ask: null as null | ((event: { text: string; conversationId?: string | null }) => void),
-  open: null as null | ((event: { conversationId?: string | null; handoffId?: number }) => void),
-}));
-vi.mock('../../../../platform/tauri/teach.js', () => ({
-  teachCompleteHandoff: mocks.complete,
-  onTeachAsk: async (handler: (event: { text: string; conversationId?: string | null }) => void) => {
-    mocks.ask = handler;
-    return () => { mocks.ask = null; };
-  },
-  onTeachOpen: async (handler: (event: { conversationId?: string | null; handoffId?: number }) => void) => {
-    mocks.open = handler;
-    return () => { mocks.open = null; };
-  },
 }));
 vi.mock('../../../../platform/tauri/events.js', () => ({
   on: async (_name: string, listener: (payload: VoiceTranscriptPayload) => void) => {
@@ -42,7 +28,6 @@ const terminal = { kind: 'terminal', id: 'term' } as unknown as WorkspaceTab;
 
 const firstCall = (): unknown => (mocks.runAdmitted.mock.calls as unknown[][])[0]![0];
 const admit = vi.fn();
-const admitToConversation = vi.fn();
 const ensure = vi.fn(async () => ({ ready: true }));
 const submit = vi.fn(async () => undefined);
 const fail = vi.fn();
@@ -58,7 +43,6 @@ function Probe({ tab, live = true }: { tab: WorkspaceTab | null; live?: boolean 
   delivery = useVoiceTranscriptDelivery({
     callLive: live,
     admit,
-    admitToConversation,
     composerOwnerTab: tab,
     ensureHarnessSession: ensure,
     teaching,
@@ -81,7 +65,7 @@ const say = async (payload: Partial<VoiceTranscriptPayload>): Promise<void> => {
   });
 };
 
-beforeEach(() => { vi.clearAllMocks(); admit.mockResolvedValue({ sessionId: 'home-task', submit: async () => undefined }); admitToConversation.mockResolvedValue({ sessionId: 'lesson-owner', submit: async () => undefined }); });
+beforeEach(() => { vi.clearAllMocks(); admit.mockResolvedValue({ sessionId: 'home-task', submit: async () => undefined }); });
 afterEach(async () => { await act(async () => { root.unmount(); }); });
 
 test('a spoken request is admitted from anywhere, even with no chat on screen', async () => {
@@ -147,64 +131,6 @@ test('a dictation that cannot be sent keeps the words for the person', async () 
   expect(fail).toHaveBeenCalledTimes(1);
   const update = fail.mock.calls[0]![0] as (current: null) => { text: string; id: number };
   expect(update(null)).toMatchObject({ text: 'rename the file', id: 1 });
-});
-
-test('a question picked on the lesson board is admitted as an ordinary request, nothing said about it', async () => {
-  await mount(null);
-  await act(async () => { mocks.ask?.({ text: 'What about a while loop?' }); await Promise.resolve(); });
-  const { admit: run, report, teaching: passedTeaching } = firstCall() as {
-    admit: () => Promise<unknown>;
-    report: (kind: string, text: string) => void;
-    teaching?: unknown;
-  };
-  await run();
-  expect(admit).toHaveBeenCalledWith('What about a while loop?');
-  expect(passedTeaching).toBe(teaching);
-  expect(() => { report('progress', 'Working'); report('done', 'ok'); }).not.toThrow();
-  expect(fail).not.toHaveBeenCalled();
-});
-
-test('a picked question that cannot start says why, instead of doing nothing', async () => {
-  await mount(null);
-  await act(async () => { mocks.ask?.({ text: 'What about a while loop?' }); await Promise.resolve(); });
-  const { report } = firstCall() as { report: (kind: string, text: string) => void };
-  report('failed', 'No coding agent is ready.');
-  const update = fail.mock.calls[0]![0] as (current: unknown) => unknown;
-  expect(update(null)).toEqual({ id: 1, message: 'No coding agent is ready.', text: 'What about a while loop?' });
-  expect(update({ id: 4, message: 'old', text: 'old' })).toMatchObject({ id: 5 });
-});
-
-test('Open in Exec follows only the native lesson owner, never a last-admitted fallback', async () => {
-  admit.mockResolvedValueOnce({ sessionId: 'conv-voice-1', submit: async () => undefined });
-  await mount(null);
-  await say({ delegationId: 'd1', text: 'explain recursion' });
-  const { admit: run } = firstCall() as { admit: () => Promise<unknown> };
-  await run();
-  await act(async () => { mocks.open?.({}); await Promise.resolve(); });
-  expect(openConversation).toHaveBeenCalledWith(null);
-  await act(async () => { mocks.open?.({ conversationId: 'conv-explicit' }); await Promise.resolve(); });
-  expect(openConversation).toHaveBeenCalledWith('conv-explicit');
-});
-
-
-test('a Stage follow-up stays in its lesson conversation after the voice destination changes', async () => {
-  await mount(chat);
-  await act(async () => { mocks.ask?.({ text: 'Why?', conversationId: 'lesson-owner' }); await Promise.resolve(); });
-  const { admit: run } = firstCall() as { admit: () => Promise<unknown> };
-  await run();
-  expect(admitToConversation).toHaveBeenCalledWith('Why?', 'lesson-owner');
-  expect(admit).not.toHaveBeenCalled();
-});
-
-
-test('the Stage is retired only after the Console reports a successful correlated open', async () => {
-  await mount(chat);
-  openConversation.mockResolvedValueOnce(false);
-  await act(async () => { mocks.open?.({ conversationId: 'lesson-owner', handoffId: 10 }); await Promise.resolve(); });
-  expect(mocks.complete).not.toHaveBeenCalled();
-  openConversation.mockResolvedValueOnce(true);
-  await act(async () => { mocks.open?.({ conversationId: 'lesson-owner', handoffId: 11 }); await Promise.resolve(); });
-  expect(mocks.complete).toHaveBeenCalledExactlyOnceWith(11);
 });
 
 /** Say a request and run its admission, as the voice runtime would, so the conversation it went to is known. */

@@ -22,6 +22,7 @@ const MAX_LESSON_STEPS: u32 = 40;
 const SESSION_STATES: &[&str] = &[
     "listening",
     "ptt_capture",
+    "ptt_arming",
     "handsfree_locked",
     "on_call",
     "thinking",

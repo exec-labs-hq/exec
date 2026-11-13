@@ -143,13 +143,13 @@ export interface BoardSurfaceProps {
   view: LessonView;
   /** Epoch milliseconds to draw. Marks depend on nothing else, so the same time draws the same picture. */
   now: number;
-  surface: 'overlay' | 'stage';
+  surface: 'overlay' | 'board';
   reducedMotion: boolean;
 }
 
 /**
  * Draws a lesson over whatever is behind it: strokes in one SVG, words and the pointer as text.
- * The overlay and the Stage both use it, so a lesson looks the same on the screen and on the Board.
+ * The overlay and a saved lesson's tab both use it, so a lesson looks the same on the screen and on the Board.
  */
 export function BoardSurface({ view, now, surface, reducedMotion }: BoardSurfaceProps): React.JSX.Element {
   const [ref, size] = useElementSize<HTMLDivElement>();

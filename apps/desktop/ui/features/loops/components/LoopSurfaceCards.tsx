@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 
 import { ChevronRightGlyph } from '../../../components/icons/index.js';
@@ -72,12 +73,23 @@ export function PanelRow({
   stacked?: boolean;
   htmlFor?: string;
 }): React.JSX.Element {
+  const rowRef = useRef<HTMLDivElement>(null);
   const Label = htmlFor ? 'label' : 'span';
   return (
-    <div className="border-b border-border px-3.5 py-2.5 last:border-b-0">
+    <div ref={rowRef} className="border-b border-border px-3.5 py-2.5 last:border-b-0">
       <div className={stacked ? 'min-w-0' : 'flex min-w-0 items-center justify-between gap-4'}>
         <div className="min-w-0">
-          <Label htmlFor={htmlFor} className="block text-[12px] text-foreground">{label}</Label>
+          <Label
+            htmlFor={htmlFor}
+            className="block text-[12px] text-foreground"
+            onClick={() => {
+              if (htmlFor && !document.getElementById(htmlFor)) {
+                rowRef.current?.querySelector<HTMLElement>('input, textarea')?.focus();
+              }
+            }}
+          >
+            {label}
+          </Label>
           {hint && <p className="mt-0.5 max-w-[420px] text-[11px] text-muted-foreground">{hint}</p>}
         </div>
         {control && <div className="shrink-0">{control}</div>}

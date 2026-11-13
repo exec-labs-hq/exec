@@ -2193,12 +2193,6 @@
       "area": "shell"
     },
     {
-      "name": "teach_ask",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
       "name": "teach_begin",
       "scope": "shell",
       "lane": "shell",
@@ -2223,25 +2217,19 @@
       "area": "shell"
     },
     {
-      "name": "teach_open_console",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
       "name": "teach_present",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
     },
     {
-      "name": "teach_set_follow_ups",
+      "name": "teach_snapshot",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
     },
     {
-      "name": "teach_snapshot",
+      "name": "teach_take_lesson",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
@@ -2356,6 +2344,12 @@
     },
     {
       "name": "voice_narrate",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_stop_speaking",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

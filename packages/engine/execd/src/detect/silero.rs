@@ -128,6 +128,12 @@ impl SileroVad {
         matches!(self.phase, Phase::Speaking | Phase::Stopping(_))
     }
 
+    /// Forget whether speech was under way, keeping the model's own state,
+    /// so speech that continues is confirmed again and reported as a start.
+    pub fn restart_debounce(&mut self) {
+        self.phase = Phase::Quiet;
+    }
+
     /// Raw voice decision of the newest processed window (no debounce).
     pub fn last_voiced(&self) -> bool {
         self.last_voiced

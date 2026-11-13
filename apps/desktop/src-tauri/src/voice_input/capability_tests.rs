@@ -1,4 +1,4 @@
-//! Only the Stage may start a window drag; the click-through overlays only listen for scenes.
+//! The click-through overlays only listen for scenes, and no lesson window may start a drag.
 
 use serde_json::Value;
 
@@ -35,14 +35,6 @@ fn grants(cap: &Value, permission: &str) -> bool {
 const DRAG: &str = "core:window:allow-start-dragging";
 
 #[test]
-fn the_stage_can_be_dragged_by_its_header() {
-    let stage = capability("teach-stage.json");
-    assert_eq!(strings(&stage["windows"]), ["teach-stage"]);
-    assert!(grants(&stage, DRAG));
-    assert!(grants(&stage, "core:event:allow-listen"));
-}
-
-#[test]
 fn the_click_through_overlays_only_listen() {
     let overlays = capability("teach.json");
     assert_eq!(strings(&overlays["windows"]), ["teach-overlay-*"]);
@@ -55,11 +47,12 @@ fn the_click_through_overlays_only_listen() {
 }
 
 #[test]
-fn no_lesson_window_other_than_the_stage_may_start_a_drag() {
+fn no_lesson_window_may_start_a_drag() {
     for cap in all_capabilities() {
-        let windows = strings(&cap["windows"]);
-        let lesson = windows.iter().any(|w| w.starts_with("teach-"));
-        if lesson && windows != ["teach-stage"] {
+        let lesson = strings(&cap["windows"])
+            .iter()
+            .any(|w| w.starts_with("teach-"));
+        if lesson {
             assert!(!grants(&cap, DRAG), "{}", cap["identifier"]);
         }
     }

@@ -3,6 +3,7 @@ use crate::loops::schedule::{Schedule, ScheduleState, ALL_WEEKDAYS};
 use crate::loops::LoopSlug;
 use crate::store::runs::RunRecord;
 use crate::store::Store;
+use rusqlite::OptionalExtension;
 
 fn fixture() -> Store {
     let store = Store::open_in_memory().unwrap();
@@ -172,6 +173,20 @@ fn admission_records_missed_occurrences_with_its_current_decision() {
                 Some(run.id),
             ),
         ]
+    );
+    let missed_notice: Option<(String, String, String)> = store
+        .lock_connection()
+        .unwrap()
+        .query_row(
+            "SELECT kind, subject_kind, subject_id FROM notifications WHERE subject_id=?1 AND kind='loops.run.missed'",
+            [&loop_record.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .unwrap();
+    assert_eq!(
+        missed_notice,
+        Some(("loops.run.missed".into(), "loop".into(), loop_record.id))
     );
 }
 

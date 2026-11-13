@@ -20,24 +20,27 @@ impl SessionAuthority {
             self.next_request.fetch_add(1, Ordering::Relaxed)
         );
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        let epoch = {
+        let (target, epoch) = {
             let mut state = lock(&self.state);
-            let Some(_) = state.principal else {
+            let Some((target, controls, epoch)) = state.target() else {
                 return Err(signed_out());
-            };
-            let Some(controls) = state.controls.clone() else {
-                return Err(cloud_unavailable());
             };
             if state.pending.len() >= MAX_PENDING_CREDENTIALS {
                 return Err(cloud_unavailable());
             }
-            let epoch = state.session_epoch;
-            state.pending.insert(request_id.clone(), sender);
+            state.pending.insert(
+                request_id.clone(),
+                Pending {
+                    connection_id: target.clone(),
+                    epoch,
+                    sender,
+                },
+            );
             if !controls.request_credential(request_id.clone(), epoch, MIN_CREDENTIAL_VALIDITY_MS) {
                 state.pending.remove(&request_id);
                 return Err(cloud_unavailable());
             }
-            epoch
+            (target, epoch)
         };
 
         let _pending = PendingCredential {
@@ -57,7 +60,7 @@ impl SessionAuthority {
                 // `epoch` is deliberately captured before the await. A session
                 // switch invalidates pending waiters, but verify again to close
                 // the tiny race between response delivery and API admission.
-                if lock(&self.state).session_epoch != epoch {
+                if !lock(&self.state).is_current(&target, epoch) {
                     return Err(signed_out());
                 }
                 Ok(credential)
@@ -65,6 +68,67 @@ impl SessionAuthority {
             CredentialReply::Available(_) | CredentialReply::Unavailable => {
                 Err(cloud_unavailable())
             }
+        }
+    }
+
+    pub async fn shell_effect(
+        &self,
+        effect: WireShellEffect,
+    ) -> Result<WireShellEffectResult, ServiceError> {
+        let request_id = format!(
+            "shell-effect-{}",
+            self.next_request.fetch_add(1, Ordering::Relaxed)
+        );
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let (target, epoch) = {
+            let mut state = lock(&self.state);
+            let Some((target, controls, epoch)) = state.target() else {
+                return Err(signed_out());
+            };
+            state.pending_effects.insert(
+                request_id.clone(),
+                Pending {
+                    connection_id: target.clone(),
+                    epoch,
+                    sender,
+                },
+            );
+            if !controls.request_shell_effect(request_id.clone(), epoch, effect) {
+                state.pending_effects.remove(&request_id);
+                return Err(shell_effect_unavailable());
+            }
+            (target, epoch)
+        };
+
+        let waited = tokio::time::timeout(SHELL_EFFECT_WAIT, receiver).await;
+        lock(&self.state).pending_effects.remove(&request_id);
+        let result = waited
+            .ok()
+            .and_then(Result::ok)
+            .ok_or_else(shell_effect_unavailable)?;
+        if !lock(&self.state).is_current(&target, epoch) {
+            return Err(signed_out());
+        }
+        Ok(result)
+    }
+
+    pub fn accept_shell_effect(
+        &self,
+        connection_id: &str,
+        request_id: String,
+        session_epoch: u64,
+        result: WireShellEffectResult,
+    ) {
+        let mut state = lock(&self.state);
+        let pinned = state
+            .pending_effects
+            .get(&request_id)
+            .is_some_and(|p| p.connection_id == connection_id && p.epoch == session_epoch);
+        if !pinned || !state.is_current(connection_id, session_epoch) {
+            return;
+        }
+        if let Some(pending) = state.pending_effects.remove(&request_id) {
+            let _ = pending.sender.send(result);
         }
     }
 }

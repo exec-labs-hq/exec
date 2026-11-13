@@ -80,16 +80,43 @@ test('in a narrow window choosing a worker returns to the chat that shows it', a
   expect(focus()).toBe('w-ask');
 });
 
-test('the file list refreshes itself when the chat sees a result, and has no refresh button', async () => {
+test('the file list refreshes itself when the chat sees a result or a draft result becomes saved, and has no refresh button', async () => {
   const list = vi.fn(async () => files);
   await render(props({ inventory: { list } }));
   expect(list).toHaveBeenCalledTimes(1);
   expect(text()).toContain('Report');
   expect([...panel()!.querySelectorAll('button')].some((b) => b.textContent === 'Refresh')).toBe(false);
-  await click('observe');
+  await click('observe-draft');
   expect(list).toHaveBeenCalledTimes(2);
   await click('observe');
-  expect(list).toHaveBeenCalledTimes(2);
+  expect(list).toHaveBeenCalledTimes(3);
+  await click('observe');
+  expect(list).toHaveBeenCalledTimes(3);
+});
+
+test('saving a draft artifact in the split-screen viewer refreshes the file list so closing the viewer no longer shows Draft', async () => {
+  let state: 'draft' | 'saved' = 'draft';
+  const list = vi.fn(async (): Promise<readonly PanelInventoryItem[]> => [
+    { resourceId: 'art-1', kind: 'artifact', title: 'How an RL environment works', state, claim: null },
+  ]);
+  await render(props({
+    inventory: { list },
+    renderViewer: (_entry, context) => (
+      <div data-testid="viewer">
+        <button type="button" onClick={() => { state = 'saved'; void context.lifecycle.artifact.saveDraft('viewer', 'How an RL environment works'); }}>
+          Save artifact
+        </button>
+      </div>
+    ),
+  }));
+  expect(text()).toContain('Draft');
+  await click('How an RL environment worksDraft');
+  expect(viewer()).not.toBeNull();
+  await click('Save artifact');
+  await click('Close viewer');
+  expect(viewer()).toBeNull();
+  expect(text()).toContain('How an RL environment works');
+  expect(text()).not.toContain('Draft');
 });
 
 test('a failed file read says so and offers Try again', async () => {

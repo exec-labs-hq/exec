@@ -1,4 +1,4 @@
-//! Native session publication and principal validation.
+//! Native session frames: publication, the shell declaration, and its replies.
 use crate::services::Services;
 use crate::wire::{ClientTransportFrame, WirePrincipal};
 
@@ -28,6 +28,46 @@ pub(super) fn handle(frame: serde_json::Value, services: &Services, connection_i
             session_epoch,
             principal.map(WirePrincipal::into_verified),
         );
+    }
+}
+
+/// The channel offers credential and shell-effect answers, so it is the shell.
+pub(super) fn declare_responder(services: &Services, connection_id: &str) {
+    services.session.mark_responder(connection_id);
+}
+
+pub(super) fn credential_response(
+    frame: serde_json::Value,
+    services: &Services,
+    connection_id: &str,
+) {
+    if let Ok(ClientTransportFrame::CredentialResponse {
+        request_id,
+        session_epoch,
+        credential,
+        unavailable_code: _,
+    }) = serde_json::from_value(frame)
+    {
+        services
+            .session
+            .accept_credential(connection_id, request_id, session_epoch, credential);
+    }
+}
+
+pub(super) fn shell_effect_response(
+    frame: serde_json::Value,
+    services: &Services,
+    connection_id: &str,
+) {
+    if let Ok(ClientTransportFrame::ShellEffectResponse {
+        request_id,
+        session_epoch,
+        result,
+    }) = serde_json::from_value(frame)
+    {
+        services
+            .session
+            .accept_shell_effect(connection_id, request_id, session_epoch, result);
     }
 }
 

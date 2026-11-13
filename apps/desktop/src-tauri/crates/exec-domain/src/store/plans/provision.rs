@@ -114,6 +114,30 @@ impl Store {
             .map_err(|_| PLANNING_UNAVAILABLE.to_string())
     }
 
+    /// Recover the plan folder of a continuing or resumed Loop Run so `EXEC_PLANNING_DIR` stays bound.
+    pub fn loop_run_plan_artifacts(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+        run_id: &str,
+    ) -> Result<Option<PlanArtifacts>, String> {
+        let Some(status) = self.loop_status(user_id, run_id)? else {
+            return Ok(None);
+        };
+        let Some(plan) = status.plan else {
+            return Ok(None);
+        };
+        let (worktree, _) = self.plan_thread(user_id, thread_id)?;
+        existing(&worktree, &plan.folder)
+            .map(|directory| {
+                directory.map(|path| PlanArtifacts {
+                    worktree_path: worktree.to_string_lossy().into_owned(),
+                    directory: path.to_string_lossy().into_owned(),
+                })
+            })
+            .map_err(|_| PLANNING_UNAVAILABLE.to_string())
+    }
+
     fn recorded_plan_folder(
         &self,
         user_id: &str,

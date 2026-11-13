@@ -14,7 +14,7 @@ use crate::BridgeSlot;
 struct Fixture {
     _app: tauri::App<MockRuntime>,
     console: WebviewWindow<MockRuntime>,
-    stage: WebviewWindow<MockRuntime>,
+    other: WebviewWindow<MockRuntime>,
     root: std::path::PathBuf,
 }
 
@@ -26,6 +26,7 @@ fn fixture(name: &str) -> Fixture {
         .invoke_handler(tauri::generate_handler![
             crate::voice_input::commands::voice_delegation_update,
             crate::voice_input::commands::voice_narrate,
+            crate::voice_input::commands::voice_stop_speaking,
             crate::voice_input::commands::voice_tool_result,
             crate::voice_settings::voice_settings_get,
             crate::voice_settings::voice_settings_set
@@ -37,13 +38,13 @@ fn fixture(name: &str) -> Fixture {
     let console = WebviewWindowBuilder::new(&app, "console", Default::default())
         .build()
         .unwrap();
-    let stage = WebviewWindowBuilder::new(&app, "teach-stage", Default::default())
+    let other = WebviewWindowBuilder::new(&app, "teach-overlay-1", Default::default())
         .build()
         .unwrap();
     Fixture {
         _app: app,
         console,
-        stage,
+        other,
         root,
     }
 }
@@ -68,6 +69,7 @@ fn args(cmd: &str) -> Value {
     match cmd {
         "voice_delegation_update" => json!({"delegation_id": "d", "kind": "say", "text": "hi"}),
         "voice_narrate" => json!({"id": "n", "text": "hello"}),
+        "voice_stop_speaking" => json!({}),
         "voice_tool_result" => json!({"call_id": "c", "output": "{}"}),
         "voice_settings_get" => json!({}),
         _ => json!({"preferences": {"enabled": true, "talkKeys": "command_control",
@@ -75,9 +77,10 @@ fn args(cmd: &str) -> Value {
     }
 }
 
-const COMMANDS: [&str; 5] = [
+const COMMANDS: [&str; 6] = [
     "voice_delegation_update",
     "voice_narrate",
+    "voice_stop_speaking",
     "voice_tool_result",
     "voice_settings_get",
     "voice_settings_set",
@@ -87,10 +90,10 @@ const COMMANDS: [&str; 5] = [
 fn every_voice_command_refuses_a_window_that_is_not_the_console() {
     let f = fixture("refuse");
     for cmd in COMMANDS {
-        let result = call(&f.stage, cmd, args(cmd));
+        let result = call(&f.other, cmd, args(cmd));
         assert!(
             result.is_err(),
-            "{cmd} answered the Stage window: {result:?}"
+            "{cmd} answered a window that is not the Console: {result:?}"
         );
     }
 }
@@ -107,6 +110,6 @@ fn every_voice_command_still_serves_the_console() {
 #[test]
 fn a_refused_settings_write_changes_nothing_on_disk() {
     let f = fixture("no-write");
-    let _ = call(&f.stage, "voice_settings_set", args("voice_settings_set"));
+    let _ = call(&f.other, "voice_settings_set", args("voice_settings_set"));
     assert!(!f.root.join("voice-settings.json").exists());
 }

@@ -1,6 +1,7 @@
 /** Dispatch validated commands without owning process or session lifetime. */
 import type { Runtime, VoiceHostState } from './hostTypes.js';
 import type { HostToVoiceInput, VoiceInputToHost } from './protocol.js';
+import type { TalkKeys } from './talkKeys.js';
 
 export interface CommandPorts {
   bindConversation(active: Runtime, id: string | null, model?: string, voice?: string, spoken?: boolean, force?: boolean): Promise<void>;
@@ -9,6 +10,16 @@ export interface CommandPorts {
   shutdown(active: Runtime): Promise<void>;
   send(message: VoiceInputToHost): void;
   diag(message: string): void;
+  talkKeys: Pick<TalkKeys, 'pressed' | 'released' | 'reset'>;
+}
+
+/**
+ * Muting belongs to the call it was made in. When nothing is using the microphone, the next call
+ * starts unmuted: a mute left over from a finished call, or from a sign-out, would keep the
+ * microphone shut with no call, and so no pill, left to unmute it.
+ */
+function startUnmutedWhenIdle(state: VoiceHostState): void {
+  if (!state.pttHeld && !state.handsfreeLocked && state.liveCallUp === false) state.voiceMuted = false;
 }
 
 export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, message: HostToVoiceInput, ops: CommandPorts): void {
@@ -26,11 +37,13 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       if (message.conversation_id && state.voiceBinding?.conversationId === message.conversation_id) void ops.clearBinding(active);
       return;
     case 'release_voice':
+      ops.talkKeys.reset();
       state.pttHeld = false;
       state.handsfreeLocked = false;
       ops.applyCaptureGate(active);
       return;
     case 'end_call':
+      ops.talkKeys.reset();
       state.pttHeld = false;
       state.handsfreeLocked = false;
       // Retire the session before closing capture can submit a new silence tail.
@@ -38,18 +51,24 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       ops.applyCaptureGate(active);
       return;
     case 'toggle_capture':
+      startUnmutedWhenIdle(state);
       state.pttHeld = !state.pttHeld;
       ops.applyCaptureGate(active);
       return;
     case 'ptt_start':
+      startUnmutedWhenIdle(state);
+      ops.talkKeys.pressed();
       state.pttHeld = true;
       ops.applyCaptureGate(active);
       return;
     case 'ptt_stop':
       state.pttHeld = false;
       ops.applyCaptureGate(active);
+      ops.talkKeys.released();
       return;
     case 'handsfree_start':
+      startUnmutedWhenIdle(state);
+      ops.talkKeys.reset();
       state.handsfreeLocked = true;
       ops.applyCaptureGate(active);
       return;
@@ -58,6 +77,8 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       ops.applyCaptureGate(active);
       return;
     case 'handsfree_toggle':
+      startUnmutedWhenIdle(state);
+      ops.talkKeys.reset();
       state.pttHeld = false;
       state.handsfreeLocked = !state.handsfreeLocked;
       if (!state.handsfreeLocked) void state.liveInput?.endCall();
@@ -66,6 +87,9 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
     case 'barge_in':
       state.voiceSession?.bargeIn();
       state.liveInput?.bargeIn();
+      return;
+    case 'stop_speaking':
+      state.liveInput?.stopSpeaking();
       return;
     case 'set_spoken_replies':
       if (state.voiceBinding && state.voiceBinding.spokenReplies !== message.enabled) {
@@ -91,6 +115,7 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       state.liveInput?.update(message.delegation_id, message.kind, message.text);
       return;
     case 'set_voice_muted':
+      ops.talkKeys.reset();
       state.voiceMuted = message.muted;
       if (state.voiceMuted) {
         state.voiceSession?.bargeIn();

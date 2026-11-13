@@ -76,6 +76,11 @@ export interface BargeInMessage {
   t: 'barge_in';
 }
 
+/** Stop the voice mid-sentence, such as a lesson's stop button. The microphone and the call are untouched. */
+export interface StopSpeakingMessage {
+  t: 'stop_speaking';
+}
+
 export interface SetVoiceMutedMessage {
   t: 'set_voice_muted';
   muted: boolean;
@@ -98,7 +103,7 @@ export interface SetVoiceMessage {
 }
 
 /**
- * Say one lesson line aloud, word for word. `id` names the line; `narration` messages with the same
+ * Say one lesson line aloud, as written. `id` names the line; `narration` messages with the same
  * id report when it is audible and when it is over. Only meaningful while a spoken call is up.
  */
 export interface NarrateMessage {
@@ -147,6 +152,7 @@ export type HostToVoiceInput =
   | HandsfreeStopMessage
   | HandsfreeToggleMessage
   | BargeInMessage
+  | StopSpeakingMessage
   | SetVoiceMutedMessage
   | RetryVoiceMessage
   | SetSpokenRepliesMessage
@@ -160,8 +166,9 @@ export type HostToVoiceInput =
  * What the voice is doing right now. `connected` is a spoken call that is up while nobody is
  * talking and the microphone is closed, so the call stays visible between turns and while muted.
  * `thinking` is a validated turn, or work it asked for, pending with nothing audible yet.
+ * `arming` is the talk keys held with nothing said yet: holding on in silence locks hands-free.
  */
-export type VoiceInputState = 'idle' | 'listening' | 'locked' | 'speaking' | 'thinking' | 'connected' | 'error';
+export type VoiceInputState = 'idle' | 'listening' | 'arming' | 'locked' | 'speaking' | 'thinking' | 'connected' | 'error';
 
 export interface ReadyMessage {
   t: 'ready';
@@ -176,6 +183,8 @@ export interface VoiceSnapshotMessage {
   conversation_id?: string;
   state: VoiceInputState;
   muted: boolean;
+  /** Hands-free is locked, whatever `state` says: the microphone stays open while the voice speaks or works. */
+  hands_free: boolean;
   error?: string;
 }
 
@@ -285,6 +294,16 @@ export interface AuthTokenRequiredMessage {
   observed_generation: number;
 }
 
+/** The person kept talking after letting go of the talk keys, so what they said was not heard. */
+export interface UnheardSpeechMessage {
+  t: 'unheard_speech';
+}
+
+/** A spoken question was sent and nothing has answered it audibly yet: it is being worked on. */
+export interface AwaitingReplyMessage {
+  t: 'awaiting_reply';
+}
+
 export type VoiceInputToHost =
   | ReadyMessage
   | VoiceSnapshotMessage
@@ -298,7 +317,9 @@ export type VoiceInputToHost =
   | LessonStepMessage
   | LessonAbortedMessage
   | FatalMessage
-  | AuthTokenRequiredMessage;
+  | AuthTokenRequiredMessage
+  | UnheardSpeechMessage
+  | AwaitingReplyMessage;
 
 /** Code-generation root.  Runtime frames are one member of either union. */
 export interface VoiceInputProtocolSchema {

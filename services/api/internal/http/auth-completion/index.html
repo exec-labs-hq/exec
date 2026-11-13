@@ -5,16 +5,36 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Continue to Exec</title>
+<link rel="icon" href="/auth/exec-wordmark.png">
 <link rel="stylesheet" href="/auth/exec.css">
 </head>
 <body data-result="success">
+<svg class="bg-grain" aria-hidden="true">
+  <filter id="exec-grain">
+    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/>
+    <feColorMatrix type="matrix" values="0 0 0 0 0.65  0 0 0 0 0.58  0 0 0 0 0.78  0 0 0 0.055 0"/>
+  </filter>
+  <rect width="100%" height="100%" filter="url(#exec-grain)"/>
+</svg>
+<header class="topbar">
+  <div class="brand-mark" aria-label="Exec">
+    <svg viewBox="0 0 34 25" aria-hidden="true">
+      <rect fill="#ededed" width="34" height="25" rx="12.5"/>
+      <g fill="#07050b" stroke="#07050b">
+        <line x1="10" y1="12.5" x2="24" y2="12.5" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="10" cy="12.5" r="3" stroke="none"/>
+        <circle cx="24" cy="12.5" r="3" stroke="none"/>
+      </g>
+    </svg>
+  </div>
+</header>
 <main>
-<div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
-<div class="copy">
-  <h1>You're signed in</h1>
-  <p id="status">Exec is ready. You can safely close this tab.</p>
-</div>
-<a id="open" href="exec://auth/continue">Open Exec</a>
+  <div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
+  <div class="copy">
+    <h1>You're signed in</h1>
+    <p id="status">Exec is ready in the desktop app. You can close this tab.</p>
+  </div>
+  <a id="open" href="exec://auth/continue">Open the desktop app</a>
 </main>
 </body>
 </html>

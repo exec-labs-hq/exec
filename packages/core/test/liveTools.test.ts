@@ -5,8 +5,11 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIVE_INSTRUCTIONS } from '../src/voice/live/instructions.js';
-import { CONSOLE_TOOLS, EXPLAIN, LIVE_TOOLS, START_TASK, TASK_STATUS } from '../src/voice/live/tools.js';
+import { DEFAULT_VOICE } from '../src/voice/characters.js';
+import { liveInstructions } from '../src/voice/live/instructions.js';
+
+const LIVE_INSTRUCTIONS = liveInstructions(DEFAULT_VOICE);
+import { CHOOSE_AGENT, CONSOLE_TOOLS, CREATE_LOOP, EXPLAIN, LIVE_TOOLS, START_TASK, TASK_STATUS } from '../src/voice/live/tools.js';
 
 // Mirrors services/api/internal/voicelive/start.go.
 const MAX_TOOLS = 12;
@@ -35,6 +38,12 @@ test('every function is handled by exactly one side: the host runs start_task, t
 test('the lesson tool tells the model that text is centered on its point, so it keeps long text off the edges', () => {
   const explain = LIVE_TOOLS.find((tool) => tool.name === EXPLAIN);
   assert.match(explain!.description, /centered on its `at` point/);
+});
+
+test('the lesson tool asks for spoken, tutor-like lines and arrows that never cross words', () => {
+  const explain = LIVE_TOOLS.find((tool) => tool.name === EXPLAIN)!;
+  assert.match(explain.description, /warm, patient tutor/);
+  assert.match(explain.description, /never through words/);
 });
 
 test('the voice is not scripted to say an acknowledgement, because it then says it without handing the work over', () => {
@@ -91,4 +100,22 @@ test('task_status also answers about earlier work, and can be narrowed to the ta
   assert.match(LIVE_INSTRUCTIONS, /earlier|before/i);
   assert.match(LIVE_INSTRUCTIONS, /several tasks|which one/i);
   assert.match(status.description, /ok.*false|unavailable/i, 'the model knows what to say when status cannot be read');
+});
+
+test('create_loop is offered for spoken Loop creation and kept separate from one-off start_task', () => {
+  const create = LIVE_TOOLS.find((tool) => tool.name === CREATE_LOOP)!;
+  assert.ok(create, 'create_loop is offered');
+  assert.equal(CONSOLE_TOOLS.has(CREATE_LOOP), true, 'the desktop answers create_loop');
+  assert.match(create.description, /schedule|recurring|Loop/i);
+  const start = LIVE_TOOLS.find((tool) => tool.name === START_TASK)!;
+  assert.match(start.description, /create_loop/);
+  assert.match(LIVE_INSTRUCTIONS, /creating a Loop/i);
+});
+
+test('choose_agent takes an effort level, and every field is optional so "set effort to high" is one call', () => {
+  const choose = LIVE_TOOLS.find((tool) => tool.name === CHOOSE_AGENT)!;
+  const parameters = choose.parameters as { properties: Record<string, unknown>; required: string[] };
+  assert.deepEqual(Object.keys(parameters.properties).sort(), ['agent', 'effort', 'model']);
+  assert.deepEqual(parameters.required, []);
+  assert.match(choose.description, /effort/i);
 });

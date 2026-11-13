@@ -36,8 +36,93 @@ function hasWeekday(mask: number, index: number): boolean {
   return (mask & (1 << index)) !== 0;
 }
 
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function zoneFormatter(timezone: string): Intl.DateTimeFormat | null {
+  const cached = FORMATTERS.get(timezone);
+  if (cached) return cached;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    FORMATTERS.set(timezone, formatter);
+    return formatter;
+  } catch {
+    return null;
+  }
+}
+
+function zonedParts(
+  ms: number,
+  formatter: Intl.DateTimeFormat,
+): { year: number; month: number; day: number; hour: number; minute: number; second: number } {
+  let year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+  for (const part of formatter.formatToParts(new Date(ms))) {
+    if (part.type === 'year') year = Number(part.value);
+    else if (part.type === 'month') month = Number(part.value);
+    else if (part.type === 'day') day = Number(part.value);
+    else if (part.type === 'hour') hour = Number(part.value) % 24;
+    else if (part.type === 'minute') minute = Number(part.value);
+    else if (part.type === 'second') second = Number(part.value);
+  }
+  return { year, month, day, hour, minute, second };
+}
+
+function addUtcDays(
+  year: number,
+  month: number,
+  day: number,
+  offset: number,
+): { year: number; month: number; day: number; weekday: number } {
+  const d = new Date(Date.UTC(year, month - 1, day + offset));
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    weekday: (d.getUTCDay() + 6) % 7,
+  };
+}
+
+function instantOn(
+  formatter: Intl.DateTimeFormat,
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number,
+): Date | null {
+  const guess = Date.UTC(year, month - 1, day, hours, minutes, 0, 0);
+  const offsetAt = (probe: number): number => {
+    const p = zonedParts(probe, formatter);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(probe / 1000) * 1000;
+  };
+  const candidates = [
+    guess - offsetAt(guess - 6 * 3_600_000),
+    guess - offsetAt(guess),
+    guess - offsetAt(guess + 6 * 3_600_000),
+  ].sort((a, b) => a - b);
+  for (const ms of candidates) {
+    const p = zonedParts(ms, formatter);
+    if (p.year === year && p.month === month && p.day === day && p.hour === hours && p.minute === minutes && p.second === 0) {
+      return new Date(ms);
+    }
+  }
+  return null;
+}
+
 export function occursOn(schedule: LoopSchedule, date: Date): boolean {
-  return hasWeekday(schedule.weekdays, weekdayIndex(date));
+  const formatter = zoneFormatter(schedule.timezone);
+  if (!formatter) return hasWeekday(schedule.weekdays, weekdayIndex(date));
+  const parts = zonedParts(date.getTime(), formatter);
+  const { weekday } = addUtcDays(parts.year, parts.month, parts.day, 0);
+  return hasWeekday(schedule.weekdays, weekday);
 }
 
 export function parseLocalTime(
@@ -61,23 +146,28 @@ export function spokenTime(localTime: string): string {
   return at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
-/** The next few occurrences after `from`, in the reader's own timezone. */
+/** The next few occurrences after `from`, resolved in `schedule.timezone`. */
 export function nextOccurrences(
   schedule: LoopSchedule,
   count = 1,
   from: Date = new Date(),
 ): Date[] {
-  const times = schedule.times.map(parseLocalTime);
-  if (times.length === 0 || times.some((time) => !time) || schedule.weekdays === 0) return [];
+  const parsed = schedule.times.map(parseLocalTime);
+  if (parsed.length === 0 || parsed.some((time) => !time) || schedule.weekdays === 0) return [];
+  const formatter = zoneFormatter(schedule.timezone);
+  if (!formatter) return [];
+  const times = (parsed as Array<{ hours: number; minutes: number }>)
+    .slice()
+    .sort((a, b) => a.hours * 60 + a.minutes - (b.hours * 60 + b.minutes));
+  const start = zonedParts(from.getTime(), formatter);
   const found: Date[] = [];
   for (let offset = 0; offset <= 14 && found.length < count; offset += 1) {
+    const date = addUtcDays(start.year, start.month, start.day, offset);
+    if (!hasWeekday(schedule.weekdays, date.weekday)) continue;
     for (const time of times) {
-      if (!time || found.length >= count) continue;
-      const candidate = new Date(from);
-      candidate.setDate(from.getDate() + offset);
-      candidate.setHours(time.hours, time.minutes, 0, 0);
-      if (candidate.getTime() <= from.getTime()) continue;
-      if (!occursOn(schedule, candidate)) continue;
+      if (found.length >= count) break;
+      const candidate = instantOn(formatter, date.year, date.month, date.day, time.hours, time.minutes);
+      if (!candidate || candidate.getTime() <= from.getTime()) continue;
       found.push(candidate);
     }
   }

@@ -1,5 +1,6 @@
 //! Recurring Loop definition mutations.
 
+use exec_domain::event_sink::{EventScope, EventSink};
 use exec_domain::loops::schedule::{Schedule, ScheduleState};
 use exec_domain::loops::settings::LoopSettings;
 use exec_domain::reliability::ServiceError;
@@ -45,6 +46,11 @@ fn create(
         })
         .map_err(schedule_error)?;
     services.loop_runtime.wake();
+    services.events.publish(
+        EventScope::Everyone,
+        "exec://loops-changed",
+        serde_json::Value::Null,
+    );
     to_json(&schedule)
 }
 
@@ -71,6 +77,11 @@ fn update(
         })
         .map_err(schedule_error)?;
     services.loop_runtime.wake();
+    services.events.publish(
+        EventScope::Everyone,
+        "exec://loops-changed",
+        serde_json::Value::Null,
+    );
     to_json(&schedule)
 }
 
@@ -88,7 +99,9 @@ fn schedule_error(error: String) -> ServiceError {
         | "The selected plan is unavailable."
         | "Loop schedule duration is not valid."
         | "Schedule clock is invalid."
-        | "Schedule has no future occurrence." => {
+        | "Schedule has no future occurrence."
+        | "schedule is not valid"
+        | "schedule timezone is not recognized" => {
             invalid_request("That Loop schedule is not valid.")
         }
         _ => storage_error(error),
@@ -174,6 +187,18 @@ mod tests {
                 "lane": "done"
             }))
             .is_err()
+        );
+    }
+
+    #[test]
+    fn malformed_schedule_and_unknown_timezone_map_to_invalid_request() {
+        assert_eq!(
+            super::schedule_error("schedule is not valid".into()).code,
+            "invalid_request"
+        );
+        assert_eq!(
+            super::schedule_error("schedule timezone is not recognized".into()).code,
+            "invalid_request"
         );
     }
 }

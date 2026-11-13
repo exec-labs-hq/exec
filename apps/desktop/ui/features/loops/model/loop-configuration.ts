@@ -2,7 +2,7 @@ import type { Repository } from '../../../entities/workspace/model/workspace.js'
 import { defaultLoopSettings, ALL_WEEKDAYS, MAX_TIMES_PER_DAY, type LoopSettings, type LoopSchedule, type LoopView } from './contracts.js';
 import { hasWeekday } from './loop-presentation.js';
 import { parseLocalTime } from './schedule-preview.js';
-
+import { normalizeTimes } from './schedule-times.js';
 /** Seconds kept free between the end of one pursuit and the next time. */
 const PURSUIT_MARGIN_SECONDS = 600;
 
@@ -79,7 +79,7 @@ export function toScheduleDefinition(draft: LoopDraft): {
     repositoryId: draft.projectId,
     name: draft.name.trim(),
     goal: draft.goal.trim(),
-    schedule: draft.scheduled === false ? null : draft.schedule,
+    schedule: draft.scheduled === false ? null : { ...draft.schedule, times: normalizeTimes(draft.schedule.times) },
     timeLimitSeconds: draft.timeLimitSeconds,
     settings: draft.settings ?? defaultLoopSettings(),
     planRef: draft.planRef ?? null,
@@ -121,10 +121,11 @@ export function draftProblem(draft: LoopDraft): string | null {
   if (times.some((time, index) => index > 0 && times[index - 1]! >= time)) {
     return 'List the times from earliest to latest, each once.';
   }
-  if (
-    draft.timeLimitSeconds + PURSUIT_MARGIN_SECONDS >
-    shortestIntervalSeconds(draft.schedule.weekdays, times)
-  ) {
+  const interval = shortestIntervalSeconds(draft.schedule.weekdays, times);
+  if (interval < 60 + PURSUIT_MARGIN_SECONDS) {
+    return 'Space scheduled times at least 15 minutes apart so each pursuit has time to run.';
+  }
+  if (draft.timeLimitSeconds + PURSUIT_MARGIN_SECONDS > interval) {
     return 'Shorten the time limit so a scheduled execution finishes before the next one is due.';
   }
   return budgetProblem;
@@ -132,7 +133,10 @@ export function draftProblem(draft: LoopDraft): string | null {
 
 export function budgetMaximum(draft: LoopDraft): number {
   if (draft.scheduled === false) return 28_800;
-  return Math.max(0, Math.min(28_800, Math.floor((shortestIntervalSeconds(draft.schedule.weekdays, draft.schedule.times) - PURSUIT_MARGIN_SECONDS) / 300) * 300));
+  const available = shortestIntervalSeconds(draft.schedule.weekdays, normalizeTimes(draft.schedule.times)) - PURSUIT_MARGIN_SECONDS;
+  if (available < 60) return 0;
+  if (available < 300) return Math.floor(available / 60) * 60;
+  return Math.min(28_800, Math.floor(available / 300) * 300);
 }
 export function budgetChoices(draft: LoopDraft): number[] {
   const maximum = budgetMaximum(draft);

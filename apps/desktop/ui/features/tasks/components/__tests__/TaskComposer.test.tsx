@@ -39,7 +39,7 @@ test('a task forwards the Talk to Baymax button to its composer', async () => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div');
   const root = createRoot(host);
-  const voice = { live: false, onToggle: vi.fn() };
+  const voice = { live: false, onToggle: vi.fn(), labels: { talk: 'Talk to Baymax', end: 'End Baymax call' } };
   try {
     await act(async () => root.render(
       <TaskComposer

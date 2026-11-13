@@ -98,6 +98,10 @@ pub enum ClientTransportFrame {
         session_epoch: u64,
         result: WireShellEffectResult,
     },
+    /// Declares that this native client answers credential and shell-effect
+    /// requests. It is a separate frame, not an `Auth` field, so an older execd
+    /// that still owns the socket ignores it instead of refusing the handshake.
+    ShellResponder,
     /// The native shell's agent tools, sent once per connection. execd lists
     /// them to agents and routes their calls back here (`crate::mcp`).
     ToolCatalog {

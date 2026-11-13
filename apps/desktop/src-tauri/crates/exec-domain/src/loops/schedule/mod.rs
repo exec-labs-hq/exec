@@ -19,6 +19,8 @@ pub type PassOutcome = Result<(), &'static str>;
 #[cfg(test)]
 mod runtime_characterization_tests;
 #[cfg(test)]
+mod scheduler_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod workspace_boundary_tests;

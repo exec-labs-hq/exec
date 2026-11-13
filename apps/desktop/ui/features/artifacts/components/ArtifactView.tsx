@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
 import { LoadingIndicator } from '../../../components/LoadingIndicator.js';
 import { useThemeMode } from '../../../components/AppTheme.js';
@@ -13,6 +13,7 @@ import { ArtifactFileViewer } from './ArtifactFileViewer.js';
 import { ArtifactOpenPicker } from './ArtifactOpenPicker.js';
 import { ArtifactPage } from './ArtifactPage.js';
 import { ArtifactStatusStrip } from './ArtifactStatusStrip.js';
+import { BOARD_FILE, SavedLesson } from '../../teaching/public.js';
 
 /**
  * The built-in Artifacts tab: a toolbar over the artifact's live page, which runs in its own
@@ -68,7 +69,10 @@ export function ArtifactView({
   const versions = snapshot?.versions ?? [];
   const loadedVersionId = snapshot?.servedVersionId ?? null;
   const historical = isHistoricalVersion(loadedVersionId, versions);
-  const isEmpty = session.status === 'ready' && !hasContent;
+  // An Explanation is a lesson: it is shown on its Board, not as a page.
+  const lesson = session.status === 'ready' && snapshot?.kind === 'explanation';
+  const loadLesson = useCallback(() => session.readFile(BOARD_FILE), [session.readFile]);
+  const isEmpty = session.status === 'ready' && !hasContent && !lesson;
   const openPicker = onOpenArtifact ? () => setPickerOpen(true) : undefined;
 
   const readOnly = tab.readOnly === true;
@@ -141,6 +145,11 @@ export function ArtifactView({
         </div>
       )}
       {isEmpty && <ArtifactEmptyState onOpenPicker={openPicker} onCompose={onCompose} />}
+      {lesson && snapshot && (
+        <div className="min-h-0 flex-1">
+          <SavedLesson key={snapshot.servedVersionId ?? snapshot.artifactId} lessonId={snapshot.artifactId} title={snapshot.title} load={loadLesson} />
+        </div>
+      )}
       {hasContent && snapshot && selectedFile && (
         <ArtifactFileViewer folder={snapshot.folder} path={selectedFile} readFile={session.readFile} onClose={() => setSelectedFile(null)} />
       )}

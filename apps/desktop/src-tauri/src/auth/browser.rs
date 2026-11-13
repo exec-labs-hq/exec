@@ -85,6 +85,7 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
                 let target = first_line.and_then(request_target);
                 let request = target.and_then(loopback_request);
 
+                let session_payload: Vec<u8>;
                 let (status, content_type, body): (&str, &str, &[u8]) = match request {
                     Some(LoopbackRequest::Callback(url)) => match receive_callback(&app, &url) {
                         Ok(()) => (
@@ -103,11 +104,25 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
                         }
                     },
                     Some(LoopbackRequest::Continue) => {
+                        let is_session = raw_text.contains("X-Exec-Action: session")
+                            || raw_text.contains("x-exec-action: session");
                         let is_action = raw_text.contains("X-Exec-Action: open")
                             || raw_text.contains("x-exec-action: open")
-                            || (!raw_text.contains("text/html")
+                            || (!is_session
+                                && !raw_text.contains("text/html")
                                 && raw_text.contains("sec-fetch-dest: empty"));
-                        if is_action {
+                        if is_session {
+                            session_payload = serde_json::json!({
+                                "email": current_user_email(&app),
+                            })
+                            .to_string()
+                            .into_bytes();
+                            (
+                                "200 OK",
+                                "application/json; charset=utf-8",
+                                session_payload.as_slice(),
+                            )
+                        } else if is_action {
                             foreground_active_window(&app);
                             ("204 No Content", "text/plain; charset=utf-8", b"")
                         } else {
@@ -183,6 +198,13 @@ fn foreground_auth_window(app: &AppHandle) {
         let _ = auth.show();
         let _ = auth.set_focus();
     }
+}
+
+fn current_user_email(app: &AppHandle) -> Option<String> {
+    app.try_state::<Arc<AuthService>>()?
+        .public_user()
+        .map(|user| user.email)
+        .filter(|email| !email.trim().is_empty())
 }
 
 /// Bring the app's current primary window forward when the user returns from the

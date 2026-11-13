@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
 import { budgetMaximum, draftProblem, type LoopConfigurationProps, type LoopDraft } from '../model/loop-configuration.js';
-import { NARROW_COLUMN, LoopsHeader } from './LoopSurfaceLayout.js';
+import { LoopBackButton, LoopsHeader, NARROW_COLUMN } from './LoopSurfaceLayout.js';
 import { LoopConfigurationDefinition } from './LoopConfigurationDefinition.js';
 import { LoopConfigurationPolicy } from './LoopConfigurationPolicy.js';
 import { LoopSchedulePicker } from './LoopSchedulePicker.js';
@@ -38,9 +38,9 @@ export function LoopConfigurationForm({
   const options = useLoopConfigurationOptions(draft, editing, update);
 
   return (
-    <div className={`${NARROW_COLUMN} ${presentation === 'drawer' ? 'py-6' : ''}`}>
+    <div className={`${NARROW_COLUMN} flex flex-col gap-2 ${presentation === 'drawer' ? 'py-6' : ''}`}>
+      <LoopBackButton label="Loops" onClick={onCancel} />
       <LoopsHeader
-        eyebrow={<><button type="button" className="rounded-sm outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground" onClick={onCancel}>Loops</button><span aria-hidden="true" className="text-muted-foreground/50">/</span><span>{heading}</span></>}
         title={heading}
         subtitle="Choose the goal, agent, plan, and limits."
       />

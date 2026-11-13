@@ -12,6 +12,7 @@ import { useLessonPlayer } from '../../../../features/teaching/public.js';
 import { isLiveVoiceState, useVoiceTools, useVoiceTranscriptDelivery } from '../../../../features/voice/public.js';
 import { getHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
+import { openExecConsole } from '../../../../platform/tauri/voice.js';
 import type { HomeLoopDraft } from '../../../../features/home/public.js';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
@@ -101,21 +102,12 @@ export function useConsoleComposerRuntime({
   const voice = useConsoleVoiceDestination({
     terminalDelivery,
     conversation,
-    project: { ensure: ensureHarnessSession, startInThread: startBackgroundChat, submit: submitHarnessText, resume: conversation.resumeManagedConversation },
+    project: { ensure: ensureHarnessSession, startInThread: startBackgroundChat, submit: submitHarnessText },
     root,
-    tasks: { ensure: taskHarness.ensureTaskHarnessSession, ensureOwned: taskHarness.ensureOwnedTaskHarnessSession, submit: taskHarness.submitTaskHarnessText },
+    tasks: { ensure: taskHarness.ensureTaskHarnessSession, submit: taskHarness.submitTaskHarnessText },
     workspace,
   });
   const lesson = useLessonPlayer(isLiveVoiceState(root.voice.status.sessionState));
-  useVoiceTools({
-    destination: voice.destination,
-    projects: voice.projects,
-    agentPick: voice.agentPick,
-    chooseDestination: voice.chooseDestination,
-    chooseAgent: voice.chooseAgent,
-    teaching: lesson.teaching,
-    ownerConversationId: voice.ownerConversationId,
-  });
   const onOpenConversation = useCallback(async (conversationId: string | null): Promise<boolean> => {
     const intent = shell.captureExplicitThreadAction();
     if (!conversationId) { root.setRouteDirect('live'); return true; }
@@ -139,13 +131,30 @@ export function useConsoleComposerRuntime({
   const delivery = useVoiceTranscriptDelivery({
     callLive: isLiveVoiceState(root.voice.status.sessionState),
     admit: voice.admit,
-    admitToConversation: voice.admitToConversation,
     composerOwnerTab: conversation.composerOwnerTab,
     ensureHarnessSession,
     teaching: lesson.teaching,
     onOpenConversation,
     setComposerSendFailure: conversation.setComposerSendFailure,
     submitHarnessText,
+  });
+  useVoiceTools({
+    destination: voice.destination,
+    projects: voice.projects,
+    agentPick: voice.agentPick,
+    chooseDestination: voice.chooseDestination,
+    chooseAgent: voice.chooseAgent,
+    pickAgent: voice.pickAgent,
+    loadModels: voice.loadModels,
+    teaching: lesson.teaching,
+    ownerConversationId: voice.ownerConversationId,
+    showRoute: openExecConsole,
+    showLatestTask: () => {
+      if (!delivery.openRequest()) return false;
+      void openExecConsole().catch(() => undefined);
+      return true;
+    },
+    stopRequest: delivery.stopRequest,
   });
   const activeFileTab = root.routeState.isLive
     ? isFileTab(workspace.activeWorkspaceTab)

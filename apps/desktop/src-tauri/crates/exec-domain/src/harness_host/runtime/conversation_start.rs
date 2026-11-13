@@ -1,6 +1,8 @@
 //! Shared startup for an already persisted managed conversation.
 
-use super::conversation_planning::{provision_planning_environment, recover_planning_environment};
+use super::conversation_planning::{
+    provision_planning_environment, recover_loop_planning_environment, recover_planning_environment,
+};
 use super::*;
 use crate::store::mcp_capabilities::CapabilityGrant;
 
@@ -112,7 +114,15 @@ async fn start_bound_inner(
                 ),
             }
         }
-        None => None,
+        None => match capability
+            .as_ref()
+            .and_then(|grant| grant.run_id.as_deref())
+        {
+            Some(run_id) => {
+                recover_loop_planning_environment(&runtime, &user_id, &thread_id, run_id).await?
+            }
+            None => None,
+        },
     };
 
     let explicit_grant = capability.is_some();

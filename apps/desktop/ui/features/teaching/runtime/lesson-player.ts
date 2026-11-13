@@ -3,7 +3,8 @@
  *
  * Why: the agent sends steps as it thinks; the person should hear one sentence at a time, with the
  * drawing arriving as it is said, and nothing talking over anything else. This is the one place
- * that order is decided. The voice, the windows and the shell are ports, so every rule here tests
+ * that order is decided. Once a sentence is being heard, the next one is asked for straight away,
+ * so the voice runs on without a pause (waiting for each to end left ~3 s of silence between them). The voice, the windows and the shell are ports, so every rule here tests
  * without a screen, a microphone or a clock.
  * How it fits: `useLessonPlayer` connects the ports to the app. Steps and the end arrive from the
  * agent's tools; the Console calls `begin` when it hands a spoken request to a conversation and
@@ -15,11 +16,12 @@
 import type { LessonEndEvent, LessonStepEvent, PresentRequest } from '../../../platform/tauri/teach.js';
 import type { NarrationPhase } from '../../../platform/tauri/event-contract.js';
 import { estimateSayMs } from '../model/estimate.js';
+import { deferred, NarrationLines, type NarratedLine } from './narration-lines.js';
 
 export interface PlayerPorts {
   /** Ask the voice to say a line. Its progress arrives through `onNarration`. */
   narrate(id: string, text: string): Promise<void>;
-  /** Cut off any ongoing speech when a lesson is stopped. */
+  /** Cut off any ongoing speech when the person stops a lesson. Never touches their microphone. */
   interrupt?(): void;
   onNarration(handler: (id: string, phase: NarrationPhase) => void): () => void;
   present(request: PresentRequest): Promise<boolean>;
@@ -64,11 +66,15 @@ interface Session {
   waiters: Array<() => void>;
   /** Wakes every wait in progress when the lesson is stopped. */
   aborts: Array<() => void>;
+  /** A line is being heard right now, so the next one may be asked for. */
+  speaking: boolean;
+  /** The next step, already asked for while the one before it was being said. */
+  ahead: { event: LessonStepEvent; line: NarratedLine } | null;
 }
 
 export class LessonPlayer {
   private session: Session | null = null;
-  private lines = new Set<(id: string, phase: NarrationPhase) => void>();
+  private readonly lines = new NarrationLines();
   /** The grant being given right now. Whatever ends or replaces it first takes the grant back. */
   private granting: { id: string; cancelled: 'ended' | 'replaced' | null } | null = null;
 
@@ -84,7 +90,7 @@ export class LessonPlayer {
    * one player and whatever lesson it was given, and only ever listens once at a time.
    */
   connect(): () => void {
-    return this.ports.onNarration((id, phase) => this.lines.forEach((line) => line(id, phase)));
+    return this.ports.onNarration((id, phase) => this.lines.hear(id, phase));
   }
 
   /** A spoken request was handed to `conversationId`: its agent may now teach. */
@@ -106,7 +112,7 @@ export class LessonPlayer {
     if (granting.cancelled === 'replaced') return;
     this.session = {
       conversationId, lessonId: null, title: null, queue: [], total: 0,
-      closed: false, playing: false, stopped: false, finished: false, waiters: [], aborts: [],
+      closed: false, playing: false, stopped: false, finished: false, waiters: [], aborts: [], speaking: false, ahead: null,
     };
   }
 
@@ -119,6 +125,7 @@ export class LessonPlayer {
     session.title ??= event.title;
     session.total = Math.max(session.total, event.index + 1);
     session.queue.push(event);
+    this.sayAhead(session);
     void this.drain(session);
   }
 
@@ -176,13 +183,18 @@ export class LessonPlayer {
     return new Promise((resolve) => session.waiters.push(resolve));
   }
 
-  /** The person stopped it: stop speaking, fade the marks, and tell the agent. */
-  async stop(): Promise<void> {
+  /**
+   * The lesson is stopped: fade the marks and tell the agent. When the person stopped it, the voice
+   * is cut off too; when they spoke over it, it has already stopped and their turn must be left alone.
+   */
+  async stop(cutVoice = true): Promise<void> {
     const session = this.session;
     if (!session || session.stopped) return;
     session.stopped = true;
     session.queue = [];
-    this.ports.interrupt?.();
+    session.ahead?.line.dispose();
+    session.ahead = null;
+    if (cutVoice) this.ports.interrupt?.();
     for (const abort of session.aborts.splice(0)) abort();
     this.release(session);
     this.onProgress(null);
@@ -234,41 +246,43 @@ export class LessonPlayer {
   }
 
   private async play(session: Session, event: LessonStepEvent): Promise<void> {
-    const id = `${event.lessonId}:${event.index}`;
-    const started = deferred<void>();
-    const ended = deferred<NarrationPhase>();
-    const listener = (lineId: string, next: NarrationPhase): void => {
-      if (lineId !== id) return;
-      started.resolve();
-      if (next !== 'started') ended.resolve(next);
-    };
-    this.lines.add(listener);
+    const line = session.ahead?.event === event ? session.ahead.line : this.say(event);
+    if (session.ahead?.event === event) session.ahead = null;
     try {
       const total = Math.max(session.total, event.index + 1);
       this.onProgress({ step: event.index + 1, total });
-      await this.ports.narrate(id, event.step.say).catch(() => {
-        started.resolve();
-        ended.resolve('skipped');
-      });
-      await this.within(session, started.promise, this.timing.startGuardMs);
+      const audible = await this.within(session, line.started, this.timing.startGuardMs);
       if (session.stopped) return;
       const sayMs = estimateSayMs(event.step.say);
       // A line that never became audible is still shown, as a caption, at the pace it would be said.
       await this.ports.present({
-        conversationId: session.conversationId,
-        lessonId: event.lessonId,
-        index: event.index,
-        total,
-        title: session.title,
-        startedAt: this.ports.now(),
-        sayMs,
+        conversationId: session.conversationId, lessonId: event.lessonId, index: event.index, total,
+        title: session.title, startedAt: this.ports.now(), sayMs,
       }).catch(() => false);
-      const outcome = await this.within(session, ended.promise, sayMs + this.timing.endGuardMs);
+      session.speaking = audible === true;
+      this.sayAhead(session);
+      const outcome = await this.within(session, line.ended, sayMs + this.timing.endGuardMs);
+      session.speaking = false;
       if (outcome === 'skipped') await this.within(session, deferred<never>().promise, sayMs);
-      else if (outcome === 'interrupted') await this.stop();
+      else if (outcome === 'interrupted') await this.stop(false);
     } finally {
-      this.lines.delete(listener);
+      session.speaking = false;
+      line.dispose();
     }
+  }
+
+  /** Ask the voice for a step's line, listening for it from now on. */
+  private say(event: LessonStepEvent): NarratedLine {
+    const line = this.lines.listen(`${event.lessonId}:${event.index}`);
+    void this.ports.narrate(line.id, event.step.say).catch(() => line.fail());
+    return line;
+  }
+
+  /** While a line is being heard, ask for the next one so it follows with no pause. Only one ahead. */
+  private sayAhead(session: Session): void {
+    const next = session.queue[0];
+    if (!session.speaking || session.ahead !== null || session.stopped || next === undefined) return;
+    session.ahead = { event: next, line: this.say(next) };
   }
 
   /** `promise`'s value, or `'timeout'` after `ms`, or `'stopped'` the moment the person stops the lesson. */
@@ -283,15 +297,4 @@ export class LessonPlayer {
       session.aborts.push(() => settle('stopped'));
     });
   }
-}
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve(value: T): void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
 }

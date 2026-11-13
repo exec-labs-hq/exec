@@ -61,18 +61,12 @@ test('in a browser preview nothing is sent and nothing is listened to', async ()
   expect(mocks.listen).not.toHaveBeenCalled();
 });
 
-test('synthetic lesson grant keys retain exact chat ownership and correlate successful handoff', async () => {
+test('a synthetic lesson grant key names the chat that owns the lesson', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeFinite.mockResolvedValue(undefined);
   const teach = await import('../teach.js');
   await teach.teachBegin('voice-lesson:call-1', 'owned-chat');
-  await teach.teachSetFollowUps(['Why?'], 'voice-lesson:call-1');
-  await teach.teachOpenConsole();
-  await teach.teachCompleteHandoff(19);
   expect(mocks.invokeFinite.mock.calls).toEqual([
     ['teach_begin', { conversation_id: 'voice-lesson:call-1', owner_conversation_id: 'owned-chat' }],
-    ['teach_set_follow_ups', { follow_ups: ['Why?'], conversation_id: 'voice-lesson:call-1' }],
-    ['teach_open_console'],
-    ['teach_open_console', { completed_handoff: 19 }],
   ]);
 });

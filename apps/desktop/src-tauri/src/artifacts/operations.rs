@@ -23,6 +23,7 @@ pub(crate) use super::operations_lifecycle::{
 #[cfg(test)]
 pub(crate) use super::operations_write::{patch_artifact_file, write_artifact_files};
 pub(crate) use super::operations_write::{restore_version, FilePatchEdit};
+pub(crate) use super::operations_write::{write_artifact_files_for_id, EditRequest};
 
 /// Bytes an agent may read in one call, so a tool result cannot flood its context.
 pub(crate) const MAX_AGENT_READ_BYTES: usize = 256 * 1024;

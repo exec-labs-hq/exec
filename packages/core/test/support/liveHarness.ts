@@ -48,6 +48,10 @@ export function pcm(level: number, ms = 100): Buffer {
 export const heard = (delta: string, start: number) => ({
   type: 'session.input_transcript.delta', delta, start_ms: start, end_ms: start + 200,
 });
+/** What the voice says, as the service transcribes it: the text arrives before the sound. */
+export const said = (delta: string, start: number) => ({
+  type: 'session.output_transcript.delta', delta, start_ms: start, end_ms: start + 200,
+});
 export const asks = (id: string, offset: number) => ({
   type: 'session.delegation.created', offset_ms: offset, delegation: { id, target: 'client' },
 });

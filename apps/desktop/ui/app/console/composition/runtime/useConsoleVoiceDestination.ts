@@ -4,11 +4,9 @@ import { useReadyHarnesses } from '../../../../features/agents/public.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
 import { rememberedHarnessModels } from '../../../../features/conversations/harness-catalog-public.js';
 import { currentModelEffort } from '../../../../features/conversations/model-effort-public.js';
-import { projectOptions, useVoiceAdmission, useVoiceDestination, withBrief } from '../../../../features/voice/public.js';
+import { projectOptions, useVoiceAdmission, useVoiceDestination } from '../../../../features/voice/public.js';
 import type { AgentChoice } from '../../../../features/voice/public.js';
 import type { SessionTargetRequest } from '../../../../features/conversations/session-target-public.js';
-import type { VoiceAdmission } from '../../../../features/voice/public.js';
-import { resolveVoiceConversation } from './voice-conversation-owner.js';
 import { getHarnessModels, getRepositoryHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
 import { voiceProjectAgentGet } from '../../../../platform/tauri/voice-project-agent.js';
 import { recordRepositoryUserNavigation } from '../../../../platform/tauri/projects/navigation.js';
@@ -32,12 +30,10 @@ interface Input<Ready extends SessionReady> {
     /** A new chat in another project's worktree, added to the tabs without opening it. */
     startInThread: (threadId: string, harnessId: string, modelId: string | null) => Promise<Ready>;
     submit: Send<Ready>;
-    resume: (conversationId: string) => Promise<Ready>;
   };
   root: ReturnType<typeof useConsoleRootState>;
   /** The Task runtime: the same functions the Task composer sends with. */
   tasks: {
-    ensureOwned: (conversationId: string) => Promise<Ready>;
     ensure: (scopeId: string | null, request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
     submit: Send<Ready>;
   };
@@ -163,20 +159,6 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
       }
       : null,
   });
-  const admitToConversation = useCallback(async (text: string, conversationId: string): Promise<VoiceAdmission> => {
-    const captured = account.current;
-    const check = (): void => { if (!captured.id || !captured.active || account.current !== captured) throw new Error('This conversation is no longer open.'); };
-    check();
-    const target = await resolveVoiceConversation(conversationId);
-    check();
-    if (target.snapshot.readOnly) throw new Error('This conversation is archived. Open another chat to continue.');
-    const prepared = target.thread ? await project.resume(conversationId) : await tasks.ensureOwned(conversationId);
-    check();
-    return { sessionId: conversationId, submit: async () => {
-      check();
-      await (target.thread ? sendProject : sendTask)(withBrief(text), [], text, prepared);
-    } };
-  }, [project, tasks]);
   // The agent and model for spoken work, picked on the pill. A project remembers it for the call; Tasks
   // uses the agent Home would, so that is what changes. An open Task keeps its own, so there is no pick.
   const pickAgent = useCallback((agent: AgentChoice): void => {
@@ -201,5 +183,5 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     : state.destination.repositoryId === workspace.activeRepository?.id ? owner?.sessionId ?? null : null;
   const openChatAgent = owner?.harnessId ? { harnessId: owner.harnessId, modelId: owner.selectedModelId ?? null } : null;
   const tasksAgent = useMemo(() => ({ openTask: openTaskAgent, home: homeAgent }), [openTaskAgent, homeAgent]);
-  return { admit, admitToConversation, ownerConversationId, pickAgent, loadModels, ...state, open, openChatAgent, projects, tasksAgent };
+  return { admit, ownerConversationId, pickAgent, loadModels, ...state, open, openChatAgent, projects, tasksAgent };
 }

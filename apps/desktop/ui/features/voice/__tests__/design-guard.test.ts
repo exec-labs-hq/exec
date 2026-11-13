@@ -21,6 +21,7 @@ const SURFACES = [
   'components/VoiceAgentIcons.tsx',
   'components/VoiceCallPillContainer.tsx',
   'components/VoiceHuddleDock.tsx',
+  'components/VoiceStatusMark.tsx',
   'components/VoiceBars.tsx',
   'model',
   'runtime/voice-admission.ts',

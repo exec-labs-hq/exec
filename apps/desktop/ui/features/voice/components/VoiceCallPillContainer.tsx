@@ -18,8 +18,10 @@ import { placeChoices, selectedPlaceId } from '../model/place-choices.js';
 import { pillAgent } from '../model/agent-identity.js';
 import { isLiveVoiceState } from '../hooks/useVoiceRuntime.js';
 import { useCompanionPill } from '../runtime/useCompanionPill.js';
+import { publishEffectiveAgent } from '../runtime/voice-effective-agent.js';
 import { useVoiceAgentPicker } from '../runtime/useVoiceAgentPicker.js';
 import { useVoiceDockMode } from '../runtime/useVoiceDockMode.js';
+import { useTalkKeyCues } from '../runtime/useTalkKeyCues.js';
 import { VoiceHuddleDock } from './VoiceHuddleDock.js';
 
 export interface VoiceCallPillContainerProps {
@@ -107,6 +109,15 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
   const agent = pick?.kind === 'terminal' ? pick : tasks && tasksAgent.openTask ? tasksAgent.openTask
     : awaitingSaved ? null : resolution.kind === 'agent' ? resolution.agent : null;
   const live = isLiveVoiceState(sessionState);
+  const fixedAgent = tasks && tasksAgent.openTask !== null;
+  const agentKind = agent?.kind;
+  const agentHarness = agent?.harnessId;
+  const agentModel = agent?.modelId;
+  // The voice tools read this, so a spoken effort lands on the agent and model shown here.
+  useEffect(() => {
+    publishEffectiveAgent({ agent: agentHarness ? { ...(agentKind ? { kind: agentKind } : {}), harnessId: agentHarness, modelId: agentModel ?? null } : null, fixed: fixedAgent });
+    return () => publishEffectiveAgent({ agent: null, fixed: false });
+  }, [agentKind, agentHarness, agentModel, fixedAgent]);
   const models = useVoiceAgentPicker(items, agent, tasks ? tasksAgent.openTask : null, props.onChooseAgent, props.loadModels, live, tasks);
   const agentName = agent?.kind === 'terminal' ? models.terminalName : (agent
     ? ready.find((item) => item.harnessId === agent.harnessId)?.name ?? formatHarnessName(agent.harnessId)
@@ -131,6 +142,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     if (pick.kind === 'place') choosePlace(pick.id);
     else models.choose(pick);
   }, [choosePlace, models.choose]);
+  const talk = useTalkKeyCues();
   const { docked, portalTarget, handleOpenConsole } = useVoiceDockMode({
     live,
     sidebarOpen: props.sidebarOpen ?? true,
@@ -162,6 +174,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
         agent={identity}
         lesson={props.lesson}
         endFailed={endFailed}
+        talk={talk}
         choices={choices}
         selectedPlaceId={selected ?? null}
         agents={models.offer?.agents ?? []}

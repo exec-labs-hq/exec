@@ -31,7 +31,8 @@ export default defineConfig({
     command: 'node e2e/scripts/serve-dist.mjs',
     url: `${BASE_URL}/__e2e_health__`,
     reuseExistingServer: false,
-    timeout: 240_000,
+    // The bundle build runs once per shard on shared runners, so CI needs far more headroom than a warm local run.
+    timeout: process.env.CI ? 900_000 : 240_000,
   },
   projects: [
     {

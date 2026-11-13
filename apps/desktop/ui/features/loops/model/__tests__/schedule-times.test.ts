@@ -51,4 +51,24 @@ describe('schedule times', () => {
     const found = nextOccurrences({ ...emptyDraft().schedule, times: ['07:00', '13:00'] }, 3, from);
     expect(found.map((date) => `${date.getDate()} ${date.getHours()}`)).toEqual(['2 13', '3 7', '3 13']);
   });
+
+  it('resolves upcoming occurrences in schedule.timezone rather than device timezone', () => {
+    const from = new Date('2026-11-11T08:30:00.000Z');
+    const utcNext = nextOccurrences({ weekdays: 0b111_1111, times: ['09:00'], timezone: 'UTC' }, 1, from);
+    expect(utcNext[0]?.toISOString()).toBe('2026-11-11T09:00:00.000Z');
+
+    const nyNext = nextOccurrences({ weekdays: 0b111_1111, times: ['09:00'], timezone: 'America/New_York' }, 1, from);
+    expect(nyNext[0]?.toISOString()).toBe('2026-11-11T14:00:00.000Z');
+
+    const tokyoNext = nextOccurrences({ weekdays: 0b111_1111, times: ['09:00'], timezone: 'Asia/Tokyo' }, 1, from);
+    expect(tokyoNext[0]?.toISOString()).toBe('2026-11-12T00:00:00.000Z');
+
+    // Spring-forward nonexistent local time (2026-03-08 02:30 in America/New_York) is skipped.
+    const dstGap = nextOccurrences(
+      { weekdays: 0b111_1111, times: ['02:30'], timezone: 'America/New_York' },
+      1,
+      new Date('2026-03-08T06:00:00.000Z'),
+    );
+    expect(dstGap[0]?.toISOString()).toBe('2026-03-09T06:30:00.000Z');
+  });
 });

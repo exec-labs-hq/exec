@@ -25,16 +25,17 @@ export class TaskVoice {
   constructor(
     private readonly session: LiveSession,
     private readonly floor: Pick<Playback, 'open' | 'speaking' | 'pending' | 'responding' | 'expectVoice'>,
+    private readonly personTalking: () => boolean = () => false,
   ) {}
 
   /** Nobody has the floor, and the voice is neither audible nor about to be: an update would be heard whole. */
   private get quiet(): boolean {
-    return this.floor.open && !this.floor.speaking && !this.floor.pending && !this.floor.responding;
+    return this.floor.open && !this.personTalking() && !this.floor.speaking && !this.floor.pending && !this.floor.responding;
   }
 
   append(kind: AppendKind, delegationId: string | null, content: string): void {
     // Background news makes no sound, so it only needs the floor to be free.
-    if (kind !== 'commentary' ? this.floor.open : this.quiet && this.held.length === 0) {
+    if (kind !== 'commentary' ? (this.floor.open && !this.personTalking()) : (this.quiet && this.held.length === 0)) {
       this.send(kind, delegationId, content);
       return;
     }

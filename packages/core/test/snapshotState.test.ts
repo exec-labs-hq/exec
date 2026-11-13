@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { snapshotState, type SnapshotInputs } from '../src/voice-input/snapshotState.js';
 
-const quiet: SnapshotInputs = { handsfreeLocked: false, held: false, muted: false, speaking: false, callUp: false, thinking: false };
+const quiet: SnapshotInputs = { handsfreeLocked: false, held: false, arming: false, muted: false, speaking: false, callUp: false, thinking: false };
 const state = (patch: Partial<SnapshotInputs>) => snapshotState({ ...quiet, ...patch });
 
 test('with no call and nobody talking the voice is idle', () => {
@@ -12,6 +12,12 @@ test('with no call and nobody talking the voice is idle', () => {
 test('a held push-to-talk key is reported before anything else', () => {
   assert.equal(state({ held: true, speaking: true, thinking: true, callUp: true }), 'listening');
   assert.equal(state({ held: true, handsfreeLocked: true, speaking: true }), 'listening');
+});
+
+test('a held key with nothing said yet is arming, and speech or muting ends it', () => {
+  assert.equal(state({ held: true, arming: true, callUp: true }), 'arming');
+  assert.equal(state({ held: true, arming: false, callUp: true }), 'listening');
+  assert.equal(state({ held: true, arming: true, muted: true, callUp: true }), 'connected');
 });
 
 test('audible speaking and pending thinking show even while the hands-free gate is open', () => {

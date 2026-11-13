@@ -20,11 +20,12 @@ export function useTaskResourceLifecycle(
   visible: boolean,
   otherClose?: PanelCloseGuard,
   onError?: (message: string) => void,
+  onMutate?: () => void,
 ): { lifecycle: PanelLifecycle; closeGuard: PanelCloseGuard } {
   const owner = useStudioWorkspace();
   const panelTabs = usePanelWorkspaceTabs(controller);
-  const latest = useRef({ controller, visible, otherClose, onError });
-  latest.current = { controller, visible, otherClose, onError };
+  const latest = useRef({ controller, visible, otherClose, onError, onMutate });
+  latest.current = { controller, visible, otherClose, onError, onMutate };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -55,17 +56,22 @@ export function useTaskResourceLifecycle(
     if (choice === 'save') {
       const saved = await owner.publishNamed(tab.id, { reopen: false });
       if (saved === 'needs-name') select(tab.id); // the title asks for the name; the tab stays
+      if (saved === 'saved' && alive.current) latest.current.onMutate?.();
       return saved === 'saved';
     }
-    return choice === 'keep' ? owner.keepDraft(tab.id) : owner.discardDraft(tab.id);
+    const closed = choice === 'keep' ? await owner.keepDraft(tab.id) : await owner.discardDraft(tab.id);
+    if (closed && alive.current) latest.current.onMutate?.();
+    return closed;
   }, [owner, select]);
 
   const closeGuard = useCallback<PanelCloseGuard>(async (tab) => {
     if (tab.kind === 'canvas') return closeCanvas(tab);
     if (tab.kind === 'artifact') {
       if (tab.readOnly) return true;
+      const wasDraft = tab.draft === true;
       const outcome = await drafts.closeArtifactDraft(tab.id);
       if (outcome === 'failed') throw new Error('This artifact could not be closed. Try again.');
+      if (wasDraft && outcome === 'closed' && alive.current) latest.current.onMutate?.();
       return outcome === 'closed';
     }
     return latest.current.otherClose ? latest.current.otherClose(tab) : true;
@@ -77,16 +83,29 @@ export function useTaskResourceLifecycle(
         const tab = findArtifact(tabId);
         if (!tab) return;
         const renamed = await artifactProjectRename({ thread_id: tab.threadId, slug: tab.slug, title, draft: tab.draft });
-        if (alive.current) patch(tabId, { title: renamed.title });
+        if (alive.current) {
+          patch(tabId, { title: renamed.title });
+          latest.current.onMutate?.();
+        }
       },
-      saveDraft: drafts.saveArtifactDraft,
-      duplicate: drafts.duplicateArtifactTab,
+      saveDraft: async (tabId, title) => {
+        const outcome = await drafts.saveArtifactDraft(tabId, title);
+        if (outcome === 'saved' && alive.current) latest.current.onMutate?.();
+        return outcome;
+      },
+      duplicate: async (tabId) => {
+        await drafts.duplicateArtifactTab(tabId);
+        if (alive.current) latest.current.onMutate?.();
+      },
       selectVersion: (tabId, versionId) => patch(tabId, { versionId }),
       restoreVersion: async (tabId, versionId) => {
         const tab = findArtifact(tabId);
         if (!tab) return;
         await artifactProjectRestore({ thread_id: tab.threadId, slug: tab.slug, version_id: versionId, draft: tab.draft });
-        if (alive.current) patch(tabId, { versionId: null });
+        if (alive.current) {
+          patch(tabId, { versionId: null });
+          latest.current.onMutate?.();
+        }
       },
     },
     canvas: {

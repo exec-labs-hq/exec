@@ -2,10 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Playback } from '../src/voice/live/Playback.js';
-import { TurnGate } from '../src/voice/live/TurnGate.js';
 import { LiveCall, type BackendEvent } from '../src/voice/live/LiveCall.js';
 import { taskAdmissionOutput } from '../src/voice/live/taskAdmission.js';
-import { LIVE_BYTES_PER_MS } from '../src/voice/live/protocol.js';
 import { pcm } from './support/liveHarness.js';
 
 function playback() {
@@ -31,16 +29,6 @@ test('hanging up with nothing recently audible does not flush', () => {
   const { p, flushes } = playback();
   p.silence();
   assert.equal(flushes(), 0);
-});
-
-test('moderate noise that never confirms keeps only a bounded amount of audio', () => {
-  const gate = new TurnGate();
-  gate.open(true, 100_000);
-  for (let i = 0; i < 200; i += 1) gate.push(pcm(1500));
-  gate.markSpeechDetected();
-  gate.push(pcm(1500));
-  const total = (gate as unknown as { pendingBytes: number }).pendingBytes;
-  assert.ok(total <= 2000 * LIVE_BYTES_PER_MS, `kept ${total} bytes`);
 });
 
 test('a refused task is reported as refused, not started', async () => {

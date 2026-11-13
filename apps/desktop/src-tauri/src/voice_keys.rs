@@ -8,7 +8,7 @@ use crate::context::FocusedApp;
 use crate::hotkey::{self, VoiceKeyTracker};
 use crate::ipc::{self, ErrorEvent};
 use crate::permissions;
-use crate::voice_cues::{self, VoiceCue};
+use crate::voice_cues;
 use crate::voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
 use crate::{monotonic_millis, voice_settings, BridgeSlot};
 
@@ -110,8 +110,6 @@ fn activate(
                 };
                 if acceptance == WriteAcceptance::Rejected {
                     tracker.release();
-                } else if !hands_free {
-                    play_cue(&s, VoiceCue::Start);
                 }
                 Some(acceptance)
             } else {
@@ -140,13 +138,6 @@ fn activate(
     });
 }
 
-/// A cue says "voice is listening" or "voice stopped", so it stays silent while voice is snoozed.
-fn play_cue(session: &VoiceInputBridge, cue: VoiceCue) {
-    if !session.is_snoozed() {
-        voice_cues::play(cue);
-    }
-}
-
 fn on_ptt_up(
     app: &AppHandle,
     session: &Arc<VoiceInputBridge>,
@@ -158,7 +149,6 @@ fn on_ptt_up(
         let twice = tracker.key_up(monotonic_millis());
         if tracker.release() {
             session.ptt_stop();
-            play_cue(session, VoiceCue::Stop);
         }
         if twice {
             tracker.begin(&focus_rx.borrow())

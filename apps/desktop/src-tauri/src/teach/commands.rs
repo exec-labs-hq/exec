@@ -10,9 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Webview};
 
 use super::presentation::show_step;
 pub use super::presentation::Present;
-use super::state::{
-    clean_question, emit_end, emit_step, TeachState, FADE_EVENT, FOLLOW_UPS_EVENT, MAX_FOLLOW_UPS,
-};
+use super::state::{emit_end, emit_step, TeachState, FADE_EVENT};
 use super::windows;
 use crate::ui_webview::is_console;
 
@@ -53,7 +51,6 @@ pub async fn teach_begin(
         .with(|grants, now| grants.begin(&conversation_id, now))
         .map_err(|refusal| refusal.message())?;
     state.clear_snapshot();
-    state.record_conversation_id(owner.conversation_id.clone());
     navigation.bind(owner.clone());
     if !owner.current(&app) {
         navigation.invalidate();
@@ -103,49 +100,6 @@ pub fn teach_finish(
     Ok(finished.steps)
 }
 
-/// Show suggested next questions under the lesson on the Stage. Anything that is not a short plain
-/// line is left out, because the model wrote it and it ends up on a button.
-#[tauri::command(rename_all = "snake_case")]
-pub fn teach_set_follow_ups(
-    app: AppHandle,
-    webview: Webview,
-    state: State<'_, TeachState>,
-    follow_ups: Vec<String>,
-    conversation_id: Option<String>,
-) -> Result<(), String> {
-    from_console(&webview)?;
-    super::ownership::require_active(&app, &state, conversation_id.as_deref())?;
-    let kept: Vec<String> = follow_ups
-        .iter()
-        .filter_map(|text| clean_question(text))
-        .take(MAX_FOLLOW_UPS)
-        .collect();
-    state.record_follow_ups(kept.clone());
-    app.emit_to(windows::STAGE_LABEL, FOLLOW_UPS_EVENT, kept)
-        .map_err(|e| e.to_string())
-}
-
-/// The person picked a suggested question on the Stage: hand it to the Console to ask in the chat.
-#[tauri::command(rename_all = "snake_case")]
-pub fn teach_ask(
-    app: AppHandle,
-    webview: Webview,
-    state: State<'_, TeachState>,
-    text: String,
-) -> Result<(), String> {
-    super::handoff::ask(&app, &webview, &state, text)
-}
-
-/// Stage only. Open the Exec Console on the conversation where the person has been talking.
-#[tauri::command(rename_all = "snake_case")]
-pub async fn teach_open_console(
-    app: AppHandle,
-    webview: Webview,
-    completed_handoff: Option<u64>,
-) -> Result<(), String> {
-    super::handoff::open(&app, &webview, completed_handoff).await
-}
-
 /// The person stopped the lesson. The agent is told on its next step.
 #[tauri::command(rename_all = "snake_case")]
 pub fn teach_stop(
@@ -156,6 +110,22 @@ pub fn teach_stop(
     from_console(&webview)?;
     state.with(|grants, _| grants.stop(&conversation_id));
     Ok(())
+}
+
+/// The chat `conversation_id` is on screen: take the lesson kept for it, once, to open in its results.
+#[tauri::command(rename_all = "snake_case")]
+pub fn teach_take_lesson(
+    webview: Webview,
+    state: State<'_, TeachState>,
+    conversation_id: String,
+) -> Result<Option<Value>, String> {
+    from_console(&webview)?;
+    Ok(state
+        .navigation
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take_lesson(&conversation_id)
+        .map(|lesson| lesson.reference()))
 }
 
 /// The request is over: stop allowing this conversation to teach.
@@ -172,9 +142,10 @@ pub fn teach_end(
 
 /// How long marks take to fade before the overlay is hidden. Matches the page's fade.
 const FADE_MS: u64 = 600;
-/// Draw step `index` of a lesson, starting now. Only a step that passed validation can be drawn, and
-/// it goes to the window its anchor names: the Board on the Stage, or the screen it was captured on.
-/// Returns `false` when the step could not be placed (its display has changed), which is not an error.
+/// Draw step `index` of a lesson over the screen, starting now. Only a step that passed validation can
+/// be drawn, and only one anchored to a captured screen: any other has nothing to draw over.
+/// Returns `false` when the step was not drawn (not anchored to a screen, or its display has changed),
+/// which is not an error.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn teach_present(
     app: AppHandle,
@@ -191,7 +162,7 @@ pub async fn teach_present(
     .map_err(|_| "Couldn't show this lesson.".to_owned())?
 }
 
-/// What the active lesson has already shown, so a newly opened Stage or overlay window does not miss the first step.
+/// What the active lesson has already shown, so a newly opened overlay window does not miss the first step.
 #[tauri::command(rename_all = "snake_case")]
 pub fn teach_snapshot(
     app: AppHandle,
@@ -214,7 +185,7 @@ pub fn teach_snapshot(
     })
 }
 
-/// Fade everything drawn, then hide the overlays. The Stage keeps its Board.
+/// Fade everything drawn, then hide the overlays.
 #[tauri::command(rename_all = "snake_case")]
 pub fn teach_fade(
     app: AppHandle,

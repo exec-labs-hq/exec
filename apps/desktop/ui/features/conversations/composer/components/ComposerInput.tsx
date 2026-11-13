@@ -19,7 +19,7 @@ interface ComposerInputProps {
   isStopping: boolean;
   isWorking: boolean;
   layout: 'home' | 'docked';
-  voice?: { live: boolean; onToggle: () => void };
+  voice?: { live: boolean; onToggle: () => void; labels: { talk: string; end: string } };
   onInterrupt: (conversationId: string) => Promise<void>;
   /** Present while a document request is running; it takes the place of a chat interrupt. */
   onStopDocument?: () => void;
@@ -114,13 +114,13 @@ export function ComposerInput({
                 </Tooltip>
               )}
               {voice && (
-                <Tooltip content={voice.live ? 'End Baymax call' : 'Talk to Baymax'} hasHoverIndication={false}>
+                <Tooltip content={voice.live ? voice.labels.end : voice.labels.talk} hasHoverIndication={false}>
                   <button
                     type="button"
                     onClick={voice.onToggle}
                     aria-pressed={voice.live}
                     className={`${toolButton} h-8 w-8 justify-center ${voice.live ? 'bg-primary/15 text-primary' : ''}`}
-                    aria-label={voice.live ? 'End Baymax call' : 'Talk to Baymax'}
+                    aria-label={voice.live ? voice.labels.end : voice.labels.talk}
                   >
                     <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
                   </button>

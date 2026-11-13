@@ -87,12 +87,10 @@ test('an agent with no model named uses its default', () => {
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
 });
 
-test('agents belong to a project: in Tasks the request is explained, not silently accepted', () => {
+test('in Tasks an agent is chosen the same way, since Tasks has its own agent to change', () => {
   const { context, chooseAgent } = setup();
-  const out = runVoiceTool('choose_agent', { agent: 'codex' }, context);
-  expect(out).toMatchObject({ ok: false });
-  expect(String(out.error)).toMatch(/switch to a project/i);
-  expect(chooseAgent).not.toHaveBeenCalled();
+  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'Tasks', agent: 'Codex' });
+  expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
 });
 
 test('an unknown agent or model answers with what is available', () => {
@@ -109,6 +107,7 @@ test('list_options says where work goes now, and what can be chosen', () => {
     ok: true, workGoesTo: 'Vox', agentChosenOnThisCall: 'codex',
     projects: ['Exec', 'Exec Studio', 'Tern', 'Vox'],
     agents: [{ name: 'Claude Code', models: ['opus-4', 'sonnet-4'] }, { name: 'Codex', models: [] }],
+    working: { agent: 'Codex' },
   });
 });
 

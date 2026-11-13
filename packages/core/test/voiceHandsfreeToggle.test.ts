@@ -26,6 +26,7 @@ function setup(over: Partial<VoiceHostState> = {}) {
       calls.push(`gate:${open}`);
     },
     send: () => {}, diag: () => {},
+    talkKeys: { pressed: () => {}, released: () => {}, reset: () => {} },
   } as unknown as CommandPorts;
   const run = (m: HostToVoiceInput) => dispatchVoiceCommand(state, {} as Runtime, m, ops);
   return { state, calls, gates, run };
@@ -90,7 +91,8 @@ function withGate(now: () => number) {
   } as unknown as VoiceHostState;
   const active = { engine: { config: (c: { muted: boolean }) => calls.push(`muted:${c.muted}`) } } as unknown as Runtime;
   const gate = new VoiceCaptureGate(state, () => {}, now);
-  const ops = { applyCaptureGate: (a: Runtime) => gate.apply(a), send: () => {}, diag: () => {} } as unknown as CommandPorts;
+  const talkKeys = { pressed: () => {}, released: () => {}, reset: () => {} };
+  const ops = { applyCaptureGate: (a: Runtime) => gate.apply(a), send: () => {}, diag: () => {}, talkKeys } as unknown as CommandPorts;
   return { state, calls, active, gate, run: (m: HostToVoiceInput) => dispatchVoiceCommand(state, active, m, ops) };
 }
 

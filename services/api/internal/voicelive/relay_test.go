@@ -177,7 +177,7 @@ func TestObserveRoundsFractionalUsageSecondsUp(t *testing.T) {
 }
 
 const functionStart = `{"type":"session.start","session":{"model":"gpt-live-1","instructions":"hi",` +
-	`"delegation":{"type":"responses","responses":{"model":"gpt-5-pro","tool_choice":"required","tools":[` +
+	`"delegation":{"type":"responses","responses":{"model":"gpt-5-pro","tool_choice":"required","instructions":"Route it.","tools":[` +
 	`{"type":"function","name":"switch_project","description":"Switch.","evil":1,` +
 	`"parameters":{"type":"object","properties":{"project":{"type":"string"}}}}]}}}}`
 
@@ -193,6 +193,9 @@ func TestFunctionCallingStartsWithTheServersDelegateModelAndRebuiltFunctionTools
 	responses := delegation["responses"].(map[string]any)
 	if responses["model"] != "gpt-5.1" || responses["tool_choice"] != "auto" {
 		t.Fatalf("the caller chose the model or the tool policy: %v", responses)
+	}
+	if responses["instructions"] != "Route it." {
+		t.Fatalf("the delegate instructions were not passed on: %v", responses)
 	}
 	tools := responses["tools"].([]any)
 	tool := tools[0].(map[string]any)
@@ -240,6 +243,16 @@ func TestTooManyToolsAreRefused(t *testing.T) {
 		tools = append(tools, `{"type":"function","name":"tool_`+strings.Repeat("a", i%3)+`","description":"d","parameters":{"type":"object"}}`)
 	}
 	send(t, conn, ctx, `{"type":"session.start","session":{"delegation":{"type":"responses","responses":{"tools":[`+strings.Join(tools, ",")+`]}}}}`)
+	if frame := read(t, conn, ctx); frame["error"].(map[string]any)["code"] != "invalid_start" {
+		t.Fatalf("frame = %v", frame)
+	}
+}
+
+func TestTooLongDelegateInstructionsAreRefused(t *testing.T) {
+	up := newUpstream(t)
+	conn, ctx := dial(t, relayFor(t, up, nil))
+	send(t, conn, ctx, `{"type":"session.start","session":{"delegation":{"type":"responses","responses":{"instructions":"`+
+		strings.Repeat("x", maxInstructionBytes+1)+`","tools":[]}}}}`)
 	if frame := read(t, conn, ctx); frame["error"].(map[string]any)["code"] != "invalid_start" {
 		t.Fatalf("frame = %v", frame)
 	}

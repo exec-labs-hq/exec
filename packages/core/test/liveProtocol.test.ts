@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DELEGATE_INSTRUCTIONS } from '../src/voice/live/delegateInstructions.js';
 import {
   appendFrame,
   audioFrame,
@@ -195,7 +196,10 @@ test('with tools the call starts as a function-calling delegation, and the model
   }));
   assert.deepEqual(frame.session.delegation, {
     type: 'responses',
-    responses: { tools: [{ type: 'function', name: 'switch_project', description: 'Switch.', parameters: { type: 'object', properties: {} } }] },
+    responses: {
+      instructions: DELEGATE_INSTRUCTIONS,
+      tools: [{ type: 'function', name: 'switch_project', description: 'Switch.', parameters: { type: 'object', properties: {} } }],
+    },
   });
   assert.equal('tools' in frame.session, false, 'the service refuses session.tools');
 });

@@ -9,10 +9,11 @@ import type { TaskResourcePanelController } from '../runtime/useTaskResourcePane
  * holds, and reports renames and saves back to those entries, so a personal Canvas never shares a
  * lifetime with the project's tabs.
  */
-export function TaskResourceScope({ controller, accountId, conversationId, children }: {
+export function TaskResourceScope({ controller, accountId, conversationId, onMutate, children }: {
   controller: TaskResourcePanelController;
   accountId: string | null;
   conversationId: string;
+  onMutate?: () => void;
   children: React.ReactNode;
 }): React.JSX.Element {
   const { entries } = controller.state;
@@ -29,6 +30,7 @@ export function TaskResourceScope({ controller, accountId, conversationId, child
       onTabChange={({ tabId, ...change }) => {
         const entry = controller.state.entries.find((item) => item.tab?.id === tabId);
         if (entry) controller.patchTab(entry.key, (tab) => ({ ...tab, ...change }) as typeof tab);
+        onMutate?.();
       }}
     >
       {children}

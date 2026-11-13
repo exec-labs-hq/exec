@@ -4,9 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { LoopView } from '../model/contracts.js';
 import { useOwnedLoopsIndex } from '../runtime/useOwnedLoopsIndex.js';
 
-const mocks = vi.hoisted(() => ({list: vi.fn(), listeners: new Map<string, Set<() => void>>()}));
+const mocks = vi.hoisted(() => ({list: vi.fn(), listeners: new Map<string, Set<(payload?: unknown) => void>>()}));
 vi.mock('../api.js', () => ({loopList: mocks.list}));
-vi.mock('../../../platform/tauri/events.js', () => ({on: (name: string, callback: () => void) => {
+vi.mock('../../../platform/tauri/events.js', () => ({on: (name: string, callback: (payload?: unknown) => void) => {
   const callbacks = mocks.listeners.get(name) ?? new Set(); mocks.listeners.set(name, callbacks); callbacks.add(callback);
   return Promise.resolve(() => callbacks.delete(callback));
 }}));
@@ -102,4 +102,20 @@ test('current owner events refresh and newest refresh wins without account mixin
   await act(async () => fresh.resolve([loop('fresh')]));
   await act(async () => stale.resolve([loop('stale')]));
   expect(host.textContent).toBe('fresh');
+});
+
+test('core service healthy event recovers personal Loops snapshot after an initial load failure', async () => {
+  mocks.list.mockRejectedValueOnce(new Error('signed_out')).mockResolvedValueOnce([loop('recovered')]);
+  await render('owner-a');
+  expect(current.status).toBe('error');
+  expect(host.textContent).toBe('');
+  const healthListeners = mocks.listeners.get('service:health');
+  expect(healthListeners?.size).toBeGreaterThan(0);
+  await act(async () => {
+    for (const callback of healthListeners!) {
+      callback({ service: 'core', state: 'healthy', message: 'Exec is ready.', retryable: false });
+    }
+  });
+  expect(current.status).toBe('ready');
+  expect(host.textContent).toBe('recovered');
 });

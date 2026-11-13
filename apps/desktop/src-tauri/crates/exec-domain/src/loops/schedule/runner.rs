@@ -81,12 +81,13 @@ pub fn start(host: Arc<LoopScheduleHost>) {
 /// tick tries again. Everything a pass does is durable, so no in-memory
 /// progress is at risk.
 fn spawn_pass_loop(host: Arc<LoopScheduleHost>, name: &'static str, pass: Pass) {
+    let mut wakes = host.runtime.subscribe_wakes();
     tokio::spawn(async move {
         let mut last = std::time::Instant::now();
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(TICK) => {}
-                _ = host.runtime.wait_for_wake() => {}
+                _ = wakes.wait() => {}
             }
             let elapsed = last.elapsed();
             last = std::time::Instant::now();

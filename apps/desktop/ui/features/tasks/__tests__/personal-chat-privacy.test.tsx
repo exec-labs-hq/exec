@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { notifyArtifactChange } from '../../artifacts/runtime/artifact-changes.js';
 import type { PersonalResource, WorkerView } from '../../orchestration/public.js';
 import type { PersonalResourceOpenPort } from '../model/personal-types.js';
 import { SECRET, spilledDelegate } from '../model/__tests__/personal-fixtures.js';
@@ -86,7 +87,7 @@ test('Open is disabled and explained without a host port, and passes worker rece
   expect(onOpenResource).toHaveBeenCalledExactlyOnceWith({ conversationId: 'personal', workerId: 'w_a', generation: 2, reportRevision: 4, resource });
 });
 
-test('the Task inventory renders outside any worker and is not duplicated', async () => {
+test('the Task inventory renders outside any worker, is not duplicated, and refreshes when a draft artifact is saved', async () => {
   const other: PersonalResource = { ...resource, resourceId: 'res-2', title: 'Launch notes', state: 'draft' };
   ports.run.mockReturnValue(personalRun([ready()], { personalResources: [resource, other] }));
   ports.view.mockReturnValue(chatView([piDelegate('c', 1, ['w_a'])]));
@@ -94,6 +95,15 @@ test('the Task inventory renders outside any worker and is not duplicated', asyn
   expect(state.host.querySelectorAll('[data-result-id]')).toHaveLength(2);
   expect(state.host.querySelector('[data-worker-id="w_a"] [data-result-id="res-2"]')).toBeNull();
   expect(state.button('Open draft Launch notes').textContent).toBe('Open draft');
+  expect(state.host.querySelector('[data-result-id="res-2"]')?.textContent).toContain('Artifact - Draft');
+  ports.refreshRuns.mockClear();
+  ports.run.mockReturnValue(personalRun([ready()], { personalResources: [resource, { ...other, state: 'saved' }] }));
+  await act(async () => { notifyArtifactChange('personal'); });
+  expect(ports.refreshRuns).toHaveBeenCalled();
+  await state.render();
+  expect(state.button('Open Launch notes').textContent).toBe('Open');
+  expect(state.host.querySelector('[data-result-id="res-2"]')?.textContent).toContain('Artifact - Saved');
+  expect(state.host.querySelector('[data-result-id="res-2"]')?.textContent).not.toContain('Draft');
 });
 
 test('a coordinator decision uses the transcript components, answers once and then shows a receipt', async () => {

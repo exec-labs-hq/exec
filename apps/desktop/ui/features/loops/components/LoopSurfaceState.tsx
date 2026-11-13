@@ -1,36 +1,24 @@
-import type { StatusDotVariant } from '@astryxdesign/core/StatusDot';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+
+import { SemanticToken, type SemanticTokenTone } from '../../../components/SemanticToken.js';
 
 export const SECTION_LABEL = 'text-[11.5px] font-medium text-muted-foreground';
 
 export function StatePill({
-  variant,
+  tone,
   label,
-  quiet,
   title,
 }: {
-  variant: StatusDotVariant;
+  tone: SemanticTokenTone;
   label: string;
-  quiet?: boolean;
   title?: string;
 }): React.JSX.Element {
-  const color =
-    variant === 'success'
-      ? 'text-success'
-      : variant === 'warning'
-        ? 'text-warning'
-        : variant === 'error'
-          ? 'text-destructive'
-          : 'text-muted-foreground';
-
+  const pill = <SemanticToken tone={tone} label={label} className="shrink-0 font-medium" />;
+  if (!title) return pill;
   return (
-    <span
-      title={title}
-      className={`inline-flex min-w-0 shrink-0 items-center rounded-sm text-[11px] font-medium ${
-        quiet ? color : `bg-muted/70 px-2 py-0.5 ${color}`
-      }`}
-    >
-      <span className="truncate">{label}</span>
-    </span>
+    <Tooltip content={title} hasHoverIndication={false}>
+      <span className="inline-flex shrink-0">{pill}</span>
+    </Tooltip>
   );
 }
 

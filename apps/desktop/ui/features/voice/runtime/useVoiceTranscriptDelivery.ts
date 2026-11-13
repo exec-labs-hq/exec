@@ -4,7 +4,7 @@ import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.j
 import { on } from '../../../platform/tauri/events.js';
 import type { VoiceTranscriptPayload } from '../../../platform/tauri/event-contract.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
-import { onTeachAsk, onTeachOpen, teachCompleteHandoff } from '../../../platform/tauri/teach.js';
+import { interruptHarnessSession } from '../../../platform/tauri/harness/sessions.js';
 import { voiceDelegationUpdate, type DelegationUpdateKind } from '../../../platform/tauri/voice.js';
 import {
   SEND_FAILURE_FALLBACK,
@@ -20,12 +20,11 @@ interface UseVoiceTranscriptDeliveryOptions<Ready> {
   callLive: boolean;
   /** Prepares the conversation for a spoken request: Tasks or the open project. */
   admit: (text: string) => Promise<VoiceAdmission>;
-  admitToConversation?: (text: string, conversationId: string) => Promise<VoiceAdmission>;
   composerOwnerTab: WorkspaceTab | null;
   ensureHarnessSession: (request: SessionTargetRequest) => Promise<Ready>;
   /** Lets a spoken request be taught on screen. Without it every request is plain work. */
   teaching?: TeachingPort;
-  /** Opens the active spoken conversation in the Console when requested from the Stage. */
+  /** Opens the conversation a spoken request went to in the Console. */
   onOpenConversation?: (conversationId: string | null) => Promise<boolean> | boolean | void;
   setComposerSendFailure: Dispatch<SetStateAction<ComposerSendFailure | null>>;
   submitHarnessText: (
@@ -44,11 +43,16 @@ const reportToVoice = (delegationId: string) => (kind: DelegationUpdateKind, tex
 export interface VoiceTranscriptDelivery {
   /**
    * Show the conversation the latest spoken request went to. The pill never says which: it only
-   * asks, and this is the one place that knows. With no request yet it does nothing, and the
-   * Console simply comes to the front.
+   * asks, and this is the one place that knows. With no request yet it does nothing and says so, and
+   * the Console simply comes to the front.
    */
-  openRequest: () => void;
+  openRequest: () => boolean;
+  /** Stop the newest spoken request on this call that is still running, as the chat's stop button does. */
+  stopRequest: () => Promise<Record<string, unknown>>;
 }
+
+const NOTHING_RUNNING = 'Nothing asked for on this call is still running.';
+const COULDNT_STOP = "I couldn't stop it. The stop button in the chat can.";
 
 /**
  * Delivers each finalized Voice transcript once to its visible chat target. A transcript that carries a
@@ -57,7 +61,6 @@ export interface VoiceTranscriptDelivery {
 export function useVoiceTranscriptDelivery<Ready>({
   callLive,
   admit,
-  admitToConversation,
   composerOwnerTab,
   ensureHarnessSession,
   teaching,
@@ -70,13 +73,30 @@ export function useVoiceTranscriptDelivery<Ready>({
   onOpenConversationRef.current = onOpenConversation;
   // Set when a request has a home, not when it finishes, so a slow old answer never moves the target.
   const requestConversation = useRef<string | null>(null);
+  // Spoken requests still running, newest last. Only this call's, so a stop never reaches typed work.
+  const running = useRef<Array<{ conversationId: string; request: string }>>([]);
   useEffect(() => {
-    if (!callLive) requestConversation.current = null;
+    if (!callLive) {
+      requestConversation.current = null;
+      running.current = [];
+    }
   }, [callLive]);
-  const openRequest = useCallback((): void => {
+  const stopRequest = useCallback(async (): Promise<Record<string, unknown>> => {
+    const newest = running.current.at(-1);
+    if (!newest) return { ok: false, error: NOTHING_RUNNING };
+    try {
+      await interruptHarnessSession(newest.conversationId);
+    } catch {
+      return { ok: false, error: COULDNT_STOP };
+    }
+    running.current = running.current.filter((entry) => entry !== newest);
+    return { ok: true, stopped: newest.request, stillRunning: running.current.length };
+  }, []);
+  const openRequest = useCallback((): boolean => {
     const conversationId = requestConversation.current;
-    if (conversationId === null) return;
+    if (conversationId === null) return false;
     void Promise.resolve(onOpenConversationRef.current?.(conversationId)).catch(() => undefined);
+    return true;
   }, []);
   const submitVoiceHarnessText = useCallback(async (
     request: SessionTargetRequest,
@@ -104,14 +124,21 @@ export function useVoiceTranscriptDelivery<Ready>({
     if (delegationId) {
       // A spoken request is not tied to the chat on screen: its destination decides where it goes.
       if (!markDelivered(messageId)) return;
+      let entry: { conversationId: string; request: string } | null = null;
       void runAdmittedTurn({
         admit: async () => {
           const admission = await admit(text);
           requestConversation.current = admission.sessionId;
+          if (admission.sessionId !== null) {
+            entry = { conversationId: admission.sessionId, request: text };
+            running.current.push(entry);
+          }
           return admission;
         },
         report: reportToVoice(delegationId),
         ...(teaching ? { teaching } : {}),
+      }).finally(() => {
+        running.current = running.current.filter((item) => item !== entry);
       });
       return;
     }
@@ -133,60 +160,6 @@ export function useVoiceTranscriptDelivery<Ready>({
     });
   };
 
-  // A question picked on the lesson's Stage goes where spoken work goes, as an ordinary request: it
-  // shows in the chat, and nothing is spoken about it unless the person is on a call. A click is
-  // not speech, so a request that cannot start is shown like any message that was not sent.
-  const admitRef = useRef(admit);
-  admitRef.current = admit;
-  const admitOwnedRef = useRef(admitToConversation);
-  admitOwnedRef.current = admitToConversation;
-  const teachingRef = useRef(teaching);
-  teachingRef.current = teaching;
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    let disposed = false;
-    void onTeachAsk(({ text, conversationId }) => {
-      void runAdmittedTurn({
-        admit: async () => {
-          const admission = conversationId
-            ? await (admitOwnedRef.current?.(text, conversationId) ?? Promise.reject(new Error("This conversation is unavailable.")))
-            : await admitRef.current(text);
-          return admission;
-        },
-        report: (kind, message) => {
-          if (kind === 'failed') setComposerSendFailure((current) => ({ id: (current?.id ?? 0) + 1, message, text }));
-        },
-        ...(teachingRef.current ? { teaching: teachingRef.current } : {}),
-      });
-    }).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    let disposed = false;
-    void onTeachOpen(({ conversationId, handoffId }) => {
-      const opened = onOpenConversationRef.current?.(conversationId ?? null);
-      void Promise.resolve(opened).then((ok) => {
-        if (!disposed && ok === true && handoffId !== undefined) return teachCompleteHandoff(handoffId);
-        return undefined;
-      }).catch(() => undefined);
-    }).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let disposed = false;
@@ -200,5 +173,5 @@ export function useVoiceTranscriptDelivery<Ready>({
     };
   }, []);
 
-  return { openRequest };
+  return { openRequest, stopRequest };
 }

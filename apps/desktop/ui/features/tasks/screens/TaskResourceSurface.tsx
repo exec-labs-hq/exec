@@ -19,7 +19,7 @@ export type TaskViewerContext = ResourceViewerContext & {
 };
 
 /** Inside the panel's Studio scope: wires the real close lifecycle and hands viewers their ports. */
-export function TaskResourceSurface({ controller, conversationId, mode, visible, otherClose, inventoryPort, inventoryVersion, overview, onFocusWork, onGuard, renderViewer }: {
+export function TaskResourceSurface({ controller, conversationId, mode, visible, otherClose, inventoryPort, inventoryVersion, overview, onFocusWork, onMutate, onGuard, renderViewer }: {
   controller: TaskResourcePanelController;
   conversationId: string;
   mode: 'docked' | 'replace';
@@ -30,11 +30,12 @@ export function TaskResourceSurface({ controller, conversationId, mode, visible,
   inventoryVersion?: string;
   overview?: PersonalOverview;
   onFocusWork?: (workerId: string) => void;
+  onMutate?: () => void;
   onGuard: (guard: PanelCloseGuard) => void;
   renderViewer: (entry: PanelEntry, context: TaskViewerContext) => React.ReactNode;
 }): React.JSX.Element {
   const [message, setMessage] = useState<string | null>(null);
-  const { lifecycle, closeGuard } = useTaskResourceLifecycle(controller, visible, otherClose, setMessage);
+  const { lifecycle, closeGuard } = useTaskResourceLifecycle(controller, visible, otherClose, setMessage, onMutate);
   useTaskLeaveGuard(controller);
   const inventory = useResourceInventory(inventoryPort, visible, inventoryVersion);
   useEffect(() => { onGuard(closeGuard); }, [closeGuard, onGuard]);

@@ -118,7 +118,7 @@ test('recognized speech over the voice cuts it off and drops what was already in
 });
 
 test('pressing the key cuts the voice off at once, without waiting to hear speech', async () => {
-  const { input, engine, board } = setup();
+  const { input, engine, board } = setup({ floorGraceMs: 40 });
   input.micOpened();
   await tick(30);
   input.micClosed();

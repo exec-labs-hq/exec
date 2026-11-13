@@ -9,8 +9,12 @@ import { modelEffortLabel } from '../../conversations/model-effort-public.js';
 import type { PillAgent } from '../model/agent-identity.js';
 import { callStateText } from '../model/call-state.js';
 import { splitDestinationLabel } from '../model/destination.js';
+import { useVoiceName } from '../runtime/useVoiceName.js';
+import { talkKeysLabel } from '../runtime/useTalkKeyCues.js';
+import { talkKeyLines, type TalkKeyCues } from '../model/talk-key-lines.js';
 import { VoiceAgentIcons } from './VoiceAgentIcons.js';
-import { barsStateFor, VoiceBars, type BarsState } from './VoiceBars.js';
+import { barsStateFor, type BarsState } from './VoiceBars.js';
+import { VoiceStatusLine, VoiceStatusMark } from './VoiceStatusMark.js';
 import { VoiceDestinationMenu } from './VoiceDestinationMenu.js';
 import { VoiceModelTrigger } from './VoiceModelTrigger.js';
 import { VoiceAgentMenu, VoiceModelMenu } from './VoicePickerPanels.js';
@@ -22,6 +26,8 @@ export interface VoiceHuddleDockProps {
   agent?: PillAgent | null;
   lesson?: { step: number; total: number } | null;
   endFailed?: boolean;
+  /** Hands-free is locked, or what was just said was not heard. */
+  talk?: TalkKeyCues;
   choices?: readonly CompanionChoice[];
   selectedPlaceId?: string | null;
   agents?: readonly CompanionChoice[];
@@ -49,10 +55,7 @@ const collapsedButton =
 const neutral = `${baseButton} bg-muted text-foreground hover:bg-border-strong`;
 const collapsedNeutral = `${collapsedButton} bg-muted text-foreground hover:bg-border-strong`;
 
-const toneFor = (bars: BarsState): string => {
-  if (bars === 'resting') return 'bg-muted text-muted-foreground';
-  return 'bg-primary/15 text-primary';
-};
+const NO_CUES: TalkKeyCues = { handsFree: false, unheard: false };
 
 /**
  * Slack-Huddle-style voice call card docked in the Console's left sidebar. In the expanded sidebar it
@@ -60,7 +63,7 @@ const toneFor = (bars: BarsState): string => {
  * collapsed sidebar rail it renders a compact vertical mini-totem.
  */
 export function VoiceHuddleDock({
-  state, muted, destinationLabel, agent = null, lesson = null, endFailed = false,
+  state, muted, destinationLabel, agent = null, lesson = null, endFailed = false, talk = NO_CUES,
   choices = [], selectedPlaceId = null, agents = [], models = [], selectedModelId = null,
   effort = null, collapsed = false, onExpandSidebar, onChoose, onStopLesson, onMuteChange, onEnd,
 }: VoiceHuddleDockProps): React.JSX.Element {
@@ -68,15 +71,18 @@ export function VoiceHuddleDock({
   const rootRef = useRef<HTMLDivElement>(null);
 
   const teaching = lesson !== null && !muted;
-  const text = endFailed ? 'End failed' : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : callStateText(state, muted);
+  const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
+  const text = endFailed ? 'End failed' : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
   const endLabel = endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
+  const { labels } = useVoiceName();
   const { place, agent: agentLabel } = splitDestinationLabel(destinationLabel);
   const bars: BarsState = teaching ? 'speaking' : barsStateFor(state, muted);
+  const mark = { bars, arming: lines.arming, locked: lines.locked, unheard: lines.unheard };
   const hasPlacePicker = choices.length > 1;
   const showDestination = hasPlacePicker || !(place === 'Tasks' && agentLabel === null);
   const currentModel = models.find((model) => model.id === selectedModelId)
     ?? (agent?.modelId ? models.find((model) => model.id === agent.modelId) : undefined);
-  const groupLabel = `Baymax. Voice call. Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}`;
+  const groupLabel = `${labels.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}`;
 
   useEffect(() => {
     if (
@@ -144,15 +150,13 @@ export function VoiceHuddleDock({
     return (
       <div role="group" aria-label={groupLabel} data-testid="voice-huddle-collapsed" className="flex w-full select-none flex-col items-center gap-2 px-2">
         {onExpandSidebar !== undefined ? (
-          <Tooltip content={`${text} - ${destinationLabel}. Expand sidebar`} placement="end" hasHoverIndication={false}>
-            <button type="button" data-testid="voice-huddle-expand" aria-label="Expand sidebar" onClick={onExpandSidebar} className={`${collapsedButton} ${toneFor(bars)} hover:bg-primary/25`}>
-              <span className="flex scale-75 items-center justify-center"><VoiceBars state={bars} /></span>
+          <Tooltip content={`${text}${lines.detail ? `. ${lines.detail}` : ''} - ${destinationLabel}. Expand sidebar`} placement="end" hasHoverIndication={false}>
+            <button type="button" data-testid="voice-huddle-expand" aria-label="Expand sidebar" onClick={onExpandSidebar} className={`rounded-pill ${focusRing}`}>
+              <VoiceStatusMark {...mark} size="md" className="transition-colors duration-(--duration-fast) hover:bg-primary/25 motion-reduce:transition-none" />
             </button>
           </Tooltip>
         ) : (
-          <span className={`flex size-8 shrink-0 items-center justify-center rounded-pill ${toneFor(bars)}`}>
-            <span className="flex scale-75 items-center justify-center"><VoiceBars state={bars} /></span>
-          </span>
+          <VoiceStatusMark {...mark} size="md" />
         )}
         {renderControls('end')}
       </div>
@@ -160,7 +164,7 @@ export function VoiceHuddleDock({
   }
 
   const showTools = agent !== null || agents.length > 0 || currentModel !== undefined;
-  const showBottomRow = showDestination || showTools;
+  const showBottomRow = showDestination || showTools || lines.detail !== null;
   return (
     <div ref={rootRef} className="relative w-full select-none">
       {openMenu !== null ? (
@@ -179,14 +183,16 @@ export function VoiceHuddleDock({
       ) : null}
       <div role="group" aria-label={groupLabel} data-testid="voice-huddle-dock" className="flex w-full flex-col gap-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className={`flex size-7 shrink-0 items-center justify-center rounded-pill ${toneFor(bars)}`}><span className="flex scale-75 items-center justify-center"><VoiceBars state={bars} /></span></span>
-          <span role="status" aria-live="polite" className={`min-w-0 flex-1 truncate type-caption font-medium ${endFailed ? 'text-danger' : 'text-foreground'}`}>{text}</span>
+          <VoiceStatusMark {...mark} size="sm" />
+          <VoiceStatusLine text={text} arming={lines.arming && !endFailed} className={`flex-1 ${endFailed ? 'text-danger' : 'text-foreground'}`} />
           <div className="flex shrink-0 items-center gap-1">{renderControls()}</div>
         </div>
         {showBottomRow ? (
           <div className="flex min-w-0 items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center whitespace-nowrap type-micro text-muted-foreground">
-              {hasPlacePicker ? (
+              {lines.detail !== null ? (
+                <span className="truncate" data-testid="talk-key-hint">{lines.detail}</span>
+              ) : hasPlacePicker ? (
                 <button
                   type="button"
                   aria-haspopup="listbox"
@@ -208,8 +214,8 @@ export function VoiceHuddleDock({
               ) : null}
             </div>
             {showTools ? (
-              <div className="-mr-1.5 flex shrink-0 items-center gap-0.5" data-testid="pill-tools">
-                <div className="flex shrink-0 items-center gap-0.5" data-testid="pill-config">
+              <div className="flex shrink-0 items-center gap-1" data-testid="pill-tools">
+                <div className="flex shrink-0 items-center gap-1" data-testid="pill-config">
                   <VoiceAgentIcons agent={agent} picker={agents.length > 0 ? { open: openMenu === 'agent', onToggle: () => toggleMenu('agent') } : null} />
                 </div>
                 {currentModel !== undefined ? (

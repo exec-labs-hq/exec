@@ -29,9 +29,9 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 403);
+  assert.equal(inventory.command_count, 402);
   assert.equal(inventory.core_command_count, 233);
-  assert.equal(inventory.shell_command_count, 170);
+  assert.equal(inventory.shell_command_count, 169);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
   assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 233);
   for (const name of ['orchestration_messages_list', 'orchestration_send', 'orchestration_children_page',

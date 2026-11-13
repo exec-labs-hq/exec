@@ -3,11 +3,10 @@
 import type { RealtimeSocket } from '../realtime/socket.js';
 import { wsSocketFactory } from '../realtime/socket.js';
 import { TranscriptLedger } from './ledger.js';
-import { narrationRequest } from './liveUtil.js';
 import { InputAudioPacer } from './InputAudioPacer.js';
 import type { LiveHandlers, LiveSessionOptions, LiveState } from './sessionTypes.js';
 import {
-  appendFrame, chunkForAppend, controlFrame, parseLiveEvent,
+  appendFrame, chunkForAppend, controlFrame, LIVE_BYTES_PER_MS, parseLiveEvent,
   responseCreateFrame, startFrame, toolOutputFrame, type AppendKind,
 } from './protocol.js';
 
@@ -32,6 +31,8 @@ export class LiveSession {
   private usageSeconds = 0;
   private inputEndMs: number | null = null;
   private closedWaiter: (() => void) | null = null;
+  private inputMuted = false;
+  private sentAudioBytes = 0;
   /** Why the service refused to start, kept so `connect` can reject with the real reason. */
   private startError: Error | null = null;
   private terminal = false;
@@ -39,9 +40,7 @@ export class LiveSession {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly input = new InputAudioPacer(() => this.socket, error => this.handlers.onError?.(error));
 
-  constructor(options: LiveSessionOptions) {
-    this.options = options;
-  }
+  constructor(options: LiveSessionOptions) { this.options = options; }
 
   /** Open the session. Resolves once the service says it started, rejects if it cannot. */
   async connect(handlers: LiveHandlers): Promise<void> {
@@ -108,16 +107,23 @@ export class LiveSession {
 
   /** Latest user transcript end the service sent, on its own timeline (finite, forward ranges only); null until one. */
   get lastInputEndMs(): number | null { return this.inputEndMs; }
+  get sentAudioMs(): number { return this.sentAudioBytes / LIVE_BYTES_PER_MS; }
 
   sendAudio(pcm: Buffer): boolean {
-    return this.state === 'live' && this.input.push(pcm);
+    if (this.state !== 'live' || !this.input.push(pcm)) return false;
+    this.sentAudioBytes += pcm.length;
+    return true;
   }
 
   mute(): void {
+    if (this.inputMuted || this.state !== 'live' || !this.socket) return;
+    this.inputMuted = true;
     this.control('session.input_audio.mute');
   }
 
   unmute(): void {
+    if (!this.inputMuted || this.state !== 'live' || !this.socket) return;
+    this.inputMuted = false;
     this.control('session.input_audio.unmute');
   }
 
@@ -134,10 +140,14 @@ export class LiveSession {
     }
   }
 
-  /** Ask the voice to say one lesson line word for word; false unless the call is live. */
+  /**
+   * Ask the voice to say one lesson line; false unless the call is live. The line itself is the
+   * commentary: the service speaks commentary, and a wrapper such as "say this word for word" was
+   * itself read aloud (measured), most often when the line queued behind speech.
+   */
   requestNarration(text: string): boolean {
     if (this.state !== 'live') return false;
-    this.append('commentary', null, narrationRequest(text));
+    this.append('commentary', null, text);
     return true;
   }
 
@@ -178,16 +188,9 @@ export class LiveSession {
   private askToClose(socket: RealtimeSocket): Promise<void> {
     return new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, CLOSE_GRACE_MS);
-      this.closedWaiter = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      try {
-        socket.send(controlFrame('session.close'));
-      } catch {
-        clearTimeout(timer);
-        resolve();
-      }
+      this.closedWaiter = () => { clearTimeout(timer); resolve(); };
+      try { socket.send(controlFrame('session.close')); }
+      catch { clearTimeout(timer); resolve(); }
     });
   }
 
@@ -277,10 +280,7 @@ export class LiveSession {
   }
 
   private later(fn: () => void, ms: number): void {
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      fn();
-    }, ms);
+    const timer = setTimeout(() => { this.timers.delete(timer); fn(); }, ms);
     this.timers.add(timer);
   }
 

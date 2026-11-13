@@ -74,14 +74,10 @@ pub fn is_authored_prompt(text: &str) -> bool {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("# exec - agent guide")
+    !(lower.starts_with("# exec - agent guide")
         || lower.starts_with("# agents")
         || lower.starts_with("# system")
-        || lower.starts_with("# instructions")
-    {
-        return false;
-    }
-    true
+        || lower.starts_with("# instructions"))
 }
 
 /// The first text part of a role-shaped message, when it reads as authored.

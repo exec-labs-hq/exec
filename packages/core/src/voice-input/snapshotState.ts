@@ -5,6 +5,8 @@ export interface SnapshotInputs {
   handsfreeLocked: boolean;
   /** The push-to-talk keys are down. */
   held: boolean;
+  /** Held while the lock countdown is running, so continuing to hold will lock hands-free. */
+  arming: boolean;
   muted: boolean;
   /** The voice is speaking its answer. */
   speaking: boolean;
@@ -23,7 +25,7 @@ export interface SnapshotInputs {
  * held key, because a muted microphone is not listening, but it never hides the call.
  */
 export function snapshotState(input: SnapshotInputs): VoiceInputState {
-  if (input.held && !input.muted) return 'listening';
+  if (input.held && !input.muted) return input.arming ? 'arming' : 'listening';
   if (input.speaking) return 'speaking';
   if (input.thinking) return 'thinking';
   if (input.handsfreeLocked) return 'locked';

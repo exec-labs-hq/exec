@@ -137,12 +137,13 @@
   --chart-harness-commandcode: #e85d75;
   --chart-harness-fallback: #78716c;
 
-  /* Lessons: the pen, the Board it draws on, and the caption. Shared by the screen overlay and the Stage. */
+  /* Lessons: the pen, the Board it draws on, and the caption. Shared by the screen overlay and a saved lesson's tab. */
   /* The Board is paper in both themes: ink on paper reads the same everywhere, like a whiteboard. */
   --board-paper: #f3f1ea;
   --board-ink: #2b2a27;
   --board-grid: color-mix(in srgb, var(--board-ink) 7%, transparent);
   --board-grid-size: 28px;
+  --board-text-halo: 0 0 2px var(--board-paper), 0 0 4px var(--board-paper), 0 0 6px var(--board-paper);
   --font-board-family: 'Bradley Hand', 'Marker Felt', 'Chalkboard SE', 'Segoe Print', cursive;
   --annotation-stroke: #ff6b57;
   --annotation-glow: color-mix(in srgb, var(--annotation-stroke) 30%, transparent);
@@ -295,6 +296,8 @@
   --overlay-background: #ffffff;
   --overlay-border: rgb(0 0 0 / 14%);
 
+  /* The Board stays paper in light mode, so its text keeps the same masking halo. */
+  --board-text-halo: 0 0 2px var(--board-paper), 0 0 4px var(--board-paper), 0 0 6px var(--board-paper);
   --annotation-stroke: #e5483a;
 
   --canvas-floor: #ececea;

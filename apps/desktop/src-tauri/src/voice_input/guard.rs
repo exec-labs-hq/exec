@@ -1,7 +1,7 @@
 //! Who may drive the voice host and the voice settings: the Console, and nothing else.
 //!
-//! Why: the Stage and the click-through overlays are separate windows that show model-written
-//! content. They must not be able to answer tool calls, narrate, or rewrite the voice settings.
+//! Why: the click-through overlays are separate windows that show model-written content.
+//! They must not be able to answer tool calls, narrate, or rewrite the voice settings.
 
 use tauri::{Runtime, Webview};
 

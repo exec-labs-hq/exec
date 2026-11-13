@@ -26,6 +26,14 @@ fn a_delegation_update_is_written_exactly_as_the_host_reads_it() {
 }
 
 #[test]
+fn stopping_the_voice_is_written_exactly_as_the_host_reads_it() {
+    assert_eq!(
+        encoded(&host::stop_speaking()),
+        serde_json::json!({ "t": "stop_speaking" })
+    );
+}
+
+#[test]
 fn every_update_kind_the_host_knows_is_accepted_and_nothing_else() {
     for kind in ["progress", "say", "done", "failed"] {
         assert!(
@@ -102,7 +110,7 @@ fn a_plain_transcript_has_no_delegation() {
 
 #[test]
 fn speaking_is_a_state_the_host_can_report() {
-    let line = r#"{"t":"voice_snapshot","state":"speaking","muted":false}"#;
+    let line = r#"{"t":"voice_snapshot","state":"speaking","muted":false,"hands_free":false}"#;
     let Ok(VoiceInputToHost::VoiceSnapshotMessage(message)) = decode_voice_input_line(line) else {
         panic!("not a snapshot");
     };
@@ -111,7 +119,7 @@ fn speaking_is_a_state_the_host_can_report() {
 
 #[test]
 fn a_call_that_is_up_between_turns_is_a_state_the_host_can_report() {
-    let line = r#"{"t":"voice_snapshot","state":"connected","muted":true}"#;
+    let line = r#"{"t":"voice_snapshot","state":"connected","muted":true,"hands_free":false}"#;
     let Ok(VoiceInputToHost::VoiceSnapshotMessage(message)) = decode_voice_input_line(line) else {
         panic!("not a snapshot");
     };
@@ -124,33 +132,64 @@ fn every_host_state_maps_to_one_app_state_and_only_an_open_microphone_has_a_mode
     use crate::state::{Mode, SessionState};
     use crate::voice_input::bridge::session_for;
     assert_eq!(
-        session_for(VoiceInputState::Idle),
+        session_for(VoiceInputState::Idle, false),
         (SessionState::Idle, None)
     );
     assert_eq!(
-        session_for(VoiceInputState::Speaking),
+        session_for(VoiceInputState::Speaking, false),
         (SessionState::Speaking, None)
     );
     assert_eq!(
-        session_for(VoiceInputState::Thinking),
+        session_for(VoiceInputState::Thinking, false),
         (SessionState::Thinking, None)
     );
     assert_eq!(
-        session_for(VoiceInputState::Connected),
+        session_for(VoiceInputState::Connected, false),
         (SessionState::OnCall, None)
     );
     assert_eq!(
-        session_for(VoiceInputState::Error),
+        session_for(VoiceInputState::Error, false),
         (SessionState::Error, None)
     );
     assert_eq!(
-        session_for(VoiceInputState::Listening),
+        session_for(VoiceInputState::Listening, false),
         (SessionState::PttCapture, Some(Mode::PushToTalk))
     );
     assert_eq!(
-        session_for(VoiceInputState::Locked),
+        session_for(VoiceInputState::Locked, false),
         (SessionState::HandsfreeLocked, Some(Mode::HandsFree))
     );
+    assert_eq!(
+        session_for(VoiceInputState::Arming, false),
+        (SessionState::PttArming, Some(Mode::PushToTalk))
+    );
+}
+
+#[test]
+fn hands_free_keeps_its_mode_while_the_voice_speaks_or_works() {
+    use crate::state::{Mode, SessionState};
+    use crate::voice_input::bridge::session_for;
+    assert_eq!(
+        session_for(VoiceInputState::Speaking, true),
+        (SessionState::Speaking, Some(Mode::HandsFree))
+    );
+    assert_eq!(
+        session_for(VoiceInputState::Thinking, true),
+        (SessionState::Thinking, Some(Mode::HandsFree))
+    );
+    let line = r#"{"t":"voice_snapshot","state":"arming","muted":false,"hands_free":false}"#;
+    assert!(matches!(
+        decode_voice_input_line(line),
+        Ok(VoiceInputToHost::VoiceSnapshotMessage(_))
+    ));
+    assert!(matches!(
+        decode_voice_input_line(r#"{"t":"unheard_speech"}"#),
+        Ok(VoiceInputToHost::UnheardSpeechMessage(_))
+    ));
+    assert!(matches!(
+        decode_voice_input_line(r#"{"t":"awaiting_reply"}"#),
+        Ok(VoiceInputToHost::AwaitingReplyMessage(_))
+    ));
 }
 
 #[test]

@@ -7,7 +7,7 @@ import {
 } from '../scene.js';
 
 const OVERLAY: SurfaceOptions = { surface: 'overlay', aspect: 1.6, reducedMotion: false };
-const STAGE: SurfaceOptions = { ...OVERLAY, surface: 'stage' };
+const BOARD: SurfaceOptions = { ...OVERLAY, surface: 'board' };
 
 const line = (id: string | undefined, extra: Partial<BoardOp> = {}): BoardOp =>
   ({ op: 'line', from: [0.1, 0.1], to: [0.5, 0.5], ...(id === undefined ? {} : { id }), ...extra }) as BoardOp;
@@ -123,7 +123,7 @@ describe('what leaves, and when', () => {
       scene(0, [{ op: 'text', at: [0.5, 0.5], text: 'Old words' }], 0),
       scene(1, [{ op: 'text', at: [0.5, 0.5], text: 'New words' }], 3000),
     );
-    expect(keys(textFades, 3000 + FADE_MS + 1, STAGE)).toEqual(['1:0:0']);
+    expect(keys(textFades, 3000 + FADE_MS + 1, BOARD)).toEqual(['1:0:0']);
   });
 
   it('on the overlay everything fades when told to, and then it is empty', () => {
@@ -134,10 +134,10 @@ describe('what leaves, and when', () => {
     expect(isFadedOut(v, 1000 + FADE_MS - 1)).toBe(false);
   });
 
-  it('the Stage keeps the Board when the lesson ends, and dims earlier steps', () => {
+  it('the Board keeps its marks when the lesson ends, and dims earlier steps', () => {
     const base = view(scene(0, [line('a')], 0), scene(1, [line('b')], 3000));
     const ended = reduceLesson(base, { type: 'fade', at: 6000 });
-    const marks = visibleMarks(ended, 9000, STAGE);
+    const marks = visibleMarks(ended, 9000, BOARD);
     expect(marks.map((m) => m.key)).toEqual(['0:0:0', '1:0:0']);
     expect(marks[0]?.opacity).toBeLessThan(1);
     expect(marks[1]?.opacity).toBe(1);

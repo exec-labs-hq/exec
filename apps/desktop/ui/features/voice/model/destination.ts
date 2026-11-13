@@ -14,6 +14,8 @@
  * Pure data in and out so every rule is tested without a screen.
  */
 
+import type { VoiceModelInfo } from './voice-effort.js';
+
 export interface AgentChoice {
   /** Explicit terminal selections have a separate launch path, with no managed chat model. */
   kind?: 'terminal';
@@ -27,6 +29,8 @@ export interface ReadyAgent {
   harnessId: string;
   name: string;
   models: readonly string[];
+  /** The same models with their names and effort ladders, when the catalog is known. */
+  catalog?: readonly VoiceModelInfo[];
 }
 
 export type VoiceDestination =

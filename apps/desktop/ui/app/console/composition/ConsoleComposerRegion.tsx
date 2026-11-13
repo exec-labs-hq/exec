@@ -3,6 +3,7 @@ import { useConversationSwarm } from '../../../features/orchestration/public.js'
 import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession, invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
+import { useVoiceName } from '../../../features/voice/public.js';
 import { documentComposerStatus, visibleWorkspaceTabIds } from './model/document-composer-status.js';
 import { canvasComposerStatus } from './model/canvas-composer-status.js';
 import { selectOperationStatus } from './model/canvas-composer-target.js';
@@ -34,9 +35,10 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
     onOpenAgentSettings: () => shell.navigate('settings:agents'),
     onRestorePrompt: (instruction: string) => root.homeDraft.seedPendingComposerDraft(instruction, []),
   };
-  // The same "Talk to Baymax" action as the title bar, offered in both composers.
+  // The same talk action as the title bar, offered in both composers and named for the voice in use.
+  const { labels: voiceLabels } = useVoiceName();
   const voice = root.voiceInputEnabled
-    ? { live: root.voice.status.live, onToggle: () => void root.voice.actions.toggle() }
+    ? { live: root.voice.status.live, onToggle: () => void root.voice.actions.toggle(), labels: voiceLabels }
     : undefined;
   const operationStatus = selectOperationStatus({
     canvas: canvasComposerStatus({ ...statusInput, agent: document.canvasAgent, targetTabId: promptCanvas?.id ?? null }),

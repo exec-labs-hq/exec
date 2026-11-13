@@ -11,10 +11,10 @@ export interface VoiceDestinationMenuProps {
   onChoose: (id: string) => void;
 }
 
-const row = (selected: boolean): string =>
+const row =
   'flex h-8 w-full shrink-0 items-center gap-2 rounded-compact-control px-2.5 text-left type-caption text-foreground '
   + 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-agent '
-  + `transition-colors duration-(--duration-fast) motion-reduce:transition-none interactive-surface ${selected ? 'bg-muted' : ''}`;
+  + 'transition-colors duration-(--duration-fast) motion-reduce:transition-none interactive-surface';
 
 /**
  * Where spoken work can go, drawn like the prompt box's agent list beside it: Tasks first, then
@@ -34,7 +34,7 @@ export function VoiceDestinationMenu({ choices, selectedId, onChoose }: VoiceDes
         role="option"
         aria-selected={selected}
         title={choice.name}
-        className={row(selected)}
+        className={row}
         onClick={() => onChoose(choice.id)}
       >
         <span className="min-w-0 flex-1 truncate">{choice.name}</span>

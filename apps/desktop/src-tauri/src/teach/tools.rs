@@ -12,17 +12,20 @@ use exec_mcp_protocol::tool::{
     Effect, ErrorCode, ToolClass, ToolDescriptor, ToolError, ToolImage, ToolOutcome, ToolOutput,
 };
 use serde_json::{json, Map, Value};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::grants::Refusal;
 use super::schemas;
-use super::state::{emit_end, emit_step, TeachState};
+use super::state::{emit_end, emit_step, TeachState, CONSOLE, LESSON_KEPT_EVENT};
 use crate::screen::guard::Reading;
 
 pub const STEP_TOOL: &str = "explain_step";
 pub const END_TOOL: &str = "explain_end";
 pub const READ_TOOL: &str = "screen_read";
 const TOOL_TIMEOUT_MS: u64 = 10_000;
+const SAVED_NOTE: &str = "The lesson is saved in this chat's results as a draft, where the person can open it again in its own tab.";
+const NOT_SAVED_NOTE: &str =
+    "The lesson played but could not be saved, so it cannot be opened again.";
 
 pub const INSTRUCTIONS: &str = concat!(
     "screen_read looks at the person's screen and answers with text (what is named, what is written, and where, as fractions of the display) and one picture of the same display. ",
@@ -32,6 +35,10 @@ pub const INSTRUCTIONS: &str = concat!(
     "Each op is flat: `op` names it, and geometry is arrays (at/from/to [x,y], rect [x,y,w,h]). ",
     "explain_step and explain_end teach by voice, and only when the person asked you something by voice and the request says they can be taught. ",
     "Each explain_step is one spoken sentence (`say`, under 400 characters) and the marks drawn while it is spoken. ",
+    "Write `say` the way a warm, patient tutor talks: plain words and contractions, one idea per step that builds on the last, \
+     an everyday analogy when it helps, never a description of the drawing. ",
+    "Give each idea its own area of the board, keep every text and label clear of lines, boxes and arrows, \
+     and run an arrow from the edge of one shape to the edge of the next, never through words. ",
     "Steps play in order as you add them, so add the first one early. Call explain_end when the lesson is complete. ",
     "Teaching never edits files. If a tool says teaching is not available, answer in text."
 );
@@ -79,7 +86,7 @@ impl ExplainTools {
         })?;
         let value = match tool {
             STEP_TOOL => self.step(&state, &conversation, args)?,
-            END_TOOL => self.end(&state, &conversation)?,
+            END_TOOL => self.end(&state, &conversation, context)?,
             READ_TOOL => return self.look(&state, &conversation),
             _ => {
                 return Err(ToolError::new(
@@ -142,12 +149,51 @@ impl ExplainTools {
         }
     }
 
-    fn end(&self, state: &TeachState, conversation: &str) -> Result<Value, ToolError> {
+    fn end(
+        &self,
+        state: &TeachState,
+        conversation: &str,
+        context: Option<&WireToolContext>,
+    ) -> Result<Value, ToolError> {
         let finished = state
             .with(|grants, now| grants.finish(conversation, now))
             .map_err(refused)?;
         emit_end(&self.app, conversation, &finished);
-        Ok(json!({ "finished": true, "steps": finished.steps }))
+        let owner = state
+            .navigation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .owner();
+        // Keeping the lesson is a bonus: a lesson that played is never reported as failed for it.
+        let saved = match super::save::save(&self.app, context, &finished) {
+            Ok(lesson) => {
+                let mut navigation = state
+                    .navigation
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if owner.as_ref().is_some_and(|owner| {
+                    owner.current(&self.app)
+                        && navigation.remember_lesson(owner, conversation, lesson)
+                }) {
+                    let _ = self.app.emit_to(
+                        CONSOLE,
+                        LESSON_KEPT_EVENT,
+                        json!({ "conversationId": conversation }),
+                    );
+                }
+                true
+            }
+            Err(error) => {
+                eprintln!("[teach] lesson not saved: {}", error.code);
+                false
+            }
+        };
+        Ok(json!({
+            "finished": true,
+            "steps": finished.steps,
+            "saved": saved,
+            "note": if saved { SAVED_NOTE } else { NOT_SAVED_NOTE },
+        }))
     }
 }
 

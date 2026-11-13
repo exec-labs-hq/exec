@@ -13,6 +13,11 @@ runs:
         fi
         echo "$rust_bin" >> "$GITHUB_PATH"
     - name: Configure Rust toolchain
-      uses: dtolnay/rust-toolchain@stable
+      # Pinned, not `stable`: Cargo 1.100 moved build scripts to target/<profile>/build/<crate>/<hash>/out,
+      # which breaks tauri-build's `OUT_DIR.parent()x3` target-dir guess and makes it copy sidecars into
+      # target/debug/build (EPERM on the existing build/<crate> directories). Bump only with a tauri-build
+      # that understands the new layout, and re-run clippy and tests when bumping.
+      uses: dtolnay/rust-toolchain@1.99.1
       with:
+        toolchain: 1.99.1
         components: rustfmt, clippy

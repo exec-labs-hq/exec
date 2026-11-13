@@ -25,6 +25,8 @@ export interface LiveVoiceInputDeps {
   onSpeaking(speaking: boolean): void;
   /** A validated turn, or work it asked for, is pending with nothing audible yet. Real events only. */
   onThinking?(thinking: boolean): void;
+  /** A question was sent and nothing has answered it audibly for a moment: the person should hear it is being worked on. */
+  onAwaitingReply?(): void;
   /** The delegate model called a function the desktop owns. Answer with `toolResult`. */
   onToolCall?(call: { callId: string; name: string; args: Record<string, unknown> }): void;
   /** One step of a lesson is complete while the lesson is still being written. */
@@ -59,10 +61,10 @@ export interface LiveVoiceInputDeps {
   lineEndQuietMs?: number;
   /** How long a function the desktop owns may take before the delegate model is told it failed. */
   toolTimeoutMs?: number;
-  /** Minimum voiced speech before a turn dials or sends a turn-ending silence tail. */
-  minSpeechMs?: number;
   /** How long a submitted turn may go unanswered before it stops counting as thinking. */
   thinkingTimeoutMs?: number;
+  /** How long a sent question waits in silence before `onAwaitingReply`. */
+  awaitingCueMs?: number;
   /** How long to wait for the live voice session handshake before failing the attempt. */
   connectTimeoutMs?: number;
 }

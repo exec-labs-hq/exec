@@ -55,7 +55,7 @@ interface Item {
 }
 
 /**
- * Places Stage text and labels whose anchor is inside a box. Words in one box keep anchor order and
+ * Places Board text and labels whose anchor is inside a box. Words in one box keep anchor order and
  * their own height where they fit; when they would touch they are stacked with a small gap and the
  * stack slides to stay inside the box. A stack taller than the box starts at the box top and runs
  * past its bottom: association is kept, containment is not possible, and nothing hides that.

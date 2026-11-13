@@ -173,3 +173,17 @@ test('a failed historical selection never labels the last good page as the reque
   expect(page().textContent).not.toContain('Viewing v1');
   expect(byText('Restore this version')).toBeUndefined();
 });
+
+test('a lesson opens on its Board from its board.json, never as an empty artifact page', async () => {
+  mocks.open.mockResolvedValue(snapshot({ kind: 'explanation', pageToken: null, title: 'How loops work' }));
+  mocks.readFile.mockResolvedValue({ path: 'board.json', content: JSON.stringify({ schema: 1, steps: [
+    { id: 's1', say: 'A loop repeats work.', anchor: { type: 'board' }, ops: [] },
+  ] }) });
+  await mount(<ArtifactView tab={tab()} />);
+  await flush();
+
+  expect(mocks.readFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'board.json' }));
+  expect(page().querySelector('[role=status]')?.textContent).toBe('A loop repeats work.');
+  expect(page().querySelector('[data-testid=board-surface]')).not.toBeNull();
+  expect(mocks.pageOpen).not.toHaveBeenCalled();
+});

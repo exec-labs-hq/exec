@@ -34,7 +34,7 @@ test('with an agent picker the agent mark is the button, and it is independent o
   ]);
 });
 
-test('the model button sits beside the agent, is the prompt box\'s compact trigger, and toggles on its own', async () => {
+test('the model button sits beside the agent as a circular button with effort bars and no chevron, and toggles on its own', async () => {
   const agent = { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' };
   const toggleModel = vi.fn();
   const toggleAgent = vi.fn();
@@ -47,9 +47,11 @@ test('the model button sits beside the agent, is the prompt box\'s compact trigg
   expect(model?.getAttribute('aria-label')).toBe('Change model and effort. Now GPT-5, High effort.');
   expect(model?.getAttribute('aria-haspopup')).toBe('dialog');
   expect(model?.getAttribute('aria-expanded')).toBe('true');
-  // The effort as bars, so the bars lit say how hard it thinks, and a chevron.
+  expect(model?.className).toContain('size-8');
+  expect(model?.className).toContain('rounded-pill');
+  // The effort as bars inside the circular button, with no chevron.
   expect(model?.querySelector('[data-lit]')?.getAttribute('data-lit')).toBe('2');
-  expect(model?.querySelector('svg')).not.toBeNull();
+  expect(model?.querySelector('svg')).toBeNull();
   const order = [...host.querySelectorAll('button')].map((button) => button.getAttribute('data-testid'));
   expect(order.indexOf('agent-picker')).toBeLessThan(order.indexOf('model-picker'));
   await act(async () => { model?.click(); });

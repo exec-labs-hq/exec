@@ -68,16 +68,18 @@ function readClockTime(text: string): string | null {
 }
 
 function readWeekdays(text: string): { mask: number; said: string } | null {
+  const hasWeekdays = /\b(weekdays?|working days|business days|mon(day)?\s*(to|-|through)\s*fri(day)?)\b/i.test(text);
   const named = WEEKDAY_WORDS.filter(([pattern]) => pattern.test(text));
   if (named.length > 0) {
-    const mask = named.reduce((total, [, index]) => total | (1 << index), 0);
+    const namedMask = named.reduce((total, [, index]) => total | (1 << index), 0);
+    const mask = hasWeekdays ? WEEKDAYS_MASK | namedMask : namedMask;
     const words = named.map(([, index]) => WEEKDAY_NAMES[index]).join(' and ');
-    return { mask, said: words };
+    return { mask, said: hasWeekdays ? `weekdays and ${words}` : words };
   }
-  if (/\b(weekdays?|working days|business days|mon(day)?\s*(to|-|through)\s*fri(day)?)\b/i.test(text)) {
+  if (hasWeekdays) {
     return { mask: WEEKDAYS_MASK, said: 'weekdays' };
   }
-  if (/\b(every day|each day|daily|nightly|every morning|every night)\b/i.test(text)) {
+  if (/\b(every day|each day|daily|nightly|(every|each)\s+(morning|afternoon|evening|night))\b/i.test(text)) {
     return { mask: ALL_WEEKDAYS, said: 'every day' };
   }
   if (/\bweekly\b/i.test(text)) {
@@ -92,7 +94,7 @@ export function nameFromSentence(sentence: string): string {
   const cleaned = firstClause
     .replace(/^\s*(please\s+)?/i, '')
     .replace(
-      /\b(every|each)\s+(morning|night|day|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi,
+      /\b(every|each)\s+(morning|afternoon|evening|night|day|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi,
       '',
     )
     .replace(/\b(daily|nightly|weekly|overnight|at\s+\d{1,2}(:\d{2})?\s*(am|pm)?)\b/gi, '')
@@ -120,10 +122,11 @@ export function describeLoop(sentence: string): DescribedLoop {
   if (days) found.push(`Repeats ${days.said}`);
   if (clock || named) found.push(`Runs at ${localTime}`);
 
+  const hasTime = Boolean(clock || named);
   return {
     name: nameFromSentence(text),
     goal,
-    schedule: days ? { weekdays: days.mask, times: [localTime] } : null,
+    schedule: days || hasTime ? { weekdays: days?.mask ?? ALL_WEEKDAYS, times: [localTime] } : null,
     found,
   };
 }

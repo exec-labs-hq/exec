@@ -40,11 +40,22 @@ pub(super) fn handle(
         "session_update" if context.supports_native_session => {
             super::session_publication::handle(frame, context.services, context.connection_id)
         }
+        "shell_responder" if context.supports_native_session => {
+            super::session_publication::declare_responder(context.services, context.connection_id)
+        }
         "credential_response" if context.supports_native_session => {
-            handle_credential_response(frame, context.services, context.connection_id)
+            super::session_publication::credential_response(
+                frame,
+                context.services,
+                context.connection_id,
+            )
         }
         "shell_effect_response" if context.supports_native_session => {
-            handle_shell_effect_response(frame, context.services, context.connection_id)
+            super::session_publication::shell_effect_response(
+                frame,
+                context.services,
+                context.connection_id,
+            )
         }
         "voice_record" if context.supports_native_session => {
             super::voice_records::enqueue(frame, context)?
@@ -181,37 +192,6 @@ fn invalid_frame() -> ServiceError {
         "The terminal request could not be read.",
         false,
     )
-}
-
-fn handle_credential_response(frame: serde_json::Value, services: &Services, connection_id: &str) {
-    if let Ok(ClientTransportFrame::CredentialResponse {
-        request_id,
-        session_epoch,
-        credential,
-        unavailable_code: _,
-    }) = serde_json::from_value(frame)
-    {
-        services
-            .session
-            .accept_credential(connection_id, request_id, session_epoch, credential);
-    }
-}
-
-fn handle_shell_effect_response(
-    frame: serde_json::Value,
-    services: &Services,
-    connection_id: &str,
-) {
-    if let Ok(ClientTransportFrame::ShellEffectResponse {
-        request_id,
-        session_epoch,
-        result,
-    }) = serde_json::from_value(frame)
-    {
-        services
-            .session
-            .accept_shell_effect(connection_id, request_id, session_epoch, result);
-    }
 }
 
 fn handle_tool_catalog(frame: serde_json::Value, context: &FrameContext<'_>) {

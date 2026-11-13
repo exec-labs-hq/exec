@@ -36,12 +36,12 @@ let loadModels!: (harnessId: string) => Promise<unknown>;
 function Harness({ taskId, scope = 's', repo = 'r1' }: { taskId: string | null; scope?: string | null; repo?: string | null }) {
   const voice = useConsoleVoiceDestination({
     conversation: { composerOwnerTab: { kind: 'chat', sessionId: 'c1', harnessId: 'claude-code', selectedModelId: 'sonnet' }, activeTaskSnapshot: taskId ? { readOnly: false, binding: { harnessId: 'claude-code', selectedModelId: 'sonnet' } } : undefined },
-    project: { ensure: vi.fn(), startInThread: vi.fn(), submit: submits.project, resume: vi.fn() },
+    project: { ensure: vi.fn(), startInThread: vi.fn(), submit: submits.project },
     root: {
       currentUser: { id: 'a' }, workspace: { repositories: [{ id: 'r1', name: 'vox' }], threads: [] }, routeState: { isLive: true },
       taskRuntimeState: { activeTaskConversationId: taskId, taskState: { scopeId: scope } }, homeDraft: { homeAgent: {}, setHomeAgent: home.setHomeAgent },
     },
-    tasks: { ensure: vi.fn(), ensureOwned: vi.fn(), submit: submits.task },
+    tasks: { ensure: vi.fn(), submit: submits.task },
     workspace: { activeThread: { id: 't' }, activeRepository: repo ? { id: repo, name: 'vox' } : null },
   } as never);
   pick = voice.pickAgent;

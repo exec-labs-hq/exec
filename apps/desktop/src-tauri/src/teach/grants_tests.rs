@@ -172,7 +172,9 @@ fn finishing_closes_the_lesson_and_needs_at_least_one_step() {
         grants.finish("c1", NOW).unwrap(),
         Finished {
             lesson_id: added.lesson_id,
-            steps: 1
+            steps: 1,
+            title: None,
+            script: vec![step("a")],
         }
     );
     assert!(matches!(

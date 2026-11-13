@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter};
 use super::grants::{Accepted, Finished, Grants};
 use crate::screen::frames::{DisplayRect, Frame, FrameStore};
 
-/// One step to draw, as the overlay and the Stage receive it.
+/// One step to draw, as the overlay receives it.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
@@ -28,9 +28,7 @@ pub struct Scene {
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TeachSnapshot {
-    pub conversation_id: Option<String>,
     pub scenes: Vec<Scene>,
-    pub follow_ups: Vec<String>,
 }
 
 pub(crate) const CONSOLE: &str = "console";
@@ -38,29 +36,12 @@ pub(crate) const CONSOLE: &str = "console";
 pub(crate) const STEP_EVENT: &str = "teach://step";
 /// The agent finished the lesson.
 pub(crate) const END_EVENT: &str = "teach://end";
-/// A step to draw, sent to the overlay or the Stage.
+/// A step to draw, sent to the overlay.
 pub(crate) const SCENE_EVENT: &str = "teach://scene";
-/// Questions the lesson suggests next, shown on the Stage.
-pub(crate) const FOLLOW_UPS_EVENT: &str = "teach://follow-ups";
-/// The person picked a suggested question on the Stage. The Console asks it.
-pub(crate) const ASK_EVENT: &str = "teach://ask";
-/// The person asked the Stage to open the Console on the lesson's conversation.
-pub(crate) const OPEN_EVENT: &str = "teach://open";
+/// A finished lesson was kept for a chat; that chat takes it with `teach_take_lesson` to show it.
+pub(crate) const LESSON_KEPT_EVENT: &str = "teach://lesson-kept";
 /// Everything drawn should fade away.
 pub(crate) const FADE_EVENT: &str = "teach://fade";
-
-/// Most suggested questions shown under a lesson, and the longest one. They are shown as buttons.
-pub(super) const MAX_FOLLOW_UPS: usize = 3;
-const MAX_QUESTION_CHARS: usize = 80;
-
-/// A question as it may be shown or asked: one printable line, trimmed, never empty.
-pub(super) fn clean_question(text: &str) -> Option<String> {
-    let text = text.trim();
-    let valid = !text.is_empty()
-        && text.chars().count() <= MAX_QUESTION_CHARS
-        && !text.chars().any(char::is_control);
-    valid.then(|| text.to_owned())
-}
 
 pub struct TeachState {
     grants: Mutex<Grants>,
@@ -146,21 +127,6 @@ impl TeachState {
         *guard = TeachSnapshot::default();
     }
 
-    pub fn record_conversation_id(&self, conversation_id: Option<String>) {
-        let Some(id) = conversation_id else {
-            return;
-        };
-        let trimmed = id.trim();
-        if trimmed.is_empty() || trimmed.starts_with("voice-lesson:") {
-            return;
-        }
-        let mut guard = self
-            .snapshot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.conversation_id = Some(trimmed.to_owned());
-    }
-
     pub fn record_scene(&self, scene: Scene) {
         let mut guard = self
             .snapshot
@@ -182,14 +148,6 @@ impl TeachState {
         } else {
             guard.scenes.push(scene);
         }
-    }
-
-    pub fn record_follow_ups(&self, follow_ups: Vec<String>) {
-        let mut guard = self
-            .snapshot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.follow_ups = follow_ups;
     }
 
     pub fn snapshot(&self) -> TeachSnapshot {
@@ -239,23 +197,18 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_records_scenes_and_follow_ups_and_resets_across_lessons() {
+    fn snapshot_records_scenes_and_resets_across_lessons() {
         let state = TeachState::default();
         assert_eq!(state.snapshot(), TeachSnapshot::default());
 
         let s0 = sample_scene("l1", 0, 100.0);
         let s1 = sample_scene("l1", 1, 200.0);
-        state.record_conversation_id(Some("conv-1".into()));
-        state.record_conversation_id(Some("voice-lesson:call-9".into()));
         state.record_scene(s0.clone());
         state.record_scene(s1.clone());
-        state.record_follow_ups(vec!["What next?".into()]);
         assert_eq!(
             state.snapshot(),
             TeachSnapshot {
-                conversation_id: Some("conv-1".into()),
                 scenes: vec![s0, s1.clone()],
-                follow_ups: vec!["What next?".into()],
             }
         );
 
@@ -269,19 +222,6 @@ mod tests {
 
         state.clear_snapshot();
         assert_eq!(state.snapshot(), TeachSnapshot::default());
-    }
-
-    #[test]
-    fn a_suggested_question_must_be_one_short_plain_line() {
-        assert_eq!(
-            clean_question("  What about a while loop?  ").as_deref(),
-            Some("What about a while loop?")
-        );
-        assert_eq!(clean_question(""), None);
-        assert_eq!(clean_question("   "), None);
-        assert_eq!(clean_question("two\nlines"), None);
-        assert_eq!(clean_question(&"x".repeat(MAX_QUESTION_CHARS + 1)), None);
-        assert!(clean_question(&"x".repeat(MAX_QUESTION_CHARS)).is_some());
     }
 }
 

@@ -90,6 +90,8 @@ export interface EngineConfigPatch {
   ship_all?: boolean;
   /** Hard privacy stop at the exec-audiod boundary. */
   muted?: boolean;
+  /** While muted, still report `speech_start` and never audio (default false). */
+  watch_speech?: boolean;
   /** Path to the Silero VAD ONNX model (see src/audio/models.ts). */
   silero_model?: string;
   /** Silero speech probability threshold, 0..1. */

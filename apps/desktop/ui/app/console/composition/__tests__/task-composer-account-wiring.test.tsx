@@ -29,6 +29,7 @@ vi.mock('../../../../features/voice/public.js', async () => ({
   projectOptions: () => [],
   useVoiceTranscriptDelivery: () => ({ openRequest: () => undefined }),
   useVoiceTools: () => undefined,
+  useVoiceName: () => ({ name: 'Baymax', labels: { talk: 'Talk to Baymax', end: 'End Baymax call', call: 'Baymax. Voice call.' } }),
   useVoiceAdmission: () => async () => { throw new Error('not used here'); },
   useVoiceDestination: () => ({
     destination: { kind: 'tasks' }, agentPick: null, chooseAgent: () => undefined, chooseDestination: () => undefined,

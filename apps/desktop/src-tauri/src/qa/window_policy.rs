@@ -3,7 +3,7 @@
 
 /// Exact app windows and native Canvas popouts; arbitrary panes and screen overlays are refused.
 pub(super) fn label_allowed(label: &str) -> bool {
-    matches!(label, "console" | "auth" | "teach-stage" | "companion")
+    matches!(label, "console" | "auth" | "companion")
         || crate::studio::popout::popout_tab_id(label).is_some()
 }
 
@@ -71,17 +71,12 @@ mod tests {
     }
 
     #[test]
-    fn teaching_stage_is_controllable_but_screen_overlays_are_not() {
+    fn the_companion_is_controllable_but_screen_overlays_are_not() {
         assert!(label_allowed("companion"));
         assert_eq!(candidate_labels(Some("companion")).unwrap(), ["companion"]);
-        assert!(label_allowed("teach-stage"));
-        assert_eq!(
-            candidate_labels(Some("teach-stage")).unwrap(),
-            ["teach-stage"]
-        );
         for label in [
             "teach-overlay-1",
-            "teach-stage-child",
+            "teach-stage",
             "teach-",
             "companion-child",
         ] {

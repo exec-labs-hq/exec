@@ -2,7 +2,7 @@ import type { Point, Rect } from './board.js';
 
 /**
  * What a renderer draws. Every drawing operation, macros included, expands to these, so the
- * overlay, the Stage and the Console pane share one renderer and cannot disagree about a mark.
+ * overlay and the Console pane share one renderer and cannot disagree about a mark.
  */
 export type Primitive =
   | {

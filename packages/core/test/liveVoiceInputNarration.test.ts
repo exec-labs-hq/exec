@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { controlFrames, heard, pcm, setup, tick } from './support/liveHarness.js';
+import { controlFrames, heard, pcm, said, setup, tick } from './support/liveHarness.js';
 
 const phases = () => {
   const log: Array<[string, string]> = [];
@@ -19,7 +19,7 @@ test('with no call up a line is skipped and nothing is dialled', async () => {
   assert.equal(board.dials(), 0, 'a lesson never starts a paid call by itself');
 });
 
-test('a line is spoken word for word, audible when the voice is loud, over when it is quiet', async () => {
+test('a line is sent as itself, audible when the voice is loud, over when it is quiet', async () => {
   const { log, onNarration } = phases();
   const { input, engine, board } = setup({ onNarration });
   input.micOpened();
@@ -30,10 +30,10 @@ test('a line is spoken word for word, audible when the voice is loud, over when 
   const request = controlFrames(board.sockets[0]!).find((f) => f.type === 'session.commentary.append');
   assert.ok(request, 'the service is asked');
   assert.equal(request.delegation_id, null, 'it is about the call, not about a request');
-  assert.match(request.content as string, /word for word/);
-  assert.match(request.content as string, /This side is 'B'\./, 'quotes inside the line cannot break out of it');
+  assert.equal(request.content, 'This side is "B".', 'the line itself: a wrapper around it was read aloud by the voice');
   assert.deepEqual(log, []);
 
+  board.sockets[0]!.emit(said(' This side is "B".', 0));
   board.sockets[0]!.emit({ type: 'session.output_audio.delta', delta: pcm(0, 100).toString('base64') });
   assert.deepEqual(log, [], 'silence from the service is not speech');
   board.sockets[0]!.emit({ type: 'session.output_audio.delta', delta: pcm(8000, 100).toString('base64') });
@@ -53,6 +53,7 @@ test('speaking over a line interrupts it and cuts the voice off', async () => {
   input.micClosed();
   await tick(5);
   input.narrate('s1', 'A long explanation.');
+  board.sockets[0]!.emit(said(' A long explanation.', 0));
   board.sockets[0]!.emit({ type: 'session.output_audio.delta', delta: pcm(8000, 100).toString('base64') });
   input.micOpened(false); // A real interruption requires an open hands-free microphone.
   engine.speechStart();

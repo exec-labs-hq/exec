@@ -71,21 +71,19 @@ test('the schedule preview describes the pattern the mask actually holds', () =>
 test('the next occurrence is computed the way the store counts weekdays', () => {
   // Monday is bit 0 everywhere: the mask, the store, and the API. A preview
   // that used Sunday-first would silently show the wrong day of the week.
-  const monday = new Date(2026, 8, 7, 8, 0, 0, 0);
-  assert.equal(weekdayIndex(monday), 0);
+  const monday = new Date('2026-09-07T08:00:00.000Z');
+  assert.equal(weekdayIndex(new Date(2026, 8, 7, 8, 0, 0, 0)), 0);
 
   const mondaysOnly = { times: ['09:00'], weekdays: 0b000_0001, timezone: 'UTC' };
   assert.equal(occursOn(mondaysOnly, monday), true);
-  assert.equal(occursOn(mondaysOnly, new Date(2026, 8, 8, 8, 0)), false);
+  assert.equal(occursOn(mondaysOnly, new Date('2026-09-08T08:00:00.000Z')), false);
 
   const [next] = nextOccurrences(mondaysOnly, 1, monday);
-  assert.equal(next?.getHours(), 9);
-  assert.equal(next?.getDate(), 7, 'later the same day, not next week');
+  assert.equal(next?.toISOString(), '2026-09-07T09:00:00.000Z', 'later the same day, not next week');
 
   // Past the time, so the answer is the following Monday.
-  const [after] = nextOccurrences(mondaysOnly, 1, new Date(2026, 8, 7, 10, 0));
-  assert.equal(after?.getDate(), 14);
-
+  const [after] = nextOccurrences(mondaysOnly, 1, new Date('2026-09-07T10:00:00.000Z'));
+  assert.equal(after?.toISOString(), '2026-09-14T09:00:00.000Z');
   // Nothing to preview is an empty answer, never a loop that never ends.
   assert.deepEqual(nextOccurrences({ ...mondaysOnly, weekdays: 0 }, 1, monday), []);
   assert.deepEqual(nextOccurrences({ ...mondaysOnly, times: ['9am'] }, 1, monday), []);
@@ -137,6 +135,8 @@ test('durations read the way a person would say them', () => {
   assert.equal(formatDuration(3600), '1 hour');
   assert.equal(formatDuration(900), '15 minutes');
   assert.equal(formatDuration(60), '1 minute');
+  assert.equal(formatDuration(7176), '1 hour 59 minutes');
+  assert.equal(formatDuration(125), '2 minutes');
 });
 
 test('a template is a recurring schedule definition, and never a promise of a connector', () => {
@@ -200,6 +200,10 @@ test('a sentence is read for cadence the way a person says it', () => {
   // Weekly with no day named lands on Monday, which the form then shows.
   assert.equal(describeLoop('weekly, prune the branches').schedule?.weekdays, 0b000_0001);
 
+  // A sentence naming a time without a weekday word still applies that time daily.
+  assert.deepEqual(describeLoop('Check CI at 5pm').schedule, { weekdays: 0b111_1111, times: ['17:00'] });
+  assert.deepEqual(describeLoop('Every afternoon check flaky tests').schedule, { weekdays: 0b111_1111, times: ['14:00'] });
+  assert.equal(describeLoop('Run benchmarks every weekday and Saturday at 9:30am').schedule?.weekdays, 0b011_1111);
   // The name comes out of the sentence, with the cadence words removed, and is
   // never longer than a row can show.
   assert.equal(nameFromSentence('every morning, check the dependencies'), 'Check the dependencies');

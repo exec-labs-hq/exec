@@ -42,7 +42,7 @@ test('spoken replies can be switched on the bound conversation', () => {
 });
 
 test('the host can report that it is speaking, and a request with its delegation id', () => {
-  const line = encodeVoiceInputMessage({ t: 'voice_snapshot', state: 'speaking', muted: false });
+  const line = encodeVoiceInputMessage({ t: 'voice_snapshot', state: 'speaking', muted: false, hands_free: false });
   assert.equal(JSON.parse(line).state, 'speaking');
   const request = encodeVoiceInputMessage({
     t: 'realtime_transcript', conversation_id: 'c', realtime_session_id: 's',
@@ -57,8 +57,16 @@ test('the desktop can hang up the call, and that message carries nothing else', 
 });
 
 test('a call that is up between turns is a state the host can report', () => {
-  const line = encodeVoiceInputMessage({ t: 'voice_snapshot', state: 'connected', muted: true });
+  const line = encodeVoiceInputMessage({ t: 'voice_snapshot', state: 'connected', muted: true, hands_free: false });
   assert.equal(JSON.parse(line).state, 'connected');
+});
+
+test('a held key with nothing said yet, hands-free under another state, and unheard talking can be reported', () => {
+  const arming = JSON.parse(encodeVoiceInputMessage({ t: 'voice_snapshot', state: 'arming', muted: false, hands_free: false }));
+  assert.equal(arming.state, 'arming');
+  const speaking = JSON.parse(encodeVoiceInputMessage({ t: 'voice_snapshot', state: 'speaking', muted: false, hands_free: true }));
+  assert.equal(speaking.hands_free, true);
+  assert.deepEqual(JSON.parse(encodeVoiceInputMessage({ t: 'unheard_speech' })), { t: 'unheard_speech' });
 });
 
 test('a lesson line is a narrate message with an id and words, and nothing else', () => {

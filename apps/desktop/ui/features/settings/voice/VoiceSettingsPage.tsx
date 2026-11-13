@@ -13,19 +13,21 @@ import {
 import { VoicePicker } from './components/VoicePicker.js';
 import { VoiceShortcutsGroup } from './components/VoiceShortcutsGroup.js';
 import { VoiceStatusChip } from './components/VoiceStatusChip.js';
-import { needsRestart } from './model/preferences.js';
+import { activeVoiceName, needsRestart } from './model/preferences.js';
 import { useVoiceSettings } from './useVoiceSettings.js';
 
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
 export function VoiceSettingsPage(): React.JSX.Element {
   const { view, error, update, dismissError } = useVoiceSettings();
+  // The voice answers to the name shown for the chosen voice, so every line here follows the choice.
+  const name = view ? activeVoiceName(view.preferences.voice) : 'your voice companion';
 
   return (
     <>
       <SettingsHeader
         id="settings-section-heading"
         title="Voice"
-        description="Talk to Baymax, your AI voice companion. Hold the talk keys, or double-tap for a hands-free call."
+        description={`Talk to ${name}, your AI voice companion. Hold the talk keys, or double-tap for a hands-free call.`}
         icon={VoiceModeGlyph}
         actions={view ? <VoiceStatusChip view={view} /> : undefined}
       />
@@ -39,13 +41,13 @@ export function VoiceSettingsPage(): React.JSX.Element {
         )
       ) : (
         <>
-          <SettingsGroup title="Baymax" labelledBy="voice-on-heading">
+          <SettingsGroup title={name} labelledBy="voice-on-heading">
             <SettingsRow
-              title="Talk to Baymax"
-              description="Baymax listens while you hold the talk keys, or until you end a hands-free call. What you say goes to Exec's voice service, and requests go to the selected coding conversation."
+              title={`Talk to ${name}`}
+              description={`${name} listens while you hold the talk keys, or until you end a hands-free call. What you say goes to Exec's voice service, and requests go to the selected coding conversation.`}
               control={(
                 <Switch
-                  label="Talk to Baymax"
+                  label={`Talk to ${name}`}
                   isLabelHidden
                   size="sm"
                   value={view.preferences.enabled}
@@ -62,7 +64,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
             )}
             <SettingsRow
               title="Spoken replies"
-              description="Baymax answers out loud and tells you what the agent found. Turn off to only turn your speech into text."
+              description={`${name} answers out loud and tells you what the agent found. Turn off to only turn your speech into text.`}
               control={(
                 <Switch
                   label="Spoken replies"
@@ -75,7 +77,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
             />
             <SettingsRow
               title="Spoken voice"
-              description="Choose how Baymax sounds. Press play to hear a voice. A new choice applies to the current call right away."
+              description={`Choose how ${name} sounds. Press play to hear a voice. A new choice applies to the current call right away.`}
             >
               <VoicePicker
                 voices={view.voices}
@@ -87,6 +89,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
           </SettingsGroup>
 
           <VoiceShortcutsGroup
+            name={name}
             talkKeys={view.preferences.talkKeys}
             onChange={(talkKeys) => update({ talkKeys })}
           />

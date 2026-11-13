@@ -44,7 +44,7 @@ async function show(selected = false, ready = true) {
 
 test('voice offers native terminal choices distinctly and requires a project without changing Tasks', async () => {
   const sent = await show();
-  expect(sent.agents).toContainEqual({ id: terminal.id, name: 'AGY (Terminal - choose a project)' });
+  expect(sent.agents).toContainEqual({ id: terminal.id, name: 'AGY' });
   await act(async () => native.choose?.({ kind: 'agent', id: terminal.id }));
   expect(native.selected).toHaveBeenCalledWith({ kind: 'terminal', harnessId: terminal.id, modelId: null });
 });

@@ -10,8 +10,4 @@ export function sendSilence(session: { sendAudio(pcm: Buffer): boolean | void },
   return true;
 }
 
-/** The instruction that makes the voice say one lesson line verbatim. */
-export const narrationRequest = (text: string): string =>
-  `Say this to the person, word for word, and nothing else: "${text.replace(/"/g, "'")}"`;
-
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

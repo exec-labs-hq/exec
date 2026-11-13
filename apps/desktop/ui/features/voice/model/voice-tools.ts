@@ -15,87 +15,14 @@
 import {
   noWorktreeSentence,
   TASKS_DESTINATION,
-  type AgentChoice,
-  type ProjectOption,
-  type ReadyAgent,
   type VoiceDestination,
 } from './destination.js';
+import { chooseAgent } from './voice-choose-agent.js';
+import { matchName, squash } from './voice-match.js';
+import { placeName, type VoiceToolContext, type VoiceToolOutput } from './voice-tool-context.js';
 
-/**
- * A working copy of the call's state. Tools in one run act in order but React has not rendered
- * between them, so each tool records what it changed here, and the next one starts from that.
- */
-export interface VoiceToolContext {
-  destination: VoiceDestination;
-  projects: readonly ProjectOption[];
-  ready: readonly ReadyAgent[];
-  /** The agent picked on this call for the current project, if any. */
-  agentPick: AgentChoice | null;
-  chooseDestination(destination: VoiceDestination): void;
-  chooseAgent(agent: AgentChoice | null): void;
-}
-
-export type VoiceToolOutput = Record<string, unknown>;
-
-type Match<T> = { kind: 'one'; item: T } | { kind: 'many'; items: T[] } | { kind: 'none' };
-
-/** Letters and digits only, lower case, accents folded: "Claude-Code" and "claude code" are the same. */
-export const squash = (text: string): string =>
-  text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-
-const FILLERS = new Set(['the', 'project', 'repository', 'repo', 'workspace', 'agent', 'model']);
-const EXEC_HOMOPHONES = new Set(['exact', 'exac', 'xac', 'exek', 'exect']);
-
-function cleanQuery(text: string): string {
-  const tokens = text
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/gu)
-    .filter(Boolean);
-  while (tokens.length > 1 && FILLERS.has(tokens[0]!)) tokens.shift();
-  while (tokens.length > 1 && FILLERS.has(tokens.at(-1)!)) tokens.pop();
-  return tokens.map((token) => (EXEC_HOMOPHONES.has(token) ? 'exec' : token)).join('');
-}
-
-function editDistance(a: string, b: string): number {
-  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    let diag = prev[0]!;
-    prev[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const temp = prev[j]!;
-      prev[j] = a[i - 1] === b[j - 1] ? diag : 1 + Math.min(diag, temp, prev[j - 1]!);
-      diag = temp;
-    }
-  }
-  return prev[b.length]!;
-}
-
-/**
- * The best match for what the person said: exact, then a name that starts with it, then one that
- * contains it, then a close spelling match. A tier with several matches is ambiguous and is reported
- * as such, never guessed.
- */
-export function matchName<T>(query: string, items: readonly T[], nameOf: (item: T) => string): Match<T> {
-  const wanted = cleanQuery(query);
-  if (wanted === '') return { kind: 'none' };
-  const tiers: Array<(name: string) => boolean> = [
-    (name) => name === wanted,
-    (name) => name.startsWith(wanted),
-    (name) => wanted.length >= 3 && name.includes(wanted),
-    (name) =>
-      wanted.length >= 4 &&
-      name.length >= 3 &&
-      editDistance(name, wanted) <= (Math.min(name.length, wanted.length) >= 5 ? 2 : 1),
-  ];
-  for (const test of tiers) {
-    const hits = items.filter((item) => test(squash(nameOf(item))));
-    if (hits.length === 1) return { kind: 'one', item: hits[0] as T };
-    if (hits.length > 1) return { kind: 'many', items: hits };
-  }
-  return { kind: 'none' };
-}
+export { matchName, squash };
+export type { VoiceToolContext, VoiceToolOutput };
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 const names = (items: readonly { repositoryName: string }[]): string[] => items.map((item) => item.repositoryName);
@@ -107,7 +34,7 @@ export function runVoiceTool(name: string, args: Record<string, unknown>, contex
     case 'switch_project':
       return switchProject(text(args.project), context);
     case 'choose_agent':
-      return chooseAgent(text(args.agent), text(args.model), context);
+      return chooseAgent({ agent: text(args.agent), model: text(args.model), effort: text(args.effort) }, context);
     default:
       return { ok: false, error: 'There is no such function.' };
   }
@@ -122,17 +49,23 @@ function moveTo(context: VoiceToolContext, destination: VoiceDestination): void 
   context.agentPick = pending;
 }
 
-function where(destination: VoiceDestination): string {
-  return destination.kind === 'tasks' ? 'Tasks' : destination.repositoryName;
-}
-
-function listOptions({ destination, projects, ready, agentPick }: VoiceToolContext): VoiceToolOutput {
+function listOptions({ destination, projects, ready, agentPick, effective }: VoiceToolContext): VoiceToolOutput {
+  const now = agentPick ?? effective ?? null;
+  const agent = ready.find((item) => item.harnessId === now?.harnessId);
+  const catalog = agent?.catalog ?? [];
+  const model = catalog.find((item) => item.id === now?.modelId) ?? catalog.find((item) => item.isDefault) ?? catalog[0];
   return {
     ok: true,
-    workGoesTo: where(destination),
+    workGoesTo: placeName(destination),
     agentChosenOnThisCall: agentPick?.harnessId ?? null,
     projects: names(projects),
-    agents: ready.map((agent) => ({ name: agent.name, models: agent.models })),
+    agents: ready.map((item) => ({ name: item.name, models: item.models })),
+    ...(agent ? {
+      working: {
+        agent: agent.name,
+        ...(model ? { model: model.id, effort: model.efforts.find((rung) => rung.id === model.effort)?.name ?? null, efforts: model.efforts.map((rung) => rung.name) } : {}),
+      },
+    } : {}),
   };
 }
 
@@ -154,33 +87,4 @@ function switchProject(wanted: string, context: VoiceToolContext): VoiceToolOutp
   if (project.threadId === null) return { ok: false, error: noWorktreeSentence(project.repositoryName) };
   moveTo(context, { kind: 'project', repositoryId: project.repositoryId, repositoryName: project.repositoryName });
   return { ok: true, workGoesTo: project.repositoryName };
-}
-
-function chooseAgent(wanted: string, wantedModel: string, context: VoiceToolContext): VoiceToolOutput {
-  const { ready, destination } = context;
-  if (destination.kind !== 'project') {
-    return { ok: false, error: 'Agents are chosen per project, and work is going to Tasks. Switch to a project first.' };
-  }
-  const available = ready.map((agent) => agent.name);
-  if (ready.length === 0) return { ok: false, error: 'No coding agent is ready. Connect one in Settings.' };
-  const agentMatch = matchName(wanted, ready, (agent) => agent.name);
-  if (agentMatch.kind === 'many') return { ok: false, error: 'That could be more than one agent. Ask which.', agents: agentMatch.items.map((a) => a.name) };
-  if (agentMatch.kind === 'none') return { ok: false, error: `There is no ready agent called "${wanted}".`, agents: available };
-  const agent = agentMatch.item;
-
-  let modelId: string | null = null;
-  if (wantedModel !== '') {
-    if (agent.models.length === 0) {
-      return { ok: false, error: `${agent.name} does not list models, so its default is used.`, agents: available };
-    }
-    const modelMatch = matchName(wantedModel, agent.models, (model) => model);
-    if (modelMatch.kind !== 'one') {
-      return { ok: false, error: `${agent.name} has no model called "${wantedModel}".`, models: agent.models };
-    }
-    modelId = modelMatch.item;
-  }
-  const choice: AgentChoice = { ...(agent.kind === 'terminal' ? { kind: 'terminal' } : {}), harnessId: agent.harnessId, modelId };
-  context.chooseAgent(choice);
-  context.agentPick = choice;
-  return { ok: true, workGoesTo: where(destination), agent: agent.name, model: modelId ?? 'default' };
 }

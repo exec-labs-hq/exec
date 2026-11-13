@@ -4,6 +4,8 @@ export type { VoiceAdmission } from './runtime/voice-admission.js';
 export { withBrief } from './model/brief.js';
 export { useVoiceDestination } from './runtime/useVoiceDestination.js';
 export type { TeachingPort } from './runtime/teaching-hold.js';
+export { useVoiceName } from './runtime/useVoiceName.js';
+export { voiceLabels } from './model/voice-labels.js';
 export { useVoiceTools } from './runtime/useVoiceTools.js';
 export { useVoiceTranscriptDelivery } from './runtime/useVoiceTranscriptDelivery.js';
 export { isLiveVoiceState, useVoiceRuntime } from './hooks/useVoiceRuntime.js';

@@ -68,18 +68,19 @@ fn loopback_listener_accepts_only_bounded_get_targets() {
 
 #[test]
 fn browser_continuation_uses_exec_design_and_never_replays_the_oauth_callback() {
-    assert!(super::CONTINUATION_HTML.contains("Open Exec"));
+    assert!(super::CONTINUATION_HTML.contains("Open the desktop app"));
     assert!(super::CONTINUATION_HTML.contains("/auth/exec-wordmark.png"));
     assert!(super::CONTINUATION_HTML.contains("/auth/exec.css"));
     assert!(super::CONTINUATION_HTML.contains("/auth/continue.js"));
     assert!(super::CONTINUATION_SCRIPT.contains("fetch('/auth/continue'"));
+    assert!(super::CONTINUATION_SCRIPT.contains("Signed in as "));
     assert!(super::CONTINUATION_SCRIPT.contains("Start a new sign-in attempt there."));
     assert!(super::CONTINUATION_SCRIPT.contains("replaceState"));
     assert!(super::CONTINUATION_SCRIPT.contains("exec_auth_continuation"));
     assert!(!super::CONTINUATION_HTML.contains("/auth/callback"));
-    assert!(super::CONTINUATION_STYLES.contains("--background: #0a0a0b"));
-    assert!(super::CONTINUATION_STYLES.contains("--radius-control: 6px;"));
-    assert!(super::CONTINUATION_STYLES.contains("height: 2rem;"));
-    assert!(super::CONTINUATION_STYLES.contains("align-items: flex-start"));
+    assert!(super::CONTINUATION_STYLES.contains("--background: #07050b"));
+    assert!(super::CONTINUATION_STYLES.contains("--accent: #664fb5"));
+    assert!(super::CONTINUATION_STYLES.contains("height: 2.5rem;"));
+    assert!(super::CONTINUATION_STYLES.contains("align-items: center"));
     assert_eq!(&super::WORDMARK_PNG[..8], b"\x89PNG\r\n\x1a\n");
 }

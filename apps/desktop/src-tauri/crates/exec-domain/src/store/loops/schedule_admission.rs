@@ -1,5 +1,6 @@
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
+use super::super::notifications::{upsert_within, NotificationWrite};
 use super::super::{db_error, Store};
 use super::pursuit::{
     insert_first_run, pursuit_deadline_ms, read_run_by_activation as read_run_for_activation,
@@ -122,6 +123,31 @@ impl Store {
                 "skipped",
                 missed.reason.as_str(),
                 None,
+                now_ms,
+            )?;
+        }
+        if !missed.is_empty() {
+            upsert_within(
+                &transaction,
+                user_id,
+                &schedule.organization_id,
+                &NotificationWrite {
+                    kind: "loops.run.missed".into(),
+                    dedupe_key: format!("loops.run.missed:{loop_id}:{scheduled_for_ms}"),
+                    subject_kind: "loop".into(),
+                    subject_id: loop_id.into(),
+                    group_key: Some(format!("loop:{loop_id}")),
+                    project_id: Some(schedule.repository_id.clone()),
+                    reason_code: missed.first().map(|entry| entry.reason.as_str().into()),
+                    params: serde_json::json!({
+                        "loopId": loop_id,
+                        "loopName": &schedule.name,
+                        "label": &schedule.name,
+                    })
+                    .to_string(),
+                    item_count: missed.len().min(MAX_RECORDED_MISSES) as i64,
+                    occurred_at_ms: now_ms,
+                },
                 now_ms,
             )?;
         }

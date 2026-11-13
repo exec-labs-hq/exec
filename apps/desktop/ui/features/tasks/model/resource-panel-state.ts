@@ -61,7 +61,11 @@ export function resourcePanelReducer(state: ResourcePanelState, action: Resource
     case 'metadata':
       return mapEntry(state, action.key, (entry) => entry.title === action.title ? entry : { ...entry, title: action.title });
     case 'patchTab':
-      return mapEntry(state, action.key, (entry) => entry.tab ? { ...entry, tab: action.patch(entry.tab) } : entry);
+      return mapEntry(state, action.key, (entry) => {
+        if (!entry.tab) return entry;
+        const tab = action.patch(entry.tab);
+        return { ...entry, tab, title: tab.title || entry.title };
+      });
     case 'width': {
       const preferredWidth = clampPreferredWidth(action.width);
       return preferredWidth === state.preferredWidth ? state : { ...state, preferredWidth };

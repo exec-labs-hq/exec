@@ -150,3 +150,114 @@ fn a_checked_done_plan_settles_once_and_becomes_cleanup_eligible() {
         );
     }
 }
+
+#[test]
+fn a_resumed_agent_plan_pursuit_retains_the_root_plan_for_status_and_achievement() {
+    let (store, _worktree) = fixture("agent", "- [x] C1 Ported.\n");
+    store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE loops SET harness_id='codex',plan_policy='agent' WHERE id='loop-1'",
+            [],
+        )
+        .unwrap();
+    store
+        .pause_pursuit(
+            "user-1",
+            "run-1",
+            crate::loops::failure::PauseCode::NoReport,
+            &Default::default(),
+            None,
+            NOW + 10,
+        )
+        .unwrap();
+    let crate::store::runs::LoopRunAdmission::Admitted(resumed) = store
+        .resume_loop_pursuit(
+            "user-1",
+            "loop-1",
+            "pursuit-1",
+            Some("Finish it."),
+            "resume-plan",
+            NOW + 20,
+        )
+        .unwrap()
+    else {
+        panic!("expected resumed pursuit");
+    };
+    let db = store.lock_connection().unwrap();
+    db.execute(
+        "INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updated_at)
+         VALUES('conv-resumed','thread-1','user-1','Resumed','pi',2,2)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE runs SET phase='running',parent_conversation_id='conv-resumed' WHERE id=?1",
+        [&resumed.id],
+    )
+    .unwrap();
+    drop(db);
+    let status = store.loop_status("user-1", &resumed.id).unwrap().unwrap();
+    assert_eq!(
+        status.plan.as_ref().map(|p| p.folder.as_str()),
+        Some(FOLDER)
+    );
+
+    let outcome = store
+        .report_loop_run(&super::report_types::ReportRequest {
+            user_id: "user-1",
+            run_id: &resumed.id,
+            status: Verdict::Achieved,
+            summary: "Done on resumed pursuit.",
+            report: Some("# Complete"),
+            now_ms: NOW + 30,
+            home: None,
+        })
+        .unwrap();
+    assert!(
+        matches!(outcome, ReportOutcome::Accepted(_)),
+        "resumed pursuit must accept achieved against root plan, got: {outcome:?}"
+    );
+}
+
+#[test]
+fn a_twelve_hop_resume_chain_with_three_attempts_each_resolves_the_root_plan_in_linear_time() {
+    let (store, _worktree) = fixture("agent", "- [x] C1 Ported.\n");
+    let db = store.lock_connection().unwrap();
+    db.execute_batch("UPDATE loops SET harness_id='codex',plan_policy='agent' WHERE id='loop-1';")
+        .unwrap();
+    let mut attempt = 10;
+    for hop in 1..=12 {
+        let resumes = if hop == 1 {
+            "pursuit-1".to_string()
+        } else {
+            format!("p-{}", hop - 1)
+        };
+        for n in 1..=3 {
+            attempt += 1;
+            db.execute(
+                "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,resumes_pursuit_id,verdict,ended_at_ms,start_spec_json)
+                 SELECT ?1,loop_id,loop_version,user_id,organization_id,repository_id,?2,trigger,thread_id,NULL,'settled','stopped',brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,?3,?4,verdict,ended_at_ms,start_spec_json FROM runs WHERE id='run-1'",
+                rusqlite::params![format!("p-{hop}-a{n}"), attempt, format!("p-{hop}"), resumes],
+            )
+            .unwrap();
+        }
+    }
+    db.execute_batch(
+        "UPDATE runs SET phase='settled',outcome='stopped' WHERE id='run-1';
+         UPDATE runs SET phase='running',outcome=NULL WHERE id='p-12-a3';",
+    )
+    .unwrap();
+    drop(db);
+    let started = std::time::Instant::now();
+    let status = store.loop_status("user-1", "p-12-a3").unwrap().unwrap();
+    assert_eq!(
+        status.plan.as_ref().map(|p| p.folder.as_str()),
+        Some(FOLDER)
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "lineage must be O(hops), not O(attempts^hops)"
+    );
+}
