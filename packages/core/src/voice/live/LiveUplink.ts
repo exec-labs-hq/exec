@@ -20,11 +20,15 @@ export function writeInputAudio(socket: RealtimeSocket | null, pcm: Buffer): boo
 export class LiveUplink {
   private bytes = 0;
   private loudest = 0;
+  private capturedEnd: number | null = null;
 
   constructor(private readonly onFailure: () => void) {}
+  /** Last microphone sample on the session input timeline; generated turn-ending silence is excluded. */
+  get capturedEndMs(): number | null { return this.capturedEnd; }
 
   send(session: LiveSession, pcm: Buffer): boolean {
     if (!session.sendAudio(pcm)) { this.onFailure(); return false; }
+    this.capturedEnd = session.sentAudioMs;
     this.bytes += pcm.length;
     this.loudest = Math.max(this.loudest, rms(pcm));
     return true;
@@ -34,6 +38,7 @@ export class LiveUplink {
     const diagnostic = `audio accepted ${Math.round(this.bytes / LIVE_BYTES_PER_MS / 1000)}s, loudest ${Math.round(this.loudest)}`;
     this.bytes = 0;
     this.loudest = 0;
+    this.capturedEnd = null;
     return diagnostic;
   }
 }

@@ -44,6 +44,7 @@ export class LiveVoiceInput {
   private readonly backend: RemoteBackend;
   private readonly narrator: Narrator;
   private readonly pttStage = new PttReplyStage();
+  private replyStartedAtInputMs: number | null = null;
   private readonly unsubscribers: Array<() => void> = [];
   private readonly interruptions = new TranscriptInterruption(() => {
     this.pttStage.reset();
@@ -67,6 +68,7 @@ export class LiveVoiceInput {
       substrate: deps.substrate,
       onSpeaking: (speaking) => {
         this.activity.setAudible(speaking);
+        if (!speaking && !this.playback.pending) this.replyStartedAtInputMs = null;
         if (!speaking) this.taskVoice?.release();
         deps.onSpeaking(speaking);
       },
@@ -85,7 +87,7 @@ export class LiveVoiceInput {
       this.deps.substrate.onSpeechStart(() => {
         if (!this.micOpen) return;
         if (!this.pushToTalk && (this.playback.speaking || this.playback.pending || this.playback.responding || this.playback.silenced)) {
-          this.interruptions.begin(this.session?.lastInputEndMs ?? null);
+          this.interruptions.begin(Math.max(this.session?.lastInputEndMs ?? 0, this.replyStartedAtInputMs ?? 0));
         }
         if (this.deps.substrate.onSpeechEnd) this.activity.setVadSpeaking(true);
       }),
@@ -147,6 +149,7 @@ export class LiveVoiceInput {
   bargeIn(): void { this.pttStage.reset(); this.interruptions.force(); }
   private flushPttStage(): void {
     const staged = this.pttStage.flush();
+    if (staged.length > 0) this.replyStartedAtInputMs = this.uplink.capturedEndMs;
     for (const pcm of staged) this.playback.voice(pcm);
   }
   private onSpeechEnd(): void {
@@ -238,6 +241,7 @@ export class LiveVoiceInput {
     this.dialGeneration += 1;
     this.dialFailed = false;
     this.pttStage.reset();
+    this.replyStartedAtInputMs = null;
     this.interruptions.reset();
     this.activity.reset();
     const session = this.session;
@@ -261,6 +265,7 @@ export class LiveVoiceInput {
       if (this.playback.open) this.pttStage.push(pcm, session.sentAudioMs, performance.now());
       return;
     }
+    if (!this.playback.speaking && !this.playback.pending && rms(pcm) >= 300) this.replyStartedAtInputMs = this.uplink.capturedEndMs;
     this.playback.voice(pcm);
   }
   private onMic(pcm: Buffer): void {
