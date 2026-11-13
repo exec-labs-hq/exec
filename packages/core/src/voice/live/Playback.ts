@@ -78,6 +78,7 @@ export class Playback {
   get speaking(): boolean {
     return this.audible;
   }
+  get silenced(): boolean { return this.hushed.active; }
 
   /** The speaking badge may rest during a pause; the reply still owns the voice until its quiet boundary. */
   get responding(): boolean { return this.lineEnd !== null || this.expected !== null; }
@@ -202,10 +203,10 @@ export class Playback {
     }, Math.max(0, heardAt + (this.deps.lineEndQuietMs ?? LINE_END_QUIET_MS) - this.clock()));
   }
 
-  /** Stop the voice now without taking the person's turn: drop what it is still saying until it is quiet. */
-  hush(): void {
+  /** Stop output; cancelled lessons wait for a new turn because service pauses do not end queued speech. */
+  hush(untilTurn = false): void {
     this.silence();
-    this.hushed.extend();
+    this.hushed.extend(untilTurn);
   }
 
   /** Cut off an active reply now and drop its in-flight tail briefly, then re-open automatically. */
@@ -217,7 +218,7 @@ export class Playback {
   /** The person has the floor: stop the voice now and keep stale audio from playing over them. */
   takeFloor(): void {
     const hadOutput = this.ownsOutput;
-    this.interruptedVoice = this.interruptedVoice || this.audible || this.pending;
+    this.interruptedVoice = this.interruptedVoice || this.audible || this.pending || this.hushed.waitingForTurn;
     this.hushed.clear();
     this.floorTaken = true;
     this.resetPlayout();
@@ -257,6 +258,7 @@ export class Playback {
     this.interruptedVoice = false;
     this.hushed.clear();
     this.resetPlayout();
+    this.cancelExpected();
     this.cancelOpening();
     this.cancelLineEnd();
     if (hadOutput) this.deps.substrate.flush();

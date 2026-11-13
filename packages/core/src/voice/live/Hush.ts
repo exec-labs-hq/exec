@@ -1,5 +1,5 @@
 /**
- * Keeps the voice silenced until it has been quiet for a moment, with a hard upper bound.
+ * Silences the voice until quiet, or until the next turn for a cancelled lesson, with a hard cap.
  *
  * Why: the service has no "stop talking" message. When the person stops a lesson from a button, the
  * service goes on sending the sentence it is saying, and the line queued behind it. Dropping that
@@ -14,16 +14,22 @@ export const MAX_HUSH_MS = 30_000;
 export class Hush {
   private quiet: ReturnType<typeof setTimeout> | null = null;
   private cap: ReturnType<typeof setTimeout> | null = null;
+  private untilTurn = false;
 
   constructor(private readonly onOver: () => void, private readonly quietMs: () => number, private readonly maxMs = MAX_HUSH_MS) {}
 
   get active(): boolean { return this.cap !== null; }
+  get waitingForTurn(): boolean { return this.active && this.untilTurn; }
 
-  /** Start, or, while the voice is still loud, push the end back. */
-  extend(): void {
+  /** Start or extend suppression. A cancelled lesson survives quiet gaps until a new turn or the cap. */
+  extend(untilTurn = false): void {
     if (this.quiet) clearTimeout(this.quiet);
+    this.quiet = null;
+    this.untilTurn ||= untilTurn;
     this.cap ??= setTimeout(() => this.over(), this.maxMs);
-    this.quiet = setTimeout(() => this.over(), this.quietMs());
+    // Queued lesson audio can resume after a long service pause. Only a new turn or the cap
+    // releases that cancellation; ordinary interruptions may still reopen after quiet.
+    if (!this.untilTurn) this.quiet = setTimeout(() => this.over(), this.quietMs());
   }
 
   /** Over without being heard out: the person took their turn, or the call ended. */
@@ -32,6 +38,7 @@ export class Hush {
     if (this.cap) clearTimeout(this.cap);
     this.quiet = null;
     this.cap = null;
+    this.untilTurn = false;
   }
 
   private over(): void {

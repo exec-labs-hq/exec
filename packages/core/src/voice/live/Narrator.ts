@@ -177,10 +177,12 @@ export class Narrator {
     };
   }
 
-  /** The call is over, or the lesson was stopped. Nothing more will be said. */
-  cancel(): void {
+  /** Cancel the lesson; report whether the service was already asked for speech that may still arrive. */
+  cancel(): boolean {
+    const requested = (this.line !== null && this.line.stage !== 'quiet') || this.next !== null;
     this.dropNext();
     this.finish('skipped');
+    return requested;
   }
 
   /** Start `line` when its first words are heard, once the clock knows when that is. */
