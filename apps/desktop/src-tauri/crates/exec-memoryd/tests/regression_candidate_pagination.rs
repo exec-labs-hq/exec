@@ -65,7 +65,4 @@ async fn candidate_pages_are_stable_across_equal_timestamps_and_project_scoped()
     assert_eq!(seen, ["candidate_c", "candidate_b", "candidate_a"]);
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

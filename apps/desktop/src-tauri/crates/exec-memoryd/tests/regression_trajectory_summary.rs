@@ -5,9 +5,7 @@ use exec_memoryd::db::queries_trajectory::{
     TrajectoryFilter,
 };
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-use memory_v2::migrated_database;
+use crate::support::memory_v2::migrated_database;
 
 #[test]
 fn list_and_detail_expose_a_readable_session_summary() {

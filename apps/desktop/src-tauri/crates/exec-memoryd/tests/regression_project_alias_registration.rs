@@ -3,8 +3,7 @@ use exec_memory_protocol::{MemoryOp, MemoryProtocolError};
 use exec_memoryd::{db::DbHandle, health::HealthTracker, server::dispatch::dispatch_op};
 use std::sync::Arc;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[tokio::test]
 async fn observing_a_repository_registers_its_verified_root() {

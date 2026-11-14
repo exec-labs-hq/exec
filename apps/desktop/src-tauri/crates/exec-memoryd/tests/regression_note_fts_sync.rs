@@ -1,9 +1,7 @@
 //! FTS is disposable; current Markdown bytes remain the authority.
-#[path = "support/note_reads.rs"]
-mod note_reads;
+use crate::support::note_reads::{fixture, retrieve};
 use exec_memory_protocol::*;
 use exec_memoryd::db::{queries_memory::insert_memory_text, queries_memory_state::archive_memory};
-use note_reads::{fixture, retrieve};
 use std::{fs, path::Path};
 
 fn request(query: &str) -> RetrieveRequest {

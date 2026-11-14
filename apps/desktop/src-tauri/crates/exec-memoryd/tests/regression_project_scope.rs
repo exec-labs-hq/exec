@@ -19,8 +19,7 @@ use std::{
     sync::Arc,
 };
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")

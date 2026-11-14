@@ -9,8 +9,7 @@ use exec_memoryd::db::{
 use exec_memoryd::queue::job::enqueue_curation;
 use serde_json::json;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn fixture(has_project: bool) -> (memory_v2::TestDatabase, String, String, DraftedLesson) {
     let mut conn = memory_v2::migrated_database();

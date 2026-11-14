@@ -11,9 +11,7 @@ use exec_memoryd::server::dispatch::dispatch_op;
 use std::sync::Arc;
 use tempfile::tempdir;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};
 
 fn event(key: &str, sequence: u32, kind: &str, role: &str, text: &str) -> RawIngestEvent {
     RawIngestEvent {

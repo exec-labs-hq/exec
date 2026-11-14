@@ -23,11 +23,7 @@ isolation worktree, task: make src/lib.rs answer() faster and report a p99_ns me
 Then reply with the single word DONE.";
 
 fn exec_mcp() -> PathBuf {
-    std::env::var_os("EXEC_MCP_BIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/exec-mcp")
-        })
+    crate::memory::resolve_workspace_binary("exec-mcp", Some("EXEC_MCP_BIN"))
 }
 
 /// Do what a helper would: edit the file in its own worktree and report a metric.

@@ -6,6 +6,3 @@ mod cache_and_races;
 mod intake_classifier_support;
 #[path = "intake_classifier/intake_paths.rs"]
 mod intake_paths;
-
-#[path = "support/memory_v2.rs"]
-mod memory_v2;

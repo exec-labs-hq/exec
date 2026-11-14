@@ -186,7 +186,4 @@ async fn test_terminal_reconciliation_failure_persists_degraded_and_preserves_co
     assert_eq!(source2.diagnostic_code.as_deref(), Some("corrupt_record"));
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

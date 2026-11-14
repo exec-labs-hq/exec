@@ -1,6 +1,5 @@
 //! Console search remains a bounded, free read of authorized note files.
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 use exec_memory_protocol::{CheckoutContext, JudgeError, MemoryOp, MemoryResult, MemoryScopeKind};
 use exec_memoryd::{
     db::{queries_memory::insert_memory_text, DbHandle},

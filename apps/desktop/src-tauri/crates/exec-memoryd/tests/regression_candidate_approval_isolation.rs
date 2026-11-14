@@ -12,8 +12,7 @@ use exec_memoryd::db::{
 };
 use rusqlite::{params, Connection};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn draft(line: &str, project: Option<&str>) -> MemoryDraft {
     MemoryDraft::tidy(RawDraft {

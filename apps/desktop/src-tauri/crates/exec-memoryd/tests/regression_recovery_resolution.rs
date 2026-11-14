@@ -4,9 +4,7 @@ use exec_memoryd::db::{
     queries_candidate as candidates, queries_memory as memories, write_operations, write_resolution,
 };
 
-#[path = "support/recovery_resolution.rs"]
-mod support;
-use support::{
+use crate::support::recovery_resolution::{
     assert_preserved, draft, edit, external_edit, memory_v2, state, stop_receipts, token,
 };
 

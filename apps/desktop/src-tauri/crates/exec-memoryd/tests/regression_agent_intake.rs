@@ -1,12 +1,11 @@
 //! Regression coverage for direct agent writes while the semantic judge is unavailable.
 
+use crate::support::memory_v2;
 use exec_memory_protocol::{
     Actor, AgentDecision, DecisionAction, IntakeStep, MemoryScopeKind, RawDraft, RememberOutcome,
     Via,
 };
 use exec_memoryd::db::queries_memory_state::archive_memory;
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
 use exec_memoryd::intake::FakeJudge;
 
 fn draft(scope_id: &str, title: &str, lines: &[&str]) -> RawDraft {

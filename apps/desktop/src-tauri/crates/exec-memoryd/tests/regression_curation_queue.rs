@@ -4,8 +4,7 @@ use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
 use exec_memoryd::queue::job::enqueue_curation;
 use exec_memoryd::queue::lease::{lease_next_job, QueueLane};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[test]
 fn curation_jobs_coalesce_and_do_not_starve_the_sync_lane() {

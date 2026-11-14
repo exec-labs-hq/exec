@@ -5,9 +5,7 @@ use exec_memoryd::db::queries_memory::insert_memory_text;
 use exec_memoryd::db::queries_memory_list::list_memories;
 use exec_memoryd::db::queries_memory_state::archive_memory;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-use memory_v2::migrated_database;
+use crate::support::memory_v2::{self, migrated_database};
 
 #[test]
 fn list_memories_filters_by_status_query_and_project_before_paginating() {

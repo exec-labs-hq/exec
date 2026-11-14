@@ -5,9 +5,7 @@ use exec_memoryd::db::queries_feedback::{person_feedback, submit_feedback};
 use exec_memoryd::db::queries_memory::insert_memory_text;
 use rusqlite::Connection;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-use memory_v2::migrated_database;
+use crate::support::memory_v2::{self, migrated_database};
 
 fn counts(conn: &Connection, memory_id: &str) -> (i64, i64, i64) {
     conn.query_row(

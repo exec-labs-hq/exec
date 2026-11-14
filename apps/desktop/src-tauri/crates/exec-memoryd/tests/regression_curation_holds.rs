@@ -6,8 +6,7 @@ use exec_memoryd::curation::{
 };
 use exec_memoryd::queue::lifecycle::{fail_or_requeue, prune_curation_terminal_jobs};
 
-#[path = "support/curation_chat.rs"]
-mod chat;
+use crate::support::curation_chat as chat;
 
 #[test]
 fn a_failed_chat_is_held_and_survives_queue_cleanup() {

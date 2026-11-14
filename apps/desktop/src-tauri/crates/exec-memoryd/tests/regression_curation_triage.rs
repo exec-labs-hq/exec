@@ -8,8 +8,7 @@ use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, insert_traj
 use exec_memoryd::queue::job::enqueue_curation;
 use serde_json::Value;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn answer(choice: Option<&str>, noul: Option<f64>) -> Answer {
     Answer {

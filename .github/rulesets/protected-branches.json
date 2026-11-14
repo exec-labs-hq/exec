@@ -60,7 +60,19 @@
             "integration_id": 15368
           },
           {
-            "context": "Desktop Host & Daemons (Rust)",
+            "context": "Desktop Host & Daemons - Lint & Format (Rust)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Desktop Host & Daemons - Domain & Protocol Tests (Rust)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Desktop Host & Daemons - Host, Daemon & Memory Tests (Rust)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)",
             "integration_id": 15368
           }
         ]

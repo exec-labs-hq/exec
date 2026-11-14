@@ -220,5 +220,4 @@ async fn oversized_stdin_is_omitted_before_it_can_reach_the_spool() {
     assert!(!stored.contains("oversized-content-"));
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;

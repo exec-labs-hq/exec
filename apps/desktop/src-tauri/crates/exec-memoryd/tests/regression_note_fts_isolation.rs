@@ -1,9 +1,7 @@
 //! A disposable scoped FTS corpus must not change retrieval authority or paging.
-#[path = "support/note_reads.rs"]
-mod note_reads;
+use crate::support::note_reads::{fixture, memory_v2, retrieve};
 use exec_memory_protocol::*;
 use exec_memoryd::db::{queries_memory::insert_memory_text, DbHandle};
-use note_reads::{fixture, memory_v2, retrieve};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use std::sync::{
     atomic::{AtomicBool, Ordering},

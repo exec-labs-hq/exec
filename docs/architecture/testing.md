@@ -41,8 +41,11 @@ starved either. The runner also runs at low priority (`AGENT_VERIFY_NICE`).
 The Rust gates (`tauri-test`, `tauri-clippy`, `reliability-faults`) do not need staged
 sidecars: Cargo builds the binaries the tests run, so the runner drops the bundled
 sidecars and staged resources from the Tauri config for those gates only
-(`without_packaging_inputs`). All of them share that one configuration so they reuse a
-single build. CI's `desktop-rust` job still builds and stages the release sidecars.
+(`without_packaging_inputs`).
+All of them share that one configuration so they reuse a single build.
+CI's `desktop-rust` workflow splits verification into four parallel jobs (`rust-lint`, `rust-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), so lint and test jobs never wait on sidecar packaging.
+Each self-hosted runner slot isolates persistent Cargo target directories under `EXEC_CI_CACHE_ROOT` (`CARGO_TARGET_DIR`, `EXEC_SIDECAR_CARGO_TARGET_DIR`, and `EXEC_ENGINE_CARGO_TARGET_DIR`) via `scripts/ci/prepare-rust-cache.sh`; sharing cached build outputs across same-repository pull requests is an accepted trade-off bounded by the fork admission guard (`github.event.pull_request.head.repo.full_name == github.repository`).
+In `crates/exec-memoryd`, integration tests compile into one `integration` target (`tests/mod.rs` with `autotests = false`), and `every_integration_test_file_is_wired_into_mod_rs` fails if a new `tests/*.rs` file is omitted from `tests/mod.rs`.
 The `qa-native` gate compiles the real macOS QA input code and checks pending
 AppKit registration and process-local activation suppression without changing
 the human's focus. It runs on macOS; visual click/type/scroll acceptance still

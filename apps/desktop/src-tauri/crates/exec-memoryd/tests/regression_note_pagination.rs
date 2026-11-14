@@ -7,8 +7,7 @@ use exec_memoryd::{
 };
 use std::{collections::BTreeSet, fs, sync::Arc};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[tokio::test]
 async fn lexical_pages_include_more_than_two_hundred_matching_notes() {

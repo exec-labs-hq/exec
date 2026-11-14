@@ -10,9 +10,7 @@ use exec_memoryd::health::HealthTracker;
 use exec_memoryd::server::dispatch::dispatch_op;
 use tempfile::tempdir;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-use memory_v2::migrated_database;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations, migrated_database};
 
 #[test]
 fn settings_default_then_persist_valid_patch_without_accepting_invalid_values() {
@@ -129,5 +127,3 @@ async fn settings_socket_operations_return_defaults_and_the_confirmed_patch() {
         MemoryResult::MemorySettings(ref settings) if settings.lessons_per_day == 25
     ));
 }
-
-use memory_v2::configure_persisted as run_migrations;

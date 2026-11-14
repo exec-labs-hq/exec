@@ -15,8 +15,7 @@ use exec_memoryd::queue::job::enqueue_curation;
 use exec_memoryd::queue::lease::{lease_next_job, QueueLane};
 use serde_json::json;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn seeded_job() -> (memory_v2::TestDatabase, String, String, String) {
     let mut conn = memory_v2::migrated_database();

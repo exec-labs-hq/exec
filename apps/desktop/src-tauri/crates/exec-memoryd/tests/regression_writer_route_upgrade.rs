@@ -4,9 +4,7 @@
 
 use exec_memoryd::db::queries_settings::get_settings;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-use memory_v2::migrated_database;
+use crate::support::memory_v2::migrated_database;
 
 fn store(conn: &rusqlite::Connection, json: &str) {
     conn.execute(

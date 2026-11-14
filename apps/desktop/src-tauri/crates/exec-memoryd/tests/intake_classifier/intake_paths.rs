@@ -2,12 +2,13 @@ use exec_memory_protocol::{Actor, IntakeStep, JudgeError, RememberOutcome, Via};
 use exec_memoryd::intake::{intake_continue_with_gate, intake_prepare_with_gate};
 use exec_memoryd::judge::gates::Gates;
 
-use crate::intake_classifier_support::{answer, answers, draft, needs_judge, seed};
+use super::intake_classifier_support::{answer, answers, draft, needs_judge, seed};
+use crate::support::memory_v2;
 
 #[test]
 fn classifier_handles_sensitive_match_relation_and_gateway_fallback() {
-    let mut conn = crate::memory_v2::migrated_database();
-    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
+    let mut conn = memory_v2::migrated_database();
+    let scope_id = memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     let target_id = seed(&mut conn);

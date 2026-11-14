@@ -76,12 +76,23 @@ export async function hostTarget(run = runCommand) {
   return requireMacosTarget(target);
 }
 
-export function stagePlan(targets, root = repositoryRoot, isolatedQa = false) {
+export function resolveTargetDir(root = repositoryRoot, isolatedQa = false, environment = {}) {
+  if (isolatedQa) {
+    return path.join(root, 'apps', 'desktop', 'src-tauri', 'target', 'qa');
+  }
+  const configured = environment.EXEC_SIDECAR_CARGO_TARGET_DIR || environment.CARGO_TARGET_DIR;
+  if (typeof configured === 'string' && configured.trim().length > 0) {
+    return path.resolve(root, configured);
+  }
+  return path.join(root, 'apps', 'desktop', 'src-tauri', 'target');
+}
+
+export function stagePlan(targets, root = repositoryRoot, isolatedQa = false, environment = {}) {
+  const targetDir = resolveTargetDir(root, isolatedQa, environment);
   return uniqueTargets(targets).flatMap((target) => SIDECAR_NAMES.map((name) => ({
     name,
     target,
-    source: path.join(root, 'apps', 'desktop', 'src-tauri', 'target',
-      ...(isolatedQa ? ['qa'] : []), target, 'release', name),
+    source: path.join(targetDir, target, 'release', name),
     destination: path.join(root, 'apps', 'desktop', 'src-tauri', 'binaries',
       ...(isolatedQa ? ['qa'] : []), `${name}-${target}`),
   })));
@@ -140,8 +151,7 @@ export async function buildAndStage(targets, {
     environment.EXEC_LOCAL_SIGNING_IDENTITY;
   const identity = localIdentity ? null : releaseSigning(environment);
   const isolatedQa = environment.EXEC_ISOLATED_QA === '1';
-  const targetDir = path.join(root, 'apps', 'desktop', 'src-tauri', 'target',
-    ...(isolatedQa ? ['qa'] : []));
+  const targetDir = resolveTargetDir(root, isolatedQa, environment);
   const selectedTargets = uniqueTargets(targets);
   for (const target of selectedTargets) {
     await run('cargo', [
@@ -160,7 +170,7 @@ export async function buildAndStage(targets, {
       '--bin', 'exec-memory-ingest',
     ], { cwd: root });
   }
-  const plan = stagePlan(selectedTargets, root, isolatedQa);
+  const plan = stagePlan(selectedTargets, root, isolatedQa, environment);
   for (const entry of plan) {
     if (localIdentity && entry.name === 'execd') {
       const signed = await run('/usr/bin/codesign', ['--display', '--verbose=4', entry.source],

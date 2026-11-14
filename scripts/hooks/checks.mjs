@@ -14,7 +14,7 @@ const RS = String.raw`(?:\.rs|Cargo\.toml|Cargo\.lock|rustfmt\.toml|clippy\.toml
 // Same override as `without_packaging_inputs` in scripts/agents/agent-verify: lints never need
 // the staged release sidecars, and sharing one Tauri configuration reuses one Cargo build.
 const TAURI_LINT_ENV = {
-  TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null}}}',
+  TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}',
 };
 
 const DESKTOP_FEATURES = ['--features', 'exec-daemon/remote-test-harness'];

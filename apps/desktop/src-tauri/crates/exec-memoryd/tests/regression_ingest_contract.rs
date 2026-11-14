@@ -118,7 +118,4 @@ async fn ingest_rejects_oversized_batch_before_any_event_is_written() {
     assert_eq!(count, 0);
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

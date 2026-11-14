@@ -7,8 +7,7 @@ use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
 use exec_memoryd::queue::job::enqueue_curation;
 use rusqlite::{params, Connection};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 const MIGRATION: &str = include_str!("../migrations/0005_remove_droid.sql");
 

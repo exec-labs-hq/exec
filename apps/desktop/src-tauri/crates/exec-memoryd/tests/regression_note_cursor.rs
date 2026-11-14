@@ -1,6 +1,5 @@
 //! Runtime feedback changes ranking even when authoritative note bytes stay unchanged.
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 use exec_memory_protocol::*;
 use exec_memoryd::{
     db::{queries_memory::insert_memory_text, DbHandle},
