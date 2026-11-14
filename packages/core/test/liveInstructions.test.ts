@@ -11,21 +11,17 @@ import { liveInstructions } from '../src/voice/live/instructions.js';
 /** Half the relay's 16 KiB limit (`maxInstructionBytes`), so the list can grow. */
 const MAX_BYTES = 8 << 10;
 
-test('every voice is introduced by its own name, and no other voice name appears', () => {
-  const names = Object.values(VOICE_CHARACTERS).map((character) => character.name);
-  assert.equal(new Set(names).size, names.length);
-  for (const [voice, { name }] of Object.entries(VOICE_CHARACTERS)) {
+test('every voice retains Baymax identity while using its chosen vocal character', () => {
+  for (const [voice, { trait }] of Object.entries(VOICE_CHARACTERS)) {
     const text = liveInstructions(voice);
-    assert.ok(text.startsWith(`You are ${name},`), voice);
-    assert.ok(text.includes(`If asked your name, say ${name}.`), voice);
-    for (const other of names.filter((candidate) => candidate !== name)) {
-      assert.ok(!text.includes(other), `${voice} must not mention ${other}`);
-    }
+    assert.ok(text.startsWith('You are Baymax,'), voice);
+    assert.ok(text.includes('If asked your name, say Baymax.'), voice);
+    assert.ok(text.includes(trait.toLowerCase()), voice);
   }
 });
 
-test('a voice with no character of ours, or none chosen, is given no name instead of a wrong one', () => {
-  for (const voice of ['not-a-voice', '', null, '__proto__', 'constructor']) {
+test('an unknown explicit voice is given no name instead of a wrong one', () => {
+  for (const voice of ['not-a-voice', '', '__proto__', 'constructor']) {
     const text = liveInstructions(voice);
     assert.ok(text.startsWith("You are Exec's AI voice companion"), String(voice));
     assert.doesNotMatch(text, /If asked your name/);
@@ -36,6 +32,9 @@ test('a voice with no character of ours, or none chosen, is given no name instea
 
 test('the default voice is the one the picker shows as the default', () => {
   assert.equal(characterName(DEFAULT_VOICE), 'Baymax');
+  const text = liveInstructions(null);
+  assert.ok(text.startsWith('You are Baymax,'));
+  assert.ok(text.includes(VOICE_CHARACTERS[DEFAULT_VOICE]!.trait.toLowerCase()));
 });
 
 test('no voice name is written into the instructions source, so renaming a voice needs one edit', () => {
@@ -55,7 +54,7 @@ test('conversation is answered by the voice and never handed over, while work st
 });
 
 test('the voice is not given another assistant\'s catchphrase', () => {
-  assert.doesNotMatch(liveInstructions('marin'), /satisfied with your care|Big Hero/i);
+  assert.doesNotMatch(liveInstructions(DEFAULT_VOICE), /satisfied with your care|Big Hero/i);
 });
 
 test('the instructions fit what the relay accepts, with room to grow', () => {

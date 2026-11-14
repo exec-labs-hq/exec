@@ -96,6 +96,7 @@ async function liveWorker(t: TestContext, initialAudio: boolean, options: {
   let created!: () => void;
   const ready = new Promise<void>(resolve => { created = resolve; });
   const session = new LiveSession({
+    url: 'wss://voice.test/live',
     instructions: '', voice: 'marin', tools: LIVE_TOOLS, authorization: async () => 'test-only-token',
     socketFactory: () => { created(); return socket; },
   });
@@ -167,7 +168,7 @@ for (const scenario of ownedReplies) {
     speak();
     t.mock.timers.tick(scenario.quietMs + 1);
     assert.deepEqual(commentary().map(frame => frame.content), [
-      'Update on the work you started: The check printed voice continuity check.',
+      'The check printed voice continuity check.',
     ]);
     release(); release();
     assert.equal(commentary().length, 1, 'the verified result follows the continuation once its speech becomes quiet');

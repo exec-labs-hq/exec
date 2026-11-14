@@ -19,8 +19,9 @@ type Inference struct {
 	// and is used only to mint ephemeral client secrets.
 	OpenAIAPIKey, RealtimeModel, RealtimeVoice   string
 	RealtimeAllowedModels, RealtimeAllowedVoices []string
-	// GPT-Live is relayed through the API with the same server-held key. LiveModel empty means
-	// the relay default. LiveAllowedVoices empty means every voice the model offers.
+	// Baymax uses Gemini Live; this credential is never sent to the desktop.
+	GeminiAPIKey string
+	// LiveModel empty means the Gemini relay default. LiveAllowedVoices is a server allowlist.
 	LiveModel string
 	// LiveDelegateModel is the model that calls functions for the voice. Empty means the relay default.
 	LiveDelegateModel string
@@ -93,6 +94,7 @@ func Load() Config {
 		LogLevel:             stringValue("EXEC_LOG_LEVEL", "info"),
 		Inference: Inference{
 			OpenAIAPIKey:          os.Getenv("OPENAI_API_KEY"),
+			GeminiAPIKey:          stringValue("GOOGLE_GEMINI_API_KEY", stringValue("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))),
 			RealtimeModel:         stringValue("EXEC_REALTIME_MODEL", "gpt-realtime"),
 			RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "cedar"),
 			RealtimeAllowedModels: csvValue("EXEC_REALTIME_ALLOWED_MODELS", stringValue("EXEC_REALTIME_MODEL", "gpt-realtime")),

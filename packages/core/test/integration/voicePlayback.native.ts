@@ -260,7 +260,7 @@ test('delegation during real-engine playback preserves every provider byte and w
 
       const quietDeadline = Date.now() + LINE_END_QUIET_MS + 1_000;
       while (updates().length === 0 && Date.now() < quietDeadline) await tick(20);
-      assert.deepEqual(updates().map((frame) => frame.content), ['Update on the work you started: The README title is Exec.']);
+      assert.deepEqual(updates().map((frame) => frame.content), ['The README title is Exec.']);
       // This is the exact stream consumed by EngineClient; the native device resamples it afterward.
       assert.equal(engine.delivered.length, expected.length, 'no provider packet is lost or duplicated');
       assert.ok(Buffer.concat(engine.delivered).equals(Buffer.concat(expected)), 'provider PCM reaches the real engine unchanged and ordered');

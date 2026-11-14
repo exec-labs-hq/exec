@@ -127,19 +127,30 @@ func main() {
 				HTTP:          &http.Client{Transport: transport},
 			}}
 		}
-		if cfg.Inference.OpenAIAPIKey != "" {
-			httpDeps.VoicePreview = &voicepreview.Handler{
-				APIKey: cfg.Inference.OpenAIAPIKey, HTTP: &http.Client{Transport: transport},
+		if cfg.Inference.GeminiAPIKey != "" {
+			// One effective policy for samples and calls; an incompatible legacy setting stops the
+			// API with an actionable message instead of silently breaking every voice session.
+			liveModel, liveVoices, err := voicelive.GeminiConfig(cfg.Inference.LiveModel, cfg.Inference.LiveAllowedVoices)
+			if err != nil {
+				logger.Error("voice live configuration is invalid", "error", err)
+				os.Exit(1)
 			}
-		}
-		if relay, err := voicelive.New(voicelive.Config{
-			APIKey:        cfg.Inference.OpenAIAPIKey,
-			Model:         cfg.Inference.LiveModel,
-			DelegateModel: cfg.Inference.LiveDelegateModel,
-			AllowedVoices: cfg.Inference.LiveAllowedVoices,
-			Logger:        logger,
-		}); err == nil {
-			httpDeps.VoiceLive = &handlers.VoiceLive{Relay: relay}
+			httpDeps.VoicePreview = &voicepreview.Handler{
+				Provider:      voicepreview.ProviderGemini,
+				APIKey:        cfg.Inference.GeminiAPIKey,
+				Model:         liveModel,
+				AllowedVoices: liveVoices,
+				HTTP:          &http.Client{Transport: transport},
+			}
+			if relay, err := voicelive.New(voicelive.Config{
+				Provider:      voicelive.ProviderGemini,
+				APIKey:        cfg.Inference.GeminiAPIKey,
+				Model:         liveModel,
+				AllowedVoices: liveVoices,
+				Logger:        logger,
+			}); err == nil {
+				httpDeps.VoiceLive = &handlers.VoiceLive{Relay: relay}
+			}
 		}
 	}
 

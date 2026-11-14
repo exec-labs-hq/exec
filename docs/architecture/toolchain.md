@@ -147,6 +147,9 @@ Use `make desktop-bundle-inputs` or `npm --prefix apps/desktop run prepare-execd
 ANTHROPIC_API_KEY=...
 OPENAI_API_KEY=...
 GOOGLE_GEMINI_API_KEY=...
+EXEC_LIVE_MODEL=gemini-3.8-live
+EXEC_LIVE_VOICE=Puck
+# Legacy OpenAI realtime endpoint (Baymax uses Gemini Live above).
 EXEC_REALTIME_MODEL=gpt-realtime
 EXEC_REALTIME_VOICE=cedar
 

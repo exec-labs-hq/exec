@@ -41,7 +41,12 @@ export class TurnActivity {
     private readonly timeoutMs: number = THINKING_TIMEOUT_MS,
     private readonly onAwaiting: () => void = () => undefined,
     private readonly cueMs: number = AWAITING_CUE_MS,
+    /** The person started or stopped holding the floor (key held, or voice detected). Not told on `reset`. */
+    private readonly onPersonTalking: (talking: boolean) => void = () => undefined,
   ) {}
+
+  /** The person is speaking now: a held push-to-talk key, or hands-free voice the detector heard. */
+  get talking(): boolean { return this.personTalking; }
 
   /** A turn that carried speech was handed to the service. */
   turnSubmitted(): void {
@@ -117,8 +122,11 @@ export class TurnActivity {
   }
 
   private syncTalking(): void {
-    this.personTalking = (this.micOpen && this.pushToTalk) || this.vadSpeaking;
+    const talking = (this.micOpen && this.pushToTalk) || this.vadSpeaking;
+    const changed = talking !== this.personTalking;
+    this.personTalking = talking;
     this.refresh();
+    if (changed) this.onPersonTalking(talking);
   }
 
   setTasks(count: number): void { this.tasks = count; this.refresh(); }

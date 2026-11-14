@@ -128,15 +128,16 @@ test('a toggle before the cutoff stops capture and ends the call, and a stale ti
 
 test('set_voice rebinds the open conversation only when the voice changes, and empty means the default', async () => {
   const binds: unknown[][] = [];
-  const state = { voiceBinding: { conversationId: 'c1', voice: 'cedar', spokenReplies: true } } as unknown as VoiceHostState;
+  const state = { voiceBinding: { conversationId: 'c1', voice: 'Puck', spokenReplies: true } } as unknown as VoiceHostState;
   const ops = { bindConversation: async (...args: unknown[]) => { binds.push(args.slice(1)); } } as unknown as CommandPorts;
-  const active = { cfg: { realtimeVoice: 'cedar' } } as unknown as Runtime;
+  const active = { cfg: { realtimeVoice: 'Puck' } } as unknown as Runtime;
   const run = (voice: string) => dispatchVoiceCommand(state, active, { t: 'set_voice', voice }, ops);
   assert.deepEqual(parseHostToVoiceInput({ t: 'set_voice', voice: 'marin' }), { t: 'set_voice', voice: 'marin' });
   assert.equal(parseHostToVoiceInput({ t: 'set_voice', voice: 3 }), null);
-  await run('cedar');
+  await run('Puck');
   await run('  ');
+  await run('cedar'); // a legacy name is the default, so nothing changes
   assert.equal(binds.length, 0);
-  await run('marin');
-  assert.deepEqual(binds, [['c1', undefined, 'marin', true]]);
+  await run('Kore');
+  assert.deepEqual(binds, [['c1', undefined, 'Kore', true]]);
 });

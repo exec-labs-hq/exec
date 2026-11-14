@@ -1,13 +1,6 @@
-// Package voicelive relays a GPT-Live voice session between the desktop and OpenAI.
-//
-// Why a relay: the live endpoint does not accept short-lived client secrets (measured: a secret
-// minted for realtime gets a 401 there, and there is no live minting endpoint), and the desktop
-// must never hold the provider key. So the desktop connects here with its normal sign-in, and this
-// process connects upstream with the server key and passes frames through.
-//
-// This supersedes the realtime decision not to proxy audio through the API: that decision rested on
-// client secrets being available. The relay stays thin on purpose: it never decodes audio, it only
-// checks the start frame, filters event types, scrubs provider error text, and enforces limits.
+// Package voicelive connects authenticated desktop voice sessions to server-owned providers.
+// Gemini frames are normalized into Exec's existing voice contract; the legacy OpenAI path
+// remains available to existing callers. Both paths enforce session limits and keep keys here.
 package voicelive
 
 import (
@@ -40,6 +33,8 @@ const (
 
 // Config holds everything the relay needs. The zero value of each optional field has a safe default.
 type Config struct {
+	// Provider is ProviderOpenAI (the default) or ProviderGemini. APIKey is that provider's key.
+	Provider    string
 	APIKey      string
 	UpstreamURL string
 	Model       string
@@ -71,11 +66,25 @@ func New(cfg Config) (*Relay, error) {
 	if cfg.APIKey == "" {
 		return nil, errors.New("voice live is not configured")
 	}
+	switch cfg.Provider {
+	case "", ProviderOpenAI:
+		cfg.Provider = ProviderOpenAI
+	case ProviderGemini:
+	default:
+		return nil, errors.New("unknown voice live provider")
+	}
+	gemini := cfg.Provider == ProviderGemini
 	if cfg.UpstreamURL == "" {
-		cfg.UpstreamURL = DefaultUpstream
+		cfg.UpstreamURL = map[bool]string{false: DefaultUpstream, true: GeminiUpstreamURL}[gemini]
 	}
 	if cfg.Model == "" {
-		cfg.Model = DefaultModel
+		cfg.Model = map[bool]string{false: DefaultModel, true: GeminiModel}[gemini]
+	}
+	if gemini {
+		var err error
+		if cfg.Model, cfg.AllowedVoices, err = GeminiConfig(cfg.Model, cfg.AllowedVoices); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.DelegateModel == "" {
 		cfg.DelegateModel = DefaultDelegateModel
@@ -128,6 +137,10 @@ func (r *Relay) Serve(w http.ResponseWriter, req *http.Request, userID string) {
 	ctx, cancel := context.WithTimeout(req.Context(), r.cfg.MaxSession)
 	defer cancel()
 
+	if r.cfg.Provider == ProviderGemini {
+		r.serveGemini(ctx, client, userID, started)
+		return
+	}
 	upstream, err := r.open(ctx, client)
 	if err != nil {
 		r.cfg.Logger.Warn("voice live open failed", "user", userID, "error", err)
@@ -192,6 +205,9 @@ func (r *Relay) up(ctx context.Context, client, upstream *websocket.Conn, lastCl
 		if kind != websocket.MessageText || !allowedClientEvent(data) {
 			reject(ctx, client, "unsupported_event", "That message is not supported.")
 			continue
+		}
+		if presenceEvent(data) {
+			continue // the relay's own floor signal; the OpenAI-style upstream has no such event
 		}
 		if err := upstream.Write(ctx, websocket.MessageText, data); err != nil {
 			return "upstream_closed"

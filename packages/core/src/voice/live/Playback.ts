@@ -67,6 +67,7 @@ export class Playback {
   private audibleAt: number[] = [];
   private audibleTimer: ReturnType<typeof setTimeout> | null = null;
   private expected: ReturnType<typeof setTimeout> | null = null;
+  private expectedToken = 0;
   /** Silent PCM also owns a native segment, which must be retired exactly once. */
   private ownsOutput = false;
   private readonly hushed = new Hush(() => this.deps.onOpen(), () => this.deps.lineEndQuietMs ?? LINE_END_QUIET_MS);
@@ -84,12 +85,17 @@ export class Playback {
   get responding(): boolean { return this.lineEnd !== null || this.expected !== null; }
 
   /** Reserve the next reply before requesting it, so another caller cannot speak over its first packet. */
-  expectVoice(): void {
+  expectVoice(): number {
     this.cancelExpected();
-    this.expected = setTimeout(() => {
-      this.expected = null;
-      this.deps.onOpen();
-    }, REPLY_START_WAIT_MS);
+    this.expected = setTimeout(() => { this.expected = null; this.deps.onOpen(); }, REPLY_START_WAIT_MS);
+    return ++this.expectedToken;
+  }
+
+  /** The service refused the request behind reserve `token`: release it unless a later request owns the reserve now. */
+  abandonExpected(token: number): void {
+    if (this.expected === null || token !== this.expectedToken) return;
+    this.cancelExpected();
+    this.deps.onOpen();
   }
 
   /** Reserved reply audio must finish before a new lesson claims the voice. */

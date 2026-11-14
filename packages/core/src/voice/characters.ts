@@ -1,38 +1,41 @@
 /**
- * The people-facing character of each voice: the name the person sees in Settings and the name the
- * voice answers to.
- *
- * Why: the picker and the spoken call must never disagree. If someone picks "Willow", Settings shows
- * Willow and the voice says "I'm Willow". So one table owns the names, the Settings page reads it, and
- * the session instructions are built from it. A provider voice id is never shown or spoken as a name.
- * How it fits: `liveInstructions` reads `characterName`; the desktop's voice settings read the rest.
- *
- * Plain English: one list of voice names, used by both the screen and the call.
+ * Baymax's voice variants. Settings show the variant, while every spoken identity stays Baymax.
+ * Provider IDs are persisted for selection and never presented as character names.
  */
 
 export interface VoiceCharacter {
+  /** The variant label shown in Settings, not a different spoken identity. */
   name: string;
   /** A few words on how it sounds, for the picker. */
   trait: string;
 }
 
 /** The voice Exec uses when none is chosen. Choosing it saves no voice, so the default can change later. */
-export const DEFAULT_VOICE = 'cedar';
+export const DEFAULT_VOICE = 'Puck';
 
 export const VOICE_CHARACTERS: Readonly<Record<string, VoiceCharacter>> = {
-  ash: { name: 'Haven', trait: 'Light and calm' },
-  marin: { name: 'Willow', trait: 'Warm and clear' },
-  cedar: { name: 'Baymax', trait: 'Soft, gentle and even, the original' },
-  alloy: { name: 'Sol', trait: 'Neutral and even' },
-  ballad: { name: 'Ember', trait: 'Gentle and expressive' },
-  coral: { name: 'Dawn', trait: 'Friendly and bright' },
-  echo: { name: 'Drift', trait: 'Smooth and measured' },
-  sage: { name: 'Hush', trait: 'Quiet and reassuring' },
-  shimmer: { name: 'Lumen', trait: 'Light and soft' },
-  verse: { name: 'Spark', trait: 'Lively and warm' },
+  Puck: { name: 'Baymax', trait: 'Friendly and energetic, the default' },
+  Achird: { name: 'Baymax Juno', trait: 'Easy company, always curious' },
+  Zephyr: { name: 'Baymax Nova', trait: 'A spark of wit and expression' },
+  Aoede: { name: 'Baymax Orbit', trait: 'Unhurried, with an easy rhythm' },
+  Kore: { name: 'Baymax Knox', trait: 'Composed, direct and grounded' },
+  Fenrir: { name: 'Baymax Bolt', trait: 'Big reactions, quick energy' },
+  Leda: { name: 'Baymax Pip', trait: 'Playful, with a lighter touch' },
+  Charon: { name: 'Baymax Atlas', trait: 'A thoughtful, measured presence' },
+  Sulafat: { name: 'Baymax Ember', trait: 'A little warmth for a long day' },
+  Vindemiatrix: { name: 'Baymax Halo', trait: 'Soft edges and quiet confidence' },
 };
 
-/** The name a voice answers to, or null for a voice with no character of ours. */
+const LEGACY_VOICES = new Set([
+  'marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse',
+]);
+
+/** Legacy configuration follows the new default; unknown explicit IDs still fail validation. */
+export function normalizeLegacyVoice(voice: string): string {
+  return LEGACY_VOICES.has(voice) ? DEFAULT_VOICE : voice;
+}
+
+/** Every supported variant is Baymax. An unset choice follows the default. */
 export function characterName(voice: string | null): string | null {
-  return (voice !== null && Object.hasOwn(VOICE_CHARACTERS, voice) ? VOICE_CHARACTERS[voice]?.name : undefined) ?? null;
+  return Object.hasOwn(VOICE_CHARACTERS, voice ?? DEFAULT_VOICE) ? 'Baymax' : null;
 }

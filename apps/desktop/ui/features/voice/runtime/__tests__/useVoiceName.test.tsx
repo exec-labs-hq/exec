@@ -1,4 +1,4 @@
-// The name shown on the talk button and the call follows the voice saved in Settings.
+// Every sound uses Baymax's identity on the talk button and call.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -11,7 +11,7 @@ vi.mock('../../../../platform/tauri/client.js', () => ({ invokeFinite: mocks.inv
 vi.mock('../../../../platform/tauri/runtime.js', () => ({ isBrowserPreview: false }));
 
 const view = (voice: string | null): VoiceSettingsView => ({
-  preferences: { enabled: true, talkKeys: 'option_command', voice, spokenReplies: true }, active: true, voices: ['cedar', 'marin'],
+  preferences: { enabled: true, talkKeys: 'option_command', voice, spokenReplies: true }, active: true, voices: ['Puck', 'Achird'],
 });
 let root: Root;
 let shown = '';
@@ -29,12 +29,12 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => root.unmount()); });
 
-test('it is the default voice until a choice is saved, then follows every change', async () => {
+test('Baymax keeps the same name when a different voice variant is saved', async () => {
   await act(async () => root.render(<Probe />));
   expect(shown).toBe('Talk to Baymax');
   const { voiceSettingsSet } = await import('../../../../platform/tauri/voice-settings.js');
-  await act(async () => { await voiceSettingsSet({ ...view('marin').preferences }); });
-  expect(shown).toBe('Talk to Willow');
+  await act(async () => { await voiceSettingsSet({ ...view('Achird').preferences }); });
+  expect(shown).toBe('Talk to Baymax');
   await act(async () => { await voiceSettingsSet({ ...view(null).preferences }); });
   expect(shown).toBe('Talk to Baymax');
 });
