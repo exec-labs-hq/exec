@@ -12,12 +12,14 @@ export const AGENT_FILTER_OPTIONS = [
   { value: 'antigravity', label: 'Antigravity' },
   { value: 'copilot', label: 'Copilot' },
   { value: 'cursor', label: 'Cursor' },
-  { value: 'command_code', label: 'Command Code' },
   { value: 'grok_build', label: 'Grok Build' },
   { value: 'hermes', label: 'Hermes' },
   { value: 'kimi_code', label: 'Kimi Code' },
   { value: 'prime_agent', label: 'Prime Agent' },
-  { value: 'qwen_code', label: 'Qwen Code' },
+  { value: 'muse_code', label: 'Muse Code' },
+  { value: 'omp', label: 'OMP' },
+  { value: 'droid', label: 'Droid' },
+  { value: 'mistral_vibe', label: 'Mistral Vibe' },
 ] as const;
 
 export interface AgentFilterProps {

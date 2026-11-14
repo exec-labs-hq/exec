@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
+import { allowlistedEnvironment } from '../../transport/childProcessChannel.js';
 
 const VERSION_TIMEOUT_MS = 5_000;
 
@@ -69,6 +70,16 @@ export function copilotConfigurationTargets(detection: CopilotDetection): Harnes
         : 'Not found on this Mac.',
     },
     {
+      id: 'sign_in',
+      title: 'GitHub Copilot account',
+      kind: 'sign_in',
+      satisfied: detection.settingsPresent,
+      description: 'Sign in with your GitHub account. Exec never reads or stores your Copilot token.',
+      detail: detection.settingsPresent
+        ? 'GitHub Copilot account settings found on this Mac.'
+        : 'Sign in with GitHub Copilot to start coding sessions.',
+    },
+    {
       id: 'settings_file',
       title: 'GitHub Copilot settings',
       kind: 'file',
@@ -86,7 +97,7 @@ function parseVersion(output: string): string | undefined {
 
 function defaultRunVersion(executable: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true, env: allowlistedEnvironment() }, (error, stdout, stderr) => {
       if (error) return reject(error);
       resolve(`${stdout}${stderr}`);
     });

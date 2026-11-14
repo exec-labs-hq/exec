@@ -53,16 +53,12 @@ pub fn capabilities(id: &str) -> (SessionSourceKind, UsageSourceKind) {
             SessionSourceKind::Unsupported,
             UsageSourceKind::HermesDatabase,
         ),
-        "command_code" => (
-            SessionSourceKind::Transcript("command_code"),
-            UsageSourceKind::CommandCodeJsonl,
-        ),
         "prime_agent" => (
             SessionSourceKind::Transcript("prime_agent"),
             UsageSourceKind::Unsupported,
         ),
-        "qwen_code" => (
-            SessionSourceKind::Transcript("qwen_code"),
+        "muse_code" => (
+            SessionSourceKind::Transcript("muse_code"),
             UsageSourceKind::Unsupported,
         ),
         "grok_build" => (

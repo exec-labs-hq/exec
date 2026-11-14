@@ -71,5 +71,8 @@ mod tests {
             "antigravity"
         );
         assert!(normalize_harness_id("custom_agent").is_err());
+        assert_eq!(normalize_harness_id("muse_code").unwrap(), "muse_code");
+        assert_eq!(normalize_harness_id("omp").unwrap(), "omp");
+        assert!(normalize_harness_id("command_code").is_err());
     }
 }

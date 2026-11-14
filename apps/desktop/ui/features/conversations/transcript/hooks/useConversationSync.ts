@@ -1,33 +1,12 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
-import type {
-  HarnessLedgerItem,
-  HarnessLedgerTurn,
-  HarnessSubagentTask,
-} from '../../../../entities/harness/model/ledger.js';
-import {
-  onHarnessEvent,
-  onHarnessPersistenceFailure,
-  onHarnessResynchronise,
-} from '../../../../platform/tauri/harness/events.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn, HarnessSubagentTask } from '../../../../entities/harness/model/ledger.js';
+import { onHarnessEvent, onHarnessPersistenceFailure, onHarnessResynchronise } from '../../../../platform/tauri/harness/events.js';
 import { on } from '../../../../platform/tauri/events.js';
-import {
-  getHarnessConversationPageBefore,
-  getHarnessConversationSnapshot,
-} from '../../../../platform/tauri/harness/snapshots.js';
-import {
-  lastHarnessLedgerSequence,
-  mergeHarnessLedgerItems,
-  mergeHarnessLedgerTurns,
-} from '../model/ledger.js';
-import {
-  applyDeltaFragments,
-  eventDeltaFragment,
-  newestAssistantSequence,
-  type DeltaFragment,
-  type TurnDeltaTail,
-} from '../model/stream.js';
+import { getHarnessConversationPageBefore, getHarnessConversationSnapshot } from '../../../../platform/tauri/harness/snapshots.js';
+import { lastHarnessLedgerSequence, mergeHarnessLedgerItems, mergeHarnessLedgerTurns } from '../model/ledger.js';
+import { useDeltaTailStream } from './useDeltaTailStream.js';
 import { snapshotForConversationCache } from '../model/snapshot.js';
 import { retainPersistenceFault, type PersistenceFault } from '../model/current-recovery.js';
 import { useFinalizingConversationRefresh } from './useFinalizingConversationRefresh.js';
@@ -61,14 +40,13 @@ export function useConversationSync({
   const [error, setError] = useState<string | null>(null);
   const [conversationUnavailable, setConversationUnavailable] = useState(false);
   const retryLoadRef = useRef<() => void>(() => {});
-  const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>([]);
-  const pendingDeltasRef = useRef<DeltaFragment[]>([]);
   const [incompleteTurns, setIncompleteTurns] = useState<Set<string>>(() => new Set());
   const [persistenceFailure, setPersistenceFailure] = useState<PersistenceFault | null>(null);
   const [pendingItems, setPendingItems] = useState<HarnessLedgerItem[]>([]);
   const lastSequence = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const { deltaTails, setDeltaTails, resetDeltaTails, consumeDeltaEvent } = useDeltaTailStream(conversationId, itemsRef);
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   const subagentTasksRef = useRef(subagentTasks);
@@ -95,7 +73,7 @@ export function useConversationSync({
     setInitialLoading(!initial && Boolean(conversationId));
     setError(null);
     setConversationUnavailable(false);
-    setDeltaTails([]);
+    resetDeltaTails();
     setIncompleteTurns(new Set());
     setPersistenceFailure(null);
     setPendingItems([]);
@@ -103,7 +81,6 @@ export function useConversationSync({
 
     let refreshing = false;
     let refreshQueued = false;
-    let deltaCommitHandle: number | null = null;
     const refresh = async (): Promise<void> => {
       try {
         if (lastSequence.current === 0 && itemsRef.current.length === 0) {
@@ -184,82 +161,36 @@ export function useConversationSync({
     };
     retryLoadRef.current = scheduleRefresh;
     scheduleRefresh();
-    const commitDeltas = (): void => {
-      deltaCommitHandle = null;
-      const batch = pendingDeltasRef.current;
-      if (batch.length === 0) return;
-      pendingDeltasRef.current = [];
-      if (cancelled) return;
-      setDeltaTails((current) => applyDeltaFragments(
-        current,
-        conversationId,
-        batch,
-        (fragment) => newestAssistantSequence(itemsRef.current, fragment.execTurnId),
-      ));
+    const stops: Array<() => void> = [];
+    const track = (pending: Promise<() => void>): void => {
+      void pending.then((stop) => { if (cancelled) stop(); else stops.push(stop); }, () => undefined);
     };
-    // Coalesce every token that arrives within a frame into a single commit,
-    // aligned to paint. The live-tail scroll also runs on the animation frame,
-    // so the text growth and the follow-scroll happen together - one smooth
-    // step per frame instead of two competing timer- and frame-driven updates.
-    const scheduleDeltaCommit = (): void => {
-      if (deltaCommitHandle !== null) return;
-      deltaCommitHandle = window.requestAnimationFrame(commitDeltas);
-    };
-    let unlisten: (() => void) | undefined;
-    let unlistenResynchronise: (() => void) | undefined;
-    let unlistenPersistenceFailure: (() => void) | undefined;
-    let unlistenCoreHealth: (() => void) | undefined;
-    void onHarnessEvent((event) => {
+    track(onHarnessEvent((event) => {
       if (event.sessionId !== conversationId) return;
-      const delta = eventDeltaFragment(event);
-      if (delta) {
-        pendingDeltasRef.current.push(delta);
-        scheduleDeltaCommit();
-        return;
-      }
+      if (consumeDeltaEvent(event, conversationId, () => cancelled)) return;
       scheduleRefresh();
-    }).then((stop) => {
-      if (cancelled) stop();
-      else unlisten = stop;
-    });
-    void onHarnessResynchronise((sessionId) => {
+    }));
+    track(onHarnessResynchronise((sessionId) => {
       if (sessionId === conversationId) scheduleRefresh();
-    }).then((stop) => {
-      if (cancelled) stop();
-      else unlistenResynchronise = stop;
-    });
-    // Events are not replayed to a restarted engine, so a turn that ended while the engine was
-    // down would otherwise keep showing as working. Once the engine is healthy again, re-read the
-    // durable conversation. The refresh is incremental and coalesced, so a spurious one is cheap.
-    void on('service:health', (health) => {
+    }));
+    // Events are not replayed to a restarted engine; re-read durable state once healthy again.
+    track(on('service:health', (health) => {
       if (health.service === 'core' && health.state === 'healthy') scheduleRefresh();
-    }).then((stop) => {
-      if (cancelled) stop();
-      else unlistenCoreHealth = stop;
-    });
-    void onHarnessPersistenceFailure((failure) => {
+    }));
+    track(onHarnessPersistenceFailure((failure) => {
       if (failure.conversationId !== conversationId) return;
-      const failedTurnId = failure.execTurnId;
-      if (failedTurnId) setIncompleteTurns((current) => new Set(current).add(failedTurnId));
-      setPersistenceFailure(current => retainPersistenceFault(current, { scope: failure.scope, turnId: failedTurnId }));
+      if (failure.execTurnId) setIncompleteTurns((current) => new Set(current).add(failure.execTurnId!));
+      setPersistenceFailure((current) => retainPersistenceFault(current, { scope: failure.scope, turnId: failure.execTurnId }));
       if (failure.scope !== 'turn') {
         setState('failed');
         notifyStateChange('quarantined');
       }
       scheduleRefresh();
-    }).then((stop) => {
-      if (cancelled) stop();
-      else unlistenPersistenceFailure = stop;
-    });
+    }));
     return () => {
       cancelled = true;
       retryLoadRef.current = () => {};
-      if (deltaCommitHandle !== null) window.cancelAnimationFrame(deltaCommitHandle);
-      pendingDeltasRef.current = [];
-      unlisten?.();
-      unlistenResynchronise?.();
-      unlistenCoreHealth?.();
-      unlistenPersistenceFailure?.();
+      for (const stop of stops) stop();
       if (conversationId && (itemsRef.current.length > 0 || subagentTasksRef.current.length > 0)) {
         onSnapshotLoadedRef.current?.(snapshotForConversationCache(
           initialSnapshotRef.current,

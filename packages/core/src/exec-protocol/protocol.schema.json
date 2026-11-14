@@ -607,6 +607,7 @@
         "harness_thread_current_conversations",
         "harness_thread_restore",
         "harness_transcript_integrity",
+        "harness_verify_connection",
         "harness_voice_task_digest",
         "library_list_files",
         "library_list_generations",
@@ -873,6 +874,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "b3277bdf5c4d545687b4927cfbf73b117d81591fe05871a6009e960e8814ca06",
-  "x-protocol-version": 3005709279
+  "x-protocol-hash": "ec6dbdc37759a379f670dddf94ab29d96e7b24519ed58cdcdb922913b5d70c5d",
+  "x-protocol-version": 3966614979
 }

@@ -246,7 +246,7 @@ impl Store {
                 .query_row(
                     "SELECT id FROM conversation_turns \
                      WHERE conversation_id=?1 AND terminal_state IS NULL \
-                     ORDER BY opened_at DESC LIMIT 1",
+                     ORDER BY ordinal DESC, rowid DESC LIMIT 1",
                     params![conversation_id],
                     |row| row.get(0),
                 )

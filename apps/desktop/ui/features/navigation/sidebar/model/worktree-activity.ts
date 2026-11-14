@@ -44,6 +44,19 @@ const AGENT_NAME: Readonly<Record<string, string>> = {
   claude_code: 'Claude Code',
   pi: 'Pi',
   opencode: 'OpenCode',
+  copilot: 'GitHub Copilot',
+  kimi_code: 'Kimi Code',
+  grok_build: 'Grok Build',
+  antigravity: 'Antigravity',
+  antigravity_cli: 'Antigravity',
+  cursor: 'Cursor',
+  muse_code: 'Muse Code',
+  hermes: 'Hermes',
+  omp: 'OMP',
+  prime_agent: 'Prime Agent',
+  droid: 'Droid',
+  mistral_vibe: 'Mistral Vibe',
+  cloud_code: 'Cloud Code',
 };
 
 /** A person-readable agent name for a harness id. */

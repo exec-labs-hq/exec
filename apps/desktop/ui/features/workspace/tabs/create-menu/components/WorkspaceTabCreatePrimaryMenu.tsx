@@ -53,7 +53,7 @@ export function WorkspaceTabCreatePrimaryMenu({
         ariaHasPopup="menu"
         ariaExpanded={controller.submenuOpen}
         trailing={<Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />}
-        onClick={controller.toggleSubmenu}
+        onClick={controller.activateSubmenu}
         onMouseEnter={controller.openSubmenu}
         onMouseLeave={controller.scheduleCloseSubmenu}
         onKeyDown={controller.onAgentsKeyDown}

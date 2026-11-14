@@ -11,7 +11,7 @@ use tempfile::TempDir;
 use super::tests::{principal, seed_user, NoopControl};
 use super::*;
 
-const AGENT: &str = "terminal:curated:antigravity";
+const AGENT: &str = "terminal:curated:droid";
 const NOTHING_REUSABLE: &str =
     r#"{"lesson":null,"evidence_event_ids":[],"decision":null,"reason":"nothing reusable"}"#;
 
@@ -101,8 +101,8 @@ async fn a_clean_answer_becomes_a_lesson_decision_and_runs_the_reviewed_command(
 
     assert!(lesson.lesson.is_none());
     assert_eq!(lesson.writer_harness_id, AGENT);
-    // `agy -p <prompt>` is the reviewed one-shot form.
-    assert_eq!(std::fs::read_to_string(record).unwrap().trim(), "-p");
+    // `droid exec <prompt>` is the reviewed one-shot form.
+    assert_eq!(std::fs::read_to_string(record).unwrap().trim(), "exec");
 }
 
 #[tokio::test]
@@ -279,9 +279,9 @@ async fn the_story_is_never_sent_once_the_account_has_changed() {
 }
 
 /// Runs the real agents named in `LIVE_WRITER_AGENTS` (comma separated curated
-/// ids, e.g. `antigravity,cursor`) against a realistic story and prints what
+/// ids, e.g. `droid,mistral_vibe`) against a realistic story and prints what
 /// each did. Costs a model call per agent, so it never runs by default:
-/// `LIVE_WRITER_AGENTS=antigravity cargo test -p exec-daemon live_ -- --ignored --nocapture`
+/// `LIVE_WRITER_AGENTS=droid cargo test -p exec-daemon live_ -- --ignored --nocapture`
 #[tokio::test]
 #[ignore = "runs real coding agents"]
 async fn live_agents_write_a_lesson_from_a_real_story() {

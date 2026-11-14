@@ -24,6 +24,9 @@ test('browser preview preserves configuration results and mock action labels', a
   await expect(api.setHarnessApiKey('codex', 'default')).resolves.toEqual({ op: 'inventory.refresh', items: [] });
   await api.openHarnessConfiguration('codex', 'default');
   await api.startHarnessSignIn('codex', 'default');
+  const previewVerify = await api.verifyHarnessConnection('codex', true);
+  expect(previewVerify.check.ok).toBe(true);
+  expect(previewVerify.check.status).toBe('ready');
 
   expect(debug.mock.calls).toEqual([
     ['[ui-dev] harness_open_configuration', { harnessId: 'codex', targetId: 'default' }],
@@ -33,7 +36,7 @@ test('browser preview preserves configuration results and mock action labels', a
   expect(mocks.invoke).not.toHaveBeenCalled();
 });
 
-test('native configuration uses harness deadlines while vendor sign-in remains direct', async () => {
+test('native configuration and finite sign-in launch use harness deadlines', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeHarness.mockResolvedValue({});
   mocks.invoke.mockResolvedValue(undefined);
@@ -44,6 +47,7 @@ test('native configuration uses harness deadlines while vendor sign-in remains d
   await api.openHarnessConfiguration('codex', 'default');
   await api.setHarnessApiKey('codex', 'default');
   await api.startHarnessSignIn('codex', 'default');
+  await api.verifyHarnessConnection('codex', true);
 
   expect(mocks.invokeHarness.mock.calls).toEqual([
     ['harness_set_enabled', { harness_id: 'codex', enabled: true }],
@@ -52,8 +56,8 @@ test('native configuration uses harness deadlines while vendor sign-in remains d
     }],
     ['harness_open_configuration', { harness_id: 'codex', target_id: 'default' }],
     ['harness_set_api_key', { harness_id: 'codex', target_id: 'default', api_key: null }],
+    ['harness_start_sign_in', { harness_id: 'codex', target_id: 'default' }],
+    ['harness_verify_connection', { harness_id: 'codex', enable_on_success: true }],
   ]);
-  expect(mocks.invoke).toHaveBeenCalledWith('harness_start_sign_in', {
-    harness_id: 'codex', target_id: 'default',
-  });
+  expect(mocks.invoke).not.toHaveBeenCalled();
 });

@@ -64,6 +64,9 @@ pub fn update_settings(
 
 fn parse_settings(raw: &str) -> Option<MemorySettings> {
     let mut settings: MemorySettings = serde_json::from_str(raw).ok()?;
+    // Saved terminal routes for promoted or retired agents are upgraded on
+    // load, in memory only, so background writers never see a dead route.
+    exec_memory_protocol::settings_migrate::migrate_writer_route(&mut settings.writer_route);
     // Preserve independent save limits when an older route names an adapter
     // that cannot enter the restricted writer mode.
     if (SettingsPatch {

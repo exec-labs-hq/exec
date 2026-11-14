@@ -49,6 +49,26 @@ impl Store {
         Ok(enabled)
     }
 
+    /// The stored managed-chat choice for one harness: `Some(true)` or
+    /// `Some(false)` when the user decided, `None` when they never did. Read
+    /// only; it never creates a row.
+    pub fn harness_enablement(
+        &self,
+        user_id: &str,
+        harness_id: &str,
+    ) -> Result<Option<bool>, String> {
+        use rusqlite::OptionalExtension;
+        self.lock_connection()?
+            .query_row(
+                "SELECT enabled FROM harness_enablements WHERE user_id=?1 AND harness_id=?2",
+                [user_id, harness_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map(|value| value.map(|enabled| enabled != 0))
+            .map_err(db_error)
+    }
+
     /// Persist the user's explicit composer visibility choice without touching
     /// executable overrides or any vendor-owned configuration.
     pub fn set_harness_enabled(

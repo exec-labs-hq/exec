@@ -5,7 +5,7 @@ import type { Role, RoleInput, Skill } from '../../../orchestration/public.js';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
 import { BuiltinRoleRouteEditor } from './BuiltinRoleRouteEditor.js';
 import { RoleEditor } from './RoleEditor.js';
-import { DRAFT_ROLE_ID, type AvailableAgent } from './model.js';
+import { DRAFT_ROLE_ID, normalizeRoleCandidate, type AvailableAgent } from './model.js';
 
 interface RoleRowProps {
   role: Role;
@@ -20,7 +20,7 @@ interface RoleRowProps {
 /** Expandable worker role row that selects its immutable view or editable form. */
 export function RoleRow({ role, agents, skills, expanded, onToggle, onSave, onDelete }: RoleRowProps): React.JSX.Element {
   const isDraft = role.id === DRAFT_ROLE_ID;
-  const shownHarnesses = Array.from(new Set(role.candidates.map((candidate) => candidate.harnessId)));
+  const shownHarnesses = Array.from(new Set(role.candidates.map((candidate) => normalizeRoleCandidate(candidate, agents).harnessId)));
   return (
     <div>
       <button

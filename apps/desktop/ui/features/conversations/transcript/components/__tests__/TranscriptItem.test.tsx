@@ -101,6 +101,30 @@ test('retains recovered, safe error, activity, approval, and question rendering'
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('This coding task could not finish.');
 
   await render(item({
+    kind: 'error',
+    source: 'harness',
+    payloadJson: JSON.stringify({
+      kind: 'error',
+      failure: {
+        code: 'needs_sign_in',
+        message: 'Your Kimi Code plan does not include access right now.',
+        retryable: true,
+      },
+    }),
+  }));
+  expect(host.querySelector('[data-thread-error]')?.textContent).toBe('Your Kimi Code plan does not include access right now.');
+
+  await render(item({
+    kind: 'error',
+    source: 'harness',
+    payloadJson: JSON.stringify({
+      kind: 'error',
+      failure: { code: 'internal_error', message: 'IPC bridge rejected handshake', retryable: false },
+    }),
+  }));
+  expect(host.querySelector('[data-thread-error]')?.textContent).toBe('This coding task could not finish.');
+
+  await render(item({
     kind: 'activity',
     source: 'harness',
     payloadJson: JSON.stringify({ itemId: 'activity_1', label: 'Read', status: 'succeeded' }),

@@ -4,7 +4,7 @@ import { HarnessGlyph } from '../../components/icons/index.js';
 // The development server intentionally serves these assets as immutable. Bump
 // this revision whenever an existing vendor asset is replaced so an open
 // desktop window does not continue rendering its previously cached icon.
-const ASSET_REVISION = '20260911-3';
+const ASSET_REVISION = '20261113-1';
 
 type HarnessIconAsset = string | { light: string; dark: string };
 
@@ -18,13 +18,15 @@ const ICONS: Record<string, HarnessIconAsset> = {
   grok_build: { light: 'grok-build.svg', dark: 'grok-build-dark.svg' },
   antigravity: 'antigravity-cli.png',
   antigravity_cli: 'antigravity-cli.png',
-  command_code: 'command-code.ico',
   hermes: 'hermes.ico',
+  muse_code: 'muse-code.png',
   qwen_code: 'qwen-code.png',
   prime_agent: 'prime-agent.ico',
   mistral_vibe: 'mistral-vibe.png',
   cursor: 'cursor.ico',
   cloud_code: 'cloud-code.ico',
+  omp: 'omp.svg',
+  droid: 'droid.svg',
 };
 
 export interface HarnessIconProps {

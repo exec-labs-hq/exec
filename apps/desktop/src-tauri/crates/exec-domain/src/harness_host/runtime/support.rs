@@ -48,11 +48,62 @@ pub const HARNESS_TIMEOUT_CODE: &str = "harness_request_timeout";
 pub const HARNESS_CAPACITY_CODE: &str = "harness_capacity_exhausted";
 
 pub(crate) fn service_error(error: RequestError) -> ServiceError {
-    let code = match error {
+    let code = match &error {
         RequestError::Failed(HarnessFailure {
             code: HarnessFailureCode::CapacityExhausted,
+            message,
             ..
-        }) => HARNESS_CAPACITY_CODE,
+        }) => {
+            let lower = message.to_ascii_lowercase();
+            if lower.contains("rate") || lower.contains("429") || lower.contains("overloaded") {
+                "rate_limited"
+            } else {
+                HARNESS_CAPACITY_CODE
+            }
+        }
+        RequestError::Failed(HarnessFailure {
+            code: HarnessFailureCode::NeedsSignIn,
+            message,
+            ..
+        }) => {
+            let lower = message.to_ascii_lowercase();
+            if lower.contains("subscription")
+                || lower.contains("plan does not include")
+                || lower.contains("credit balance")
+                || lower.contains("insufficient")
+                || lower.contains("billing")
+            {
+                "subscription_required"
+            } else {
+                "needs_sign_in"
+            }
+        }
+        RequestError::Failed(HarnessFailure {
+            code: HarnessFailureCode::UnsupportedCapability,
+            message,
+            ..
+        }) => {
+            let lower = message.to_ascii_lowercase();
+            if lower.contains("effort") {
+                "invalid_effort"
+            } else if lower.contains("model") {
+                "model_unavailable"
+            } else {
+                "unsupported_capability"
+            }
+        }
+        RequestError::Failed(HarnessFailure {
+            code: HarnessFailureCode::NotInstalled,
+            ..
+        }) => "not_installed",
+        RequestError::Failed(HarnessFailure {
+            code: HarnessFailureCode::InvalidRequest,
+            ..
+        }) => "invalid_request",
+        RequestError::Failed(HarnessFailure {
+            code: HarnessFailureCode::UnknownSession,
+            ..
+        }) => "unknown_session",
         RequestError::TimedOut => HARNESS_TIMEOUT_CODE,
         _ => "harness_request_failed",
     };

@@ -35,7 +35,7 @@ impl SessionSourceAdapter for CopilotSource {
     }
 
     fn experience(&self) -> AgentExperience {
-        AgentExperience::Terminal
+        AgentExperience::Managed
     }
 
     fn roots(&self, home: &Path) -> Vec<PathBuf> {
@@ -72,9 +72,7 @@ impl SessionSourceAdapter for CopilotSource {
     }
 
     fn resume(&self) -> ResumeContract {
-        ResumeContract::TerminalAgent {
-            curated_agent_id: "copilot",
-        }
+        ResumeContract::ManagedAdapter
     }
 }
 

@@ -4,10 +4,7 @@ import type { HarnessCapabilities } from '../../protocol.js';
 
 export const COPILOT_CAPABILITIES: HarnessCapabilities = {
   authentication: 'native_cli',
-  // GitHub documents ACP session cwd/MCP parameters and command discovery, but
-  // not a stable ACP model catalog or durable model-selection contract. Do not
-  // render a selector that would misrepresent provenance.
-  modelSelection: 'native_default_only',
+  modelSelection: 'in_session',
   commandDiscovery: 'dynamic',
   executableCommands: true,
   approvals: 'native_interactive',

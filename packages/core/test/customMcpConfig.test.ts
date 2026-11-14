@@ -40,7 +40,7 @@ test('OpenCode servers are shaped for its private API and restricted sessions ar
 
 test('ACP transports receive exact stdio descriptors and explicitly refuse remote servers', () => {
   const onlyLocal = { ...request, customMcpConfig: JSON.stringify([local]) };
-  for (const harness of ['kimi_code', 'copilot', 'grok_build']) {
+  for (const harness of ['kimi_code', 'copilot', 'grok_build', 'antigravity_cli', 'cursor', 'muse_code', 'hermes', 'omp']) {
     assert.deepEqual(customAcpMcp(onlyLocal, harness), [{ name: local.name, command: local.command,
       args: local.args, env: [{ name: 'API_KEY', value: 'private-example-value' }] }]);
     assert.throws(() => customAcpMcp(request, harness), unsupported);
@@ -52,7 +52,7 @@ test('restricted sessions and unsupported harnesses refuse configuration before 
     { sessionMode: 'canvas_scoped' as const }, { filePolicy: 'read_only' as const }]) {
     assert.throws(() => execMcpForSession({ ...request, ...change }, 'claude_code'), safeError);
   }
-  for (const harness of ['pi', 'command_code', 'antigravity_cli', 'unknown']) {
+  for (const harness of ['pi', 'unknown']) {
     assert.throws(() => customMcpForSession(request, harness), unsupported);
   }
   // Ordinary interactive chats receive a first-party token too; native admission

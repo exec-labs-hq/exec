@@ -46,15 +46,15 @@ test('one terminal per agent per worktree, found before another is opened', () =
       kind: 'terminal',
       threadId: 'thread-1',
       slotId: 'slot-b',
-      launch: { kind: 'agent', agentId: 'terminal:curated:command_code' },
+      launch: { kind: 'agent', agentId: 'terminal:curated:prime_agent' },
     },
   ];
   assert.equal(
-    findTerminalAgentTab(tabs, 'thread-1', 'terminal:curated:command_code')?.slotId,
+    findTerminalAgentTab(tabs, 'thread-1', 'terminal:curated:prime_agent')?.slotId,
     'slot-b',
   );
   // A terminal belongs to its worktree, so another worktree never matches.
-  assert.equal(findTerminalAgentTab(tabs, 'thread-2', 'terminal:curated:command_code'), null);
+  assert.equal(findTerminalAgentTab(tabs, 'thread-2', 'terminal:curated:prime_agent'), null);
   // Derived, so opening one twice in the same interaction is the same terminal.
   assert.equal(
     terminalPromptSlotId('thread-1', 'agent-1'),

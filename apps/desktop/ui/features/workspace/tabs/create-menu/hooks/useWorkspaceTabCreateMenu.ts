@@ -107,6 +107,12 @@ export function useWorkspaceTabCreateMenu({
       submenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus();
     });
   };
+  const activateSubmenu = (): void => {
+    if (!target) return;
+    clearCloseTimer();
+    setSubmenuTarget(target);
+    focusFirstSubmenuItem();
+  };
   const toggleSubmenu = (): void => {
     if (!target) return;
     setSubmenuTarget((current) => {
@@ -153,6 +159,7 @@ export function useWorkspaceTabCreateMenu({
     ? { x: submenuPlacement.x, y: submenuPlacement.y }
     : null;
   return {
+    activateSubmenu,
     agentsRowRef,
     canUseTerminals,
     chatAgents,

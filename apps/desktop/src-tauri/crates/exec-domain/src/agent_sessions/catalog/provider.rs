@@ -19,6 +19,8 @@ pub fn provider_key(harness_id: &str) -> &'static str {
     match harness_id {
         "opencode" => "opencode",
         "kimi_code" => "kimi_code",
+        "hermes" => "hermes",
+        "omp" => "omp",
         "antigravity" | "antigravity_cli" => "antigravity",
         _ => "unknown",
     }

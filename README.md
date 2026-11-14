@@ -185,7 +185,7 @@ The headless brain powering harness abstraction and voice transport:
     - `pi`: Pi harness with SDK-level MCP tools and control channels.
     - `opencode`: OpenCode CLI and JSON-RPC adapter.
     - `antigravity_cli`: Google Antigravity CLI integration.
-    - `copilot`, `grok_build`, `kimi_code`, `command_code`, `process_batch`: ACP and vendor-specific protocol adapters.
+    - `copilot`, `grok_build`, `kimi_code`, `process_batch`: ACP and vendor-specific protocol adapters.
   - Transport Layer (`src/harness-host/transport/`): JSON-RPC 2.0 (`jsonRpc.ts`), line-delimited JSON-RPC (`jsonlRpc.ts`), Anthropic Client Protocol (`acp.ts`), and child process stdio channels.
   - Normalized Event Engine: parses fragmented vendor outputs into universal `RuntimeEvent` streams (text chunks, tool calls, approvals, reasoning traces, completions).
   - Outbound Arbiter & Turn Settlement: guarantees single-settlement semantics for each conversation turn.
@@ -393,10 +393,9 @@ flowchart LR
 | :--- | :--- | :--- |
 | **OpenAI Codex** | `-c mcp_servers.exec.{command,args,env_vars}` argument injection | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | **Claude Code** | Native SDK `mcpServers.exec` (`type: stdio`) configuration | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
-| **ACP Agents** (Copilot, Grok, Kimi) | stdio server attached via `newSession` and `resumeSession` | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
+| **ACP Agents** (Copilot, Grok, Kimi, Antigravity via `agy acp`) | stdio server attached via `newSession` and `resumeSession` | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | **OpenCode** | `OPENCODE_CONFIG_CONTENT` environment configuration (`type: local`) | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | **Pi** | Dedicated Core MCP client with bundled control extension | `packages/core/src/harness-host/packs/pi/` |
-| **CLI Agents** (Antigravity, Command Code) | Automatic global registration (`mcp add exec <path>`) | `apps/desktop/src-tauri/crates/exec-domain/src/mcp_registration.rs` |
 | **Cursor Terminal** | `.cursor/mcp.json` workspace mapping pointing to `exec-mcp` | `apps/desktop/src-tauri/crates/exec-domain/src/pty/browser_mcp_config.rs` |
 
 ---

@@ -185,7 +185,28 @@ export function useComposerSubmission({
       clearDraft();
       onContextConsumed?.();
     } catch (reason) {
-      setSendError({ message: errorMessage(reason, SEND_FAILURE_FALLBACK), text: draft });
+      const code = typeof reason === 'object' && reason !== null && 'code' in reason && typeof reason.code === 'string'
+        ? reason.code
+        : null;
+      const who = agentLabel ?? 'this coding agent';
+      const message = code === 'subscription_required'
+        ? `Your ${who} plan doesn't include access right now. Check your ${who} subscription and try again.`
+        : code === 'needs_sign_in'
+          ? `Sign in to ${who}, then try again.`
+          : code === 'model_unavailable'
+            ? `The selected ${who} model isn't available on your current plan. Choose another model.`
+            : code === 'invalid_effort'
+              ? `The selected reasoning effort isn't supported for this ${who} model.`
+              : code === 'rate_limited'
+                ? `${who} hit a rate limit. Wait a moment and try again.`
+                : code === 'harness_capacity_exhausted'
+                  ? 'Too many agent sessions are open right now. Close an idle chat and try again.'
+                  : code === 'harness_request_timeout'
+                    ? `${who} took too long to respond. Try again.`
+                    : code === 'not_installed'
+                      ? `Install ${who}, then try again.`
+                      : errorMessage(reason, SEND_FAILURE_FALLBACK);
+      setSendError({ message, text: draft });
     } finally {
       setSubmitting(false);
     }

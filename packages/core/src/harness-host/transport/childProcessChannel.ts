@@ -21,6 +21,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { processDiagnostics, redactDiagnosticText, StderrTail } from '../../diagnostics/recorder.js';
 import { ChildExitOwner } from './childExitOwner.js';
 import { readLfDelimited } from './lfLineReader.js';
+import { augmentedCliPath } from './loginShellEnv.js';
 import type { JsonRpcChannel } from './jsonRpc.js';
 
 /** Injected in tests so no test spawns a real process. */
@@ -78,6 +79,8 @@ const INHERITED_ENV_KEYS = [
   'CODEX_HOME',
   'COPILOT_HOME',
   'KIMI_CODE_HOME',
+  'GROK_HOME',
+  'PI_CODING_AGENT_DIR',
   'XDG_CONFIG_HOME',
 ] as const;
 
@@ -88,6 +91,10 @@ export function allowlistedEnvironment(
   for (const key of INHERITED_ENV_KEYS) {
     const value = source[key];
     if (value !== undefined) environment[key] = value;
+  }
+  if (source === process.env && !process.env.NODE_TEST_CONTEXT) {
+    const cliPath = augmentedCliPath(source);
+    if (cliPath) environment.PATH = cliPath;
   }
   return environment;
 }

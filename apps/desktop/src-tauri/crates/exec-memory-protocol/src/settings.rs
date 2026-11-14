@@ -9,7 +9,20 @@ pub const SETTINGS_VERSION: u32 = 1;
 pub const TERMINAL_ID_PREFIX: &str = "terminal:";
 
 /// Managed coding agents whose sessions can be run as a private lesson writer.
-pub const CERTIFIED_WRITER_AGENTS: &[&str] = &["opencode", "claude_code", "codex", "pi"];
+pub const CERTIFIED_WRITER_AGENTS: &[&str] = &[
+    "opencode",
+    "claude_code",
+    "codex",
+    "pi",
+    "copilot",
+    "kimi_code",
+    "grok_build",
+    "antigravity_cli",
+    "cursor",
+    "muse_code",
+    "hermes",
+    "omp",
+];
 
 /// The writer used until the user picks one.
 pub const DEFAULT_WRITER_AGENT: &str = "pi";
@@ -121,7 +134,7 @@ fn validate_route(route: &WriterRoute) -> Result<(), String> {
         if candidate.interface_mode == "managed"
             && !CERTIFIED_WRITER_AGENTS.contains(&candidate.harness_id.as_str())
         {
-            return Err("choose OpenCode, Claude Code, Codex, or Pi for lesson writing".into());
+            return Err("choose a supported coding agent for lesson writing".into());
         }
     }
     if count == 2 {
@@ -159,153 +172,5 @@ impl MemorySettings {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn defaults_have_one_managed_primary() {
-        let s = MemorySettings::default();
-        assert_eq!(s.writer_route.candidates.len(), 1);
-        assert_eq!((s.agent_session_write_cap, s.lessons_per_day), (10, 10));
-    }
-
-    #[test]
-    fn patch_ranges_and_route_rules() {
-        assert!(SettingsPatch {
-            lessons_per_day: Some(0),
-            ..Default::default()
-        }
-        .validate()
-        .is_err());
-        assert!(SettingsPatch {
-            lessons_per_day: Some(101),
-            ..Default::default()
-        }
-        .validate()
-        .is_err());
-        assert!(SettingsPatch {
-            agent_session_write_cap: Some(51),
-            ..Default::default()
-        }
-        .validate()
-        .is_err());
-        let dup = WriterRoute {
-            candidates: vec![
-                WriterRouteCandidate {
-                    interface_mode: "managed".into(),
-                    harness_id: "codex".into(),
-                    model_id: None,
-                    model_effort: None,
-                },
-                WriterRouteCandidate {
-                    interface_mode: "managed".into(),
-                    harness_id: "codex".into(),
-                    model_id: None,
-                    model_effort: None,
-                },
-            ],
-        };
-        assert!(SettingsPatch {
-            writer_route: Some(dup),
-            ..Default::default()
-        }
-        .validate()
-        .is_err());
-        let terminal = WriterRoute {
-            candidates: vec![WriterRouteCandidate {
-                interface_mode: "terminal".into(),
-                harness_id: "terminal:curated:copilot".into(),
-                model_id: None,
-                model_effort: None,
-            }],
-        };
-        assert!(SettingsPatch {
-            writer_route: Some(terminal),
-            ..Default::default()
-        }
-        .validate()
-        .is_ok());
-        let invalid_mode = WriterRoute {
-            candidates: vec![WriterRouteCandidate {
-                interface_mode: "unknown_mode".into(),
-                harness_id: "copilot".into(),
-                model_id: None,
-                model_effort: None,
-            }],
-        };
-        assert!(SettingsPatch {
-            writer_route: Some(invalid_mode),
-            ..Default::default()
-        }
-        .validate()
-        .is_err());
-        assert!(SettingsPatch {
-            writer_route: Some(MemorySettings::default().writer_route),
-            ..Default::default()
-        }
-        .validate()
-        .is_ok());
-    }
-
-    #[test]
-    fn unsupported_writer_agent_cannot_be_saved() {
-        let mut route = WriterRoute {
-            candidates: vec![WriterRouteCandidate {
-                interface_mode: "managed".into(),
-                harness_id: "unsupported_agent".into(),
-                model_id: None,
-                model_effort: None,
-            }],
-        };
-        assert!(matches!(
-            SettingsPatch { writer_route: Some(route.clone()), ..Default::default() }.validate(),
-            Err(message) if message.contains("OpenCode")
-        ));
-        route.candidates[0].harness_id = "opencode".into();
-        assert!(SettingsPatch {
-            writer_route: Some(route.clone()),
-            ..Default::default()
-        }
-        .validate()
-        .is_ok());
-        route.candidates[0].harness_id = "codex".into();
-        assert!(SettingsPatch {
-            writer_route: Some(route),
-            ..Default::default()
-        }
-        .validate()
-        .is_ok());
-    }
-
-    #[test]
-    fn a_route_mode_must_match_the_kind_of_its_agent_id() {
-        let candidate = |mode: &str, id: &str| WriterRoute {
-            candidates: vec![WriterRouteCandidate {
-                interface_mode: mode.into(),
-                harness_id: id.into(),
-                model_id: None,
-                model_effort: None,
-            }],
-        };
-        for (mode, id) in [
-            ("terminal", "pi"),
-            ("managed", "terminal:curated:antigravity"),
-            ("terminal", "terminal:"),
-            ("terminal", "terminal:curated:"),
-            ("terminal", "terminal:bogus:agy"),
-            ("terminal", "terminal:curated:droid"),
-            ("terminal", "terminal:curated:a b"),
-            ("terminal", "terminal:curated:a:b"),
-        ] {
-            assert!(
-                SettingsPatch {
-                    writer_route: Some(candidate(mode, id)),
-                    ..Default::default()
-                }
-                .validate()
-                .is_err(),
-                "{mode} with {id}"
-            );
-        }
-    }
-}
+#[path = "settings_tests.rs"]
+mod tests;

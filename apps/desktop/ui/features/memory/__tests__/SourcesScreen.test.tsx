@@ -72,6 +72,27 @@ describe('SourcesScreen', () => {
         stored_bytes: 2097152,
         last_checked_at: Date.now(),
       },
+      {
+        id: 's3',
+        harness_id: 'prime_agent',
+        display_name: 'Prime Agent',
+        enabled: false,
+        content_level: 'visible_content',
+        status: 'healthy',
+        coverage: 'complete',
+        capabilities: {
+          can_capture_future: true,
+          can_import_history: true,
+          can_choose_content_level: true,
+          can_refresh: true,
+          can_remove_imported_data: true,
+          can_configure_mcp: false,
+        },
+        discovered_count: 12,
+        imported_count: 12,
+        stored_bytes: 262144,
+        last_checked_at: Date.now(),
+      },
     ]);
     const onOpen = vi.fn();
 
@@ -94,6 +115,7 @@ describe('SourcesScreen', () => {
     expect(host.textContent).toContain('Terminal agents');
     expect(host.textContent).toContain('Claude Code');
     expect(host.textContent).toContain('Antigravity');
+    expect(host.textContent).toContain('Prime Agent');
     expect(host.textContent).not.toContain('On this Mac');
 
     // Click Antigravity row

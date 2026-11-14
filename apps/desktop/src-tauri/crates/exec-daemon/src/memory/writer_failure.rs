@@ -2,7 +2,11 @@
 //! the Memory page shows. Nothing here keeps agent output: text is only
 //! inspected to choose a reason and is dropped.
 
+use std::sync::Arc;
+
 use exec_domain::harness_host::protocol::{HarnessInventoryItem, HarnessReadiness};
+use exec_domain::harness_host::runtime::operations::discovery::promoted_writer_permitted;
+use exec_domain::harness_host::runtime::HarnessHostRuntime;
 use exec_domain::operation::process::{ProcessFailure, ProcessFailureKind};
 use exec_domain::reliability::ServiceError;
 use exec_domain::terminal_agents::{
@@ -11,12 +15,38 @@ use exec_domain::terminal_agents::{
 };
 use exec_memory_protocol::WriterUnavailable;
 
-/// Why a managed coding agent cannot run, or `None` when it is ready.
-pub(super) fn from_inventory(item: &HarnessInventoryItem) -> Option<WriterUnavailable> {
-    if item.enabled == Some(false) {
+/// Why a managed coding agent cannot run for a lesson writer, or `None` when
+/// it is ready. An agent with no managed opt-in is still allowed when it is a
+/// promoted curated agent the user did not turn off: the saved route is the
+/// opt-in for this private writer, and nothing is written to enablement.
+pub(super) async fn from_inventory(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: &str,
+    item: &HarnessInventoryItem,
+) -> Option<WriterUnavailable> {
+    writer_unavailable(
+        runtime,
+        user_id,
+        &item.harness_id.0,
+        item.enabled,
+        &item.readiness,
+    )
+    .await
+}
+
+pub(super) async fn writer_unavailable(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: &str,
+    harness_id: &str,
+    enabled: Option<bool>,
+    readiness: &HarnessReadiness,
+) -> Option<WriterUnavailable> {
+    if enabled == Some(false)
+        && !promoted_writer_permitted(runtime, user_id.to_owned(), harness_id.to_owned()).await
+    {
         return Some(WriterUnavailable::Disabled);
     }
-    match item.readiness {
+    match readiness {
         HarnessReadiness::Ready => None,
         HarnessReadiness::NotInstalled => Some(WriterUnavailable::NotInstalled),
         HarnessReadiness::NeedsSignIn => Some(WriterUnavailable::SignedOut),
@@ -116,6 +146,10 @@ pub(super) fn from_agent_text(text: &str) -> Option<WriterUnavailable> {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "writer_failure_enablement_tests.rs"]
+mod enablement_tests;
 
 #[cfg(test)]
 mod tests {

@@ -32,7 +32,7 @@ describe('bounded orchestration icons', () => {
   });
 
   it('shows at most three distinct agent logos and describes the hidden kinds', () => {
-    const workers = ['opencode', 'pi', 'claude_code', 'kimi_code', 'command_code'].map((id) => worker(id, id, 'working'));
+    const workers = ['opencode', 'pi', 'claude_code', 'kimi_code', 'cursor'].map((id) => worker(id, id, 'working'));
     const host = markup(<AgentLogos workers={workers} />);
     expect(host.querySelectorAll('img')).toHaveLength(3);
     expect(host.textContent).toContain('+2');

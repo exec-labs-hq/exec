@@ -117,6 +117,14 @@ pub(super) async fn resume_prepared(
         native_caller.clone(),
     )
     .await?;
+    let transcript_protocol_str = binding.transcript_protocol.as_str();
+    if !matches!(transcript_protocol_str, "v1" | "v2") {
+        return Err(ServiceError::new(
+            "harness_session_unavailable",
+            "This coding conversation cannot be resumed.",
+            false,
+        ));
+    }
     let response = runtime
         .clone()
         .request(
@@ -127,26 +135,61 @@ pub(super) async fn resume_prepared(
                 native_session_id,
                 op: "session.resume".into(),
                 session_id: conversation_id.clone(),
-                thread_id: binding.thread_id,
-                worktree_path,
-                planning_environment,
-                mcp_token,
+                thread_id: binding.thread_id.clone(),
+                worktree_path: worktree_path.clone(),
+                planning_environment: planning_environment.clone(),
+                mcp_token: mcp_token.clone(),
                 file_policy,
-                custom_mcp_config,
-                transcript_protocol: Some(match binding.transcript_protocol.as_str() {
-                    "v1" => SessionResumeRequestTranscriptProtocol::V1,
-                    "v2" => SessionResumeRequestTranscriptProtocol::V2,
-                    _ => {
-                        return Err(ServiceError::new(
-                            "harness_session_unavailable",
-                            "This coding conversation cannot be resumed.",
-                            false,
-                        ));
-                    }
+                custom_mcp_config: custom_mcp_config.clone(),
+                transcript_protocol: Some(if transcript_protocol_str == "v1" {
+                    SessionResumeRequestTranscriptProtocol::V1
+                } else {
+                    SessionResumeRequestTranscriptProtocol::V2
                 }),
             }),
         )
         .await;
+    let response = if let Err(resume_err) = &response {
+        let check_store = runtime.store.clone();
+        let check_conv = conversation_id.clone();
+        let zero_turns = resume_err.code != HARNESS_CAPACITY_CODE
+            && resume_err.code != "needs_sign_in"
+            && resume_err.code != "not_installed"
+            && run_ledger(move || Ok(check_store.turn_count(&check_conv).unwrap_or(1) == 0))
+                .await
+                .unwrap_or(false);
+        if zero_turns {
+            let create_proto = if transcript_protocol_str == "v1" {
+                SessionCreateRequestTranscriptProtocol::V1
+            } else {
+                SessionCreateRequestTranscriptProtocol::V2
+            };
+            runtime
+                .clone()
+                .request(
+                    user_id.clone(),
+                    HarnessRequest::SessionCreateRequest(SessionCreateRequest {
+                        harness_id: HarnessId(binding.harness_id.clone()),
+                        model_id: binding.selected_model_id.clone(),
+                        op: "session.create".into(),
+                        session_id: conversation_id.clone(),
+                        thread_id: binding.thread_id,
+                        worktree_path,
+                        transcript_protocol: Some(create_proto),
+                        session_mode: None,
+                        planning_environment,
+                        mcp_token,
+                        file_policy,
+                        custom_mcp_config,
+                    }),
+                )
+                .await
+        } else {
+            response
+        }
+    } else {
+        response
+    };
     let ready = match response {
         Ok(HarnessResponse::SessionReadyResult(ready)) => ready,
         Ok(_) => {

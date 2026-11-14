@@ -1,7 +1,32 @@
-import { invoke } from '@tauri-apps/api/core';
 import type { HarnessInventory } from '../../../entities/harness/model/inventory.js';
 import { invokeHarness } from '../client.js';
 import { isBrowserPreview, mockCommand } from '../runtime.js';
+
+export type HarnessConnectionStatus =
+  | 'ready'
+  | 'sign_in_required'
+  | 'billing_required'
+  | 'quota_exceeded'
+  | 'not_installed'
+  | 'configuration_error'
+  | 'unavailable';
+
+export interface HarnessConnectionCheck {
+  harnessId: string;
+  status: HarnessConnectionStatus;
+  ok: boolean;
+  headline: string;
+  message: string;
+  suggestedAction?: 'sign_in' | 'api_key' | 'billing' | 'install' | 'retry';
+  modelUsed?: string;
+  latencyMs: number;
+  checkedAtMs: number;
+}
+
+export interface HarnessVerifyConnectionResult {
+  check: HarnessConnectionCheck;
+  inventory: HarnessInventory;
+}
 
 export const setHarnessEnabled = (harnessId: string, enabled: boolean): Promise<HarnessInventory> =>
   isBrowserPreview
@@ -39,8 +64,31 @@ export const setHarnessApiKey = (
       api_key: apiKey ?? null,
     });
 
-/** Vendor-owned sign-in is person-paced, so it intentionally has no watchdog. */
+/** Launch sign-in under the watchdog; the vendor's interactive login continues independently. */
 export const startHarnessSignIn = (harnessId: string, targetId: string): Promise<void> =>
   isBrowserPreview
     ? mockCommand('harness_start_sign_in', { harnessId, targetId })
-    : invoke('harness_start_sign_in', { harness_id: harnessId, target_id: targetId });
+    : invokeHarness('harness_start_sign_in', { harness_id: harnessId, target_id: targetId });
+
+/** Send a lightweight live ping to verify auth, billing, and inference before or after enabling. */
+export const verifyHarnessConnection = (
+  harnessId: string,
+  enableOnSuccess = false,
+): Promise<HarnessVerifyConnectionResult> =>
+  isBrowserPreview
+    ? Promise.resolve({
+      check: {
+        harnessId,
+        status: 'ready',
+        ok: true,
+        headline: 'Connected and ready',
+        message: 'Test request succeeded and this coding agent is ready to answer.',
+        latencyMs: 420,
+        checkedAtMs: Date.now(),
+      },
+      inventory: { op: 'inventory.refresh', items: [] },
+    })
+    : invokeHarness<HarnessVerifyConnectionResult>('harness_verify_connection', {
+      harness_id: harnessId,
+      enable_on_success: enableOnSuccess,
+    });

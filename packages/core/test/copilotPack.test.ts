@@ -299,12 +299,12 @@ test('GitHub Copilot never binds a conversation when ACP stops during startup', 
   );
 });
 
-test('GitHub Copilot keeps model choice native and exposes only safe settings targets', async () => {
+test('GitHub Copilot advertises in-session model selection and exposes only safe settings targets', async () => {
   const harness = setup();
   const item = await harness.adapter.detect({});
   assert.equal(item.readiness, 'ready');
-  assert.equal(item.capabilities.modelSelection, 'native_default_only');
-  assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'settings_file']);
+  assert.equal(item.capabilities.modelSelection, 'in_session');
+  assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'sign_in', 'settings_file']);
   await assert.rejects(
     harness.adapter.create({
       bindingGeneration: 1, sessionId: 'conversation-1', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'unsupported',

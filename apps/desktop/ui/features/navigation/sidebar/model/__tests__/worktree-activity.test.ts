@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SessionRow } from '../../../../orchestration/model/sessions.js';
 import {
+  agentName,
   cleanSessionTitle,
   formatDiffCount,
   formatSessionTimestamp,
@@ -107,5 +108,16 @@ describe('formatDiffCount', () => {
   it('formats millions with m notation', () => {
     expect(formatDiffCount(1000000)).toBe('1m');
     expect(formatDiffCount(1500000)).toBe('1.5m');
+  });
+});
+
+describe('agentName', () => {
+  it('maps all managed and curated terminal harnesses to human-readable labels', () => {
+    expect(agentName('omp')).toBe('OMP');
+    expect(agentName('muse_code')).toBe('Muse Code');
+    expect(agentName('antigravity_cli')).toBe('Antigravity');
+    expect(agentName('terminal:curated:prime_agent')).toBe('Prime Agent');
+    expect(agentName('terminal:curated:droid')).toBe('Droid');
+    expect(agentName('terminal:curated:mistral_vibe')).toBe('Mistral Vibe');
   });
 });

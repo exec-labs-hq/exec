@@ -939,6 +939,12 @@
       "area": "harness"
     },
     {
+      "name": "harness_verify_connection",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
       "name": "harness_voice_task_digest",
       "scope": "core",
       "lane": "unary",

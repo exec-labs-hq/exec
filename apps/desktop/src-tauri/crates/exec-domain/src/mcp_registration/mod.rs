@@ -40,25 +40,17 @@ pub enum Cli {
     Copilot,
     Qwen,
     Grok,
-    CommandCode,
     Antigravity,
 }
 
 impl Cli {
-    pub const ALL: [Cli; 5] = [
-        Cli::Copilot,
-        Cli::Qwen,
-        Cli::Grok,
-        Cli::CommandCode,
-        Cli::Antigravity,
-    ];
+    pub const ALL: [Cli; 4] = [Cli::Copilot, Cli::Qwen, Cli::Grok, Cli::Antigravity];
 
     pub fn programs(self) -> &'static [&'static str] {
         match self {
             Cli::Copilot => &["copilot"],
             Cli::Qwen => &["qwen"],
             Cli::Grok => &["grok"],
-            Cli::CommandCode => &["command-code"],
             Cli::Antigravity => &["agy", "antigravity"],
         }
     }
@@ -69,13 +61,6 @@ impl Cli {
             Cli::Copilot => vec!["mcp", "add", SERVER_NAME, "--", stub],
             Cli::Qwen | Cli::Grok => vec!["mcp", "add", "-s", "user", SERVER_NAME, stub],
             Cli::Antigravity => vec!["mcp", "add", SERVER_NAME, stub],
-            Cli::CommandCode => {
-                let json = serde_json::json!({ "type": "stdio", "command": stub, "args": [] });
-                return owned(&["mcp", "add-json", "-s", "user", SERVER_NAME])
-                    .into_iter()
-                    .chain([json.to_string()])
-                    .collect();
-            }
         };
         owned(&args)
     }
@@ -85,15 +70,13 @@ impl Cli {
     fn remove(self, name: &str) -> Vec<String> {
         match self {
             Cli::Copilot | Cli::Antigravity => owned(&["mcp", "remove", name]),
-            Cli::Qwen | Cli::Grok | Cli::CommandCode => {
-                owned(&["mcp", "remove", "-s", "user", name])
-            }
+            Cli::Qwen | Cli::Grok => owned(&["mcp", "remove", "-s", "user", name]),
         }
     }
 
     /// Agents whose legacy entry was written into the worktree, with its token.
     fn legacy_in_worktree(self) -> bool {
-        matches!(self, Cli::Qwen | Cli::Grok | Cli::CommandCode)
+        matches!(self, Cli::Qwen | Cli::Grok)
     }
 }
 
@@ -225,14 +208,6 @@ mod tests {
                 "{cli:?} registers user-wide: {add}"
             );
         }
-    }
-
-    #[test]
-    fn the_command_code_entry_is_stdio_json() {
-        let add = Cli::CommandCode.add("/x/exec-mcp");
-        let json: serde_json::Value = serde_json::from_str(add.last().unwrap()).unwrap();
-        assert_eq!(json["type"], "stdio");
-        assert_eq!(json["command"], "/x/exec-mcp");
     }
 
     #[test]

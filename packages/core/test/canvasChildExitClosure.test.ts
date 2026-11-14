@@ -109,7 +109,7 @@ test('control: ordinary Codex close keeps its existing behavior with a child tha
   });
 });
 
-test('control: default transport close still resolves after SIGKILL for ChildProcessChannel and AcpChildProcess', never, async () => {
+test('control: default transport close still resolves after SIGKILL for ChildProcessChannel and after SIGTERM then SIGKILL for AcpChildProcess', never, async () => {
   const channelChild = finiteChild();
   const acpChild = finiteChild();
   try {
@@ -123,7 +123,7 @@ test('control: default transport close still resolves after SIGKILL for ChildPro
       spawnFn: () => acpChild as never,
     });
     await acp.close(10);
-    assert.deepEqual(acpChild.signals, ['SIGKILL']);
+    assert.deepEqual(acpChild.signals, ['SIGTERM', 'SIGKILL']);
   } finally {
     channelChild.stop('SIGKILL');
     acpChild.stop('SIGKILL');

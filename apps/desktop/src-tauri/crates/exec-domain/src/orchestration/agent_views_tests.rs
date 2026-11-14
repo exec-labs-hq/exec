@@ -52,7 +52,7 @@ fn a_managed_agent_is_ready_only_when_enabled_and_has_tools_only_when_it_attache
     assert_eq!(by_id(&views, "pi").not_ready, Some("agent_disabled"));
     assert_eq!(
         views.len(),
-        4,
+        12,
         "every certified managed agent is listed, ready or not"
     );
 }
@@ -82,7 +82,7 @@ fn a_terminal_agent_is_ready_only_when_enabled_installed_and_able_to_take_a_firs
             true,
         ),
         terminal(
-            "terminal:curated:command_code",
+            "terminal:curated:mistral_vibe",
             true,
             AgentReadiness::NotInstalled,
             true,
@@ -101,7 +101,7 @@ fn a_terminal_agent_is_ready_only_when_enabled_installed_and_able_to_take_a_firs
         Some("agent_disabled")
     );
     assert_eq!(
-        by_id(&views, "command_code").not_ready,
+        by_id(&views, "mistral_vibe").not_ready,
         Some("not_installed"),
         "the reason it is not ready"
     );
@@ -139,9 +139,12 @@ fn antigravity_terminal_leads_receive_tools_at_admission_and_launch() {
     for id in ["antigravity", "terminal:curated:antigravity"] {
         assert_eq!(super::super::eligibility::terminal_agent_tier(id), "tools");
     }
+    assert!(crate::sessions::requirements::supports_exec_mcp(
+        "antigravity_cli"
+    ));
     assert!(
-        !crate::sessions::requirements::supports_exec_mcp("antigravity_cli"),
-        "certifying the terminal must not enable the managed adapter for Loops"
+        !crate::sessions::requirements::supports_exec_mcp("prime_agent"),
+        "an adapter without Exec MCP cannot run a Loop"
     );
 }
 
@@ -169,15 +172,24 @@ fn a_qualified_terminal_candidate_is_found_by_its_short_name() {
     };
     let mut roles = crate::orchestration::builtins::built_in_roles();
     roles[0].candidates = vec![
+        candidate("terminal", "terminal:curated:droid"),
         candidate("terminal", "terminal:curated:antigravity"),
         candidate("terminal", "terminal:custom:mine"),
         candidate("managed", "codex"),
     ];
     normalize_terminal_candidates(&mut roles);
-    let ids: Vec<_> = roles[0]
+    let resolved: Vec<_> = roles[0]
         .candidates
         .iter()
-        .map(|c| c.harness_id.as_str())
+        .map(|c| (c.interface_mode.as_str(), c.harness_id.as_str()))
         .collect();
-    assert_eq!(ids, ["antigravity", "terminal:custom:mine", "codex"]);
+    assert_eq!(
+        resolved,
+        [
+            ("terminal", "droid"),
+            ("managed", "antigravity_cli"),
+            ("terminal", "terminal:custom:mine"),
+            ("managed", "codex"),
+        ]
+    );
 }

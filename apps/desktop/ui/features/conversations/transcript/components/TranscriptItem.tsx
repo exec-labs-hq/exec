@@ -1,4 +1,5 @@
 import type { OpenOutputBlock } from '../model/output-open.js';
+import { ThreadErrorCard } from './ThreadErrorCard.js';
 import type { JSX } from 'react';
 
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
@@ -119,11 +120,7 @@ export function TranscriptItem({
     );
   }
   if (item.kind === 'error') {
-    return (
-      <p className="w-full min-w-0 max-w-full break-words [overflow-wrap:anywhere] [word-break:break-word] border-l-2 border-danger pl-3 type-caption text-danger" role="alert">
-        {harnessErrorMessage(item)}
-      </p>
-    );
+    return <ThreadErrorCard message={harnessErrorMessage(item)} />;
   }
   const activity = parseHarnessActivity(item);
   if (activity) {

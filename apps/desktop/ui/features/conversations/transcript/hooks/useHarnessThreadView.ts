@@ -134,21 +134,24 @@ export function useHarnessThreadView({
     currentTask,
     lastEntryKey: lastTranscriptEntry ? transcriptEntryKey(lastTranscriptEntry) : null,
   });
-  const openOutputBlock = onOpenOutput
-    ? (block: HarnessContentBlock, title: string, body?: string | null,
-      parts?: readonly OutputContentPart[]): void => {
-      const presented = presentBlock(block);
-      onOpenOutput({
-        blockId: block.id,
-        title,
-        body: body === undefined ? presented.body : body,
-        artifactId: parts ? null : presented.artifactId,
-        mediaType: parts ? 'text/plain' : block.mediaType,
-        byteCount: parts ? null : block.byteCount,
-        ...(parts ? { parts } : {}),
-      });
-    }
-    : undefined;
+  const openOutputBlock = useMemo(
+    () => onOpenOutput
+      ? (block: HarnessContentBlock, title: string, body?: string | null,
+        parts?: readonly OutputContentPart[]): void => {
+        const presented = presentBlock(block);
+        onOpenOutput({
+          blockId: block.id,
+          title,
+          body: body === undefined ? presented.body : body,
+          artifactId: parts ? null : presented.artifactId,
+          mediaType: parts ? 'text/plain' : block.mediaType,
+          byteCount: parts ? null : block.byteCount,
+          ...(parts ? { parts } : {}),
+        });
+      }
+      : undefined,
+    [onOpenOutput],
+  );
   const oldestSequence = sync.items.at(0)?.sequence ?? null;
   const hasOlder = oldestSequence !== null && oldestSequence > 1;
   const loadOlder = async (): Promise<void> => {

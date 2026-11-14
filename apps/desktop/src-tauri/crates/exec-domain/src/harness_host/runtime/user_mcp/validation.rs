@@ -13,6 +13,11 @@ pub(super) fn supported(harness: &str) -> bool {
             | "kimi_code"
             | "copilot"
             | "grok_build"
+            | "antigravity_cli"
+            | "cursor"
+            | "muse_code"
+            | "hermes"
+            | "omp"
             | "terminal:curated:copilot"
     )
 }

@@ -7,7 +7,19 @@ export type CustomMcpServer =
   | { name: string; type: 'stdio'; command: string; args: string[]; env: Record<string, string> }
   | { name: string; type: 'http'; url: string; headers: Record<string, string> };
 
-const SUPPORTED = new Set(['claude_code', 'codex', 'opencode', 'kimi_code', 'copilot', 'grok_build']);
+const SUPPORTED = new Set([
+  'claude_code',
+  'codex',
+  'opencode',
+  'kimi_code',
+  'copilot',
+  'grok_build',
+  'antigravity_cli',
+  'cursor',
+  'muse_code',
+  'hermes',
+  'omp',
+]);
 const HTTP_SUPPORTED = new Set(['claude_code', 'codex', 'opencode']);
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const CONTROL = /\p{Cc}/u;

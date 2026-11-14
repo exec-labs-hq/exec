@@ -13,6 +13,7 @@ export interface HarnessModelPickerProps {
   modelId: string | null;
   models: HarnessModel[];
   modelsLoading: boolean;
+  modelsLoadError?: string | null;
   modelsLoadFailed?: boolean;
   inventoryLoading?: boolean;
   terminalAgents?: readonly TerminalPromptAgent[];

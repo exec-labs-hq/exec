@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
+import { allowlistedEnvironment } from '../../transport/childProcessChannel.js';
 
 const VERSION_TIMEOUT_MS = 5_000;
 
@@ -62,6 +63,16 @@ export function openCodeConfigurationTargets(detection: OpenCodeDetection): Harn
         : 'Not found on this Mac.',
     },
     {
+      id: 'sign_in',
+      title: 'OpenCode provider login',
+      kind: 'sign_in',
+      satisfied: detection.configPresent,
+      description: 'Sign in to a model provider in OpenCode. Exec never stores your credentials.',
+      detail: detection.configPresent
+        ? 'OpenCode configuration found on this Mac.'
+        : 'Sign in to a provider in OpenCode to start sessions.',
+    },
+    {
       id: 'config_file',
       title: 'OpenCode configuration',
       kind: 'file',
@@ -79,7 +90,7 @@ function parseVersion(output: string): string | undefined {
 
 function defaultRunVersion(executable: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true, env: allowlistedEnvironment() }, (error, stdout, stderr) => {
       if (error) return reject(error);
       resolve(`${stdout}${stderr}`);
     });

@@ -79,6 +79,24 @@ pub(super) fn start_sign_in(
     )
 }
 
+pub(super) fn verify_connection(
+    services: &Services,
+    user_id: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    let args: VerifyConnectionArgs = decode(payload)?;
+    to_json(
+        &services
+            .runtime
+            .block_on(operations::connection_check::harness_verify_connection(
+                services.harness.clone(),
+                user_id,
+                args.harness_id,
+                args.enable_on_success,
+            ))?,
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ApiKeyArgs {
@@ -107,4 +125,12 @@ struct SetExecutableArgs {
 struct ConfigurationTargetArgs {
     harness_id: String,
     target_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct VerifyConnectionArgs {
+    harness_id: String,
+    #[serde(default)]
+    enable_on_success: bool,
 }

@@ -10,6 +10,41 @@ pub async fn harness_inventory(
     refresh_inventory(runtime.clone(), user_id, harness_id).await
 }
 
+/// Whether a saved Memory writer route may run a promoted agent that has no
+/// managed opt-in, because it was visible as a curated agent before. Read only,
+/// scoped to that one writer, and false when the preference cannot be read.
+pub async fn promoted_writer_permitted(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    harness_id: String,
+) -> bool {
+    let store = runtime.store.clone();
+    tokio::task::spawn_blocking(move || {
+        let spellings: &[&str] = if harness_id == "antigravity" || harness_id == "antigravity_cli" {
+            &["antigravity", "antigravity_cli"]
+        } else {
+            &[harness_id.as_str()]
+        };
+        let explicit = spellings
+            .iter()
+            .map(|id| store.harness_enablement(&user_id, id))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        let enabled_ids = store.enabled_harness_ids(&user_id).ok()?;
+        Some(
+            crate::agent_sessions::integrations::promoted_writer_permitted(
+                &explicit,
+                &enabled_ids,
+                &harness_id,
+            ),
+        )
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(false)
+}
+
 pub async fn harness_models(
     runtime: Arc<HarnessHostRuntime>,
     tasks: Arc<TaskService>,

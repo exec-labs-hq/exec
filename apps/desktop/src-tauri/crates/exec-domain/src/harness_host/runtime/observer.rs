@@ -16,6 +16,7 @@ pub(crate) struct RuntimeEventObserver {
     pub(super) scoped_sessions: Arc<Mutex<HashMap<String, ScopedSessionOwnership>>>,
     pub(super) scoped_session_watchers:
         Arc<Mutex<HashMap<String, UnboundedSender<ScopedSessionSignal>>>>,
+    pub(super) scoped_session_failures: Arc<Mutex<HashMap<String, protocol::HarnessFailure>>>,
     pub(super) retired_scoped_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(super) background_liveness: Arc<BackgroundLiveness>,
     pub(super) canvas_mcp: Arc<dyn CanvasMcpCapabilityPort>,
@@ -52,7 +53,12 @@ impl RuntimeEventObserver {
         let signal = match &envelope.event {
             protocol::HarnessEvent::ApprovalRequestEvent(_)
             | protocol::HarnessEvent::QuestionEvent(_) => Some(ScopedSessionSignal::NeedsAttention),
-            protocol::HarnessEvent::SessionErrorEvent(_) => Some(ScopedSessionSignal::TurnFailed),
+            protocol::HarnessEvent::SessionErrorEvent(err) => {
+                if let Ok(mut failures) = self.scoped_session_failures.lock() {
+                    failures.insert(session_id.to_owned(), err.failure.clone());
+                }
+                Some(ScopedSessionSignal::TurnFailed)
+            }
             protocol::HarnessEvent::TurnEvent(turn) => match turn.status {
                 protocol::TurnEventStatus::Started => None,
                 protocol::TurnEventStatus::Completed => Some(ScopedSessionSignal::TurnCompleted),

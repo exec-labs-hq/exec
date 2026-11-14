@@ -1,9 +1,8 @@
-//! Curated built-in source adapters for all 13 supported agents.
+//! Curated built-in source adapters for all 12 supported agents.
 
 pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
-pub mod command_code;
 pub mod copilot;
 pub mod cursor;
 pub mod grok_build;
@@ -24,7 +23,6 @@ pub fn adapter_for(harness_id: &str) -> Option<Box<dyn SourceAdapter>> {
         HARNESS_ANTIGRAVITY => Some(Box::new(antigravity::AntigravityAdapter)),
         HARNESS_CLAUDE_CODE => Some(Box::new(claude_code::ClaudeCodeAdapter)),
         HARNESS_CODEX => Some(Box::new(codex::CodexAdapter)),
-        HARNESS_COMMAND_CODE => Some(Box::new(command_code::CommandCodeAdapter)),
         HARNESS_COPILOT => Some(Box::new(copilot::CopilotAdapter)),
         HARNESS_CURSOR => Some(Box::new(cursor::CursorAdapter)),
         HARNESS_GROK_BUILD => Some(Box::new(grok_build::GrokBuildAdapter)),
@@ -38,7 +36,7 @@ pub fn adapter_for(harness_id: &str) -> Option<Box<dyn SourceAdapter>> {
     }
 }
 
-/// Returns instances of all 13 built-in source adapters.
+/// Returns instances of all 12 built-in source adapters.
 pub fn all_adapters() -> Vec<Box<dyn SourceAdapter>> {
     CANONICAL_HARNESS_IDS
         .iter()

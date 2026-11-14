@@ -9,18 +9,20 @@ const MCP_MANAGED_HARNESSES = new Set([
   'codex',
   'opencode',
   'antigravity_cli',
-  'command_code',
   'copilot',
   'grok_build',
   'kimi_code',
+  'cursor',
+  'muse_code',
+  'hermes',
+  'omp',
 ]);
 
 const MCP_TERMINAL_HARNESSES = new Set([
   'terminal:curated:cursor',
   'terminal:curated:copilot',
-  'terminal:curated:qwen_code',
+  'terminal:curated:muse_code',
   'terminal:curated:grok_build',
-  'terminal:curated:command_code',
   'terminal:curated:antigravity',
 ]);
 

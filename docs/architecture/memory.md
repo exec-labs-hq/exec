@@ -121,7 +121,7 @@ The adapters in `exec-agent-sources` read them, and a chat gets a project only w
 |---|---|---|
 | Claude Code | `~/.claude/projects/<folder>/<id>.jsonl` | `cwd` on each row |
 | Codex | `~/.codex/sessions/**/<name>.jsonl`, and `<name>.jsonl.zst` once Codex compresses it | `cwd` in `session_meta` |
-| Pi, Prime Agent, Command Code | `~/.pi/agent/sessions`, `~/.prime/agent/sessions`, `~/.commandcode/projects/<folder>` (`<id>.jsonl`, not `<id>.checkpoints.jsonl`) | `cwd` in the `session` row |
+| Pi, Prime Agent | `~/.pi/agent/sessions`, `~/.prime/agent/sessions` | `cwd` in the `session` row |
 | Cursor | `~/.cursor/projects/<folder>/agent-transcripts/<id>/<id>.jsonl` | the folder name, matched to a real folder, because rows carry none |
 | Qwen Code | `~/.qwen/projects/<folder>/chats/<id>.jsonl` | `cwd` on each row |
 | Kimi Code | `<home>/sessions/<workspace>/<session>/agents/main/wire.jsonl` | `cwd` in the session's `state.json` |

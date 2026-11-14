@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
+import { allowlistedEnvironment } from '../../transport/childProcessChannel.js';
 
 const VERSION_TIMEOUT_MS = 5_000;
 
@@ -75,6 +76,16 @@ export function kimiCodeConfigurationTargets(
         : 'Not found on this Mac.',
     },
     {
+      id: 'sign_in',
+      title: 'Kimi Code account',
+      kind: 'sign_in',
+      satisfied: detection.configPresent,
+      description: 'Sign in with your Kimi Code account via browser device login.',
+      detail: detection.configPresent
+        ? 'Kimi Code configuration found on this Mac.'
+        : 'Sign in to Kimi Code to start coding sessions.',
+    },
+    {
       id: 'config_file',
       title: 'Kimi Code configuration',
       kind: 'file',
@@ -92,7 +103,7 @@ export function parseVersion(output: string): string | undefined {
 
 function defaultRunVersion(executable: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true, env: allowlistedEnvironment() }, (error, stdout, stderr) => {
       if (error) return reject(error);
       resolve(`${stdout}${stderr}`);
     });

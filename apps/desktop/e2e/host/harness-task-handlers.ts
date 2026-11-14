@@ -95,11 +95,31 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
   host.registerHandler('harness_set_api_key', async () => inventory);
   host.registerHandler('harness_open_configuration', async () => undefined);
   host.registerHandler('harness_start_sign_in', async () => undefined);
+  host.registerHandler('harness_verify_connection', async (args) => {
+    const harnessId = String(args.harness_id ?? 'codex');
+    const item = inventory.items.find((i) => i.harnessId === harnessId);
+    if (item && args.enable_on_success) item.enabled = true;
+    return {
+      check: {
+        harnessId,
+        status: 'ready',
+        ok: true,
+        headline: 'Connected and ready',
+        message: `${item?.displayName ?? harnessId} answered a live test request and is ready to handle coding tasks.`,
+        modelUsed: item?.models?.[0]?.displayName,
+        latencyMs: 380,
+        checkedAtMs: Date.now(),
+      },
+      inventory,
+    };
+  });
 
   host.registerHandler('harness_session_create', async (args) => {
     const threadId = String(args.thread_id ?? 'wt-main'), harnessId = String(args.harness_id ?? 'codex');
     const modelId = (args.model_id ?? 'gpt-5.2-codex') as string | null, convId = `conv-${convSeq++}`;
-    ensureConversation(convId, threadId, 'New Chat', false);
+    const conv = ensureConversation(convId, threadId, 'New Chat', false);
+    conv.binding.harnessId = harnessId;
+    if (modelId) conv.binding.selectedModelId = modelId;
     if (threadId === '__task__') {
       host.state.tasks.unshift({
         conversationId: convId, scopeId: 'e2e-task-scope', title: 'New Task',

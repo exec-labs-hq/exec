@@ -2,15 +2,18 @@
 use super::super::canvas_types::{canvas_harness_verified, require_canvas_eligible};
 use super::super::*;
 
-const VERIFIED: [&str; 9] = [
+const VERIFIED: [&str; 12] = [
     "codex",
     "claude_code",
     "copilot",
     "kimi_code",
     "grok_build",
     "opencode",
-    "command_code",
     "antigravity_cli",
+    "cursor",
+    "muse_code",
+    "hermes",
+    "omp",
     "pi",
 ];
 
@@ -35,7 +38,7 @@ fn the_table_names_each_candidate_once_and_derives_eligibility_from_its_flag() {
     let mut ids: Vec<&str> = CANVAS_HARNESS_SUPPORT.iter().map(|row| row.id).collect();
     ids.sort_unstable();
     ids.dedup();
-    assert_eq!(ids.len(), 9);
+    assert_eq!(ids.len(), 12);
     for row in CANVAS_HARNESS_SUPPORT {
         assert_eq!(canvas_harness_verified(row.id), row.verified);
         assert_eq!(VERIFIED.contains(&row.id), row.verified, "{}", row.id);

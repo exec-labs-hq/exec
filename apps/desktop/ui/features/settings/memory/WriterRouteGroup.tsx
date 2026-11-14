@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MemorySettings, MemoryWriterRouteCandidate } from '../../memory/public.js';
 import { HarnessIcon } from '../../agents/public.js';
-import { availableWorkerAgents, type AvailableAgent } from '../agents/public.js';
+import { availableWorkerAgents, promotedManagedHarnessId, type AvailableAgent } from '../agents/public.js';
 import { getHarnessInventory } from '../../../platform/tauri/harness/catalog.js';
 import { getTerminalAgentCatalog } from '../../../platform/tauri/terminal/catalog.js';
 import { SettingsButton, SettingsGroup } from '../primitives/public.js';
@@ -36,7 +36,10 @@ export function WriterRouteGroup({ settings, onSave }: WriterRouteGroupProps): R
         },
       ];
     }
-    return input;
+    return input.map((candidate) => {
+      const promoted = promotedManagedHarnessId(candidate.interface_mode, candidate.harness_id);
+      return promoted ? { ...candidate, interface_mode: 'managed', harness_id: promoted } : candidate;
+    });
   };
 
   const [candidates, setCandidates] = useState<MemoryWriterRouteCandidate[]>(() =>

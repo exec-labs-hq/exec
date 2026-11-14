@@ -106,12 +106,6 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "packages/core/src/harness-host/packs/command_code/settings.ts",
-      "fingerprint": "import { execFile } from 'node:child_process';",
-      "reason": "Bounded Command Code version probe. It uses fixed argv, a five-second timeout, hidden Windows execution, and returns a readiness state rather than throwing from Settings."
-    },
-    {
-      "rule": "node-child-process-boundary",
       "file": "packages/core/src/harness-host/packs/copilot/settings.ts",
       "fingerprint": "import { execFile } from 'node:child_process';",
       "reason": "Bounded Copilot version probe. It uses fixed argv, a five-second timeout, hidden Windows execution, and returns a readiness state rather than throwing from Settings."

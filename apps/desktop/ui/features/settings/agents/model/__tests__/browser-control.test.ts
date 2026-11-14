@@ -9,10 +9,13 @@ describe('managedBrowserControlState', () => {
       'claude_code',
       'opencode',
       'antigravity_cli',
-      'command_code',
       'copilot',
       'grok_build',
       'kimi_code',
+      'cursor',
+      'muse_code',
+      'hermes',
+      'omp',
     ]) {
       expect(managedBrowserControlState(harness, true).label).toBe('On');
     }
@@ -29,9 +32,8 @@ describe('managedBrowserControlState', () => {
     for (const agent of [
       'cursor',
       'copilot',
-      'qwen_code',
+      'muse_code',
       'grok_build',
-      'command_code',
       'antigravity',
     ]) {
       expect(terminalBrowserControlState(`terminal:curated:${agent}`, true).label).toBe('On');

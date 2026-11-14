@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
+import { allowlistedEnvironment } from '../../transport/childProcessChannel.js';
 
 const VERSION_TIMEOUT_MS = 5_000;
 
@@ -69,6 +70,16 @@ export function piConfigurationTargets(detection: PiDetection): HarnessConfigura
         : 'Not found on this Mac.',
     },
     {
+      id: 'sign_in',
+      title: 'Pi provider login',
+      kind: 'sign_in',
+      satisfied: detection.configPresent,
+      description: 'Sign in to a model provider in Pi. Exec never stores your provider credentials.',
+      detail: detection.configPresent
+        ? 'Pi configuration found on this Mac.'
+        : 'Sign in to a provider in Pi to start sessions.',
+    },
+    {
       id: 'config_file',
       title: 'Pi configuration',
       kind: 'file',
@@ -91,7 +102,7 @@ function defaultRunVersion(executable: string): Promise<string> {
     execFile(
       executable,
       ['--version'],
-      { timeout: VERSION_TIMEOUT_MS, windowsHide: true },
+      { timeout: VERSION_TIMEOUT_MS, windowsHide: true, env: allowlistedEnvironment() },
       (error, stdout, stderr) => {
         if (error) {
           reject(error);

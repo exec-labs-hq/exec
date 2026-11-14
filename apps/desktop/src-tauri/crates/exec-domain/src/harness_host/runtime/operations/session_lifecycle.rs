@@ -95,6 +95,31 @@ pub async fn harness_session_resume(
     .await
 }
 
+async fn settle_orphaned_open_turn(
+    runtime: &Arc<HarnessHostRuntime>,
+    user_id: &str,
+    conversation_id: &str,
+) -> Result<bool, ServiceError> {
+    let store = runtime.store.clone();
+    let uid = user_id.to_owned();
+    let cid = conversation_id.to_owned();
+    run_ledger(move || {
+        let Some(_owned) = store.conversation_binding(&uid, &cid)? else {
+            return Err(LedgerError::UnknownConversation);
+        };
+        let Some(turn_id) = store.latest_open_turn_id(&cid)? else {
+            return Ok(false);
+        };
+        store.complete_turn(
+            &turn_id,
+            TurnTerminalState::Interrupted,
+            chrono::Utc::now().timestamp(),
+        )?;
+        Ok(true)
+    })
+    .await
+}
+
 pub async fn harness_session_interrupt(
     runtime: Arc<HarnessHostRuntime>,
     user_id: String,
@@ -102,7 +127,22 @@ pub async fn harness_session_interrupt(
 ) -> Result<AcknowledgedResult, ServiceError> {
     let runtime = runtime.clone();
     let (_binding, _admission) =
-        active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
+        match active_binding_with_admission(&runtime, &user_id, &conversation_id).await {
+            Ok(pair) => pair,
+            Err(error) => {
+                if settle_orphaned_open_turn(&runtime, &user_id, &conversation_id)
+                    .await
+                    .unwrap_or(false)
+                {
+                    runtime.forget_session(&conversation_id);
+                    return Ok(AcknowledgedResult {
+                        op: "acknowledged".into(),
+                        session_id: Some(conversation_id),
+                    });
+                }
+                return Err(error);
+            }
+        };
 
     match runtime
         .clone()
@@ -110,13 +150,22 @@ pub async fn harness_session_interrupt(
             user_id.clone(),
             HarnessRequest::SessionInterruptRequest(SessionInterruptRequest {
                 op: "session.interrupt".into(),
-                session_id: conversation_id,
+                session_id: conversation_id.clone(),
             }),
         )
-        .await?
+        .await
     {
-        HarnessResponse::AcknowledgedResult(result) => Ok(result),
-        _ => Err(unexpected_response()),
+        Ok(HarnessResponse::AcknowledgedResult(result)) => Ok(result),
+        Ok(_) => Err(unexpected_response()),
+        Err(error) if error.code == "unknown_session" => {
+            let _ = settle_orphaned_open_turn(&runtime, &user_id, &conversation_id).await;
+            runtime.forget_session(&conversation_id);
+            Ok(AcknowledgedResult {
+                op: "acknowledged".into(),
+                session_id: Some(conversation_id),
+            })
+        }
+        Err(error) => Err(error),
     }
 }
 

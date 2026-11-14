@@ -51,7 +51,11 @@ export function useThreadSessions(threadId: string | null, limit?: number): Thre
     const unlisten = [
       on('exec://orchestration-changed', forThread),
       on('exec://orchestration-message', forThread),
-      onHarnessEvent(readSoon),
+      onHarnessEvent((event) => {
+        const kind = event.event?.kind;
+        if (kind === 'message_delta' || kind === 'reasoning_delta') return;
+        readSoon();
+      }),
     ];
     return () => {
       cancelled = true;

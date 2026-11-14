@@ -131,9 +131,6 @@ pub fn parse_jsonl_usage(
                 parse_claude_record(&record, &mut file_usage, cutoff_timestamp, seen)
             }
             JsonlProvider::Pi => parse_pi_record(&record, &mut file_usage, cutoff_timestamp, seen),
-            JsonlProvider::CommandCode => {
-                parse_command_code_record(&record, &mut file_usage, cutoff_timestamp, seen)
-            }
         };
         if !record_complete {
             status = JsonlFileStatus::Partial;

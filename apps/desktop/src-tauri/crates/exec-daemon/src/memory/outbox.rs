@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use exec_domain::reliability::ServiceError;
 use exec_domain::store::{MemoryOutboxRecord, Store, MEMORY_OUTBOX_COMPLETION_HINT};
 use exec_memory_protocol::{MemoryOp, RawIngestEvent};
 
@@ -97,7 +98,7 @@ pub async fn run_outbox_forwarder(
             }
         }
         let records = match store.fetch_memory_outbox(50) {
-            Ok(r) => r,
+            Ok(r) => retain_ingestible(&store, r),
             Err(_) => {
                 tokio::time::sleep(idle_delay).await;
                 continue;
@@ -164,6 +165,11 @@ pub async fn run_outbox_forwarder(
                     let _ = store.acknowledge_memory_outbox(&batch.ack_ids);
                     had_success = true;
                 }
+                Err(error) if is_permanent_ingest_failure(&error) => {
+                    // Memory refused the request itself; replaying cannot succeed
+                    // and would block every newer record behind it.
+                    let _ = store.acknowledge_memory_outbox(&batch.ack_ids);
+                }
                 Err(_) => {
                     // Leave in outbox for retry on next loop
                     batch_failed = true;
@@ -203,6 +209,24 @@ pub async fn run_outbox_forwarder(
     }
 }
 
+/// Records for a harness Memory can never ingest (for example a retired agent
+/// queued before an upgrade) are acknowledged so they cannot sit at the head of
+/// the oldest-first queue and starve newer agents' batches and hints.
+fn retain_ingestible(store: &Store, records: Vec<MemoryOutboxRecord>) -> Vec<MemoryOutboxRecord> {
+    let (kept, retired): (Vec<_>, Vec<_>) = records.into_iter().partition(|record| {
+        exec_memoryd::ingest::normalize::normalize_harness_id(&record.harness_id).is_ok()
+    });
+    let retired_ids: Vec<String> = retired.into_iter().map(|record| record.id).collect();
+    let _ = store.acknowledge_memory_outbox(&retired_ids);
+    kept
+}
+
+/// Only a definitive rejection of the request itself is permanent; outages,
+/// timeouts, and other retryable failures leave the records for replay.
+fn is_permanent_ingest_failure(error: &ServiceError) -> bool {
+    error.code == "invalid_request"
+}
+
 fn completion_hint_op(record: &MemoryOutboxRecord) -> Option<MemoryOp> {
     let native_session_id = record.native_session_id.trim();
     if native_session_id.is_empty() {
@@ -223,68 +247,5 @@ fn completion_hint_op(record: &MemoryOutboxRecord) -> Option<MemoryOp> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn completion_hint_from_a_repository_path_uses_the_canonical_scope() {
-        let temporary = tempfile::tempdir().unwrap();
-        std::fs::create_dir(temporary.path().join(".git")).unwrap();
-        let path = temporary.path().to_string_lossy().into_owned();
-        let canonical = exec_memoryd::scope::resolve_memory_scope(&path).unwrap();
-        let record = MemoryOutboxRecord {
-            id: "hint".into(),
-            harness_id: "codex".into(),
-            native_session_id: "session".into(),
-            project_id: Some(path),
-            event_kind: MEMORY_OUTBOX_COMPLETION_HINT.into(),
-            payload_json: "{}".into(),
-            enqueued_at: 1000,
-            status: "pending".into(),
-        };
-        assert!(matches!(
-            completion_hint_op(&record),
-            Some(MemoryOp::MarkCompleted { project_id: Some(project_id), .. }) if project_id == canonical
-        ));
-    }
-
-    #[test]
-    fn completion_record_preserves_vendor_and_project_identity() {
-        let record = MemoryOutboxRecord {
-            id: "outbox:completion:event-1".into(),
-            harness_id: "codex".into(),
-            native_session_id: "native-session-1".into(),
-            project_id: Some("project-1".into()),
-            event_kind: MEMORY_OUTBOX_COMPLETION_HINT.into(),
-            payload_json: "{}".into(),
-            enqueued_at: 1_000,
-            status: "pending".into(),
-        };
-
-        assert!(matches!(
-            completion_hint_op(&record),
-            Some(MemoryOp::MarkCompleted {
-                harness_id,
-                native_session_id: Some(native_session_id),
-                project_id: Some(project_id),
-                at_ms: 1_000,
-            }) if harness_id == "codex" && native_session_id == "native-session-1" && project_id == "project-1"
-        ));
-    }
-
-    #[test]
-    fn malformed_completion_record_is_not_routed_broadly() {
-        let record = MemoryOutboxRecord {
-            id: "outbox:completion:event-1".into(),
-            harness_id: "codex".into(),
-            native_session_id: "".into(),
-            project_id: Some("project-1".into()),
-            event_kind: MEMORY_OUTBOX_COMPLETION_HINT.into(),
-            payload_json: "{}".into(),
-            enqueued_at: 1_000,
-            status: "pending".into(),
-        };
-
-        assert!(completion_hint_op(&record).is_none());
-    }
-}
+#[path = "outbox_tests.rs"]
+mod tests;

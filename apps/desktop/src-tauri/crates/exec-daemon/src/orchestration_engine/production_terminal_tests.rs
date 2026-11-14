@@ -11,7 +11,7 @@ use exec_domain::store::orchestration::{
 use super::super::OrchestrationEngine;
 use super::TerminalLaunchRequest;
 
-const AGENT: &str = "terminal:curated:antigravity";
+const AGENT: &str = "terminal:curated:droid";
 
 struct Cleanup(Arc<PtyManager>);
 impl Drop for Cleanup {
@@ -82,7 +82,7 @@ printf '%s' "$line" > input
             planner_capability: false,
             candidate_position: 0,
             interface_mode: InterfaceMode::Terminal,
-            harness_id: "antigravity",
+            harness_id: "droid",
             model_id: None,
             model_effort: None,
             title: "Task",
@@ -132,7 +132,7 @@ printf '%s' "$line" > input
         worker_id: admission.worker_id,
         generation: admission.generation,
         candidate_position: 0,
-        agent_id: "antigravity".into(),
+        agent_id: "droid".into(),
         pty_id: pty_id.clone(),
         prompt: "Inspect $(literal); do not execute".into(),
         cwd: Some(cwd.to_str().unwrap().into()),
@@ -153,23 +153,18 @@ printf '%s' "$line" > input
         cwd.to_str().unwrap()
     );
     let environment = std::fs::read_to_string(cwd.join("env")).unwrap();
-    let issued_token = environment.lines().next().unwrap();
+    let issued_token = environment.lines().next().unwrap_or_default();
     assert!(
-        !issued_token.is_empty(),
-        "the curated terminal receives Exec tools"
+        issued_token.is_empty(),
+        "an observed curated terminal receives no automatic Exec MCP token"
     );
-    let issued_scope = services
-        .store
-        .verify_conversation_capability(issued_token, now)
-        .unwrap()
-        .expect("the terminal token must identify its bound worker");
-    assert_eq!(issued_scope.conversation_id, request.worker_id);
     assert_eq!(environment.lines().nth(1), Some("10"));
     let argv = std::fs::read_to_string(cwd.join("argv")).unwrap();
+    assert!(argv.starts_with("EXEC WORKER BRIEF\n"), "{argv:?}");
     assert!(
-        argv.contains("--prompt-interactive\n")
-            && argv.contains("Inspect $(literal); do not execute"),
-        "{argv}"
+        argv.trim_end()
+            .ends_with("\n\nYour task:\n\nInspect $(literal); do not execute"),
+        "{argv:?}"
     );
     let payload = terminal
         .write_composer_input(&pty_id, "directive $(literal)\n")

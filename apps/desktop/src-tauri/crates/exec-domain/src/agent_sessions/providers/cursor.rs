@@ -36,7 +36,7 @@ impl SessionSourceAdapter for CursorSource {
     }
 
     fn experience(&self) -> AgentExperience {
-        AgentExperience::Terminal
+        AgentExperience::Managed
     }
 
     fn roots(&self, home: &Path) -> Vec<PathBuf> {
@@ -86,9 +86,7 @@ impl SessionSourceAdapter for CursorSource {
     }
 
     fn resume(&self) -> ResumeContract {
-        ResumeContract::TerminalAgent {
-            curated_agent_id: "cursor",
-        }
+        ResumeContract::ManagedAdapter
     }
 }
 

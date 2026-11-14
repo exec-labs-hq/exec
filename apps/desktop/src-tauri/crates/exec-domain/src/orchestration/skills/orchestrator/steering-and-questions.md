@@ -66,7 +66,7 @@ Always pass the `cursor` from your previous `orchestration_status` response as `
 
 ## Terminal Agents (`mode: "terminal"`)
 
-Some roles or `spec` items launch CLI agents in a PTY terminal (`command_code`, `antigravity_cli`, `droid`).
+Some roles or `spec` items launch CLI agents in a PTY terminal (`antigravity_cli`, `droid`).
 - **Tier `tools` (T1):** Has MCP tools (`exec-mcp` attached); reports and receives messages in-band just like a managed agent.
 - **Tier `observed` (T2):** No MCP tools; Exec observes its terminal screen, records its final printed summary as its `result`, and types `directive` and `answer` messages (`<= 1000` chars, at most 1 per 10s) when it is waiting at its composer prompt.
 - **Permission prompts (`person_only`):** If an observed terminal agent stops at a `[y/n]` OS/tool permission prompt (`promptKind: "permission"`), an agent cannot approve it (`person_only`). Tell the user so they can click Approve or Deny in the Console.

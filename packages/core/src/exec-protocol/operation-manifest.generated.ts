@@ -65,6 +65,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_thread_current_conversations', area: 'harness', lane: 'unary' },
   { name: 'harness_thread_restore', area: 'harness', lane: 'unary' },
   { name: 'harness_transcript_integrity', area: 'harness', lane: 'unary' },
+  { name: 'harness_verify_connection', area: 'harness', lane: 'unary' },
   { name: 'harness_voice_task_digest', area: 'harness', lane: 'unary' },
   { name: 'library_list_files', area: 'filesystem', lane: 'unary' },
   { name: 'library_list_generations', area: 'filesystem', lane: 'unary' },
@@ -301,6 +302,7 @@ export type CoreOperationName =
   | 'harness_thread_current_conversations'
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
+  | 'harness_verify_connection'
   | 'harness_voice_task_digest'
   | 'library_list_files'
   | 'library_list_generations'
@@ -526,6 +528,7 @@ export type UnaryOperationName =
   | 'harness_thread_current_conversations'
   | 'harness_thread_restore'
   | 'harness_transcript_integrity'
+  | 'harness_verify_connection'
   | 'harness_voice_task_digest'
   | 'library_list_files'
   | 'library_list_generations'

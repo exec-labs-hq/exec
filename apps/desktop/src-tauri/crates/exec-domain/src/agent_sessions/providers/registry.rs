@@ -1,6 +1,6 @@
 use super::{
-    antigravity, claude_code, codex, command_code, copilot, cursor, grok_build, opencode, pi,
-    prime_agent, qwen_code, SessionSourceAdapter,
+    antigravity, claude_code, codex, copilot, cursor, grok_build, muse_code, opencode, pi,
+    prime_agent, SessionSourceAdapter,
 };
 
 /// Every adapter compiled into this build.
@@ -14,8 +14,7 @@ pub fn adapters() -> &'static [&'static dyn SessionSourceAdapter] {
         &claude_code::ClaudeCodeSource,
         &pi::PiSource,
         &prime_agent::PrimeAgentSource,
-        &command_code::CommandCodeSource,
-        &qwen_code::QwenCodeSource,
+        &muse_code::MuseCodeSource,
         &copilot::CopilotSource,
         &grok_build::GrokBuildSource,
         &cursor::CursorSource,
@@ -57,6 +56,34 @@ mod tests {
                     .iter()
                     .any(|arg| matches!(arg, ResumeArg::SessionId)),
                 "{curated_agent_id}'s recipe never passes the session id"
+            );
+        }
+    }
+
+    #[test]
+    fn every_managed_provider_has_a_managed_resume_profile() {
+        for adapter in adapters() {
+            if adapter.resume() != ResumeContract::ManagedAdapter {
+                continue;
+            }
+            assert_eq!(
+                adapter.experience(),
+                crate::agent_sessions::types::AgentExperience::Managed,
+                "{} must be Managed",
+                adapter.provider_id()
+            );
+            let profile =
+                crate::terminal_agents::managed_session_resume_profile(adapter.provider_id())
+                    .unwrap_or_else(|| {
+                        panic!("{} has no managed resume profile", adapter.provider_id())
+                    });
+            assert!(
+                profile
+                    .args
+                    .iter()
+                    .any(|arg| matches!(arg, ResumeArg::SessionId | ResumeArg::SessionPath)),
+                "{}'s managed resume recipe never passes a session locator",
+                adapter.provider_id()
             );
         }
     }

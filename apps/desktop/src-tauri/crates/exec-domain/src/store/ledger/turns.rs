@@ -263,4 +263,14 @@ impl Store {
         )?;
         Ok(())
     }
+
+    pub fn turn_count(&self, conversation_id: &str) -> Result<i64, LedgerError> {
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
+        let count: i64 = guard.query_row(
+            "SELECT COUNT(*) FROM conversation_turns WHERE conversation_id = ?1",
+            params![conversation_id],
+            |row| row.get(0),
+        )?;
+        Ok(count)
+    }
 }

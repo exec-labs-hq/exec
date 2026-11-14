@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
+import { allowlistedEnvironment } from '../../transport/childProcessChannel.js';
 
 const VERSION_TIMEOUT_MS = 5_000;
 
@@ -81,6 +82,16 @@ export function claudeCodeConfigurationTargets(
         : 'Not found on this Mac.',
     },
     {
+      id: 'sign_in',
+      title: 'Claude account',
+      kind: 'sign_in',
+      satisfied: detection.configPresent || apiKeyPresent,
+      description: 'Sign in with your Anthropic account in Claude Code. Exec never stores your login session.',
+      detail: detection.configPresent
+        ? 'Claude account configuration found on this Mac.'
+        : 'Sign in to Claude Code or add an API key below.',
+    },
+    {
       id: 'api_key',
       title: 'Claude Code API key',
       kind: 'api_key',
@@ -109,7 +120,7 @@ export function parseVersion(output: string): string | undefined {
 
 /** Resolve a system executable without shelling out or inheriting shell aliases. */
 export async function findExecutableOnPath(name: string): Promise<string | undefined> {
-  const path = process.env.PATH;
+  const path = allowlistedEnvironment().PATH ?? process.env.PATH;
   if (!path) return undefined;
   const candidates = path
     .split(delimiter)
@@ -131,7 +142,7 @@ function defaultRunVersion(executable: string): Promise<string> {
     execFile(
       executable,
       ['--version'],
-      { timeout: VERSION_TIMEOUT_MS, windowsHide: true },
+      { timeout: VERSION_TIMEOUT_MS, windowsHide: true, env: allowlistedEnvironment() },
       (error, stdout, stderr) => {
         if (error) {
           reject(error);

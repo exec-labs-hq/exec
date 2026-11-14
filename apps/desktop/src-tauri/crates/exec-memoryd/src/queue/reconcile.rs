@@ -39,9 +39,14 @@ where
     }
     let content_level = source.content_level;
 
-    let adapter = exec_agent_sources::adapter_for(&source.harness_id).ok_or_else(|| {
-        MemoryProtocolError::NotFound(format!("Adapter for {} not found", source.harness_id))
-    })?;
+    let Some(adapter) = exec_agent_sources::adapter_for(&source.harness_id) else {
+        // A job queued before the agent was retired: retire the source instead
+        // of failing it again on every sync.
+        let sid = source_id.to_string();
+        db.with_write(move |conn| crate::queue::job::retire_adapterless_source(conn, &sid))
+            .await?;
+        return Ok(0);
+    };
 
     let root = match adapter.detect(home_dir) {
         Some(r) => r,

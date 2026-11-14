@@ -43,7 +43,7 @@ fn attach(
 
 #[tokio::test]
 async fn ready_without_native_identity_replays_only_the_same_live_durable_attachment() {
-    for harness in ["command_code", "antigravity"] {
+    for harness in ["cursor", "antigravity"] {
         let f = fixture();
         let count = attach(
             &f,

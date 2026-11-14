@@ -55,7 +55,8 @@ impl TerminalAgentService {
                 version: cached.and_then(|entry| entry.version),
                 installation_url: Some(descriptor.installation_url.to_string()),
                 accepts_launch_prompt: descriptor.prompt.is_some(),
-                can_write_lessons: descriptor.headless.is_some(),
+                // Memory settings refuse a Droid writer, so it must not be offered.
+                can_write_lessons: descriptor.headless.is_some() && descriptor.id != "droid",
                 terminal: TerminalAgentDetail {
                     starts_as: std::iter::once(descriptor.program_candidates[0])
                         .chain(descriptor.launch_args.iter().copied())

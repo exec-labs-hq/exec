@@ -75,8 +75,9 @@ pub use contract::{
 pub use curated_catalog::{curated_agent, CURATED_TERMINAL_AGENTS};
 #[allow(unused_imports)]
 pub use curated_types::{
-    headless_prompt_is_deliverable, launch_prompt_is_deliverable, CuratedTerminalAgent, Platform,
-    PromptArg, ResumeArg, TerminalHeadlessProfile, TerminalPromptProfile, TerminalResumeProfile,
+    headless_prompt_is_deliverable, launch_prompt_is_deliverable, managed_session_resume_profile,
+    CuratedTerminalAgent, ManagedSessionResumeProfile, Platform, PromptArg, ResumeArg,
+    TerminalHeadlessProfile, TerminalPromptProfile, TerminalResumeProfile,
     MAX_HEADLESS_PROMPT_BYTES, MAX_LAUNCH_PROMPT_BYTES,
 };
 #[allow(unused_imports)]
@@ -95,7 +96,7 @@ use contract::{
     MAX_PROGRAM_CHARS, PROBE_CACHE_TTL_SECONDS, PROBE_MAX_OUTPUT_BYTES, PROBE_TIMEOUT,
 };
 use curated_catalog::{headless_args, prompt_args};
-use curated_types::{current_platform, managed_session_resume_profile};
+use curated_types::current_platform;
 use definitions::ValidatedDraft;
 use executable::{binary_identity, canonical_executable};
 use service::availability::{curated_disabled_key, file_name_of, unreadable_custom_row};

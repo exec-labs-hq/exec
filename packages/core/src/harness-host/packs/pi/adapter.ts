@@ -66,6 +66,7 @@ import { reasoningUpsert } from '../../reasoning.js';
 import { piReasoningDelta, piReasoningParts } from './reasoning.js';
 import { openPiChannel, type PiMcpLaunch, type PiMcpLaunchOptions } from './mcp/launch.js';
 import { preparePiToolOutput } from './mcp/toolOutput.js';
+import { classifyVendorFailure } from '../../vendorErrorMessage.js';
 
 export const PI_HARNESS_ID = 'pi';
 export const PI_ADAPTER_VERSION = PI_ADAPTER_PROTOCOL_VERSION;
@@ -98,6 +99,7 @@ interface PiSession extends AdapterSession {
     readonly execTurnId: string | null;
     started: boolean;
     terminalStatus: PiTaskTerminalStatus | null;
+    errorMessage: string | null;
   } | null;
   /**
    * The assistant message currently being streamed, opened by `message_start`.
@@ -547,6 +549,8 @@ export class PiAdapter implements HarnessAdapter {
       case PI_EVENT.agentEnd:
         if (session.activeTask && event.willRetry !== true) {
           session.activeTask.terminalStatus = terminalStatusForPiEvent(event);
+          const errText = extractPiEventError(event);
+          if (errText) session.activeTask.errorMessage = errText;
         }
         return;
 
@@ -567,6 +571,21 @@ export class PiAdapter implements HarnessAdapter {
             await this.emitDurable(session, `${task.nativeTurnId}:started`, {
               kind: 'turn', nativeTurnId: task.nativeTurnId, status: 'started',
             }, undefined, undefined, task.execTurnId ?? undefined);
+          }
+          if ((terminalStatus ?? 'failed') === 'failed' && !session.restrictedViolation && !session.scopedToolsFailed) {
+            const classified = classifyVendorFailure(
+              task.errorMessage ?? '',
+              'Pi',
+              'Pi could not complete this task.',
+            );
+            await this.emitDurable(
+              session,
+              this.nextEventId(session, 'task-error'),
+              { kind: 'error', failure: classified },
+              undefined,
+              undefined,
+              task.execTurnId ?? undefined,
+            );
           }
           await this.emitDurable(
             session,
@@ -605,6 +624,8 @@ export class PiAdapter implements HarnessAdapter {
         session.activeMessageId = null;
         if (session.activeTask) {
           session.activeTask.terminalStatus = terminalStatusForPiEvent(event);
+          const errText = extractPiEventError(event);
+          if (errText) session.activeTask.errorMessage = errText;
         }
         return;
 
@@ -689,6 +710,10 @@ export class PiAdapter implements HarnessAdapter {
     )) {
       await this.rejectUnexpectedTool(session);
       return;
+    }
+    const rawMsg = asObject(event.message);
+    if (rawMsg?.stopReason === 'error' && typeof rawMsg.errorMessage === 'string' && rawMsg.errorMessage.trim() !== '' && session.activeTask) {
+      session.activeTask.errorMessage = rawMsg.errorMessage;
     }
     const usage = piUsageEvent(message);
     // The open item wins over anything derivable from this frame, so the stored
@@ -986,6 +1011,7 @@ export class PiAdapter implements HarnessAdapter {
       execTurnId: context?.execTurnId ?? null,
       started: false,
       terminalStatus: null,
+      errorMessage: null,
     };
   }
 
@@ -1062,6 +1088,23 @@ function terminalStatusForPiEvent(event: JsonlObject): PiTaskTerminalStatus {
     default:
       return 'completed';
   }
+}
+
+function extractPiEventError(event: JsonlObject): string | null {
+  if (typeof event.errorMessage === 'string' && event.errorMessage.trim() !== '') return event.errorMessage;
+  const direct = asObject(event.message);
+  if (direct && typeof direct.errorMessage === 'string' && direct.errorMessage.trim() !== '') {
+    return direct.errorMessage;
+  }
+  if (Array.isArray(event.messages)) {
+    for (let index = event.messages.length - 1; index >= 0; index -= 1) {
+      const candidate = asObject(event.messages[index]);
+      if (candidate?.role === 'assistant' && typeof candidate.errorMessage === 'string' && candidate.errorMessage.trim() !== '') {
+        return candidate.errorMessage;
+      }
+    }
+  }
+  return null;
 }
 
 function modelId(model: PiModel | null | undefined): string | null {

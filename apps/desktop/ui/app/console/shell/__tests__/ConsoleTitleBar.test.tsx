@@ -142,3 +142,9 @@ test('without a voice callback there is no Baymax action at all', async () => {
   expect(voiceButton('Talk to Baymax')).toBeNull();
   expect(voiceButton('End Baymax call')).toBeNull();
 });
+
+test('does not render a working-agent count badge in the title bar when agents are working', async () => {
+  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ workingAgents: 3 })} />); });
+  expect(host.querySelector('[aria-label*="agent working"]')).toBeNull();
+  expect(host.querySelector('[aria-label*="agents working"]')).toBeNull();
+});

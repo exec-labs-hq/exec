@@ -9,6 +9,7 @@ use crate::SystemClock;
 use std::os::unix::fs::PermissionsExt;
 
 const AGENT: &str = "terminal:curated:antigravity";
+const CURATED_AGENT: &str = "terminal:curated:droid";
 
 struct NoPrincipal;
 impl PrincipalProvider for NoPrincipal {
@@ -67,6 +68,9 @@ impl Fixture {
                 1,
             )
             .unwrap();
+        store
+            .set_harness_executable_path("user-1", "droid", Some(program.to_str().unwrap()), 1)
+            .unwrap();
         let output = Arc::new(Output::default());
         let context = Arc::new(AppContext::new(
             Arc::new(NoPrincipal),
@@ -117,7 +121,7 @@ impl Fixture {
                 planner_capability: false,
                 candidate_position: 0,
                 interface_mode: InterfaceMode::Terminal,
-                harness_id: AGENT,
+                harness_id: CURATED_AGENT,
                 model_id: None,
                 model_effort: None,
                 title: "Task",
@@ -160,7 +164,7 @@ impl Fixture {
             "user-1".into(),
             "thread-1".into(),
             "pty-worker".into(),
-            AGENT.into(),
+            CURATED_AGENT.into(),
             Some("QA workspace handoff".into()),
             worker_id,
             generation,
@@ -188,7 +192,7 @@ impl Drop for Fixture {
 }
 
 #[tokio::test]
-async fn antigravity_fresh_terminal_registers_the_validated_worktree() {
+async fn curated_fresh_terminal_delivers_prompt_in_validated_worktree() {
     let fixture = Fixture::new();
     operations::sessions::create_agent(
         fixture.context.clone(),
@@ -196,7 +200,7 @@ async fn antigravity_fresh_terminal_registers_the_validated_worktree() {
         fixture.owner(),
         "pty-fresh".into(),
         "thread-1".into(),
-        AGENT.into(),
+        CURATED_AGENT.into(),
         80,
         24,
         Some("QA workspace handoff".into()),
@@ -207,15 +211,7 @@ async fn antigravity_fresh_terminal_registers_the_validated_worktree() {
     )
     .await
     .unwrap();
-    assert_eq!(
-        fixture.argv().await,
-        vec![
-            "--add-dir",
-            fixture.cwd.to_str().unwrap(),
-            "--prompt-interactive",
-            "QA workspace handoff"
-        ]
-    );
+    assert_eq!(fixture.argv().await, vec!["QA workspace handoff"]);
 }
 
 #[tokio::test]
@@ -224,7 +220,13 @@ async fn antigravity_resume_terminal_registers_the_validated_worktree() {
     let sessions = crate::agent_sessions::AgentSessionService::new();
     let launch = fixture
         .agents
-        .resolve_resume_launch(&fixture.store, "user-1", "antigravity", "session-1")
+        .resolve_managed_session_resume_launch(
+            &fixture.store,
+            "user-1",
+            "antigravity",
+            "session-1",
+            None,
+        )
         .unwrap();
     let ticket = sessions
         .tickets
@@ -256,36 +258,27 @@ async fn antigravity_resume_terminal_registers_the_validated_worktree() {
 }
 
 #[tokio::test]
-async fn antigravity_supervised_worker_registers_the_validated_worktree() {
+async fn curated_supervised_worker_delivers_prompt_in_validated_worktree() {
     let fixture = Fixture::new();
     fixture.launch_worker(false);
-    assert_eq!(
-        fixture.argv().await,
-        vec![
-            "--add-dir",
-            fixture.cwd.to_str().unwrap(),
-            "--prompt-interactive",
-            "QA workspace handoff"
-        ]
-    );
+    assert_eq!(fixture.argv().await, vec!["QA workspace handoff"]);
 }
 
-/// The builder that sat on a "write file" menu until it was stopped. A worker that may change files
-/// is launched in accept-edits mode, ahead of the other flags and the prompt.
-#[tokio::test]
-async fn a_mutating_antigravity_worker_is_launched_to_approve_its_own_file_edits() {
-    let fixture = Fixture::new();
-    fixture.launch_worker(true);
+#[test]
+fn workspace_registration_is_for_antigravity_and_nothing_else() {
+    let args = |launch: PtyLaunch| match launch {
+        PtyLaunch::Agent { args, .. } => args,
+        PtyLaunch::Shell => unreachable!(),
+    };
+    let cwd = std::path::Path::new("/tmp/workspace with spaces");
+    let base = || PtyLaunch::agent("/bin/agent".into(), vec!["go".into()]);
     assert_eq!(
-        fixture.argv().await,
-        vec![
-            "--mode",
-            "accept-edits",
-            "--add-dir",
-            fixture.cwd.to_str().unwrap(),
-            "--prompt-interactive",
-            "QA workspace handoff"
-        ]
+        args(base().with_workspace_registration(AGENT, cwd)),
+        ["--add-dir", "/tmp/workspace with spaces", "go"]
+    );
+    assert_eq!(
+        args(base().with_workspace_registration(CURATED_AGENT, cwd)),
+        ["go"]
     );
 }
 

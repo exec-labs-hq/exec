@@ -26,8 +26,8 @@ const MAX_SESSION_RECORD_VERSION: u64 = 3;
 
 pub struct PiSource;
 
-/// Fold one record of Pi's session format into a header. Prime Agent and Command Code write
-/// the same format, so their providers call this too instead of copying it.
+/// Fold one record of Pi's session format into a header. Prime Agent writes
+/// the same format, so its provider calls this too instead of copying it.
 pub(super) fn absorb_pi_format(record: &Value, header: &mut SessionHeader) {
     if !has_type(record, "session") {
         return;

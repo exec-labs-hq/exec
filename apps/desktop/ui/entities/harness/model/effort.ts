@@ -1,6 +1,8 @@
 const KNOWN_LABEL: Record<string, string> = {
+  off: 'Off',
   none: 'None',
   minimal: 'Minimal',
+  on: 'On',
   low: 'Low',
   medium: 'Medium',
   high: 'High',
@@ -9,6 +11,7 @@ const KNOWN_LABEL: Record<string, string> = {
   xlow: 'Extra low',
   max: 'Max',
   ultra: 'Ultra',
+  auto: 'Auto',
 };
 
 /** What a vendor-reported reasoning rung is called in the interface. */

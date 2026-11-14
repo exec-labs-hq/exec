@@ -24,7 +24,7 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then clang_bin="$$(xcrun --find clang 2>/dev/null)"; if [ -n "$$clang_bin" ]; then clang_usr="$$(dirname "$$(dirname "$$clang_bin")")"; find "$$clang_usr/lib/clang" -path '*/lib/darwin/libclang_rt.osx.a' -print 2>/dev/null | sort | tail -n 1 | xargs dirname 2>/dev/null; fi; fi)
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
-.PHONY: help install dev qa-dev qa-stop dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
+.PHONY: help install node-deps dev qa-dev qa-stop dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
         harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         transcript-scale transcript-soak \
@@ -79,10 +79,23 @@ help:
 	@echo "  make perms         Open macOS Accessibility settings."
 
 install:
-	npm --prefix $(CORE) install
-	npm --prefix $(ROOT)/packages/studio install
-	npm --prefix $(DESKTOP) install
+	npm --prefix $(CORE) install --include=dev
+	npm --prefix $(ROOT)/packages/studio install --include=dev
+	npm --prefix $(DESKTOP) install --include=dev
 	@bash "$(ROOT)/scripts/hooks/install.sh"
+
+node-deps:
+	@for pkg_bin in \
+		"$(CORE):tsc" \
+		"$(ROOT)/packages/studio:tsc" \
+		"$(DESKTOP):tauri"; do \
+		pkg="$${pkg_bin%%:*}"; \
+		bin="$${pkg_bin##*:}"; \
+		if [ ! -x "$$pkg/node_modules/.bin/$$bin" ]; then \
+			echo "[deps] installing JS dependencies in $$pkg"; \
+			npm --prefix "$$pkg" ci --include=dev; \
+		fi; \
+	done
 
 infra:
 	@"$(ROOT)/scripts/dev/ensure-infra.sh"
@@ -156,13 +169,12 @@ transcript-soak: sqlite-db-check
 api: migrate
 	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && exec go run ./cmd/api
 
-dev: env-check infra engine
+dev: env-check node-deps infra engine
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
 	@"$(ROOT)/scripts/dev/dev-stack.sh"
 
-qa-dev:
+qa-dev: node-deps
 	@node "$(ROOT)/scripts/qa/start-qa.mjs"
-
 qa-stop:
 	@node "$(ROOT)/scripts/qa/stop-qa.mjs"
 	@cargo clean --manifest-path "$(TAURI)/Cargo.toml" --target-dir "$(TAURI)/target/qa"
@@ -173,9 +185,8 @@ dev-smoke: env-check infra engine
 
 run: dev
 
-ui:
+ui: node-deps
 	npm --prefix $(DESKTOP) run ui
-
 voice-input-smoke:
 	npm --prefix $(CORE) run voice-input:smoke
 
@@ -238,21 +249,19 @@ lint:
 test:
 	npm --prefix $(CORE) test
 
-build-core:
+build-core: node-deps
 	npm --prefix $(CORE) run build
 
-build-desktop:
+build-desktop: node-deps
 	npm --prefix $(DESKTOP) run build
-
 # Tauri resolves external binaries before compiling the desktop shell. Keep the
 # generated target-suffixed inputs out of source control and derive them only
 # from the locked workspace binaries.
 desktop-sidecars:
 	node "$(ROOT)/scripts/build/build-execd-sidecars.mjs" --host
 
-desktop-bundle-inputs:
+desktop-bundle-inputs: node-deps
 	npm --prefix $(DESKTOP) run prepare-execd-bundle
-
 # Tauri's bundle flags intentionally override the default development setting
 # (`bundle.active: false`). This matches the release workflow while keeping the
 # production signing and notarization policy in that workflow.

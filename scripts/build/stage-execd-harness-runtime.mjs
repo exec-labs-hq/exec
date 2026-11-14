@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { cp, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,6 +98,16 @@ async function assertExecutable(pathname) {
   }
 }
 
+export async function ensureHostBuildDependencies(root = repositoryRoot, runCommand = run) {
+  for (const pkg of [path.join(root, 'packages', 'core'), path.join(root, 'packages', 'studio')]) {
+    const tscBin = path.join(pkg, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
+    const installed = await lstat(tscBin).then(() => true, () => false);
+    if (!installed) {
+      await runCommand('npm', ['--prefix', pkg, 'ci', '--include=dev'], root);
+    }
+  }
+}
+
 async function copyRuntimeFiles(paths, runtimePath, audioEngine) {
   const coreDestination = path.join(paths.temporary, 'core');
   const engineDestination = bundledAudioEnginePath(paths.temporary);
@@ -137,13 +148,18 @@ async function lockOwnerIsRunning(lock) {
 async function acquireStageLock(paths) {
   await mkdir(path.dirname(paths.lock), { recursive: true });
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  const candidate = `${paths.lock}.${process.pid}.${randomUUID()}.candidate`;
   while (Date.now() < deadline) {
     try {
-      await mkdir(paths.lock);
-      await writeFile(path.join(paths.lock, 'pid'), `${process.pid}\n`, { mode: 0o600 });
+      // Publish the lock with its owner pid already inside, so no waiter can
+      // observe an ownerless lock and mistake it for a stale one.
+      await mkdir(candidate);
+      await writeFile(path.join(candidate, 'pid'), `${process.pid}\n`, { mode: 0o600 });
+      await rename(candidate, paths.lock);
       return;
     } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
+      await rm(candidate, REMOVE_OPTIONS);
+      if (error.code !== 'EEXIST' && error.code !== 'ENOTEMPTY') throw error;
       if (!(await lockOwnerIsRunning(paths.lock))) await rm(paths.lock, REMOVE_OPTIONS);
       else await delay(LOCK_RETRY_MS);
     }
@@ -176,6 +192,7 @@ export async function stageHarnessRuntime(target, {
   await assertExecutable(resolvedRuntime);
   await acquireStageLock(paths);
   try {
+    await ensureHostBuildDependencies(root, runCommand);
     await runCommand(audioEngine.command, audioEngine.args, root);
     await runCommand('npm', ['--prefix', paths.core, 'run', 'build'], root);
     await runCommand(studio.command, studio.args, root);

@@ -24,7 +24,20 @@ use tokio::runtime::Handle;
 use crate::dispatch::orchestration::support::builtin_roles_for;
 
 /// The managed agents whose models are offered to an on-the-fly worker.
-const MODEL_AGENTS: [&str; 4] = ["codex", "pi", "claude_code", "opencode"];
+const MODEL_AGENTS: [&str; 12] = [
+    "codex",
+    "pi",
+    "claude_code",
+    "opencode",
+    "copilot",
+    "kimi_code",
+    "grok_build",
+    "antigravity_cli",
+    "cursor",
+    "muse_code",
+    "hermes",
+    "omp",
+];
 
 pub(crate) struct DaemonSources {
     store: Arc<Store>,
