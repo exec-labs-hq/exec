@@ -306,7 +306,7 @@ test('Kimi Code detection never reads credentials and exposes only safe settings
   const harness = setup();
   const item = await harness.adapter.detect({});
   assert.equal(item.readiness, 'ready');
-  assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'config_file']);
+  assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'sign_in', 'config_file']);
   assert.equal(item.capabilities.modelSelection, 'new_session');
 });
 

@@ -145,7 +145,7 @@ async fn an_agent_without_exec_tools_and_a_plan_chat_are_given_nothing() {
         "user-1",
         "thread-1",
         "conversation-1",
-        "antigravity_cli",
+        "unsupported_vendor",
         false,
     )
     .await

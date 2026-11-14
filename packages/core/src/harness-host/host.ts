@@ -43,6 +43,9 @@ import type {
 } from './adapter.js';
 import { AdapterError, AdapterStartupCleanupError } from './adapter.js';
 import { customMcpForSession } from './mcp/customMcpConfig.js';
+import { HarnessModelCatalogCache } from './modelCatalogCache.js';
+import { discoverHarnessModels } from './modelDiscovery.js';
+import { invalidateLoginShellEnvCache, prepareLoginShellEnvironment } from './transport/loginShellEnv.js';
 import type {
   HarnessSessionOperationInput,
   HarnessSessionOperationRecorder,
@@ -209,6 +212,8 @@ export class HarnessHost {
    * without letting one wedged vendor process block every conversation. */
   private readonly requestChains = new Map<string, Promise<void>>();
   private modelCatalogSequence = 0;
+  private readonly modelCatalogCache = new HarnessModelCatalogCache();
+  private inFlightBulkInventory: Promise<HarnessInventoryItem[]> | null = null;
   private shuttingDown = false;
   /** Payload-free counter for duplicate request frames. Diagnostics only. */
   private duplicateRequestFrames = 0;
@@ -412,8 +417,12 @@ export class HarnessHost {
     const operation = sessionOperationFor(request);
     const startedAt = operation ? this.now() : 0;
     let operationRecorded = false;
+    let newlyBoundReady: Extract<HarnessResponse, { op: 'session.ready' }> | null = null;
     try {
       const payload = await this.dispatch(request, startup);
+      if (payload.op === 'session.ready' && !payload.reused) {
+        newlyBoundReady = payload;
+      }
       if (operation) {
         this.recordSessionOperation(
           id,
@@ -429,7 +438,24 @@ export class HarnessHost {
         harnessHost.ok(id, payload),
         isUrgentRequest(request) ? 'urgent' : 'ordinary',
       );
+      if (newlyBoundReady) {
+        const committed = this.sessions.get(newlyBoundReady.binding.sessionId);
+        if (
+          committed
+          && committed.bindingGeneration === newlyBoundReady.binding.bindingGeneration
+          && !committed.quarantined
+        ) {
+          newlyBoundReady = null;
+          committed.adapter.bound?.(committed.session);
+        }
+      }
     } catch (error) {
+      if (newlyBoundReady) {
+        const leaked = this.sessions.get(newlyBoundReady.binding.sessionId);
+        if (leaked && leaked.bindingGeneration === newlyBoundReady.binding.bindingGeneration) {
+          await this.quarantineBinding(newlyBoundReady.binding.sessionId, leaked);
+        }
+      }
       const failure = toFailure(error);
       if (operation && !operationRecorded) {
         this.recordSessionOperation(
@@ -446,42 +472,48 @@ export class HarnessHost {
   private async dispatch(request: HarnessRequest, startup?: PendingStartup): Promise<HarnessResponse> {
     switch (request.op) {
       case 'inventory.refresh':
+        if (request.harnessId) {
+          invalidateLoginShellEnvCache();
+          this.modelCatalogCache.invalidate(request.harnessId);
+        }
+        await prepareLoginShellEnvironment();
         return { op: 'inventory.refresh', items: await this.detect(request.harnessId) };
 
       case 'models.list': {
         const adapter = this.requireAdapter(request.harnessId);
-        const inventory = await adapter.detect({});
-        if (inventory.readiness !== 'ready') {
-          throw inventoryFailure(inventory);
+        await prepareLoginShellEnvironment();
+        for (const bound of this.sessions.values()) {
+          if (
+            !bound.quarantined
+            && bound.adapter.harnessId === request.harnessId
+            && bound.session.worktreePath === request.worktreePath
+            && bound.models.length > 0
+          ) {
+            return { op: 'models.list', harnessId: request.harnessId, models: bound.models };
+          }
         }
-        if (
-          inventory.capabilities.modelSelection === 'none'
-          || inventory.capabilities.modelSelection === 'native_default_only'
-        ) {
-          return { op: 'models.list', harnessId: request.harnessId, models: [] };
+        const nowMs = this.now();
+        const cached = this.modelCatalogCache.get(request.harnessId, request.worktreePath, nowMs)
+          ?? this.modelCatalogCache.get(request.harnessId, '', nowMs);
+        if (cached) {
+          return { op: 'models.list', harnessId: request.harnessId, models: cached };
         }
-
-        // Several native APIs expose their catalog only after initialization.
-        // Use a short-lived, unbound adapter session: it never enters the Host
-        // router or SQLite and is always closed before this request completes.
-        const sessionId = `model-catalog:${request.harnessId}:${++this.modelCatalogSequence}`;
-        const ready = await adapter.create({
-          sessionId,
-          bindingGeneration: 0,
-          threadId: request.threadId,
-          worktreePath: request.worktreePath,
-          transcriptProtocol: 'v1',
-        });
-        try {
-          return { op: 'models.list', harnessId: request.harnessId, models: ready.models };
-        } finally {
-          await adapter.close(ready.session);
-          this.forgetSessionDelivery(sessionId);
-        }
+        const models = await this.modelCatalogCache.getOrLoad(
+          request.harnessId,
+          request.worktreePath,
+          () => discoverHarnessModels(adapter, request, {
+            nextSessionId: () => `model-catalog:${request.harnessId}:${++this.modelCatalogSequence}`,
+            forgetSession: (sessionId) => this.forgetSessionDelivery(sessionId),
+            inventoryFailure,
+          }),
+          nowMs,
+        );
+        return { op: 'models.list', harnessId: request.harnessId, models };
       }
 
       case 'session.create': {
         customMcpForSession(request, request.harnessId);
+        await prepareLoginShellEnvironment();
         this.requireNoLiveBindingForCreate(request);
         if (!startup) throw new AdapterError('internal_error', 'Exec could not safely connect this coding conversation.', true);
         startup.started();
@@ -535,6 +567,7 @@ export class HarnessHost {
 
       case 'session.resume': {
         customMcpForSession(request, request.harnessId);
+        await prepareLoginShellEnvironment();
         const admission = this.admitResume(request);
         if (admission.kind === 'existing') return admission.ready;
         if (admission.kind === 'conflict') {
@@ -742,6 +775,9 @@ export class HarnessHost {
 
       case 'configuration.probe': {
         const adapter = this.requireAdapter(request.harnessId);
+        invalidateLoginShellEnvCache();
+        this.modelCatalogCache.invalidate(request.harnessId);
+        await prepareLoginShellEnvironment();
         return {
           op: 'configuration.probe',
           harnessId: request.harnessId,
@@ -757,11 +793,29 @@ export class HarnessHost {
    * show a reason instead of an empty list.
    */
   private async detect(harnessId?: string): Promise<HarnessInventoryItem[]> {
-    const adapters = harnessId ? [this.requireAdapter(harnessId)] : [...this.adapters.values()];
+    if (harnessId !== undefined) {
+      return this.detectAdapters([this.requireAdapter(harnessId)]);
+    }
+    if (this.inFlightBulkInventory) {
+      return this.inFlightBulkInventory;
+    }
+    const run = this.detectAdapters([...this.adapters.values()]).finally(() => {
+      if (this.inFlightBulkInventory === run) {
+        this.inFlightBulkInventory = null;
+      }
+    });
+    this.inFlightBulkInventory = run;
+    return run;
+  }
+
+  private async detectAdapters(adapters: readonly HarnessAdapter[]): Promise<HarnessInventoryItem[]> {
     const items = await Promise.all(
       adapters.map(async (adapter) => {
         try {
           const item = await adapter.detect({});
+          if (item.models.length > 0) {
+            this.modelCatalogCache.set(adapter.harnessId, '', item.models, this.now());
+          }
           const installationUrl = this.options.installationUrls?.[adapter.harnessId];
           return installationUrl ? { ...item, installationUrl } : item;
         } catch (error) {
@@ -822,9 +876,11 @@ export class HarnessHost {
       quarantined: false,
     };
     this.sessions.set(externalSessionId, bound);
+    if (ready.models.length > 0) {
+      this.modelCatalogCache.set(adapter.harnessId, ready.session.worktreePath, ready.models, this.now());
+    }
     // Transfer before callbacks or await: close sees exactly the committed owner.
     if (startup) this.pendingStartups.release(startup);
-    adapter.bound?.(ready.session);
     return this.readyFrom(bound, externalSessionId, false);
   }
 
@@ -1329,6 +1385,14 @@ export class HarnessHost {
     }
     if (bound && adapterEvent.event.kind === 'models_changed') {
       bound.models = adapterEvent.event.models;
+      if (adapterEvent.event.models.length > 0) {
+        this.modelCatalogCache.set(
+          bound.adapter.harnessId,
+          bound.session.worktreePath,
+          adapterEvent.event.models,
+          this.now(),
+        );
+      }
     }
     if (bound && adapterEvent.event.kind === 'phase_changed') {
       bound.phase = adapterEvent.event.phase;
@@ -1529,6 +1593,7 @@ export class HarnessHost {
   async shutdown(): Promise<void> {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
+    invalidateLoginShellEnvCache();
     const bound = [...this.sessions.values()];
     const pending = [...this.pendingStartups.values()];
     await Promise.all(

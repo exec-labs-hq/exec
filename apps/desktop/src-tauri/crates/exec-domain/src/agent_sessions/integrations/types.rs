@@ -17,7 +17,6 @@ pub enum UsageSourceKind {
     Antigravity,
     CopilotDatabase,
     HermesDatabase,
-    CommandCodeJsonl,
     Unsupported,
 }
 
@@ -58,6 +57,46 @@ pub const MANAGED_INTEGRATIONS: &[ManagedIntegration] = &[
     ManagedIntegration {
         id: "opencode",
         display_name: "OpenCode",
+        aliases: &[],
+    },
+    ManagedIntegration {
+        id: "copilot",
+        display_name: "Copilot",
+        aliases: &[],
+    },
+    ManagedIntegration {
+        id: "kimi_code",
+        display_name: "Kimi Code",
+        aliases: &[],
+    },
+    ManagedIntegration {
+        id: "grok_build",
+        display_name: "Grok Build",
+        aliases: &[],
+    },
+    ManagedIntegration {
+        id: "antigravity",
+        display_name: "Antigravity",
+        aliases: &["antigravity_cli"],
+    },
+    ManagedIntegration {
+        id: "cursor",
+        display_name: "Cursor",
+        aliases: &[],
+    },
+    ManagedIntegration {
+        id: "muse_code",
+        display_name: "Muse Code",
+        aliases: &[],
+    },
+    ManagedIntegration {
+        id: "hermes",
+        display_name: "Hermes",
+        aliases: &[],
+    },
+    ManagedIntegration {
+        id: "omp",
+        display_name: "OMP",
         aliases: &[],
     },
 ];

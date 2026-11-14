@@ -3,16 +3,15 @@
 pub mod antigravity;
 mod claude_code;
 mod codex;
-mod command_code;
 mod contracts;
 mod copilot;
 mod cursor;
 mod grok_build;
 pub mod locate;
+mod muse_code;
 pub mod opencode;
 mod pi;
 mod prime_agent;
-mod qwen_code;
 mod records;
 mod registry;
 

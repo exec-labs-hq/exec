@@ -249,6 +249,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       inventoryLoading: target.inventoryStatus === 'loading',
       layout,
       models: target.models,
+      modelsLoadError: target.modelsLoadError,
       modelsLoadFailed: target.modelsLoadFailed,
       modelsLoading: target.modelsLoading,
       onDestinationOpeningChange: presentation.setConversationOpening,

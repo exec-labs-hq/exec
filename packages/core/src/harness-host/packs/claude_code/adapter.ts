@@ -94,6 +94,7 @@ import {
   newClaudeReasoningTracker,
   type ClaudeReasoningTracker,
 } from './reasoning.js';
+import { classifyVendorFailure } from '../../vendorErrorMessage.js';
 
 /** Minimal seam over the SDK's `query` export, injected for fixture tests. */
 export type ClaudeQueryFactory = (params: {
@@ -136,6 +137,7 @@ interface ClaudeCodeSession extends AdapterSession {
   readonly eventEpoch: string;
   activeTurnId: string | null;
   activeExecTurnId: string | null;
+  pendingTurnError: string | null;
   modelId: string | null;
   /** The effort this session is on, so an unchanged choice costs no round trip. */
   effort: string | null;
@@ -257,6 +259,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       eventEpoch: newEventEpoch(),
       activeTurnId: null,
       activeExecTurnId: null,
+      pendingTurnError: null,
       closed: false,
       transcriptProtocol: request.transcriptProtocol ?? 'v1',
       ...(request.filePolicy ? { filePolicy: request.filePolicy } : {}),
@@ -428,6 +431,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const bound = this.require(session);
     await this.applyEffort(bound, context?.effort);
     bound.activeExecTurnId = context?.execTurnId ?? null;
+    bound.pendingTurnError = null;
     const turnId = this.nextEventId(bound, 'turn');
     bound.activeTurnId = turnId;
     await this.emitDurable(bound, `${turnId}:started`, {
@@ -686,6 +690,13 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       )
       .map((block) => block.text as string)
       .join('');
+    if (
+      message.is_api_error_message === true
+      || (native?.model === '<synthetic>' && typeof message.error === 'string')
+    ) {
+      session.pendingTurnError = text || String(message.error ?? '');
+      return;
+    }
     if (text !== '') {
       if (session.transcriptProtocol === 'v2') {
         const prepared = [prepareTextBlock('text', 'assistant.text', text, 1)];
@@ -794,6 +805,23 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private async onResult(session: ClaudeCodeSession, message: Record<string, unknown>): Promise<void> {
     const turnId = session.activeTurnId;
     const failed = message.is_error === true;
+    if (failed) {
+      const rawError = typeof message.result === 'string' && message.result.trim() !== ''
+        ? message.result
+        : Array.isArray(message.errors)
+          ? message.errors.filter((entry): entry is string => typeof entry === 'string').join('; ')
+          : session.pendingTurnError ?? '';
+      session.pendingTurnError = null;
+      const rawClassified = classifyVendorFailure(rawError, 'Claude Code', 'Claude Code could not complete this task.');
+      const classified = session.execMcp?.canvasOnly
+        || (session.privateDiagnostics && rawClassified.code === 'native_protocol_error')
+        ? { code: 'native_protocol_error' as const, message: 'Claude Code could not complete this task.', retryable: true }
+        : rawClassified;
+      await this.emitDurable(session, this.nextEventId(session, 'result-error'), {
+        kind: 'error',
+        failure: classified,
+      });
+    }
     if (turnId) {
       await this.emitDurable(session, `${turnId}:${failed ? 'failed' : 'completed'}`, {
         kind: 'turn',
@@ -802,16 +830,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       });
       session.activeTurnId = null;
       session.activeExecTurnId = null;
-    }
-    if (failed) {
-      this.emit(session, this.nextEventId(session, 'result-error'), {
-        kind: 'error',
-        failure: {
-          code: 'native_protocol_error',
-          message: 'Claude Code could not complete this task.',
-          retryable: true,
-        },
-      });
     }
     this.emit(session, this.nextEventId(session, 'phase-idle'), {
       kind: 'phase_changed',

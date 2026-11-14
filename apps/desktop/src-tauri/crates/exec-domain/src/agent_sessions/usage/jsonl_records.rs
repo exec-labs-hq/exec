@@ -181,45 +181,6 @@ pub fn parse_pi_record(
     true
 }
 
-pub fn parse_command_code_record(
-    record: &JsonlRecordProjection,
-    file: &mut FileUsage,
-    cutoff_timestamp: i64,
-    seen: &mut HashSet<String>,
-) -> bool {
-    if record.record_type.value.as_deref() == Some("token_usage_record") {
-        return parse_codex_record(record, file, cutoff_timestamp, seen);
-    }
-    if !is_assistant_message(record) {
-        return true;
-    }
-    let Some(usage) = message_usage(record) else {
-        return true;
-    };
-    record_model(file, message_model(record));
-    let Some(timestamp) = timestamp(record) else {
-        return false;
-    };
-    let cost = usage.cost.as_ref().and_then(JsonlCost::amount);
-    file.record(
-        timestamp,
-        cutoff_timestamp,
-        ParsedUsage::input_excludes_cache(
-            number(usage.input).max(number(usage.input_tokens)),
-            number(usage.output).max(number(usage.output_tokens)),
-            number(usage.cache_read)
-                .max(number(usage.cached_input_tokens))
-                .max(number(usage.cache_read_input_tokens)),
-            number(usage.cache_write)
-                .max(number(usage.cache_write_input_tokens))
-                .max(number(usage.cache_creation_input_tokens)),
-            number(usage.reasoning).max(number(usage.reasoning_output_tokens)),
-            cost_microusd(cost),
-        ),
-    );
-    true
-}
-
 fn is_assistant_message(record: &JsonlRecordProjection) -> bool {
     record.record_type.value.as_deref() == Some("message")
         && record

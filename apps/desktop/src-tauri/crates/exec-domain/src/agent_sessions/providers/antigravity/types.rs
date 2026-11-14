@@ -27,7 +27,7 @@ impl SessionSourceAdapter for AntigravitySource {
     }
 
     fn experience(&self) -> AgentExperience {
-        AgentExperience::Terminal
+        AgentExperience::Managed
     }
 
     fn roots(&self, home: &Path) -> Vec<PathBuf> {
@@ -45,9 +45,7 @@ impl SessionSourceAdapter for AntigravitySource {
     }
 
     fn resume(&self) -> ResumeContract {
-        ResumeContract::TerminalAgent {
-            curated_agent_id: ANTIGRAVITY_PROVIDER_ID,
-        }
+        ResumeContract::ManagedAdapter
     }
 }
 

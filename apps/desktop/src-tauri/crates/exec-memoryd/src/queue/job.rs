@@ -132,21 +132,39 @@ pub fn enqueue_all_sources(
     reason: &str,
     priority: i64,
 ) -> Result<usize, MemoryProtocolError> {
-    let ids: Vec<String> = {
+    let sources: Vec<(String, String)> = {
         let mut stmt = conn
-            .prepare("SELECT id FROM sources WHERE enabled = 1")
+            .prepare("SELECT id, harness_id FROM sources WHERE enabled = 1")
             .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
 
         let rows = stmt
-            .query_map([], |r| r.get(0))
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
         rows.filter_map(Result::ok).collect()
     };
 
     let mut count = 0;
-    for id in ids {
+    for (id, harness_id) in sources {
+        if exec_agent_sources::adapter_for(&harness_id).is_none() {
+            retire_adapterless_source(conn, &id)?;
+            continue;
+        }
         enqueue_reconcile(conn, &id, reason, priority)?;
         count += 1;
     }
     Ok(count)
+}
+
+/// Stops syncing a source whose adapter no longer exists (a retired agent).
+/// Only the enabled flag changes; chats it already imported stay readable.
+pub fn retire_adapterless_source(
+    conn: &Connection,
+    source_id: &str,
+) -> Result<(), MemoryProtocolError> {
+    conn.execute(
+        "UPDATE sources SET enabled = 0, updated_at = ?1 WHERE id = ?2",
+        params![Utc::now().timestamp(), source_id],
+    )
+    .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+    Ok(())
 }

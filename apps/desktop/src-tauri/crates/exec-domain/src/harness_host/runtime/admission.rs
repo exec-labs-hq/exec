@@ -48,6 +48,9 @@ impl HarnessHostRuntime {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(session_id)
             .is_some();
+        if let Ok(mut failures) = self.scoped_session_failures.lock() {
+            failures.remove(session_id);
+        }
         if !watched {
             return;
         }
@@ -59,6 +62,16 @@ impl HarnessHostRuntime {
         while retired.len() > RETIRED_SCOPED_SESSIONS {
             retired.pop_front();
         }
+    }
+
+    pub(crate) fn take_scoped_session_failure(
+        &self,
+        session_id: &str,
+    ) -> Option<super::protocol::HarnessFailure> {
+        self.scoped_session_failures
+            .lock()
+            .ok()
+            .and_then(|mut failures| failures.remove(session_id))
     }
 
     pub(crate) fn admission_gate(&self, user_id: &str, thread_id: &str) -> Arc<RwLock<()>> {

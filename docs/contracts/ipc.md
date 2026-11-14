@@ -1096,7 +1096,7 @@ for that API; they are not progress or Undo-run guarantees for a chat turn.
 The user approved Pi remaining in ordinary chat only on 2026-10-10 and requires
 proper Canvas MCP integration for all other supported coding agents. Canvas v1
 therefore includes codex, claude_code, copilot, kimi_code, grok_build, opencode,
-command_code and antigravity_cli after their exact per-session MCP integration
+and antigravity_cli after their exact per-session MCP integration
 passes verification. Pi and unknown ids fail native Canvas admission with
 `unsupported_capability` before reservation, grant issuance or child startup.
 Ordinary chat retains its current inventory and behavior.
@@ -1394,11 +1394,12 @@ with an explicit bounded base64url mcpToken and no delegation/planning environme
 Resume cannot accept either field. Pi/unknown Canvas agents fail before startup;
 ordinary chat and private lesson behavior remain compatible. Shared descriptors
 add optional name/canvasOnly, deriving a native per-session exec-canvas UUID name
-and discrete --canvas-only args. Command Code and Antigravity CLI use the approved
-owned batch path: their existing exec MCP registration inherits the exact child
-capability plus EXEC_MCP_CANVAS_ONLY=1, refusing an absent/invalid token without
-ordinary fallback. No registration rewrite or global upgrade occurs. Command
-Code ACP>=1.74.0 is a possible later path, not the current admission requirement.
+and discrete --canvas-only args. Antigravity CLI uses the same
+session-scoped ACP path (`agy acp`): the Canvas descriptor is passed in the ACP
+newSession/resumeSession MCP server list, so the exact child capability and
+--canvas-only args exist only for that session. An absent/invalid token is refused
+without ordinary fallback. No batch path, global registration or configuration
+rewrite occurs.
 
 Contracts12.8 require the existing hub serve lifetime's admission guard to remove
 exact authoritative Registry metadata before Provider.cancel/output teardown,

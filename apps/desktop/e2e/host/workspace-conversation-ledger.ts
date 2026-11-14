@@ -76,18 +76,56 @@ export function beginTurn(conv: Conversation, text: string, nowSec: number): { t
   return { turnId, userItemId };
 }
 
-export function completeTurn(conv: Conversation, turnId: string, nowSec: number): void {
+export function settleTurn(conv: Conversation, turnId: string, terminal: string, nowSec: number): void {
   const index = conv.turns.findIndex((turn) => turn.id === turnId);
   if (index < 0) return;
-  conv.turns[index] = turnRow(turnId, conv.turns[index]!.userItemId, conv.turns[index]!.ordinal, 'completed', nowSec);
-  conv.binding.state = 'idle';
+  const current = conv.turns[index]!;
+  conv.turns[index] = {
+    ...turnRow(turnId, current.userItemId, current.ordinal, terminal, nowSec),
+    terminalState: terminal,
+    outputDisposition: terminal === 'completed' ? 'present' : 'absent',
+  };
+  conv.binding.state = terminal === 'failed' ? 'failed' : 'idle';
+}
+
+export function completeTurn(conv: Conversation, turnId: string, nowSec: number): void {
+  settleTurn(conv, turnId, 'completed', nowSec);
 }
 
 export function recordHarnessEvent(conv: Conversation, payload: Record<string, any>, nowSec: number): void {
   const seq = Number(payload.sequence ?? conv.binding.lastSequence + 1);
   const ev = (payload.event ?? {}) as Record<string, any>;
   const turnId = (payload.execTurnId ?? conv.turns.at(-1)?.id ?? `${conv.binding.id}-turn-1`) as string;
-  if (ev.kind === 'turn' && ev.status === 'completed') { completeTurn(conv, turnId, nowSec); return; }
+  if (ev.kind === 'phase_changed' && typeof ev.phase === 'string') {
+    conv.binding.state = ev.phase === 'working' ? 'running' : ev.phase;
+    return;
+  }
+  if (ev.kind === 'turn' && typeof ev.status === 'string') {
+    if (ev.status === 'started') conv.binding.state = 'running';
+    else settleTurn(conv, turnId, ev.status, nowSec);
+    return;
+  }
+  if (ev.kind === 'error') {
+    const id = String(payload.eventId ?? `err-${seq}`);
+    if (conv.items.some((item) => item.id === id)) return;
+    conv.binding.lastSequence = Math.max(conv.binding.lastSequence, seq);
+    conv.binding.state = 'failed';
+    conv.items.push(
+      ledgerItem(
+        {
+          id,
+          sequence: seq,
+          source: 'harness',
+          kind: 'error',
+          turnId,
+          textContent: typeof ev.failure?.message === 'string' ? ev.failure.message : null,
+          payloadJson: JSON.stringify(ev),
+        },
+        nowSec,
+      ),
+    );
+    return;
+  }
   const pending = ev.kind === 'approval_request' || ev.kind === 'question' || ev.kind === 'activity';
   if (!pending && ev.kind !== 'message_completed') return;
   const id = String(pending ? ev.nativeRequestId ?? ev.itemId ?? payload.eventId ?? `item-${seq}` : ev.itemId ?? payload.eventId ?? `msg-${seq}`);

@@ -10,7 +10,21 @@ import {
 } from '../api/client.js';
 import type { ContentLevel, SourceDescriptor, SourceMcpConfigResult } from '../model/types.js';
 
-const MANAGED_AGENTS = new Set(['claude_code', 'codex', 'pi', 'opencode']);
+const MANAGED_AGENTS: Readonly<Record<string, true>> = {
+  claude_code: true,
+  codex: true,
+  pi: true,
+  opencode: true,
+  copilot: true,
+  kimi_code: true,
+  grok_build: true,
+  antigravity: true,
+  antigravity_cli: true,
+  cursor: true,
+  muse_code: true,
+  hermes: true,
+  omp: true,
+};
 
 export interface UseSourcesResult {
   sources: SourceDescriptor[];
@@ -109,8 +123,8 @@ export function useSources(): UseSourcesResult {
     [refresh],
   );
 
-  const managedAgents = sources.filter((s) => MANAGED_AGENTS.has(s.harness_id));
-  const terminalAgents = sources.filter((s) => !MANAGED_AGENTS.has(s.harness_id));
+  const managedAgents = sources.filter((s) => Boolean(MANAGED_AGENTS[s.harness_id]));
+  const terminalAgents = sources.filter((s) => !MANAGED_AGENTS[s.harness_id]);
   const enabledCount = sources.filter((s) => s.enabled).length;
   const totalStorageBytes = sources.reduce((acc, s) => acc + (s.stored_bytes ?? 0), 0);
 

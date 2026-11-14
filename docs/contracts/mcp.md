@@ -22,10 +22,10 @@ agent ──stdio──▶ exec-mcp ──<data_root>/mcp.sock──▶ execd MC
 | :--- | :--- | :--- |
 | Codex | `-c mcp_servers.exec.{command,args,env_vars}` per launch | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | Claude Code | SDK `mcpServers.exec` (`type: stdio`) | same |
-| ACP agents (Copilot, Grok, Kimi) | stdio server on `newSession` and `resumeSession` | same |
+| ACP agents (Copilot, Grok, Kimi, Antigravity via `agy acp`) | session-scoped stdio server descriptor on `newSession` and `resumeSession`; no global registration | same |
 | OpenCode | Authenticated private API `POST /mcp` named `exec` (`type: local`); its environment, including any capability, goes only to that child | `packages/core/src/harness-host/packs/opencode/execMcp.ts` |
 | Pi | Core owns the SDK MCP client and `exec-mcp` child; a bundled extension forwards tools over a private inherited control channel | `packages/core/src/harness-host/packs/pi/` |
-| CLI agents (Antigravity, Copilot, Qwen, Grok, Command Code) | user-wide `mcp add exec <path>`, once per execd process | `exec-domain/src/mcp_registration.rs` |
+| CLI agents (Copilot, Qwen, Grok) | user-wide `mcp add exec <path>`, once per execd process | `exec-domain/src/mcp_registration.rs` |
 | Cursor (terminal) | `.cursor/mcp.json` `exec` -> `exec-mcp` on the terminal's PATH | `exec-domain/src/pty/browser_mcp_config.rs` |
 
 execd receives `EXEC_MCP_COMMAND` (stub path) and `EXEC_MCP_SOCKET` from the app and passes them to every agent it launches.
@@ -905,7 +905,7 @@ The bundled production query must work without repository fallback.
 
 The 2026-10-16 Pi MCP extension work adds Pi to Canvas through its Core-owned MCP
 client and bundled extension. Canvas v1 includes codex, claude_code, copilot,
-kimi_code, grok_build, opencode, command_code, antigravity_cli and pi after their
+kimi_code, grok_build, opencode, antigravity_cli and pi after their
 exact per-session MCP integration passes verification. Unknown ids fail native Canvas admission with
 `unsupported_capability` before reservation, grant issuance or child startup.
 Ordinary chat retains its current inventory and behavior.
@@ -1203,8 +1203,8 @@ it. Canvas-only stubs require the explicit Canvas welcome proof before forwardin
 MCP, so older hubs which ignore the request fail closed. Ordinary JSON omits both
 fields. Debug never prints HelloFrame tokens. The shared scoped descriptor derives
 exec-canvas-<native-session-UUID> and --canvas-only discrete args; no plaintext token
-is stored in argv/config/logs. Persistent Antigravity configuration remains an
-unapproved proposal until its environment isolation is verified and the user decides.
+is stored in argv/config/logs. Antigravity receives the same descriptor per ACP session
+(`agy acp`); no persistent or global Antigravity configuration is written.
 
 The existing Registry admission owner retires metadata before pending-call cancel
 callbacks and during unwind. No public caller can create an admission. See canonical

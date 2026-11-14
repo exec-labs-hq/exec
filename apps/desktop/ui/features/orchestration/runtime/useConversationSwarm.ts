@@ -38,8 +38,8 @@ export function useConversationSwarm(conversationId: string | null, accountId: s
   }, [conversationId, setDraft, saved.isCurrent, saved.clearError, saved.onChange]);
 
   const applyToSession = useCallback(async (readyConversationId: string): Promise<void> => {
-    if (!saved.ownsTarget(readyConversationId)) throw new Error('This chat is no longer open.');
     if (conversationId || (!draft && !appliedDraft.current)) return;
+    if (!saved.ownsTarget(readyConversationId)) throw new Error('This chat is no longer open.');
     appliedDraft.current = { conversationId: readyConversationId, enabled: draft, owner: saved.lifetime };
     const { enabled } = await orchestrationSetSwarm(readyConversationId, draft);
     if (!saved.ownsTarget(readyConversationId)) throw new Error('This chat is no longer open.');

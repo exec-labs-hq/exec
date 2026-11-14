@@ -178,6 +178,8 @@ export interface HarnessAdapter {
   readonly supportsToolFreeOutput?: true;
   /** Is it installed, signed in, and version-compatible? Never throws. */
   detect(request: DetectRequest): Promise<HarnessInventoryItem>;
+  /** Optional lightweight model-catalog probe used before spawning a full session. */
+  discoverModels?(worktreePath: string): Promise<HarnessModel[]>;
 
   create(request: CreateSessionRequest): Promise<AdapterSessionReady>;
   resume(request: ResumeSessionRequest): Promise<AdapterSessionReady>;

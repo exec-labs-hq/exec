@@ -35,10 +35,10 @@ test('batch terminal events retain their immutable turn and artifact manifest', 
       }),
     },
     {
-      semanticNamespace: 'command_code',
-      processTitle: 'Command Code task',
-      failureMessage: 'Command Code could not complete that task.',
-      timeoutMessage: 'Command Code took too long to complete that task.',
+      semanticNamespace: 'batch_worker',
+      processTitle: 'Batch worker task',
+      failureMessage: 'Batch worker could not complete that task.',
+      timeoutMessage: 'Batch worker took too long to complete that task.',
     },
   );
   const session = {
@@ -93,10 +93,10 @@ test('a batch runner loss retains its binding exit after the V2 terminal', async
     },
     { open: async () => ({ write: async () => {}, close: async () => unreachableFinalized(), abort: async () => unreachableFinalized() }) },
     {
-      semanticNamespace: 'command_code',
-      processTitle: 'Command Code task',
-      failureMessage: 'Command Code could not complete that task.',
-      timeoutMessage: 'Command Code took too long to complete that task.',
+      semanticNamespace: 'batch_worker',
+      processTitle: 'Batch worker task',
+      failureMessage: 'Batch worker could not complete that task.',
+      timeoutMessage: 'Batch worker took too long to complete that task.',
     },
   );
   const session = {

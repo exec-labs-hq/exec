@@ -6,7 +6,7 @@ import { MAX_FRAME_BYTES } from './codec.js';
 export const MAX_ACTIVE_HARNESS_SESSIONS = 32;
 export const MAX_CONTROL_FRAMES = 64;
 export const RESERVED_URGENT_CONTROL_FRAMES = 8;
-export const MAX_CONTROL_FRAME_BYTES = 64 * 1024;
+export const MAX_CONTROL_FRAME_BYTES = MAX_FRAME_BYTES;
 const SESSION_COALESCED_KEYS = ['phase', 'commands', 'models', 'usage'] as const;
 const HOST_COALESCED_KEYS = ['inventory'] as const;
 export const MAX_COALESCED_KEYS_PER_SESSION = SESSION_COALESCED_KEYS.length;

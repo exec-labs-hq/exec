@@ -2,6 +2,8 @@
 
 pub mod artifacts;
 pub mod canvas;
+pub mod connection_check;
+mod connection_check_classify;
 pub mod conversations;
 pub mod credentials;
 pub mod diagnostics;
@@ -17,4 +19,6 @@ mod session_send_request;
 #[cfg(test)]
 mod session_send_request_tests;
 pub mod settings;
+mod sign_in_launcher;
+mod sign_in_terminal_macos;
 pub mod transcript;

@@ -85,7 +85,21 @@ pub fn resolve_for_role(
 
     let mut out = RoleEligibility::default();
     for candidate in &role.candidates {
-        if candidate.interface_mode == "terminal" {
+        let migrated_managed = if candidate.interface_mode == "terminal" {
+            let qualified = if candidate.harness_id.starts_with("terminal:") {
+                candidate.harness_id.clone()
+            } else {
+                curated_qualified_id(&candidate.harness_id)
+            };
+            if terminal_by_id.contains_key(qualified.as_str()) {
+                None
+            } else {
+                super::agent_views::promoted_managed_harness_id(&candidate.harness_id)
+            }
+        } else {
+            None
+        };
+        if candidate.interface_mode == "terminal" && migrated_managed.is_none() {
             let qualified = if candidate.harness_id.starts_with("terminal:") {
                 candidate.harness_id.clone()
             } else {
@@ -133,17 +147,18 @@ pub fn resolve_for_role(
                 }
             }
         } else {
-            if !enabled.contains(&candidate.harness_id) {
+            let target_id = migrated_managed.unwrap_or(candidate.harness_id.as_str());
+            if !enabled.contains(target_id) {
                 out.ineligible.push(IneligibleCandidate {
-                    agent_id: candidate.harness_id.clone(),
+                    agent_id: target_id.to_string(),
                     interface_mode: "managed".to_string(),
                     reason: ERR_AGENT_DISABLED,
                     detail: "Enable this coding agent in Settings before delegating work to it."
                         .to_string(),
                 });
-            } else if managed_launch_profile(&candidate.harness_id).is_none() {
+            } else if managed_launch_profile(target_id).is_none() {
                 out.ineligible.push(IneligibleCandidate {
-                    agent_id: candidate.harness_id.clone(),
+                    agent_id: target_id.to_string(),
                     interface_mode: "managed".to_string(),
                     reason: ERR_AGENT_NOT_READY,
                     detail: "This coding agent is enabled but cannot receive delegated tasks yet."
@@ -151,7 +166,7 @@ pub fn resolve_for_role(
                 });
             } else {
                 out.eligible.push(EligibleCandidate {
-                    agent_id: candidate.harness_id.clone(),
+                    agent_id: target_id.to_string(),
                     interface_mode: "managed".to_string(),
                     candidate_position: candidate.position,
                     model_id: candidate.model_id.clone(),

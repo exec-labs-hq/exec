@@ -20,6 +20,7 @@ export function HarnessModelPicker({
   modelId,
   models: liveModels,
   modelsLoading,
+  modelsLoadError = null,
   modelsLoadFailed = false,
   inventoryLoading = false,
   terminalAgents = [],
@@ -115,7 +116,7 @@ export function HarnessModelPicker({
                 if (picker === 'model') {
                   onPickerChange(null);
                 } else {
-                  setModelSubview(efforts.length > 0 ? 'effort' : 'models');
+                  setModelSubview(efforts.length > 1 ? 'effort' : 'models');
                   onPickerChange('model');
                 }
               }}
@@ -137,7 +138,7 @@ export function HarnessModelPicker({
             </button>
           </CompactTooltip>
           {picker === 'model' && (
-            modelSubview === 'effort' && efforts.length > 0 ? (
+            modelSubview === 'effort' && efforts.length > 1 ? (
               <ModelEffortSelector
                 efforts={efforts}
                 effort={effort}
@@ -152,15 +153,16 @@ export function HarnessModelPicker({
               <ModelPickerMenu
                 effectiveModelId={effectiveModelId}
                 modelsForMenu={modelsForMenu}
+                modelsLoadError={modelsLoadError}
                 modelsLoadFailed={modelsLoadFailed}
                 modelsLoading={modelsLoading}
                 onModelChange={(newModelId) => {
                   onModelChange(newModelId);
-                  if (efforts.length > 0) setModelSubview('effort');
+                  if (efforts.length > 1) setModelSubview('effort');
                 }}
                 onPickerChange={onPickerChange}
                 onRetryModels={onRetryModels}
-                onBack={efforts.length > 0 ? () => setModelSubview('effort') : undefined}
+                onBack={efforts.length > 1 ? () => setModelSubview('effort') : undefined}
               />
             )
           )}

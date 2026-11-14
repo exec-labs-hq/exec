@@ -37,6 +37,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "harness_thread_current_conversations"
             | "harness_thread_restore"
             | "harness_transcript_integrity"
+            | "harness_verify_connection"
             | "harness_voice_task_digest"
     )
 }
@@ -68,6 +69,7 @@ pub(super) fn dispatch(
         "harness_set_enabled" => settings::set_enabled(services, user_id, payload),
         "harness_set_executable_path" => settings::set_executable_path(services, user_id, payload),
         "harness_start_sign_in" => settings::start_sign_in(services, user_id, payload),
+        "harness_verify_connection" => settings::verify_connection(services, user_id, payload),
         other => Err(unsupported(other)),
     }
 }

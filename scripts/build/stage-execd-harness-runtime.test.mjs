@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import test from 'node:test';
 import path from 'node:path';
 
@@ -8,9 +9,11 @@ import {
   audioEngineBuildPlan,
   assertNativeRuntimeTarget,
   bundledAudioEnginePath,
+  ensureHostBuildDependencies,
   harnessRuntimePaths,
   parseTarget,
   repositoryRoot,
+  stageHarnessRuntime,
   targetForArchitecture,
 } from './stage-execd-harness-runtime.mjs';
 
@@ -68,4 +71,66 @@ test('Tauri maps the generated runtime and notification helper to stable bundle 
     'resources/exec-harness': 'exec-harness',
     'resources/exec-notify.app': 'exec-notify.app',
   });
+});
+
+test('ensureHostBuildDependencies installs devDependencies only for packages missing tsc', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'exec-host-deps-'));
+  const binName = process.platform === 'win32' ? 'tsc.cmd' : 'tsc';
+  try {
+    const coreBinDir = path.join(root, 'packages', 'core', 'node_modules', '.bin');
+    await mkdir(coreBinDir, { recursive: true });
+    await writeFile(path.join(coreBinDir, binName), '');
+    await mkdir(path.join(root, 'packages', 'studio'), { recursive: true });
+
+    const calls = [];
+    await ensureHostBuildDependencies(root, async (cmd, args) => {
+      calls.push([cmd, ...args]);
+    });
+
+    assert.deepEqual(calls, [
+      ['npm', '--prefix', path.join(root, 'packages', 'studio'), 'ci', '--include=dev'],
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('concurrent cold staging installs dependencies only inside the staging lock', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'exec-stage-lock-'));
+  const lock = path.join(root, 'apps', 'desktop', 'src-tauri', 'resources', '.exec-harness.lock');
+  const binName = process.platform === 'win32' ? 'tsc.cmd' : 'tsc';
+  const events = [];
+  let installing = 0;
+  const runCommand = async (command, args) => {
+    if (command === 'npm' && args.includes('ci')) {
+      const pkg = path.basename(args[args.indexOf('--prefix') + 1]);
+      const locked = await readFile(path.join(lock, 'pid'), 'utf8').then(() => true, () => false);
+      events.push(`ci:${pkg}:${locked ? 'locked' : 'unlocked'}`);
+      installing += 1;
+      assert.equal(installing, 1, 'npm ci invocations must never overlap');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const bin = path.join(root, 'packages', pkg, 'node_modules', '.bin');
+      await mkdir(bin, { recursive: true });
+      await writeFile(path.join(bin, binName), '');
+      installing -= 1;
+      return;
+    }
+    throw new Error('stop after dependencies');
+  };
+  try {
+    await mkdir(path.join(root, 'packages', 'core'), { recursive: true });
+    await mkdir(path.join(root, 'packages', 'studio'), { recursive: true });
+    const target = targetForArchitecture();
+    const results = await Promise.allSettled([
+      stageHarnessRuntime(target, { root, runCommand }),
+      stageHarnessRuntime(target, { root, runCommand }),
+    ]);
+    for (const result of results) {
+      assert.equal(result.status, 'rejected');
+      assert.match(result.reason.message, /stop after dependencies/);
+    }
+    assert.deepEqual(events, ['ci:core:locked', 'ci:studio:locked']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

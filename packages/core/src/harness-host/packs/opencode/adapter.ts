@@ -12,6 +12,7 @@ import { AdapterError, AdapterStartupCleanupError } from '../../adapter.js';
 import { newEventEpoch } from '../../eventEpoch.js';
 import { toolTitle } from '../../toolTitle.js';
 import { noteUnknownVendorEvent } from '../../unknownVendorEvent.js';
+import { boundModelCatalog } from '../acp/acpEffortCatalog.js';
 import type {
   AdapterEvent,
   AdapterEventSink,
@@ -222,7 +223,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       return {
         session,
         capabilities: OPENCODE_CAPABILITIES,
-        models: [...session.models.values()],
+        models: boundModelCatalog([...session.models.values()], session.modelId),
         commands: commandsFromOpenCode(commands),
       };
     } catch (error) {

@@ -71,7 +71,7 @@ pub async fn harness_start_sign_in(
             false,
         ));
     }
-    let executable = {
+    let configured_override = {
         let store = runtime.store.clone();
         let paths = tokio::task::spawn_blocking(move || store.harness_executable_paths(&user_id))
             .await
@@ -83,34 +83,7 @@ pub async fn harness_start_sign_in(
                     true,
                 )
             })?;
-        paths
-            .get(&harness_id)
-            .cloned()
-            .unwrap_or_else(|| harness_id.clone())
+        paths.get(&harness_id).cloned()
     };
-    let args: Vec<OsString> = match harness_id.as_str() {
-        // Device auth is Codex's own browser flow. No provider credential is
-        // sent through Exec or persisted by Exec.
-        "codex" => vec!["login".into(), "--device-auth".into()],
-        _ => {
-            return Err(ServiceError::new(
-                "harness_setting_unavailable",
-                "This coding agent does not support sign-in from Exec yet.",
-                false,
-            ))
-        }
-    };
-    tokio::spawn(async move {
-        let _ = crate::operation::process::run(
-            crate::operation::process::ProcessSpec::new(
-                executable,
-                crate::operation::policy::HARNESS_AUTH,
-            )
-            .args(args)
-            .output_limit_bytes(64 * 1024),
-            None,
-        )
-        .await;
-    });
-    Ok(())
+    super::sign_in_launcher::spawn_vendor_sign_in(&harness_id, configured_override.as_deref()).await
 }

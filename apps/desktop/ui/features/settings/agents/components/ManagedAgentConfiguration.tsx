@@ -52,7 +52,13 @@ export function ManagedAgentConfiguration({ agent, state }: ManagedAgentConfigur
               ) : target.kind === 'api_key' ? (
                 <SettingsButton label={target.satisfied ? 'Manage' : targetAction(target)} disabled={savingTarget === target.id} onClick={() => toggleApiKey(target.id)} />
               ) : target.kind === 'sign_in' ? (
-                target.satisfied ? null : <SettingsButton label={targetAction(target)} busy={savingTarget === target.id} busyLabel="Starting" onClick={() => void startSignIn(target.id)} />
+                <SettingsButton
+                  label={target.satisfied ? 'Sign in again' : targetAction(target)}
+                  variant={target.satisfied ? 'secondary' : 'primary'}
+                  busy={savingTarget === target.id}
+                  busyLabel="Opening"
+                  onClick={() => void startSignIn(target.id)}
+                />
               ) : (
                 <span className="type-hint normal-case tracking-normal text-muted-foreground">Set up in the agent</span>
               )}

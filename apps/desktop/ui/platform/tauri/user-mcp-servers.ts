@@ -7,6 +7,11 @@ export const USER_MCP_AGENTS = [
   { value: 'copilot', label: 'Copilot', kind: 'managed', http: false },
   { value: 'kimi_code', label: 'Kimi Code', kind: 'managed', http: false },
   { value: 'grok_build', label: 'Grok Build', kind: 'managed', http: false },
+  { value: 'antigravity_cli', label: 'Antigravity', kind: 'managed', http: false },
+  { value: 'cursor', label: 'Cursor', kind: 'managed', http: false },
+  { value: 'muse_code', label: 'Muse Code', kind: 'managed', http: false },
+  { value: 'hermes', label: 'Hermes', kind: 'managed', http: false },
+  { value: 'omp', label: 'OMP', kind: 'managed', http: false },
   { value: 'terminal:curated:copilot', label: 'Copilot', kind: 'terminal', http: true },
 ] as const;
 

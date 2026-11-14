@@ -166,6 +166,7 @@ pub struct HarnessHostRuntime {
     pub sends_in_flight: Mutex<HashSet<String>>,
     pub scoped_sessions: Arc<Mutex<HashMap<String, ScopedSessionOwnership>>>,
     pub scoped_session_watchers: Arc<Mutex<HashMap<String, UnboundedSender<ScopedSessionSignal>>>>,
+    pub scoped_session_failures: Arc<Mutex<HashMap<String, super::protocol::HarnessFailure>>>,
     /// Review sessions that have been closed, newest last.
     ///
     /// A close is not a promise that the adapter has stopped emitting. An event

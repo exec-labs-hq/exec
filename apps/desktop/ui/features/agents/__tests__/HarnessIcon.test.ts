@@ -5,10 +5,16 @@ import { harnessIconKey } from '../HarnessIcon.js';
 describe('harnessIconKey', () => {
   it('resolves every curated terminal identifier to its vendor asset key', () => {
     for (const id of [
-      'antigravity', 'copilot', 'kimi_code', 'hermes', 'qwen_code',
-      'grok_build', 'command_code', 'cursor', 'prime_agent',
+      'antigravity', 'copilot', 'kimi_code', 'hermes', 'muse_code',
+      'grok_build', 'cursor', 'prime_agent', 'droid', 'mistral_vibe',
     ]) {
       expect(harnessIconKey(`terminal:curated:${id}`)).toBe(id);
+    }
+  });
+
+  it('preserves managed harness identifiers directly', () => {
+    for (const id of ['omp', 'antigravity_cli', 'muse_code', 'hermes']) {
+      expect(harnessIconKey(id)).toBe(id);
     }
   });
 

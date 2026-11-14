@@ -137,7 +137,7 @@ async fn legacy_task_and_unsupported_or_planning_personal_roots_get_no_grant() {
         None,
         "test".into(),
     );
-    for (harness, planning) in [("antigravity_cli", false), ("codex", true)] {
+    for (harness, planning) in [("unknown_vendor", false), ("codex", true)] {
         assert_eq!(
             create_grant(personal.clone(), harness, planning)
                 .await
@@ -157,6 +157,30 @@ async fn legacy_task_and_unsupported_or_planning_personal_roots_get_no_grant() {
         .query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn antigravity_personal_root_gets_creation_and_resume_grants() {
+    let personal = task(Some("personal"));
+    let (token, allocated) = create_grant(personal.clone(), "antigravity_cli", false)
+        .await
+        .unwrap();
+    assert!(allocated);
+    assert!(token.is_some());
+    let root = tempfile::tempdir().unwrap();
+    let runtime =
+        HarnessHostRuntime::new(personal, root.path().join("artifacts"), None, "test".into());
+    assert!(prepare_resume_capability(
+        &runtime,
+        "user-1",
+        "task-1",
+        "chat-1",
+        "antigravity_cli",
+        false
+    )
+    .await
+    .unwrap()
+    .is_some());
 }
 
 #[tokio::test]

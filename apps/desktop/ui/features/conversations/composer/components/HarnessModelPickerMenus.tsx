@@ -131,7 +131,7 @@ export function HarnessPickerPanel({
 
 type ModelMenuProps = Pick<
   HarnessModelPickerProps,
-  'modelsLoadFailed' | 'modelsLoading' | 'onModelChange' | 'onPickerChange' | 'onRetryModels'
+  'modelsLoadError' | 'modelsLoadFailed' | 'modelsLoading' | 'onModelChange' | 'onPickerChange' | 'onRetryModels'
 > & {
   effectiveModelId: string | null;
   modelsForMenu: ReadonlyArray<{ id: string; displayName: string; isDefault?: boolean }>;
@@ -163,6 +163,7 @@ export function ModelPickerMenu({
 export function ModelPickerPanel({
   effectiveModelId,
   modelsForMenu,
+  modelsLoadError = null,
   modelsLoadFailed = false,
   modelsLoading,
   onModelChange,
@@ -221,6 +222,11 @@ export function ModelPickerPanel({
         );
       })}
       {modelsLoading && modelsForMenu.length === 0 && <PickerMenuSkeleton count={3} />}
+      {!modelsLoading && modelsForMenu.length === 0 && (
+        <p className="px-2 py-1.5 type-hint normal-case tracking-normal text-muted-foreground">
+          {modelsLoadError ?? (modelsLoadFailed ? 'Could not load models right now.' : 'Default model managed by this coding agent.')}
+        </p>
+      )}
       {!modelsLoading && modelsForMenu.length === 0 && onRetryModels && (
         <button type="button" onClick={onRetryModels} className="flex h-8 w-full items-center rounded-sm px-2 text-left type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface">
           Retry models

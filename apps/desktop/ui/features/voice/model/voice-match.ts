@@ -13,9 +13,31 @@ export const squash = (text: string): string =>
   text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 const FILLERS = new Set(['the', 'project', 'repository', 'repo', 'workspace', 'agent', 'model']);
-const EXEC_HOMOPHONES = new Set(['exact', 'exac', 'xac', 'exek', 'exect']);
+const EXEC_HOMOPHONES: Readonly<Record<string, string>> = {
+  exact: 'exec',
+  exac: 'exec',
+  xac: 'exec',
+  exek: 'exec',
+  exect: 'exec',
+  mewz: 'muse',
+  muze: 'muse',
+  musecode: 'musecode',
+  qwencli: 'qwencode',
+  kimmy: 'kimi',
+  keemy: 'kimi',
+  kimicli: 'kimicode',
+  grock: 'grok',
+  grokcli: 'grokbuild',
+  hermez: 'hermes',
+  hermis: 'hermes',
+  curser: 'cursor',
+  kursor: 'cursor',
+  ohmp: 'omp',
+  pryme: 'prime',
+  droyd: 'droid',
+};
 
-function cleanQuery(text: string): string {
+function queryTokens(text: string): string[] {
   const tokens = text
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
@@ -24,7 +46,7 @@ function cleanQuery(text: string): string {
     .filter(Boolean);
   while (tokens.length > 1 && FILLERS.has(tokens[0]!)) tokens.shift();
   while (tokens.length > 1 && FILLERS.has(tokens.at(-1)!)) tokens.pop();
-  return tokens.map((token) => (EXEC_HOMOPHONES.has(token) ? 'exec' : token)).join('');
+  return tokens;
 }
 
 function editDistance(a: string, b: string): number {
@@ -47,7 +69,15 @@ function editDistance(a: string, b: string): number {
  * as such, never guessed.
  */
 export function matchName<T>(query: string, items: readonly T[], nameOf: (item: T) => string): Match<T> {
-  const wanted = cleanQuery(query);
+  const tokens = queryTokens(query);
+  for (const exact of [squash(query), tokens.join('')]) {
+    if (exact === '') continue;
+    const hits = items.filter((item) => squash(nameOf(item)) === exact);
+    if (hits.length === 1) return { kind: 'one', item: hits[0] as T };
+    if (hits.length > 1) return { kind: 'many', items: hits };
+  }
+  const squashed = tokens.map((token) => EXEC_HOMOPHONES[token] ?? token).join('');
+  const wanted = EXEC_HOMOPHONES[squashed] ?? squashed;
   if (wanted === '') return { kind: 'none' };
   const tiers: Array<(name: string) => boolean> = [
     (name) => name === wanted,

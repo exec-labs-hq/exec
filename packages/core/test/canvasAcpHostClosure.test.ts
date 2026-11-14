@@ -17,6 +17,7 @@ import { AdapterStartupCleanupError, type HarnessAdapter } from '../src/harness-
 import { CopilotAdapter } from '../src/harness-host/packs/copilot/index.js';
 import { GrokBuildAdapter } from '../src/harness-host/packs/grok_build/index.js';
 import { KimiCodeAdapter } from '../src/harness-host/packs/kimi_code/index.js';
+import { AntigravityCliAdapter } from '../src/harness-host/packs/antigravity_cli/index.js';
 import { canvasRequest, ordinaryRequest, ticks, withCanvasEnvironment } from './canvasChildExitFixture.js';
 import { line, setup } from './support/harnessTurnFixture.js';
 
@@ -55,6 +56,7 @@ const packs: Array<[string, (f: ReturnType<typeof connectionFixture>) => Harness
   ['Copilot', (f) => new CopilotAdapter({ emit: () => undefined, connectionFactory: f.connectionFactory })],
   ['Kimi Code', (f) => new KimiCodeAdapter({ emit: () => undefined, connectionFactory: f.connectionFactory })],
   ['Grok Build', (f) => new GrokBuildAdapter({ emit: () => undefined, connectionFactory: f.connectionFactory })],
+  ['Antigravity', (f) => new AntigravityCliAdapter({ emit: () => undefined, connectionFactory: f.connectionFactory })],
 ];
 
 for (const [name, build] of packs) {
@@ -135,20 +137,36 @@ for (const [name, build] of packs) {
     });
   });
 
-  test(`${name} control: ordinary close and logical close keep their existing behavior`, never, async () => {
+  test(`${name} ordinary close and SDK EOF retain uncertain owners until physical cleanup succeeds`, never, async () => {
     await withCanvasEnvironment(async () => {
       const f = connectionFixture();
       const adapter = build(f);
       const ready = await adapter.create(ordinaryRequest());
-      await assert.rejects(adapter.close(ready.session)); // raw failure today
-      await adapter.close(ready.session); // entry already removed: no-op
-      assert.equal(f.state.processCloses, 1);
+      const owner = Reflect.get(ready.session, 'connection');
+      await assert.rejects(adapter.close(ready.session));
+      assert.equal(Reflect.get(ready.session, 'connection'), owner);
+      assert.equal(Reflect.get(adapter, 'sessions').get(ready.session.sessionId), ready.session);
+      f.state.uncertain = false;
+      await adapter.close(ready.session);
+      assert.equal(f.state.processCloses, 2);
+      assert.equal(Reflect.get(ready.session, 'connection'), null);
+      assert.equal(Reflect.get(adapter, 'sessions').has(ready.session.sessionId), false);
+      await adapter.close(ready.session);
+      assert.equal(f.state.processCloses, 2);
       const g = connectionFixture();
       const other = build(g);
       const second = await other.create(ordinaryRequest());
+      const eofOwner = Reflect.get(second.session, 'connection');
       g.logicalClose();
+      await ticks();
+      assert.equal(g.state.processCloses, 1, 'SDK EOF starts bounded physical cleanup');
+      assert.equal(Reflect.get(second.session, 'connection'), eofOwner);
+      assert.equal(Reflect.get(other, 'sessions').get(second.session.sessionId), second.session);
+      g.state.uncertain = false;
       await other.close(second.session);
-      assert.equal(g.state.processCloses, 0, 'an ordinary logical close leaves nothing to close');
+      assert.equal(g.state.processCloses, 2);
+      assert.equal(Reflect.get(second.session, 'connection'), null);
+      assert.equal(Reflect.get(other, 'sessions').has(second.session.sessionId), false);
     });
   });
 }

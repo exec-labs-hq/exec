@@ -5,6 +5,7 @@ import {
   availableWorkerAgents,
   createFallbackCandidate,
   isTerminalWorkerCandidate,
+  normalizeRoleCandidate,
   removeCandidateSafely,
   reorderCandidates,
   workerAgentName,
@@ -43,7 +44,19 @@ describe('availableWorkerAgents', () => {
   it('returns all certified managed harnesses when inventory is undefined (unit test fallback)', () => {
     const agents = availableWorkerAgents(undefined, []);
     const managedIds = agents.filter((a) => a.interfaceMode === 'managed').map((a) => a.harnessId);
-    expect(managedIds).toEqual(['opencode', 'codex', 'claude_code', 'pi']);
+    expect(managedIds).toEqual([
+      'opencode', 'codex', 'claude_code', 'pi', 'copilot', 'kimi_code',
+      'grok_build', 'antigravity_cli', 'cursor', 'muse_code', 'hermes', 'omp',
+    ]);
+  });
+
+  it('promotes pre-upgrade curated terminal role candidates to managed chat agents unless still present as terminal', () => {
+    expect(normalizeRoleCandidate({ position: 0, interfaceMode: 'terminal', harnessId: 'terminal:curated:antigravity', modelId: null, modelEffort: null })).toEqual({
+      position: 0, interfaceMode: 'managed', harnessId: 'antigravity_cli', modelId: null, modelEffort: null,
+    });
+    expect(normalizeRoleCandidate({ position: 0, interfaceMode: 'terminal', harnessId: 'terminal:curated:droid', modelId: null, modelEffort: null })).toEqual({
+      position: 0, interfaceMode: 'terminal', harnessId: 'terminal:curated:droid', modelId: null, modelEffort: null,
+    });
   });
 });
 

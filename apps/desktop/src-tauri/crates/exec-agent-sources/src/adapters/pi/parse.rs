@@ -8,7 +8,7 @@ use crate::contracts::{NormalizedEvent, NormalizedTrajectory, SourceError};
 use crate::coverage::SourceCoverage;
 use crate::jsonl::for_each_json_line;
 
-/// Who owns a session file. Pi, Prime Agent and Command Code all write Pi's session format,
+/// Who owns a session file. Pi and Prime Agent both write Pi's session format,
 /// so one parser reads them and this says which agent the result belongs to.
 #[derive(Debug, Clone, Copy)]
 pub struct PiFlavor {

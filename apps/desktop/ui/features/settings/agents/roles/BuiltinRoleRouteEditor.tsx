@@ -6,6 +6,7 @@ import { CandidateList } from './CandidateList.js';
 import {
   createFallbackCandidate,
   hasDuplicateFallback,
+  normalizeRoleCandidate,
   removeCandidateSafely,
   reorderCandidates,
   type AvailableAgent,
@@ -21,7 +22,7 @@ export function BuiltinRoleRouteEditor({
   agents: AvailableAgent[];
   onSave: (input: RoleInput) => Promise<void>;
 }): React.JSX.Element {
-  const [candidates, setCandidates] = useState<RoleCandidate[]>(role.candidates);
+  const [candidates, setCandidates] = useState<RoleCandidate[]>(() => role.candidates.map((candidate) => normalizeRoleCandidate(candidate, agents)));
   const [saving, setSaving] = useState(false);
   const routeError = candidates.length === 0
     ? 'Add a primary coding agent before saving this route.'

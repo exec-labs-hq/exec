@@ -13,6 +13,7 @@ import {
 import { readinessLabel, readinessTone, versionLine } from '../model/catalog.js';
 import type { ManagedAgentSettings } from '../hooks/useManagedAgentSettings.js';
 import { ManagedAgentConfiguration } from './ManagedAgentConfiguration.js';
+import { ManagedAgentConnectionCard } from './ManagedAgentConnectionCard.js';
 import { ManagedBrowserControlStatus } from './BrowserControlStatus.js';
 
 interface ManagedAgentSettingsDetailProps {
@@ -20,11 +21,35 @@ interface ManagedAgentSettingsDetailProps {
   state: ManagedAgentSettings;
 }
 
-/** Detail view for the selected managed coding agent. */
-export function ManagedAgentSettingsDetail({ agent, state }: ManagedAgentSettingsDetailProps): React.JSX.Element {
+/** Detail view for the selected managed coding agent, with live ping and sign-in verification. */
+export function ManagedAgentSettingsDetail({
+  agent,
+  state,
+}: ManagedAgentSettingsDetailProps): React.JSX.Element {
+  const latestCheck = state.connectionChecks[agent.harnessId];
+  const effectiveLabel =
+    latestCheck && !latestCheck.ok
+      ? latestCheck.status === 'billing_required'
+        ? 'Billing issue'
+        : latestCheck.status === 'sign_in_required'
+          ? 'Needs sign-in'
+          : 'Needs attention'
+      : readinessLabel(agent);
+  const effectiveTone =
+    latestCheck && !latestCheck.ok
+      ? latestCheck.status === 'billing_required'
+        ? 'danger'
+        : 'attention'
+      : readinessTone(agent);
+
   return (
     <>
-      <SettingsButton label="All agents" icon={BackGlyph} variant="quiet" onClick={() => state.selectAgent(null)} />
+      <SettingsButton
+        label="All agents"
+        icon={BackGlyph}
+        variant="quiet"
+        onClick={() => state.selectAgent(null)}
+      />
       <div className="mt-3">
         <SettingsHeader
           id="agents-heading"
@@ -34,30 +59,53 @@ export function ManagedAgentSettingsDetail({ agent, state }: ManagedAgentSetting
           actions={(
             <>
               {!agent.detected && agent.installationUrl && (
-                <SettingsButton label="Install" onClick={() => { if (agent.installationUrl) void openExternalUrl(agent.installationUrl); }} />
+                <SettingsButton
+                  label="Install"
+                  onClick={() => {
+                    if (agent.installationUrl) void openExternalUrl(agent.installationUrl);
+                  }}
+                />
+              )}
+              {agent.detected && (
+                <SettingsButton
+                  label="Test connection"
+                  variant="secondary"
+                  busy={state.verifying && !state.savingEnablement}
+                  busyLabel="Testing"
+                  disabled={state.verifying || state.savingEnablement || state.savingTarget !== null}
+                  onClick={() => void state.verifyConnection(false)}
+                />
               )}
               {(agent.detected || agent.enabled === true) && (
                 <SettingsButton
                   label={agent.enabled ? 'Disable' : 'Enable'}
                   busy={state.savingEnablement}
-                  busyLabel="Saving"
-                  disabled={!agent.enabled && agent.readiness !== 'ready'}
+                  busyLabel={agent.enabled ? 'Saving' : 'Verifying'}
+                  disabled={(state.verifying && !state.savingEnablement) || state.savingTarget !== null}
                   variant={agent.enabled ? 'secondary' : 'primary'}
                   onClick={() => void state.updateEnablement(agent.enabled !== true)}
                 />
               )}
-              <SettingsStatus label={readinessLabel(agent)} tone={readinessTone(agent)} />
+              <SettingsStatus label={effectiveLabel} tone={effectiveTone} />
             </>
           )}
         />
       </div>
       {state.error && <SettingsError message={state.error} />}
-      {agent.readinessDetail && <p className="mt-3 type-hint normal-case tracking-normal text-muted-foreground">{agent.readinessDetail}</p>}
+      <ManagedAgentConnectionCard agent={agent} state={state} />
+      {!latestCheck && agent.readinessDetail && (
+        <p className="mt-3 type-hint normal-case tracking-normal text-muted-foreground">
+          {agent.readinessDetail}
+        </p>
+      )}
       <ManagedAgentConfiguration agent={agent} state={state} />
       <ManagedBrowserControlStatus harnessId={agent.harnessId} />
       {agent.tier === 'B' && (
         <SettingsGroup title="Compatibility" labelledBy="agent-compatibility-heading">
-          <SettingsRow title="Compatibility mode" description={`Exec exposes only the controls it can safely support. Native settings and unsupported controls remain with ${agent.displayName}.`} />
+          <SettingsRow
+            title="Compatibility mode"
+            description={`Exec exposes only the controls it can safely support. Native settings and unsupported controls remain with ${agent.displayName}.`}
+          />
         </SettingsGroup>
       )}
     </>

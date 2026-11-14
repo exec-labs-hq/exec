@@ -9,6 +9,46 @@ use super::types::{EnabledIntegration, SessionSourceKind, UsageSourceKind, MANAG
 use super::{canonical_id, capabilities};
 
 /// Resolve the exact integration set Settings has enabled for one user.
+/// Agents that were default-on curated terminal integrations before becoming
+/// managed chat. Their history and usage stay visible until Settings turns them
+/// off, independent of managed-chat enablement (which stays an explicit opt-in).
+const PREVIOUSLY_CURATED: &[&str] = &[
+    "copilot",
+    "kimi_code",
+    "grok_build",
+    "antigravity",
+    "cursor",
+    "hermes",
+];
+
+fn historical_visibility_disabled(enabled_ids: &HashSet<String>, id: &str) -> bool {
+    let mut spellings = vec![id];
+    if id == "antigravity" {
+        spellings.push("antigravity_cli");
+    }
+    spellings.iter().any(|spelling| {
+        enabled_ids.contains(&format!("!{spelling}"))
+            || enabled_ids.contains(&format!("!terminal:curated:{spelling}"))
+    })
+}
+
+/// Whether a saved Memory writer route may use an agent that was a default-on
+/// curated terminal agent before it became a managed chat agent. The saved
+/// route is the user's intent for that private writer only: it is permitted
+/// unless the user turned the agent off, through a legacy sentinel or an
+/// explicit managed `false` row. `explicit` is the managed row for every
+/// spelling of the id. Never a reason to write an enablement row.
+pub fn promoted_writer_permitted(
+    explicit: &[Option<bool>],
+    enabled_ids: &HashSet<String>,
+    harness_id: &str,
+) -> bool {
+    let id = canonical_id(harness_id);
+    PREVIOUSLY_CURATED.contains(&id)
+        && !explicit.contains(&Some(false))
+        && !historical_visibility_disabled(enabled_ids, id)
+}
+
 pub fn resolve_enabled(
     store: &Store,
     user_id: &str,
@@ -38,7 +78,10 @@ pub fn resolve_enabled(
     }
 
     for descriptor in MANAGED_INTEGRATIONS {
-        if enabled_ids.contains(descriptor.id)
+        let historical = PREVIOUSLY_CURATED.contains(&descriptor.id)
+            && !historical_visibility_disabled(&enabled_ids, descriptor.id);
+        if historical
+            || enabled_ids.contains(descriptor.id)
             || descriptor
                 .aliases
                 .iter()

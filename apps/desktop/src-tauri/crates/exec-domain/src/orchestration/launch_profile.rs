@@ -54,7 +54,10 @@ pub fn managed_launch_profile(harness_id: &str) -> Option<DelegatedLaunchProfile
     };
     match harness_id {
         "codex" => Some(codex_launch_profile()),
-        "pi" | "claude_code" | "opencode" => Some(profile(harness_id)),
+        "pi" | "claude_code" | "opencode" | "copilot" | "kimi_code" | "grok_build"
+        | "antigravity_cli" | "cursor" | "muse_code" | "hermes" | "omp" => {
+            Some(profile(harness_id))
+        }
         _ => None,
     }
 }
@@ -104,7 +107,20 @@ mod tests {
 
     #[test]
     fn managed_certification_is_explicit_per_adapter() {
-        for certified in ["codex", "pi", "claude_code", "opencode"] {
+        for certified in [
+            "codex",
+            "pi",
+            "claude_code",
+            "opencode",
+            "copilot",
+            "kimi_code",
+            "grok_build",
+            "antigravity_cli",
+            "cursor",
+            "muse_code",
+            "hermes",
+            "omp",
+        ] {
             let profile = managed_launch_profile(certified);
             assert!(profile.is_some(), "{certified} must be certified");
             assert_eq!(

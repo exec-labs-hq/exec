@@ -15,7 +15,10 @@ export interface AcpChildProcessOptions {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly scrubEnvKeys?: readonly string[];
   readonly logTag: string;
+  /** Called once after physical exit, or a spawn failure that created no process. */
+  readonly onExit?: () => void;
   readonly spawnFn?: SpawnFn;
   readonly log?: (message: string) => void;
   /** Canvas only: close resolves only after the actual child exit is observed. */
@@ -38,9 +41,13 @@ export class AcpChildProcess {
     this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
     this.stderrTail = new StderrTail(options.cwd);
     const spawnFn = options.spawnFn ?? spawn;
+    const childEnv: Record<string, string> = { ...allowlistedEnvironment(), ...(options.env ?? {}) };
+    for (const key of options.scrubEnvKeys ?? []) {
+      delete childEnv[key];
+    }
     this.child = spawnFn(options.command, options.args, {
       cwd: options.cwd,
-      env: { ...allowlistedEnvironment(), ...(options.env ?? {}) },
+      env: childEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: false,
     });
@@ -59,8 +66,18 @@ export class AcpChildProcess {
         this.log(`stderr: ${redactDiagnosticText(text, options.cwd)}`);
       }
     });
-    this.child.on('error', (error) => this.finish(`could not start ${options.command}: ${error.message}`));
+    let exitNotified = false;
+    const notifyExit = () => {
+      if (exitNotified) return;
+      exitNotified = true;
+      try { options.onExit?.(); } catch { this.log('could not remove temporary agent configuration'); }
+    };
+    this.child.on('error', (error) => {
+      if (typeof this.child.pid !== 'number') notifyExit();
+      this.finish(`could not start ${options.command}: ${error.message}`);
+    });
     this.child.on('exit', (code, signal) => {
+      notifyExit();
       this.diagnostics?.childExited({
         childName: options.logTag,
         exitCode: code,
@@ -101,16 +118,16 @@ export class AcpChildProcess {
     if (this.outputPauseCount === 0 && !this.terminated) this.child.stdout?.resume();
   }
 
-  async close(graceMs = 2_000): Promise<void> {
+  async close(graceMs = 300): Promise<void> {
     if (this.exitOwner) return this.exitOwner.close(graceMs);
     if (this.terminated) return;
     this.child.stdin?.end();
-    const exited = await this.waitForExit(graceMs);
-    if (!exited) {
-      this.log('did not exit within the grace period; terminating');
-      this.child.kill('SIGKILL');
-      await this.waitForExit(500);
-    }
+    if (await this.waitForExit(Math.min(graceMs, 250))) return;
+    this.child.kill('SIGTERM');
+    if (await this.waitForExit(500)) return;
+    this.log('did not exit within the grace period; terminating');
+    this.child.kill('SIGKILL');
+    await this.waitForExit(300);
   }
 
   private waitForExit(timeoutMs: number): Promise<boolean> {

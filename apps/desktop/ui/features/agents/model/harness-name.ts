@@ -9,17 +9,19 @@ export const HARNESS_DISPLAY_NAMES: Record<string, string> = {
   grok_build: "Grok Build",
   antigravity: "Antigravity",
   antigravity_cli: "Antigravity",
-  command_code: "Command Code",
   hermes: "Hermes",
+  muse_code: "Muse Code",
   qwen_code: "Qwen Code",
   prime_agent: "Prime Agent",
   mistral_vibe: "Mistral Vibe",
   cursor: "Cursor",
   cloud_code: "Cloud Code",
+  omp: "OMP",
+  droid: "Droid",
 };
 
 export function formatHarnessName(harnessId: string): string {
-  const normalized = (harnessId || "").trim().toLowerCase();
+  const normalized = (harnessId || "").trim().toLowerCase().replace(/^terminal:curated:/, "");
   if (HARNESS_DISPLAY_NAMES[normalized]) return HARNESS_DISPLAY_NAMES[normalized];
   return harnessId
     .replace(/[_-]+/g, " ")

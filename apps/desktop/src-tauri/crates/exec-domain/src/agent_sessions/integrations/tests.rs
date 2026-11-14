@@ -44,9 +44,8 @@ fn unreviewed_integration_has_visibility_without_a_parser() {
 fn a_reviewed_session_source_leaves_the_usage_source_alone() {
     for (id, usage) in [
         ("copilot", UsageSourceKind::CopilotDatabase),
-        ("command_code", UsageSourceKind::CommandCodeJsonl),
         ("prime_agent", UsageSourceKind::Unsupported),
-        ("qwen_code", UsageSourceKind::Unsupported),
+        ("muse_code", UsageSourceKind::Unsupported),
         ("grok_build", UsageSourceKind::Unsupported),
         ("cursor", UsageSourceKind::Unsupported),
     ] {
@@ -57,4 +56,17 @@ fn a_reviewed_session_source_leaves_the_usage_source_alone() {
 #[test]
 fn unknown_enabled_agent_gets_a_safe_readable_name() {
     assert_eq!(fallback_display_name("future_agent_2"), "Future Agent 2");
+}
+
+#[test]
+fn known_display_names_cover_managed_and_curated_terminal_agents() {
+    for (id, expected) in [
+        ("antigravity_cli", "Antigravity"),
+        ("omp", "OMP"),
+        ("prime_agent", "Prime Agent"),
+        ("droid", "Droid"),
+        ("mistral_vibe", "Mistral Vibe"),
+    ] {
+        assert_eq!(identity::known_display_name(id), Some(expected), "{id}");
+    }
 }

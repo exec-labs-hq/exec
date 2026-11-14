@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn id_grammar_accepts_only_the_three_shapes() {
     assert_eq!(
-        AgentId::parse("terminal:curated:copilot").unwrap(),
-        AgentId::CuratedTerminal("copilot".into())
+        AgentId::parse("terminal:curated:droid").unwrap(),
+        AgentId::CuratedTerminal("droid".into())
     );
     assert_eq!(
         AgentId::parse("chat:codex").unwrap(),
@@ -14,8 +14,8 @@ fn id_grammar_accepts_only_the_three_shapes() {
 
     for hostile in [
         "",
-        "copilot",
-        "terminal:copilot",
+        "droid",
+        "terminal:droid",
         "terminal:curated:",
         "terminal:curated:../../etc/passwd",
         "terminal:curated:a b",
@@ -56,7 +56,7 @@ fn curated_catalog_is_internally_consistent() {
 
 #[test]
 fn curated_enablement_defaults_on_and_records_only_the_exception() {
-    let id = curated_qualified_id("copilot");
+    let id = curated_qualified_id("prime_agent");
     let untouched = HashSet::new();
     assert!(
         curated_is_enabled(&untouched, &id),
@@ -131,34 +131,28 @@ fn an_initial_prompt_only_uses_a_reviewed_interactive_form() {
             .prompt
             .map(|profile| profile.args.to_vec())
     };
-    assert_eq!(
-        prompt_form("antigravity"),
-        Some(vec![
-            PromptArg::Literal("--prompt-interactive"),
-            PromptArg::Prompt
-        ])
-    );
-    assert_eq!(prompt_form("command_code"), Some(vec![PromptArg::Prompt]));
-    // Both document only non-interactive prompt modes, so both are typed.
-    assert_eq!(prompt_form("kimi_code"), None);
-    assert_eq!(prompt_form("hermes"), None);
+    assert_eq!(prompt_form("droid"), Some(vec![PromptArg::Prompt]));
+    // These document only non-interactive or TUI-only modes, so a first prompt is typed.
+    assert_eq!(prompt_form("prime_agent"), None);
+    assert_eq!(prompt_form("mistral_vibe"), None);
 }
 
 #[test]
 fn a_prompt_is_placed_only_when_it_can_be_an_argument() {
-    let antigravity = curated_agent("antigravity").expect("antigravity");
+    let droid = curated_agent("droid").expect("droid");
     assert_eq!(
-        prompt_args(antigravity, "fix the retry ceiling").unwrap(),
-        vec!["--prompt-interactive", "fix the retry ceiling"]
+        prompt_args(droid, "fix the retry ceiling").unwrap(),
+        vec!["fix the retry ceiling"]
     );
 
     // A message that begins with a dash is an option to every parser, so it
     // is refused here and typed instead of silently setting a flag.
-    assert!(prompt_args(antigravity, "--dangerously-skip-permissions").is_err());
-    assert!(prompt_args(antigravity, "   ").is_err());
-    assert!(prompt_args(antigravity, &"x".repeat(MAX_LAUNCH_PROMPT_BYTES + 1)).is_err());
+    assert!(prompt_args(droid, "--dangerously-skip-permissions").is_err());
+    assert!(prompt_args(droid, "   ").is_err());
+    assert!(prompt_args(droid, &"x".repeat(MAX_LAUNCH_PROMPT_BYTES + 1)).is_err());
     // An agent with no reviewed form never receives one by accident.
-    assert!(prompt_args(curated_agent("kimi_code").expect("kimi"), "hello").is_err());
+    let prime = curated_agent("prime_agent").expect("prime_agent");
+    assert!(prompt_args(prime, "hello").is_err());
 
     assert!(launch_prompt_is_deliverable("hello"));
     assert!(!launch_prompt_is_deliverable("-p hello"));
@@ -166,10 +160,35 @@ fn a_prompt_is_placed_only_when_it_can_be_an_argument() {
 }
 
 #[test]
-fn a_terminal_agent_is_never_the_editor_launcher() {
+fn managed_session_resume_profiles_use_reviewed_binaries_and_never_the_editor_launcher() {
     // `cursor` is the IDE launcher; the agent CLI is `cursor-agent`.
-    let cursor = curated_agent("cursor").expect("cursor");
+    let cursor = curated_types::managed_session_resume_profile("cursor").expect("cursor");
     assert_eq!(cursor.program_candidates, &["cursor-agent"]);
+    for id in [
+        "claude_code",
+        "codex",
+        "pi",
+        "opencode",
+        "copilot",
+        "kimi_code",
+        "grok_build",
+        "antigravity",
+        "antigravity_cli",
+        "cursor",
+        "muse_code",
+        "hermes",
+        "omp",
+    ] {
+        let profile = curated_types::managed_session_resume_profile(id).expect(id);
+        assert!(!profile.program_candidates.is_empty(), "{id}");
+        assert!(
+            profile
+                .args
+                .iter()
+                .any(|arg| matches!(arg, ResumeArg::SessionId | ResumeArg::SessionPath)),
+            "{id}"
+        );
+    }
 }
 
 #[test]
@@ -191,16 +210,12 @@ fn a_one_shot_run_uses_only_a_reviewed_headless_form() {
             .map(|profile| profile.args.to_vec())
     };
     assert_eq!(
-        form("antigravity"),
-        Some(vec![PromptArg::Literal("-p"), PromptArg::Prompt])
+        form("droid"),
+        Some(vec![PromptArg::Literal("exec"), PromptArg::Prompt])
     );
     assert_eq!(
-        form("cursor"),
-        Some(vec![
-            PromptArg::Literal("-p"),
-            PromptArg::Literal("--trust"),
-            PromptArg::Prompt
-        ])
+        form("mistral_vibe"),
+        Some(vec![PromptArg::Literal("-p"), PromptArg::Prompt])
     );
     // No documented one-prompt mode is known, so it cannot write lessons.
     assert_eq!(form("prime_agent"), None);
@@ -242,17 +257,29 @@ fn every_headless_form_places_the_prompt_exactly_once_and_never_first() {
 
 #[test]
 fn a_headless_prompt_is_placed_only_when_it_can_be_an_argument() {
-    let antigravity = curated_agent("antigravity").expect("antigravity");
+    let droid = curated_agent("droid").expect("droid");
     assert_eq!(
-        headless_args(antigravity, "  write a lesson ").unwrap(),
-        vec!["-p", "write a lesson"]
+        headless_args(droid, "  write a lesson ").unwrap(),
+        vec!["exec", "write a lesson"]
     );
-    assert!(headless_args(antigravity, "--yolo").is_err());
-    assert!(headless_args(antigravity, "   ").is_err());
-    assert!(headless_args(antigravity, &"x".repeat(MAX_HEADLESS_PROMPT_BYTES + 1)).is_err());
+    assert!(headless_args(droid, "--yolo").is_err());
+    assert!(headless_args(droid, "   ").is_err());
+    assert!(headless_args(droid, &"x".repeat(MAX_HEADLESS_PROMPT_BYTES + 1)).is_err());
     let no_headless = curated_agent("prime_agent").expect("prime");
     let error = headless_args(no_headless, "hello").unwrap_err();
     assert_eq!(error.code, "terminal_agent.no_headless_mode");
     assert!(headless_prompt_is_deliverable("hello"));
     assert!(!headless_prompt_is_deliverable("-p hello"));
+}
+
+#[test]
+fn droid_is_not_advertised_as_a_lesson_writer_because_memory_refuses_to_save_it() {
+    let store = Store::open_in_memory().expect("in-memory store opens");
+    let catalog = TerminalAgentService::new().catalog(&store, "user").unwrap();
+    let droid = catalog
+        .items
+        .iter()
+        .find(|item| item.id == "terminal:curated:droid")
+        .expect("droid is in the catalog");
+    assert!(!droid.can_write_lessons);
 }

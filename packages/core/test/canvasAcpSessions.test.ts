@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type * as acp from '@agentclientprotocol/sdk';
 import type { CreateSessionRequest, HarnessAdapter } from '../src/harness-host/adapter.js';
+import { AntigravityCliAdapter } from '../src/harness-host/packs/antigravity_cli/index.js';
 import { CopilotAdapter } from '../src/harness-host/packs/copilot/index.js';
+import { CursorAdapter } from '../src/harness-host/packs/cursor/index.js';
 import { GrokBuildAdapter } from '../src/harness-host/packs/grok_build/index.js';
+import { HermesAdapter } from '../src/harness-host/packs/hermes/index.js';
 import { KimiCodeAdapter } from '../src/harness-host/packs/kimi_code/index.js';
+import { OmpAdapter } from '../src/harness-host/packs/omp/index.js';
+import { MuseCodeAdapter } from '../src/harness-host/packs/muse_code/index.js';
 
 const SESSION = 'b94b18a2-4e10-4c23-a2ab-a5e7ed0eea23';
 const CAPABILITY = 'OwnedCanvasRequestCapability';
@@ -14,7 +19,20 @@ const ENV = {
   EXEC_MCP_TOKEN: 'AmbientCapabilityMustNotBeUsed',
 };
 
-function setup(kind: 'copilot' | 'grok_build' | 'kimi_code') {
+const ACP_CANVAS_KINDS = [
+  'copilot',
+  'grok_build',
+  'kimi_code',
+  'antigravity_cli',
+  'cursor',
+  'muse_code',
+  'hermes',
+  'omp',
+] as const;
+
+type AcpCanvasKind = (typeof ACP_CANVAS_KINDS)[number];
+
+function setup(kind: AcpCanvasKind) {
   const sessions: acp.NewSessionRequest[] = [];
   const prompts: acp.PromptRequest[] = [];
   let opens = 0;
@@ -42,9 +60,17 @@ function setup(kind: 'copilot' | 'grok_build' | 'kimi_code') {
       };
     },
   };
-  const adapter: HarnessAdapter = kind === 'copilot' ? new CopilotAdapter(options)
-    : kind === 'grok_build' ? new GrokBuildAdapter(options) : new KimiCodeAdapter(options);
-  return { adapter, sessions, prompts, opens: () => opens, closes: () => closes };
+  const factories: Record<AcpCanvasKind, () => HarnessAdapter> = {
+    copilot: () => new CopilotAdapter(options),
+    grok_build: () => new GrokBuildAdapter(options),
+    kimi_code: () => new KimiCodeAdapter(options),
+    antigravity_cli: () => new AntigravityCliAdapter(options),
+    cursor: () => new CursorAdapter(options),
+    muse_code: () => new MuseCodeAdapter(options),
+    hermes: () => new HermesAdapter(options),
+    omp: () => new OmpAdapter(options),
+  };
+  return { adapter: factories[kind](), sessions, prompts, opens: () => opens, closes: () => closes };
 }
 
 async function withEnvironment(action: () => Promise<void>) {
@@ -62,7 +88,7 @@ function request(extra: Partial<CreateSessionRequest> = {}): CreateSessionReques
     sessionMode: 'canvas_scoped', mcpToken: CAPABILITY, ...extra };
 }
 
-for (const kind of ['copilot', 'grok_build', 'kimi_code'] as const) {
+for (const kind of ACP_CANVAS_KINDS) {
   test(`${kind} supplies exact Canvas capability and scoped instructions through its actual adapter`, async () => {
     await withEnvironment(async () => {
       const h = setup(kind);

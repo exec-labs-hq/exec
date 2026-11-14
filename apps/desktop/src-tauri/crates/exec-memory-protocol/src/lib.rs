@@ -16,6 +16,7 @@ pub mod recovery;
 pub mod requests;
 pub mod responses;
 pub mod settings;
+pub mod settings_migrate;
 pub mod source_types;
 pub mod steps;
 pub mod types;

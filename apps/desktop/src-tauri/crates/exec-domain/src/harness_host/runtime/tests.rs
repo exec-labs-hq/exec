@@ -41,7 +41,7 @@ fn bridge_errors_are_exposed_as_user_safe_service_errors() {
             retryable: false,
         },
     ));
-    assert_eq!(answered.code, "harness_request_failed");
+    assert_eq!(answered.code, "not_installed");
     assert!(!answered.retryable);
 }
 

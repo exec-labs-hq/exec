@@ -11,7 +11,6 @@ const HARNESS_COLORS: Readonly<Record<string, { bg: string; fill: string }>> = {
   antigravity: { bg: 'bg-chart-antigravity', fill: 'fill-chart-antigravity' },
   copilot: { bg: 'bg-chart-copilot', fill: 'fill-chart-copilot' },
   hermes: { bg: 'bg-chart-hermes', fill: 'fill-chart-hermes' },
-  command_code: { bg: 'bg-chart-commandcode', fill: 'fill-chart-commandcode' },
 };
 
 const FALLBACK = { bg: 'bg-chart-fallback', fill: 'fill-chart-fallback' };

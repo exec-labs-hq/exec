@@ -1,5 +1,5 @@
 import type { OpenOutputBlock } from '../model/output-open.js';
-import { useEffect, useState, type JSX } from 'react';
+import { memo, useEffect, useState, type JSX } from 'react';
 
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
@@ -56,7 +56,7 @@ interface TranscriptTurnProps {
 }
 
 /** Renders one projected conversation turn without owning transcript state or lifecycle. */
-export function TranscriptTurn({
+export const TranscriptTurn = memo(function TranscriptTurn({
   turn,
   trailingMarkers,
   incompleteTurns,
@@ -254,4 +254,4 @@ export function TranscriptTurn({
       ))}
     </div>
   );
-}
+});

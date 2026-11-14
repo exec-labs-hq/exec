@@ -149,3 +149,20 @@ test('only an accepted managed send retires its saved Swarm draft', async () => 
   await useComposerSubmission(input).sendComposer('Keep this choice');
   expect(acceptSwarm).toHaveBeenCalledExactlyOnceWith('session-1');
 });
+
+test('surfaces clear user-safe guidance for subscription_required, needs_sign_in, and model_unavailable errors', async () => {
+  for (const [code, expected] of [
+    ['subscription_required', "Your Kimi Code plan doesn't include access right now. Check your Kimi Code subscription and try again."],
+    ['needs_sign_in', 'Sign in to Kimi Code, then try again.'],
+    ['model_unavailable', "The selected Kimi Code model isn't available on your current plan. Choose another model."],
+  ] as const) {
+    const setSendError = vi.fn();
+    const onSubmitText = vi.fn(async () => {
+      throw { code, message: 'internal detail never echoed', retryable: true };
+    });
+    await useComposerSubmission(
+      options({ agentLabel: 'Kimi Code', onSubmitText, setSendError }),
+    ).sendComposer('Ship this');
+    expect(setSendError).toHaveBeenCalledWith({ message: expected, text: 'Ship this' });
+  }
+});

@@ -65,6 +65,7 @@ export function useComposerTarget({
   const [modelsByHarness, setModelsByHarness] = useState<Record<string, HarnessModel[]>>({});
   const [modelsLoadingFor, setModelsLoadingFor] = useState<string | null>(null);
   const [modelsLoadFailedFor, setModelsLoadFailedFor] = useState<string | null>(null);
+  const [modelsLoadErrors, setModelsLoadErrors] = useState<Record<string, string>>({});
   const [pendingSwitch, setPendingSwitch] = useState<ComposerTargetSwitch | null>(null);
   const [armedSwitch, setArmedSwitch] = useState<ComposerTargetSwitch | null>(null);
   const boundConversation = activeConversationId !== null && !scopedTarget;
@@ -126,13 +127,32 @@ export function useComposerTarget({
     if (!next || next.capabilities.modelSelection === 'none' || next.capabilities.modelSelection === 'native_default_only'
       || (!force && modelsByHarness[nextHarnessId] !== undefined)) return;
     setModelsLoadFailedFor((current) => current === nextHarnessId ? null : current);
+    setModelsLoadErrors((current) => {
+      if (!(nextHarnessId in current)) return current;
+      const copy = { ...current };
+      delete copy[nextHarnessId];
+      return copy;
+    });
     setModelsLoadingFor(nextHarnessId);
     void onLoadModels(nextHarnessId).then((loaded) => {
       rememberModelCatalog(nextHarnessId, loaded);
       if (selectedHarnessIdRef.current === nextHarnessId && activeConversationId === null) {
         setModelId((current) => current ?? loaded.find((model) => model.isDefault)?.id ?? loaded[0]?.id ?? null);
       }
-    }).catch(() => {
+    }).catch((error: unknown) => {
+      const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : null;
+      const message = code === 'subscription_required'
+        ? `Check your ${next.displayName} subscription and try again.`
+        : code === 'needs_sign_in'
+          ? `Sign in to ${next.displayName}, then try again.`
+          : code === 'rate_limited'
+            ? `${next.displayName} is rate-limited right now. Try again shortly.`
+            : code === 'not_installed'
+              ? `Install ${next.displayName}, then try again.`
+              : null;
+      if (message) setModelsLoadErrors((current) => ({ ...current, [nextHarnessId]: message }));
       setModelsLoadFailedFor(nextHarnessId);
     }).finally(() => {
       setModelsLoadingFor((current) => current === nextHarnessId ? null : current);
@@ -171,7 +191,9 @@ export function useComposerTarget({
 
   return {
     aimedTerminalAgent, armedSwitch, boundConversation, ...actions, clearPendingSwitch: () => setPendingSwitch(null), harness, harnessId,
-    inventory, inventoryStatus, loadModels, modelId, models, modelsLoadFailed: modelsLoadFailedFor === harnessId,
+    inventory, inventoryStatus, loadModels, modelId, models,
+    modelsLoadError: harnessId ? (modelsLoadErrors[harnessId] ?? null) : null,
+    modelsLoadFailed: modelsLoadFailedFor === harnessId,
     modelsLoading: modelsLoadingFor === harnessId, offeredTerminalAgents, pendingSwitch, recordPreparedSession: (forHarnessId: string, loaded: HarnessModel[]) => {
       rememberModelCatalog(forHarnessId, loaded);
       rememberLastChatAgent(forHarnessId, selectedModel);

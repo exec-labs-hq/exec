@@ -24,6 +24,7 @@ interface ComposerSelectorRowProps {
   inventoryLoading: boolean;
   layout: 'home' | 'docked';
   models: HarnessModel[];
+  modelsLoadError: string | null;
   modelsLoadFailed: boolean;
   modelsLoading: boolean;
   onDestinationOpeningChange: (opening: boolean) => void;
@@ -63,6 +64,7 @@ export function ComposerSelectorRow({
   inventoryLoading,
   layout,
   models,
+  modelsLoadError,
   modelsLoadFailed,
   modelsLoading,
   onDestinationOpeningChange,
@@ -114,8 +116,9 @@ export function ComposerSelectorRow({
         harnessId={harnessId}
         modelId={selectedModel}
         models={models}
-        modelsLoading={modelsLoading}
+        modelsLoadError={modelsLoadError}
         modelsLoadFailed={modelsLoadFailed}
+        modelsLoading={modelsLoading}
         inventoryLoading={inventoryLoading}
         terminalAgents={terminalAgents}
         terminalAgent={aimedTerminalAgent}

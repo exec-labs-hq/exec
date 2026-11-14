@@ -15,10 +15,14 @@ const FAMILY_BY_HARNESS: Readonly<Record<string, string>> = {
   pi: 'Pi',
   kimi_code: 'ACP',
   grok_build: 'ACP',
+  copilot: 'ACP',
   github_copilot: 'ACP',
+  antigravity_cli: 'ACP',
+  cursor: 'ACP',
+  muse_code: 'ACP',
+  hermes: 'ACP',
+  omp: 'ACP',
   opencode: 'OpenCode',
-  command_code: 'Process batch',
-  antigravity_cli: 'Process batch',
 };
 
 export interface RateSummary {

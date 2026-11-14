@@ -49,8 +49,9 @@ const NOTHING_YET: ReadyHarnesses = { items: [], status: 'loading' };
 
 let snapshot: ReadyHarnesses = NOTHING_YET;
 let reading = false;
+let generation = 0;
 let attempt = 0;
-let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryTimer: Parameters<typeof clearTimeout>[0] | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: ReadyHarnesses): void {
@@ -80,29 +81,34 @@ async function read(): Promise<void> {
   if (reading) return;
   reading = true;
   try {
-    const items = await readOnce();
-    if (items && items.length > 0) {
-      attempt = 0;
-      publish({ items, status: 'ready' });
+    while (listeners.size > 0) {
+      const seenGeneration = generation;
+      const items = await readOnce();
+      if (seenGeneration !== generation) continue;
+      if (items && items.length > 0) {
+        attempt = 0;
+        publish({ items, status: 'ready' });
+        return;
+      }
+
+      const delay = HARNESS_INVENTORY_RETRY_DELAYS_MS[attempt];
+      if (delay !== undefined && listeners.size > 0) {
+        attempt += 1;
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          void read();
+        }, delay);
+        // Still trying. A cached list keeps painting; nothing else is claimed.
+        if (snapshot.items.length === 0) publish(NOTHING_YET);
+        return;
+      }
+
+      // Budget spent. A settled empty answer is real and replaces the cache; an
+      // unanswered one leaves whatever was last known standing.
+      if (items) publish({ items: [], status: 'unavailable' });
+      else publish({ items: snapshot.items, status: snapshot.items.length > 0 ? 'ready' : 'unavailable' });
       return;
     }
-
-    const delay = HARNESS_INVENTORY_RETRY_DELAYS_MS[attempt];
-    if (delay !== undefined && listeners.size > 0) {
-      attempt += 1;
-      retryTimer = setTimeout(() => {
-        retryTimer = null;
-        void read();
-      }, delay);
-      // Still trying. A cached list keeps painting; nothing else is claimed.
-      if (snapshot.items.length === 0) publish(NOTHING_YET);
-      return;
-    }
-
-    // Budget spent. A settled empty answer is real and replaces the cache; an
-    // unanswered one leaves whatever was last known standing.
-    if (items) publish({ items: [], status: 'unavailable' });
-    else publish({ items: snapshot.items, status: snapshot.items.length > 0 ? 'ready' : 'unavailable' });
   } finally {
     reading = false;
   }
@@ -115,16 +121,19 @@ async function read(): Promise<void> {
  * not have to wait out a retry schedule that was set while it was down.
  */
 export function revalidateReadyHarnesses(): void {
+  generation += 1;
   cancelRetry();
   attempt = 0;
-  void read();
+  if (listeners.size > 0) void read();
 }
 
 /** Forget the cached answer. The agent configuration changed under us. */
 export function resetReadyHarnesses(): void {
+  generation += 1;
   cancelRetry();
   attempt = 0;
   publish(NOTHING_YET);
+  if (listeners.size > 0) void read();
 }
 
 function subscribe(listener: () => void): () => void {

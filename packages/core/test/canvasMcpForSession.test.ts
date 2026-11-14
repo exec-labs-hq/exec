@@ -7,7 +7,7 @@ const request = { sessionId: '1b09ad12-f2e0-4c39-861e-67a642207a21',
   worktreePath: '/private/tmp/canvas', mcpToken: 'SyntheticSessionCapability_123' };
 const env = { EXEC_MCP_COMMAND: '/private/tmp/exec-mcp', EXEC_MCP_SOCKET: '/private/tmp/mcp.sock' };
 const agents = ['codex', 'claude_code', 'copilot', 'kimi_code', 'grok_build',
-  'opencode', 'command_code', 'antigravity_cli'];
+  'opencode', 'antigravity_cli', 'cursor', 'muse_code', 'hermes', 'omp'];
 
 test('every supported Canvas adapter receives its exact request grant and unique scope', () => {
   for (const harnessId of agents) {

@@ -21,7 +21,45 @@ export const CERTIFIED_MANAGED_WORKER_AGENTS: readonly AvailableAgent[] = [
   { harnessId: 'codex', displayName: 'Codex', interfaceMode: 'managed' },
   { harnessId: 'claude_code', displayName: 'Claude Code', interfaceMode: 'managed' },
   { harnessId: 'pi', displayName: 'Pi', interfaceMode: 'managed' },
+  { harnessId: 'copilot', displayName: 'Copilot', interfaceMode: 'managed' },
+  { harnessId: 'kimi_code', displayName: 'Kimi Code', interfaceMode: 'managed' },
+  { harnessId: 'grok_build', displayName: 'Grok Build', interfaceMode: 'managed' },
+  { harnessId: 'antigravity_cli', displayName: 'Antigravity', interfaceMode: 'managed' },
+  { harnessId: 'cursor', displayName: 'Cursor', interfaceMode: 'managed' },
+  { harnessId: 'muse_code', displayName: 'Muse Code', interfaceMode: 'managed' },
+  { harnessId: 'hermes', displayName: 'Hermes', interfaceMode: 'managed' },
+  { harnessId: 'omp', displayName: 'OMP', interfaceMode: 'managed' },
 ];
+
+const PROMOTED_CURATED_TERMINAL_TO_MANAGED: Readonly<Record<string, string>> = {
+  antigravity: 'antigravity_cli',
+  antigravity_cli: 'antigravity_cli',
+  copilot: 'copilot',
+  kimi_code: 'kimi_code',
+  grok_build: 'grok_build',
+  cursor: 'cursor',
+  muse_code: 'muse_code',
+  hermes: 'hermes',
+};
+
+/** Promotes pre-upgrade curated terminal IDs to their canonical Managed Chat Agent IDs. */
+export function promotedManagedHarnessId(interfaceMode: string, harnessId: string): string | null {
+  if (interfaceMode !== 'terminal' && !harnessId.startsWith('terminal:curated:')) return null;
+  const short = harnessId.replace(/^terminal:curated:/, '');
+  return PROMOTED_CURATED_TERMINAL_TO_MANAGED[short] ?? null;
+}
+
+export function normalizeRoleCandidate<T extends { interfaceMode: 'managed' | 'terminal'; harnessId: string }>(
+  candidate: T,
+  agents?: readonly AvailableAgent[],
+): T {
+  if (agents?.some((agent) => agent.harnessId === candidate.harnessId && agent.interfaceMode === candidate.interfaceMode)) {
+    return candidate;
+  }
+  const promoted = promotedManagedHarnessId(candidate.interfaceMode, candidate.harnessId);
+  if (!promoted) return candidate;
+  return { ...candidate, interfaceMode: 'managed', harnessId: promoted };
+}
 
 /**
  * Filter available worker agents matching the Settings enablement state:

@@ -111,7 +111,9 @@ impl WriterExecutor {
         else {
             return Err(WriterUnavailable::Unsupported);
         };
-        writer_failure::from_inventory(item).map_or(Ok(()), Err)
+        writer_failure::from_inventory(self.runtime.clone(), user_id, item)
+            .await
+            .map_or(Ok(()), Err)
     }
 }
 

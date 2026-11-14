@@ -7,7 +7,7 @@ import type {
   AdapterSession,
   FlowControlledAdapterEventSink,
 } from '../../adapter.js';
-import type { HarnessContentBlockV1, HarnessEvent } from '../../protocol.js';
+import type { HarnessContentBlockV1, HarnessEvent, HarnessFailure } from '../../protocol.js';
 import {
   inlineJsonBlock,
   itemUpsert,
@@ -155,6 +155,7 @@ export class ProcessBatchTranscriptMapper {
     session: ProcessBatchTranscriptSession,
     turn: ProcessBatchTurn,
     result: ProcessResult,
+    failureOverride?: HarnessFailure,
   ): Promise<void> {
     const internal = turn as InternalTurn;
     const partial = result.terminalState === 'cancelled' || result.terminalState === 'timed_out';
@@ -225,19 +226,19 @@ export class ProcessBatchTranscriptMapper {
     if (terminalStatus === 'failed') {
       await this.durable(session, turn.execTurnId, `error:${turn.execTurnId}`, {
         kind: 'error',
-        failure: {
-          code: result.terminalState === 'timed_out' ? 'timeout' : 'native_protocol_error',
-          message: result.terminalState === 'timed_out'
-            ? this.descriptor.timeoutMessage
-            : this.descriptor.failureMessage,
-          retryable: true,
-        },
+        failure: result.terminalState === 'timed_out'
+          ? { code: 'timeout', message: this.descriptor.timeoutMessage, retryable: true }
+          : failureOverride ?? {
+              code: 'native_protocol_error',
+              message: this.descriptor.failureMessage,
+              retryable: true,
+            },
       });
     }
     await this.durable(session, turn.execTurnId, `${turn.nativeTurnId}:${terminalStatus}`, {
       kind: 'turn', nativeTurnId: turn.nativeTurnId, status: terminalStatus,
     });
-    this.coalesced(session, turn.execTurnId, `phase:${turn.execTurnId}:terminal`, {
+    this.coalesced(session, null, `phase:${turn.execTurnId}:terminal`, {
       kind: 'phase_changed', phase: terminalStatus === 'failed' ? 'failed' : 'idle',
     });
   }
@@ -300,7 +301,7 @@ export class ProcessBatchTranscriptMapper {
     await this.durable(session, turn.execTurnId, `${turn.nativeTurnId}:failed`, {
       kind: 'turn', nativeTurnId: turn.nativeTurnId, status: 'failed',
     });
-    this.coalesced(session, turn.execTurnId, `phase:${turn.execTurnId}:failed`, {
+    this.coalesced(session, null, `phase:${turn.execTurnId}:failed`, {
       kind: 'phase_changed', phase: 'failed',
     }, bindingExit);
   }
@@ -344,7 +345,7 @@ export class ProcessBatchTranscriptMapper {
 
   private coalesced(
     session: ProcessBatchTranscriptSession,
-    execTurnId: string,
+    execTurnId: string | null,
     eventId: string,
     event: HarnessEvent,
     bindingExit?: AdapterEvent['bindingExit'],
@@ -389,7 +390,7 @@ class LazyArtifactStream {
 
 function adapterEvent(
   session: ProcessBatchTranscriptSession,
-  execTurnId: string,
+  execTurnId: string | null,
   eventId: string,
   event: HarnessEvent,
   bindingExit?: AdapterEvent['bindingExit'],
@@ -397,7 +398,7 @@ function adapterEvent(
   return {
     eventId: `${session.sessionId}:${eventId}`,
     bindingGeneration: session.bindingGeneration,
-    execTurnId,
+    ...(execTurnId ? { execTurnId } : {}),
     ...(bindingExit ? { bindingExit } : {}),
     event,
   };

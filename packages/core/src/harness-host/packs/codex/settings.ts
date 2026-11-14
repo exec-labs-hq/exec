@@ -25,6 +25,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
+import { allowlistedEnvironment } from '../../transport/childProcessChannel.js';
 import { CODEX_MINIMUM_VERSION } from './protocol.js';
 
 /** How long `codex --version` may take before it counts as broken. */
@@ -212,7 +213,7 @@ function defaultRunVersion(executable: string): Promise<string> {
     execFile(
       executable,
       ['--version'],
-      { timeout: VERSION_TIMEOUT_MS, windowsHide: true },
+      { timeout: VERSION_TIMEOUT_MS, windowsHide: true, env: allowlistedEnvironment() },
       (error, stdout, stderr) => {
         if (error) {
           reject(error);

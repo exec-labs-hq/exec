@@ -76,7 +76,12 @@ test('a pending action prevents both duplicate retries and a conflicting seconda
   await render({ action: { label: 'Restart Exec', onClick: primary }, secondaryAction: { label: 'Quit Exec', onClick: secondary } });
   await act(async () => { button('Restart Exec')!.click(); button('Restart Exec')!.click(); button('Quit Exec')!.click(); });
   expect(primary).toHaveBeenCalledOnce(); expect(secondary).not.toHaveBeenCalled();
+  expect(button('Restart Exec')?.getAttribute('aria-busy')).toBe('true');
+  expect(button('Restart Exec')?.disabled).toBe(true);
+  expect(button('Restart Exec')?.querySelector('[aria-hidden="true"].animate-spin')).not.toBeNull();
   await act(async () => complete());
+  expect(button('Restart Exec')?.getAttribute('aria-busy')).toBe('false');
+  expect(button('Restart Exec')?.disabled).toBe(false);
   await act(async () => button('Quit Exec')!.click());
   expect(secondary).toHaveBeenCalledOnce();
 });

@@ -1,5 +1,5 @@
 import type { OutputOpenRequest } from '../../../../entities/workspace-tab/model/output-content.js';
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
@@ -62,7 +62,7 @@ export function useTranscriptActions({
     setReconnecting(false);
   }, [conversationId]);
 
-  const openAttachment = async (
+  const openAttachment = useCallback(async (
     item: HarnessLedgerItem,
     attachments: readonly TranscriptAttachment[],
     attachmentIndex: number,
@@ -116,7 +116,7 @@ export function useTranscriptActions({
       }
     }
     onOpenOutput({ blockId, title, body: '', artifactId: null, mediaType: 'text/plain', byteCount: 0 });
-  };
+  }, [onOpenOutput]);
 
   const reconnect = async (): Promise<void> => {
     if (!onReconnect || reconnecting) return;
@@ -135,7 +135,7 @@ export function useTranscriptActions({
     }
   };
 
-  const respond = async (nativeRequestId: string, response: Record<string, unknown>): Promise<void> => {
+  const respond = useCallback(async (nativeRequestId: string, response: Record<string, unknown>): Promise<void> => {
     setDecisionError(null);
     try {
       await respondToHarnessRequest(conversationId, nativeRequestId, response);
@@ -143,7 +143,7 @@ export function useTranscriptActions({
     } catch {
       setDecisionError('Could not send your response. Try again.');
     }
-  };
+  }, [conversationId]);
 
   return { answeredRequests, decisionError, reconnecting, openAttachment, reconnect, respond };
 }

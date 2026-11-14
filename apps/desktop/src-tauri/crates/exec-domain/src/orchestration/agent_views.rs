@@ -15,7 +15,36 @@ use crate::store::orchestration::InterfaceMode;
 use crate::terminal_agents::{AgentCatalogItem, AgentReadiness, CURATED_TERMINAL_PREFIX};
 
 /// Managed agents that have a certified way to receive a delegated opening message.
-const MANAGED_AGENTS: [&str; 4] = ["codex", "pi", "claude_code", "opencode"];
+const MANAGED_AGENTS: [&str; 12] = [
+    "codex",
+    "pi",
+    "claude_code",
+    "opencode",
+    "copilot",
+    "kimi_code",
+    "grok_build",
+    "antigravity_cli",
+    "cursor",
+    "muse_code",
+    "hermes",
+    "omp",
+];
+
+/// Maps a curated terminal identifier that was promoted to a Managed Chat Agent
+/// onto its canonical managed `harness_id`.
+pub fn promoted_managed_harness_id(terminal_id: &str) -> Option<&'static str> {
+    let short = terminal_agent_id(terminal_id);
+    match short {
+        "antigravity" | "antigravity_cli" => Some("antigravity_cli"),
+        "copilot" => Some("copilot"),
+        "kimi_code" => Some("kimi_code"),
+        "grok_build" => Some("grok_build"),
+        "cursor" => Some("cursor"),
+        "muse_code" | "muse" => Some("muse_code"),
+        "hermes" => Some("hermes"),
+        _ => None,
+    }
+}
 
 /// The id role candidates use for a terminal agent: a curated one by its short name.
 pub fn terminal_agent_id(catalog_id: &str) -> &str {
@@ -24,15 +53,20 @@ pub fn terminal_agent_id(catalog_id: &str) -> &str {
         .unwrap_or(catalog_id)
 }
 
-/// Settings saves a curated terminal agent as its qualified id (`terminal:curated:antigravity`),
-/// but the resolver and the lead know it by its short name. Bring every terminal candidate to the
-/// short name once, where roles enter the directory, so an agent a person picked in Settings is
-/// found instead of reading as an unknown one.
+/// Settings saves a curated terminal agent as its qualified id (`terminal:curated:droid`),
+/// and pre-upgrade accounts may carry a curated terminal id that was promoted to a managed chat
+/// agent. Bring remaining curated terminal candidates to their short name and promote migrated
+/// ones once, where roles enter the directory.
 pub fn normalize_terminal_candidates(roles: &mut [crate::cloud_api::orchestration::Role]) {
     for candidate in roles.iter_mut().flat_map(|role| role.candidates.iter_mut()) {
         if candidate.interface_mode == "terminal" {
-            let short = terminal_agent_id(&candidate.harness_id).to_string();
-            candidate.harness_id = short;
+            if let Some(promoted) = promoted_managed_harness_id(&candidate.harness_id) {
+                candidate.interface_mode = "managed".to_string();
+                candidate.harness_id = promoted.to_string();
+            } else {
+                let short = terminal_agent_id(&candidate.harness_id).to_string();
+                candidate.harness_id = short;
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { useVoiceName } from '../../../features/voice/public.js';
 import { NotificationBell } from '../../../features/notifications/public.js';
-import { AgentActivityChip, KeepAwakeChip, ResourceChip } from '../../../features/resources/public.js';
+import { KeepAwakeChip, ResourceChip } from '../../../features/resources/public.js';
 import {
   BackGlyph,
   DarkModeGlyph,
@@ -146,7 +146,6 @@ export function ConsoleTitleBar({
             </button>
           </Tooltip>
         )}
-        <AgentActivityChip working={workingAgents} />
         <ResourceChip />
         <KeepAwakeChip workingAgents={workingAgents} />
         {onToggleVoice !== undefined && (

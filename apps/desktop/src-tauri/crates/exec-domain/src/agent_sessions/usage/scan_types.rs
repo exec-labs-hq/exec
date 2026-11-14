@@ -64,7 +64,6 @@ pub enum JsonlProvider {
     Codex,
     ClaudeCode,
     Pi,
-    CommandCode,
 }
 
 impl JsonlProvider {
@@ -72,14 +71,14 @@ impl JsonlProvider {
     ///
     /// Codex writes usage in a dedicated `token_usage_record` that holds only a
     /// few integers, so a record big enough to exceed the per-record cap is
-    /// always non-numeric content and skipping it loses no usage. Claude Code,
-    /// Pi, and Command Code embed usage inside the assistant message alongside
+    /// always non-numeric content and skipping it loses no usage. Claude Code
+    /// and Pi embed usage inside the assistant message alongside
     /// its full text, so an oversized record there may carry usage and must mark
     /// the file partial rather than claim a complete numeric total.
     pub fn usage_can_be_oversized(self) -> bool {
         match self {
             JsonlProvider::Codex => false,
-            JsonlProvider::ClaudeCode | JsonlProvider::Pi | JsonlProvider::CommandCode => true,
+            JsonlProvider::ClaudeCode | JsonlProvider::Pi => true,
         }
     }
 }

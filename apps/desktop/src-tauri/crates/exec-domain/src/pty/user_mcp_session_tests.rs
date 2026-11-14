@@ -51,6 +51,9 @@ impl Fixture {
         store
             .set_harness_executable_path("user-1", "copilot", Some(program.to_str().unwrap()), 1)
             .unwrap();
+        store
+            .set_harness_executable_path("user-1", "droid", Some(program.to_str().unwrap()), 1)
+            .unwrap();
         let output = Arc::new(Output::default());
         let context = Arc::new(AppContext::new(
             Arc::new(NoPrincipal),
@@ -93,7 +96,7 @@ impl Drop for Fixture {
 #[tokio::test]
 async fn terminal_user_mcp_fresh_and_resume_use_current_native_settings_and_tickets_keep_no_secrets(
 ) {
-    for (resume, native) in [(false, true), (true, true), (false, false)] {
+    for (resume, native) in [(true, true), (true, false), (false, true)] {
         let fixture = Fixture::new();
         let secrets = Arc::new(Secrets {
             reads: AtomicUsize::new(0),
@@ -105,7 +108,13 @@ async fn terminal_user_mcp_fresh_and_resume_use_current_native_settings_and_tick
             let sessions = crate::agent_sessions::AgentSessionService::new();
             let launch = fixture
                 .agents
-                .resolve_resume_launch(&fixture.store, "user-1", "copilot", "session-1")
+                .resolve_managed_session_resume_launch(
+                    &fixture.store,
+                    "user-1",
+                    "copilot",
+                    "session-1",
+                    None,
+                )
                 .unwrap();
             let ticket =
                 sessions
@@ -134,7 +143,7 @@ async fn terminal_user_mcp_fresh_and_resume_use_current_native_settings_and_tick
                 owner,
                 "terminal-1".into(),
                 "thread-1".into(),
-                AGENT.into(),
+                "terminal:curated:droid".into(),
                 80,
                 24,
                 None,
@@ -147,14 +156,18 @@ async fn terminal_user_mcp_fresh_and_resume_use_current_native_settings_and_tick
             .unwrap();
         }
         let argv = fixture.argv().await;
+        let expects_overlay = resume && native;
         assert_eq!(
             argv.iter().any(|arg| arg == "--additional-mcp-config"),
-            native
+            expects_overlay
         );
         assert!(!argv.join(" ").contains("private-env-marker"));
         assert!(!argv.join(" ").contains("private-header-marker"));
-        assert_eq!(secrets.reads.load(Ordering::SeqCst), usize::from(native));
-        if native {
+        assert_eq!(
+            secrets.reads.load(Ordering::SeqCst),
+            usize::from(expects_overlay)
+        );
+        if expects_overlay {
             let index = argv
                 .iter()
                 .position(|arg| arg == "--additional-mcp-config")

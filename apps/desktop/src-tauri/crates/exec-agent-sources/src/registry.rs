@@ -1,4 +1,4 @@
-//! Exact 13 built-in agent identifiers and normalization rules.
+//! Built-in agent identifiers and normalization rules.
 
 pub const HARNESS_CLAUDE_CODE: &str = "claude_code";
 pub const HARNESS_CODEX: &str = "codex";
@@ -8,14 +8,17 @@ pub const HARNESS_OPENCODE: &str = "opencode";
 pub const HARNESS_ANTIGRAVITY: &str = "antigravity";
 pub const HARNESS_COPILOT: &str = "copilot";
 pub const HARNESS_CURSOR: &str = "cursor";
-pub const HARNESS_COMMAND_CODE: &str = "command_code";
 pub const HARNESS_GROK_BUILD: &str = "grok_build";
 pub const HARNESS_HERMES: &str = "hermes";
 pub const HARNESS_KIMI_CODE: &str = "kimi_code";
 pub const HARNESS_PRIME_AGENT: &str = "prime_agent";
 pub const HARNESS_QWEN_CODE: &str = "qwen_code";
+/// Live-only managed agents: captured through ingest, no history adapter.
+pub const HARNESS_MUSE_CODE: &str = "muse_code";
+pub const HARNESS_OMP: &str = "omp";
 
-/// The exact 13 built-in agent identifiers accepted by Exec Memory.
+/// The built-in agent identifiers accepted by Exec Memory: 12 with history
+/// adapters, plus live-only Muse Code and OMP.
 pub static CANONICAL_HARNESS_IDS: &[&str] = &[
     HARNESS_CLAUDE_CODE,
     HARNESS_CODEX,
@@ -24,12 +27,13 @@ pub static CANONICAL_HARNESS_IDS: &[&str] = &[
     HARNESS_ANTIGRAVITY,
     HARNESS_COPILOT,
     HARNESS_CURSOR,
-    HARNESS_COMMAND_CODE,
     HARNESS_GROK_BUILD,
     HARNESS_HERMES,
     HARNESS_KIMI_CODE,
     HARNESS_PRIME_AGENT,
     HARNESS_QWEN_CODE,
+    HARNESS_MUSE_CODE,
+    HARNESS_OMP,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,37 +73,32 @@ pub static BUILTIN_AGENT_CATALOG: &[AgentMeta] = &[
     AgentMeta {
         harness_id: HARNESS_ANTIGRAVITY,
         display_name: "Antigravity",
-        category: AgentCategory::Terminal,
+        category: AgentCategory::Managed,
     },
     AgentMeta {
         harness_id: HARNESS_COPILOT,
         display_name: "Copilot",
-        category: AgentCategory::Terminal,
+        category: AgentCategory::Managed,
     },
     AgentMeta {
         harness_id: HARNESS_CURSOR,
         display_name: "Cursor",
-        category: AgentCategory::Terminal,
-    },
-    AgentMeta {
-        harness_id: HARNESS_COMMAND_CODE,
-        display_name: "Command Code",
-        category: AgentCategory::Terminal,
+        category: AgentCategory::Managed,
     },
     AgentMeta {
         harness_id: HARNESS_GROK_BUILD,
         display_name: "Grok Build",
-        category: AgentCategory::Terminal,
+        category: AgentCategory::Managed,
     },
     AgentMeta {
         harness_id: HARNESS_HERMES,
         display_name: "Hermes",
-        category: AgentCategory::Terminal,
+        category: AgentCategory::Managed,
     },
     AgentMeta {
         harness_id: HARNESS_KIMI_CODE,
         display_name: "Kimi Code",
-        category: AgentCategory::Terminal,
+        category: AgentCategory::Managed,
     },
     AgentMeta {
         harness_id: HARNESS_PRIME_AGENT,
@@ -109,7 +108,17 @@ pub static BUILTIN_AGENT_CATALOG: &[AgentMeta] = &[
     AgentMeta {
         harness_id: HARNESS_QWEN_CODE,
         display_name: "Qwen Code",
-        category: AgentCategory::Terminal,
+        category: AgentCategory::Managed,
+    },
+    AgentMeta {
+        harness_id: HARNESS_MUSE_CODE,
+        display_name: "Muse Code",
+        category: AgentCategory::Managed,
+    },
+    AgentMeta {
+        harness_id: HARNESS_OMP,
+        display_name: "OMP",
+        category: AgentCategory::Managed,
     },
 ];
 

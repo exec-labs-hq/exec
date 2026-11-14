@@ -57,6 +57,7 @@ class FakeAdapter implements HarnessAdapter {
   readonly closed: string[] = [];
   interrupts = 0;
   boundSessions: string[] = [];
+  onBound?: (session: AdapterSession) => void;
   /** Resolves once `send` has been entered, so a test can observe true overlap. */
   sendEntered: Promise<void> = Promise.resolve();
   private announceSendEntered: () => void = () => {};
@@ -143,6 +144,7 @@ class FakeAdapter implements HarnessAdapter {
 
   bound(session: AdapterSession): void {
     this.boundSessions.push(session.sessionId);
+    this.onBound?.(session);
   }
 
   /** Hold `send` open so a second frame can arrive while the first is running. */
@@ -1390,4 +1392,23 @@ test('the 33rd session is refused with the typed retryable capacity code', async
   assert.equal(refused.ok, false);
   assert.equal(refused.error?.code, 'capacity_exhausted');
   assert.equal(refused.error?.retryable, true);
+});
+
+test('startup events flushed from adapter.bound arrive strictly after session.ready so sequence 1 is never rejected', async () => {
+  const harness = setup();
+  harness.adapter.onBound = (session) => {
+    harness.host.eventSink()(session.sessionId, {
+      eventId: `${session.sessionId}:commands-changed:1`,
+      bindingGeneration: session.bindingGeneration,
+      event: { kind: 'commands_changed', commands: COMMANDS },
+    });
+  };
+
+  await openSession(harness, 'conversation-seq', 'v2');
+
+  assert.equal(harness.frames[0]?.t, 'response', 'session.ready response must cross transport before buffered startup events');
+  assert.equal(harness.frames[1]?.t, 'event', 'buffered startup event must follow session.ready');
+  if (harness.frames[1]?.t === 'event') {
+    assert.equal(harness.frames[1].envelope.sequence, 1);
+  }
 });

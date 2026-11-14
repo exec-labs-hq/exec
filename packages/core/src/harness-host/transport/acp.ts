@@ -37,6 +37,7 @@ interface PromptLiveness {
 export class AcpClient {
   private readonly connection: acp.ClientConnection;
   private initialized = false;
+  private initResponse: acp.InitializeResponse | null = null;
   private readonly promptActivity = new Map<string, PromptLiveness>();
   private sessionUpdateTail: Promise<void> = Promise.resolve();
   private sessionUpdateFailure: unknown;
@@ -71,12 +72,26 @@ export class AcpClient {
     return client;
   }
 
+  get initializeResult(): acp.InitializeResponse | null {
+    return this.initResponse;
+  }
+
+  async authenticate(methodId: string): Promise<acp.AuthenticateResponse> {
+    return withTimeout(
+      this.connection.agent.request(acp.methods.agent.authenticate, { methodId }),
+      this.requestTimeoutMs,
+      'The coding agent did not respond in time.',
+    );
+  }
+
   async newSession(request: acp.NewSessionRequest): Promise<acp.NewSessionResponse> {
     return withTimeout(this.connection.agent.request(acp.methods.agent.session.new, request), this.requestTimeoutMs, 'The coding agent did not respond in time.');
   }
 
   async loadSession(request: acp.LoadSessionRequest): Promise<acp.LoadSessionResponse> {
-    return withTimeout(this.connection.agent.request(acp.methods.agent.session.load, request), this.requestTimeoutMs, 'The coding agent did not respond in time.');
+    const response = await withTimeout(this.connection.agent.request(acp.methods.agent.session.load, request), this.requestTimeoutMs, 'The coding agent did not respond in time.');
+    await this.sessionUpdateTail;
+    return response;
   }
 
   async resumeSession(request: acp.ResumeSessionRequest): Promise<acp.ResumeSessionResponse> {
@@ -100,6 +115,22 @@ export class AcpClient {
   async setConfigOption(request: acp.SetSessionConfigOptionRequest): Promise<acp.SetSessionConfigOptionResponse> {
     return withTimeout(this.connection.agent.request(acp.methods.agent.session.setConfigOption, request), this.requestTimeoutMs, 'The coding agent did not respond in time.');
   }
+  async setSessionMode(sessionId: string, modeId: string): Promise<acp.SetSessionModeResponse> {
+    return withTimeout(
+      this.connection.agent.request(acp.methods.agent.session.setMode, { sessionId, modeId }),
+      this.requestTimeoutMs,
+      'The coding agent did not respond in time.',
+    );
+  }
+
+  async setSessionModel(sessionId: string, modelId: string): Promise<unknown> {
+    return withTimeout(
+      this.connection.agent.request('session/set_model', { sessionId, modelId }),
+      this.requestTimeoutMs,
+      'The coding agent did not respond in time.',
+    );
+  }
+
 
   async closeSession(sessionId: string): Promise<void> {
     await withTimeout(this.connection.agent.request(acp.methods.agent.session.close, { sessionId }), this.requestTimeoutMs, 'The coding agent did not respond in time.');
@@ -124,6 +155,7 @@ export class AcpClient {
       this.connection.close();
       throw new AcpTransportError('This coding agent uses an incompatible Agent Client Protocol version.');
     }
+    this.initResponse = result;
     this.initialized = true;
   }
 

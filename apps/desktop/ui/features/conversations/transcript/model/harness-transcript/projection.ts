@@ -1,7 +1,7 @@
 import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../../entities/harness/model/ledger.js';
-import { errorMessage } from '../../../../../platform/tauri/operations.js';
 import { isReasoningItem, reasoningText } from '../reasoning.js';
 import type { ThreadActivityEntry, ThreadActivityStatus } from '../thread-primitives.js';
+import { safeHarnessErrorCopy } from './error-copy.js';
 import type {
   HarnessTranscriptEntry,
   HarnessTranscriptTurn,
@@ -61,8 +61,12 @@ export function parseHarnessActivity(item: HarnessLedgerItem): ThreadActivityEnt
 }
 
 export function harnessErrorMessage(item: HarnessLedgerItem): string {
-  const metadata = payload<{ failure?: { message?: string } }>(item);
-  return errorMessage(metadata?.failure, 'This coding task could not finish.');
+  const metadata = payload<{ failure?: { message?: unknown } }>(item);
+  const fromPayload = typeof metadata?.failure?.message === 'string'
+    ? metadata.failure.message.trim()
+    : '';
+  const fromText = typeof item.textContent === 'string' ? item.textContent.trim() : '';
+  return safeHarnessErrorCopy(fromPayload || fromText);
 }
 
 function turnStatus(item: HarnessLedgerItem): HarnessTurnStatus | undefined {

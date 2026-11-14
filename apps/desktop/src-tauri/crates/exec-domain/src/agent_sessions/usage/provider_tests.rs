@@ -169,39 +169,17 @@ fn an_oversized_record_does_not_hide_later_valid_usage() {
 }
 
 #[test]
-fn command_code_reads_assistant_messages() {
-    let home = temporary_home("command-code");
-    let project = home.join(".commandcode/projects/p");
-    fs::create_dir_all(&project).unwrap();
-    fs::write(
-        project.join("s.jsonl"),
-        format!(
-            r#"{{"type":"message","id":"m1","timestamp":"{}","message":{{"role":"assistant","model":"command-r-plus","usage":{{"input_tokens":500,"output_tokens":100,"cache_read_input_tokens":50,"cache_write_input_tokens":20,"reasoning_output_tokens":10}}}}}}"#,
-            now_iso()
-        ),
-    )
-    .unwrap();
-
-    let report = report(&home, "command_code");
-
-    assert_eq!(processed(&report), 670);
-    assert_eq!(report.buckets[0].tokens.reasoning_tokens, 10);
-    assert_eq!(report.buckets[0].model, "command-r-plus");
-    let _ = fs::remove_dir_all(home);
-}
-
-#[test]
 fn a_malformed_timestamp_makes_the_read_partial() {
     let home = temporary_home("bad-timestamp");
-    let project = home.join(".commandcode/projects/p");
+    let project = home.join(".pi/agent/sessions/p");
     fs::create_dir_all(&project).unwrap();
     fs::write(
         project.join("s.jsonl"),
-        r#"{"type":"message","id":"m1","timestamp":"NOT-A-DATE","message":{"role":"assistant","usage":{"input_tokens":5,"output_tokens":5}}}"#,
+        r#"{"type":"message","id":"m1","timestamp":"NOT-A-DATE","message":{"role":"assistant","usage":{"input":5,"output":5}}}"#,
     )
     .unwrap();
     assert_eq!(
-        report(&home, "command_code").harnesses[0].status,
+        report(&home, "pi").harnesses[0].status,
         HarnessReadStatus::Partial
     );
     let _ = fs::remove_dir_all(home);

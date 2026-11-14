@@ -86,11 +86,14 @@ impl TerminalAgentService {
         program_candidates: &[&str],
         overrides: &HashMap<String, String>,
     ) -> Option<PathBuf> {
-        if let Some(chosen) = overrides.get(executable_key).or_else(|| {
-            (executable_key == "antigravity")
-                .then(|| overrides.get("antigravity_cli"))
-                .flatten()
-        }) {
+        if let Some(chosen) = overrides
+            .get(executable_key)
+            .or_else(|| match executable_key {
+                "antigravity" => overrides.get("antigravity_cli"),
+                "antigravity_cli" => overrides.get("antigravity"),
+                _ => None,
+            })
+        {
             return canonical_executable(Path::new(chosen));
         }
         let found = match login_environment_if_captured() {

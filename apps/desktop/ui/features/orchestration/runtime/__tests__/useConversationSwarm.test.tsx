@@ -202,4 +202,12 @@ describe('useConversationSwarm', () => {
     expect(latest.enabled).toBe(false);
     expect(latest.error).toBeNull();
   });
+
+  it('treats applyToSession captured on a bound chat as a no-op when Send to New chat opens a new session', async () => {
+    await show('chat-existing');
+    const applyCapturedOnBoundChat = latest.applyToSession;
+    await show('chat-created');
+    await act(async () => { await expect(applyCapturedOnBoundChat('chat-created')).resolves.toBeUndefined(); });
+    expect(set).not.toHaveBeenCalled();
+  });
 });

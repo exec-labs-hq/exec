@@ -30,7 +30,7 @@ export function appendTurnDeltaTail(tail: TurnDeltaTail, delta: string): TurnDel
   return { ...tail, text: trimmed, bytes: encoded.byteLength - start };
 }
 
-export function newestAssistantSequence(items: HarnessLedgerItem[], execTurnId: string): number {
+export function newestAssistantSequence(items: readonly HarnessLedgerItem[], execTurnId: string): number {
   return items.reduce(
     (latest, item) => item.turnId === execTurnId && item.kind === 'assistant_message'
       ? Math.max(latest, item.sequence)
@@ -94,30 +94,57 @@ export function applyDeltaFragments(
   return next;
 }
 
-export function savedAssistantItemIds(items: HarnessLedgerItem[]): Set<string> {
+const EMPTY_ITEM_IDS: ReadonlySet<string> = new Set<string>();
+const assistantIdByItem = new WeakMap<HarnessLedgerItem, string | null>();
+const assistantIdsByItems = new WeakMap<readonly HarnessLedgerItem[], ReadonlySet<string>>();
+const reasoningIdsByItems = new WeakMap<readonly HarnessLedgerItem[], ReadonlySet<string>>();
+
+function assistantItemIdOf(item: HarnessLedgerItem): string | null {
+  if (item.kind !== 'assistant_message' || !item.payloadJson) return null;
+  const cached = assistantIdByItem.get(item);
+  if (cached !== undefined) return cached;
+  let resolved: string | null;
+  try {
+    const payload = JSON.parse(item.payloadJson) as { itemId?: unknown };
+    resolved = typeof payload.itemId === 'string' && payload.itemId !== '' ? payload.itemId : null;
+  } catch {
+    // Sequence fallback retires older items when payload JSON is absent or malformed.
+    resolved = null;
+  }
+  assistantIdByItem.set(item, resolved);
+  return resolved;
+}
+
+export function savedAssistantItemIds(items: readonly HarnessLedgerItem[]): ReadonlySet<string> {
+  const cached = assistantIdsByItems.get(items);
+  if (cached !== undefined) return cached;
   const ids = new Set<string>();
   for (const item of items) {
-    if (item.kind !== 'assistant_message' || !item.payloadJson) continue;
-    try {
-      const payload = JSON.parse(item.payloadJson) as { itemId?: unknown };
-      if (typeof payload.itemId === 'string' && payload.itemId !== '') ids.add(payload.itemId);
-    } catch {
-      // The sequence rule below still retires history before item ids existed.
-    }
+    const id = assistantItemIdOf(item);
+    if (id !== null) ids.add(id);
   }
+  assistantIdsByItems.set(items, ids);
+  return ids;
+}
+
+function cachedSavedReasoningItemIds(items: readonly HarnessLedgerItem[]): ReadonlySet<string> {
+  const cached = reasoningIdsByItems.get(items);
+  if (cached !== undefined) return cached;
+  const ids = savedReasoningItemIds(items);
+  reasoningIdsByItems.set(items, ids);
   return ids;
 }
 
 export function visibleDeltaTails(
   tails: readonly TurnDeltaTail[],
-  items: HarnessLedgerItem[],
+  items: readonly HarnessLedgerItem[],
   conversationId: string,
 ): TurnDeltaTail[] {
   const saved = savedAssistantItemIds(items);
-  // Only needed while reasoning is live, and it reads every activity item.
+  // Only needed while reasoning is live, and memoized per items array reference.
   const reasoned = tails.some((tail) => tail.reasoning)
-    ? savedReasoningItemIds(items)
-    : new Set<string>();
+    ? cachedSavedReasoningItemIds(items)
+    : EMPTY_ITEM_IDS;
   return tails.filter((tail) => {
     if (tail.conversationId !== conversationId) return false;
     // Live reasoning ends when its own saved text arrives, or once the turn's answer is saved.

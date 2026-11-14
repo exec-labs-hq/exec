@@ -129,3 +129,20 @@ test('an empty setup is told the truth, once the answer has settled', async () =
 
   view.unmount();
 });
+
+test('resetting while a surface stays mounted behind Settings re-reads instead of sticking on loading', async () => {
+  resetReadyHarnesses();
+  state.reads = 0;
+  const newlyEnabled = { ...READY_AGENT, harnessId: 'muse_code', displayName: 'Muse Code' };
+  state.answers = [[READY_AGENT], [READY_AGENT, newlyEnabled]];
+
+  const view = watch();
+  await settle(-1);
+  assert.equal(view.seen(), 'ready:codex');
+
+  act(() => { resetReadyHarnesses(); });
+  await settle(-1);
+
+  assert.equal(view.seen(), 'ready:codex,muse_code');
+  view.unmount();
+});

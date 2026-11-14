@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
+import { allowlistedEnvironment } from '../../transport/childProcessChannel.js';
 
 const VERSION_TIMEOUT_MS = 5_000;
 
@@ -71,6 +72,16 @@ export function antigravityCliConfigurationTargets(
         : 'Not found on this Mac.',
     },
     {
+      id: 'sign_in',
+      title: 'Antigravity account',
+      kind: 'sign_in',
+      satisfied: detection.settingsPresent,
+      description: 'Sign in with Antigravity in Terminal to configure your Google account or provider.',
+      detail: detection.settingsPresent
+        ? 'Antigravity settings found on this Mac.'
+        : 'Sign in with Antigravity to start coding sessions.',
+    },
+    {
       id: 'settings_file',
       title: 'Antigravity settings',
       kind: 'file',
@@ -88,7 +99,7 @@ function parseVersion(output: string): string | undefined {
 
 function defaultRunVersion(executable: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(executable, ['--version'], { timeout: VERSION_TIMEOUT_MS, windowsHide: true, env: allowlistedEnvironment() }, (error, stdout, stderr) => {
       if (error) return reject(error);
       resolve(`${stdout}${stderr}`);
     });

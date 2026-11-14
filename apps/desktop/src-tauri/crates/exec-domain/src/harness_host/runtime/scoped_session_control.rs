@@ -105,9 +105,9 @@ pub async fn interrupt_scoped_session(
 /// session", which is reported as success and lets a caller restore a file that
 /// an agent may still be writing.
 ///
-/// A Host that is not running for this account is proof of closure by a
-/// different route - the process that owned the agent is gone - so that case
-/// forgets the session as well.
+/// A proven-vacant Host is closure by a different route: the process that owned
+/// the agent is gone. Logical EOF and an epoch that is still stopping do not
+/// prove that its native children stopped.
 ///
 /// The cost of this ordering is that a session whose close keeps failing holds
 /// its capacity slot until it succeeds. That is the correct direction to be
@@ -118,15 +118,7 @@ pub async fn close_scoped_session(
     user_id: &str,
     session_id: &str,
 ) -> Result<(), ServiceError> {
-    let outcome = runtime
-        .request_if_running(
-            user_id,
-            HarnessRequest::SessionCloseRequest(SessionCloseRequest {
-                op: "session.close".into(),
-                session_id: session_id.to_owned(),
-            }),
-        )
-        .await;
+    let outcome = runtime.request_session_close(user_id, session_id).await;
     match outcome {
         Ok(Some(Err(error))) | Err(error) => Err(error),
         Ok(Some(Ok(HarnessResponse::AcknowledgedResult(_))) | None) => {

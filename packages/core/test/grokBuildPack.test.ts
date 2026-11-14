@@ -236,8 +236,8 @@ test('Grok Build buffers startup notifications and exposes only safe configurati
 
   const item = await harness.adapter.detect({});
   assert.equal(item.tier, 'A');
-  assert.equal(item.capabilities.modelSelection, 'native_default_only');
-  assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'config_file']);
+  assert.equal(item.capabilities.modelSelection, 'new_session');
+  assert.deepEqual(item.configuration.map((target) => target.id), ['executable_path', 'sign_in', 'config_file']);
   await assert.rejects(
     harness.adapter.create({
       bindingGeneration: 1, sessionId: 'conversation-2', threadId: 'thread-1', worktreePath: '/tmp/exec-worktree', modelId: 'unsupported',

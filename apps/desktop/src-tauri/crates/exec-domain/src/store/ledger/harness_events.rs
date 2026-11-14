@@ -113,7 +113,7 @@ impl Store {
                 ItemKind::Usage,
                 None,
                 ContentOrigin::HarnessGenerated,
-                exact_turn_id_in_transaction(
+                optional_exact_turn_id_in_transaction(
                     &transaction,
                     conversation_id,
                     envelope.exec_turn_id.as_deref(),
@@ -207,6 +207,10 @@ impl Store {
             HarnessEvent::CommandsChangedEvent(_)
             | HarnessEvent::ModelsChangedEvent(_)
             | HarnessEvent::InventoryChangedEvent(_) => {
+                if payload_json.len() > MAX_PAYLOAD_BYTES {
+                    transaction.commit()?;
+                    return Ok(());
+                }
                 (ItemKind::State, None, ContentOrigin::SystemGenerated, None)
             }
             HarnessEvent::MessageDeltaEvent(_) | HarnessEvent::ReasoningDeltaEvent(_) => {

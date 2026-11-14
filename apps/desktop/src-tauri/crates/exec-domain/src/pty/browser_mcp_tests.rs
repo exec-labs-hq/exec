@@ -55,7 +55,6 @@ fn agent_detection_recognizes_all_curated_terminal_agents() {
         ("copilot", Some(TerminalAgentKind::Copilot)),
         ("qwen", Some(TerminalAgentKind::QwenCode)),
         ("grok", Some(TerminalAgentKind::GrokBuild)),
-        ("command-code", Some(TerminalAgentKind::CommandCode)),
         ("agy", Some(TerminalAgentKind::Antigravity)),
         ("antigravity", Some(TerminalAgentKind::Antigravity)),
         ("droid", None),

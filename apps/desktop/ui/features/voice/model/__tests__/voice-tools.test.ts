@@ -145,3 +145,25 @@ test('an explicit spoken project choice retains a terminal waiting on Tasks in t
   runVoiceTool('switch_project', { project: 'Exec' }, context);
   expect(context.agentPick).toBeNull();
 });
+
+test('matches spoken ASR homophones for newly promoted managed and terminal agents', () => {
+  const universalReady = [
+    { harnessId: 'antigravity_cli', name: 'Antigravity', models: ['gemini-2.5-pro'] },
+    { harnessId: 'muse_code', name: 'Muse Code', models: ['muse-spark-1.3'] },
+    { harnessId: 'kimi_code', name: 'Kimi Code', models: ['kimi-k2'] },
+    { harnessId: 'grok_build', name: 'Grok Build', models: ['grok-4'] },
+    { harnessId: 'hermes', name: 'Hermes', models: ['gpt-4.1'] },
+    { harnessId: 'omp', name: 'OMP', models: ['claude-opus-4'] },
+    { kind: 'terminal' as const, harnessId: 'terminal:curated:prime_agent', name: 'Prime Agent (Terminal)', models: [] },
+    { kind: 'terminal' as const, harnessId: 'terminal:curated:droid', name: 'Droid (Terminal)', models: [] },
+  ];
+  const { context } = setup({ destination: inProject, ready: universalReady });
+  expect(runVoiceTool('choose_agent', { agent: 'anti gravity' }, context)).toMatchObject({ ok: true, agent: 'Antigravity' });
+  expect(runVoiceTool('choose_agent', { agent: 'muze' }, context)).toMatchObject({ ok: true, agent: 'Muse Code' });
+  expect(runVoiceTool('choose_agent', { agent: 'kimmy' }, context)).toMatchObject({ ok: true, agent: 'Kimi Code' });
+  expect(runVoiceTool('choose_agent', { agent: 'grock' }, context)).toMatchObject({ ok: true, agent: 'Grok Build' });
+  expect(runVoiceTool('choose_agent', { agent: 'hermez' }, context)).toMatchObject({ ok: true, agent: 'Hermes' });
+  expect(runVoiceTool('choose_agent', { agent: 'ohmp' }, context)).toMatchObject({ ok: true, agent: 'OMP' });
+  expect(runVoiceTool('choose_agent', { agent: 'prime' }, context)).toMatchObject({ ok: true, agent: 'Prime Agent (Terminal)' });
+  expect(runVoiceTool('choose_agent', { agent: 'droyd' }, context)).toMatchObject({ ok: true, agent: 'Droid (Terminal)' });
+});

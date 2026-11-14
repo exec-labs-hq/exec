@@ -33,10 +33,6 @@ pub fn scan_integration(
             Some(jsonl(&[".claude/projects"], JsonlProvider::ClaudeCode))
         }
         UsageSourceKind::PiJsonl => Some(jsonl(&[".pi/agent/sessions"], JsonlProvider::Pi)),
-        UsageSourceKind::CommandCodeJsonl => Some(jsonl(
-            &[".commandcode/projects"],
-            JsonlProvider::CommandCode,
-        )),
         UsageSourceKind::OpenCodeDatabase => Some(scan_opencode(home, cutoff_timestamp)),
         UsageSourceKind::Antigravity => Some(scan_antigravity(home, cutoff_timestamp)),
         UsageSourceKind::CopilotDatabase => Some(scan_copilot(home, cutoff_timestamp)),
