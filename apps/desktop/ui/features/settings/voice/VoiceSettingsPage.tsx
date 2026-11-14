@@ -19,7 +19,7 @@ import { useVoiceSettings } from './useVoiceSettings.js';
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
 export function VoiceSettingsPage(): React.JSX.Element {
   const { view, error, update, dismissError } = useVoiceSettings();
-  // The voice answers to the name shown for the chosen voice, so every line here follows the choice.
+  // A different sound is still the same companion.
   const name = view ? activeVoiceName(view.preferences.voice) : 'your voice companion';
 
   return (
@@ -77,7 +77,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
             />
             <SettingsRow
               title="Spoken voice"
-              description={`Choose how ${name} sounds. Press play to hear a voice. A new choice applies to the current call right away.`}
+              description={`Choose how ${name} sounds with Gemini 3.8 Live. The default is friendly and energetic. Press play to hear a voice; a new choice applies to the current call right away.`}
             >
               <VoicePicker
                 voices={view.voices}

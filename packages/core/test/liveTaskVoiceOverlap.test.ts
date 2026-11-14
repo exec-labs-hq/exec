@@ -35,7 +35,7 @@ test('a result that arrives while the voice is speaking waits until the voice is
   await tick(20);
   assert.deepEqual(spokenUpdates(socket), [], 'nothing is said over the voice that is still speaking');
   await tick(800);
-  assert.deepEqual(spokenUpdates(socket), ['Update on the work you started: There are twelve files.']);
+  assert.deepEqual(spokenUpdates(socket), ['There are twelve files.']);
   await input.stop();
 });
 
@@ -47,7 +47,7 @@ test('results that piled up while the voice spoke are told once, in the order th
   input.update('b', 'failed', 'Second could not run.');
   await tick(800);
   assert.deepEqual(spokenUpdates(socket), [
-    "Update on the work you started: First is done. Another update: That didn't work. Second could not run.",
+    "First is done. Another update: That didn't work. Second could not run.",
   ]);
   await input.stop();
 });
@@ -58,6 +58,6 @@ test('with a quiet voice a result is told at once, as before', async () => {
   await tick(800);
   input.update('a', 'done', 'Done.');
   await tick(20);
-  assert.deepEqual(spokenUpdates(socket), ['Update on the work you started: Done.']);
+  assert.deepEqual(spokenUpdates(socket), ['Done.']);
   await input.stop();
 });

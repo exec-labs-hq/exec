@@ -1,10 +1,8 @@
 /**
- * What the voice can do, as functions the delegate model may call.
+ * What the voice can do, as native function declarations.
  *
- * Why: GPT-Live has no tool list of its own (`session.tools` is refused). Function calling is the
- * `responses` delegation: the voice answers at once while a delegate model decides which of these
- * to call. This file is the one list of them. The names and shapes here are the contract between
- * the delegate and Exec, so they are small, plain, and each does one thing.
+ * The API converts this list to Gemini declarations. The normalized desktop envelopes also accept
+ * legacy delegated calls; both paths use the same names, schemas, and bounded execution rules.
  * How it fits: `LiveSession` sends this list when the call starts; `ToolCalls` receives the calls.
  *
  * Plain English: the things you can ask Exec to do out loud.

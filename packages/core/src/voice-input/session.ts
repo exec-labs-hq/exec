@@ -3,6 +3,7 @@ import { RealtimeSessionManager, type RealtimeSessionRecord, type RolloverReason
 import type { NoiseReduction, TurnDetectionMode } from '../voice/realtime/sessionConfig.js';
 import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
 import type { RealtimeHost, RealtimeUsage } from '../voice/realtimeHost.js';
+import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
 import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
 import { VoiceInputRuntime } from './runtime.js';
 
@@ -15,7 +16,8 @@ export interface VoiceInputTranscript {
 
 export interface VoiceInputSessionConfig {
   model: string;
-  voice: string;
+  /** OpenAI voice to request. Omitted uses the server default; never a spoken-call voice. */
+  voice?: string;
   turnDetection: TurnDetectionMode;
   noiseReduction: NoiseReduction;
   instructions: string;
@@ -35,6 +37,8 @@ export interface VoiceInputSessionDeps {
   newId(): string;
   now?(): number;
   makeHost?(): RealtimeHost;
+  /** Injected in tests; the real websocket in production. */
+  socketFactory?: RealtimeSocketFactory;
 }
 
 /**
@@ -54,20 +58,22 @@ export class VoiceInputSession {
   private readonly maxRecoveryFailures = 3;
   private unavailableReported = false;
   private authGeneration: number | undefined;
+  /** The profile the server last resolved; records and usage name what actually ran. */
+  private resolved: { model: string; voice: string } | null = null;
 
   constructor(private readonly deps: VoiceInputSessionDeps) {
     this.runtime = new VoiceInputRuntime({ substrate: deps.substrate });
     this.manager = new RealtimeSessionManager({
       makeHost: () => this.makeHost(),
       loadState: () => ({ tasks: [], transcript: [] }),
-      onSessionStarted: (record) => deps.onSessionStarted({ ...record, authGeneration: this.authGeneration }),
+      onSessionStarted: (record) => deps.onSessionStarted({ ...record, ...(this.resolved ?? {}), authGeneration: this.authGeneration }),
       onSessionEnded: deps.onSessionEnded,
       newId: deps.newId,
       now: deps.now ?? (() => Date.now()),
       meta: {
         provider: 'openai',
         model: deps.config.model,
-        voice: deps.config.voice,
+        voice: deps.config.voice ?? '',
         surface: deps.config.surface,
       },
     });
@@ -123,7 +129,7 @@ export class VoiceInputSession {
     this.deps.onUsage?.({
       ...usage,
       realtimeSessionId,
-      model: this.deps.config.model,
+      model: this.resolved?.model ?? this.deps.config.model,
       createdAt: Date.now(),
     });
   }
@@ -162,14 +168,16 @@ export class VoiceInputSession {
     const { config, credentials } = this.deps;
     return new GptRealtimeHost({
       model: config.model,
-      voice: config.voice,
+      voice: config.voice ?? '',
       turnDetection: config.turnDetection,
       noiseReduction: config.noiseReduction,
       instructions: config.instructions,
       transcriptionLanguage: config.transcriptionLanguage,
+      ...(this.deps.socketFactory ? { socketFactory: this.deps.socketFactory } : {}),
       getClientSecret: async () => {
-        const secret = await credentials.mint({ model: config.model, voice: config.voice });
+        const secret = await credentials.mint({ model: config.model, ...(config.voice ? { voice: config.voice } : {}) });
         this.authGeneration = secret.authGeneration;
+        this.resolved = { model: secret.model || config.model, voice: secret.voice || (config.voice ?? '') };
         return secret;
       },
     });

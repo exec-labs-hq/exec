@@ -1,4 +1,4 @@
-/** Delegate continuations can speak before any PCM arrives, so reserve that reply before asking. */
+/** A tool result can trigger speech before PCM arrives, so reserve its response before continuation. */
 import type { LiveSession } from './LiveSession.js';
 import type { Playback } from './Playback.js';
 import type { ToolVoice } from './ToolCalls.js';

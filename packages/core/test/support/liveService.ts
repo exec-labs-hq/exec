@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { DEFAULT_VOICE } from '../../src/voice/characters.js';
 import { liveInstructions } from '../../src/voice/live/instructions.js';
-import { LiveSession } from '../../src/voice/live/LiveSession.js';
+import { LIVE_SERVICE_URL, LiveSession } from '../../src/voice/live/LiveSession.js';
 import { LIVE_BYTES_PER_MS } from '../../src/voice/live/protocol.js';
 import type { LiveHandlers } from '../../src/voice/live/sessionTypes.js';
 import { LIVE_TOOLS } from '../../src/voice/live/tools.js';
@@ -49,8 +49,9 @@ export async function speak(text: string): Promise<Buffer> {
 /** A live call with the production instructions and functions. */
 export async function openLiveCall(handlers: LiveHandlers): Promise<LiveSession> {
   const session = new LiveSession({
+    url: LIVE_SERVICE_URL, model: 'gpt-live-1',
     instructions: liveInstructions(DEFAULT_VOICE),
-    voice: DEFAULT_VOICE, tools: LIVE_TOOLS, socketFactory: withDelegateModel, authorization: async () => liveKey,
+    voice: 'cedar', tools: LIVE_TOOLS, socketFactory: withDelegateModel, authorization: async () => liveKey,
   });
   await session.connect(handlers);
   return session;

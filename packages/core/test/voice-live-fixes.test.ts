@@ -96,6 +96,7 @@ test('Playback.releaseFloor opens immediately when no voice was recently audible
 test('LiveSession.connect times out and closes the socket when the handshake stalls', { timeout: 500 }, async () => {
   const socket = new FakeRealtimeSocket();
   const session = new LiveSession({
+    url: 'wss://voice.test/live',
     instructions: 'be brief',
     voice: 'marin',
     authorization: async () => 'token',

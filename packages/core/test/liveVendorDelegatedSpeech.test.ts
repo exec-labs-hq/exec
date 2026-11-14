@@ -143,12 +143,13 @@ test('production createLiveBinding delegates VAD to GPT-Live without dropping qu
   }
 });
 
-test('liveInstructions uses native GPT-Live SpawnThinking delegation and expressive human vocal delivery', () => {
-  const prompt = liveInstructions('cedar');
+test('liveInstructions delegates through direct function calls and keeps expressive human vocal delivery', () => {
+  const prompt = liveInstructions('Puck');
   assert.match(prompt, /Backchannel policy:/);
   assert.match(prompt, /Interruption policy:/);
   assert.match(prompt, /Delegation policy:/);
-  assert.match(prompt, /Generate <\|SpawnThinking\|>/);
+  assert.match(prompt, /Call the appropriate function directly/);
+  assert.doesNotMatch(prompt, /SpawnThinking/);
   assert.match(prompt, /expressive|emotion|laugh|chuckle|warmth/i);
   assert.doesNotMatch(prompt, /stay completely silent: no "mm-hmm"/i);
 });

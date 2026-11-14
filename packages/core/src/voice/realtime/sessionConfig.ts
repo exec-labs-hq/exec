@@ -32,7 +32,7 @@ export type TurnDetectionMode = 'server_vad' | 'semantic_vad';
 export interface RealtimeSessionOptions {
   /** Resolved model id. Sent on the connect URL. */
   model: string;
-  /** Output voice. `ash` by default. */
+  /** Output voice. Empty leaves the provider default; the minted profile overrides it. */
   voice: string;
   /** Chosen from the active device: headsets near, speakers far. */
   noiseReduction: NoiseReduction;
@@ -118,7 +118,7 @@ export function buildSessionUpdate(options: RealtimeSessionOptions): Record<stri
         },
         output: {
           format: { type: 'audio/pcm', rate: REALTIME_SAMPLE_RATE },
-          voice: options.voice,
+          ...(options.voice ? { voice: options.voice } : {}),
         },
       },
       // The selected Harness Host owns all coding work. Realtime receives no

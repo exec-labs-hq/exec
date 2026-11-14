@@ -10,12 +10,13 @@
 import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
 import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
 import { LiveVoiceInput } from '../voice/live/LiveVoiceInput.js';
+import { LIVE_MODEL } from '../voice/live/protocol.js';
 import type { VoiceInputToHost } from './protocol.js';
 
 /** Provider and model recorded for a spoken conversation, so the session ledger names what ran. */
-export const LIVE_PROVIDER = 'openai';
-export const LIVE_MODEL = 'gpt-live-1';
-/** Voice time is metered by the second, one usage record per call. */
+export const LIVE_PROVIDER = 'google';
+export { LIVE_MODEL };
+/** The relay reports accepted input PCM duration, one usage record per call. */
 const MS_PER_SECOND = 1000;
 /** Measured handoff arrival drift exhausted 700ms; one second covers that trace with bounded startup latency. */
 export const LIVE_PLAYOUT_BUFFER_MS = 1_000;
@@ -114,12 +115,12 @@ export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
         started_at: startedAt,
       });
     },
-    onSessionEnded: (id, reason, voiceSeconds) => {
-      log(`live call ended (${id}): ${reason}, ${voiceSeconds}s of voice`);
+    onSessionEnded: (id, reason, inputSeconds) => {
+      log(`live call ended (${id}): ${reason}, ${inputSeconds}s of input audio`);
       if (activeCallId === id) { activeCallId = null; args.onCall(false); }
       const now = Date.now();
       send({ t: 'realtime_session_ended', realtime_session_id: id, reason, ended_at: now });
-      if (voiceSeconds <= 0) return;
+      if (inputSeconds <= 0) return;
       send({
         t: 'realtime_usage',
         realtime_session_id: id,
@@ -132,7 +133,7 @@ export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
         audio_input_tokens: 0,
         audio_output_tokens: 0,
         total_tokens: 0,
-        audio_input_ms: Math.round(voiceSeconds * MS_PER_SECOND),
+        audio_input_ms: Math.round(inputSeconds * MS_PER_SECOND),
         created_at: now,
       });
     },

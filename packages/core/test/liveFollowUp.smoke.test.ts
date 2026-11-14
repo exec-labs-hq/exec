@@ -35,7 +35,7 @@ test('a follow-up about a finished task is handed over as a new task', { skip, t
     });
     await play(session, first, 5_000);
     // Told exactly as `TaskVoice` tells a finished task, then given time to be spoken.
-    session.append('commentary', null, `Update on the work you started: ${RESULT}`);
+    void session.speak(null, `${RESULT}`);
     await play(session, Buffer.alloc(0), 20_000);
     turn = 1;
     await play(session, followUp, 7_000);

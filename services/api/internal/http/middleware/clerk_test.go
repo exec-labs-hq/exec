@@ -38,7 +38,9 @@ func TestRequireClerkVerifiesSessionJWT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kid := "middleware-test-key"
+	// The SDK caches verification keys process-wide by key id, so each run needs its own id: a fixed
+	// one makes a second run in the same process (-count=2) verify against the first run's key.
+	kid := "middleware-test-key-" + base64.RawURLEncoding.EncodeToString(key.N.Bytes()[:8])
 	webKey := jose.JSONWebKey{Key: key.Public(), KeyID: kid, Algorithm: string(jose.RS256), Use: "sig"}
 	jwksBody, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{webKey}})
 	if err != nil {

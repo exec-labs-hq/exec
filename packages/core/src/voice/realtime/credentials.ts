@@ -25,7 +25,8 @@ export interface RealtimeCredentialsOptions {
 
 export interface RealtimeProfileRequest {
   model: string;
-  voice: string;
+  /** Omitted lets the server choose its configured OpenAI voice. */
+  voice?: string;
 }
 
 /** The ephemeral secret the host connects with, plus its expiry for rollover. */

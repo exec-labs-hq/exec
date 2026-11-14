@@ -1,4 +1,5 @@
 /** Dispatch validated commands without owning process or session lifetime. */
+import { resolveCallVoice } from './binding.js';
 import type { Runtime, VoiceHostState } from './hostTypes.js';
 import type { HostToVoiceInput, VoiceInputToHost } from './protocol.js';
 import type { TalkKeys } from './talkKeys.js';
@@ -97,7 +98,7 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       }
       return;
     case 'set_voice': {
-      const voice = message.voice.trim() === '' ? active.cfg.realtimeVoice : message.voice;
+      const voice = resolveCallVoice(message.voice, active.cfg.realtimeVoice);
       if (state.voiceBinding && state.voiceBinding.voice !== voice) {
         void ops.bindConversation(active, state.voiceBinding.conversationId, undefined, voice, state.voiceBinding.spokenReplies);
       }

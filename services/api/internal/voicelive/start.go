@@ -35,7 +35,9 @@ type startRequest struct {
 	Session struct {
 		Model        string `json:"model"`
 		Instructions string `json:"instructions"`
-		Audio        struct {
+		// Tools is read only by the Gemini provider; the OpenAI start ignores it.
+		Tools []startTool `json:"tools"`
+		Audio struct {
 			Output struct {
 				Voice string `json:"voice"`
 			} `json:"output"`
@@ -74,6 +76,22 @@ func delegation(request startRequest, cfg Config) (map[string]any, error) {
 	if len(responses.Instructions) > maxInstructionBytes {
 		return nil, errors.New("the delegate instructions are too long")
 	}
+	rebuilt, err := rebuildTools(tools)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"type": delegationResponses,
+		"responses": map[string]any{
+			"model": cfg.DelegateModel, "tools": rebuilt, "tool_choice": "auto",
+			// The delegate's own rules: route each request to a function, never answer it itself.
+			"instructions": responses.Instructions,
+		},
+	}, nil
+}
+
+// rebuildTools checks the caller's function tools and rebuilds each from the allowlisted fields.
+func rebuildTools(tools []startTool) ([]map[string]any, error) {
 	rebuilt := make([]map[string]any, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Type != "" && tool.Type != "function" {
@@ -90,14 +108,7 @@ func delegation(request startRequest, cfg Config) (map[string]any, error) {
 			"type": "function", "name": tool.Name, "description": tool.Description, "parameters": schema,
 		})
 	}
-	return map[string]any{
-		"type": delegationResponses,
-		"responses": map[string]any{
-			"model": cfg.DelegateModel, "tools": rebuilt, "tool_choice": "auto",
-			// The delegate's own rules: route each request to a function, never answer it itself.
-			"instructions": responses.Instructions,
-		},
-	}, nil
+	return rebuilt, nil
 }
 
 // sanitizeStart validates the caller's start frame and returns the frame to send upstream.
@@ -143,12 +154,23 @@ var clientEvents = []string{
 	"session.input_audio.append",
 	"session.input_audio.mute",
 	"session.input_audio.unmute",
+	"session.input_audio.speech_started",
+	"session.input_audio.speech_stopped",
 	"session.thinking.append",
 	"session.commentary.append",
 	"session.instructions.append",
 	"response.item.create",
 	"response.create",
 	"session.close",
+}
+
+// presenceEvent reports the client's voice-detector events, which only the Gemini session uses.
+func presenceEvent(raw []byte) bool {
+	var frame struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(raw, &frame)
+	return frame.Type == "session.input_audio.speech_started" || frame.Type == "session.input_audio.speech_stopped"
 }
 
 func allowedClientEvent(raw []byte) bool {

@@ -11,7 +11,7 @@ const output = (delta: string, start: number, end: number) => ({ type: 'session.
 
 async function live() {
   const socket = new FakeRealtimeSocket();
-  const session = new LiveSession({ instructions: '', voice: 'marin', authorization: async () => 't', socketFactory: () => socket });
+  const session = new LiveSession({ url: 'wss://voice.test/live', instructions: '', voice: 'marin', authorization: async () => 't', socketFactory: () => socket });
   const connecting = session.connect({});
   await tick();
   socket.open();
@@ -183,7 +183,7 @@ test('force after an unconfirmed native begin confirms it; reset drops a forced 
 });
 
 test('requestNarration sends the verbatim request only while live', async () => {
-  const idle = new LiveSession({ instructions: '', voice: 'marin', authorization: async () => 't' });
+  const idle = new LiveSession({ url: 'wss://voice.test/live', instructions: '', voice: 'marin', authorization: async () => 't' });
   assert.equal(idle.requestNarration('Hello'), false);
   const { session, socket } = await live();
   const before = socket.sent.length;

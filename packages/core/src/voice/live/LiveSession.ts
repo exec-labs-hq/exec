@@ -1,18 +1,20 @@
 /** One injected voice socket: PCM uplink, provider events and bounded close. */
 
-import type { RealtimeSocket } from '../realtime/socket.js';
-import { wsSocketFactory } from '../realtime/socket.js';
+import { wsSocketFactory, type RealtimeSocket } from '../realtime/socket.js';
 import { TranscriptLedger } from './ledger.js';
+import { CommentaryLane } from './CommentaryLane.js';
+import { settleDelegation } from './DelegationSettle.js';
+import { SpeechSignal } from './SpeechSignal.js';
 import { InputAudioPacer } from './InputAudioPacer.js';
-import type { LiveHandlers, LiveSessionOptions, LiveState } from './sessionTypes.js';
+import type { CommentaryOutcome, LiveHandlers, LiveSessionOptions, LiveState } from './sessionTypes.js';
 import {
-  appendFrame, chunkForAppend, controlFrame, LIVE_BYTES_PER_MS, parseLiveEvent,
+  appendFrame, chunkForAppend, controlFrame, LIVE_BYTES_PER_MS, LIVE_MODEL, parseLiveEvent,
   responseCreateFrame, startFrame, toolOutputFrame, type AppendKind,
 } from './protocol.js';
 
-export type { Delegation, LiveHandlers, LiveSessionOptions, LiveState } from './sessionTypes.js';
+export type { CommentaryOutcome, Delegation, LiveHandlers, LiveSessionOptions, LiveState } from './sessionTypes.js';
 
-/** The service itself. Production connects through the Exec API relay instead (see `url`). */
+/** Legacy opt-in smoke-test endpoint. Never a default destination for desktop credentials. */
 export const LIVE_SERVICE_URL = 'wss://api.openai.com/v1/live/sessions';
 /** How long to wait for the final usage report before closing anyway. */
 const CLOSE_GRACE_MS = 3_000;
@@ -24,7 +26,6 @@ export class LiveSession {
   state: LiveState = 'idle';
   readonly ledger = new TranscriptLedger();
 
-  private readonly options: LiveSessionOptions;
   private socket: RealtimeSocket | null = null;
   private handlers: LiveHandlers = {};
   private nextEventId = 0;
@@ -33,6 +34,12 @@ export class LiveSession {
   private closedWaiter: (() => void) | null = null;
   private inputMuted = false;
   private sentAudioBytes = 0;
+  private readonly speech = new SpeechSignal((frame) => this.input.control(frame));
+  private readonly commentary = new CommentaryLane({
+    isLive: () => this.state === 'live' && this.socket !== null,
+    send: (frame) => this.socket?.send(frame),
+    nextEventId: () => `exec_${this.nextEventId++}`,
+  });
   /** Why the service refused to start, kept so `connect` can reject with the real reason. */
   private startError: Error | null = null;
   private terminal = false;
@@ -40,13 +47,14 @@ export class LiveSession {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly input = new InputAudioPacer(() => this.socket, error => this.handlers.onError?.(error));
 
-  constructor(options: LiveSessionOptions) { this.options = options; }
+  constructor(private readonly options: LiveSessionOptions) {}
 
   /** Open the session. Resolves once the service says it started, rejects if it cannot. */
   async connect(handlers: LiveHandlers): Promise<void> {
     if (this.terminal) throw new Error('The voice connection was cancelled.');
     this.handlers = handlers;
     this.setState('connecting');
+    if (!this.options.url) { this.setState('error'); throw new Error('Voice connection is not configured.'); }
     let credential: string;
     try {
       credential = await this.options.authorization();
@@ -55,7 +63,7 @@ export class LiveSession {
       throw error;
     }
     if (this.terminal) throw new Error('The voice connection was cancelled.');
-    const socket = (this.options.socketFactory ?? wsSocketFactory)(this.options.url ?? LIVE_SERVICE_URL, {
+    const socket = (this.options.socketFactory ?? wsSocketFactory)(this.options.url, {
       Authorization: `Bearer ${credential}`,
     });
     this.socket = socket;
@@ -77,7 +85,7 @@ export class LiveSession {
       socket.onOpen(() => {
         if (settled || this.terminal || this.socket !== socket) return;
         socket.send(startFrame({
-          model: this.options.model ?? 'gpt-live-1',
+          model: this.options.model ?? LIVE_MODEL,
           instructions: this.options.instructions,
           voice: this.options.voice,
           acknowledgementDelayMs: this.options.acknowledgementDelayMs ?? 800,
@@ -90,7 +98,7 @@ export class LiveSession {
         else this.onSocketClosed();
       });
       socket.onMessage((data) => {
-        if (this.socket !== socket || this.state === 'closed') return;
+        if (this.socket !== socket || this.state === 'closed' || this.state === 'error') return;
         const started = this.onFrame(data);
         if (started && !settled) {
           settled = true;
@@ -127,9 +135,14 @@ export class LiveSession {
     this.control('session.input_audio.unmute');
   }
 
-  /** Tell the voice about a delegation, or the whole session (`null`): `commentary` is spoken, `thinking`
-   * is background, `instructions` steers it. Long text is split so nothing is refused. */
-  append(kind: AppendKind, delegationId: string | null, content: string): void {
+  /** The person started or stopped speaking, as the client's detector hears it. Sent in order with the audio. */
+  userSpeech(speaking: boolean): void {
+    if (this.state === 'live' && this.socket) this.speech.set(speaking);
+  }
+
+  /** Tell the voice about a delegation, or the whole session (`null`): `thinking` is background and
+   * `instructions` steers it. Long text is split so nothing is refused. Spoken updates use `speak`. */
+  append(kind: Exclude<AppendKind, 'commentary'>, delegationId: string | null, content: string): void {
     if (this.state !== 'live' || !this.socket) return;
     // The service refuses an append to a function-calling delegation: in tools mode it is call-wide news.
     const target = this.options.tools ? null : delegationId;
@@ -141,13 +154,19 @@ export class LiveSession {
   }
 
   /**
-   * Ask the voice to say one lesson line; false unless the call is live. The line itself is the
-   * commentary: the service speaks commentary, and a wrapper such as "say this word for word" was
-   * itself read aloud (measured), most often when the line queued behind speech.
+   * Have the voice say `content` aloud, in order with other spoken updates. The API refuses an
+   * update it has no room for, and says so: the outcome names the text that was not accepted, so the
+   * caller can retry it, give it up, or report it (see `CommentaryLane`).
    */
-  requestNarration(text: string): boolean {
+  speak(delegationId: string | null, content: string): Promise<CommentaryOutcome> {
+    // The service refuses an append to a function-calling delegation: in tools mode it is call-wide news.
+    return this.commentary.speak(this.options.tools ? null : delegationId, content);
+  }
+
+  /** Ask the voice to say one lesson line; the API queues it behind any active generation. */
+  requestNarration(text: string, onRefused: (code: string) => void = () => undefined): boolean {
     if (this.state !== 'live') return false;
-    this.append('commentary', null, text);
+    void this.speak(null, text).then((outcome) => { if (outcome.status === 'refused') onRefused(outcome.code); });
     return true;
   }
 
@@ -167,6 +186,7 @@ export class LiveSession {
   async close(): Promise<{ usageSeconds: number }> {
     this.terminal = true;
     this.cancelConnect?.();
+    this.commentary.closeAll();
     const socket = this.socket;
     if (!socket || this.state === 'closed' || this.state === 'closing') {
       if (!socket) this.setState('closed');
@@ -204,6 +224,9 @@ export class LiveSession {
       case 'audio':
         this.handlers.onAudio?.(event.pcm);
         return false;
+      case 'interrupted':
+        this.handlers.onInterrupted?.();
+        return false;
       case 'transcript':
         if (event.role === 'user' && event.endMs >= event.startMs) this.inputEndMs = Math.max(this.inputEndMs ?? event.endMs, event.endMs);
         this.ledger.add({ role: event.role, text: event.text, startMs: event.startMs, endMs: event.endMs });
@@ -217,6 +240,7 @@ export class LiveSession {
       case 'tool_args':
       case 'tool_call':
       case 'delegate_ended':
+      case 'tool_cancelled':
         this.handlers.onTool?.(event);
         return false;
       case 'usage':
@@ -224,6 +248,9 @@ export class LiveSession {
         this.handlers.onUsage?.(event.seconds);
         return false;
       case 'error': {
+        // A refused spoken update is that update's own outcome, not a failure of the call.
+        if (event.clientEventId !== null && this.commentary.answer(event.clientEventId, event.code)) return false;
+        if (this.speech.refused(event.code)) return false;
         // Before the session starts any error is fatal (the service names the bad setting). After
         // that a rejected command leaves the call up; only the line dropping ends it.
         const fatal = this.state === 'connecting';
@@ -234,37 +261,23 @@ export class LiveSession {
       case 'closed':
         // The final report is authoritative: the periodic updates can lag the end of the call.
         if (event.usageSeconds !== null) this.usageSeconds = event.usageSeconds;
-        this.closedWaiter?.();
+        if (this.state === 'closing') this.closedWaiter?.(); else this.onSocketClosed();
         return false;
       case 'appended':
+        this.commentary.answer(event.clientEventId, null);
         return false;
     }
   }
 
-  /** Hand the delegation on once the person's last words are transcribed: after a short quiet. */
   private onDelegation(id: string, offsetMs: number): void {
-    const settleMs = this.options.settleMs ?? SETTLE_MS;
-    const maxMs = this.options.maxSettleMs ?? MAX_SETTLE_MS;
-    const startedAt = Date.now();
-    let lastHeard = this.ledger.lastUserEndMs;
-    const check = (): void => {
-      if (this.state !== 'live') return;
-      const heard = this.ledger.lastUserEndMs;
-      const caughtUp = heard >= offsetMs;
-      const quiet = heard === lastHeard;
-      lastHeard = heard;
-      if ((caughtUp && quiet) || Date.now() - startedAt >= maxMs) {
-        this.handlers.onDelegation?.({
-          id,
-          offsetMs,
-          request: this.ledger.takeUserRequest(),
-          context: this.ledger.recent(),
-        });
-        return;
-      }
-      this.later(check, settleMs);
-    };
-    this.later(check, settleMs);
+    settleDelegation({
+      ledger: this.ledger,
+      settleMs: this.options.settleMs ?? SETTLE_MS,
+      maxSettleMs: this.options.maxSettleMs ?? MAX_SETTLE_MS,
+      isLive: () => this.state === 'live',
+      later: (fn, ms) => this.later(fn, ms),
+      deliver: (delegation) => this.handlers.onDelegation?.(delegation),
+    }, id, offsetMs);
   }
 
   private control(type: Parameters<typeof controlFrame>[0]): void {
@@ -273,8 +286,11 @@ export class LiveSession {
 
   private onSocketClosed(): void {
     this.clearTimers();
+    this.commentary.closeAll();
     this.closedWaiter?.();
-    if (this.state === 'closing' || this.state === 'closed') return;
+    if (this.state === 'closing' || this.state === 'closed' || this.state === 'error') return;
+    this.terminal = true;
+    this.startError = new Error('The voice connection was closed.');
     this.setState('error');
     this.handlers.onError?.({ code: 'connection_lost', message: 'The voice connection was lost.', fatal: true });
   }

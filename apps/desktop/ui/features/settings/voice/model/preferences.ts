@@ -27,7 +27,7 @@ export function talkKeycaps(talkKeys: TalkKeys): ReadonlyArray<{ symbol: string;
 
 /** The name shown for a voice. An unknown voice is never shown by its provider name. */
 export function voiceName(voice: string): string {
-  return characterName(voice) ?? 'Another voice';
+  return Object.hasOwn(VOICE_CHARACTERS, voice) ? VOICE_CHARACTERS[voice]?.name ?? 'Another voice' : 'Another voice';
 }
 
 /** A few words on how a voice sounds. */
@@ -35,9 +35,9 @@ export function voiceTrait(voice: string): string {
   return Object.hasOwn(VOICE_CHARACTERS, voice) ? VOICE_CHARACTERS[voice]?.trait ?? '' : '';
 }
 
-/** The name of the voice in use: the one saved, else the default. The same name the voice answers to on a call. */
+/** Spoken identity stays Baymax when the person chooses a different sound. */
 export function activeVoiceName(saved: string | null): string {
-  return voiceName(saved ?? DEFAULT_VOICE);
+  return characterName(saved) ?? 'Baymax';
 }
 
 /** The same preferences with some fields changed. */

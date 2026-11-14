@@ -35,7 +35,7 @@ test('a request becomes work for the desktop, and its result is spoken to that r
   // The service refuses an append addressed to a function-calling delegation, so these are about the call.
   assert.deepEqual(frames.slice(2).map((f) => [f.type, f.delegation_id, f.content]), [
     ['session.thinking.append', null, 'Reading the folder.'],
-    ['session.commentary.append', null, 'Update on the work you started: There are 12 files. See src/index.ts.'],
+    ['session.commentary.append', null, 'There are 12 files. See src/index.ts.'],
   ]);
   await input.stop();
 });
@@ -277,7 +277,7 @@ test('a result that arrives while the person is talking is held, and told once t
   await finishAcknowledgement(socket);
   assert.deepEqual(
     controlFrames(socket).filter((f) => String(f.type).endsWith('.append')).map((f) => [f.type, f.content]),
-    [['session.commentary.append', 'Update on the work you started: There are twelve files.']],
+    [['session.commentary.append', 'There are twelve files.']],
     'the result is told, once; progress that went stale is not',
   );
   await input.stop();

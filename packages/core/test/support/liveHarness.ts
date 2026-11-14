@@ -101,12 +101,14 @@ export interface Switchboard {
   failNext(n: number): void;
   /** Seconds of voice the service reports when a call ends. */
   usageSeconds: number;
+  /** Whether the service answers each update; a test turns it off to answer (or refuse) one itself. */
+  acknowledgeUpdates: boolean;
 }
 
 /** Hands out sockets that open, say `session.started`, and answer `session.close` like the service. */
 export function switchboard(): Switchboard {
   const board: Switchboard = {
-    sockets: [], urls: [], usageSeconds: 7,
+    sockets: [], urls: [], usageSeconds: 7, acknowledgeUpdates: true,
     dials: () => board.urls.length,
     failNext(n) { failures = n; },
     factory(url) {
@@ -116,7 +118,13 @@ export function switchboard(): Switchboard {
       const send = socket.send.bind(socket);
       socket.send = (data: string) => {
         send(data);
-        if (JSON.parse(data).type === 'session.close') {
+        const frame = JSON.parse(data) as { type: string; event_id?: string };
+        // The service acknowledges every spoken or background update, as the API does.
+        const appended = /^session\.(thinking|commentary|instructions)\.append$/.exec(frame.type);
+        if (appended && board.acknowledgeUpdates) {
+          setTimeout(() => socket.emit({ type: `session.${appended[1]}.appended`, client_event_id: frame.event_id }), 1);
+        }
+        if (frame.type === 'session.close') {
           setTimeout(() => socket.emit({ type: 'session.closed', reason: 'close_requested', usage: { seconds: board.usageSeconds } }), 1);
         }
       };
@@ -135,9 +143,16 @@ export function switchboard(): Switchboard {
   return board;
 }
 
-/** Everything sent to the service on a socket, except raw audio. */
+/** Everything sent to the service on a socket, except raw audio and the speech signal (`speechFrames`). */
 export const controlFrames = (socket: FakeRealtimeSocket) =>
-  socket.sentFrames().filter((f) => f.type !== 'session.input_audio.append');
+  socket.sentFrames().filter((f) => f.type !== 'session.input_audio.append' && !isSpeechFrame(f));
+
+/** The client's voice-detector signal: when the person started and stopped speaking, in order. */
+export const speechFrames = (socket: FakeRealtimeSocket) =>
+  socket.sentFrames().filter(isSpeechFrame).map((f) => f.type === 'session.input_audio.speech_started');
+
+const isSpeechFrame = (f: { type?: unknown }): boolean =>
+  f.type === 'session.input_audio.speech_started' || f.type === 'session.input_audio.speech_stopped';
 
 export const audioFrames = (socket: FakeRealtimeSocket) =>
   socket.sentFrames().filter((f) => f.type === 'session.input_audio.append');

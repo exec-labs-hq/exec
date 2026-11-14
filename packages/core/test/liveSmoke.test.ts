@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveSession, type Delegation } from '../src/voice/live/LiveSession.js';
+import { LIVE_SERVICE_URL, LiveSession, type Delegation } from '../src/voice/live/LiveSession.js';
 import { LIVE_BYTES_PER_MS } from '../src/voice/live/protocol.js';
 
 const key = process.env.OPENAI_API_KEY;
@@ -33,6 +33,7 @@ test('a spoken request becomes a delegation with the words, and the result is sp
   let audioBytes = 0;
   let spoken = '';
   const session = new LiveSession({
+    url: LIVE_SERVICE_URL, model: 'gpt-live-1',
     instructions: 'Be concise. Delegate anything about files or the computer to the backend.',
     voice: 'marin',
     authorization: async () => key as string,
@@ -62,7 +63,7 @@ test('a spoken request becomes a delegation with the words, and the result is sp
   assert.ok(delegation.id.length > 0);
 
   session.append('thinking', delegation.id, '');
-  session.append('commentary', delegation.id, 'I looked in the project folder. It has twelve files.');
+  void session.speak(delegation.id, 'I looked in the project folder. It has twelve files.');
   await new Promise((r) => setTimeout(r, 7_000));
   assert.match(spoken.toLowerCase(), /twelve|12/, `the result was not spoken: ${spoken}`);
   assert.ok(audioBytes > 0, 'no audio came back');

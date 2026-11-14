@@ -23,6 +23,7 @@ import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/
 import { encodeVoiceInputMessage, type HostToVoiceInput, type VoiceInputToHost } from './protocol.js';
 import { VoxAccessTokenHolder } from './accessToken.js';
 import { createDictationSession } from './dictationSession.js';
+import { resolveBinding } from './binding.js';
 import { createLiveBinding, movesCallInPlace } from './liveBinding.js';
 import { snapshotState } from './snapshotState.js';
 import { createHostRuntime } from './bootRuntime.js';
@@ -109,12 +110,11 @@ async function bindConversation(
 ): Promise<void> {
   if (state.shuttingDown) return;
   const previous = state.voiceBinding;
-  const binding: VoiceBinding = {
-    conversationId,
-    model: nonEmpty(requestedModel) ?? previous?.model ?? active.cfg.realtimeModel,
-    voice: nonEmpty(requestedVoice) ?? previous?.voice ?? active.cfg.realtimeVoice,
-    spokenReplies: spokenReplies ?? previous?.spokenReplies ?? false,
-  };
+  const binding = resolveBinding(
+    previous,
+    { conversationId, model: requestedModel, voice: requestedVoice, spokenReplies },
+    { model: active.cfg.realtimeModel, voice: active.cfg.realtimeVoice },
+  );
   // Moving to another chat, or to none, while a spoken call is up must not hang up on the person.
   // Only the chat the call is recorded against changes; the call, its voice and its settings stay.
   const sameLiveSettings = state.liveInput !== null && previous !== null
@@ -158,7 +158,6 @@ async function bindConversation(
     cfg: active.cfg,
     noiseReduction: active.noiseReduction,
     model: binding.model,
-    voice: binding.voice,
     target: dictationTarget,
     isTarget: () => state.voiceBinding?.conversationId === dictationTarget,
     send,
@@ -287,11 +286,6 @@ async function shutdown(active: Runtime): Promise<void> {
 
 /** Shown with a "Try again" action; the desktop recognises this exact sentence. */
 const VOICE_UNAVAILABLE = "Voice isn't available right now. You can keep using text.";
-
-function nonEmpty(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
-}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
