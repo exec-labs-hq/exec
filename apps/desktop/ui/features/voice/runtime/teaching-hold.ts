@@ -6,6 +6,8 @@ export interface TeachingPort {
   begin(conversationId: string, requestId: string): Promise<void>;
   /** Authorizes lessons authored by `turnId` during `requestId`. */
   allowTurn?(conversationId: string, requestId: string, turnId: string): void;
+  /** Notes that `requestId` produced a `<lesson>`, so `settled` waits boundedly for it to mount. */
+  expectLesson?(conversationId: string, requestId: string): void;
   /** Winds up lessons of `turnId` once its turn ends so nothing further is awaited. */
   closeTurn?(conversationId: string, turnId: string): void;
   /** Resolves when no lesson of the conversation is being spoken. */

@@ -248,15 +248,25 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson, openW
   const { sessionId, submit } = admission;
   const said = speakable(report);
   let lessonOpen: Promise<void> | null = null;
-  const lesson = onLesson ? () => { lessonOpen ??= waitForLessonOpen(() => onLesson(sessionId), openWaitMs); } : undefined;
+  const openLesson = onLesson ? () => { lessonOpen ??= waitForLessonOpen(() => onLesson(sessionId), openWaitMs); } : undefined;
   if (!teaching) {
-    await runDelegatedTurn({ sessionId, submit, report: said, onLesson: lesson });
+    await runDelegatedTurn({ sessionId, submit, report: said, onLesson: openLesson });
     return;
   }
   const requestId = crypto.randomUUID();
   let authoredTurnId: string | null = null;
   // If a lesson cannot be set up the request still runs, as plain work.
   const granted = await teaching.begin(sessionId, requestId).then(() => true, () => false);
+  let lessonExpected = false;
+  const lesson = onLesson
+    ? () => {
+        if (!lessonExpected) {
+          lessonExpected = true;
+          if (granted) teaching.expectLesson?.(sessionId, requestId);
+        }
+        openLesson?.();
+      }
+    : undefined;
   const held = holdWhileTeaching(
     said,
     { settled: async (id) => { if (lessonOpen) await lessonOpen; await teaching.settled(id); } },

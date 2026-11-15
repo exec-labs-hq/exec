@@ -5,7 +5,8 @@ import { NarrationLines } from './narration-lines.js';
 
 /** Most lessons kept at once. Past it the oldest is stopped and forgotten. */
 const MAX_LESSONS = 16;
-
+/** Bounded wait after `onLesson` for transcript item hydration and `<Lesson>` mount. */
+export const LESSON_MOUNT_WAIT_MS = 2_500;
 /** Encodes `(stateKey, elementPath)` without `/` collisions while keeping `turn:item#0/0` readable. */
 export const encodeLessonKey = (stateKey: string, elementPath: string): string =>
   `${stateKey.replaceAll('%', '%25').replaceAll('/', '%2F')}${elementPath}`;
@@ -28,11 +29,20 @@ interface Lesson {
   unsubscribe: () => void;
 }
 
+interface MountWaiter {
+  promise: Promise<void>;
+  clear: () => void;
+}
+
 interface ConversationEligibility {
   /** Open spoken request ids (`size` is the open request count). */
   openRequests: Set<string>;
   /** Allowed authoring turn ids mapped to the open request ids keeping them eligible. */
   allowedTurns: Map<string, Set<string>>;
+  /** Turns whose agent stream has ended; applied once their conductor receives its scenes. */
+  closedTurns: Set<string>;
+  /** Requests that announced a `<lesson>` and are waiting boundedly for its first `update()`. */
+  awaitingMount: Map<string, MountWaiter>;
 }
 
 /**
@@ -65,7 +75,7 @@ export class LessonVoice {
   begin(conversationId: string, requestId: string): Promise<void> {
     let state = this.conversations.get(conversationId);
     if (!state) {
-      state = { openRequests: new Set(), allowedTurns: new Map() };
+      state = { openRequests: new Set(), allowedTurns: new Map(), closedTurns: new Set(), awaitingMount: new Map() };
       this.conversations.set(conversationId, state);
     }
     state.openRequests.add(requestId);
@@ -84,6 +94,28 @@ export class LessonVoice {
     owners.add(requestId);
   }
 
+  /** Waits boundedly in `settled` for a lesson of `requestId` to mount and push its first scenes. */
+  expectLesson(conversationId: string, requestId: string, mountWaitMs = LESSON_MOUNT_WAIT_MS): void {
+    const state = this.conversations.get(conversationId);
+    if (!state || !state.openRequests.has(requestId) || state.awaitingMount.has(requestId)) return;
+    const alreadyReady = [...this.lessons.values()].some(
+      (lesson) =>
+        lesson.conversationId === conversationId &&
+        lesson.turnId !== null &&
+        state.allowedTurns.get(lesson.turnId)?.has(requestId) &&
+        (lesson.conductor.getState().total > 0 || lesson.conductor.idle),
+    );
+    if (alreadyReady) return;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const clear = (): void => {
+      clearTimeout(timer);
+      state.awaitingMount.delete(requestId);
+      resolve();
+    };
+    const timer = setTimeout(clear, mountWaitMs);
+    state.awaitingMount.set(requestId, { promise, clear });
+  }
+
   /**
    * The conductor for the lesson under `key`, or null when it is not to be spoken. A lesson already
    * being conducted keeps its conductor across live-to-settled handoffs and tab switches.
@@ -96,7 +128,17 @@ export class LessonVoice {
     const state = this.conversations.get(conversationId);
     if (!turnId || !state || state.openRequests.size === 0 || !state.allowedTurns.has(turnId)) return null;
     const conductor = new LessonConductor(key, this.ports, this.lines);
-    const unsubscribe = conductor.subscribe(() => this.refresh());
+    const unsubscribe = conductor.subscribe(() => {
+      const ready = conductor.getState().total > 0 || conductor.idle;
+      if (ready) {
+        const current = this.conversations.get(conversationId);
+        if (!conductor.idle && current?.closedTurns.has(turnId) && conductor.getState().total > 0) conductor.close();
+        for (const reqId of current?.allowedTurns.get(turnId) ?? []) {
+          current?.awaitingMount.get(reqId)?.clear();
+        }
+      }
+      this.refresh();
+    });
     this.lessons.set(key, { conversationId, turnId, conductor, unsubscribe });
     while (this.lessons.size > MAX_LESSONS) {
       const idleEntry = [...this.lessons.entries()].find(([, lesson]) => lesson.conductor.idle);
@@ -111,13 +153,22 @@ export class LessonVoice {
 
   /** Winds up lessons authored by `turnId` so `settled` resolves once their queued lines finish. */
   closeTurn(conversationId: string, turnId: string): void {
+    this.conversations.get(conversationId)?.closedTurns.add(turnId);
     for (const lesson of this.lessons.values()) {
-      if (lesson.conversationId === conversationId && lesson.turnId === turnId) lesson.conductor.close();
+      if (lesson.conversationId === conversationId && lesson.turnId === turnId && lesson.conductor.getState().total > 0) {
+        lesson.conductor.close();
+      }
     }
   }
 
   /** Resolves when no lesson of `conversationId` is being spoken, so a result can be said. */
   async settled(conversationId: string): Promise<void> {
+    const state = this.conversations.get(conversationId);
+    const mounts = [...(state?.awaitingMount.values() ?? [])].map((waiter) => waiter.promise);
+    if (mounts.length > 0) await Promise.all(mounts);
+    for (const lesson of this.inConversation(conversationId)) {
+      if (lesson.turnId !== null && state?.closedTurns.has(lesson.turnId)) lesson.conductor.close();
+    }
     await Promise.all(this.inConversation(conversationId).map((lesson) => lesson.conductor.settled()));
   }
 
@@ -126,11 +177,15 @@ export class LessonVoice {
     const state = this.conversations.get(conversationId);
     if (state) {
       state.openRequests.delete(requestId);
+      state.awaitingMount.get(requestId)?.clear();
       for (const [turnId, owners] of state.allowedTurns) {
         owners.delete(requestId);
         if (owners.size === 0) {
           state.allowedTurns.delete(turnId);
-          this.closeTurn(conversationId, turnId);
+          state.closedTurns.delete(turnId);
+          for (const lesson of this.lessons.values()) {
+            if (lesson.conversationId === conversationId && lesson.turnId === turnId) lesson.conductor.close();
+          }
         }
       }
       if (state.openRequests.size === 0 && state.allowedTurns.size === 0) {
@@ -142,6 +197,9 @@ export class LessonVoice {
 
   /** Stop every lesson, cutting the voice off when `cutVoice` is set. */
   stopAll(cutVoice = true): void {
+    for (const state of this.conversations.values()) {
+      for (const waiter of state.awaitingMount.values()) waiter.clear();
+    }
     this.conversations.clear();
     for (const { conductor } of this.lessons.values()) conductor.stop(cutVoice);
   }

@@ -63,6 +63,9 @@ export function useLessonVoice(callLive: boolean) {
     allowTurn: (id: string, requestId: string, turnId: string) => {
       lessonVoice.allowTurn(id, requestId, turnId);
     },
+    expectLesson: (id: string, requestId: string) => {
+      lessonVoice.expectLesson(id, requestId);
+    },
     closeTurn: (id: string, turnId: string) => {
       lessonVoice.closeTurn(id, turnId);
     },

@@ -96,6 +96,7 @@ export class LessonConductor {
 
   /** No more scenes will come, whatever the text says (the turn is over). */
   close(): void {
+    if (this.closed) return;
     this.closed = true;
     this.release();
   }
