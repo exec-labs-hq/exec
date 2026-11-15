@@ -30,7 +30,7 @@ describe('agent instructions', () => {
   test('every function the instructions list exists', () => {
     const line = text.split('\n').find((candidate) => candidate.startsWith('Functions:'))!;
     const names = [...line.matchAll(/\b([a-zA-Z]+)(?=[( ])/g)].map((match) => match[1]!).filter((name) => name !== 'Functions');
-    for (const name of ['round', 'floor', 'ceil', 'abs', 'clamp', 'min', 'max', 'sum', 'avg', 'len', 'range', 'join', 'includes', 'pluck', 'sortBy', 'filterBy', 'upper', 'lower', 'fixed', 'number', 'money', 'percent']) {
+    for (const name of ['round', 'floor', 'ceil', 'abs', 'pow', 'sqrt', 'clamp', 'min', 'max', 'sum', 'avg', 'len', 'range', 'join', 'includes', 'pluck', 'sortBy', 'filterBy', 'upper', 'lower', 'fixed', 'number', 'money', 'percent']) {
       expect(names, name).toContain(name);
       expect(Object.keys(BUILTINS), name).toContain(name);
     }

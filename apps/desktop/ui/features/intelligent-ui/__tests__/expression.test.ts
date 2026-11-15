@@ -13,6 +13,11 @@ describe('expressions', () => {
     expect(run('10 - 4 - 3')).toBe(3);
     expect(run('2 * 3 % 4')).toBe(2);
     expect(run('-2 + 5')).toBe(3);
+    expect(run('2 ** 3 ** 2')).toBe(512);
+    expect(run('2 * 3 ** 2')).toBe(18);
+    expect(run('pow(2, 10) + sqrt(81)')).toBe(1033);
+    // The loan formula an agent writes for a payment.
+    expect(run('round(20000 * r / (1 - (1 + r) ** (0 - 60)), 2)', { r: 0.005 })).toBe(386.66);
   });
 
   test('read state, members and indexes', () => {

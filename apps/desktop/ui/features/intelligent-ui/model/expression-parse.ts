@@ -6,7 +6,7 @@ const MAX_DEPTH = 32;
 
 type Token = { t: 'num' | 'str' | 'id' | 'p'; v: string };
 
-const PUNCT = ['===', '!==', '&&', '||', '==', '!=', '<=', '>=', '??'];
+const PUNCT = ['===', '!==', '&&', '||', '==', '!=', '<=', '>=', '??', '**'];
 const SINGLE = '+-*/%<>!?:,.()[]{}';
 const ESCAPES: Record<string, string> = { n: '\n', t: '\t' };
 
@@ -44,7 +44,7 @@ function tokenize(src: string): Token[] {
 /** Binding power per binary operator. `===` and `!==` are accepted as spellings of `==` and `!=`. */
 const POWER: Record<string, number> = {
   '??': 1, '||': 2, '&&': 3, '==': 4, '!=': 4, '===': 4, '!==': 4,
-  '<': 5, '<=': 5, '>': 5, '>=': 5, '+': 6, '-': 6, '*': 7, '/': 7, '%': 7,
+  '<': 5, '<=': 5, '>': 5, '>=': 5, '+': 6, '-': 6, '*': 7, '/': 7, '%': 7, '**': 8,
 };
 const CANONICAL: Record<string, BinaryOp> = { '===': '==', '!==': '!=' };
 
@@ -90,7 +90,8 @@ class ExpressionParser {
       const power = token?.t === 'p' ? POWER[token.v] : undefined;
       if (!token || power === undefined || power <= min) return left;
       this.pos += 1;
-      const right = this.binary(power);
+      // `**` binds to the right: 2 ** 3 ** 2 is 2 ** 9.
+      const right = this.binary(token.v === '**' ? power - 1 : power);
       left = { k: 'bin', op: CANONICAL[token.v] ?? (token.v as BinaryOp), l: left, r: right };
     }
   }

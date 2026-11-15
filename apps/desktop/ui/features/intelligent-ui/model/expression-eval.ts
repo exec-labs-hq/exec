@@ -27,7 +27,7 @@ function binary(op: Exclude<BinaryOp, '&&' | '||' | '??'>, l: UiValue, r: UiValu
     }
     default: {
       const [a, b] = numbersOf(op, l, r);
-      return op === '-' ? a - b : op === '*' ? a * b : op === '/' ? a / b : a % b;
+      return op === '-' ? a - b : op === '*' ? a * b : op === '/' ? a / b : op === '**' ? a ** b : a % b;
     }
   }
 }

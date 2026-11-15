@@ -1,7 +1,7 @@
 /** A value the view language can hold. Always JSON-shaped, so it can never carry a function or a prototype. */
 export type UiValue = string | number | boolean | null | UiValue[] | { [key: string]: UiValue };
 
-export type BinaryOp = '+' | '-' | '*' | '/' | '%' | '<' | '<=' | '>' | '>=' | '==' | '!=' | '&&' | '||' | '??';
+export type BinaryOp = '+' | '-' | '*' | '/' | '%' | '**' | '<' | '<=' | '>' | '>=' | '==' | '!=' | '&&' | '||' | '??';
 
 export type Expr =
   | { k: 'lit'; v: UiValue }
