@@ -108,8 +108,14 @@ export function TextField({ props }: { props: Props }): React.JSX.Element {
   const id = useId();
   const name = text(props.bind);
   const numeric = props.type === 'number';
+  const shown = display(props.value);
   // A number field keeps what is typed, so "-" or "1." can exist on the way to a number.
-  const [draft, setDraft] = useState(() => display(props.value));
+  const [draft, setDraft] = useState(shown);
+  const [seen, setSeen] = useState(props.value);
+  if (seen !== props.value) {
+    setSeen(props.value);
+    if (!numeric || draft.trim() === '' || Number(draft) !== props.value) setDraft(shown);
+  }
   const change = (raw: string): void => {
     setDraft(raw);
     if (!numeric) { set(name, raw); return; }
@@ -119,7 +125,7 @@ export function TextField({ props }: { props: Props }): React.JSX.Element {
   return (
     <Field label={text(props.label)} id={id}>
       <input
-        id={id} className={FIELD} type={numeric ? 'number' : 'text'} value={draft} placeholder={text(props.placeholder) || undefined}
+        id={id} className={FIELD} type={numeric ? 'number' : 'text'} value={numeric ? draft : shown} placeholder={text(props.placeholder) || undefined}
         min={typeof props.min === 'number' ? props.min : undefined} max={typeof props.max === 'number' ? props.max : undefined}
         onChange={(event) => change(event.target.value)} maxLength={numeric ? undefined : 500}
       />

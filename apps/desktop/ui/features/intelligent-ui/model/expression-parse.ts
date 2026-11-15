@@ -100,7 +100,8 @@ class ExpressionParser {
     if (this.isPunct('!') || this.isPunct('-')) {
       const op = this.tokens[this.pos]!.v as '!' | '-';
       this.pos += 1;
-      return this.nested(() => ({ k: 'un', op, arg: this.unary() }));
+      // Mathematical precedence: `-x ** 2` parses as `-(x ** 2)` while `2 ** -3` still parses `-3`.
+      return this.nested(() => ({ k: 'un', op, arg: op === '-' ? this.binary(7) : this.unary() }));
     }
     return this.postfix(this.primary());
   }

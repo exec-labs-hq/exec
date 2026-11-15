@@ -7,7 +7,7 @@ const MAX_RANGE = 1_000;
 const MAX_DIGITS = 10;
 
 function num(value: UiValue | undefined, fn: string): number {
-  if (typeof value !== 'number' || Number.isNaN(value)) throw new UiExprError(`${fn} needs a number`);
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new UiExprError(`${fn} needs a number`);
   return value;
 }
 
@@ -23,7 +23,7 @@ function numbers(args: UiValue[], fn: string): number[] {
 }
 
 const digits = (value: UiValue | undefined, fallback: number): number =>
-  typeof value === 'number' ? Math.min(MAX_DIGITS, Math.max(0, Math.trunc(value))) : fallback;
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(MAX_DIGITS, Math.max(0, Math.trunc(value))) : fallback;
 
 function formatNumber(value: number, options: Intl.NumberFormatOptions): string {
   try {
@@ -35,7 +35,9 @@ function formatNumber(value: number, options: Intl.NumberFormatOptions): string 
 
 function shift(value: number, places: number, mode: 'round' | 'floor' | 'ceil'): number {
   const factor = 10 ** places;
-  return Math[mode](value * factor) / factor;
+  const scaled = value * factor;
+  if (!Number.isFinite(scaled)) return value;
+  return Math[mode](scaled) / factor;
 }
 
 function sortRows(rows: UiValue, key: UiValue, direction: UiValue): UiValue[] {
@@ -59,8 +61,8 @@ export const BUILTINS: Readonly<Record<string, Builtin>> = Object.assign(Object.
   pow: (x: UiValue, y: UiValue) => num(x, 'pow') ** num(y, 'pow'),
   sqrt: (x: UiValue) => Math.sqrt(num(x, 'sqrt')),
   clamp: (x: UiValue, lo: UiValue, hi: UiValue) => Math.min(num(hi, 'clamp'), Math.max(num(lo, 'clamp'), num(x, 'clamp'))),
-  min: (...args: UiValue[]) => Math.min(...numbers(args, 'min')),
-  max: (...args: UiValue[]) => Math.max(...numbers(args, 'max')),
+  min: (...args: UiValue[]) => { const values = numbers(args, 'min'); return values.length === 0 ? 0 : Math.min(...values); },
+  max: (...args: UiValue[]) => { const values = numbers(args, 'max'); return values.length === 0 ? 0 : Math.max(...values); },
   sum: (...args: UiValue[]) => numbers(args, 'sum').reduce((total, value) => total + value, 0),
   avg: (...args: UiValue[]) => {
     const values = numbers(args, 'avg');

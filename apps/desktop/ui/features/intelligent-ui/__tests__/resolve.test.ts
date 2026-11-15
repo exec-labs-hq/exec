@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { buildChart } from '../model/chart.js';
+import { axisTicks, buildChart } from '../model/chart.js';
 import { parseMarkup } from '../model/markup-parse.js';
 import { initialState, mergeState, resolveView, type ViewElement } from '../model/resolve.js';
 
@@ -133,5 +133,17 @@ describe('chart model', () => {
     expect(buildChart(data, 'm', 3)).toBeNull();
     expect(buildChart([1, 2], 'm', 'a')).toBeNull();
     expect(buildChart([{ m: 'x', a: 0 }], 'm', 'a')?.ticks).toEqual([0, 1]);
+  });
+
+  test('keeps ticks finite for subnormal and near-max domains and deduplicates series names', () => {
+    const tiny = axisTicks(0, Number.MIN_VALUE);
+    expect(tiny.ticks.length).toBeGreaterThanOrEqual(2);
+    expect(Number.isFinite(tiny.lo) && Number.isFinite(tiny.hi) && tiny.hi > tiny.lo).toBe(true);
+
+    const huge = axisTicks(-1e308, 1e308);
+    expect(Number.isFinite(huge.lo) && Number.isFinite(huge.hi) && huge.hi > huge.lo).toBe(true);
+    expect(huge.ticks.every(Number.isFinite)).toBe(true);
+
+    expect(buildChart(data, 'm', ['a', 'a'])?.series.map((s) => s.name)).toEqual(['a']);
   });
 });

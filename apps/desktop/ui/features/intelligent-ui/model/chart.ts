@@ -29,17 +29,22 @@ function niceStep(raw: number): number {
 export function axisTicks(min: number, max: number): { ticks: number[]; lo: number; hi: number } {
   const low = Math.min(0, min);
   const high = Math.max(0, max);
-  if (high === low) return { ticks: [0, 1], lo: 0, hi: 1 };
-  const step = niceStep((high - low) / TARGET_TICKS);
+  const span = high - low;
+  if (span < 1e-300) return low < 0 ? { ticks: [-1, 0], lo: -1, hi: 0 } : { ticks: [0, 1], lo: 0, hi: 1 };
+  if (!Number.isFinite(span)) return { ticks: [...new Set([low, 0, high])], lo: low, hi: high };
+  const step = niceStep(span / TARGET_TICKS);
   const lo = Math.floor(low / step) * step;
   const hi = Math.ceil(high / step) * step;
+  if (!Number.isFinite(step) || step <= 0 || !Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+    return { ticks: [...new Set([low, 0, high])], lo: low, hi: high };
+  }
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => Number((lo + i * step).toPrecision(12)));
   return { ticks, lo, hi };
 }
 
 /** Reads rows of data into plottable series. `y` is one field name or a list of them. Null when nothing can be drawn. */
 export function buildChart(data: readonly UiValue[], x: string, y: UiValue): ChartModel | null {
-  const fields = (isList(y) ? y : [y]).filter((field): field is string => typeof field === 'string').slice(0, MAX_SERIES);
+  const fields = [...new Set((isList(y) ? y : [y]).filter((field): field is string => typeof field === 'string'))].slice(0, MAX_SERIES);
   const rows = data.slice(0, MAX_CATEGORIES).filter((row) => asRecord(row) !== null);
   if (fields.length === 0 || rows.length === 0) return null;
   const series = fields.map((name) => ({

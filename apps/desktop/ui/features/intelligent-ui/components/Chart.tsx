@@ -21,7 +21,8 @@ export function Chart({ props }: { props: Props }): React.JSX.Element | null {
   const prefix = text(props.prefix);
   const suffix = text(props.suffix);
   const height = Math.min(320, Math.max(96, numberOr(props.height, 176)));
-  const percent = (value: number): number => ((value - lo) / (hi - lo)) * 100;
+  const halfSpan = hi / 2 - lo / 2 || 0.5;
+  const percent = (value: number): number => ((value / 2 - lo / 2) / halfSpan) * 100;
   const line = props.type === 'line';
   const labelEvery = Math.ceil(categories.length / MAX_LABELS);
   const at = (index: number): number => ((index + 0.5) / categories.length) * 100;
@@ -56,7 +57,7 @@ export function Chart({ props }: { props: Props }): React.JSX.Element | null {
                       const value = entry.values[i] ?? 0;
                       return (
                         <div key={entry.name} className="relative flex-1" title={`${category}: ${prefix}${value}${suffix}`}>
-                          <div className={`absolute inset-x-0 rounded-t-compact-control bg-current ${SERIES_COLOR[s]}`} style={{ bottom: `${percent(Math.min(value, 0))}%`, height: `${(Math.abs(value) / (hi - lo)) * 100}%` }} />
+                          <div className={`absolute inset-x-0 rounded-t-compact-control bg-current ${SERIES_COLOR[s]}`} style={{ bottom: `${percent(Math.min(value, 0))}%`, height: `${(Math.abs(value / 2) / halfSpan) * 100}%` }} />
                         </div>
                       );
                     })}

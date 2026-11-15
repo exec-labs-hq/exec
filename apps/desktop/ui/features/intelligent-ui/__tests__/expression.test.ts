@@ -16,6 +16,11 @@ describe('expressions', () => {
     expect(run('-2 + 5')).toBe(3);
     expect(run('2 ** 3 ** 2')).toBe(512);
     expect(run('2 * 3 ** 2')).toBe(18);
+    expect(run('-2 ** 2')).toBe(-4);
+    expect(run('(-2) ** 2')).toBe(4);
+    expect(run('-x ** 2', { x: 3 })).toBe(-9);
+    expect(run('2 ** -3')).toBe(0.125);
+    expect(run('--2')).toBe(2);
     expect(run('pow(2, 10) + sqrt(81)')).toBe(1033);
     // The loan formula an agent writes for a payment.
     expect(run('round(20000 * r / (1 - (1 + r) ** (0 - 60)), 2)', { r: 0.005 })).toBe(386.66);
@@ -64,6 +69,17 @@ describe('expressions', () => {
     expect(run('percent(0.256)')).toMatch(/26\s?%/);
     expect(run('money(1234.5, "USD")')).toMatch(/1,234\.50/);
     expect(run('money(232, "USD")')).toMatch(/^\$232$/);
+  });
+
+  test('rejects non-finite numbers and keeps empty min/max and large rounding finite', () => {
+    expect(() => run('money(1 / 0, "USD")')).toThrow(/needs a number/);
+    expect(() => run('percent(1 / 0)')).toThrow(/needs a number/);
+    expect(() => run('range(-1 / 0, 0)')).toThrow(/needs a number/);
+    expect(run('round(5.6, 0 / 0)')).toBe(6);
+    expect(run('round(v, 2)', { v: 1e308 })).toBe(1e308);
+    expect(run('min([])')).toBe(0);
+    expect(run('max([])')).toBe(0);
+    expect(run('money(min([]), "USD")')).toMatch(/^\$0$/);
   });
 
   test('cannot reach globals, prototypes or constructors', () => {

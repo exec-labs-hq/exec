@@ -212,4 +212,23 @@ describe('IntelligentUiBlock', () => {
     expect(slider().value).toBe('30');
     expect(host.textContent).toContain('30 seats');
   });
+
+  test('keeps text and number fields in sync when another input updates the same bound state, and renders finite extreme charts', async () => {
+    await mount(`{@state amount = 100}{@state note = "hi"}
+<slider label="Amount" min={0} max={1000} bind="amount"/>
+<input label="Exact" type="number" bind="amount"/>
+<choice label="Preset" options={["hi", "bye"]} bind="note"/>
+<input label="Note" bind="note"/>`);
+    await drag(450);
+    await act(async () => buttonByText('bye').click());
+    expect(host.querySelector<HTMLInputElement>('input[type="number"]')!.value).toBe('450');
+    expect(host.querySelector<HTMLInputElement>('input[type="text"]')!.value).toBe('bye');
+
+    await mount('<chart type="line" data={[{m: "a", v: 0 - pow(10, 308)}, {m: "b", v: pow(10, 308)}]} x="m" y={["v", "v"]}/>');
+    const points = host.querySelector('polyline')?.getAttribute('points') ?? '';
+    expect(points).not.toBe('');
+    expect(points).not.toContain('NaN');
+    expect(points).not.toContain('Infinity');
+    expect(host.querySelectorAll('polyline')).toHaveLength(1);
+  });
 });
