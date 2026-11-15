@@ -1,3 +1,6 @@
+import { parseMarkup } from './markup-parse.js';
+import { initialState, resolveView, type ViewElement } from './resolve.js';
+
 /** The info string that marks a fenced block as an interactive view. */
 export const INTELLIGENT_UI_FENCE = 'exec-ui';
 /** A view larger than this is shown as source instead of being interpreted. */
@@ -16,8 +19,24 @@ const closes = (line: string, marker: string): boolean => {
 
 export const hasIntelligentUi = (content: string): boolean => content.includes(INTELLIGENT_UI_FENCE);
 
-/** Whether a reply, even one still being written, has begun a lesson. */
-export const hasLesson = (content: string): boolean => hasIntelligentUi(content) && content.includes('<lesson');
+const LESSON_TAG = /<lesson[\s/>]/i;
+
+function containsLesson(elements: readonly ViewElement[]): boolean {
+  for (const element of elements) {
+    if (element.tag === 'lesson' || containsLesson(element.children)) return true;
+  }
+  return false;
+}
+
+/** Whether a reply, even one still being written, has begun a lesson view. */
+export function hasLesson(content: string): boolean {
+  if (!hasIntelligentUi(content) || !LESSON_TAG.test(content)) return false;
+  return splitMessage(content).some((segment) => {
+    if (segment.kind !== 'view' || segment.source.length > MAX_VIEW_SOURCE) return false;
+    const doc = parseMarkup(segment.source);
+    return containsLesson(resolveView(doc, initialState(doc).values).elements);
+  });
+}
 
 /** A reply with its views taken out, for a place that can only say it aloud. */
 export const withoutViews = (content: string): string => (

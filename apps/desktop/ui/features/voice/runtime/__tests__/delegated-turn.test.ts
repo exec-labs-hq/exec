@@ -184,3 +184,17 @@ test('an ordinary answer, a view that is not a lesson, or the word lesson in pro
   await done;
   expect(onLesson).not.toHaveBeenCalled();
 });
+
+test('discussing exec-ui and <lesson> in prose, foreign fences, or prefix tags never opens the Console, while <Lesson> does', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(delta('In `exec-ui`, use `<lesson title="T">` to teach.', 'prose'));
+  emit(delta('````markdown\n```exec-ui\n<lesson title="Example"></lesson>\n```\n````', 'example'));
+  emit(delta('```exec-ui\n<lessonnote title="Note"></lessonnote>\n```', 'prefix'));
+  expect(onLesson).not.toHaveBeenCalled();
+  emit(delta('```exec-ui\n<Lesson title="Real">', 'real'));
+  expect(onLesson).toHaveBeenCalledOnce();
+  emit(turn('completed'));
+  await done;
+});
