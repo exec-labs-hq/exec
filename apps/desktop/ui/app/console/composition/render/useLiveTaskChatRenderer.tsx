@@ -29,6 +29,8 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
     conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
     conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
   };
+  // A task chat has no tab to aim at: the task page owns the composer for its own conversation.
+  const onSendMessage = (text: string) => { conversation.postComposerSubmitRequest(text); };
   // The task's own thread is native's owner scope for every resource call. It is read for exactly this chat:
   // the loaded snapshot when it is this chat's, else the task summary's scope. Never derived from the chat id.
   const taskThreadIdFor = (conversationId: string): string | null => {
@@ -69,6 +71,7 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
       taskKnown={task !== null || snapshot !== undefined}
       conversationId={conversationId}
       onCompose={onCompose(conversationId)}
+      onSendMessage={onSendMessage}
       initialSnapshot={snapshot}
       resumeState={root.conversationResumeStates[conversationId]}
       worktreePath={workspace.activeThread?.worktreePath ?? null}

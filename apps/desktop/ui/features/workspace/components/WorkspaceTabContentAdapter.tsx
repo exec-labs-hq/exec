@@ -34,6 +34,8 @@ export interface WorkspaceTabContentAdapterProps {
   onCloseConversation?: (tabId: string) => void;
   onOpenConversation?: (conversationId: string) => void;
   onCompose?: (prompt: string) => void;
+  /** Sends text as the person's next message, for the interactive views an agent writes into a chat. */
+  onSendMessage?: (text: string) => void;
   onOpenOutput: (conversationId: string, output: WorkspaceOutputOpen) => void;
   workspaceFileLinks?: WorkspaceFileLinkPort;
   onConversationStateChange: (conversationId: string, state: string) => void;
@@ -85,6 +87,7 @@ export function WorkspaceTabContentAdapter({
   onCloseConversation,
   onOpenConversation,
   onCompose,
+  onSendMessage,
   onOpenOutput,
   workspaceFileLinks,
   onConversationStateChange,
@@ -134,6 +137,7 @@ export function WorkspaceTabContentAdapter({
         key={tab.sessionId}
         conversationId={tab.sessionId}
         onCompose={onCompose}
+        onSendMessage={onSendMessage}
         initialSnapshot={snapshots[tab.sessionId]}
         resumeState={resumeState}
         worktreePath={worktreePath}

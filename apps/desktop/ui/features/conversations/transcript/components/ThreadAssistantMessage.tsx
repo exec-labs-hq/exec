@@ -1,7 +1,9 @@
 import {
   createContext,
+  Fragment,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -11,6 +13,7 @@ import { ChevronRight } from 'lucide-react';
 import type { FileNode } from '../../../../entities/workspace/model/files.js';
 import { classifyWorkspaceLink } from '../../../../entities/workspace/model/workspace-link.js';
 import { openExternalUrl } from '../../../../platform/tauri/window.js';
+import { IntelligentUiBlock, hasIntelligentUi, splitMessage } from '../../../intelligent-ui/public.js';
 import { MarkdownMath } from '../../../workspace/documents/markdown/public.js';
 import type { ThreadAssistantMessageProps, WorkspaceFileLinkPort } from '../model/thread-primitives.js';
 import { completedChecklist } from '../model/completed-checklist.js';
@@ -73,26 +76,50 @@ function TranscriptMarkdownLink({ href, children }: { href: string; children: Re
   );
 }
 
+const renderMarkdown = (text: string, streaming: boolean): React.JSX.Element => (
+  <Markdown
+    density="default"
+    headingLevelStart={3}
+    isStreaming={streaming}
+    autolink="gfm"
+    contentWidth="100%"
+    contentAlign="center"
+    components={{ link: TranscriptMarkdownLink, math: MarkdownMath }}
+  >
+    {text}
+  </Markdown>
+);
+
 /** Visible assistant text only. This component deliberately has no hidden-reasoning API. */
 export function ThreadAssistantMessage({
   content,
   streaming = false,
+  messageKey,
   workspaceFileLinks,
 }: ThreadAssistantMessageProps): React.JSX.Element {
-  const result = completedChecklist(content, streaming);
-  const markdown = (
-    <Markdown
-      density="default"
-      headingLevelStart={3}
-      isStreaming={streaming}
-      autolink="gfm"
-      contentWidth="100%"
-      contentAlign="center"
-      components={{ link: TranscriptMarkdownLink, math: MarkdownMath }}
-    >
-      {result ?? content}
-    </Markdown>
-  );
+  // A reply can carry interactive views between its prose. Replies without one take the plain path.
+  const segments = useMemo(() => {
+    const split = hasIntelligentUi(content) ? splitMessage(content) : null;
+    return split?.some((segment) => segment.kind === 'view') ? split : null;
+  }, [content]);
+  const result = segments ? null : completedChecklist(content, streaming);
+  const markdown = segments ? (
+    <>
+      {segments.map((segment, index) => {
+        const last = index === segments.length - 1;
+        if (segment.kind === 'markdown') return <Fragment key={index}>{renderMarkdown(segment.text, streaming && last)}</Fragment>;
+        const ordinal = segments.slice(0, index).filter((earlier) => earlier.kind === 'view').length;
+        return (
+          <IntelligentUiBlock
+            key={index}
+            source={segment.source}
+            streaming={streaming && !segment.complete}
+            stateKey={messageKey ? `${messageKey}#${ordinal}` : null}
+          />
+        );
+      })}
+    </>
+  ) : renderMarkdown(result ?? content, streaming);
   return (
     <WorkspaceFileLinkContext.Provider value={workspaceFileLinks}>
       <div

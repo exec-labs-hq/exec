@@ -11,6 +11,9 @@ import type { PromptPastedTextAttachment } from '../attachments/public.js';
 import { useComposerDraftRequestSlot, type ComposerDraftRequestSlot } from './useComposerDraftRequestSlot.js';
 import { resolveComposerDraftContext } from '../model/draft-request.js';
 
+/** How long a submit request may wait for the composer before it is dropped. */
+const SUBMIT_REQUEST_TTL_MS = 5_000;
+
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
 type WorkspaceState = Omit<
   WorkspaceComposerDestinationStatePort,
@@ -55,6 +58,8 @@ export interface ComposerRuntime extends WorkspaceComposerDestination, ComposerD
   sendFailure: ComposerSendFailure | null;
   setComposerContext: Setter<ComposerContextItem[]>;
   setComposerSendFailure: Setter<ComposerSendFailure | null>;
+  /** Asks the composer to send `text` unless a draft is waiting. Dropped if the composer has not taken it in time. */
+  postComposerSubmitRequest: (text: string) => void;
   setComposerSubmitRequest: Setter<ComposerSubmitRequest | null>;
   setWorkspaceComposerFocusRequest: Setter<number>;
   submitRequest: ComposerSubmitRequest | null;
@@ -123,6 +128,14 @@ export function useComposerRuntime({ home, workspace, lifetimeKey }: UseComposer
   const onSubmitRequestHandled = useCallback((id: number) => {
     setComposerSubmitRequest((current) => current?.id === id ? null : current);
   }, []);
+  const nextSubmitId = useRef(0);
+  const postComposerSubmitRequest = useCallback((text: string) => {
+    nextSubmitId.current += 1;
+    const id = nextSubmitId.current;
+    setComposerSubmitRequest({ id, text, keepDraft: true });
+    // No composer may be mounted to take it. It must never wait and then send long after the click.
+    setTimeout(() => setComposerSubmitRequest((current) => current?.id === id ? null : current), SUBMIT_REQUEST_TTL_MS);
+  }, []);
 
   return {
     ...destination,
@@ -141,6 +154,7 @@ export function useComposerRuntime({ home, workspace, lifetimeKey }: UseComposer
     onSubmitRequestHandled,
     sendFailure: composerSendFailure,
     setComposerContext,
+    postComposerSubmitRequest,
     setComposerSendFailure,
     setComposerSubmitRequest,
     setWorkspaceComposerFocusRequest,

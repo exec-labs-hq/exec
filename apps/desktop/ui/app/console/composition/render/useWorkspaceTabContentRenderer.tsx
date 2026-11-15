@@ -71,6 +71,12 @@ export function useWorkspaceTabContentRenderer({
           conversation.postComposerDraftRequest({ targetTabId, text, replace: true });
           conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
         }}
+        onSendMessage={(text) => {
+          // Aim the composer at this chat before asking it to send, as Compose does for a draft.
+          conversation.promptDestination?.onSelectConversation();
+          conversation.activateWorkspaceTab(tab.id);
+          conversation.postComposerSubmitRequest(text);
+        }}
         tab={tab}
         isVisible={root.routeState.isLive}
         worktreePath={workspace.activeThread?.worktreePath ?? null}

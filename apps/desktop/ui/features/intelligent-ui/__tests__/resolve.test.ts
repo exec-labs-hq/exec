@@ -1,0 +1,104 @@
+import { describe, expect, test } from 'vitest';
+
+import { buildChart } from '../model/chart.js';
+import { parseMarkup } from '../model/markup-parse.js';
+import { initialState, mergeState, resolveView, type ViewElement } from '../model/resolve.js';
+
+const view = (source: string, overrides: Record<string, string | number | boolean | string[]> = {}) => {
+  const doc = parseMarkup(source);
+  const start = initialState(doc);
+  return resolveView(doc, mergeState(start.values, overrides));
+};
+const first = (elements: readonly ViewElement[]): ViewElement => elements[0]!;
+
+describe('resolveView', () => {
+  test('settles lets, state and interpolation into text', () => {
+    const resolved = view('{@state seats = 8}{@let price = seats * 29}<heading>${price}/mo</heading>');
+    expect(first(resolved.elements)).toMatchObject({ tag: 'heading', props: { content: '$232/mo' } });
+    expect(view('{@state seats = 8}{@let price = seats * 29}<heading>${price}</heading>', { seats: 9 }).elements[0]!.props.content).toBe('$261');
+  });
+
+  test('wraps bare text in a paragraph and merges text runs split by interpolation', () => {
+    const resolved = view('{@state n = 3}<card>You have {n} items. <badge>ok</badge> Done.</card>');
+    const card = first(resolved.elements);
+    expect(card.children.map((child) => [child.tag, child.props.content])).toEqual([
+      ['text', 'You have 3 items.'], ['badge', 'ok'], ['text', 'Done.'],
+    ]);
+  });
+
+  test('binds inputs to declared state only', () => {
+    const ok = view('{@state a = 5}<slider bind="a" min={0} max={10}/>');
+    expect(first(ok.elements).props).toMatchObject({ bind: 'a', value: 5, min: 0, max: 10 });
+    const bare = view('{@state a = 5}<slider bind=a min={0} max={10}/>');
+    expect(first(bare.elements).props.bind).toBe('a');
+    const unknown = view('<slider bind="nope" min={0} max={10}/>');
+    expect(unknown.elements).toEqual([]);
+    expect(unknown.diagnostics.map((d) => d.message)).toContain('slider is bound to unknown state');
+  });
+
+  test('drops elements that are unknown, miss a required prop, or fail an expression', () => {
+    const resolved = view('<script>x</script><stat label="A"/><stat label="B" value={1 + "a" - 1}/><stat label="C" value={3}/>');
+    expect(resolved.elements.map((element) => element.props.label)).toEqual(['C']);
+    expect(resolved.diagnostics.map((d) => d.message)).toEqual(expect.arrayContaining(['Unknown element script', 'stat needs value']));
+  });
+
+  test('validates prop kinds and ignores props the catalog does not list', () => {
+    const resolved = view('<text tone="rainbow" onclick="x()" size="sm">hi</text><progress value="42" max="abc"/>');
+    expect(first(resolved.elements).props).toEqual({ size: 'sm', content: 'hi' });
+    expect(resolved.elements[1]!.props).toEqual({ value: 42 });
+  });
+
+  test('follows if and each, with stable keys', () => {
+    const source = '{@state show = true}{@let rows = [{n: "a"}, {n: "b"}]}{#if show}{#each rows as r, i}<badge>{i}:{r.n}</badge>{/each}{:else}<text>hidden</text>{/if}';
+    const shown = view(source);
+    expect(shown.elements.map((element) => element.props.content)).toEqual(['0:a', '1:b']);
+    expect(new Set(shown.elements.map((element) => element.key)).size).toBe(2);
+    expect(view(source, { show: false }).elements.map((element) => element.props.content)).toEqual(['hidden']);
+  });
+
+  test('caps loops and the total number of elements', () => {
+    expect(view('{#each range(1000) as i}<badge>{i}</badge>{/each}').elements).toHaveLength(200);
+    const big = view('{#each range(200) as i}{#each range(200) as j}<badge>x</badge>{/each}{/each}');
+    expect(big.elements.length).toBeLessThanOrEqual(1500);
+    expect(big.diagnostics.some((d) => /too large/.test(d.message))).toBe(true);
+  });
+
+  test('keeps the layout stable while a later part is still being written', () => {
+    const source = '{@state a = 1}<stack><text>one</text><text>two</text></stack>';
+    const early = view(source.slice(0, source.indexOf('<text>two')));
+    const late = view(source);
+    expect(first(early.elements).children[0]!.key).toBe(first(late.elements).children[0]!.key);
+  });
+});
+
+describe('state', () => {
+  test('evaluates starts in order and reports a failing one without losing the rest', () => {
+    const start = initialState(parseMarkup('{@state a = 2}{@state b = a * 2}{@state c = nope}{@state d = [1]}'));
+    expect(start.values).toEqual({ a: 2, b: 4, d: [1] });
+    expect(start.diagnostics).toHaveLength(1);
+  });
+
+  test('keeps what the person changed only while it still fits the declaration', () => {
+    expect(mergeState({ a: 1, b: 'x', c: [1], d: true }, { a: 5, b: 7, c: [2], d: false, gone: 1 }))
+      .toEqual({ a: 5, b: 'x', c: [2], d: false });
+  });
+});
+
+describe('chart model', () => {
+  const data = [{ m: 'Jan', a: 10, b: 4 }, { m: 'Feb', a: 25, b: -3 }];
+  test('reads one or several series with ticks that include zero', () => {
+    const chart = buildChart(data, 'm', ['a', 'b'])!;
+    expect(chart.categories).toEqual(['Jan', 'Feb']);
+    expect(chart.series.map((series) => series.values)).toEqual([[10, 25], [4, -3]]);
+    expect(chart.ticks).toContain(0);
+    expect(chart.lo).toBeLessThanOrEqual(-3);
+    expect(chart.hi).toBeGreaterThanOrEqual(25);
+  });
+
+  test('draws nothing without usable data', () => {
+    expect(buildChart([], 'm', 'a')).toBeNull();
+    expect(buildChart(data, 'm', 3)).toBeNull();
+    expect(buildChart([1, 2], 'm', 'a')).toBeNull();
+    expect(buildChart([{ m: 'x', a: 0 }], 'm', 'a')?.ticks).toEqual([0, 1]);
+  });
+});

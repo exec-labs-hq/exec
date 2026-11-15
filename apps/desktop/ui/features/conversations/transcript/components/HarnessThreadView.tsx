@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+
+import { IntelligentUiHostContext } from '../../../intelligent-ui/public.js';
 import { surfaceBottomInset } from '../model/composer-clearance.js';
 import { hasCurrentPersistenceFault } from '../model/current-recovery.js';
 import type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
@@ -10,6 +13,18 @@ export type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 
 /** Canonical durable transcript surface for every live Harness conversation. */
 export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Element {
+  // Interactive views in the transcript act through this surface: they send as the person, and open links.
+  const { onSendMessage, workspaceFileLinks } = props;
+  const openUrl = workspaceFileLinks?.openBrowserUrl;
+  const host = useMemo(() => ({ send: onSendMessage, openUrl }), [onSendMessage, openUrl]);
+  return (
+    <IntelligentUiHostContext.Provider value={host}>
+      <HarnessThreadSurface {...props} />
+    </IntelligentUiHostContext.Provider>
+  );
+}
+
+function HarnessThreadSurface(props: HarnessThreadViewProps): React.JSX.Element {
   const view = useHarnessThreadView(props);
   const { actions, liveTail } = view;
   return (

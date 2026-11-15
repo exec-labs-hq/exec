@@ -8,7 +8,7 @@ import {
   transcriptEntryKey,
   type HarnessTranscriptEntry,
 } from '../model/harness-transcript/public.js';
-import type { TurnDeltaTail } from '../model/stream.js';
+import { liveTailMessageKey, type TurnDeltaTail } from '../model/stream.js';
 import type { TaskMarker } from '../model/task-markers.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import { TaskDelimiter } from './TaskDelimiter.js';
@@ -135,7 +135,7 @@ export function HarnessThreadLiveTail({
         <div key={`${tail.reasoning ? 'reasoning' : 'message'}:${tail.itemId}`} className="mx-auto flex w-full min-w-0 flex-col gap-1.5">
           {tail.reasoning
             ? <ThreadReasoning text={tail.text} streaming />
-            : <ThreadAssistantMessage content={tail.text} streaming workspaceFileLinks={workspaceFileLinks} />}
+            : <ThreadAssistantMessage content={tail.text} streaming messageKey={liveTailMessageKey(tail)} workspaceFileLinks={workspaceFileLinks} />}
         </div>
       ))}
     </>

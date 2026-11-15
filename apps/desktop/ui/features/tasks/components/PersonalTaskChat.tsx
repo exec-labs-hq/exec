@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribeArtifactChanges } from '../../artifacts/runtime/artifact-changes.js';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
 import { ThreadAssistantMessage, TranscriptViewport, parseMessageAttachments, useHarnessThreadView } from '../../conversations/transcript/public.js';
+import { IntelligentUiHostContext } from '../../intelligent-ui/public.js';
 import { personalOverview } from '../model/personal-overview.js';
 import { collectPersonalResults } from '../model/personal-result-collect.js';
 import { personalStopCopy } from '../model/personal-stop-copy.js';
@@ -20,6 +21,17 @@ const EMPTY_DECISIONS = new Map();
 
 /** The personal surface consumes a projection, never a developer transcript renderer. */
 export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
+  // An archived task cannot take a new message, so the views in it cannot send one.
+  const send = props.initialSnapshot?.readOnly === true ? undefined : props.onSendMessage;
+  const host = useMemo(() => ({ send }), [send]);
+  return (
+    <IntelligentUiHostContext.Provider value={host}>
+      <PersonalTaskSurface {...props} />
+    </IntelligentUiHostContext.Provider>
+  );
+}
+
+function PersonalTaskSurface(props: LiveTaskChatProps): React.JSX.Element {
   const readOnly = props.initialSnapshot?.readOnly === true;
   const view = useHarnessThreadView(props);
   const run = useRunForParent(props.conversationId);

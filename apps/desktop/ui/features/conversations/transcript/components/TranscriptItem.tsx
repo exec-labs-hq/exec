@@ -20,6 +20,7 @@ import type { TranscriptAttachment } from '../hooks/useTranscriptActions.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import { AssistantMessageFooter } from './AssistantMessageFooter.js';
 import { toolChipText } from '../model/tool-presentation.js';
+import { assistantMessageKey } from '../model/stream.js';
 
 interface TranscriptItemProps {
   item: HarnessLedgerItem;
@@ -103,7 +104,7 @@ export function TranscriptItem({
         {item.recovered && (
           <span className="type-hint normal-case tracking-normal text-muted-foreground">Recovered</span>
         )}
-        <ThreadAssistantMessage content={item.textContent ?? ''} workspaceFileLinks={workspaceFileLinks} />
+        <ThreadAssistantMessage content={item.textContent ?? ''} messageKey={assistantMessageKey(item)} workspaceFileLinks={workspaceFileLinks} />
         <GenericContentBlocks item={item} ArtifactBlock={ArtifactOutputBlock} />
         {showFooter && beforeFooter}
         {showFooter && (

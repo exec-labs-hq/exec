@@ -158,3 +158,27 @@ test('an unbound draft sends with the one configured agent, unprompted', async (
   assert.equal(view.sent.length, 1, 'the configured agent is a choice already made');
   act(() => { view.root.unmount(); });
 });
+
+test('a request that keeps the draft never sends over one the person is still writing', async () => {
+  // A send clears the draft. An interactive view's button must not cost someone their half-written message.
+  inventory = [READY_AGENT];
+  const view = await mount({ initialText: 'half-written thought', contextItems: [] });
+
+  await view.render({ submitRequest: { id: 1, text: 'Quote for 12 seats', keepDraft: true } });
+
+  assert.equal(view.sent.length, 0, 'nothing is sent while a draft is waiting');
+  assert.equal(view.container.querySelector('textarea')?.value, 'half-written thought', 'the draft is untouched');
+  assert.deepEqual(view.handled, [1], 'the request is still answered, so it cannot fire later');
+
+  act(() => { view.root.unmount(); });
+});
+
+test('a request that keeps the draft still sends when no draft is waiting', async () => {
+  inventory = [READY_AGENT];
+  const view = await mount({ contextItems: [] });
+
+  await view.render({ submitRequest: { id: 1, text: 'Quote for 12 seats', keepDraft: true } });
+
+  assert.deepEqual(view.sent.map((entry) => entry.text), ['Quote for 12 seats']);
+  act(() => { view.root.unmount(); });
+});

@@ -15,6 +15,8 @@ export interface HarnessThreadViewProps {
   bottomInset?: number;
   onStartNewChat?: () => void;
   onCompose?: (prompt: string) => void;
+  /** Sends text as the person's next message. Interactive views use it; absent, their send buttons stay disabled. */
+  onSendMessage?: (text: string) => void;
   onCloseConversation?: () => void;
   onReconnect?: () => Promise<void>;
   onStateChange?: (state: string) => void;
