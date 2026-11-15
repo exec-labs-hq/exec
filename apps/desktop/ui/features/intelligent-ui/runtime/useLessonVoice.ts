@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import { on } from '../../../platform/tauri/events.js';
-import { teachBegin, teachEnd } from '../../../platform/tauri/teach.js';
+import { screenGrantBegin, screenGrantEnd } from '../../../platform/tauri/screen-grant.js';
 import { narrateLine, stopSpeaking } from '../../../platform/tauri/voice.js';
 import { lessonVoice } from './lesson-voice.js';
 
@@ -17,7 +17,7 @@ export function useLessonVoice(callLive: boolean) {
     const active = [...openLeases.current.entries()];
     openLeases.current.clear();
     for (const [leaseId, conversationId] of active) {
-      void teachEnd(conversationId, leaseId).catch(() => undefined);
+      void screenGrantEnd(conversationId, leaseId).catch(() => undefined);
     }
   };
 
@@ -58,7 +58,7 @@ export function useLessonVoice(callLive: boolean) {
     begin: async (id: string, requestId: string) => {
       openLeases.current.set(requestId, id);
       await lessonVoice.begin(id, requestId);
-      await teachBegin(id, requestId).catch(() => undefined);
+      await screenGrantBegin(id, requestId).catch(() => undefined);
     },
     allowTurn: (id: string, requestId: string, turnId: string) => {
       lessonVoice.allowTurn(id, requestId, turnId);
@@ -70,7 +70,7 @@ export function useLessonVoice(callLive: boolean) {
     // Looking ends with the request, not with the last sentence being heard.
     finish: async (id: string, requestId: string) => {
       openLeases.current.delete(requestId);
-      void teachEnd(id, requestId).catch(() => undefined);
+      void screenGrantEnd(id, requestId).catch(() => undefined);
       await lessonVoice.finish(id, requestId);
     },
   }), []);

@@ -18,7 +18,6 @@ vi.mock('../../../../platform/tauri/events.js', () => ({
     return vi.fn();
   }),
 }));
-vi.mock('../../../../platform/tauri/teach.js', () => ({ teachSubmitStep: vi.fn(), teachFinish: vi.fn() }));
 vi.mock('../../../../platform/tauri/voice.js', () => ({ voiceToolResult: vi.fn(async () => undefined) }));
 vi.mock('../../../terminal/public.js', () => ({ useTerminalAgentCatalog: () => ({ items: [] }), launchableTerminalAgents: () => [] }));
 vi.mock('../../../agents/public.js', () => ({

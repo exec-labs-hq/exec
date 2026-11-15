@@ -1833,6 +1833,18 @@
       "area": "shell"
     },
     {
+      "name": "screen_grant_begin",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "screen_grant_end",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "search_large_file",
       "scope": "core",
       "lane": "unary",
@@ -2194,18 +2206,6 @@
     },
     {
       "name": "take_notification_activation",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_begin",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_end",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

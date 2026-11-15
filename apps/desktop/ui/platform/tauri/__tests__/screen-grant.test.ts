@@ -12,18 +12,18 @@ afterEach(() => {
 test('each command uses its exact wire name and snake_case arguments', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeFinite.mockResolvedValue(undefined);
-  const teach = await import('../teach.js');
-  await teach.teachBegin('c1', 'lease-1');
-  await teach.teachEnd('c1', 'lease-1');
+  const grant = await import('../screen-grant.js');
+  await grant.screenGrantBegin('c1', 'lease-1');
+  await grant.screenGrantEnd('c1', 'lease-1');
   expect(mocks.invokeFinite.mock.calls).toEqual([
-    ['teach_begin', { conversation_id: 'c1', lease_id: 'lease-1' }],
-    ['teach_end', { conversation_id: 'c1', lease_id: 'lease-1' }],
+    ['screen_grant_begin', { conversation_id: 'c1', lease_id: 'lease-1' }],
+    ['screen_grant_end', { conversation_id: 'c1', lease_id: 'lease-1' }],
   ]);
 });
 
 test('in a browser preview there is no shell to ask, so nothing is invoked', async () => {
-  const teach = await import('../teach.js');
-  await expect(teach.teachBegin('c1', 'lease-1')).resolves.toBeUndefined();
-  await expect(teach.teachEnd('c1', 'lease-1')).resolves.toBeUndefined();
+  const grant = await import('../screen-grant.js');
+  await expect(grant.screenGrantBegin('c1', 'lease-1')).resolves.toBeUndefined();
+  await expect(grant.screenGrantEnd('c1', 'lease-1')).resolves.toBeUndefined();
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });

@@ -128,7 +128,7 @@ fn screen_read_rechecks_the_grant_after_capture_and_discards_pixels_and_text_whe
             }
         },
         || {
-            // Simulate hangup / teach_end / reload revoking the grant while ScreenCaptureKit ran.
+            // Simulate hangup / screen_grant_end / reload revoking the grant while ScreenCaptureKit ran.
             valid.set(false);
             Ok(Reading {
                 text: "Sensitive OCR text".into(),

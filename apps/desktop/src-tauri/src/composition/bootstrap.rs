@@ -34,7 +34,7 @@ pub(super) fn run() {
         .manage(computer::ComputerState::default())
         .manage(crate::keep_awake::KeepAwake::default())
         .manage(crate::companion::CompanionStore::default())
-        .manage(crate::teach::TeachState::default())
+        .manage(crate::screen_grant::ScreenGrantState::default())
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
         .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
@@ -72,7 +72,7 @@ pub(super) fn run() {
             {
                 browser::release_all_tabs(webview.app_handle());
                 artifacts::page::commands::release_person_pages(webview.app_handle());
-                crate::teach::clear_all(webview.app_handle());
+                crate::screen_grant::clear_all(webview.app_handle());
             }
         })
         .setup(move |app| {

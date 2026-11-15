@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, Webview};
 
 use super::grants::Refusal;
-use super::state::TeachState;
+use super::state::ScreenGrantState;
 use crate::ui_webview::is_console;
 
 const NOT_ALLOWED: &str = "That is not available here.";
@@ -22,16 +22,16 @@ fn from_console(webview: &Webview) -> Result<(), String> {
 
 pub(super) fn live_call_active(app: &AppHandle) -> bool {
     app.try_state::<Arc<crate::BridgeSlot>>()
-        .and_then(|slot| slot.get("teach_begin"))
+        .and_then(|slot| slot.get("screen_grant_begin"))
         .is_some_and(|bridge| bridge.has_live_call())
 }
 
 /// Open `lease_id` allowing the agent in `conversation_id` to look at the screen for a spoken request.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn teach_begin(
+pub async fn screen_grant_begin(
     app: AppHandle,
     webview: Webview,
-    state: State<'_, TeachState>,
+    state: State<'_, ScreenGrantState>,
     conversation_id: String,
     lease_id: String,
 ) -> Result<(), String> {
@@ -53,9 +53,9 @@ pub async fn teach_begin(
 
 /// Release `lease_id` on `conversation_id` once its spoken request is over.
 #[tauri::command(rename_all = "snake_case")]
-pub fn teach_end(
+pub fn screen_grant_end(
     webview: Webview,
-    state: State<'_, TeachState>,
+    state: State<'_, ScreenGrantState>,
     conversation_id: String,
     lease_id: String,
 ) -> Result<(), String> {

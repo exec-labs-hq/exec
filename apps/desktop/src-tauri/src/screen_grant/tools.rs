@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use super::grants::Refusal;
-use super::state::TeachState;
+use super::state::ScreenGrantState;
 use crate::screen::guard::Reading;
 
 pub const READ_TOOL: &str = "screen_read";
@@ -70,7 +70,7 @@ impl ScreenTools {
             return Err(ToolError::new(ErrorCode::NotFound, "Unknown screen tool."));
         }
         let conversation = conversation_of(context)?;
-        let state = self.app.try_state::<TeachState>().ok_or_else(|| {
+        let state = self.app.try_state::<ScreenGrantState>().ok_or_else(|| {
             ToolError::new(
                 ErrorCode::ProviderUnavailable,
                 "The Exec app is not open. Open Exec, then try again.",

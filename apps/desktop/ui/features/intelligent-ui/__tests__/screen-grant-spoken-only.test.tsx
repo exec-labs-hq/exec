@@ -8,8 +8,8 @@ import { useVoiceTranscriptDelivery } from '../../voice/runtime/useVoiceTranscri
 import { useLessonVoice } from '../runtime/useLessonVoice.js';
 
 const ipc = vi.hoisted(() => ({
-  teachBegin: vi.fn(async () => undefined),
-  teachEnd: vi.fn(async () => undefined),
+  screenGrantBegin: vi.fn(async () => undefined),
+  screenGrantEnd: vi.fn(async () => undefined),
   narrateLine: vi.fn(async () => undefined),
   stopSpeaking: vi.fn(async () => undefined),
   reportDelegationUpdate: vi.fn(async () => undefined),
@@ -17,9 +17,9 @@ const ipc = vi.hoisted(() => ({
   harnessListeners: [] as Array<(envelope: HarnessEventEnvelope) => void>,
 }));
 
-vi.mock('../../../platform/tauri/teach.js', () => ({
-  teachBegin: ipc.teachBegin,
-  teachEnd: ipc.teachEnd,
+vi.mock('../../../platform/tauri/screen-grant.js', () => ({
+  screenGrantBegin: ipc.screenGrantBegin,
+  screenGrantEnd: ipc.screenGrantEnd,
 }));
 vi.mock('../../../platform/tauri/voice.js', () => ({
   narrateLine: ipc.narrateLine,
@@ -91,8 +91,8 @@ describe('A2 (F-04): screen_read leases open only on spoken requests and revoke 
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
-    ipc.teachBegin.mockClear();
-    ipc.teachEnd.mockClear();
+    ipc.screenGrantBegin.mockClear();
+    ipc.screenGrantEnd.mockClear();
     submitHarnessText.mockClear();
     ipc.listeners.clear();
     ipc.harnessListeners = [];
@@ -109,11 +109,11 @@ describe('A2 (F-04): screen_read leases open only on spoken requests and revoke 
       await flush();
     });
 
-    // 1. Typed composer submission: never invokes teachBegin.
+    // 1. Typed composer submission: never invokes screenGrantBegin.
     await submitHarnessText('Explain this screen', [], 'Explain this screen', { binding: { sessionId: 'conv-1' } });
-    expect(ipc.teachBegin).not.toHaveBeenCalled();
+    expect(ipc.screenGrantBegin).not.toHaveBeenCalled();
 
-    // 2. Plain dictation transcript (no delegationId): types into chat, never invokes teachBegin.
+    // 2. Plain dictation transcript (no delegationId): types into chat, never invokes screenGrantBegin.
     const onTranscript = ipc.listeners.get('voice:transcript') as ((payload: VoiceTranscriptPayload) => void) | undefined;
     expect(onTranscript).toBeTypeOf('function');
     await act(async () => {
@@ -121,15 +121,15 @@ describe('A2 (F-04): screen_read leases open only on spoken requests and revoke 
       await flush();
     });
     expect(submitHarnessText).toHaveBeenCalledTimes(2);
-    expect(ipc.teachBegin).not.toHaveBeenCalled();
+    expect(ipc.screenGrantBegin).not.toHaveBeenCalled();
 
     // 3. Spoken live request (carries delegationId): opens a lease with (conversationId, leaseId).
     await act(async () => {
       onTranscript?.({ messageId: 'm-spoken', text: 'What is on my screen?', delegationId: 'del-1', createdAt: 2 });
       await flush();
     });
-    expect(ipc.teachBegin).toHaveBeenCalledTimes(1);
-    const [convId, leaseId] = ipc.teachBegin.mock.calls[0]! as unknown as [string, string];
+    expect(ipc.screenGrantBegin).toHaveBeenCalledTimes(1);
+    const [convId, leaseId] = ipc.screenGrantBegin.mock.calls[0]! as unknown as [string, string];
     expect(convId).toBe('conv-1');
     expect(typeof leaseId).toBe('string');
     expect(leaseId.length).toBeGreaterThan(0);
@@ -139,6 +139,6 @@ describe('A2 (F-04): screen_read leases open only on spoken requests and revoke 
       root.render(createElement(Harness, { callLive: false }));
       await flush();
     });
-    expect(ipc.teachEnd).toHaveBeenCalledWith('conv-1', leaseId);
+    expect(ipc.screenGrantEnd).toHaveBeenCalledWith('conv-1', leaseId);
   });
 });

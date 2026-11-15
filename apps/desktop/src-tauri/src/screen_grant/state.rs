@@ -5,12 +5,12 @@ use std::time::Instant;
 
 use super::grants::Grants;
 
-pub struct TeachState {
+pub struct ScreenGrantState {
     grants: Mutex<Grants>,
     started: Instant,
 }
 
-impl Default for TeachState {
+impl Default for ScreenGrantState {
     fn default() -> Self {
         Self {
             grants: Mutex::default(),
@@ -19,7 +19,7 @@ impl Default for TeachState {
     }
 }
 
-impl TeachState {
+impl ScreenGrantState {
     /// Milliseconds since launch. Only differences matter, so no wall clock is needed.
     pub fn now_ms(&self) -> u64 {
         u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)

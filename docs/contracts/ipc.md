@@ -112,7 +112,7 @@ An agent teaches by voice with a lesson: one `exec-ui` block of scenes in its re
 Exec says each scene's sentence and shows the scene when its sentence is heard.
 
 ```text
-person asks by voice -> Console delivers it, calls teach_begin(conversation, lease), and the voice hand-over begins
+person asks by voice -> Console delivers it, calls screen_grant_begin(conversation, lease), and the voice hand-over begins
 agent writes a reply holding <lesson><scene say="..."> -> the transcript streams it -> Console opens that chat
 Console conductor -> voice_narrate(scene line) -> voice:narration started -> the scene is shown
 ```
@@ -128,8 +128,8 @@ Console conductor -> voice_narrate(scene line) -> voice:narration started -> the
 - **Results wait for the lesson.** A progress note or result of the same request is held until the lesson has been heard, so nothing talks over it.
   A result made of views is spoken as its words only, or as a pointer to the screen when it was all picture.
 - **Scoped screen reading.** `screen_read` is listed as acting outside Exec, so external clients are refused unless allowed.
-  A call works only for the conversation named by the verified call identity, only while a live voice call is active and at least one `teach_begin` lease on that conversation remains open, and only while the account that granted it is still signed in.
-  Ending a lease with `teach_end` releases only that lease (leaving a short-lived tombstone if `teach_end` arrives before `teach_begin`), and all grants are cleared on call end, Console reload, MCP disconnect, or account change, with a 20-minute backstop and at most eight conversations at once.
+  A call works only for the conversation named by the verified call identity, only while a live voice call is active and at least one `screen_grant_begin` lease on that conversation remains open, and only while the account that granted it is still signed in.
+  Ending a lease with `screen_grant_end` releases only that lease (leaving a short-lived tombstone if `screen_grant_end` arrives before `screen_grant_begin`), and all grants are cleared on call end, Console reload, MCP disconnect, or account change, with a 20-minute backstop and at most eight conversations at once.
   Looking never edits files, and a refusal tells the agent why in plain words.
 - **Screen reading.** `screen_read` checks the grant and account owner both before and after display capture, discarding the pixels and text if the grant ended mid-capture.
   It captures the display under the pointer with ScreenCaptureKit, without Exec's windows, reads the words on this computer with Vision, and adds labels from the accessibility tree.

@@ -82,11 +82,11 @@ mod windows_shell;
 mod workspace_paths;
 // Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
 mod screen;
+mod screen_grant;
 mod state;
 #[cfg(test)]
 mod store;
 mod tauri_capabilities;
-mod teach;
 mod usage_sync;
 mod voice_cues;
 mod voice_input;

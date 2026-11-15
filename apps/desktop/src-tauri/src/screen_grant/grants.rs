@@ -12,7 +12,7 @@
 //!    from an earlier account epoch are evicted first so stale entries never block the next user.
 //! 6. `screen_read` re-checks grant and owner validity after display capture returns, discarding
 //!    both pixels and OCR/accessibility text if the grant was revoked during capture.
-//! 7. Only the spoken request path opens a lease; typed messages never invoke `teach_begin`.
+//! 7. Only the spoken request path opens a lease; typed messages never invoke `screen_grant_begin`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 

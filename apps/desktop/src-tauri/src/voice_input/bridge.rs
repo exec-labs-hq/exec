@@ -404,7 +404,7 @@ impl VoiceInputBridge {
     }
 
     pub async fn end_session(&self) -> WriteAcceptance {
-        crate::teach::clear_all(&self.shared.app);
+        crate::screen_grant::clear_all(&self.shared.app);
         self.shared.inner.lock().unwrap().mode = None;
         // Hang up as well as stop listening, so a call that is merely up does not linger.
         let hang_up = self.shared.cancel_call(&host::end_call());
@@ -438,7 +438,7 @@ impl VoiceInputBridge {
             }
             inner.shutting_down = true;
         }
-        crate::teach::clear_all(&self.shared.app);
+        crate::screen_grant::clear_all(&self.shared.app);
         self.shared.write_priority(&host::shutdown());
         self.shared.writer.begin_close();
         if !self.shared.writer.wait_closed(SHUTDOWN_GRACE) {
@@ -604,7 +604,7 @@ fn reader_main(
                 shared.records.record(call_record::started(&message));
             }
             VoiceInputToHost::RealtimeSessionEndedMessage(message) => {
-                crate::teach::clear_all(&shared.app);
+                crate::screen_grant::clear_all(&shared.app);
                 shared
                     .inner
                     .lock()
@@ -697,7 +697,7 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
     }
     let (state, mode) = session_for(message.state, message.hands_free);
     if matches!(state, SessionState::Idle | SessionState::Error) {
-        crate::teach::clear_all(&shared.app);
+        crate::screen_grant::clear_all(&shared.app);
     }
     let was_hands_free = shared.state_tx.borrow().mode == Some(Mode::HandsFree);
     talk_cues::hands_free_changed(was_hands_free, mode == Some(Mode::HandsFree));
@@ -713,7 +713,7 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
 }
 
 fn emit_voice_runtime_failure(app: &AppHandle) {
-    crate::teach::clear_all(app);
+    crate::screen_grant::clear_all(app);
     let _ = app.emit("exec:voice-input-runtime-failed", ());
 }
 

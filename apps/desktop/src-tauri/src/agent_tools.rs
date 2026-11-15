@@ -12,8 +12,8 @@ use tauri::AppHandle;
 use crate::artifacts::mcp::{self as artifacts, ArtifactTools};
 use crate::browser::mcp::BrowserTools;
 use crate::computer::tools::{self as computer, ComputerTools};
+use crate::screen_grant::tools::ScreenTools;
 use crate::studio::mcp::StudioTools;
-use crate::teach::tools::ScreenTools;
 
 /// Canvas tools share one prefix and need the daemon-retained call context (contracts 12.1).
 const CANVAS_PREFIX: &str = "canvas_";

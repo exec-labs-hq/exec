@@ -172,7 +172,7 @@ function registerSpokenConversationHandlers(host: PlaywrightTauriHost): void {
   for (const command of ['voice_delegation_update', 'voice_narrate', 'voice_stop_speaking', 'voice_tool_result']) {
     host.registerHandler(command, async () => 'accepted');
   }
-  for (const command of ['teach_begin', 'teach_end',
+  for (const command of ['screen_grant_begin', 'screen_grant_end',
     'companion_sync', 'companion_action', 'companion_choose', 'voice_realtime_record', 'voice_project_agent_clear', 'usage_outbox_settle']) {
     host.registerHandler(command, async () => undefined);
   }
