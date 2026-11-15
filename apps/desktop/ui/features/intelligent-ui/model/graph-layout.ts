@@ -105,7 +105,7 @@ function readEdges(value: UiValue | undefined, known: ReadonlySet<string>): RawE
     const key = `${from}\n${to}`;
     if (!known.has(from) || !known.has(to) || from === to || seen.has(key) || edges.length >= MAX_GRAPH_EDGES) continue;
     seen.add(key);
-    const label = record ? display(readProperty(record, 'label')).trim() : '';
+    const label = display(record ? readProperty(record, 'label') : pair?.[2]).trim();
     edges.push({ from, to, label: label.length > MAX_EDGE_LABEL ? `${label.slice(0, MAX_EDGE_LABEL - 3)}...` : label });
   }
   return edges;
@@ -209,41 +209,75 @@ export function layoutGraph(nodesValue: UiValue | undefined, edgesValue: UiValue
       v: MARGIN + (extent - used) / 2 + i * (across + SLOT_GAP) + across / 2,
     }));
   });
-  const point = (id: string, edge: 'out' | 'in' | 'mid'): { x: number; y: number } => {
+  const point = (id: string, edge: 'out' | 'in' | 'mid', offset = 0): { x: number; y: number } => {
     const { u, v } = centre.get(id)!;
     const shift = edge === 'out' ? along / 2 : edge === 'in' ? -along / 2 : 0;
-    return direction === 'row' ? { x: u + shift, y: v } : { x: v, y: u + shift };
+    return direction === 'row' ? { x: u + shift, y: v + offset } : { x: v + offset, y: u + shift };
   };
 
-  const graphEdges = edges.map((edge, i): GraphEdge => {
+  const pairCounts = new Map<string, number>();
+  for (const edge of edges) {
+    const key = `${edge.from}\n${edge.to}`;
+    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+  }
+
+  const drafted = edges.map((edge, i) => {
     const route = routes[i]!;
-    const points = route.map((id, step) => point(id, step === 0 ? 'out' : step === route.length - 1 ? 'in' : 'mid'));
-    let d = `M${points[0]!.x} ${points[0]!.y}`;
-    for (let step = 1; step < points.length; step += 1) {
-      const a = points[step - 1]!;
-      const b = points[step]!;
+    const paired = route.length === 2 && (pairCounts.get(`${edge.from}\n${edge.to}`) ?? 0) > 1;
+    const offset = paired ? (edge.reversed ? 8 : -8) : 0;
+    const points = route.map((id, step) => point(id, step === 0 ? 'out' : step === route.length - 1 ? 'in' : 'mid', offset));
+    let middle: { x: number; y: number };
+    if (route.length > 2 && direction === 'column') {
+      middle = { x: (points[0]!.x + points[1]!.x) / 2, y: points[0]!.y + rankGap / 2 };
+    } else if (route.length > 2) {
+      middle = points[Math.floor(points.length / 2)]!;
+    } else {
+      middle = {
+        x: (points[0]!.x + points[1]!.x) / 2,
+        y: (points[0]!.y + points[1]!.y) / 2 + (paired && direction === 'column' ? (edge.reversed ? 9 : -9) : 0),
+      };
+    }
+    return { key: `${i}`, points, label: edge.label, labelX: middle.x, labelY: middle.y, reversed: edge.reversed };
+  });
+
+  const majors = rankCount * along + (rankCount - 1) * rankGap + MARGIN * 2;
+  const minors = extent + MARGIN * 2;
+  const baseWidth = direction === 'row' ? majors : minors;
+  const baseHeight = direction === 'row' ? minors : majors;
+  let padLeft = 0;
+  let padRight = 0;
+  for (const edge of drafted) {
+    if (!edge.label) continue;
+    const half = Math.ceil((edge.label.length * LABEL_CHAR_WIDTH) / 2) + MARGIN;
+    padLeft = Math.max(padLeft, half - edge.labelX);
+    padRight = Math.max(padRight, edge.labelX + half - baseWidth);
+  }
+
+  const graphEdges = drafted.map((edge): GraphEdge => {
+    const pts = padLeft > 0 ? edge.points.map((p) => ({ x: p.x + padLeft, y: p.y })) : edge.points;
+    let d = `M${pts[0]!.x} ${pts[0]!.y}`;
+    for (let step = 1; step < pts.length; step += 1) {
+      const a = pts[step - 1]!;
+      const b = pts[step]!;
       const bend = (direction === 'row' ? b.x - a.x : b.y - a.y) / 2;
       const c1 = direction === 'row' ? `${a.x + bend} ${a.y}` : `${a.x} ${a.y + bend}`;
       const c2 = direction === 'row' ? `${b.x - bend} ${b.y}` : `${b.x} ${b.y - bend}`;
       d += ` C${c1} ${c2} ${b.x} ${b.y}`;
     }
-    const middle = route.length > 2 ? points[Math.floor(points.length / 2)]! : { x: (points[0]!.x + points[1]!.x) / 2, y: (points[0]!.y + points[1]!.y) / 2 };
-    return { key: `${i}`, d, label: edge.label, labelX: middle.x, labelY: middle.y, reversed: edge.reversed };
+    return { key: edge.key, d, label: edge.label, labelX: edge.labelX + padLeft, labelY: edge.labelY, reversed: edge.reversed };
   });
 
   const placed = nodes.map((node): GraphNode => {
     const { u, v } = centre.get(node.id)!;
     return {
       id: node.id, lines: lines.get(node.id)!, tone: node.tone,
-      x: (direction === 'row' ? u : v) - nodeWidth / 2,
+      x: (direction === 'row' ? u : v) - nodeWidth / 2 + padLeft,
       y: (direction === 'row' ? v : u) - nodeHeight / 2,
     };
   });
-  const majors = rankCount * along + (rankCount - 1) * rankGap + MARGIN * 2;
-  const minors = extent + MARGIN * 2;
   return {
-    width: direction === 'row' ? majors : minors,
-    height: direction === 'row' ? minors : majors,
+    width: baseWidth + padLeft + padRight,
+    height: baseHeight,
     nodeWidth, nodeHeight, nodes: placed, edges: graphEdges,
   };
 }

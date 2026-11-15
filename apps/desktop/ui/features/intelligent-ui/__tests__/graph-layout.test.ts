@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { layoutGraph, MAX_GRAPH_NODES, wrapLabel } from '../model/graph-layout.js';
+import { layoutGraph, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, wrapLabel, type GraphLayout } from '../model/graph-layout.js';
 import type { UiValue } from '../model/types.js';
 
 const layout = (nodes: UiValue, edges: UiValue = [], direction: 'row' | 'column' = 'row') => {
@@ -9,6 +9,55 @@ const layout = (nodes: UiValue, edges: UiValue = [], direction: 'row' | 'column'
   return result;
 };
 const at = (result: ReturnType<typeof layout>, id: string) => result.nodes.find((node) => node.id === id)!;
+
+function assertInvariants(result: GraphLayout): void {
+  expect(Number.isFinite(result.width) && result.width > 0).toBe(true);
+  expect(Number.isFinite(result.height) && result.height > 0).toBe(true);
+  for (const node of result.nodes) {
+    expect(node.x).toBeGreaterThanOrEqual(0);
+    expect(node.y).toBeGreaterThanOrEqual(0);
+    expect(node.x + result.nodeWidth).toBeLessThanOrEqual(result.width + 1e-6);
+    expect(node.y + result.nodeHeight).toBeLessThanOrEqual(result.height + 1e-6);
+  }
+  for (let i = 0; i < result.nodes.length; i += 1) {
+    for (let j = i + 1; j < result.nodes.length; j += 1) {
+      const a = result.nodes[i]!;
+      const b = result.nodes[j]!;
+      const apart = a.x + result.nodeWidth <= b.x || b.x + result.nodeWidth <= a.x
+        || a.y + result.nodeHeight <= b.y || b.y + result.nodeHeight <= a.y;
+      expect(apart, `nodes ${a.id} and ${b.id} overlap`).toBe(true);
+    }
+  }
+  for (const edge of result.edges) {
+    const coords = [...edge.d.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+    expect(coords.length).toBeGreaterThanOrEqual(8);
+    expect(coords.every(Number.isFinite)).toBe(true);
+    if (edge.label) {
+      const halfW = (edge.label.length * 6) / 2;
+      const halfH = 6;
+      expect(edge.labelX - halfW).toBeGreaterThanOrEqual(0);
+      expect(edge.labelX + halfW).toBeLessThanOrEqual(result.width + 1e-6);
+      expect(edge.labelY - halfH).toBeGreaterThanOrEqual(0);
+      expect(edge.labelY + halfH).toBeLessThanOrEqual(result.height + 1e-6);
+      for (const node of result.nodes) {
+        const clear = edge.labelX + halfW <= node.x || node.x + result.nodeWidth <= edge.labelX - halfW
+          || edge.labelY + halfH <= node.y || node.y + result.nodeHeight <= edge.labelY - halfH;
+        expect(clear, `label "${edge.label}" overlaps node ${node.id}`).toBe(true);
+      }
+    }
+  }
+  for (let i = 0; i < result.edges.length; i += 1) {
+    for (let j = i + 1; j < result.edges.length; j += 1) {
+      const a = result.edges[i]!;
+      const b = result.edges[j]!;
+      expect(a.d, `edges ${i} and ${j} share identical path`).not.toBe(b.d);
+      if (a.label && b.label) {
+        const apart = Math.abs(a.labelX - b.labelX) >= 12 || Math.abs(a.labelY - b.labelY) >= 12;
+        expect(apart, `labels "${a.label}" and "${b.label}" collide`).toBe(true);
+      }
+    }
+  }
+}
 
 describe('layoutGraph', () => {
   test('places a chain left to right, one rank per step', () => {
@@ -99,6 +148,38 @@ describe('layoutGraph', () => {
     expect(layout(many).nodes).toHaveLength(MAX_GRAPH_NODES);
     expect(layoutGraph([], [], 'row')).toBeNull();
     expect(layoutGraph('nope', undefined, 'row')).toBeNull();
+  });
+
+  test('separates opposing 2-cycle edges, preserves [from, to, label] tuples, and keeps column labels inside viewBox and clear of nodes', () => {
+    const tupleLayout = layout(
+      [{ id: 'n', label: 'Magnetic north' }, { id: 'e', label: 'Earth' }, { id: 's', label: 'Magnetic south' }],
+      [['n', 'e', 'field lines'], ['e', 's']],
+      'column',
+    );
+    expect(tupleLayout.edges[0]?.label).toBe('field lines');
+    assertInvariants(tupleLayout);
+
+    for (const dir of ['row', 'column'] as const) {
+      const twoCycle = layout(
+        ['Client', 'Server'],
+        [{ from: 'Client', to: 'Server', label: 'request' }, { from: 'Server', to: 'Client', label: 'response' }],
+        dir,
+      );
+      expect(twoCycle.edges).toHaveLength(2);
+      assertInvariants(twoCycle);
+      assertInvariants(layout(
+        ['r0', 'r1', 'r2', 'r3', 'r4'],
+        [['r0', 'r1'], ['r1', 'r2'], ['r2', 'r3'], ['r3', 'r4'], { from: 'r0', to: 'r4', label: 'twenty-four char label!!' }],
+        dir,
+      ));
+      const cappedNodes = Array.from({ length: MAX_GRAPH_NODES + 4 }, (_, i) => `node_${i}`);
+      const cappedEdges = Array.from({ length: MAX_GRAPH_EDGES + 10 }, (_, i) => ({
+        from: `node_${i % MAX_GRAPH_NODES}`,
+        to: `node_${(i * 7 + 3) % MAX_GRAPH_NODES}`,
+        label: `edge_${i}`,
+      }));
+      assertInvariants(layout(cappedNodes, cappedEdges, dir));
+    }
   });
 });
 
