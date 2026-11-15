@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 
-import { Flow } from '../components/explain.js';
+import { Flow } from '../components/Flow.js';
 import { Graph } from '../components/Graph.js';
 import { Badge } from '../components/typography.js';
 
