@@ -121,10 +121,12 @@ export function VoiceCallPill({
       </div>
       {/* Only buttons intercept the body's click target; passive icons and gaps open Exec too. */}
       <div className={`-mr-1 ml-1 flex shrink-0 items-center gap-1 empty:hidden ${controls}`} data-testid="pill-tools">
-        <div className="flex items-center gap-1 empty:hidden" data-testid="pill-config">
-          <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
-          {modelPicker === null ? null : <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />}
-        </div>
+        {movesWindow && teaching ? null : (
+          <div className="flex items-center gap-1 empty:hidden" data-testid="pill-config">
+            <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
+            {modelPicker === null ? null : <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />}
+          </div>
+        )}
       </div>
       <div className={`flex shrink-0 items-center gap-1 ${controls}`}>
         {lesson !== null && onStopLesson !== undefined ? (

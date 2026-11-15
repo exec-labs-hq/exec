@@ -44,3 +44,4 @@ export { decodeBase64Text, formatByteCount } from './model/tool-presentation.js'
 export { useOutputCopy } from './runtime/useOutputCopy.js';
 export { useHarnessThreadView } from './hooks/useHarnessThreadView.js';
 export { TranscriptViewport } from './components/TranscriptViewport.js';
+export { surfaceBottomInset } from './model/composer-clearance.js';

@@ -27,6 +27,6 @@ export const Caption = ({ props }: { props: Props }): React.JSX.Element => (
 
 export const Badge = ({ props }: { props: Props }): React.JSX.Element => (
   <span className={`inline-flex w-fit max-w-full items-center rounded-compact-control px-1.5 py-0.5 text-[11.5px] font-medium ${BADGE[tone(props.tone)]}`}>
-    <span className="truncate">{text(props.content)}</span>
+    <span className="truncate"><InlineText value={text(props.content)} /></span>
   </span>
 );

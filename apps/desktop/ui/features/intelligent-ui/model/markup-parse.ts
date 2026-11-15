@@ -1,3 +1,4 @@
+import { CATALOG } from './catalog.js';
 import { parseExpression } from './expression-parse.js';
 import { scanBraced, scanTag, startsCloseTag, startsTag } from './markup-scan.js';
 import type { Diagnostic, Expr, IfBranch, StateDecl, UiDocument, UiNode } from './types.js';
@@ -5,7 +6,7 @@ import type { Diagnostic, Expr, IfBranch, StateDecl, UiDocument, UiNode } from '
 const MAX_DEPTH = 24;
 const MAX_NODES = 2_000;
 /** Tags that never hold children, so a missing `/>` cannot swallow the siblings after them. */
-const VOID_TAGS = new Set(['divider', 'stat', 'progress', 'table', 'chart', 'steps', 'flow', 'graph', 'slider', 'choice', 'toggle', 'input']);
+const VOID_TAGS = new Set(Object.entries(CATALOG).filter(([, spec]) => spec.content === 'none').map(([tag]) => tag));
 
 type ElementNode = Extract<UiNode, { type: 'element' }>;
 type IfNode = Extract<UiNode, { type: 'if' }>;

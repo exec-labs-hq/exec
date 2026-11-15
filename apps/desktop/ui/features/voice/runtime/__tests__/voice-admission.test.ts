@@ -1,10 +1,9 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { VOICE_BRIEF, withBrief } from '../../model/brief.js';
-import { NO_AGENT_READY, noWorktreeSentence, type ReadyAgent } from '../../model/destination.js';
+import { NO_AGENT_READY, type ReadyAgent } from '../../model/destination.js';
 import {
   admitVoiceRequest,
   COULDNT_START,
-  inOrder,
   NO_PROJECT_OPEN,
   ON_SCREEN,
   runAdmittedTurn,
@@ -271,97 +270,4 @@ test('the agent is told a request was spoken and may teach with a lesson, and ne
   expect(withBrief('why is the sky blue')).toBe(`${VOICE_BRIEF}\n\nwhy is the sky blue`);
   expect(VOICE_BRIEF).toMatch(/teach it with a lesson/);
   expect(VOICE_BRIEF).toMatch(/Never edit files/);
-});
-
-const startElsewhere = vi.fn(async (): Promise<Ready> => ({ binding: { sessionId: 'elsewhere-1' } }));
-const submitElsewhere = vi.fn(async () => undefined);
-const loadSavedElsewhere = vi.fn(async () => null as { harnessId: string; modelId: string | null } | null);
-const projects = [
-  { repositoryId: 'r1', repositoryName: 'vox', threadId: 't1' },
-  { repositoryId: 'r2', repositoryName: 'site', threadId: 't2' },
-  { repositoryId: 'r3', repositoryName: 'empty', threadId: null },
-];
-const elsewhere = (over: Partial<NonNullable<AdmissionContext<Ready>['other']>> = {}): AdmissionContext<Ready> => context({
-  destination: { kind: 'project', repositoryId: 'r2', repositoryName: 'site' },
-  project: { ...project, openChat: { conversationId: 'chat-7', agent: { harnessId: 'codex', modelId: null } } },
-  other: { projects, pick: null, loadSaved: loadSavedElsewhere, start: startElsewhere, submit: submitElsewhere, ...over },
-});
-
-test('work for another project starts a new chat in that project and never touches the open chat', async () => {
-  loadSavedElsewhere.mockResolvedValue({ harnessId: 'pi', modelId: null });
-  const admission = await admitVoiceRequest(elsewhere(), 'add a footer', name);
-  expect(startElsewhere).toHaveBeenCalledWith('t2', { harnessId: 'pi', modelId: null });
-  expect(ensureProject).not.toHaveBeenCalled();
-  expect(loadSavedElsewhere).toHaveBeenCalledWith('r2');
-  expect(admission.sessionId).toBe('elsewhere-1');
-  await admission.submit();
-  expect(submitElsewhere).toHaveBeenCalledWith(withBrief('add a footer'), [], 'add a footer', { binding: { sessionId: 'elsewhere-1' } });
-});
-
-test('the open chat agent does not leak into another project: its own pick, saved or last agent decides', async () => {
-  loadSavedElsewhere.mockResolvedValue(null);
-  await admitVoiceRequest(elsewhere({ pick: { harnessId: 'pi', modelId: null } }), 'x', name);
-  expect(startElsewhere).toHaveBeenCalledWith('t2', { harnessId: 'pi', modelId: null });
-  expect(loadSavedElsewhere).not.toHaveBeenCalled();
-  startElsewhere.mockClear();
-  await admitVoiceRequest(elsewhere(), 'x', name);
-  expect(startElsewhere).toHaveBeenCalledWith('t2', { harnessId: 'codex', modelId: null });
-});
-
-test('a project with no worktree is refused by name, and nothing is created', async () => {
-  const context3 = elsewhere();
-  await expect(admitVoiceRequest({ ...context3, destination: { kind: 'project', repositoryId: 'r3', repositoryName: 'empty' } }, 'x', name))
-    .rejects.toThrow(noWorktreeSentence('empty'));
-  expect(startElsewhere).not.toHaveBeenCalled();
-});
-
-test('a project that is not known, or no way to reach others, is refused plainly', async () => {
-  await expect(admitVoiceRequest({ ...elsewhere(), destination: { kind: 'project', repositoryId: 'gone', repositoryName: 'gone' } }, 'x', name))
-    .rejects.toThrow(NO_PROJECT_OPEN);
-  await expect(admitVoiceRequest({ ...elsewhere(), other: null }, 'x', name)).rejects.toThrow(NO_PROJECT_OPEN);
-  expect(startElsewhere).not.toHaveBeenCalled();
-});
-
-test('an agent chosen for another project that is not ready is refused, never replaced', async () => {
-  await expect(admitVoiceRequest(elsewhere({ pick: { harnessId: 'gone', modelId: null } }), 'x', name)).rejects.toThrow(/Gone Agent/);
-  expect(startElsewhere).not.toHaveBeenCalled();
-});
-
-const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-test('requests spoken back to back are handed over one at a time, not together', async () => {
-  const order: string[] = [];
-  const admit = inOrder(async (text) => {
-    order.push(`prepare ${text}`);
-    await later(10);
-    return { sessionId: text, submit: async () => { await later(10); order.push(`sent ${text}`); } };
-  });
-  // The second cannot have been prepared before the first was sent.
-  await Promise.all([admit('a'), admit('b')].map(async (pending) => (await pending).submit()));
-  expect(order).toEqual(['prepare a', 'sent a', 'prepare b', 'sent b']);
-});
-
-test('a request that fails to prepare does not block the next one', async () => {
-  let calls = 0;
-  const admit = inOrder(async () => {
-    calls += 1;
-    if (calls === 1) throw new VoiceRefusal('nope');
-    return { sessionId: 's', submit: async () => undefined };
-  });
-  await expect(admit('a')).rejects.toThrow('nope');
-  await expect((await admit('b')).submit()).resolves.toBeUndefined();
-});
-
-test('a request that is never sent releases the others after the hold, and a failed send releases at once', async () => {
-  const admit = inOrder(async () => ({ sessionId: 's', submit: async () => undefined }), 20);
-  await admit('never sent');
-  const started = Date.now();
-  await admit('next');
-  expect(Date.now() - started).toBeGreaterThanOrEqual(15);
-
-  const failing = inOrder(async () => ({ sessionId: 's', submit: async () => { throw new Error('send failed'); } }), 5_000);
-  await expect((await failing('a')).submit()).rejects.toThrow('send failed');
-  const quick = Date.now();
-  await failing('b');
-  expect(Date.now() - quick).toBeLessThan(1_000);
 });

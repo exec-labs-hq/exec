@@ -41,13 +41,10 @@ describe('agent instructions', () => {
     for (const tag of Object.keys(CATALOG)) expect(named, tag).toContain(tag);
   });
 
-  test('every function the instructions list exists', () => {
+  test('every function the instructions list exists, and every builtin is listed', () => {
     const line = text.split('\n').find((candidate) => candidate.startsWith('Functions:'))!;
     const names = [...line.matchAll(/\b([a-zA-Z]+)(?=[( ])/g)].map((match) => match[1]!).filter((name) => name !== 'Functions');
-    for (const name of ['round', 'floor', 'ceil', 'abs', 'pow', 'sqrt', 'clamp', 'min', 'max', 'sum', 'avg', 'len', 'range', 'join', 'includes', 'pluck', 'sortBy', 'filterBy', 'upper', 'lower', 'fixed', 'number', 'money', 'percent']) {
-      expect(names, name).toContain(name);
-      expect(Object.keys(BUILTINS), name).toContain(name);
-    }
+    expect(new Set(names)).toEqual(new Set(Object.keys(BUILTINS)));
   });
 
   test('scene and say caps agree across catalog, conductor, guidance, and native voice_narrate', () => {

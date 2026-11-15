@@ -183,7 +183,7 @@ export default defineConfig(({ command }) => {
         companion: page('companion'),
       },
       output: {
-        // Four pages would otherwise each bundle their own React copy (~45 kB gzip ×4).
+        // Three pages would otherwise each bundle their own React copy (~45 kB gzip ×3).
         // One shared vendor chunk keeps it a single cached download.
         manualChunks: {
           'studio-engine': ['@exec-studio/input', '@exec-studio/sync'],

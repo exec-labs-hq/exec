@@ -2,6 +2,7 @@ import { updateCanvasTab } from '../../../entities/workspace-tab/model/canvas-ta
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { ArtifactDraftCloseDialog } from '../../../features/artifacts/public.js';
 import { useLiveTailCapture } from '../../../features/conversations/transcript/public.js';
+import { useIntelligentUiAccountScope } from '../../../features/intelligent-ui/public.js';
 import { StudioWorkspaceProvider } from '../../../features/studio/public.js';
 import { ConsoleRuntimeFeatures } from './ConsoleRuntimeFeatures.js';
 import { useConsoleRootState } from './runtime/useConsoleRootState.js';
@@ -15,6 +16,7 @@ export function ConsoleRuntimeRoot(): React.JSX.Element {
   const accountKey = root.currentUser?.id ?? 'signed-out';
   const lifetimeKey = JSON.stringify([accountKey, workspace.activeThreadId]);
   useLiveTailCapture(accountKey);
+  useIntelligentUiAccountScope(accountKey);
   return (
     <StudioWorkspaceProvider
       tabs={workspace.workspaceTabs.tabs.filter((tab): tab is CanvasWorkspaceTab => tab.kind === 'canvas')}

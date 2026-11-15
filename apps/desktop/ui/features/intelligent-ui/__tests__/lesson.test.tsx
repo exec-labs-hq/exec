@@ -77,7 +77,7 @@ describe('Lesson without a voice', () => {
     await mount(LESSON, { hostPort: { send } });
     await click(button('Next scene'));
     await click(button('Simplify'));
-    expect(send).toHaveBeenCalledWith('Can you explain scene 2 of this lesson more simply?');
+    expect(send).toHaveBeenCalledWith('Can you explain scene 2 of "Tides" more simply?');
 
     await mount(LESSON, { hostPort: {} });
     expect(host.textContent).not.toContain('Simplify');
@@ -103,6 +103,24 @@ describe('Lesson without a voice', () => {
   test('a lesson with no scene yet says it is getting ready', async () => {
     await mount('<lesson title="Tides">', { streaming: true });
     expect(host.querySelector('[role="status"]')?.textContent).toContain('Tides');
+  });
+
+  test('Simplify names the lesson and scene title and enforces a 1.5s click cooldown', async () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      await mount(LESSON, { hostPort: { send: (m) => sent.push(m) } });
+      const simplify = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Simplify')!;
+      await act(async () => simplify().click());
+      expect(sent).toEqual(['Can you explain scene 1 ("Pull") of "Tides" more simply?']);
+      expect(simplify().disabled).toBe(true);
+      await act(async () => simplify().click());
+      expect(sent).toHaveLength(1);
+      await act(async () => { vi.advanceTimersByTime(1_500); });
+      expect(simplify().disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

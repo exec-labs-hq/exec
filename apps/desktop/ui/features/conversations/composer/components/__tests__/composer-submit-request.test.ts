@@ -182,3 +182,19 @@ test('a request that keeps the draft still sends when no draft is waiting', asyn
   assert.deepEqual(view.sent.map((entry) => entry.text), ['Quote for 12 seats']);
   act(() => { view.root.unmount(); });
 });
+
+test('a request that keeps the draft never hijacks or consumes attached context chips', async () => {
+  inventory = [READY_AGENT];
+  let contextConsumed = 0;
+  const view = await mount({ onContextConsumed: () => { contextConsumed += 1; } });
+
+  await view.render({
+    onContextConsumed: () => { contextConsumed += 1; },
+    submitRequest: { id: 1, text: 'Quote for 12 seats', keepDraft: true },
+  });
+
+  assert.equal(view.sent.length, 0, 'attached context chips send only with the person\'s own Send');
+  assert.equal(contextConsumed, 0, 'attached context chips are not consumed by a view click');
+  assert.equal(view.container.querySelector('textarea')?.value, 'Quote for 12 seats');
+  act(() => { view.root.unmount(); });
+});

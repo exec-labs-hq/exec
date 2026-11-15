@@ -1,9 +1,8 @@
-//! What an agent is told about a captured screen: text only, with fractions it can draw on.
+//! Structured text summary of a captured screen, paired with display fractions.
 //!
-//! Why: agents never receive the picture. They get the names of what is on screen (from the
-//! accessibility tree, which knows roles and labels) and the words in it that nothing names (read
-//! on this computer from the capture), each with where it sits as a 0 to 1 fraction of the display.
-//! That is enough to say "ring the Send button" without ever sending pixels anywhere.
+//! Why: alongside the bounded screen image returned by `screen_read`, agents receive the names of
+//! what is on screen (from the accessibility tree, which knows roles and labels) and the words read
+//! locally by OCR, each with where it sits as a 0 to 1 fraction of the display.
 //! Passwords are never part of it: a secure field is skipped, and so is any text drawn over one.
 
 use super::display_rect::DisplayRect;

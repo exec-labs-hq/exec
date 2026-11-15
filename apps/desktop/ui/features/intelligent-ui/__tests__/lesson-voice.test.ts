@@ -171,4 +171,24 @@ describe('LessonVoice', () => {
     expect(activeOldest.getState().stopped).toBe(false);
     expect(voice.conductorFor('k:0#0/0', 'c1')).toBe(activeOldest);
   });
+
+  test('reset stops active conductors, unsubscribes listeners, and clears retained lessons on sign-out', async () => {
+    const voice = new LessonVoice();
+    const p = ports();
+    voice.attach(p);
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 't1');
+    const c = voice.conductorFor('t1:m1#0/0', 'c1')!;
+    c.update(['Hello.'], false);
+    await flush();
+    voice.hear('t1:m1#0/0:0', 'started');
+    await flush();
+    expect(voice.getProgress()).toEqual({ step: 1, total: 1 });
+
+    voice.reset();
+    expect(p.interrupt).not.toHaveBeenCalled();
+    expect(c.getState().stopped).toBe(true);
+    expect(voice.getProgress()).toBeNull();
+    expect(voice.conductorFor('t1:m1#0/0', 'c1')).toBeNull();
+  });
 });

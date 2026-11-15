@@ -13,21 +13,15 @@ export type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 
 /** Canonical durable transcript surface for every live Harness conversation. */
 export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Element {
-  // Interactive views in the transcript act through this surface: they send as the person, and open links.
-  const { onSendMessage, workspaceFileLinks, conversationId } = props;
-  const openUrl = workspaceFileLinks?.openBrowserUrl;
-  const host = useMemo(() => ({ send: onSendMessage, openUrl, conversationId }), [onSendMessage, openUrl, conversationId]);
-  return (
-    <IntelligentUiHostContext.Provider value={host}>
-      <HarnessThreadSurface {...props} />
-    </IntelligentUiHostContext.Provider>
-  );
-}
-
-function HarnessThreadSurface(props: HarnessThreadViewProps): React.JSX.Element {
   const view = useHarnessThreadView(props);
+  // Interactive views in the transcript act through this surface: they send as the person, and open links.
+  const { onSendMessage, workspaceFileLinks, conversationId, initialSnapshot } = props;
+  const send = initialSnapshot?.readOnly === true || view.conversationUnavailable ? undefined : onSendMessage;
+  const openUrl = workspaceFileLinks?.openBrowserUrl;
+  const host = useMemo(() => ({ send, openUrl, conversationId }), [send, openUrl, conversationId]);
   const { actions, liveTail } = view;
   return (
+    <IntelligentUiHostContext.Provider value={host}>
     <TranscriptViewport
       scrollRef={liveTail.scrollRef}
       onScroll={liveTail.onScroll}
@@ -82,5 +76,6 @@ function HarnessThreadSurface(props: HarnessThreadViewProps): React.JSX.Element 
       reconnecting={actions.reconnecting}
       decisionError={actions.decisionError}
     />
+    </IntelligentUiHostContext.Provider>
   );
 }

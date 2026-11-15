@@ -183,3 +183,20 @@ test('a lesson saved in the old board format says so, never an empty artifact pa
   expect(mocks.readFile).not.toHaveBeenCalled();
   expect(mocks.pageOpen).not.toHaveBeenCalled();
 });
+
+test('a retired explanation artifact still opens board.json in Source files and never mounts a live page', async () => {
+  mocks.open.mockResolvedValue(snapshot({ kind: 'explanation', entry: null, pageToken: 'stale-tok', files: ['board.json'], title: 'How loops work' }));
+  mocks.readFile.mockResolvedValue('{"steps":[]}');
+  await mount(<ArtifactView tab={tab()} />);
+  await flush();
+
+  expect(mocks.pageOpen).not.toHaveBeenCalled();
+  expect(page().querySelector('[aria-label="Saved lesson"]')).not.toBeNull();
+
+  await act(async () => button('Source files').click());
+  await act(async () => menuItem('board.json').click());
+  await flush();
+
+  expect(mocks.readFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'board.json' }));
+  expect(page().querySelector('[aria-label="Saved lesson"]')).toBeNull();
+});

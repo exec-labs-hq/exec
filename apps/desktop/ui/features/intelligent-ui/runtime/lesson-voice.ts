@@ -145,6 +145,14 @@ export class LessonVoice {
     this.conversations.clear();
     for (const { conductor } of this.lessons.values()) conductor.stop(cutVoice);
   }
+
+  /** Clears all retained conductors and eligibility on account change or sign-out. */
+  reset(): void {
+    this.stopAll(false);
+    for (const { unsubscribe } of this.lessons.values()) unsubscribe();
+    this.lessons.clear();
+    this.refresh();
+  }
   /** For `useSyncExternalStore`. Changes only when the step or the count does. */
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Square } from 'lucide-react';
 
 import type { ViewElement } from '../model/resolve.js';
@@ -27,6 +27,9 @@ const TEXT_BUTTON = 'inline-flex h-6 items-center gap-1 rounded-sm px-2 text-[12
 export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes: readonly SceneView[] }): React.JSX.Element {
   const { streaming, stateKey } = useBlock();
   const host = useIntelligentUiHost();
+  const [simplifying, setSimplifying] = useState(false);
+  const cooldownTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(cooldownTimer.current), []);
   const sceneKey = `\0lesson:${id}`;
   const [entry, setEntry] = useState<{ key: string | null; index: number | null }>(() => {
     const saved = stateKey ? readViewState(stateKey)[sceneKey] : undefined;
@@ -57,6 +60,15 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
     setEntry({ key: stateKey, index: clamped });
     if (stateKey) writeViewState(stateKey, { ...peekViewState(stateKey), [sceneKey]: clamped });
   };
+  const simplify = (): void => {
+    if (!host.send || simplifying) return;
+    const sceneRef = sceneTitle ? `scene ${shown + 1} ("${sceneTitle}")` : `scene ${shown + 1}`;
+    const lessonRef = title ? `"${title}"` : 'this lesson';
+    host.send(`Can you explain ${sceneRef} of ${lessonRef} more simply?`);
+    setSimplifying(true);
+    clearTimeout(cooldownTimer.current);
+    cooldownTimer.current = setTimeout(() => setSimplifying(false), 1_500);
+  };
   if (!scene || waiting) {
     return <p className="text-[12px] text-muted-foreground" role="status">{title ? `Getting ready: ${title}` : 'Getting the lesson ready'}</p>;
   }
@@ -78,7 +90,7 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
         <button type="button" className={NAV} aria-label="Next scene" disabled={shown >= last} onClick={() => go(shown + 1)}><ChevronRight aria-hidden="true" className="size-4" /></button>
         <span className="flex-1" />
         {speaking && <button type="button" className={TEXT_BUTTON} onClick={narration.stop}><Square aria-hidden="true" className="size-3" />Stop voice</button>}
-        {host.send && <button type="button" className={TEXT_BUTTON} onClick={() => host.send?.(`Can you explain scene ${shown + 1} of this lesson more simply?`)}>Simplify</button>}
+        {host.send && <button type="button" className={TEXT_BUTTON} disabled={simplifying} onClick={simplify}>Simplify</button>}
       </footer>
     </section>
   );

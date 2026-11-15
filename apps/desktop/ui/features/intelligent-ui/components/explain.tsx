@@ -56,8 +56,8 @@ export function Flow({ props }: { props: Props }): React.JSX.Element {
         return (
           <li key={index} className={`flex items-center gap-1.5 ${column ? 'flex-col items-stretch' : ''}`}>
             <div className="flex min-w-0 max-w-56 flex-col gap-0.5 rounded-card border border-border bg-card px-2.5 py-1.5">
-              <span className={`text-[12.5px] font-medium [overflow-wrap:anywhere] ${TONE_TEXT[tone(itemTone)]}`}>{label}</span>
-              {detail && <span className="text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{detail}</span>}
+              <span className={`text-[12.5px] font-medium [overflow-wrap:anywhere] ${TONE_TEXT[tone(itemTone)]}`}><InlineText value={label} /></span>
+              {detail && <span className="text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]"><InlineText value={detail} /></span>}
             </div>
             {index < items.length - 1 && <Arrow aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />}
           </li>

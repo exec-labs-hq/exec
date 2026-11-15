@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribeArtifactChanges } from '../../artifacts/runtime/artifact-changes.js';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
-import { ThreadAssistantMessage, TranscriptViewport, liveTailMessageKey, parseMessageAttachments, useHarnessThreadView } from '../../conversations/transcript/public.js';
+import { ThreadAssistantMessage, TranscriptViewport, liveTailMessageKey, parseMessageAttachments, surfaceBottomInset, useHarnessThreadView } from '../../conversations/transcript/public.js';
 import { IntelligentUiHostContext } from '../../intelligent-ui/public.js';
 import { personalOverview } from '../model/personal-overview.js';
 import { collectPersonalResults } from '../model/personal-result-collect.js';
@@ -82,7 +82,7 @@ function PersonalTaskSurface(props: LiveTaskChatProps): React.JSX.Element {
       {run && !readOnly && <PersonalQuestionSource key={run.runId} run={run} onChange={setQuestions} />}
       <TranscriptViewport
         scrollRef={view.liveTail.scrollRef} onScroll={view.liveTail.onScroll}
-        scrollPaddingBottom={props.bottomInset} scrollPaddingRight={props.rightInset} resumeState={props.resumeState}
+        scrollPaddingBottom={surfaceBottomInset(props.bottomInset ?? 0)} scrollPaddingRight={props.rightInset} resumeState={props.resumeState}
         onStartNewChat={props.onStartNewChat} onCompose={readOnly ? undefined : props.onCompose}
         error={view.error} conversationUnavailable={view.conversationUnavailable} onRetryLoad={view.retryLoad}
         initialLoading={view.initialLoading} hasTranscriptContent={content.length > 0 || tails.length > 0}

@@ -35,7 +35,8 @@ export function ArtifactView({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const { snapshot, notify } = session;
-  const hasContent = Boolean(snapshot?.pageToken);
+  const lesson = session.status === 'ready' && snapshot?.kind === 'explanation';
+  const hasContent = Boolean(snapshot?.pageToken) && !lesson;
   // The page exists only while it is shown: the source viewer takes its place.
   const page = useArtifactPage({
     artifactId: snapshot?.artifactId ?? null,
@@ -69,8 +70,7 @@ export function ArtifactView({
   const versions = snapshot?.versions ?? [];
   const loadedVersionId = snapshot?.servedVersionId ?? null;
   const historical = isHistoricalVersion(loadedVersionId, versions);
-  // An Explanation is a lesson saved before lessons moved into the chat: it has no page to show.
-  const lesson = session.status === 'ready' && snapshot?.kind === 'explanation';
+  // An Explanation is a lesson saved before lessons moved into the chat: it has no live page to show.
   const isEmpty = session.status === 'ready' && !hasContent && !lesson;
   const openPicker = onOpenArtifact ? () => setPickerOpen(true) : undefined;
 
@@ -144,8 +144,8 @@ export function ArtifactView({
         </div>
       )}
       {isEmpty && <ArtifactEmptyState onOpenPicker={openPicker} onCompose={onCompose} />}
-      {lesson && snapshot && <RetiredLesson title={snapshot.title} />}
-      {hasContent && snapshot && selectedFile && (
+      {lesson && snapshot && !selectedFile && <RetiredLesson title={snapshot.title} />}
+      {(hasContent || lesson) && snapshot && selectedFile && (
         <ArtifactFileViewer folder={snapshot.folder} path={selectedFile} readFile={session.readFile} onClose={() => setSelectedFile(null)} />
       )}
       {hasContent && !selectedFile && <ArtifactPage page={page} />}

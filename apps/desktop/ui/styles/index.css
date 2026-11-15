@@ -14,7 +14,6 @@
 @import './rows.css';
 @import './pill-loader.css';
 @import './voice-bars.css';
-@import './board.css';
 @import './mermaid-canvas.css';
 @import './intelligent-ui.css';
 
@@ -137,14 +136,6 @@
   --chart-harness-hermes: #e06c75;
   --chart-harness-fallback: #78716c;
 
-  /* Lessons: the pen, the Board it draws on, and the caption. Shared by the screen overlay and a saved lesson's tab. */
-  /* The Board is paper in both themes: ink on paper reads the same everywhere, like a whiteboard. */
-  --board-paper: #f3f1ea;
-  --board-ink: #2b2a27;
-  --board-grid: color-mix(in srgb, var(--board-ink) 7%, transparent);
-  --board-grid-size: 28px;
-  --board-text-halo: 0 0 2px var(--board-paper), 0 0 4px var(--board-paper), 0 0 6px var(--board-paper);
-  --font-board-family: 'Bradley Hand', 'Marker Felt', 'Chalkboard SE', 'Segoe Print', cursive;
   --annotation-stroke: #ff6b57;
   --annotation-glow: color-mix(in srgb, var(--annotation-stroke) 30%, transparent);
   --annotation-chip-background: var(--annotation-stroke);
@@ -296,8 +287,6 @@
   --overlay-background: #ffffff;
   --overlay-border: rgb(0 0 0 / 14%);
 
-  /* The Board stays paper in light mode, so its text keeps the same masking halo. */
-  --board-text-halo: 0 0 2px var(--board-paper), 0 0 4px var(--board-paper), 0 0 6px var(--board-paper);
   --annotation-stroke: #e5483a;
 
   --canvas-floor: #ececea;
@@ -361,8 +350,6 @@
   --color-control: var(--control);
   --color-control-foreground: var(--control-foreground);
   --color-floating-panel: var(--floating-panel);
-  --color-board-paper: var(--board-paper);
-  --color-board-ink: var(--board-ink);
   --color-annotation-stroke: var(--annotation-stroke);
   --color-annotation-glow: var(--annotation-glow);
   --color-annotation-chip: var(--annotation-chip-background);
@@ -402,7 +389,6 @@
   --font-sans: var(--font-sans-family);
   --font-ui: var(--font-sans-family);
   --font-display: var(--font-display-family);
-  --font-board: var(--font-board-family);
   --font-mono: var(--font-mono-family);
 
   /* Rendered-document scale. Mirrored by the CodeMirror line classes in
