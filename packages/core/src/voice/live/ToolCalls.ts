@@ -10,6 +10,7 @@ import {
   MAX_OPEN_STREAMS,
 } from './toolBounds.js';
 import { ToolExecution } from './ToolExecution.js';
+import { reservesDelegateVoice } from './taskAdmission.js';
 import { failureOutput, parseArguments } from './toolArguments.js';
 
 export interface ToolInvocation {
@@ -27,7 +28,7 @@ export interface ToolRunner {
 /** The part of `LiveSession` a run needs. */
 export interface ToolVoice {
   sendToolOutput(callId: string, output: string): void;
-  continueDelegate(): void;
+  continueDelegate(reserveVoice?: boolean): void;
 }
 
 /** A tool that has not answered by now is reported failed, so the delegate never waits forever. */
@@ -47,7 +48,7 @@ interface Open {
 interface Batch {
   calls: number;
   work: Set<Promise<void>>;
-  answers: Array<{ callId: string; name: string; output: string; ok: boolean }>;
+  answers: Array<{ callId: string; name: string; output: string; ok: boolean; reserveVoice: boolean }>;
   ended: boolean;
 }
 
@@ -160,7 +161,7 @@ export class ToolCalls {
       return;
     }
     if (batch.calls >= MAX_BATCH_CALLS) {
-      if (batch.answers.length < MAX_BATCH_ANSWERS) batch.answers.push({ callId, name, output: failureOutput('Too many calls at once.'), ok: false });
+      if (batch.answers.length < MAX_BATCH_ANSWERS) batch.answers.push({ callId, name, output: failureOutput('Too many calls at once.'), ok: false, reserveVoice: true });
       return;
     }
     batch.calls += 1;
@@ -174,7 +175,7 @@ export class ToolCalls {
     const work = execution.run(this.runner.run.bind(this.runner), invocation, failure, this.controller.signal, this.timeoutMs).then(result => {
       if (result === null) return;
       const { output, ok } = result;
-      if (batch.answers.length < MAX_BATCH_ANSWERS) batch.answers.push({ callId, name, output, ok });
+      if (batch.answers.length < MAX_BATCH_ANSWERS) batch.answers.push({ callId, name, output, ok, reserveVoice: reservesDelegateVoice(result) });
     });
     batch.work.add(work);
     void work.finally(() => {
@@ -207,7 +208,7 @@ export class ToolCalls {
     this.batches.delete(delegationId);
     if (batch.answers.length === 0) return;
     for (const { callId, output } of batch.answers) this.voice.sendToolOutput(callId, output);
-    this.voice.continueDelegate();
+    this.voice.continueDelegate(batch.answers.some((answer) => answer.reserveVoice));
   }
 
 }

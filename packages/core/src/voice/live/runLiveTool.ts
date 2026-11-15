@@ -23,8 +23,10 @@ export async function runLiveTool(ctx: LiveToolContext, invocation: ToolInvocati
   try {
     if (invocation.name === START_TASK) {
       const request = typeof invocation.args.request === 'string' ? invocation.args.request.trim() : '';
+      if (request === '') return taskAdmissionOutput('empty');
+      if (!ctx.call.claimToolRequest(request, ctx.activity.speechEpoch)) return taskAdmissionOutput('duplicate');
       const delegation = { id: invocation.callId, offsetMs: 0, request, context: ctx.recent() };
-      return taskAdmissionOutput(request === '' ? 'empty' : ctx.call.handle(delegation));
+      return taskAdmissionOutput(ctx.call.handle(delegation));
     }
     if (!CONSOLE_TOOLS.has(invocation.name)) return { ok: false, error: 'There is no such function.' };
     return await ctx.desktop.ask(

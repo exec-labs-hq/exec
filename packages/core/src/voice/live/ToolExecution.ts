@@ -2,6 +2,7 @@
 import type { ToolInvocation, ToolRunner } from './ToolCalls.js';
 import { failureOutput, isRecord } from './toolArguments.js';
 import { boundedOutput } from './toolOutput.js';
+import { markSilentContinuation, reservesDelegateVoice } from './taskAdmission.js';
 
 type Result = { output: string; ok: boolean };
 const CANCELLED = Symbol('cancelled');
@@ -35,7 +36,8 @@ export class ToolExecution {
       if (result === 'expired') return { output: failureOutput('That took too long.'), ok: false };
       const payload = result ?? { ok: true };
       const ok = !isRecord(payload) || payload.ok !== false;
-      return { output: boundedOutput(payload, ok), ok };
+      const outcome: Result = { output: boundedOutput(payload, ok), ok };
+      return reservesDelegateVoice(payload) ? outcome : markSilentContinuation(outcome);
     } catch {
       // Provider output never contains a runner's raw exception or local paths.
       return this.cancelled || parent.aborted ? null : { output: failureOutput('That did not work.'), ok: false };

@@ -13,7 +13,7 @@
 
 import type { Delegation } from './LiveSession.js';
 import type { AppendKind } from './protocol.js';
-
+import { MAX_BATCH_CALLS } from './toolBounds.js';
 /** What a backend reports while it works. Words in `say` are spoken, so they must be fit to be heard. */
 export type BackendEvent =
   | { type: 'progress'; text: string }
@@ -44,15 +44,20 @@ export interface Voice {
 export type Admission = 'started' | 'duplicate' | 'empty' | 'busy';
 
 export const MAX_ACTIVE_TASKS = 4;
+/** Distinct normalized requests remembered in one user utterance (matches MAX_BATCH_CALLS = 32). */
+const MAX_SEEN_REQUESTS = MAX_BATCH_CALLS;
 
 const DIDNT_CATCH = "I didn't catch that. Could you say it again?";
 const TOO_BUSY = "I'm already working on a few things. Let me finish one of them first.";
 const COULDNT_FINISH = "I couldn't finish that. Nothing was changed that I know of.";
 
-export class LiveCall {
-  private readonly active = new Map<string, AbortController>();
-  private readonly running = new Set<Promise<void>>();
+const normalizeRequest = (request: string): string => request.trim().replace(/\s+/g, ' ').toLowerCase();
 
+export class LiveCall {
+  private readonly active = new Map<string, { controller: AbortController; key: string }>();
+  private readonly running = new Set<Promise<void>>();
+  private lastSpeechEpoch = -1;
+  private readonly seenInTurn = new Set<string>();
   constructor(
     private readonly voice: Voice,
     private readonly backend: DelegationBackend,
@@ -63,6 +68,26 @@ export class LiveCall {
 
   get activeCount(): number {
     return this.active.size;
+  }
+
+  /** True once per distinct request in one user speech epoch while no identical request is active. */
+  claimToolRequest(request: string, speechEpoch: number): boolean {
+    const key = normalizeRequest(request);
+    if (key === '') return false;
+    if (speechEpoch !== this.lastSpeechEpoch) {
+      this.lastSpeechEpoch = speechEpoch;
+      this.seenInTurn.clear();
+    }
+    for (const entry of this.active.values()) {
+      if (entry.key === key) return false;
+    }
+    if (this.seenInTurn.has(key)) return false;
+    if (this.seenInTurn.size >= MAX_SEEN_REQUESTS) {
+      const oldest = this.seenInTurn.values().next().value;
+      if (oldest !== undefined) this.seenInTurn.delete(oldest);
+    }
+    this.seenInTurn.add(key);
+    return true;
   }
 
   /** Start work for a delegation. Never throws: every outcome ends in something the person hears. */
@@ -77,7 +102,7 @@ export class LiveCall {
       return 'busy';
     }
     const controller = new AbortController();
-    this.active.set(delegation.id, controller);
+    this.active.set(delegation.id, { controller, key: normalizeRequest(delegation.request) });
     const work = this.work(delegation, controller.signal).finally(() => {
       this.active.delete(delegation.id);
       this.running.delete(work);
@@ -90,7 +115,7 @@ export class LiveCall {
 
   /** The call is over: stop every task and say nothing more. */
   cancelAll(): void {
-    for (const controller of this.active.values()) controller.abort();
+    for (const { controller } of this.active.values()) controller.abort();
   }
 
   /** Resolves when no task is running. Used on hang-up and in tests. */
