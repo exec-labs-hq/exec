@@ -308,53 +308,6 @@
         }
       ]
     },
-    "LessonAbortedMessage": {
-      "additionalProperties": false,
-      "description": "Retire only this streamed lesson, including partial failures.",
-      "properties": {
-        "call_id": {
-          "type": "string"
-        },
-        "t": {
-          "const": "lesson_aborted",
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "call_id"
-      ],
-      "type": "object"
-    },
-    "LessonStepMessage": {
-      "additionalProperties": false,
-      "description": "One step of a lesson, complete while the rest of the lesson is still being written, so the first sentence can be spoken at once. `step` is JSON text; the desktop validates it before anything is drawn.",
-      "properties": {
-        "call_id": {
-          "type": "string"
-        },
-        "index": {
-          "type": "integer"
-        },
-        "step": {
-          "type": "string"
-        },
-        "t": {
-          "const": "lesson_step",
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "call_id",
-        "index",
-        "step"
-      ],
-      "type": "object"
-    },
     "LevelMessage": {
       "additionalProperties": false,
       "properties": {
@@ -905,12 +858,6 @@
           "$ref": "#/definitions/ToolCallMessage"
         },
         {
-          "$ref": "#/definitions/LessonStepMessage"
-        },
-        {
-          "$ref": "#/definitions/LessonAbortedMessage"
-        },
-        {
           "$ref": "#/definitions/FatalMessage"
         },
         {
@@ -971,6 +918,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "23c4216732eeab4e8d9d5959906f8fb515150c0b6a77d54bc5144de23c9ced35",
-  "x-protocol-version": 600056167
+  "x-protocol-hash": "74ef87a49d21828873094133be26a07e69a4ce93581c0aa15cc98dc50b9d4fe7",
+  "x-protocol-version": 1961854884
 }

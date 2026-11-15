@@ -1,26 +1,18 @@
-//! Teaching: an agent explains something by voice while drawing it.
+//! Looking at the screen while Exec explains something: who may, and the one tool that does it.
 //!
 //! ```text
-//!   person asks by voice -> Console delivers it, calls teach_begin (grant for that conversation)
-//!   agent -> explain_step / explain_end (MCP) -> grants validate -> teach://step -> Console player
-//!   Console player -> narrate (voice) ... audible -> teach_present -> overlay draws (a lesson not about the screen is kept as a tab)
+//!   person asks by voice -> Console calls teach_begin (permission for that conversation)
+//!   agent -> screen_read (MCP) -> grants check the permission -> one look at the display
+//!   request over -> Console calls teach_end
 //! ```
 //!
-//! Everything an agent sends is checked in `grants` before anything is drawn or spoken, and a
-//! renderer only ever receives a step that passed that check.
+//! The picture is only ever taken for the conversation that was just asked something by voice, and
+//! only while the account that asked is still the one signed in.
 
 pub mod commands;
 mod grants;
-mod navigation_state;
 mod ownership;
-mod presentation;
-mod save;
-mod schemas;
 pub mod state;
 pub mod tools;
-mod view_policy;
-mod windows;
 
 pub use state::TeachState;
-
-pub(crate) use ownership::install_lifecycle;

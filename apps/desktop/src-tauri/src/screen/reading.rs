@@ -6,7 +6,7 @@
 //! That is enough to say "ring the Send button" without ever sending pixels anywhere.
 //! Passwords are never part of it: a secure field is skipped, and so is any text drawn over one.
 
-use super::frames::{DisplayRect, Frame};
+use super::display_rect::DisplayRect;
 
 /// Lines of each kind, and characters in all. A busy screen is summarised, never dumped.
 const MAX_ELEMENTS: usize = 80;
@@ -90,22 +90,21 @@ fn show(rect: [f64; 4]) -> String {
     format!("[{} {} {} {}]", rect[0], rect[1], rect[2], rect[3])
 }
 
-/// The reading for `frame`: where it is, who is in front, what is named, and what is written.
+/// The reading of `display`: how big it is, who is in front, what is named, and what is written.
 pub fn describe(
-    frame: &Frame,
+    display: DisplayRect,
     app: &FrontApp<'_>,
     elements: &[Element],
     lines: &[TextLine],
 ) -> String {
-    let display = frame.display;
     let secure: Vec<Rect> = elements
         .iter()
         .filter(|e| e.secure)
         .map(|e| e.rect)
         .collect();
     let mut out = format!(
-        "frameId: {}\nDisplay {}x{} points. Every [x y width height] below is a fraction (0 to 1) of this display, x to the right, y downward. Use frameId and these fractions only for marks over this screen. If the person asks for a separate board, use a board anchor and lay out a new diagram there.\n",
-        frame.id, display.width.round(), display.height.round()
+        "Display {}x{} points. Every [x y width height] below is a fraction (0 to 1) of this display, x to the right, y downward.\n",
+        display.width.round(), display.height.round()
     );
     if app.is_exec {
         out.push_str("Front app: Exec. Exec's own windows are not captured; only what is behind them is described.\n");

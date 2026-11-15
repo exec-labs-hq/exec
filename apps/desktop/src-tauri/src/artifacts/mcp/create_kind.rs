@@ -5,16 +5,17 @@ use serde_json::{Map, Value};
 
 use crate::artifacts::files::invalid;
 
-/// `create.kind`, defaulting to a plain artifact. An unknown value is an error, never a quiet
-/// fallback: the agent asked for something specific and must hear that it did not get it.
+/// `create.kind`, defaulting to a plain artifact. Anything else is an error, never a quiet
+/// fallback: the agent asked for something specific and must hear that it did not get it. An
+/// explanation (a lesson) is no longer an artifact: it is written in the chat as an interactive view.
 pub(super) fn create_kind(create: &Map<String, Value>) -> Result<ArtifactKind, ServiceError> {
     match create.get("kind") {
         None => Ok(ArtifactKind::Artifact),
         Some(Value::String(kind)) if kind == "artifact" => Ok(ArtifactKind::Artifact),
-        Some(Value::String(kind)) if kind == ArtifactKind::EXPLANATION => {
-            Ok(ArtifactKind::Explanation)
-        }
-        Some(_) => Err(invalid("kind must be \"artifact\" or \"explanation\".")),
+        Some(Value::String(kind)) if kind == ArtifactKind::EXPLANATION => Err(invalid(
+            "Lessons are no longer saved as artifacts. Write the lesson in your reply as an interactive view, as your Exec view guidance describes.",
+        )),
+        Some(_) => Err(invalid("kind must be \"artifact\".")),
     }
 }
 
@@ -41,11 +42,10 @@ mod tests {
     }
 
     #[test]
-    fn explanation_is_accepted() {
-        assert_eq!(
-            create_kind(&create(json!({ "kind": "explanation" }))).unwrap(),
-            ArtifactKind::Explanation
-        );
+    fn an_explanation_is_refused_with_where_lessons_go_now() {
+        let error = create_kind(&create(json!({ "kind": "explanation" }))).unwrap_err();
+        assert_eq!(error.code, "invalid_arguments");
+        assert!(error.message.contains("interactive view"));
     }
 
     #[test]

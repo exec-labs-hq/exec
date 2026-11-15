@@ -32,7 +32,6 @@ test('cancelling one tool aborts its signal and promptly releases its batch with
       signals.set(call.callId, signal);
       return new Promise(resolve => { releases.set(call.callId, resolve); });
     },
-    lessonStep: () => undefined,
   });
   calls.handle(done('cancelled'));
   calls.handle(done('kept'));
@@ -54,7 +53,6 @@ test('cancellation removes an already settled answer while preserving a differen
   const sent: string[] = [];
   const calls = new ToolCalls({ sendToolOutput: id => sent.push(id), continueDelegate: () => sent.push('continue') }, {
     run: async call => call.callId === 'waiting' ? new Promise(resolve => { release = resolve; }) : { ok: true },
-    lessonStep: () => undefined,
   });
   calls.handle(done('settled'));
   calls.handle(done('waiting'));
@@ -68,22 +66,18 @@ test('cancellation removes an already settled answer while preserving a differen
   assert.deepEqual(sent, ['other', 'continue', 'waiting', 'continue']);
 });
 
-test('cancelling a streamed lesson retires it once and prevents later execution', async () => {
-  const aborted: string[] = [];
+test('cancelling a call still being written retires it once and prevents later execution', async () => {
   const invoked: ToolInvocation[] = [];
   const calls = new ToolCalls({ sendToolOutput: () => undefined, continueDelegate: () => undefined }, {
     run: async call => { invoked.push(call); return { ok: true }; },
-    lessonStep: () => undefined,
-    lessonAborted: id => aborted.push(id),
   });
-  calls.handle({ type: 'tool_started', itemId: 'item', callId: 'lesson', name: 'explain', delegationId: 'batch' });
-  calls.handle({ type: 'tool_args', itemId: 'item', delta: '{"steps":[{"id":"one","say":"One"},' });
-  calls.handle(cancelled(['lesson']));
-  calls.handle(cancelled(['lesson']));
-  calls.handle({ ...done('lesson'), itemId: 'item', name: 'explain', arguments: '{"steps":[]}' });
+  calls.handle({ type: 'tool_started', itemId: 'item', callId: 'writing', name: 'read_file', delegationId: 'batch' });
+  calls.handle({ type: 'tool_args', itemId: 'item', delta: '{"path":' });
+  calls.handle(cancelled(['writing']));
+  calls.handle(cancelled(['writing']));
+  calls.handle({ ...done('writing'), itemId: 'item', name: 'read_file', arguments: '{"path":"a"}' });
   calls.handle(ended());
   await calls.whenIdle();
-  assert.deepEqual(aborted, ['lesson']);
   assert.deepEqual(invoked, []);
 });
 

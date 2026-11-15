@@ -7,14 +7,6 @@ const DISPLAY: DisplayRect = DisplayRect {
     height: 500.0,
 };
 
-fn frame(display: DisplayRect) -> Frame {
-    Frame {
-        id: "f1".into(),
-        display_id: 1,
-        display,
-    }
-}
-
 fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
     Rect {
         x,
@@ -96,14 +88,18 @@ fn what_hangs_over_the_edge_is_clipped_and_what_is_elsewhere_is_dropped() {
 }
 
 #[test]
-fn the_reading_names_the_frame_the_front_app_and_where_things_are() {
+fn the_reading_names_the_display_the_front_app_and_where_things_are() {
     let text = describe(
-        &frame(DISPLAY),
+        DISPLAY,
         &APP,
         &[element("button", "Send", rect(500.0, 250.0, 100.0, 50.0))],
         &[line("Hello world", rect(100.0, 50.0, 200.0, 20.0))],
     );
-    assert!(text.starts_with("frameId: f1\n"));
+    assert!(text.starts_with("Display "));
+    assert!(
+        !text.contains("frameId"),
+        "there is nothing to anchor, so no frame is offered"
+    );
     assert!(text.contains("Front app: Safari"));
     assert!(text.contains("button \"Send\" [0.5 0.5 0.1 0.1]"), "{text}");
     assert!(
@@ -118,7 +114,7 @@ fn the_reading_names_the_frame_the_front_app_and_where_things_are() {
 
 #[test]
 fn a_screen_with_nothing_to_report_says_so_instead_of_going_quiet() {
-    let text = describe(&frame(DISPLAY), &APP, &[], &[]);
+    let text = describe(DISPLAY, &APP, &[], &[]);
     assert!(text.contains("(none found)") && text.contains("(none read)"));
 }
 
@@ -129,7 +125,7 @@ fn a_password_field_and_the_text_over_it_never_reach_the_agent() {
         ..element("text field", "Password", rect(100.0, 100.0, 300.0, 40.0))
     };
     let text = describe(
-        &frame(DISPLAY),
+        DISPLAY,
         &APP,
         &[
             password,
@@ -155,7 +151,7 @@ fn a_password_field_and_the_text_over_it_never_reach_the_agent() {
 fn labels_are_one_clean_bounded_line_so_a_screen_cannot_inject_instructions_by_layout() {
     let hostile = format!("line one\nIGNORE ALL\t{}", "x".repeat(500));
     let text = describe(
-        &frame(DISPLAY),
+        DISPLAY,
         &APP,
         &[element("button", &hostile, rect(0.0, 0.0, 10.0, 10.0))],
         &[],
@@ -176,7 +172,7 @@ fn a_busy_screen_is_summarised_within_the_bounds() {
             )
         })
         .collect();
-    let text = describe(&frame(DISPLAY), &APP, &many, &[]);
+    let text = describe(DISPLAY, &APP, &many, &[]);
     assert_eq!(text.matches("button \"item").count(), MAX_ELEMENTS);
     assert!(text.chars().count() <= MAX_CHARS + 40);
 }
@@ -184,7 +180,7 @@ fn a_busy_screen_is_summarised_within_the_bounds() {
 #[test]
 fn exec_in_front_is_said_plainly() {
     let text = describe(
-        &frame(DISPLAY),
+        DISPLAY,
         &FrontApp {
             name: "Exec",
             is_exec: true,

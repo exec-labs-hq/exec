@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { LessonConductor, type ConductorPorts } from '../runtime/lesson-conductor.js';
+import { LessonConductor, MAX_SCENES, type ConductorPorts } from '../runtime/lesson-conductor.js';
 import { NarrationLines } from '../runtime/narration-lines.js';
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); };
@@ -58,6 +58,13 @@ describe('LessonConductor', () => {
     conductor.update(['One.', 'Two.'], false);
     await flush();
     expect(ports.narrate.mock.calls.map((call) => call[0])).toEqual(['L:0', 'L:1']);
+  });
+
+  test('a lesson speaks no more scenes than the call pill can count', async () => {
+    const { conductor } = setup();
+    conductor.update(Array.from({ length: MAX_SCENES + 5 }, (_, n) => `Line ${n}.`), true);
+    await flush();
+    expect(conductor.getState().total).toBe(MAX_SCENES);
   });
 
   test('settled waits for the last sentence and for the lesson to be finished', async () => {

@@ -106,25 +106,31 @@ It keeps the call on screen between turns and while muted.
 `end_call` (host message, sent by `end_session`) hangs up the call; the next time the person talks, a new one starts.
 A call with no activity for 45 seconds hangs up by itself.
 
-### Teaching
+### Lessons
 
-An agent can teach by voice: one sentence Exec says, and marks drawn while it is said.
+An agent teaches by voice with a lesson: one `exec-ui` block of scenes in its reply.
+Exec says each scene's sentence and shows the scene when its sentence is heard.
 
 ```text
-person asks by voice -> Console delivers it and calls teach_begin(conversation)
-agent -> explain_step / screen_read / explain_end (MCP) -> grants validate -> teach://step -> Console player
-player -> voice_narrate(line) -> voice:narration started -> teach_present(step) -> overlay draws (a step not about the screen is only spoken and kept)
+person asks by voice -> Console delivers it, calls teach_begin(conversation), and the voice hand-over begins
+agent writes a reply holding <lesson><scene say="..."> -> the transcript streams it -> Console opens that chat
+Console conductor -> voice_narrate(scene line) -> voice:narration started -> the scene is shown
 ```
 
-- **Scoped capability.** `explain_step`, `explain_end` and `screen_read` are listed as acting outside Exec, so external clients are refused unless allowed.
-  A call works only for the conversation named by the verified call identity, and only while it holds a grant from `teach_begin`.
-  A grant ends with the lesson, with `teach_stop` or `teach_end`, or after 20 idle minutes, and at most eight run at once.
-  `teach_begin` accepts an optional `owner_conversation_id` separate from the synthetic voice lesson grant key. Account changes invalidate grants, frames and kept lessons.
-  Teaching never edits files, and a refusal tells the agent why in plain words.
-- **Agent drawing guidance.** `explain_step` advertises the native operation names and geometry fields (`op`, `at`, `rect`, `from`, `to`, `points`), with worked examples checked against the real board validator. A requested board uses a board anchor even when screen context informed the lesson. A frame anchor is for marks directly over the captured screen.
-- **Validation.** Each step is checked with the whole lesson against the board contract (`board.json`) before anything is drawn or spoken.
-  A frame anchor must name a capture that `screen_read` returned to that same conversation.
-  A renderer receives only a step that passed, by index, never raw agent output.
+- **Where a lesson lives.** In the assistant message, so it is saved, replayed and searched like any reply.
+  There is no lesson artifact, overlay window or lesson command.
+  A lesson that is not part of a spoken request is not spoken: the person steps through its scenes themselves.
+- **Spoken only for a spoken request.** A lesson is spoken only while a spoken request is being worked on in its conversation, from the hand-over to the turn's end.
+  The conductor outlives the view that shows it, so a transcript row that unmounts neither restarts the lesson nor silences it.
+  Taking over with Back or Next, the pill's `stop_lesson`, Escape, or the call ending stops the voice and leaves the microphone alone.
+- **The Console comes to the lesson.** When the agent's reply first holds a lesson, the Console opens the conversation the spoken request went to and comes to the front.
+  The voice stays in the background and keeps the person company with the agent's progress notes until the first scene is ready.
+- **Results wait for the lesson.** A progress note or result of the same request is held until the lesson has been heard, so nothing talks over it.
+  A result made of views is spoken as its words only, or as a pointer to the screen when it was all picture.
+- **Scoped screen reading.** `screen_read` is listed as acting outside Exec, so external clients are refused unless allowed.
+  A call works only for the conversation named by the verified call identity, only while it holds a grant from `teach_begin`, and only while the account that granted it is still signed in.
+  A grant ends with `teach_end`, or after 20 idle minutes, and at most eight run at once.
+  Looking never edits files, and a refusal tells the agent why in plain words.
 - **Screen reading.** `screen_read` is checked against the grant first, so nothing is captured without one.
   It captures the display under the pointer with ScreenCaptureKit, without Exec's windows, reads the words on this computer with Vision, and adds labels from the accessibility tree.
   The agent gets a bounded image as MCP image content beside text and 0 to 1 fractions of the same display. Secure-field regions are masked before the image is encoded.
@@ -132,24 +138,15 @@ player -> voice_narrate(line) -> voice:narration started -> teach_present(step) 
   Accessibility permission, known sensitive front/visible windows, and a secure focused field with unknown bounds gate the read. Ordinary incomplete accessibility trees are permitted. Screen changes during the read discard the result.
   A read is refused when Exec itself is in front or the front app cannot be identified: excluding Exec's windows would reveal background content without a matching privacy tree. The person can switch to the window to explain and use the shortcut again. Known secure-field masking covers the front window's accessibility tree; it does not detect every secret in arbitrary pixels or other windows.
   System login, SecurityAgent and screen-saver front surfaces are refused before capture. A visible SecurityAgent credential prompt also blocks export. A background loginwindow wallpaper owner alone does not block an otherwise ordinary screen.
-  The frame cache retains geometry, not pixels. The selected harness receives the image and can send it to its provider or retain it in conversation history; Pi supports storing tool images as transcript artifacts. There is no claim that screenshots stay local or are never retained.
-  Voice requests about an actual screen use `start_task` and the existing conversation grant. The direct voice `explain` tool is for screen-independent board lessons. Agents refresh `screen_read` before explaining changed screen content; there is no continuous video feed or automatic step-completion detector.
-- **Windows.** The overlay is one transparent, click-through, non-activating window per display, exactly on it, label `teach-overlay-<display>`.
-  It loads `/teach/` and listens for `teach://scene` and `teach://fade` on its own label only.
-  If a display moved since the capture, its marks are not drawn.
-  A lesson that is not about the screen has no window: `teach_present` draws only steps anchored to a captured screen and answers `false` for any other.
-  No lesson window may start a window drag, and isolated QA can never control an overlay label.
+  The selected harness receives the image and can send it to its provider or retain it in conversation history; Pi supports storing tool images as transcript artifacts. There is no claim that screenshots stay local or are never retained.
+  Agents refresh `screen_read` before explaining changed screen content; there is no continuous video feed. Nothing is drawn over the screen.
 - **Speech sync.** `voice_narrate` asks the voice to say a line; the line itself is the spoken commentary, with no instruction around it, because the voice read such an instruction aloud.
   `voice:narration {id, phase}` reports `started` when the line's own words are heard, then one of `ended`, `interrupted` or `skipped`.
-  While a line is heard the player asks for the next one, so the voice runs on without a pause; the voice's transcript tells where one line ends and the next begins, and the transcript's stamps, pinned to when each stretch of speech is first heard, say when.
+  While a line is heard the conductor asks for the next one, so the voice runs on without a pause; the voice's transcript tells where one line ends and the next begins, and the transcript's stamps, pinned to when each stretch of speech is first heard, say when.
   A pause before the next line's words are heard does not end a line, and a line whose words are never recognised starts 2.5 seconds after its sound.
-  Speaking over a line stops the lesson and tells the agent, and leaves the microphone alone.
-  The person's stop (the pill's `stop_lesson`, Escape) calls `voice_stop_speaking` (Console only, host message `stop_speaking`): the voice is cut off and what it is still saying is dropped until it goes quiet (at most 30 seconds), while the microphone, hands-free and the call are untouched.
-- **Saved lessons.** When an agent calls `explain_end`, the lesson is kept as a draft Explanation artifact (`board.json`) in the results of the chat that taught it, through the tool call's verified thread, and `explain_end` answers `saved`.
-  The shell sends `teach://lesson-kept {conversationId}`; the chat on screen, a project chat or a Task, takes it once with `teach_take_lesson {conversation_id}` (Console only) and opens it in its own tab (`{artifactId, slug, title, draft}`), also when it is shown later.
-  The artifact tab shows an Explanation on its Board, one step at a time with its sentence. Lessons the voice writes itself belong to no chat and are not kept.
-  Results of the same request are held until the lesson has finished, so nothing talks over it.
-  A malformed, over-limit, cancelled or timed-out streamed lesson emits `voice:lesson_aborted {callId}`. Cleanup stops only that lesson, including pending grants and native finish calls; late callbacks cannot publish answers. Function answers remain valid JSON within a UTF-8 byte budget, and argument streams and lesson steps are bounded before execution.
+  A scene is shown when its line is heard, never before, and a line that is never heard still shows its scene after 12 seconds.
+  Speaking over a line stops the lesson and leaves the microphone alone.
+  The person's stop calls `voice_stop_speaking` (Console only, host message `stop_speaking`): the voice is cut off and what it is still saying is dropped until it goes quiet (at most 30 seconds), while the microphone, hands-free and the call are untouched.
 - **Pill.** `companion_sync` accepts `lesson: {step, total}` (1 to 40), and the pill's new action `stop_lesson` reaches the Console.
   The pill position is saved in `companion-position.json` when a call ends and restored on the next launch while it is on a connected screen.
 - **Usage.** Voice usage is stored by the core service.

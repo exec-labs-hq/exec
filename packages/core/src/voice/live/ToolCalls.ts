@@ -1,6 +1,5 @@
-/** Runs bounded tool batches, streams lesson steps, and retires cancelled calls without answering them. */
+/** Runs bounded tool batches, and retires cancelled calls without answering them. */
 
-import { ArrayItemStream } from './ArrayItemStream.js';
 import type { LiveEvent } from './protocol.js';
 import {
   ArgBudget,
@@ -8,27 +7,21 @@ import {
   MAX_CALL_ARG_BYTES,
   MAX_BATCH_CALLS,
   MAX_PENDING_BATCHES,
-  MAX_LESSON_STEPS,
   MAX_OPEN_STREAMS,
 } from './toolBounds.js';
 import { ToolExecution } from './ToolExecution.js';
-import { failureOutput, isRecord, parseArguments, titleOf } from './toolArguments.js';
-import { EXPLAIN } from './tools.js';
+import { failureOutput, parseArguments } from './toolArguments.js';
 
 export interface ToolInvocation {
   callId: string;
   name: string;
-  /** Parsed arguments. For `explain` the steps were already handed on, so they are left out. */
+  /** Parsed arguments. */
   args: Record<string, unknown>;
 }
 
 export interface ToolRunner {
-  /** Do the work; unexpected rejections become a safe failed answer and stop its lesson. */
+  /** Do the work; unexpected rejections become a safe failed answer. */
   run(call: ToolInvocation, signal: AbortSignal): Promise<unknown>;
-  /** One lesson step is complete while the lesson is still being written. */
-  lessonStep(callId: string, index: number, title: string | null, step: unknown): void;
-  /** A lesson that already handed on steps will not finish (bad arguments, too big, timed out, hung up). Called at most once per lesson. */
-  lessonAborted?(callId: string): void;
 }
 
 /** The part of `LiveSession` a run needs. */
@@ -46,9 +39,6 @@ const CANCELLED = 'The call was cancelled.';
 interface Open {
   callId: string;
   name: string;
-  stream: ArrayItemStream | null;
-  streamed: number;
-  args: string;
   bytes: number;
   /** Why this call can no longer run; it is answered with a failure when it completes. */
   failed: string | null;
@@ -67,8 +57,6 @@ export class ToolCalls {
   private readonly executions = new Map<string, ToolExecution>();
   private readonly controller = new AbortController();
   private readonly budget = new ArgBudget();
-  /** Lessons that have handed on a step and are not yet finished. Bounded by the open calls. */
-  private readonly lessons = new Set<string>();
 
   constructor(
     private readonly voice: ToolVoice,
@@ -104,7 +92,6 @@ export class ToolCalls {
   cancelAll(): void {
     this.controller.abort();
     this.executions.clear();
-    for (const callId of [...this.lessons]) this.abortLesson(callId);
     for (const open of this.open.values()) this.discard(open, null);
     this.open.clear();
     this.batches.clear();
@@ -120,12 +107,11 @@ export class ToolCalls {
     const streaming = [...this.open.values()].filter((open) => open.failed === null).length;
     if (streaming >= MAX_OPEN_STREAMS) {
       if (this.open.size < MAX_OPEN_ENTRIES) {
-        this.open.set(itemId, { callId, name, stream: null, streamed: 0, args: '', bytes: 0, failed: 'Too many calls at once.' });
+        this.open.set(itemId, { callId, name, bytes: 0, failed: 'Too many calls at once.' });
       }
       return;
     }
-    const stream = name === EXPLAIN ? new ArrayItemStream('steps') : null;
-    this.open.set(itemId, { callId, name, stream, streamed: 0, args: '', bytes: 0, failed: null });
+    this.open.set(itemId, { callId, name, bytes: 0, failed: null });
   }
 
   private onArgs(itemId: string, delta: string): void {
@@ -137,37 +123,13 @@ export class ToolCalls {
       return;
     }
     open.bytes += size;
-    open.args += delta;
-    if (open.stream === null) return;
-    for (const step of open.stream.push(delta)) {
-      if (open.streamed >= MAX_LESSON_STEPS) {
-        this.discard(open, 'The lesson had too many steps.');
-        return;
-      }
-      this.lessons.add(open.callId);
-      this.runner.lessonStep(open.callId, open.streamed, titleOf(open.args), step);
-      open.streamed += 1;
-    }
   }
 
-  /** Free what a call holds. With a reason it also can never run: a started lesson is told to stop. */
+  /** Free what a call holds. With a reason it also can never run. */
   private discard(open: Open, reason: string | null): void {
     this.budget.release(open.bytes);
     open.bytes = 0;
-    open.args = '';
-    open.stream = null;
-    if (reason === null) return;
-    open.failed = reason;
-    this.abortLesson(open.callId);
-  }
-
-  private abortLesson(callId: string): void {
-    if (!this.lessons.delete(callId)) return;
-    try {
-      this.runner.lessonAborted?.(callId);
-    } catch {
-      // Best effort: the call must still be answered.
-    }
+    if (reason !== null) open.failed = reason;
   }
 
   private cancel(callIds: string[]): void {
@@ -175,10 +137,7 @@ export class ToolCalls {
     for (const open of this.open.values()) {
       if (cancelled.has(open.callId)) this.discard(open, CANCELLED);
     }
-    for (const callId of cancelled) {
-      this.executions.get(callId)?.cancel();
-      this.abortLesson(callId);
-    }
+    for (const callId of cancelled) this.executions.get(callId)?.cancel();
     for (const batch of this.batches.values()) {
       batch.answers = batch.answers.filter(answer => !cancelled.has(answer.callId));
     }
@@ -196,49 +155,25 @@ export class ToolCalls {
     const batch = this.batchFor(delegationId);
     if (!batch) {
       // No global slot means no retained work: refuse immediately without allocating a batch.
-      this.abortLesson(callId);
       this.voice.sendToolOutput(callId, failureOutput('Too many calls at once.'));
       this.voice.continueDelegate();
       return;
     }
     if (batch.calls >= MAX_BATCH_CALLS) {
-      this.abortLesson(callId);
       if (batch.answers.length < MAX_BATCH_ANSWERS) batch.answers.push({ callId, name, output: failureOutput('Too many calls at once.'), ok: false });
       return;
     }
     batch.calls += 1;
     const tooLarge = Buffer.byteLength(raw) > MAX_CALL_ARG_BYTES;
     const args = open?.failed || tooLarge ? null : parseArguments(raw);
-    let invocation: ToolInvocation | null = null;
     let failure: string | null = open?.failed ?? null;
-    if (args === null) {
-      failure ??= tooLarge ? 'The arguments were too large.' : 'The arguments were not valid JSON.';
-      this.abortLesson(callId);
-    } else if (name === EXPLAIN) {
-      // The stream only ever hands on objects, so only objects are counted here: an array position
-      // would otherwise point at the wrong step.
-      const steps = Array.isArray(args.steps) ? args.steps.filter(isRecord) : [];
-      if (steps.length > MAX_LESSON_STEPS) {
-        failure = 'The lesson had too many steps.';
-        this.abortLesson(callId);
-      }
-      // Anything the stream did not already hand on (a missed delta, or no deltas at all).
-      for (let index = open?.streamed ?? 0; failure === null && index < steps.length; index += 1) {
-        this.lessons.add(callId);
-        this.runner.lessonStep(callId, index, titleOf(raw), steps[index]);
-      }
-      const { steps: _steps, ...rest } = args;
-      if (failure === null) invocation = { callId, name, args: { ...rest, stepCount: steps.length } };
-    } else {
-      invocation = { callId, name, args };
-    }
+    if (args === null) failure ??= tooLarge ? 'The arguments were too large.' : 'The arguments were not valid JSON.';
+    const invocation: ToolInvocation | null = args === null ? null : { callId, name, args };
     const execution = new ToolExecution();
     this.executions.set(callId, execution);
     const work = execution.run(this.runner.run.bind(this.runner), invocation, failure, this.controller.signal, this.timeoutMs).then(result => {
       if (result === null) return;
       const { output, ok } = result;
-      if (ok) this.lessons.delete(callId);
-      else this.abortLesson(callId);
       if (batch.answers.length < MAX_BATCH_ANSWERS) batch.answers.push({ callId, name, output, ok });
     });
     batch.work.add(work);

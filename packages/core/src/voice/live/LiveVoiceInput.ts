@@ -183,8 +183,6 @@ export class LiveVoiceInput {
           call, isCurrent: () => this.call === call, activity: this.activity, desktop: this.desktop,
           recent: () => this.session?.ledger.recent() ?? [], ...(this.deps.onToolCall ? { onToolCall: this.deps.onToolCall } : {}),
         }, invocation, signal),
-        lessonAborted: (callId) => this.deps.onLessonAborted?.(callId),
-        lessonStep: (callId, index, title, step) => { this.touch(); this.deps.onLessonStep?.(callId, index, title, step); },
       }, this.deps.toolTimeoutMs);
       this.dialing = session;
       try {

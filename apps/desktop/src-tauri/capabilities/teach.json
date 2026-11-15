@@ -1,9 +1,0 @@
-{
-  "identifier": "teach",
-  "description": "The click-through lesson overlays: they listen for scenes to draw. Nothing else.",
-  "windows": ["teach-overlay-*"],
-  "permissions": [
-    "core:event:allow-listen",
-    "core:event:allow-unlisten"
-  ]
-}

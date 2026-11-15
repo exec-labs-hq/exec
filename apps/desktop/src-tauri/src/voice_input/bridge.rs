@@ -631,9 +631,7 @@ fn reader_main(
             }
             message @ (VoiceInputToHost::RealtimeTranscriptMessage(_)
             | VoiceInputToHost::NarrationMessage(_)
-            | VoiceInputToHost::ToolCallMessage(_)
-            | VoiceInputToHost::LessonStepMessage(_)
-            | VoiceInputToHost::LessonAbortedMessage(_)) => {
+            | VoiceInputToHost::ToolCallMessage(_)) => {
                 if let Some((event, payload)) = live_events::event(message) {
                     let _ = shared.app.emit_to("console", event, payload);
                 }

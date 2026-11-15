@@ -96,10 +96,6 @@ fn clip(text: String) -> String {
 mod guard_tests;
 
 #[cfg(test)]
-#[path = "capability_tests.rs"]
-mod capability_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

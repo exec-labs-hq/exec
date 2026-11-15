@@ -1,12 +1,5 @@
 use super::*;
 
-#[test]
-fn aborted_streamed_lessons_are_not_silently_dropped() {
-    let line = r#"{"t":"lesson_aborted","call_id":"call-1"}"#;
-    assert!(decode_voice_input_line(line).is_ok());
-    assert!(decode_voice_input_line(r#"{"t":"lesson_aborted"}"#).is_err());
-}
-
 fn encoded(message: &HostToVoiceInput) -> serde_json::Value {
     serde_json::from_str(encode_host_message(message).trim_end()).unwrap()
 }
@@ -269,7 +262,7 @@ fn a_function_answer_is_written_exactly_as_the_host_reads_it() {
 }
 
 #[test]
-fn a_function_call_and_a_lesson_step_are_decoded_from_their_lines() {
+fn a_function_call_is_decoded_from_its_line() {
     // Through the function the bridge reads each line with: a message it does not name is dropped.
     let line = r#"{"t":"tool_call","call_id":"c1","name":"switch_project","arguments":"{\"project\":\"exec\"}"}"#;
     let VoiceInputToHost::ToolCallMessage(call) = decode_voice_input_line(line).unwrap() else {
@@ -284,14 +277,5 @@ fn a_function_call_and_a_lesson_step_are_decoded_from_their_lines() {
         ("c1", "switch_project", r#"{"project":"exec"}"#)
     );
 
-    let line = r#"{"t":"lesson_step","call_id":"c2","index":1,"title":"Loops","step":"{}"}"#;
-    let VoiceInputToHost::LessonStepMessage(step) = decode_voice_input_line(line).unwrap() else {
-        panic!("not a lesson step");
-    };
-    assert_eq!((step.index, step.title.as_deref()), (1, Some("Loops")));
-
-    // The title is optional, because the model may not have written it yet.
-    let line = r#"{"t":"lesson_step","call_id":"c2","index":0,"step":"{}"}"#;
-    assert!(decode_voice_input_line(line).is_ok());
     assert!(decode_voice_input_line(r#"{"t":"tool_call","call_id":"c1"}"#).is_err());
 }

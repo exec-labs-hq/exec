@@ -38,7 +38,30 @@ Only a click runs an action, and only these exist:
 What the person changes is kept by turn and item id (`model/state-store.ts`, bounded), so it survives tab switches and a streaming reply settling.
 It is not persisted across an app restart.
 
+## Lessons
+
+A lesson is an interactive view that teaches: `<lesson>` holds `<scene say="...">` elements, and each scene holds any view.
+It replaces the old voice-drawn board.
+A lesson in a typed chat is a stepper the person moves through.
+A lesson written for a spoken request is also spoken, one sentence per scene, and each scene appears when its sentence is heard.
+
+- **Elements for teaching.** `steps` and `flow` show a sequence, `graph` shows how things relate, and `reveal` hides an answer until asked.
+  `graph` places its own nodes (`model/graph-layout.ts`): nodes are ranked by the longest path from a source, ordered within each rank by their neighbours, and an edge that skips a rank is routed through a slot reserved in each rank it crosses.
+  The agent never writes a coordinate, and the same graph always lands in the same place.
+- **One clock.** `LessonConductor` (`runtime/lesson-conductor.ts`) is the only thing that decides which scene is shown while the voice speaks.
+  It asks for a sentence, waits until the voice reports it audible, shows the scene, and asks for the next sentence while the current one is heard.
+  Views hold no timers.
+- **Spoken only for a spoken request.** `LessonVoice` (`runtime/lesson-voice.ts`) gives a conductor to a lesson only while a spoken request is being worked on in its conversation.
+  A conductor is keyed by the lesson, not by the view, so a transcript row that unmounts neither restarts the lesson nor silences it.
+- **Only finished scenes are spoken.** The parser marks an element `closed` once its end is written, so a scene still streaming in is never narrated half-written.
+- **Opening the app.** When the agent's reply first holds a lesson, the voice side brings the Console forward on that conversation.
+  Spoken requests that are not lessons stay in the background as before.
+- **Taking over.** Back and Next stop the voice, because the picture would no longer match what is being said.
+  Escape, the pill's stop and the call ending stop it too.
+
 ## Changing the language
+
+
 
 The guidance in core and the catalog, builtins and parser here must stay in step.
 `__tests__/agent-instructions.test.ts` fails when the example stops drawing, when the guidance names an element or function that does not exist, or when an element is not named.

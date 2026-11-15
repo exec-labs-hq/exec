@@ -168,34 +168,6 @@ test('Started echoes the native credential admission used by the actual dial', a
   assert.equal(started?.t === 'realtime_session_started' ? started.auth_generation : undefined, 42);
 });
 
-test('a malformed final lesson reports its call identity through the actual binding', async () => {
-  const engine = new FakeEngine();
-  const board = switchboard();
-  const sent: VoiceInputToHost[] = [];
-  const call = createLiveBinding({
-    conversationId: () => 'chat-1', voice: 'marin', substrate: engine, apiBaseUrl: 'http://api.test',
-    accessToken: async () => 'token', send: (message) => sent.push(message), newId: () => 'sess_1',
-    onSpeaking: () => undefined, onCall: () => undefined, onUnavailable: () => undefined,
-    socketFactory: (url) => board.factory(url),
-  });
-  call.start();
-  open.push(call);
-  call.micOpened();
-  await tick(30);
-  const socket = board.sockets[0]!;
-  const event = (value: Record<string, unknown>) => socket.emit({ type: 'response.event', delegation_id: 'd1', event: value });
-  const item = { id: 'item-1', type: 'function_call', call_id: 'call-1', name: 'explain' };
-  event({ type: 'response.output_item.added', item: { ...item, arguments: '' } });
-  const step = { id: 'one', say: 'First.', anchor: { type: 'board' }, ops: [] };
-  event({ type: 'response.function_call_arguments.delta', item_id: item.id, delta: `{"steps":[${JSON.stringify(step)}],` });
-  assert.ok(sent.some((message) => message.t === 'lesson_step'));
-  event({ type: 'response.output_item.done', item: { ...item, arguments: '{"steps":[', status: 'completed' } });
-  await tick(20);
-  assert.deepEqual(sent.filter((message) => message.t === 'lesson_aborted'), [
-    { t: 'lesson_aborted', call_id: 'call-1' },
-  ]);
-});
-
 test('only a move to another chat during a spoken call keeps the call up', () => {
   assert.equal(movesCallInPlace(true, settings, { ...settings, conversationId: 'b' }), true);
   assert.equal(movesCallInPlace(true, settings, { ...settings, conversationId: null }), true, 'to no chat, as a Task page does');

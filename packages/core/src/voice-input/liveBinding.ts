@@ -93,10 +93,6 @@ export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
     onDiagnostic: log,
     onNarration: (id, phase) => send({ t: 'narration', id, phase }),
     onToolCall: ({ callId, name, args }) => send({ t: 'tool_call', call_id: callId, name, arguments: JSON.stringify(args) }),
-    onLessonStep: (callId, index, title, step) => send({
-      t: 'lesson_step', call_id: callId, index, ...(title === null ? {} : { title }), step: JSON.stringify(step),
-    }),
-    onLessonAborted: (callId) => send({ t: 'lesson_aborted', call_id: callId }),
     onUnavailable: args.onUnavailable,
     onSessionStarted: ({ id, startedAt }) => {
       log(`live call started (${id})`);

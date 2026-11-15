@@ -173,7 +173,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !app.manage(auth_service.clone()) {
         return Err("authentication state was already initialized".into());
     }
-    crate::teach::install_lifecycle(app.handle());
     // The image catalog, paid generation and usage sync read the cloud client from state (contracts 13.0).
     // An invalid base URL is not fatal: those calls then report the existing cloud_unavailable error.
     let _ = crate::cloud_api::register_client(app);

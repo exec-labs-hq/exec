@@ -30,6 +30,8 @@ export interface ConductorTiming {
 
 export const DEFAULT_TIMING: ConductorTiming = { startGuardMs: 12_000, endGuardMs: 15_000 };
 
+/** Scenes spoken in one lesson. The call pill shows "step of total" and accepts at most this many. */
+export const MAX_SCENES = 40;
 /** A conversational voice speaks about fifteen characters a second. */
 const MS_PER_CHAR = 65;
 const MIN_SAY_MS = 1_200;
@@ -79,7 +81,7 @@ export class LessonConductor {
    */
   update(lines: readonly string[], closed: boolean): void {
     if (this.stopped) return;
-    this.lines.push(...lines.slice(this.lines.length));
+    this.lines.push(...lines.slice(this.lines.length, MAX_SCENES));
     if (closed) this.closed = true;
     if (this.lines.length !== this.state.total) this.publish({ ...this.state, total: this.lines.length });
     this.askAhead();

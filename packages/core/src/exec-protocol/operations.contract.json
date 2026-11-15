@@ -2211,48 +2211,6 @@
       "area": "shell"
     },
     {
-      "name": "teach_fade",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_finish",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_present",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_snapshot",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_take_lesson",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_stop",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_submit_step",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
       "name": "terminal_agent_catalog",
       "scope": "core",
       "lane": "unary",

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { on } from '../../../platform/tauri/events.js';
+import { teachBegin, teachEnd } from '../../../platform/tauri/teach.js';
 import { narrateLine, stopSpeaking } from '../../../platform/tauri/voice.js';
 import { lessonVoice } from './lesson-voice.js';
 
 /**
  * Joins lesson narration to the app: the voice speaks each scene's sentence, and the call ending,
  * the pill's stop button or Escape stops it. Escape is taken only while a lesson is being spoken, so
- * it keeps its other meanings. `teaching` is what a spoken request needs; `progress` and `stop`
- * are for the call pill.
+ * it keeps its other meanings. `teaching` is what a spoken request needs: it lets a lesson be spoken
+ * and the agent look at the screen. `progress` and `stop` are for the call pill.
  */
 export function useLessonVoice(callLive: boolean) {
   useEffect(() => {
@@ -40,9 +41,17 @@ export function useLessonVoice(callLive: boolean) {
 
   const progress = useSyncExternalStore(lessonVoice.subscribe, lessonVoice.getProgress);
   const teaching = useMemo(() => ({
-    begin: (id: string) => lessonVoice.begin(id),
+    // A request that cannot be allowed to look at the screen still gets its lesson spoken.
+    begin: async (id: string) => {
+      await lessonVoice.begin(id);
+      await teachBegin(id).catch(() => undefined);
+    },
     settled: (id: string) => lessonVoice.settled(id),
-    finish: (id: string) => lessonVoice.finish(id),
+    // Looking ends with the request, not with the last sentence being heard.
+    finish: async (id: string) => {
+      void teachEnd(id).catch(() => undefined);
+      await lessonVoice.finish(id);
+    },
   }), []);
   return { teaching, progress, stop: () => lessonVoice.stopAll() };
 }

@@ -81,10 +81,9 @@ impl ScreenPort for Fake {
             s[0].clone()
         }
     }
-    fn read_words(&self) -> Result<(u32, DisplayRect, Vec<TextLine>, ()), String> {
+    fn read_words(&self) -> Result<(DisplayRect, Vec<TextLine>, ()), String> {
         self.captured.set(self.captured.get() + 1);
         Ok((
-            1,
             DISPLAY,
             vec![
                 TextLine {
@@ -123,11 +122,7 @@ impl ScreenPort for Fake {
 }
 
 pub(super) fn run(port: &Fake) -> Result<Reading, String> {
-    look(port, OWN, |id, display| Frame {
-        id: "f1".into(),
-        display_id: id,
-        display,
-    })
+    look(port, OWN)
 }
 
 #[test]

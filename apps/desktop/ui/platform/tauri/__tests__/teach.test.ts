@@ -1,0 +1,29 @@
+import { afterEach, expect, test, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ invokeFinite: vi.fn() }));
+vi.mock('../client.js', () => ({ invokeFinite: mocks.invokeFinite }));
+
+afterEach(() => {
+  Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
+  vi.clearAllMocks();
+  vi.resetModules();
+});
+
+test('each command uses its exact wire name and snake_case arguments', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeFinite.mockResolvedValue(undefined);
+  const teach = await import('../teach.js');
+  await teach.teachBegin('c1');
+  await teach.teachEnd('c1');
+  expect(mocks.invokeFinite.mock.calls).toEqual([
+    ['teach_begin', { conversation_id: 'c1' }],
+    ['teach_end', { conversation_id: 'c1' }],
+  ]);
+});
+
+test('in a browser preview there is no shell to ask, so nothing is invoked', async () => {
+  const teach = await import('../teach.js');
+  await expect(teach.teachBegin('c1')).resolves.toBeUndefined();
+  await expect(teach.teachEnd('c1')).resolves.toBeUndefined();
+  expect(mocks.invokeFinite).not.toHaveBeenCalled();
+});

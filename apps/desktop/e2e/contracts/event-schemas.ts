@@ -32,8 +32,6 @@ export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   ),
   'voice:narration': object({ id, phase: oneOf('started', 'ended', 'interrupted', 'skipped') }),
   'voice:tool_call': object({ callId: id, name: s, arguments: s }),
-  'voice:lesson_step': object({ callId: id, index: integer, title: nullable(s), step: s }),
-  'voice:lesson_aborted': object({ callId: id }),
   'voice:muted': object({ muted: b }),
   'audio:level': object({ rms: number, peaks: array(number) }),
   'state:changed': object({

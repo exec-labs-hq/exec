@@ -29,10 +29,6 @@ export interface LiveVoiceInputDeps {
   onAwaitingReply?(): void;
   /** The delegate model called a function the desktop owns. Answer with `toolResult`. */
   onToolCall?(call: { callId: string; name: string; args: Record<string, unknown> }): void;
-  /** One step of a lesson is complete while the lesson is still being written. */
-  onLessonStep?(callId: string, index: number, title: string | null, step: unknown): void;
-  /** A partial streamed lesson must release its matching desktop player and grant. */
-  onLessonAborted?(callId: string): void;
   /** A lesson line from `narrate` became audible, ended, or never happened. */
   onNarration?(id: string, phase: NarrationPhase): void;
   /** A line for the host log about how a call went. Never what was said. */
