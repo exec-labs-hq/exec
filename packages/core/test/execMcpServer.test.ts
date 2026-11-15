@@ -173,3 +173,12 @@ test('the steering preamble is added once, before the user text', () => {
   assert.equal(browserPromptPreamble('Inspect the webpage', server, true), 'Inspect the webpage');
   assert.equal(browserPromptPreamble('Inspect the webpage', undefined, false), 'Inspect the webpage');
 });
+
+test('voice-request guidance matches Turn 1 prompts where browserPromptPreamble precedes the voice brief', () => {
+  const turn1VoicePrompt = browserPromptPreamble('[Voice request. Reply naturally.]\n\nTeach me tides', server, false);
+  assert.equal(turn1VoicePrompt.startsWith('[Voice request'), false);
+  assert.equal(turn1VoicePrompt.includes('[Voice request.'), true);
+  const instructions = browserToolDeveloperInstructions(server);
+  assert.doesNotMatch(instructions, /starts with "\[Voice request/);
+  assert.match(instructions, /\[Voice request\./);
+});
