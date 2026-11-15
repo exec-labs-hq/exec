@@ -14,6 +14,16 @@ const VARIANT = {
   quiet: 'text-muted-foreground interactive-surface',
 } as const;
 
+const AUTH_CALLBACK_PORT = '47821';
+
+function isSafeOpenUrl(value: string): boolean {
+  if (!isExternalHttpUrl(value)) return false;
+  const parsed = new URL(value);
+  if (parsed.username !== '' || parsed.password !== '') return false;
+  const local = parsed.hostname === 'localhost' || parsed.hostname === '0.0.0.0' || parsed.hostname.startsWith('127.') || parsed.hostname.startsWith('[');
+  return !(local && parsed.port === AUTH_CALLBACK_PORT);
+}
+
 /** The three things a view may do outside itself. Each runs only from a click, and sends only what the view wrote. */
 export function ActionButton({ props }: { props: Props }): React.JSX.Element {
   const host = useIntelligentUiHost();
@@ -24,8 +34,8 @@ export function ActionButton({ props }: { props: Props }): React.JSX.Element {
   const label = text(props.content);
   const action = oneOf(props.action, ['send', 'copy', 'open'] as const, 'send');
   const payload = (action === 'send' ? text(props.message) || label : text(props.text) || label).slice(0, MAX_MESSAGE_LENGTH);
-  const url = text(props.url);
-  const available = action === 'send' ? host.send !== undefined && payload.trim() !== '' : action === 'open' ? isExternalHttpUrl(url) : payload.trim() !== '';
+  const url = text(props.url).trim();
+  const available = action === 'send' ? host.send !== undefined && payload.trim() !== '' : action === 'open' ? isSafeOpenUrl(url) : payload.trim() !== '';
   const disabled = props.disabled === true || !available || (action === 'send' && done);
 
   const acknowledge = (): void => {
@@ -42,7 +52,7 @@ export function ActionButton({ props }: { props: Props }): React.JSX.Element {
   };
   return (
     <button
-      type="button" disabled={disabled} onClick={run}
+      type="button" disabled={disabled} onClick={run} title={action === 'open' && available ? url : undefined}
       className={`inline-flex h-7 w-fit max-w-full items-center rounded-sm px-3 type-button transition-[background-color,opacity] duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT[oneOf(props.variant, ['primary', 'secondary', 'quiet'] as const, 'secondary')]}`}
     >
       <span className="truncate">{action === 'copy' && done ? 'Copied' : label}</span>
