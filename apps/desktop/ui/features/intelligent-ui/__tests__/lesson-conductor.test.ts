@@ -166,4 +166,26 @@ describe('LessonConductor', () => {
     expect(ports.interrupt).not.toHaveBeenCalled();
     expect(conductor.pendingAbortCount).toBe(0);
   });
+
+  test('a blank say never calls narrate while still advancing through the scene', async () => {
+    const { conductor, ports, say } = setup();
+    conductor.update(['   ', '<b></b>', 'Spoken third.'], true);
+    await flush();
+    expect(ports.narrate).not.toHaveBeenCalled();
+    expect(conductor.getState().current).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(1_200);
+    await flush();
+    expect(ports.narrate).not.toHaveBeenCalled();
+    expect(conductor.getState().current).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1_200);
+    await flush();
+    expect(ports.narrate).toHaveBeenCalledTimes(1);
+    expect(ports.narrate).toHaveBeenCalledWith('L:2', 'Spoken third.');
+    await say(2, 'started');
+    await say(2, 'ended');
+    await flush();
+    expect(conductor.idle).toBe(true);
+  });
 });

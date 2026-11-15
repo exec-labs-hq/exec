@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 import { intelligentUiDeveloperInstructions } from '../../../../../../packages/core/src/harness-host/mcp/intelligentUiInstructions.js';
 import { BUILTINS } from '../model/builtins.js';
-import { CATALOG } from '../model/catalog.js';
+import { CATALOG, MAX_LESSON_SCENES, MAX_SCENE_SAY_CHARS } from '../model/catalog.js';
+import { MAX_SCENES } from '../runtime/lesson-conductor.js';
 import { parseMarkup } from '../model/markup-parse.js';
 import { initialState, resolveView } from '../model/resolve.js';
 import { splitMessage } from '../model/segments.js';
@@ -45,5 +48,16 @@ describe('agent instructions', () => {
       expect(names, name).toContain(name);
       expect(Object.keys(BUILTINS), name).toContain(name);
     }
+  });
+
+  test('scene and say caps agree across catalog, conductor, guidance, and native voice_narrate', () => {
+    expect(MAX_SCENES).toBe(MAX_LESSON_SCENES);
+    expect(text).toContain(`at most ${MAX_LESSON_SCENES}`);
+    expect(text).toContain(`at most ${MAX_SCENE_SAY_CHARS}`);
+    const nativeSource = readFileSync(
+      resolve(import.meta.dirname, '../../../../src-tauri/src/voice_input/commands.rs'),
+      'utf8',
+    );
+    expect(nativeSource).toContain(`const MAX_LINE_CHARS: usize = ${MAX_SCENE_SAY_CHARS};`);
   });
 });

@@ -35,7 +35,7 @@ pub async fn voice_delegation_update<R: Runtime>(
         .await)
 }
 
-/// The longest lesson line sent to the voice. Lessons are validated natively to 400 characters.
+/// The longest lesson line sent to the voice (matches MAX_SCENE_SAY_CHARS = 600).
 const MAX_LINE_CHARS: usize = 600;
 
 /// Ask the voice to say one lesson line word for word. Its progress arrives as `voice:narration`.

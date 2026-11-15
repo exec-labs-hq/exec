@@ -1,3 +1,4 @@
+import { MAX_SCENE_SAY_CHARS } from './catalog.js';
 import type { UiValue } from './types.js';
 
 /** Raised for anything the view language refuses to evaluate. The caller drops the one element involved. */
@@ -85,3 +86,46 @@ export function readProperty(target: UiValue | undefined, key: UiValue | undefin
 
 export const isList = (value: UiValue | undefined): value is UiValue[] => Array.isArray(value);
 export const asRecord = (value: UiValue | undefined): { [key: string]: UiValue } | null => (isObject(value) ? value : null);
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+const SPEECH_TAG = /<\/?[A-Za-z][\w-]*(?:\s[^>]*)?>/g;
+
+function decodeSpeechEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (full, body: string) => {
+    if (body.startsWith('#x') || body.startsWith('#X')) {
+      const code = Number.parseInt(body.slice(2), 16);
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    if (body.startsWith('#')) {
+      const code = Number.parseInt(body.slice(1), 10);
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    return ENTITIES[body] ?? full;
+  });
+}
+
+/** Strips markup tags, decodes entities, and clips speech at the last whole word within `maxChars`. */
+export function prepareSpeechText(
+  raw: string,
+  maxChars: number = MAX_SCENE_SAY_CHARS,
+): { text: string; shortened: boolean } {
+  const stripTags = (input: string): string => input.replace(/<(?:br|p|div|li)\b[^>]*>/gi, ' ').replace(SPEECH_TAG, '');
+  const stripped = stripTags(decodeSpeechEntities(stripTags(raw)));
+  const cleaned = stripped.replace(/\s+/g, ' ').trim();
+  const chars = [...cleaned];
+  if (chars.length <= maxChars) return { text: cleaned, shortened: false };
+  if (chars[maxChars] === ' ') {
+    return { text: chars.slice(0, maxChars).join('').trimEnd(), shortened: true };
+  }
+  const window = chars.slice(0, maxChars);
+  const lastSpace = window.lastIndexOf(' ');
+  const cut = lastSpace > 0 ? window.slice(0, lastSpace) : window;
+  return { text: cut.join('').trimEnd(), shortened: true };
+}

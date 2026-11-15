@@ -1,7 +1,15 @@
-import { CATALOG, isUiTag, type PropKind, type TagSpec, type UiTag } from './catalog.js';
+import {
+  CATALOG,
+  MAX_LESSON_SCENES,
+  MAX_SCENE_SAY_CHARS,
+  isUiTag,
+  type PropKind,
+  type TagSpec,
+  type UiTag,
+} from './catalog.js';
 import { evaluate, extendScope, type EvalBudget, type Scope } from './expression-eval.js';
 import type { Attr, Diagnostic, UiDocument, UiNode, UiValue } from './types.js';
-import { MAX_TEXT_PROP, UiStepLimitError, checkedDisplay, isList, truthy } from './values.js';
+import { MAX_TEXT_PROP, UiStepLimitError, checkedDisplay, isList, prepareSpeechText, truthy } from './values.js';
 
 const MAX_ELEMENTS = 1_500;
 /** Shared AST-node and loop step budget: 16 steps per allowed element (60 KiB benchmark uses ~3,100; caps empty nested loops in <2 ms). */
@@ -155,9 +163,21 @@ function resolveElement(node: Extract<UiNode, { type: 'element' }>, scope: Scope
   if (!isUiTag(node.tag)) { ctx.diagnostics.push({ message: `Unknown element ${node.tag}` }); return null; }
   const props = resolveProps(node.tag, node.attrs, scope, ctx);
   if (!props) return null;
+  if (node.tag === 'scene' && typeof props.say === 'string') {
+    const speech = prepareSpeechText(props.say);
+    props.say = speech.text;
+    if (speech.shortened) ctx.diagnostics.push({ message: `Scene speech shortened to ${MAX_SCENE_SAY_CHARS} characters` });
+  }
   const { content } = CATALOG[node.tag];
   if (content === 'inline') props.content = inlineText(node.children, scope, ctx);
-  const children = content === 'blocks' ? resolveNodes(node.children, scope, path, ctx) : [];
+  let children = content === 'blocks' ? resolveNodes(node.children, scope, path, ctx) : [];
+  if (node.tag === 'lesson') {
+    const scenes = children.filter((child) => child.tag === 'scene');
+    if (scenes.length > MAX_LESSON_SCENES) {
+      ctx.diagnostics.push({ message: `Lesson shortened to ${MAX_LESSON_SCENES} scenes` });
+    }
+    children = scenes.slice(0, MAX_LESSON_SCENES);
+  }
   return { key: path, tag: node.tag, props, children, closed: node.closed };
 }
 

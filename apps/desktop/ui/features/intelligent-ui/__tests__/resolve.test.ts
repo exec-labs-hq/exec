@@ -78,6 +78,24 @@ describe('resolveView', () => {
     expect(emptyLoops.diagnostics.some((d) => /too large/.test(d.message))).toBe(true);
   });
 
+
+  test('caps lessons at 40 scenes and scene speech at 600 characters on a word boundary while stripping tags and entities', () => {
+    const sixtyScenes = Array.from({ length: 60 }, (_, i) => `<scene say="Scene ${i + 1}."><text>${i + 1}</text></scene>`).join('');
+    const cappedLesson = view(`<lesson title="Many">${sixtyScenes}</lesson>`);
+    expect(first(cappedLesson.elements).children).toHaveLength(40);
+    expect(cappedLesson.diagnostics.map((d) => d.message)).toContain('Lesson shortened to 40 scenes');
+
+    const words = Array.from({ length: 120 }, (_, i) => `word${i}`).join(' ');
+    const longSay = view(`<lesson title="Long"><scene say="${words}"><text>Body</text></scene></lesson>`);
+    const spoken = String(first(longSay.elements).children[0]!.props.say);
+    expect(spoken.length).toBeLessThanOrEqual(600);
+    expect(spoken.endsWith(' ')).toBe(false);
+    expect(words.startsWith(`${spoken} `)).toBe(true);
+    expect(longSay.diagnostics.some((d) => /shortened to 600/.test(d.message))).toBe(true);
+
+    const markupSay = view('<lesson title="Clean"><scene say="Use &lt;b&gt;bold &amp; clear&lt;/b&gt; <em>words</em>."><text>Body</text></scene></lesson>');
+    expect(first(markupSay.elements).children[0]!.props.say).toBe('Use bold & clear words.');
+  });
   test('keeps the layout stable while a later part is still being written', () => {
     const source = '{@state a = 1}<stack><text>one</text><text>two</text></stack>';
     const early = view(source.slice(0, source.indexOf('<text>two')));

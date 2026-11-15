@@ -11,6 +11,11 @@ export interface TagSpec {
   required?: readonly string[];
 }
 
+/** Maximum scenes shown or spoken in one lesson (shared by renderer, conductor, call pill, and guidance). */
+export const MAX_LESSON_SCENES = 40;
+/** Maximum characters in a scene's `say` speech line (matches native voice_narrate MAX_LINE_CHARS = 600). */
+export const MAX_SCENE_SAY_CHARS = 600;
+
 const TONES = { oneOf: ['default', 'muted', 'accent', 'success', 'warning', 'danger'] } as const;
 const ALIGN = { oneOf: ['start', 'center', 'end', 'stretch'] } as const;
 

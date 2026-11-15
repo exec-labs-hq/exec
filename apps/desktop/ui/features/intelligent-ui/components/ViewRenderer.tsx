@@ -1,5 +1,6 @@
 import { ActionButton } from './ActionButton.js';
 import { Chart } from './Chart.js';
+import { MAX_LESSON_SCENES } from '../model/catalog.js';
 import type { ViewElement } from '../model/resolve.js';
 import { DataTable, Progress, Stat } from './data.js';
 import { Flow, Reveal, Steps } from './explain.js';
@@ -31,7 +32,7 @@ function ElementView({ element }: { element: ViewElement }): React.JSX.Element |
     case 'graph': return <Graph props={props} />;
     case 'reveal': return <Reveal props={props}>{children}</Reveal>;
     case 'lesson': {
-      const scenes = element.children.filter((child) => child.tag === 'scene');
+      const scenes = element.children.filter((child) => child.tag === 'scene').slice(0, MAX_LESSON_SCENES);
       return <Lesson id={element.key} props={props} scenes={scenes.map((scene) => ({ element: scene, body: <ViewTree elements={scene.children} /> }))} />;
     }
     case 'scene': return <Stack props={props}>{children}</Stack>;

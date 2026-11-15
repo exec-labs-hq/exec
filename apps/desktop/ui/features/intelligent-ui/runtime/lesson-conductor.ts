@@ -12,6 +12,8 @@
  * Plain English: say the sentence, show its scene while it is said, then the next one.
  */
 
+import { MAX_LESSON_SCENES } from '../model/catalog.js';
+import { prepareSpeechText } from '../model/values.js';
 import { deferred, type NarratedLine, type NarrationLines } from './narration-lines.js';
 
 export interface ConductorPorts {
@@ -31,7 +33,7 @@ export interface ConductorTiming {
 export const DEFAULT_TIMING: ConductorTiming = { startGuardMs: 12_000, endGuardMs: 15_000 };
 
 /** Scenes spoken in one lesson. The call pill shows "step of total" and accepts at most this many. */
-export const MAX_SCENES = 40;
+export const MAX_SCENES = MAX_LESSON_SCENES;
 /** A conversational voice speaks about fifteen characters a second. */
 const MS_PER_CHAR = 65;
 const MIN_SAY_MS = 1_200;
@@ -83,7 +85,9 @@ export class LessonConductor {
    */
   update(lines: readonly string[], closed: boolean): void {
     if (this.stopped) return;
-    this.lines.push(...lines.slice(this.lines.length, MAX_SCENES));
+    this.lines.push(
+      ...lines.slice(this.lines.length, MAX_SCENES).map((line) => prepareSpeechText(line).text),
+    );
     if (closed) this.closed = true;
     if (this.lines.length !== this.state.total) this.publish({ ...this.state, total: this.lines.length });
     this.askAhead();
@@ -155,6 +159,12 @@ export class LessonConductor {
   }
 
   private async play(index: number): Promise<void> {
+    const text = this.lines[index]!;
+    if (text === '') {
+      this.publish({ ...this.state, current: index, audible: false });
+      await this.within(deferred<never>().promise, estimateSayMs(text));
+      return;
+    }
     const line = this.ahead?.index === index ? this.ahead.line : this.ask(index);
     if (this.ahead?.index === index) this.ahead = null;
     try {
@@ -164,7 +174,7 @@ export class LessonConductor {
       this.publish({ ...this.state, current: index, audible: isAudible });
       this.speaking = isAudible;
       this.askAhead();
-      const sayMs = estimateSayMs(this.lines[index]!);
+      const sayMs = estimateSayMs(text);
       const outcome = await this.within(line.ended, sayMs + this.timing.endGuardMs);
       this.speaking = false;
       if (outcome === 'interrupted') this.stop(false);
@@ -187,7 +197,7 @@ export class LessonConductor {
 
   /** While a line is being heard, ask for the next so it follows with no pause. Only one ahead. */
   private askAhead(): void {
-    if (!this.speaking || this.ahead !== null || this.stopped || this.next >= this.lines.length) return;
+    if (!this.speaking || this.ahead !== null || this.stopped || this.next >= this.lines.length || this.lines[this.next] === '') return;
     this.ahead = { index: this.next, line: this.ask(this.next) };
   }
 
