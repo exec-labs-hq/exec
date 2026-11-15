@@ -13,15 +13,47 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_BUILD_JOBS: 2
-  RUST_TEST_THREADS: 2
+  CARGO_BUILD_JOBS: 4
+  RUST_TEST_THREADS: 4
 
 jobs:
-  desktop-rust:
-    name: Desktop Host & Daemons (Rust)
+  rust-lint:
+    name: Desktop Host & Daemons - Lint & Format (Rust)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64, exec-ci]
-    timeout-minutes: 30
+    timeout-minutes: 15
+    env:
+      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}'
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Locate the macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup-rust
+
+      - name: Prepare isolated Rust build cache
+        run: bash ../../../scripts/ci/prepare-rust-cache.sh
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint workspace with Clippy (strict zero-warnings)
+        run: cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all
+
+  rust-domain-tests:
+    name: Desktop Host & Daemons - Domain & Protocol Tests (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -43,13 +75,97 @@ jobs:
       - name: Setup Rust toolchain
         uses: ./.github/actions/setup-rust
 
+      - name: Prepare isolated Rust build cache
+        run: bash ../../../scripts/ci/prepare-rust-cache.sh
+
+      - name: Install domain test tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install ripgrep
+
+      - name: Install Core dependencies
+        run: npm --prefix ../../../packages/core ci
+
+      - name: Run domain and protocol crate tests
+        run: cargo test --locked -p exec-protocol -p exec-mcp-protocol -p exec-memory-protocol -p exec-fatal-record -p exec-mcp-hub -p exec-mcp -p exec-agent-sources -p exec-domain
+
+  rust-host-daemon-tests:
+    name: Desktop Host & Daemons - Host, Daemon & Memory Tests (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 15
+    env:
+      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}'
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Locate the macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup-rust
+
+      - name: Prepare isolated Rust build cache
+        run: bash ../../../scripts/ci/prepare-rust-cache.sh
+
+      - name: Install Core and Studio dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../../../packages/core ci
+          npm --prefix ../../../packages/studio ci
+
+      - name: Run host, daemon, and memory crate tests
+        run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness
+
+  rust-sidecars:
+    name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Locate the macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup-rust
+
+      - name: Prepare isolated Rust build cache
+        run: bash ../../../scripts/ci/prepare-rust-cache.sh
+
       # exec-audiod builds webrtc-audio-processing from source with meson and ninja,
       # which the macOS runner image does not ship.
       - name: Install native audio build dependencies
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install meson ninja cmake pkgconf ripgrep
+        run: brew install meson ninja cmake pkgconf
 
       - name: Stage native sidecars and runtime bundle inputs
         run: |
@@ -57,12 +173,3 @@ jobs:
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
           npm --prefix ../ run prepare-execd-bundle
-
-      - name: Check Rust formatting
-        run: cargo fmt --all -- --check
-
-      - name: Lint workspace with Clippy (strict zero-warnings)
-        run: cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all
-
-      - name: Run workspace unit and integration tests
-        run: cargo test --workspace --locked --features exec-daemon/remote-test-harness

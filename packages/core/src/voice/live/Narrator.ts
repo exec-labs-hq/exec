@@ -24,8 +24,11 @@ import { SpeechClock } from './SpeechClock.js';
 export type NarrationPhase = 'started' | 'ended' | 'interrupted' | 'skipped';
 
 export interface NarratorDeps {
-  /** Ask the service to say `text`. Returns false when there is no call to say it on. */
-  ask(text: string): boolean;
+  /**
+   * Ask the service to say `text`. Returns false when there is no call to say it on. `refused` is
+   * called later if the service had no room for it, so the line is not waited for in vain.
+   */
+  ask(text: string, refused: () => void): boolean;
   onPhase(id: string, phase: NarrationPhase): void;
   isSpeaking(): boolean;
   /** How long to wait for a line to become audible before giving up on it. */
@@ -76,11 +79,12 @@ export class Narrator {
    */
   say(id: string, text: string): void {
     if (this.line?.stage === 'speaking' && this.next === null && this.cue === null) {
-      if (!this.deps.ask(text)) {
+      const next: Line = { id, text, stage: 'asked', timer: null, startMs: null };
+      if (!this.deps.ask(text, () => this.refused(next))) {
         this.deps.onPhase(id, 'skipped');
         return;
       }
-      this.next = { id, text, stage: 'asked', timer: null, startMs: null };
+      this.next = next;
       this.aligner.queue(text);
       return;
     }
@@ -162,6 +166,22 @@ export class Narrator {
     if (this.line) this.speak(this.line);
   }
 
+  /**
+   * The service had no room for `line`, so no words are coming for it. A lesson line is optional
+   * speech: its step is drawn without it, now rather than after the wait for audio that cannot arrive.
+   */
+  private refused(line: Line): void {
+    if (this.next === line) this.dropNext();
+    else if (this.line === line && line.stage === 'asked') this.finish('skipped');
+  }
+
+  /** The person finished speaking: a line that waited for the floor may be asked for now. */
+  floorReleased(): void {
+    if (this.line?.stage !== 'quiet' || this.deps.isSpeaking()) return;
+    this.clear();
+    this.ask();
+  }
+
   /** The person spoke over the voice. */
   interrupted(): void {
     this.dropNext();
@@ -225,7 +245,7 @@ export class Narrator {
     const line = this.line;
     if (!line) return;
     this.clear();
-    if (!this.deps.ask(line.text)) {
+    if (!this.deps.ask(line.text, () => this.refused(line))) {
       this.finish('skipped');
       return;
     }

@@ -24,6 +24,7 @@ const asks = (id: string, offset: number) => ({
 async function call(backend: DelegationBackend) {
   const socket = new FakeRealtimeSocket();
   const session = new LiveSession({
+    url: 'wss://voice.test/live',
     instructions: 'be brief', voice: 'marin', authorization: async () => 'token',
     socketFactory: () => socket, settleMs: 5, maxSettleMs: 60,
   });
@@ -144,6 +145,7 @@ test('a line that drops mid-call is reported once and the call is not silently a
   const errors: string[] = [];
   const socket = new FakeRealtimeSocket();
   const session = new LiveSession({
+    url: 'wss://voice.test/live',
     instructions: 'x', voice: null, authorization: async () => 'token', socketFactory: () => socket,
   });
   const connecting = session.connect({ onError: (e) => errors.push(`${e.code}:${e.fatal}`) });

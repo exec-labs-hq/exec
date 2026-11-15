@@ -1,14 +1,10 @@
 /**
- * The GPT-Live wire protocol, narrowed to what Exec uses.
+ * Exec's normalized live voice protocol, narrowed to what the desktop uses.
  *
  * Why: provider frames are untrusted JSON. Everything past this file sees a small, typed
  * `LiveEvent` or nothing, so a renamed field or a hostile frame cannot reach the session logic.
- * Verified against the live service (gpt-live-1) on 2026-11-06 and 2026-11-08, including the parts
- * the documentation leaves out: output audio is a continuous stream of 100 ms chunks with no
- * timestamps, silence included, `acknowledgement_delay_ms` is capped at 800, `session.tools` is
- * refused, and function calling is `delegation.type: "responses"`: the voice answers at once while
- * a delegate model calls the functions. Appends addressed to a responses delegation are refused;
- * appends with a null `delegation_id` are spoken.
+ * The authenticated API adapts provider-specific frames, including Gemini's batched function calls,
+ * to this contract. Legacy response envelopes remain compatible with the same bounded tool runner.
  *
  * Plain English: this file turns raw messages into a few clear events, and builds the few
  * messages we send.
@@ -18,6 +14,7 @@ import { DELEGATE_INSTRUCTIONS } from './delegateInstructions.js';
 
 /** PCM16 mono at 24 kHz in both directions, the format exec-audiod already speaks. */
 export const LIVE_SAMPLE_RATE = 24_000;
+export const LIVE_MODEL = 'gemini-3.8-live';
 /** Bytes of PCM16 per millisecond at the sample rate above. */
 export const LIVE_BYTES_PER_MS = (LIVE_SAMPLE_RATE * 2) / 1000;
 /** The service refuses a larger value. */
@@ -28,6 +25,8 @@ export const MAX_APPEND_CHARS = 1_200;
 export type LiveEvent =
   | { type: 'started'; sessionId: string }
   | { type: 'audio'; pcm: Buffer }
+  | { type: 'interrupted' }
+  | { type: 'tool_cancelled'; callIds: string[] }
   | { type: 'transcript'; role: 'user' | 'assistant'; text: string; startMs: number; endMs: number }
   | { type: 'delegation'; id: string; offsetMs: number; target: string }
   /** The delegate model began a function call. Its arguments stream in as `tool_args`. */
@@ -40,7 +39,7 @@ export type LiveEvent =
   | { type: 'appended'; kind: AppendKind; clientEventId: string }
   | { type: 'usage'; seconds: number }
   | { type: 'error'; code: string; message: string; clientEventId: string | null }
-  /** `usageSeconds` is the final cumulative voice time, the figure to bill against. */
+  /** `usageSeconds` is the final accepted input PCM duration reported by the API. */
   | { type: 'closed'; reason: string; usageSeconds: number | null };
 
 export type AppendKind = 'thinking' | 'commentary' | 'instructions';
@@ -63,6 +62,14 @@ export function parseLiveEvent(raw: string): LiveEvent | null {
   }
   if (!isObject(frame)) return null;
   switch (frame.type) {
+    case 'session.interrupted':
+      return { type: 'interrupted' };
+    case 'session.tool_call.cancelled': {
+      const ids = frame.call_ids;
+      if (!Array.isArray(ids) || ids.length === 0 || ids.length > 128
+        || !ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)) return null;
+      return { type: 'tool_cancelled', callIds: ids };
+    }
     case 'session.started': {
       const id = isObject(frame.session) ? text(frame.session.id) : null;
       return id === null ? null : { type: 'started', sessionId: id };
@@ -119,7 +126,7 @@ export function parseLiveEvent(raw: string): LiveEvent | null {
   }
 }
 
-/** A function the delegate model may call. Exec runs it and returns the result. */
+/** A function the voice may call. Exec runs it and returns the result. */
 export interface LiveToolSpec {
   name: string;
   description: string;
@@ -134,9 +141,8 @@ export interface LiveStartOptions {
   voice: string | null;
   acknowledgementDelayMs: number;
   /**
-   * With tools, the voice model hands work to a delegate model that calls these functions
-   * (`delegation.type: "responses"`). Without, delegations come back as plain requests (`"client"`).
-   * The service picks the delegate model from the relay, never from this process.
+   * Tool declarations travel in the legacy `responses` envelope. The API converts them into
+   * native Gemini tools; callers cannot choose a separate provider model through this field.
    */
   tools?: readonly LiveToolSpec[];
 }
@@ -222,7 +228,7 @@ export const toolOutputFrame = (eventId: string, callId: string, output: string)
     item: { type: 'function_call_output', call_id: callId, output },
   });
 
-/** Let the delegate model continue after its function calls were answered. */
+/** Complete a tool batch. Gemini resumes from tool results; the API consumes this compatibility frame. */
 export const responseCreateFrame = (eventId: string): string =>
   JSON.stringify({ type: 'response.create', event_id: eventId });
 
@@ -231,6 +237,15 @@ export const audioFrame = (pcm: Buffer): string =>
 
 export const controlFrame = (type: 'session.input_audio.mute' | 'session.input_audio.unmute' | 'session.close'): string =>
   JSON.stringify({ type });
+
+/**
+ * The client's own voice detector, sent in order with the audio: the person started or stopped
+ * speaking. Only the client can tell voice from room noise while a hands-free microphone streams
+ * continuously, so this is how the API learns the person has the floor before any word is
+ * transcribed, and holds spoken updates until they are done.
+ */
+export const speechFrame = (speaking: boolean): string =>
+  JSON.stringify({ type: speaking ? 'session.input_audio.speech_started' : 'session.input_audio.speech_stopped' });
 
 /** An update about one delegation, or about the whole session when `delegationId` is `null`. */
 export const appendFrame = (

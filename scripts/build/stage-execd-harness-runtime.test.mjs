@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   MACOS_TARGETS,
   audioEngineBuildPlan,
+  audioEngineEnvironment,
   assertNativeRuntimeTarget,
   bundledAudioEnginePath,
   ensureHostBuildDependencies,
@@ -62,6 +63,48 @@ test('runtime staging rebuilds and embeds the target-matched audio engine', () =
     bundledAudioEnginePath('/workspace/apps/desktop/src-tauri/resources/.exec-harness-123.staging'),
     '/workspace/apps/desktop/src-tauri/resources/.exec-harness-123.staging/engine/target/release/exec-audiod',
   );
+});
+
+test('audioEngineBuildPlan honors EXEC_ENGINE_CARGO_TARGET_DIR and ignores ambient CARGO_TARGET_DIR when unset', () => {
+  const relocated = audioEngineBuildPlan('/workspace', armTarget, {
+    EXEC_ENGINE_CARGO_TARGET_DIR: '.cache/engine-target',
+  });
+  assert.deepEqual(relocated.args, [
+    'build',
+    '--manifest-path', '/workspace/packages/engine/Cargo.toml',
+    '--target-dir', '/workspace/.cache/engine-target',
+    '--locked',
+    '--release',
+    '--target', armTarget,
+    '--bin', 'exec-audiod',
+  ]);
+  assert.equal(
+    relocated.source,
+    '/workspace/.cache/engine-target/aarch64-apple-darwin/release/exec-audiod',
+  );
+
+  const defaultWithAmbient = audioEngineBuildPlan('/workspace', armTarget, {
+    CARGO_TARGET_DIR: '/cache/src-tauri-target',
+  });
+  assert.ok(!defaultWithAmbient.args.includes('--target-dir'));
+  assert.equal(
+    defaultWithAmbient.source,
+    '/workspace/packages/engine/target/aarch64-apple-darwin/release/exec-audiod',
+  );
+
+  const strippedEnv = audioEngineEnvironment({
+    PATH: '/usr/bin',
+    CARGO_TARGET_DIR: '/cache/src-tauri-target',
+  });
+  assert.equal('CARGO_TARGET_DIR' in strippedEnv, false);
+  assert.equal(strippedEnv.PATH, '/usr/bin');
+
+  const explicitEnv = audioEngineEnvironment({
+    PATH: '/usr/bin',
+    CARGO_TARGET_DIR: '/cache/src-tauri-target',
+    EXEC_ENGINE_CARGO_TARGET_DIR: '/cache/engine-target',
+  });
+  assert.equal(explicitEnv.EXEC_ENGINE_CARGO_TARGET_DIR, '/cache/engine-target');
 });
 
 test('Tauri maps the generated runtime and notification helper to stable bundle resource paths', async () => {
@@ -130,6 +173,60 @@ test('concurrent cold staging installs dependencies only inside the staging lock
       assert.match(result.reason.message, /stop after dependencies/);
     }
     assert.deepEqual(events, ['ci:core:locked', 'ci:studio:locked']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('stageHarnessRuntime strips ambient CARGO_TARGET_DIR from engine cargo build unless EXEC_ENGINE_CARGO_TARGET_DIR is set', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'exec-engine-env-'));
+  const binName = process.platform === 'win32' ? 'tsc.cmd' : 'tsc';
+  try {
+    for (const pkg of ['core', 'studio']) {
+      const bin = path.join(root, 'packages', pkg, 'node_modules', '.bin');
+      await mkdir(bin, { recursive: true });
+      await writeFile(path.join(bin, binName), '');
+    }
+    const target = targetForArchitecture();
+    let capturedCargoEnv;
+    await assert.rejects(
+      stageHarnessRuntime(target, {
+        root,
+        environment: { PATH: '/usr/bin', CARGO_TARGET_DIR: '/cache/src-tauri-target' },
+        runCommand: async (command, _args, _cwd, env) => {
+          if (command === 'cargo') {
+            capturedCargoEnv = env;
+            throw new Error('stop at cargo');
+          }
+        },
+      }),
+      /stop at cargo/,
+    );
+    assert.equal('CARGO_TARGET_DIR' in capturedCargoEnv, false);
+    assert.equal(capturedCargoEnv.PATH, '/usr/bin');
+
+    let capturedCargoArgs;
+    await assert.rejects(
+      stageHarnessRuntime(target, {
+        root,
+        environment: {
+          PATH: '/usr/bin',
+          CARGO_TARGET_DIR: '/cache/src-tauri-target',
+          EXEC_ENGINE_CARGO_TARGET_DIR: 'relocated-engine',
+        },
+        runCommand: async (command, args) => {
+          if (command === 'cargo') {
+            capturedCargoArgs = args;
+            throw new Error('stop at relocated cargo');
+          }
+        },
+      }),
+      /stop at relocated cargo/,
+    );
+    assert.equal(
+      capturedCargoArgs[capturedCargoArgs.indexOf('--target-dir') + 1],
+      path.join(root, 'relocated-engine'),
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

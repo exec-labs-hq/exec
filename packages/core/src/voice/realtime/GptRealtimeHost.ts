@@ -78,7 +78,9 @@ export class GptRealtimeHost implements RealtimeHost {
     this.setState('connecting');
     const secret = await this.options.getClientSecret();
     this.options.onSecret?.(secret);
-    const url = `${REALTIME_URL}?model=${encodeURIComponent(this.options.model)}`;
+    // The minted profile is what the server resolved and allows; it wins over the requested one.
+    const profile = { model: secret.model || this.options.model, voice: secret.voice || this.options.voice };
+    const url = `${REALTIME_URL}?model=${encodeURIComponent(profile.model)}`;
     const socket = this.socketFactory(url, { Authorization: `Bearer ${secret.value}` });
     this.socket = socket;
 
@@ -87,7 +89,7 @@ export class GptRealtimeHost implements RealtimeHost {
       socket.onOpen(() => {
         // The session config is the first frame; the model is not usable until
         // it lands, but OpenAI applies it without an ack, so we go live here.
-        this.send(buildSessionUpdate(this.options));
+        this.send(buildSessionUpdate({ ...this.options, ...profile }));
         this.setState('live');
         settled = true;
         resolve();

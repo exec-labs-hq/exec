@@ -29,7 +29,7 @@ const base: VoicePreferences = { enabled: true, talkKeys: 'option_command', voic
 const viewOf = (preferences: VoicePreferences, active = true): VoiceSettingsView => ({
   preferences,
   active,
-  voices: ['marin', 'cedar'],
+  voices: ['Puck', 'Achird'],
 });
 const granted: PermissionSnapshot = {
   platform: 'macos',
@@ -65,6 +65,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function open() {
@@ -80,8 +81,10 @@ test('shows the saved choices, the voices on offer, and that voice is on', async
   expect(radio('Option + Command')).toBeUndefined();
   const options = [...host.querySelectorAll('[role="radiogroup"][aria-label="Spoken voice"] [role="radio"]')]
     .map((o) => o.querySelector('span:nth-of-type(2)')?.textContent);
-  expect(options).toEqual(['Baymax', 'Willow']);
+  expect(options).toEqual(['Baymax', 'Baymax Juno']);
   expect(text()).not.toMatch(/marin|cedar|alloy/i);
+  expect(text()).toContain('Gemini 3.8 Live');
+  expect(text()).toContain('The default is friendly and energetic');
   expect(voiceRadio('Baymax')?.getAttribute('aria-checked')).toBe('true');
   // Only the chosen voice carries the Selected token, so every other row starts with no mark.
   expect(host.textContent?.match(/Selected/g)).toHaveLength(1);
@@ -108,27 +111,30 @@ test('hands-free uses a deliberate gesture rather than an always-on preference, 
   expect(host.textContent).toContain('esc');
 });
 
-test('choosing a voice saves its name, and "Exec default" saves null', async () => {
+test('choosing a variant saves its ID, and choosing the default saves null', async () => {
+  vi.stubGlobal('AudioContext', class { close = async () => undefined; });
+  mocks.preview.mockRejectedValueOnce(new Error('unavailable'));
   await open();
-  await click(voiceRadio('Willow'));
+  await click(voiceRadio('Baymax Juno'));
   await settle();
-  expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: 'marin' });
+  expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: 'Achird' });
+  expect(mocks.preview).toHaveBeenLastCalledWith('Achird');
+  expect(text()).toContain("Couldn't play that sample");
   await click(voiceRadio('Baymax'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: null });
 });
 
-test('every line that names the voice follows the voice that is chosen', async () => {
+test('choosing a different sound preserves Baymax as the companion name', async () => {
   await open();
   expect(toggle('Talk to Baymax')).toBeDefined();
-  await click(voiceRadio('Willow'));
+  await click(voiceRadio('Baymax Juno'));
   await settle();
-  expect(toggle('Talk to Willow')).toBeDefined();
-  expect(toggle('Talk to Baymax')).toBeUndefined();
-  expect(text()).toContain('Choose how Willow sounds');
-  expect(text()).toContain('talk to Willow from any app');
-  // Baymax stays in the picker as a choice, but nothing says the companion is Baymax any more.
-  expect(text()).not.toMatch(/Talk to Baymax|Baymax listens|Baymax answers|how Baymax/);
+  expect(toggle('Talk to Baymax')).toBeDefined();
+  expect(text()).toContain('Choose how Baymax sounds');
+  expect(text()).toContain('talk to Baymax from any app');
+  expect(voiceRadio('Baymax Juno')?.getAttribute('aria-checked')).toBe('true');
+  expect(toggle('Talk to Baymax Juno')).toBeUndefined();
 });
 
 test('two quick edits are saved in order and the second keeps the first', async () => {
@@ -181,15 +187,15 @@ test('turning voice off asks for a restart, and the restart action relaunches Ex
 
 test('spoken replies is its own switch, saves only itself, and greys out the voice when off', async () => {
   await open();
-  expect(voiceRadio('Willow')?.disabled).toBe(false);
+  expect(voiceRadio('Baymax Juno')?.disabled).toBe(false);
   await click(toggle('Spoken replies'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, spokenReplies: false });
-  expect(voiceRadio('Willow')?.disabled).toBe(true);
+  expect(voiceRadio('Baymax Juno')?.disabled).toBe(true);
   await click(toggle('Spoken replies'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, spokenReplies: true });
-  expect(voiceRadio('Willow')?.disabled).toBe(false);
+  expect(voiceRadio('Baymax Juno')?.disabled).toBe(false);
 });
 
 test('keeps access management in Permissions without requesting grants from the voice page', async () => {

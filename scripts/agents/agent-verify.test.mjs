@@ -146,7 +146,10 @@ printf '%s\\n' "\${TAURI_CONFIG:-unset}"
   assert.equal(result.status, 0, result.stderr);
   const [inside, outside] = result.stdout.trim().split('\n');
   assert.deepEqual(JSON.parse(inside), {
-    bundle: { externalBin: [], resources: { 'resources/exec-harness': null } },
+    bundle: {
+      externalBin: [],
+      resources: { 'resources/exec-harness': null, 'resources/exec-notify.app': null },
+    },
   });
   assert.equal(outside, 'unset', 'the override must not leak into later commands');
 });

@@ -37,6 +37,8 @@ test('a call tied to a chat names that chat on its session and its request', asy
   const request = sent.find((m) => m.t === 'realtime_transcript');
   assert.equal(started && 'conversation_id' in started ? started.conversation_id : undefined, 'chat-1');
   assert.equal(request && request.t === 'realtime_transcript' ? request.conversation_id : undefined, 'chat-1');
+  assert.equal(started?.t === 'realtime_session_started' ? started.provider : undefined, 'google');
+  assert.equal(started?.t === 'realtime_session_started' ? started.model : undefined, 'gemini-3.8-live');
 });
 
 test('a call tied to no chat names none, but still carries the request and its id', async () => {
@@ -123,6 +125,31 @@ test('a failed old call finishing close cannot hide a replacement call', async (
 
 const settings = { conversationId: 'a', model: 'm', voice: 'marin', spokenReplies: true };
 
+test('Gemini usage preserves the reported input PCM duration without inventing token counts', async () => {
+  const engine = new FakeEngine();
+  const board = switchboard();
+  board.usageSeconds = 1.25;
+  const sent: VoiceInputToHost[] = [];
+  const call = createLiveBinding({
+    conversationId: () => null, voice: 'Puck', substrate: engine, apiBaseUrl: 'http://api.test',
+    accessToken: async () => 'token', send: message => sent.push(message), newId: () => 'usage-call',
+    onSpeaking: () => undefined, onCall: () => undefined, onUnavailable: () => undefined,
+    socketFactory: url => board.factory(url),
+  });
+  open.push(call); call.start(); call.micOpened(false);
+  await tick(30);
+  await call.stop();
+  const usage = sent.find(message => message.t === 'realtime_usage');
+  assert.equal(usage?.t, 'realtime_usage');
+  if (usage?.t !== 'realtime_usage') return;
+  assert.equal(usage.provider, 'google');
+  assert.equal(usage.model, 'gemini-3.8-live');
+  assert.equal(usage.audio_input_ms, 1_250);
+  assert.equal(usage.total_tokens, 0);
+  assert.equal(usage.audio_input_tokens, 0);
+  assert.equal(usage.audio_output_tokens, 0);
+});
+
 test('Started echoes the native credential admission used by the actual dial', async () => {
   const engine = new FakeEngine();
   const board = switchboard();
@@ -184,4 +211,25 @@ test('anything else about the call changing restarts it, and nothing is moved wh
   assert.equal(movesCallInPlace(true, settings, { ...next, model: 'other' }), false);
   assert.equal(movesCallInPlace(true, settings, { ...next, spokenReplies: false }), false, 'replies switched off');
   assert.equal(movesCallInPlace(true, { ...settings, spokenReplies: false }, next), false, 'replies switched on');
+});
+
+test('a spoken call sends the selected Gemini voice on its start frame and records it', async () => {
+  const engine = new FakeEngine();
+  const board = switchboard();
+  const sent: VoiceInputToHost[] = [];
+  const call = createLiveBinding({
+    conversationId: () => 'chat-1', voice: 'Kore', substrate: engine, apiBaseUrl: 'http://api.test',
+    accessToken: async () => 'token', send: (m) => sent.push(m), newId: () => 'sess_1',
+    onSpeaking: () => undefined, onCall: () => undefined, onUnavailable: () => undefined,
+    socketFactory: (url) => board.factory(url),
+  });
+  call.start();
+  open.push(call);
+  call.micOpened();
+  await tick(30);
+  const start = JSON.parse(board.sockets[0]!.sent.find((frame: string) => frame.includes('session.start'))!);
+  assert.equal(start.session.audio.output.voice, 'Kore');
+  assert.equal(start.session.model, 'gemini-3.8-live');
+  const started = sent.find((m) => m.t === 'realtime_session_started');
+  assert.equal(started?.t === 'realtime_session_started' ? started.voice : undefined, 'Kore');
 });

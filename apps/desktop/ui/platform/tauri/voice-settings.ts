@@ -22,7 +22,7 @@ export interface VoiceSettingsView {
   voices: readonly string[];
 }
 
-const PREVIEW_VOICES = ['marin', 'cedar', 'alloy', 'ash'] as const;
+const PREVIEW_VOICES = ['Puck', 'Achird', 'Zephyr', 'Aoede'] as const;
 let previewView: VoiceSettingsView = {
   preferences: { enabled: false, talkKeys: 'option_command', voice: null, spokenReplies: true },
   active: false,

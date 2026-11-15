@@ -1,16 +1,4 @@
-/**
- * Runs the functions the delegate model calls, and gives it the answers.
- *
- * Why: a delegate run may call several functions, and may still be writing one (a lesson) while
- * the earlier ones are already known. The rules that keep this honest live here: every call is
- * answered exactly once, even when it fails or never returns; all answers of a run are sent
- * together, followed by one "continue"; a lesson's steps are handed on as each is written; and
- * hanging up stops everything and says nothing more.
- * How it fits: `LiveSession` events -> `ToolCalls` -> a `ToolRunner` (the host or the desktop) and
- * back through `ToolVoice`. Both neighbours are interfaces, so tests need neither.
- *
- * Plain English: the model asks, something does it, and the model gets told how it went.
- */
+/** Runs bounded tool batches, streams lesson steps, and retires cancelled calls without answering them. */
 
 import { ArrayItemStream } from './ArrayItemStream.js';
 import type { LiveEvent } from './protocol.js';
@@ -23,7 +11,7 @@ import {
   MAX_LESSON_STEPS,
   MAX_OPEN_STREAMS,
 } from './toolBounds.js';
-import { boundedOutput } from './toolOutput.js';
+import { ToolExecution } from './ToolExecution.js';
 import { failureOutput, isRecord, parseArguments, titleOf } from './toolArguments.js';
 import { EXPLAIN } from './tools.js';
 
@@ -53,6 +41,7 @@ export interface ToolVoice {
 export const TOOL_TIMEOUT_MS = 15_000;
 /** Places for calls announced while the streaming ones are full; they only remember to fail. */
 const MAX_OPEN_ENTRIES = MAX_OPEN_STREAMS * 4;
+const CANCELLED = 'The call was cancelled.';
 
 interface Open {
   callId: string;
@@ -75,6 +64,7 @@ interface Batch {
 export class ToolCalls {
   private readonly open = new Map<string, Open>();
   private readonly batches = new Map<string, Batch>();
+  private readonly executions = new Map<string, ToolExecution>();
   private readonly controller = new AbortController();
   private readonly budget = new ArgBudget();
   /** Lessons that have handed on a step and are not yet finished. Bounded by the open calls. */
@@ -102,6 +92,9 @@ export class ToolCalls {
       case 'delegate_ended':
         this.onEnded(event.delegationId);
         return;
+      case 'tool_cancelled':
+        this.cancel(event.callIds);
+        return;
       default:
         return;
     }
@@ -110,6 +103,7 @@ export class ToolCalls {
   /** The call is over: stop every function and send nothing more. */
   cancelAll(): void {
     this.controller.abort();
+    this.executions.clear();
     for (const callId of [...this.lessons]) this.abortLesson(callId);
     for (const open of this.open.values()) this.discard(open, null);
     this.open.clear();
@@ -176,13 +170,29 @@ export class ToolCalls {
     }
   }
 
+  private cancel(callIds: string[]): void {
+    const cancelled = new Set(callIds);
+    for (const open of this.open.values()) {
+      if (cancelled.has(open.callId)) this.discard(open, CANCELLED);
+    }
+    for (const callId of cancelled) {
+      this.executions.get(callId)?.cancel();
+      this.abortLesson(callId);
+    }
+    for (const batch of this.batches.values()) {
+      batch.answers = batch.answers.filter(answer => !cancelled.has(answer.callId));
+    }
+  }
+
   private onCall(delegationId: string, itemId: string, callId: string, name: string, raw: string): void {
     const open = this.open.get(itemId);
     this.open.delete(itemId);
+    if (open?.failed === CANCELLED) return;
     if (open && (open.callId !== callId || open.name !== name)) {
       this.discard(open, 'The call identity did not match.');
     }
     if (open) this.budget.release(open.bytes);
+    if (this.executions.has(callId)) return;
     const batch = this.batchFor(delegationId);
     if (!batch) {
       // No global slot means no retained work: refuse immediately without allocating a batch.
@@ -222,13 +232,18 @@ export class ToolCalls {
     } else {
       invocation = { callId, name, args };
     }
-    const work = this.execute(invocation, failure).then(({ output, ok }) => {
+    const execution = new ToolExecution();
+    this.executions.set(callId, execution);
+    const work = execution.run(this.runner.run.bind(this.runner), invocation, failure, this.controller.signal, this.timeoutMs).then(result => {
+      if (result === null) return;
+      const { output, ok } = result;
       if (ok) this.lessons.delete(callId);
       else this.abortLesson(callId);
       if (batch.answers.length < MAX_BATCH_ANSWERS) batch.answers.push({ callId, name, output, ok });
     });
     batch.work.add(work);
     void work.finally(() => {
+      this.executions.delete(callId);
       batch.work.delete(work);
       this.flush(delegationId, batch);
     });
@@ -260,27 +275,4 @@ export class ToolCalls {
     this.voice.continueDelegate();
   }
 
-  private async execute(call: ToolInvocation | null, failure: string | null): Promise<{ output: string; ok: boolean }> {
-    if (call === null) return { output: failureOutput(failure ?? 'That did not work.'), ok: false };
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(this.timeoutMs)]);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const expired = new Promise<'expired'>((resolve) => {
-      timer = setTimeout(() => resolve('expired'), this.timeoutMs);
-    });
-    try {
-      const result = await Promise.race([this.runner.run(call, signal), expired]);
-      if (result === 'expired') {
-        this.abortLesson(call.callId);
-        return { output: failureOutput('That took too long.'), ok: false };
-      }
-      const payload = result ?? { ok: true };
-      const ok = !isRecord(payload) || payload.ok !== false;
-      return { output: boundedOutput(payload, ok), ok };
-    } catch {
-      // The reason stays in the host's own logs: the model must not read a raw error aloud.
-      return { output: failureOutput('That did not work.'), ok: false };
-    } finally {
-      clearTimeout(timer);
-    }
-  }
 }

@@ -8,10 +8,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::hotkey::TalkKeys;
 
-/// Voices GPT-Live accepts. Checked against the live service, not guessed: every name here
-/// started a session and an unknown name was refused.
+/// Gemini Live voices offered by Settings. Keep in sync with the shared voice catalog.
 pub const VOICES: [&str; 10] = [
-    "marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
+    "Puck",
+    "Achird",
+    "Zephyr",
+    "Aoede",
+    "Kore",
+    "Fenrir",
+    "Leda",
+    "Charon",
+    "Sulafat",
+    "Vindemiatrix",
 ];
 
 /// Everything the person can set about talking to Exec.

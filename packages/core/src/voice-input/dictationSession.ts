@@ -9,6 +9,7 @@
 import type { VoxConfig } from '../config.js';
 import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
 import type { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
+import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
 import { resolveTranscriptionLanguage, type NoiseReduction } from '../voice/realtime/sessionConfig.js';
 import type { VoiceInputToHost } from './protocol.js';
 import { buildVoiceTaskInputPrompt } from './prompt.js';
@@ -20,7 +21,6 @@ export interface DictationArgs {
   cfg: VoxConfig;
   noiseReduction: NoiseReduction;
   model: string;
-  voice: string;
   /** The chat the words are typed into. */
   target: string;
   /** Still the chat the person is on. */
@@ -28,6 +28,7 @@ export interface DictationArgs {
   send(message: VoiceInputToHost): void;
   publishUnavailable(): void;
   newId(): string;
+  socketFactory?: RealtimeSocketFactory;
 }
 
 export function createDictationSession(args: DictationArgs): VoiceInputSession {
@@ -37,7 +38,6 @@ export function createDictationSession(args: DictationArgs): VoiceInputSession {
     credentials: args.credentials,
     config: {
       model: args.model,
-      voice: args.voice,
       turnDetection: args.cfg.turnDetection,
       noiseReduction: args.noiseReduction,
       instructions: buildVoiceTaskInputPrompt(),
@@ -87,5 +87,6 @@ export function createDictationSession(args: DictationArgs): VoiceInputSession {
       }),
     onUnavailable: args.publishUnavailable,
     newId: args.newId,
+    ...(args.socketFactory ? { socketFactory: args.socketFactory } : {}),
   });
 }

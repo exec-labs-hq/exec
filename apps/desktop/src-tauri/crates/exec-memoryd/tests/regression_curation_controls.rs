@@ -6,8 +6,7 @@ use exec_memoryd::curation::{
 };
 use exec_memoryd::queue::lifecycle::prune_curation_terminal_jobs;
 
-#[path = "support/curation_chat.rs"]
-mod chat;
+use crate::support::curation_chat as chat;
 
 #[test]
 fn processing_a_chat_waiting_for_the_schedule_queues_it_now() {

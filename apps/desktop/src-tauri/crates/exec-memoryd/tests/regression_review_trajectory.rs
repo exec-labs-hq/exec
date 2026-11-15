@@ -12,8 +12,7 @@ use exec_memoryd::operations::run_full_reindex;
 use exec_memoryd::queue::job::enqueue_curation;
 use serde_json::json;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 struct Fixture {
     _root: tempfile::TempDir,

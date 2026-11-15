@@ -14,6 +14,9 @@ use super::model::{validate, VoicePreferences};
 /// A real file is a few hundred bytes. Refusing a large one keeps a wrong file from being read
 /// whole into memory at startup.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
+const LEGACY_VOICES: [&str; 10] = [
+    "marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
+];
 
 /// The saved preferences, or the defaults when there is nothing usable.
 ///
@@ -42,8 +45,17 @@ fn read(path: &Path) -> io::Result<VoicePreferences> {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
     }
     let bytes = fs::read(path)?;
-    let preferences: VoicePreferences = serde_json::from_slice(&bytes)
+    let mut preferences: VoicePreferences = serde_json::from_slice(&bytes)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not valid preferences"))?;
+    // A provider migration changes only the voice. Preserve enabled state, shortcuts and replies,
+    // and leave the original file intact until the person's next explicit save.
+    if preferences
+        .voice
+        .as_deref()
+        .is_some_and(|voice| LEGACY_VOICES.contains(&voice))
+    {
+        preferences.voice = None;
+    }
     validate(&preferences)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "a value is not allowed"))?;
     Ok(preferences)

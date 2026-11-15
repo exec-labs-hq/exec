@@ -25,7 +25,7 @@ fn every_listed_voice_is_valid_and_others_are_not() {
         };
         assert_eq!(validate(&preferences), Ok(()));
     }
-    for voice in ["", "Marin", "nonexistent", "marin "] {
+    for voice in ["", "puck", "nonexistent", "Puck ", "cedar", "marin"] {
         let preferences = VoicePreferences {
             voice: Some(voice.into()),
             ..Default::default()

@@ -73,7 +73,7 @@ test('a fast worker result waits for the delegated reply requested before any ou
   assert.deepEqual(updates(), [], 'transcript-first delegated speech owns the voice before its first audio packet');
   speak();
   await advance(LINE_END_QUIET_MS + 1);
-  assert.deepEqual(updates(), ['Update on the work you started: The first file has twelve lines.']);
+  assert.deepEqual(updates(), ['The first file has twelve lines.']);
 });
 
 test('a held worker result stays held during an intra-reply pause longer than the speaking badge timeout', async (t) => {
@@ -85,7 +85,7 @@ test('a held worker result stays held during an intra-reply pause longer than th
   assert.deepEqual(updates(), [], '600ms of quiet must not end a reply with a 1.1s pause');
   speak();
   await advance(LINE_END_QUIET_MS + 1);
-  assert.deepEqual(updates(), ['Update on the work you started: The first file has twelve lines.']);
+  assert.deepEqual(updates(), ['The first file has twelve lines.']);
 });
 
 test('a worker result arriving inside an intra-reply pause waits for the resumed reply', async (t) => {
@@ -98,7 +98,7 @@ test('a worker result arriving inside an intra-reply pause waits for the resumed
   await advance(300);
   speak();
   await advance(LINE_END_QUIET_MS + 1);
-  assert.deepEqual(updates(), ['Update on the work you started: The first file has twelve lines.']);
+  assert.deepEqual(updates(), ['The first file has twelve lines.']);
 });
 
 test('two fast worker completions cannot request two spoken replies before the first starts', async (t) => {
@@ -120,7 +120,7 @@ test('a reply that never starts cannot strand the next worker result forever', a
   await advance(7_999);
   assert.equal(updates().length, 1, 'the requested reply still has its bounded start window');
   await advance(1);
-  assert.deepEqual(updates(), ['Update on the work you started: First.', 'Update on the work you started: Second.']);
+  assert.deepEqual(updates(), ['First.', 'Second.']);
 });
 
 test('a lesson cannot compete with a worker result whose audio has not arrived', async (t) => {
@@ -143,7 +143,7 @@ test('a worker result cannot compete with a lesson whose audio has not arrived',
   assert.equal(updates().length, 1, 'the requested lesson owns the voice before its first packet');
   speak();
   await advance(LINE_END_QUIET_MS + 1);
-  assert.equal(updates()[1], 'Update on the work you started: First.');
+  assert.equal(updates()[1], 'First.');
 });
 
 test('queued audio keeps ownership through playback and reaches the engine byte for byte', async (t) => {
@@ -156,7 +156,7 @@ test('queued audio keeps ownership through playback and reaches the engine byte 
   assert.deepEqual(updates(), [], 'queued speech and its final quiet period keep ownership');
   assert.deepEqual(engine.played.slice(playedBefore), packets, 'no samples are dropped, repeated, changed, or reordered');
   await advance(1_000);
-  assert.deepEqual(updates(), ['Update on the work you started: First.']);
+  assert.deepEqual(updates(), ['First.']);
 });
 
 test('hanging up clears requested and held replies without output after the start deadline', async (t) => {
@@ -169,7 +169,7 @@ test('hanging up clears requested and held replies without output after the star
   await advance(5);
   await stopped;
   await advance(10_000);
-  assert.deepEqual(updates(), ['Update on the work you started: First.']);
+  assert.deepEqual(updates(), ['First.']);
 });
 
 test('taking the floor cancels the requested reply reservation before the person speaks again', async (t) => {
@@ -182,6 +182,6 @@ test('taking the floor cancels the requested reply reservation before the person
   assert.equal(updates().length, 1, 'nothing is spoken over the person');
   input.micClosed();
   await advance(FLOOR_GRACE_MS + 1);
-  assert.deepEqual(updates(), ['Update on the work you started: First.', 'Update on the work you started: Second.'],
+  assert.deepEqual(updates(), ['First.', 'Second.'],
     'an interrupted request does not keep the next result waiting for its old deadline');
 });

@@ -4,8 +4,7 @@ use exec_memoryd::ingest::envelope::IngestEventEnvelope;
 use exec_memoryd::ingest::pipeline::ingest_single_event;
 use serde_json::json;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[test]
 fn nested_metadata_secrets_are_not_persisted() {

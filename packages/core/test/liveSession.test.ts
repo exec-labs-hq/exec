@@ -1,7 +1,4 @@
-/**
- * LiveSession (feature: exec-live). Wire behaviour against a fake socket: no network, no key,
- * no audio device. The real service is covered by `liveSmoke.test.ts` when a key is present.
- */
+/** LiveSession wire behavior against a fake socket, without network credentials or audio hardware. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveSession, type Delegation, type LiveHandlers } from '../src/voice/live/LiveSession.js';
@@ -18,6 +15,7 @@ function make(overrides: Partial<ConstructorParameters<typeof LiveSession>[0]> =
   let url = '';
   let headers: Record<string, string> = {};
   const session = new LiveSession({
+    url: 'wss://voice.test/live',
     instructions: 'be brief',
     voice: 'marin',
     authorization: async () => 'secret-token',
@@ -46,7 +44,7 @@ async function live(handlers: LiveHandlers = {}, overrides = {}) {
 
 test('a late open callback after cancellation cannot send on the closed socket', async () => {
   const socket = new FakeRealtimeSocket();
-  const session = new LiveSession({ instructions: '', voice: 'marin', authorization: async () => 'old', socketFactory: () => socket });
+  const session = new LiveSession({ url: 'wss://voice.test/live', instructions: '', voice: 'marin', authorization: async () => 'old', socketFactory: () => socket });
   const connecting = session.connect({});
   const rejected = assert.rejects(connecting, /closed|cancel/i);
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -69,7 +67,8 @@ test('connect opens the live endpoint with the credential, sends session.start, 
   const start = socket.sentFrames()[0];
   assert.equal(start.type, 'session.start');
   assert.equal(start.session.delegation.type, 'client');
-  assert.equal(wire().url, 'wss://api.openai.com/v1/live/sessions');
+  assert.equal(wire().url, 'wss://voice.test/live');
+  assert.equal(start.session.model, 'gemini-3.8-live');
   assert.equal(wire().headers.Authorization, 'Bearer secret-token');
   socket.emit(started);
   await connecting;
@@ -80,6 +79,15 @@ test('connect opens the live endpoint with the credential, sends session.start, 
 test('the credential is never sent as a frame', async () => {
   const { socket } = await live();
   for (const frame of socket.sent) assert.doesNotMatch(frame, /secret-token/);
+});
+
+test('an absent endpoint fails before reading or transmitting a credential', async () => {
+  let reads = 0;
+  const { session, wire } = make({ url: '', authorization: async () => { reads += 1; return 'secret'; } });
+  await assert.rejects(session.connect({}), /not configured/);
+  assert.equal(reads, 0);
+  assert.equal(wire().url, '');
+  assert.equal(session.state, 'error');
 });
 
 test('a refusal before start rejects with the service reason, not a vague failure', async () => {
@@ -188,7 +196,7 @@ test('two delegations in a row each get only their own words', async () => {
 test('commentary, thinking and instructions go out with the delegation id and unique event ids', async () => {
   const { session, socket } = await live();
   session.append('thinking', 'item_1', '');
-  session.append('commentary', 'item_1', 'There are twelve files.');
+  void session.speak('item_1', 'There are twelve files.');
   session.append('instructions', null, 'Stay brief.');
   const frames = socket.sentFrames().slice(1);
   assert.deepEqual(frames.map((f) => [f.type, f.delegation_id, f.content]), [
@@ -202,7 +210,14 @@ test('commentary, thinking and instructions go out with the delegation id and un
 test('a long result is split into appends the service accepts, in order', async () => {
   const { session, socket } = await live();
   const result = 'Everything passed and the files were written. '.repeat(80).trim();
-  session.append('commentary', 'item_1', result);
+  void session.speak('item_1', result);
+  // Each chunk waits for the service's answer before the next is sent.
+  for (let answered = 0; answered < 20; answered += 1) {
+    const frames = socket.sentFrames().filter((f) => f.type === 'session.commentary.append');
+    if (frames.length <= answered) break;
+    socket.emit({ type: 'session.commentary.appended', client_event_id: frames[answered].event_id });
+    await tick(2);
+  }
   const sent = socket.sentFrames().slice(1).map((f) => f.content as string);
   assert.ok(sent.length > 1);
   for (const content of sent) assert.ok(content.length <= 1200);
@@ -255,7 +270,7 @@ test('close twice is safe and nothing is sent after it', async () => {
   await session.close();
   const count = socket.sent.length;
   session.sendAudio(Buffer.from([1]));
-  session.append('commentary', null, 'late');
+  void session.speak(null, 'late');
   assert.equal(socket.sent.length, count);
 });
 

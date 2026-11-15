@@ -140,7 +140,7 @@ in_dir() { local dir="$1"; shift; ( cd "$dir" && eval "$@" ); }
 # Every Rust gate that builds `app-native` must use it: the variable is a build-script input, so
 # mixing configurations in one target directory would rebuild the crate on every switch.
 without_packaging_inputs() {
-  TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null}}}' "$@"
+  TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}' "$@"
 }
 
 # CPU budget. Gates that compile or run large suites would otherwise all start at once and
@@ -182,14 +182,14 @@ gate voice-recording    heavy without_packaging_inputs in_dir apps/desktop/src-t
 gate voice-tools        node --test scripts/qa/voice-physical.test.mjs
 gate line-budget        node scripts/agents/check-line-counts.mjs
 gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs scripts/hooks/checks.test.mjs
-gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs scripts/agents/voice-integration-ci.test.mjs scripts/agents/ci-self-hosted.test.mjs scripts/agents/ci-rust-setup.test.mjs scripts/ci/with-test-postgres.test.mjs
+gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs scripts/agents/voice-integration-ci.test.mjs scripts/agents/ci-self-hosted.test.mjs scripts/agents/ci-rust-setup.test.mjs scripts/ci/prepare-rust-cache.test.mjs scripts/ci/with-test-postgres.test.mjs
 gate memory-reset-test  env PYTHONDONTWRITEBYTECODE=1 python3 scripts/dev/repair-memory-reset-tags.test.py
 gate mcp-python         env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/mcp -p test_external_client.py
 gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
 gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs
 gate qa-window-labels   env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/qa/test_window_labels.py
-gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/qa/start-release-qa.test.mjs
+gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/qa/start-release-qa.test.mjs
 gate studio-lint        npm --prefix packages/studio run lint
 gate studio-typecheck   npm --prefix packages/studio run typecheck
 gate studio-test        heavy npm --prefix packages/studio test

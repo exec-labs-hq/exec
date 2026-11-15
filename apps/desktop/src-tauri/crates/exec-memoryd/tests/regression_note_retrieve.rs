@@ -1,9 +1,7 @@
 //! Exact selectors and cursors obey the bound note catalog.
-#[path = "support/note_reads.rs"]
-mod note_reads;
+use crate::support::note_reads::{fixture, memory_v2, retrieve};
 use exec_memory_protocol::*;
 use exec_memoryd::db::queries_memory_state::archive_memory;
-use note_reads::{fixture, memory_v2, retrieve};
 #[tokio::test]
 async fn exact_reads_apply_scope_status_and_trusted_checkout() {
     let (_root, db, checkout, project, personal) = fixture();

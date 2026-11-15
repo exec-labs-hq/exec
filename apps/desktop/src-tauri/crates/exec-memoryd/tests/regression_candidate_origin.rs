@@ -6,8 +6,7 @@ use exec_memory_protocol::CandidateRelation;
 use exec_memoryd::db::queries_candidate::get_candidate;
 use exec_memoryd::db::queries_candidate_list::list_candidate_page_for_project;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn insert_at(conn: &rusqlite::Connection, id: &str, origin: &str, relation: Option<&str>, at: i64) {
     conn.execute(

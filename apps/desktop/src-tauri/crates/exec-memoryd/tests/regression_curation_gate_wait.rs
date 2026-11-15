@@ -6,8 +6,7 @@ use exec_memoryd::curation::{curation_next, CurationGates};
 use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
 use exec_memoryd::queue::job::enqueue_curation;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[test]
 fn closed_classifier_gate_idles_for_the_gate_instead_of_the_floor() {

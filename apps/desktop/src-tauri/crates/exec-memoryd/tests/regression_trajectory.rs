@@ -265,7 +265,4 @@ async fn test_trajectory_pagination_and_visible_event_count() {
     assert!(cursor2.is_none(), "No more pages after last record");
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

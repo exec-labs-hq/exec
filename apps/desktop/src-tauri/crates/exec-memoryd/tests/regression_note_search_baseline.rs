@@ -1,6 +1,5 @@
 //! Offline query parity against the actual pre-cutover SQL implementation.
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 use exec_memory_protocol::{Actor, MemoryScopeKind, MemoryStatus, Via};
 use exec_memoryd::{
     db::{queries_memory::insert_memory_text, queries_memory_state::archive_memory},

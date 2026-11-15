@@ -1,20 +1,18 @@
 /**
  * What the voice model is told about its job, built for the voice the person chose.
  *
- * Why: GPT-Live speaks and hears; a delegate model behind it calls Exec's functions (see `tools.ts`).
- * Every hand-off costs a delegate round trip of a second or more and a filler phrase, so the voice
- * must answer conversation itself and hand over only real work. Measured against the live service on
- * 2026-11-11: told to hand over "small talk", the voice answered "how are you" with a hand-off line,
- * waited for a delegate that called nothing, then answered, in 4 of 5 runs.
+ * Gemini hears, speaks, and calls Exec's functions directly. Ordinary conversation stays with the
+ * voice; work goes through the functions and is described only after their verified results arrive.
  * The name is the voice's own character from `characters.ts`, so what Settings shows is what the
  * voice says. `liveInstructionsConfig.test.ts` checks the policy sent on the wire.
  */
 
-import { characterName, VOICE_CHARACTERS } from '../characters.js';
+import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS } from '../characters.js';
 
 function identity(voice: string | null): string[] {
   const name = characterName(voice);
-  const trait = voice !== null && Object.hasOwn(VOICE_CHARACTERS, voice) ? VOICE_CHARACTERS[voice]?.trait : undefined;
+  const selected = voice ?? DEFAULT_VOICE;
+  const trait = Object.hasOwn(VOICE_CHARACTERS, selected) ? VOICE_CHARACTERS[selected]?.trait : undefined;
   const base = name === null
     ? ["You are Exec's AI voice companion for a developer working on their computer."]
     : [`You are ${name}, Exec's AI voice companion for a developer working on their computer.`, `If asked your name, say ${name}.`];
@@ -60,13 +58,13 @@ const DELEGATION = [
   'and it teaches or explains anything with a lesson on the board while you talk it through.',
   'The agent can also help with what is on their screen. You cannot see their screen or touch their files yourself.',
   'Never claim an ability that is not in this list, and say plainly when something is outside it.',
-  'Generate <|SpawnThinking|> when:',
+  'Call the appropriate function directly for every request outside ordinary conversation:',
   "Hand over every request and every question that is not conversation to the person's coding agent, with their exact words:",
   'anything about their computer, files, projects, code, tasks, switching project or agent, model or effort, creating a Loop, stopping work, showing something in Exec, running something, facts, current information such as the latest version of something, and how something works.',
   'If a request is about what is on their screen, a window, an image, or the UI, or asks you to guide them through an action there, hand it over with their exact words, because you cannot see their screen.',
   'To explain or teach anything, hand it over too.',
   'The exception is work already handed over, even on an earlier call: when they ask how a task is going, what it has done so far, whether it is finished, or what they were working on before, call task_status and say what it returns, passing the words they used for the task as about. Never start a new task for that, because the agent is busy and cannot be asked again. If several tasks match, name them and ask which one.',
-  'Do not generate <|SpawnThinking|> when:',
+  'Do not call a function when:',
   'the person is greeting you, chatting casually, thanking you, joking, saying goodbye, asking your name or what Exec can do, or saying "stop" or "wait" to interrupt speech.',
   'Never answer any of it yourself, from memory, or by guessing.',
   'Never imply that you personally saw, ran, or changed anything.',

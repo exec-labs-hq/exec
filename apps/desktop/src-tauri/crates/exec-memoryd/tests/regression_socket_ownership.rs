@@ -1,6 +1,5 @@
 //! Starting a listener must preserve another listener and unrelated files.
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 use exec_memoryd::{
     db::DbHandle,
     health::HealthTracker,

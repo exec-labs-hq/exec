@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::memory_v2;
+use crate::support::memory_v2;
 use exec_memory_protocol::{
     Actor, Answer, IntakeStep, JudgeAnswers, MemoryScopeKind, RawDraft, RememberOutcome, StepState,
     Via,

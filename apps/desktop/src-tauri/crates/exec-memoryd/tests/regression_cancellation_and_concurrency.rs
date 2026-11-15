@@ -127,7 +127,4 @@ async fn test_concurrent_read_while_write_transaction_is_held() {
     write_task.await.unwrap().unwrap();
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

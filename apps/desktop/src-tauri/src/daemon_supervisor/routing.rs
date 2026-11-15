@@ -116,10 +116,39 @@ fn bundled_exec_mcp_path(daemon: &Path) -> PathBuf {
 
 #[cfg(debug_assertions)]
 fn debug_daemon_binary() -> Result<PathBuf, ServiceError> {
-    if let Some(path) = std::env::var_os("EXEC_DAEMON_BINARY") {
+    let explicit = std::env::var_os("EXEC_DAEMON_BINARY");
+    let cargo_target_dir = std::env::var_os("CARGO_TARGET_DIR");
+    let cwd = std::env::current_dir().ok();
+    resolve_debug_daemon_binary(
+        explicit.as_deref(),
+        cargo_target_dir.as_deref(),
+        cwd.as_deref(),
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+    )
+}
+
+#[cfg(debug_assertions)]
+fn resolve_debug_daemon_binary(
+    explicit: Option<&std::ffi::OsStr>,
+    cargo_target_dir: Option<&std::ffi::OsStr>,
+    cwd: Option<&Path>,
+    manifest_dir: &Path,
+) -> Result<PathBuf, ServiceError> {
+    if let Some(path) = explicit.filter(|p| !p.is_empty()) {
         return valid_binary(PathBuf::from(path));
     }
-    valid_binary(Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/execd"))
+    if let Some(dir) = cargo_target_dir.filter(|d| !d.is_empty()) {
+        let dir_path = Path::new(dir);
+        let target_root = if dir_path.is_absolute() {
+            dir_path.to_path_buf()
+        } else {
+            cwd.unwrap_or(manifest_dir).join(dir_path)
+        };
+        // Fail closed when CARGO_TARGET_DIR is explicitly set so we never
+        // silently launch a stale binary from src-tauri/target/debug/execd.
+        return valid_binary(target_root.join("debug/execd"));
+    }
+    valid_binary(manifest_dir.join("target/debug/execd"))
 }
 
 #[cfg(not(debug_assertions))]
@@ -228,5 +257,48 @@ mod tests {
             bundled_exec_mcp_path(Path::new("/Applications/Exec.app/Contents/MacOS/execd")),
             Path::new("/Applications/Exec.app/Contents/MacOS/exec-mcp")
         );
+    }
+
+    #[cfg(all(debug_assertions, unix))]
+    #[test]
+    fn debug_daemon_binary_honors_cargo_target_dir_and_refuses_stale_fallback() {
+        use std::ffi::OsStr;
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("exec-routing-{}", uuid::Uuid::new_v4()));
+        let cwd = root.join("caller-cwd");
+        let manifest_dir = root.join("src-tauri");
+        let relocated = cwd.join("relocated-target");
+        let relocated_bin = relocated.join("debug/execd");
+        let fallback_bin = manifest_dir.join("target/debug/execd");
+        std::fs::create_dir_all(relocated_bin.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(fallback_bin.parent().unwrap()).unwrap();
+        for bin in [&relocated_bin, &fallback_bin] {
+            std::fs::write(bin, b"#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let found = super::resolve_debug_daemon_binary(
+            Some(OsStr::new("")),
+            Some(OsStr::new("relocated-target")),
+            Some(&cwd),
+            &manifest_dir,
+        );
+        assert_eq!(found.unwrap(), relocated_bin);
+
+        let missing_relocated = super::resolve_debug_daemon_binary(
+            None,
+            Some(OsStr::new("empty-target")),
+            Some(&cwd),
+            &manifest_dir,
+        );
+        assert!(
+            missing_relocated.is_err(),
+            "must not silently fall back to stale manifest target/debug/execd when CARGO_TARGET_DIR is set"
+        );
+
+        let fallback = super::resolve_debug_daemon_binary(None, None, Some(&cwd), &manifest_dir);
+        assert_eq!(fallback.unwrap(), fallback_bin);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

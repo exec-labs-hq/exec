@@ -7,12 +7,13 @@ import { FakeRealtimeSocket } from '../src/voice/realtime/socket.js';
 interface StartFrame {
   type: string;
   session: {
+    model: string;
     instructions: string;
     delegation: { type: string; responses: { tools: Array<{ name: string }> } };
   };
 }
 
-async function sentStartFrame(instructions?: string, voice = 'marin'): Promise<StartFrame> {
+async function sentStartFrame(instructions?: string, voice = 'Puck'): Promise<StartFrame> {
   const socket = new FakeRealtimeSocket();
   let socketCreated!: () => void;
   const created = new Promise<void>(resolve => { socketCreated = resolve; });
@@ -42,8 +43,7 @@ async function sentStartFrame(instructions?: string, voice = 'marin'): Promise<S
 
 test('the default session sends one named voice with natural results and truthful delegation', async () => {
   const { session: { instructions } } = await sentStartFrame();
-  assert.match(instructions, /You are Willow/, 'the session voice in this harness is marin, which Settings shows as Willow');
-  assert.doesNotMatch(instructions, /Baymax/);
+  assert.match(instructions, /You are Baymax,/);
   assert.doesNotMatch(instructions, /\bhelper\b/i, 'the default must not introduce a second speaking persona');
   assert.match(instructions, /in your own voice without narrating internal handoffs/i);
   assert.match(instructions, /without[^.]*attributing each answer to another speaker/i);
@@ -90,7 +90,10 @@ test('the default policy is friendly and energetic, and states what Exec can do 
   assert.match(instructions, /You cannot see their screen or touch their files yourself/i);
 });
 
-test('the session follows the chosen voice, so a different voice is a differently named companion', async () => {
-  const frame = await sentStartFrame(undefined, 'coral');
-  assert.match(frame.session.instructions, /You are Dawn,/);
+test('a different voice keeps Baymax identity and uses the Gemini live model', async () => {
+  const frame = await sentStartFrame(undefined, 'Achird');
+  assert.match(frame.session.instructions, /You are Baymax,/);
+  assert.equal(frame.session.model, 'gemini-3.8-live');
+  assert.doesNotMatch(frame.session.instructions, /SpawnThinking/);
+  assert.match(frame.session.instructions, /Call the appropriate function directly/);
 });

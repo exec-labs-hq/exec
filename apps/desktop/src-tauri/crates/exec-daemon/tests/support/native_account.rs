@@ -4,7 +4,7 @@
 
 use std::any::Any;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use keyring::credential::{Credential, CredentialApi, CredentialBuilderApi, CredentialPersistence};
@@ -78,14 +78,16 @@ pub fn initialize(root: &Path, user_id: &str) {
         .expect("native fixture must publish its account before channel authentication");
 }
 
+fn locate_exec_memoryd() -> PathBuf {
+    exec_daemon::memory::resolve_workspace_binary("exec-memoryd", None)
+}
+
 pub fn isolate_memory_child() {
     use std::os::unix::fs::PermissionsExt;
     static BINARY: OnceLock<tempfile::TempDir> = OnceLock::new();
     BINARY.get_or_init(|| {
         let fixture = tempfile::tempdir().expect("memory binary fixture");
-        let binary = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent().unwrap().parent().unwrap()
-            .join("target/debug/exec-memoryd");
+        let binary = locate_exec_memoryd();
         assert!(binary.is_file(), "build exec-memoryd before boot integration tests");
         let quoted = binary.to_str().unwrap().replace('\'', "'\\''");
         let wrapper = fixture.path().join("isolated-memoryd");

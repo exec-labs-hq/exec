@@ -5,8 +5,7 @@ use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
 use exec_memoryd::queue::job::enqueue_curation;
 use serde_json::{json, Value};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn advance(scope_hint: &str, has_project: bool) -> (Value, Value, Option<String>) {
     let mut conn = memory_v2::migrated_database();

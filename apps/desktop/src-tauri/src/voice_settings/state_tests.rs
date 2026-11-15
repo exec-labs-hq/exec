@@ -23,7 +23,7 @@ fn set_saves_applies_the_hotkey_and_survives_a_relaunch() {
     let next = VoicePreferences {
         enabled: true,
         talk_keys: TalkKeys::CommandControl,
-        voice: Some("cedar".into()),
+        voice: Some("Puck".into()),
         spoken_replies: false,
     };
     assert_eq!(state.set(next.clone()).unwrap(), next);
@@ -83,7 +83,7 @@ fn the_view_carries_every_offered_voice_and_the_wire_names_the_page_reads() {
     keys.sort_unstable();
     assert_eq!(keys, ["active", "preferences", "voices"]);
     assert_eq!(wire["voices"].as_array().unwrap().len(), VOICES.len());
-    assert_eq!(wire["voices"][0], "marin");
+    assert_eq!(wire["voices"][0], "Puck");
 }
 
 /// Flag bits as macOS reports them for the keys this test presses.

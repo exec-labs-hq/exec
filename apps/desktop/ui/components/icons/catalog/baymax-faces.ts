@@ -48,14 +48,14 @@ const WIDE = { w: 11, h: 8, r: 8 };
  * Keyed by the voice id the app stores. The default voice wears the original "Talk to Baymax" face.
  */
 export const VOICE_FACES: Readonly<Record<string, IconType>> = {
-  cedar: VoiceModeGlyph,
-  ash: faceGlyph({ ...WIDE, rx: 1.3, ry: 1.3, dx: 3, b: 0.5 }),
-  marin: faceGlyph({ ...WIDE, rx: 2.2, ry: 2.2, dx: 4.6, b: 0.7 }),
-  alloy: faceGlyph({ w: 9, h: 9, r: 6, rx: 1.6, ry: 1.6, dx: 3.6, b: 0.6 }),
-  ballad: faceGlyph({ w: 10, h: 8, r: 8, rx: 1.4, ry: 2.2, dx: 3.4, b: 0.5 }),
-  coral: faceGlyph({ ...WIDE, rx: 2, ry: 2.4, dx: 5.2, b: 0.5 }),
-  echo: faceGlyph({ w: 10, h: 7, r: 7, rx: 1.8, ry: 1.8, dx: 3.8, b: 0.5 }),
-  sage: faceGlyph({ w: 11, h: 7, r: 7, rx: 1.8, ry: 0.9, dx: 4.4, b: 0.5 }),
-  shimmer: faceGlyph({ w: 9, h: 8, r: 8, rx: 1.4, ry: 1.4, dx: 3.2, b: 0.4 }),
-  verse: faceGlyph({ ...WIDE, rx: 1.5, ry: 2.8, dx: 4, b: 0.6 }),
+  Puck: VoiceModeGlyph,
+  Achird: faceGlyph({ ...WIDE, rx: 1.3, ry: 1.3, dx: 3, b: 0.5 }),
+  Zephyr: faceGlyph({ ...WIDE, rx: 2.2, ry: 2.2, dx: 4.6, b: 0.7 }),
+  Aoede: faceGlyph({ w: 9, h: 9, r: 6, rx: 1.6, ry: 1.6, dx: 3.6, b: 0.6 }),
+  Kore: faceGlyph({ w: 10, h: 8, r: 8, rx: 1.4, ry: 2.2, dx: 3.4, b: 0.5 }),
+  Fenrir: faceGlyph({ ...WIDE, rx: 2, ry: 2.4, dx: 5.2, b: 0.5 }),
+  Leda: faceGlyph({ w: 10, h: 7, r: 7, rx: 1.8, ry: 1.8, dx: 3.8, b: 0.5 }),
+  Charon: faceGlyph({ w: 11, h: 7, r: 7, rx: 1.8, ry: 0.9, dx: 4.4, b: 0.5 }),
+  Sulafat: faceGlyph({ w: 9, h: 8, r: 8, rx: 1.4, ry: 1.4, dx: 3.2, b: 0.4 }),
+  Vindemiatrix: faceGlyph({ ...WIDE, rx: 1.5, ry: 2.8, dx: 4, b: 0.6 }),
 };

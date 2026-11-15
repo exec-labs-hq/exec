@@ -22,7 +22,7 @@ fn what_is_saved_is_loaded_back() {
     let saved = VoicePreferences {
         enabled: true,
         talk_keys: TalkKeys::CommandControl,
-        voice: Some("cedar".into()),
+        voice: Some("Puck".into()),
         ..Default::default()
     };
     save(&path, &saved).unwrap();
@@ -34,7 +34,7 @@ fn saving_leaves_no_staging_file_and_replaces_the_old_content() {
     let path = temp("replace");
     save(&path, &VoicePreferences::default()).unwrap();
     let second = VoicePreferences {
-        voice: Some("verse".into()),
+        voice: Some("Fenrir".into()),
         ..Default::default()
     };
     save(&path, &second).unwrap();
@@ -68,6 +68,27 @@ fn a_file_with_a_disallowed_value_is_set_aside() {
     fs::write(&path, br#"{"voice":"nonexistent"}"#).unwrap();
     assert_eq!(load(&path), VoicePreferences::default());
     assert!(path.with_extension("json.corrupt").exists());
+}
+
+#[test]
+fn legacy_voices_follow_the_new_default_without_losing_saved_preferences() {
+    for voice in [
+        "marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
+    ] {
+        let path = temp(&format!("legacy-{voice}"));
+        let content = format!(
+            r#"{{"enabled":true,"talkKeys":"command_control","voice":"{voice}","spokenReplies":false,"futureSetting":1}}"#
+        );
+        fs::write(&path, &content).unwrap();
+
+        let loaded = load(&path);
+        assert_eq!(loaded.voice, None, "{voice} should follow the new default");
+        assert!(loaded.enabled);
+        assert_eq!(loaded.talk_keys, TalkKeys::CommandControl);
+        assert!(!loaded.spoken_replies);
+        assert_eq!(fs::read_to_string(&path).unwrap(), content);
+        assert!(!path.with_extension("json.corrupt").exists());
+    }
 }
 
 #[test]

@@ -31,6 +31,8 @@ mod writer_route;
 pub use client::MemoryManager;
 pub use outbox::run_outbox_forwarder;
 pub use process::MemorySupervisor;
+#[doc(hidden)]
+pub use process_binary::resolve_workspace_binary;
 pub use provider::MemoryProvider;
 
 mod external_policy;

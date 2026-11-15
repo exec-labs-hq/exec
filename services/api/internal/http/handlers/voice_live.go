@@ -8,7 +8,7 @@ import (
 	"github.com/exec/api/internal/voicelive"
 )
 
-// VoiceLive connects an authenticated desktop to a GPT-Live session through the relay.
+// VoiceLive connects an authenticated desktop to a server-owned voice session.
 type VoiceLive struct {
 	Relay *voicelive.Relay
 }

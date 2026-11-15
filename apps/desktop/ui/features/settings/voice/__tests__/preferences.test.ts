@@ -11,7 +11,7 @@ import {
 const view = (enabled: boolean, active: boolean): VoiceSettingsView => ({
   preferences: { enabled, talkKeys: 'option_command', voice: null, spokenReplies: true },
   active,
-  voices: ['marin'],
+  voices: ['Puck'],
 });
 
 describe('talk keys', () => {

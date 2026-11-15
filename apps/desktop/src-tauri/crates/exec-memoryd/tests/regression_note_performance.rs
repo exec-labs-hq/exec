@@ -7,8 +7,7 @@ use exec_memoryd::{
 };
 use std::{fs, time::Instant};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[test]
 fn warm_five_hundred_note_queries_report_complete_timings() {

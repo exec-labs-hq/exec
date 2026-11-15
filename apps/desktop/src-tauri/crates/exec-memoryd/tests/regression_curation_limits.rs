@@ -17,8 +17,7 @@ use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
 use exec_memoryd::queue::job::enqueue_curation;
 use serde_json::json;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn queued_job(conn: &mut rusqlite::Connection, session: &str) -> String {
     let proj_limits = memory_v2::project(conn, "proj_limits").project_id;

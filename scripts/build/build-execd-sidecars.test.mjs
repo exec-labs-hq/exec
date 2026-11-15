@@ -64,7 +64,7 @@ test('unchanged executables are not restaged and cannot trigger repeated native 
       await writeFile(entry.source, `fresh ${entry.name}`);
       await chmod(entry.source, 0o755);
     }
-    const options = { root, run: async (command, args) => {
+    const options = { root, environment: {}, run: async (command, args) => {
       assert.equal(command, 'cargo');
       assert.equal(args[args.indexOf('--target-dir') + 1], path.join(root, 'apps/desktop/src-tauri/target'));
       return { stdout: '' };

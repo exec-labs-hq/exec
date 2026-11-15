@@ -3,8 +3,7 @@
 use exec_memoryd::curation::{story, tagging, triage};
 use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, insert_trajectory_event};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[test]
 fn long_trajectories_use_bounded_head_tail_sources_for_curation() {

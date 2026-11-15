@@ -64,22 +64,24 @@ export function bundledAudioEnginePath(runtimeRoot) {
 }
 
 /** Build the matching native engine before publishing the Core runtime. */
-export function audioEngineBuildPlan(root, target) {
+export function audioEngineBuildPlan(root, target, environment = {}) {
+  const configured = environment.EXEC_ENGINE_CARGO_TARGET_DIR;
+  const targetDir = typeof configured === 'string' && configured.trim().length > 0
+    ? path.resolve(root, configured)
+    : null;
   return {
     command: 'cargo',
     args: [
       'build',
       '--manifest-path', path.join(root, 'packages', 'engine', 'Cargo.toml'),
+      ...(targetDir ? ['--target-dir', targetDir] : []),
       '--locked',
       '--release',
       '--target', target,
       '--bin', 'exec-audiod',
     ],
     source: path.join(
-      root,
-      'packages',
-      'engine',
-      'target',
+      targetDir ?? path.join(root, 'packages', 'engine', 'target'),
       target,
       'release',
       'exec-audiod',
@@ -87,8 +89,17 @@ export function audioEngineBuildPlan(root, target) {
   };
 }
 
-async function run(command, args, cwd) {
-  return execFile(command, args, { cwd, maxBuffer: 1024 * 1024 });
+export function audioEngineEnvironment(environment = process.env) {
+  const configured = environment.EXEC_ENGINE_CARGO_TARGET_DIR;
+  if (typeof configured === 'string' && configured.trim().length > 0) {
+    return environment;
+  }
+  const { CARGO_TARGET_DIR: _ignored, ...sanitized } = environment;
+  return sanitized;
+}
+
+async function run(command, args, cwd, env = process.env) {
+  return execFile(command, args, { cwd, env, maxBuffer: 1024 * 1024 });
 }
 
 async function assertExecutable(pathname) {
@@ -183,17 +194,23 @@ export async function stageHarnessRuntime(target, {
   root = repositoryRoot,
   runtimePath = process.execPath,
   runCommand = run,
+  environment = process.env,
 } = {}) {
   assertNativeRuntimeTarget(target);
   const paths = harnessRuntimePaths(root);
-  const audioEngine = audioEngineBuildPlan(root, target);
+  const audioEngine = audioEngineBuildPlan(root, target, environment);
   const studio = studioRuntimeBuildPlan(root);
   const resolvedRuntime = await realpath(runtimePath);
   await assertExecutable(resolvedRuntime);
   await acquireStageLock(paths);
   try {
     await ensureHostBuildDependencies(root, runCommand);
-    await runCommand(audioEngine.command, audioEngine.args, root);
+    await runCommand(
+      audioEngine.command,
+      audioEngine.args,
+      root,
+      audioEngineEnvironment(environment),
+    );
     await runCommand('npm', ['--prefix', paths.core, 'run', 'build'], root);
     await runCommand(studio.command, studio.args, root);
     await rm(paths.temporary, REMOVE_OPTIONS);

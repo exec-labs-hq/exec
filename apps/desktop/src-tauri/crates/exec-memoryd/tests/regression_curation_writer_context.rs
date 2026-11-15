@@ -12,8 +12,7 @@ use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
 use exec_memoryd::queue::job::enqueue_curation;
 use serde_json::json;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn memory(title: &str, scope_id: &str) -> MemoryDraft {
     MemoryDraft::tidy(RawDraft {
