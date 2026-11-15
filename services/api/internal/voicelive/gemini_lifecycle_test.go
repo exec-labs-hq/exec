@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-const explainStartFrame = `{"type":"session.start","session":{"delegation":{"type":"responses","responses":{"tools":[` +
-	`{"type":"function","name":"open_tab","description":"d","parameters":{"type":"object"}},` +
-	`{"type":"function","name":"explain","description":"d","parameters":{"type":"object"}}]}}}}`
-
 func answer(id string) string {
 	return `{"type":"response.item.create","item":{"type":"function_call_output","call_id":"` + id + `","output":"ok"}}`
 }
@@ -99,7 +95,7 @@ func TestGeminiControlOnlyFloodBeforeReadyStaysBounded(t *testing.T) {
 
 func TestGeminiNarrationWaitsForTheFirstResultAudioAfterAToolAnswer(t *testing.T) {
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(`{"toolCall":{"functionCalls":[{"id":"c1","name":"open_tab","args":{}}]}}`)
 	for i := 0; i < 4; i++ {
 		read(t, conn, ctx)
@@ -120,31 +116,12 @@ func TestGeminiNarrationWaitsForTheFirstResultAudioAfterAToolAnswer(t *testing.T
 	g.waitFor(3)
 }
 
-func TestGeminiExplainAnswerIsSilentAndDoesNotBlockNarration(t *testing.T) {
-	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
-	g.push(`{"toolCall":{"functionCalls":[{"id":"e1","name":"explain","args":{}}]}}`)
-	for i := 0; i < 4; i++ {
-		read(t, conn, ctx)
-	}
-	g.push(`{"serverContent":{"turnComplete":true}}`)
-	read(t, conn, ctx)
-	send(t, conn, ctx, `{"type":"session.commentary.append","event_id":"n1","content":"Line one."}`)
-	read(t, conn, ctx)
-	send(t, conn, ctx, `{"type":"response.item.create","item":{"type":"function_call_output","call_id":"e1","output":"{\"ok\":true,\"steps\":2}"}}`)
-	got := g.waitFor(3)
-	resp := got[1]["toolResponse"].(map[string]any)["functionResponses"].([]any)[0].(map[string]any)
-	if resp["scheduling"] != "SILENT" || got[2]["clientContent"] == nil {
-		t.Fatalf("explain must be silent and let lesson lines speak: %v", got[1:])
-	}
-}
-
 func TestGeminiNarrationIsNotStuckWhenTheToolResultNeverSpeaks(t *testing.T) {
 	old := awaitResultTimeout
 	awaitResultTimeout = 80 * time.Millisecond
 	t.Cleanup(func() { awaitResultTimeout = old })
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(`{"toolCall":{"functionCalls":[{"id":"c1","name":"open_tab","args":{}}]}}`)
 	for i := 0; i < 4; i++ {
 		read(t, conn, ctx)
@@ -173,7 +150,7 @@ func TestGeminiRetainedAnswersCountTowardCallLimit(t *testing.T) {
 
 func TestGeminiNarrationWaitsWhenToolTurnCompletesAfterItsAnswer(t *testing.T) {
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(`{"toolCall":{"functionCalls":[{"id":"c1","name":"open_tab","args":{}}]}}`)
 	for i := 0; i < 4; i++ {
 		read(t, conn, ctx)

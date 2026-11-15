@@ -22,7 +22,7 @@ func shortUserTurn(t *testing.T, d time.Duration) {
 func TestNarrationWaitsForTheAnswerToARecognisedUserTurn(t *testing.T) {
 	shortUserTurn(t, 10*time.Second)
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(userWords)
 	read(t, conn, ctx)
 	send(t, conn, ctx, `{"type":"session.commentary.append","event_id":"n1","content":"Task finished."}`)
@@ -40,7 +40,7 @@ func TestNarrationWaitsForTheAnswerToARecognisedUserTurn(t *testing.T) {
 func TestNarrationWaitsAfterPushToTalkRelease(t *testing.T) {
 	shortUserTurn(t, 10*time.Second)
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	send(t, conn, ctx, `{"type":"session.input_audio.append","audio":"`+pcm(1, 480)+`"}`)
 	send(t, conn, ctx, `{"type":"session.input_audio.mute"}`)
 	g.waitFor(3) // audio, audioStreamEnd
@@ -58,7 +58,7 @@ func TestNarrationWaitsAfterPushToTalkRelease(t *testing.T) {
 func TestAnUnansweredUserTurnReleasesNarrationWithinTheBound(t *testing.T) {
 	shortUserTurn(t, 80*time.Millisecond)
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(userWords)
 	read(t, conn, ctx)
 	send(t, conn, ctx, `{"type":"session.commentary.append","event_id":"n1","content":"Task finished."}`)
@@ -69,7 +69,7 @@ func TestAnUnansweredUserTurnReleasesNarrationWithinTheBound(t *testing.T) {
 func TestInterruptionRetiresOwnershipAndAReplacementTurnTakesItAgain(t *testing.T) {
 	shortUserTurn(t, 10*time.Second)
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(userWords)
 	read(t, conn, ctx)
 	g.push(`{"serverContent":{"interrupted":true}}`)
@@ -91,30 +91,30 @@ func TestInterruptionRetiresOwnershipAndAReplacementTurnTakesItAgain(t *testing.
 	}
 }
 
-// The model answering with a tool call is an answer: a silent explain must not deadlock lessons.
-func TestToolCallReleasesOwnershipSoLessonNarrationFollowsASilentExplain(t *testing.T) {
+// The model answering with a tool call is an answer: a silent start_task must not deadlock narration.
+func TestToolCallReleasesOwnershipSoNarrationFollowsASilentStartTask(t *testing.T) {
 	shortUserTurn(t, 10*time.Second)
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(userWords)
 	read(t, conn, ctx)
-	g.push(`{"toolCall":{"functionCalls":[{"id":"e1","name":"explain","args":{}}]}}`)
+	g.push(`{"toolCall":{"functionCalls":[{"id":"s1","name":"start_task","args":{}}]}}`)
 	for i := 0; i < 4; i++ {
 		read(t, conn, ctx)
 	}
 	send(t, conn, ctx, `{"type":"session.commentary.append","event_id":"n1","content":"Line one."}`)
 	read(t, conn, ctx)
-	send(t, conn, ctx, `{"type":"response.item.create","item":{"type":"function_call_output","call_id":"e1","output":"{\"ok\":true,\"steps\":1}"}}`)
+	send(t, conn, ctx, `{"type":"response.item.create","item":{"type":"function_call_output","call_id":"s1","output":"{\"ok\":true,\"status\":\"started\"}"}}`)
 	got := g.waitFor(3)
 	if got[2]["clientContent"] == nil {
-		t.Fatalf("lesson line did not follow the silent explain: %v", got[2])
+		t.Fatalf("narration line did not follow the silent start_task: %v", got[2])
 	}
 }
 
 func TestLateTranscriptOfAnAlreadyAnsweredTurnDoesNotOwnTheFloor(t *testing.T) {
 	shortUserTurn(t, 10*time.Second)
 	g := newGemini(t)
-	conn, ctx := geminiSessionStarted(t, g, explainStartFrame)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
 	g.push(audioFrame())
 	read(t, conn, ctx)
 	g.push(userWords) // the tail of the words arrives after the answer began

@@ -217,7 +217,7 @@ func geminiSmokePCM(ctx context.Context, client *websocket.Conn, pcm []byte) err
 // smokeTools are the functions the desktop declares; anything else from the provider is a relay fault.
 var smokeTools = map[string]bool{
 	"start_task": true, "switch_project": true, "choose_agent": true, "list_options": true,
-	"create_loop": true, "open": true, "stop_task": true, "task_status": true, "explain": true,
+	"create_loop": true, "open": true, "stop_task": true, "task_status": true,
 }
 
 var smokeScreens = map[string]bool{

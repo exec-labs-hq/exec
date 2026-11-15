@@ -1,7 +1,9 @@
 package voicelive
 
 import (
+	"encoding/json"
 	"testing"
+	"time"
 )
 
 const startTaskStartFrame = `{"type":"session.start","session":{"delegation":{"type":"responses","responses":{"tools":[` +
@@ -23,6 +25,7 @@ func TestStartTaskIsSilentOnlyWhenAcceptedAsStarted(t *testing.T) {
 		{"missing status", "start_task", `{"ok":true}`, false},
 		{"wrong status", "start_task", `{"ok":true,"status":"queued"}`, false},
 		{"malformed json", "start_task", `not-json`, false},
+		{"ok false with started", "start_task", `{"ok":false,"status":"started"}`, false},
 		{"other tool with started output", "open_tab", startTaskAcceptedOutput, false},
 	}
 	for _, tc := range cases {
@@ -59,5 +62,58 @@ func TestStartTaskAcceptedAnswerIsSilentAndDoesNotBlockNarration(t *testing.T) {
 	resp := got[1]["toolResponse"].(map[string]any)["functionResponses"].([]any)[0].(map[string]any)
 	if resp["scheduling"] != "SILENT" || got[2]["clientContent"] == nil {
 		t.Fatalf("accepted start_task must be SILENT and let commentary speak immediately: %v", got[1:])
+	}
+}
+
+func TestServerRefusalOfAStartTaskCallIsAudible(t *testing.T) {
+	tools := newGeminiTools(map[string]bool{"start_task": true})
+	_, refused := tools.accept([]rawCall{{ID: "s1", Name: "other"}}, marshal)
+	if len(refused) != 1 || refused[0]["scheduling"] != "WHEN_IDLE" {
+		t.Fatalf("refused %v", refused)
+	}
+	big := make(map[string]any, 1)
+	big["x"] = string(make([]byte, maxCallArgBytes+1))
+	_, refused = tools.accept([]rawCall{{ID: "s2", Name: "start_task", Args: big}}, marshal)
+	if len(refused) != 1 || refused[0]["scheduling"] != "WHEN_IDLE" {
+		t.Fatalf("oversized start_task refusal %v", refused)
+	}
+}
+
+func TestFailedStartTaskReservesItsSpokenAnswerAgainstQueuedNarration(t *testing.T) {
+	old := awaitResultTimeout
+	awaitResultTimeout = 5 * time.Second
+	t.Cleanup(func() { awaitResultTimeout = old })
+	g := newGemini(t)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
+	g.push(`{"toolCall":{"functionCalls":[{"id":"s1","name":"start_task","args":{}}]}}`)
+	for range 4 {
+		read(t, conn, ctx)
+	}
+	send(t, conn, ctx, `{"type":"session.commentary.append","event_id":"n1","content":"Line one."}`)
+	read(t, conn, ctx)
+	failure, _ := json.Marshal(`{"ok":false,"error":"Too many tasks are already running."}`)
+	send(t, conn, ctx, `{"type":"response.item.create","item":{"type":"function_call_output","call_id":"s1","output":`+string(failure)+`}}`)
+	got := g.waitFor(2)
+	if got[1]["toolResponse"].(map[string]any)["functionResponses"].([]any)[0].(map[string]any)["scheduling"] != "WHEN_IDLE" {
+		t.Fatalf("failure must be announced: %v", got[1])
+	}
+	g.push(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"` + pcm(1, 480) + `"}}]}}}`)
+	read(t, conn, ctx)
+	if g.count() != 2 {
+		t.Fatal("queued commentary interrupted the failure announcement")
+	}
+	g.push(`{"serverContent":{"turnComplete":true}}`)
+	g.waitFor(3)
+}
+
+func TestCancelledStartTaskProducesNoLateAnnouncement(t *testing.T) {
+	tools := newGeminiTools(map[string]bool{"start_task": true})
+	tools.accept([]rawCall{{ID: "s1", Name: "start_task"}}, marshal)
+	cancelled, ready := tools.cancel([]string{"s1"})
+	if len(cancelled) != 1 || len(ready) != 0 {
+		t.Fatalf("cancel = %v %v", cancelled, ready)
+	}
+	if late := tools.answer("s1", `{"ok":false,"error":"That took too long."}`); len(late) != 0 {
+		t.Fatalf("a cancelled call was answered late: %v", late)
 	}
 }
