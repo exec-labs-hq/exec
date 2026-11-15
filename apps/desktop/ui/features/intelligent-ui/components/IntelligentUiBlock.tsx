@@ -31,13 +31,13 @@ export function IntelligentUiBlock({ source, streaming, stateKey }: IntelligentU
   const start = useMemo(() => initialState(document), [document]);
   const [state, setValue] = useViewState(stateKey, start.values);
   const view = useMemo(() => resolveView(document, state), [document, state]);
+  const block = useMemo(() => ({ streaming, stateKey }), [streaming, stateKey]);
 
   if (tooLarge) return <SourceFallback source={source} />;
   if (view.elements.length === 0) {
     if (streaming) return <p className="text-[12px] text-muted-foreground" role="status">Building view</p>;
     return <SourceFallback source={source} />;
   }
-  const block = useMemo(() => ({ streaming, stateKey }), [streaming, stateKey]);
   const partial = !streaming && start.diagnostics.length + view.diagnostics.length > 0;
   return (
     <SetViewValueContext.Provider value={setValue}>

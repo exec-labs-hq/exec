@@ -90,6 +90,16 @@ describe('Lesson without a voice', () => {
     expect(host.textContent).toContain('Be');
   });
 
+  test('a lesson that streams in from nothing renders at every step without breaking the order of hooks', async () => {
+    const source = '<lesson title="T"><scene say="One."><text>Alpha</text></scene><scene say="Two."><text>Beta</text></scene></lesson>';
+    for (let end = 0; end <= source.length; end += 7) {
+      await mount(source.slice(0, end), { streaming: true, stateKey: 'turn:item#stream' });
+    }
+    await mount(source, { streaming: false, stateKey: 'turn:item#stream' });
+    expect(host.textContent).toContain('1 of 2');
+    expect(host.textContent).toContain('Alpha');
+  });
+
   test('a lesson with no scene yet says it is getting ready', async () => {
     await mount('<lesson title="Tides">', { streaming: true });
     expect(host.querySelector('[role="status"]')?.textContent).toContain('Tides');
