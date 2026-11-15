@@ -158,6 +158,14 @@ test('steering names the exec server and forbids other browsers', () => {
   assert.match(instructions, /capacity is reached/);
 });
 
+test('steering also teaches the interactive views, and canvas sessions do not get it', () => {
+  const instructions = browserToolDeveloperInstructions(server);
+  assert.match(instructions, /## Interactive views/);
+  assert.match(instructions, /```exec-ui/);
+  assert.match(instructions, /action="send"/);
+  assert.doesNotMatch(browserToolDeveloperInstructions({ ...server, canvasOnly: true }), /Interactive views/);
+});
+
 test('the steering preamble is added once, before the user text', () => {
   const preambled = browserPromptPreamble('Inspect the webpage', server, false);
   assert.match(preambled, /^## Exec built-in browser/);

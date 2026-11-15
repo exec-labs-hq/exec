@@ -1,5 +1,5 @@
 import type { UiValue } from './types.js';
-import { UiExprError, asRecord, display, isList, plainObject, readProperty, truthy } from './values.js';
+import { UiExprError, display, isList, readProperty, truthy } from './values.js';
 
 type Builtin = (...args: UiValue[]) => UiValue;
 
@@ -94,8 +94,4 @@ export const BUILTINS: Readonly<Record<string, Builtin>> = Object.assign(Object.
     });
   },
   percent: (x: UiValue, d: UiValue) => formatNumber(num(x, 'percent'), { style: 'percent', maximumFractionDigits: digits(d, 0) }),
-  entries: (x: UiValue) => {
-    const record = asRecord(x);
-    return record ? Object.keys(record).map((key) => Object.assign(plainObject(), { key, value: record[key] ?? null })) : [];
-  },
 } satisfies Record<string, Builtin>);
