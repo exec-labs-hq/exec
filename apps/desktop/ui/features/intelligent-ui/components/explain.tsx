@@ -48,16 +48,16 @@ export function Flow({ props }: { props: Props }): React.JSX.Element {
   const column = props.direction === 'column';
   const Arrow = column ? ArrowDown : ArrowRight;
   return (
-    <ol className={`flex min-w-0 gap-1.5 ${column ? 'flex-col items-start' : 'flex-wrap items-stretch'}`}>
+    <ol className={`flex min-w-0 gap-1.5 ${column ? 'w-fit max-w-full flex-col items-stretch' : 'flex-wrap items-stretch'}`}>
       {items.map((item, index) => {
         const [label = '', detail = '', itemTone = ''] = entry(item, ['label', 'detail', 'tone']);
         return (
-          <li key={index} className={`flex items-center gap-1.5 ${column ? 'flex-col items-start' : ''}`}>
+          <li key={index} className={`flex items-center gap-1.5 ${column ? 'flex-col items-stretch' : ''}`}>
             <div className="flex min-w-0 max-w-56 flex-col gap-0.5 rounded-card border border-border bg-card px-2.5 py-1.5">
               <span className={`text-[12.5px] font-medium [overflow-wrap:anywhere] ${TONE_TEXT[tone(itemTone)]}`}>{label}</span>
               {detail && <span className="text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{detail}</span>}
             </div>
-            {index < items.length - 1 && <Arrow aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
+            {index < items.length - 1 && <Arrow aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />}
           </li>
         );
       })}

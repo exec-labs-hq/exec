@@ -13,11 +13,15 @@ export const MAX_GRAPH_EDGES = 48;
 const MAX_LABEL_LINE = 18;
 const MAX_LABEL_LINES = 3;
 const CHAR_WIDTH = 6.6;
+const LABEL_CHAR_WIDTH = 6;
+const MAX_EDGE_LABEL = 24;
 const LINE_HEIGHT = 15;
 const PAD_X = 12;
 const PAD_Y = 9;
 const MIN_WIDTH = 64;
-const RANK_GAP = 64;
+/** Room between ranks for the arrow, and for the widest edge label to sit between two nodes. */
+const MIN_RANK_GAP = 64;
+const LABEL_ROOM = 24;
 const SLOT_GAP = 18;
 const MARGIN = 4;
 const SWEEPS = 2;
@@ -101,7 +105,8 @@ function readEdges(value: UiValue | undefined, known: ReadonlySet<string>): RawE
     const key = `${from}\n${to}`;
     if (!known.has(from) || !known.has(to) || from === to || seen.has(key) || edges.length >= MAX_GRAPH_EDGES) continue;
     seen.add(key);
-    edges.push({ from, to, label: record ? display(readProperty(record, 'label')).trim() : '' });
+    const label = record ? display(readProperty(record, 'label')).trim() : '';
+    edges.push({ from, to, label: label.length > MAX_EDGE_LABEL ? `${label.slice(0, MAX_EDGE_LABEL - 3)}...` : label });
   }
   return edges;
 }
@@ -190,6 +195,9 @@ export function layoutGraph(nodesValue: UiValue | undefined, edgesValue: UiValue
   const nodeHeight = tallest * LINE_HEIGHT + PAD_Y * 2;
   const along = direction === 'row' ? nodeWidth : nodeHeight;
   const across = direction === 'row' ? nodeHeight : nodeWidth;
+  const longestEdgeLabel = Math.max(0, ...edges.map((edge) => edge.label.length));
+  // A label sits flat between two nodes, so only a row layout needs the gap to fit its width.
+  const rankGap = direction === 'row' ? Math.max(MIN_RANK_GAP, Math.ceil(longestEdgeLabel * LABEL_CHAR_WIDTH) + LABEL_ROOM) : MIN_RANK_GAP;
   const widestRank = Math.max(...ranks.map((slots) => slots.length));
   const extent = widestRank * across + (widestRank - 1) * SLOT_GAP;
 
@@ -197,7 +205,7 @@ export function layoutGraph(nodesValue: UiValue | undefined, edgesValue: UiValue
   ranks.forEach((slots, r) => {
     const used = slots.length * across + (slots.length - 1) * SLOT_GAP;
     slots.forEach((slot, i) => centre.set(slot.id, {
-      u: MARGIN + r * (along + RANK_GAP) + along / 2,
+      u: MARGIN + r * (along + rankGap) + along / 2,
       v: MARGIN + (extent - used) / 2 + i * (across + SLOT_GAP) + across / 2,
     }));
   });
@@ -231,7 +239,7 @@ export function layoutGraph(nodesValue: UiValue | undefined, edgesValue: UiValue
       y: (direction === 'row' ? v : u) - nodeHeight / 2,
     };
   });
-  const majors = rankCount * along + (rankCount - 1) * RANK_GAP + MARGIN * 2;
+  const majors = rankCount * along + (rankCount - 1) * rankGap + MARGIN * 2;
   const minors = extent + MARGIN * 2;
   return {
     width: direction === 'row' ? majors : minors,

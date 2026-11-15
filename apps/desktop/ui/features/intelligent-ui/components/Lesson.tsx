@@ -5,6 +5,7 @@ import type { ViewElement } from '../model/resolve.js';
 import { useIntelligentUiHost } from '../runtime/host.js';
 import { useLessonNarration } from '../runtime/useLessonNarration.js';
 import { useBlock } from './block-context.js';
+import { InCardContext } from './surface-context.js';
 import { text, type Props } from './props.js';
 
 export interface SceneView {
@@ -51,7 +52,7 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
         <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground" aria-live="polite">{shown + 1} of {streaming ? `${scenes.length}+` : scenes.length}</span>
       </header>
       {sceneTitle && <h5 className="text-[14px] font-semibold leading-snug text-foreground">{sceneTitle}</h5>}
-      <div className="flex min-w-0 flex-col gap-3">{scene.body}</div>
+      <InCardContext.Provider value><div className="flex min-w-0 flex-col gap-3">{scene.body}</div></InCardContext.Provider>
       <footer className="flex min-w-0 items-center gap-1">
         <button type="button" className={NAV} aria-label="Previous scene" disabled={shown === 0} onClick={() => go(shown - 1)}><ChevronLeft aria-hidden="true" className="size-4" /></button>
         <button type="button" className={NAV} aria-label="Next scene" disabled={shown >= last} onClick={() => go(shown + 1)}><ChevronRight aria-hidden="true" className="size-4" /></button>

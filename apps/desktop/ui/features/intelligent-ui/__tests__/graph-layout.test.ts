@@ -85,6 +85,15 @@ describe('layoutGraph', () => {
     expect(result.edges.find((edge) => edge.label === 'back')?.reversed).toBe(true);
   });
 
+  test('makes room between ranks for the longest edge label, and keeps a long one short', () => {
+    const plain = layout(['a', 'b'], [['a', 'b']]);
+    const labelled = layout(['a', 'b'], [{ from: 'a', to: 'b', label: 'strongest pull' }]);
+    expect(labelled.width).toBeGreaterThan(plain.width);
+    const long = layout(['a', 'b'], [{ from: 'a', to: 'b', label: 'x'.repeat(200) }]);
+    expect(long.edges[0]!.label).toHaveLength(24);
+    expect(long.width).toBeLessThan(plain.width + 200);
+  });
+
   test('is bounded in nodes, and is null with nothing to draw', () => {
     const many = Array.from({ length: MAX_GRAPH_NODES + 10 }, (_, i) => `n${i}`);
     expect(layout(many).nodes).toHaveLength(MAX_GRAPH_NODES);
