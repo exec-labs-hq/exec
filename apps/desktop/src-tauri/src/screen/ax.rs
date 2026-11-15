@@ -13,7 +13,7 @@ use super::guard::{Focus, Tree};
 use super::reading::{Element, Rect};
 
 #[path = "ax_deadline.rs"]
-mod deadline;
+pub(crate) mod deadline;
 use deadline::Deadline;
 
 type AXUIElementRef = *const c_void;

@@ -146,3 +146,16 @@ fn screen_read_rechecks_the_grant_after_capture_and_discards_pixels_and_text_whe
     assert!(!err.message.contains("Sensitive"));
     assert!(!err.message.contains("U0VDUkVU"));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn screen_read_tool_timeout_composes_enforced_phase_bounds() {
+    let phase_sum =
+        2 * crate::screen::ax::deadline::TOTAL + 2 * crate::screen::capture::STEP_TIMEOUT;
+    let ocr_margin = Duration::from_secs(2);
+    let tool_timeout = Duration::from_millis(TOOL_TIMEOUT_MS);
+    assert!(
+        tool_timeout >= phase_sum + ocr_margin,
+        "F7 violation: screen_read TOOL_TIMEOUT_MS ({tool_timeout:?}) < phase sum ({phase_sum:?}) + margin ({ocr_margin:?})"
+    );
+}

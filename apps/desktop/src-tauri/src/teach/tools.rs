@@ -19,7 +19,13 @@ use super::state::TeachState;
 use crate::screen::guard::Reading;
 
 pub const READ_TOOL: &str = "screen_read";
-const TOOL_TIMEOUT_MS: u64 = 10_000;
+const OCR_MARGIN_MS: u64 = 2_000;
+#[cfg(target_os = "macos")]
+const TOOL_TIMEOUT_MS: u64 = 2 * crate::screen::ax::deadline::TOTAL.as_millis() as u64
+    + 2 * crate::screen::capture::STEP_TIMEOUT.as_millis() as u64
+    + OCR_MARGIN_MS;
+#[cfg(not(target_os = "macos"))]
+const TOOL_TIMEOUT_MS: u64 = 12_000;
 
 pub const INSTRUCTIONS: &str = concat!(
     "screen_read looks at the person's screen and answers with text (what is named, what is written, and where, as fractions of the display) and one picture of the same display. ",

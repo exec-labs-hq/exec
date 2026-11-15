@@ -238,7 +238,10 @@ export class Narrator {
     this.paused = false;
     const next = this.next;
     this.next = null;
-    if (next) this.deps.onPhase(next.id, 'skipped');
+    if (next) {
+      this.aligner.queue(null);
+      this.deps.onPhase(next.id, 'skipped');
+    }
   }
 
   private ask(): void {

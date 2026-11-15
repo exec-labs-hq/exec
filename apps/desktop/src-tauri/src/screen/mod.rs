@@ -14,9 +14,9 @@ pub mod picture;
 pub mod reading;
 
 #[cfg(target_os = "macos")]
-mod ax;
+pub(crate) mod ax;
 #[cfg(target_os = "macos")]
-mod capture;
+pub(crate) mod capture;
 #[cfg(target_os = "macos")]
 pub mod display;
 #[cfg(target_os = "macos")]
