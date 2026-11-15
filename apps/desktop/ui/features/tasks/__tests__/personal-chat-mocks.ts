@@ -1,5 +1,6 @@
 /* Shared module-mock factories; each test file calls vi.mock with these. */
 import { createElement } from 'react';
+import { surfaceBottomInset } from '../../conversations/transcript/model/composer-clearance.js';
 import { ports } from './personal-chat-ports.js';
 
 export const transcriptMock = async () => ({
@@ -7,6 +8,7 @@ export const transcriptMock = async () => ({
   useHarnessThreadView: ports.view,
   assistantMessageKey: (await import('../../conversations/transcript/model/stream.js')).assistantMessageKey,
   liveTailMessageKey: (await import('../../conversations/transcript/model/stream.js')).liveTailMessageKey,
+  surfaceBottomInset,
   AssistantMessageFooter: ({ content }: { content: string }) => createElement('div', { 'data-footer': '' }, `footer:${content.length}`),
   UserMessageCopy: ({ children }: { children: unknown }) => createElement('div', null, children as never),
   ThreadAssistantMessage: ({ content }: { content: string }) => createElement('div', { 'data-assistant': '' }, content),

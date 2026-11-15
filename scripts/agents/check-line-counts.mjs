@@ -8,7 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -102,7 +102,7 @@ export function checkLineBudgets({ root = ROOT, baseRef = resolveBaseRef(process
   return violations;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(__filename) === realpathSync(process.argv[1])) {
   const violations = checkLineBudgets();
   if (violations.length > 0) {
     for (const line of violations) console.error(line);
