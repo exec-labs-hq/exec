@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 
 import { parseMarkup } from '../model/markup-parse.js';
 import { initialState, resolveView } from '../model/resolve.js';
@@ -25,7 +25,7 @@ function SourceFallback({ source }: { source: string }): React.JSX.Element {
  * One interactive view the agent wrote. The source is parsed and checked on every update, so a view
  * still streaming in shows whatever is complete so far. Nothing in it is ever executed as code.
  */
-export function IntelligentUiBlock({ source, streaming, stateKey }: IntelligentUiBlockProps): React.JSX.Element {
+export const IntelligentUiBlock = memo(function IntelligentUiBlock({ source, streaming, stateKey }: IntelligentUiBlockProps): React.JSX.Element {
   const tooLarge = source.length > MAX_VIEW_SOURCE;
   const document = useMemo(() => parseMarkup(tooLarge ? '' : source), [source, tooLarge]);
   const start = useMemo(() => initialState(document), [document]);
@@ -49,4 +49,4 @@ export function IntelligentUiBlock({ source, streaming, stateKey }: IntelligentU
       </BlockContext.Provider>
     </SetViewValueContext.Provider>
   );
-}
+});

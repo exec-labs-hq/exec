@@ -1,6 +1,7 @@
 import {
   createContext,
   Fragment,
+  memo,
   useContext,
   useEffect,
   useMemo,
@@ -91,7 +92,7 @@ const renderMarkdown = (text: string, streaming: boolean): React.JSX.Element => 
 );
 
 /** Visible assistant text only. This component deliberately has no hidden-reasoning API. */
-export function ThreadAssistantMessage({
+export const ThreadAssistantMessage = memo(function ThreadAssistantMessage({
   content,
   streaming = false,
   messageKey,
@@ -139,4 +140,4 @@ export function ThreadAssistantMessage({
       </div>
     </WorkspaceFileLinkContext.Provider>
   );
-}
+});

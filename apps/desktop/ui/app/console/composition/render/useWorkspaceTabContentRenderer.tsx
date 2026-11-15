@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { WorkspaceTabContentAdapter } from '../../../../features/workspace/public.js';
 import { writeWorkspaceFile } from '../../../../platform/tauri/files/content.js';
 import { updateBrowserTabPage } from '../../../../entities/workspace-tab/model/browser-tabs.js';
@@ -53,6 +54,11 @@ export function useWorkspaceTabContentRenderer({
   });
 
   const turnArtifacts = useTurnArtifactsPort(workspace.activeThread?.id ?? null, workspaceCommands);
+  const workspaceFileLinks = useMemo(() => ({
+    openWorkspaceFile: workspaceCommands.openWorkspaceFile,
+    resolveWorkspaceFileLink: workspaceCommands.resolveWorkspaceFileLink,
+    openBrowserUrl: workspaceCommands.openBrowserUrl,
+  }), [workspaceCommands.openBrowserUrl, workspaceCommands.openWorkspaceFile, workspaceCommands.resolveWorkspaceFileLink]);
 
   return (tab: WorkspaceTab): React.JSX.Element => {
     const composerOwnsTab = conversation.composerOwnerTab?.id === tab.id;
@@ -91,11 +97,7 @@ export function useWorkspaceTabContentRenderer({
           ...output,
           conversationId,
         }))}
-        workspaceFileLinks={{
-          openWorkspaceFile: workspaceCommands.openWorkspaceFile,
-          resolveWorkspaceFileLink: workspaceCommands.resolveWorkspaceFileLink,
-          openBrowserUrl: workspaceCommands.openBrowserUrl,
-        }}
+        workspaceFileLinks={workspaceFileLinks}
         onOpenBrowserUrl={workspaceCommands.openBrowserUrl}
         onConversationStateChange={(conversationId, state) => {
           root.setHarnessConversationStates((current) => current[conversationId] === state

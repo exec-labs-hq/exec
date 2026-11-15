@@ -1,10 +1,12 @@
+import { memo } from 'react';
+
 import { AssistantMessageFooter, AttachmentCard, ThreadAssistantMessage, UserMessageCopy } from '../../conversations/transcript/public.js';
 import type { PersonalMessage } from '../model/personal-types.js';
 
 const BUBBLE = 'ml-auto min-w-0 w-fit max-w-[min(100%,520px)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-card border border-border bg-user-message px-3.5 py-2 text-transcript text-foreground select-text';
 
 /** The person's words with their real attachment cards, or the assistant's markdown. */
-export function PersonalMessageRow({ message, onOpenAttachment, onFork, showFooter = false }: {
+export const PersonalMessageRow = memo(function PersonalMessageRow({ message, onOpenAttachment, onFork, showFooter = false }: {
   message: PersonalMessage;
   /** True only for the latest assistant reply. */
   showFooter?: boolean;
@@ -30,4 +32,4 @@ export function PersonalMessageRow({ message, onOpenAttachment, onFork, showFoot
       {message.text && <div className={BUBBLE}>{message.text}</div>}
     </UserMessageCopy>
   );
-}
+});
