@@ -1,20 +1,11 @@
+import { rankAndOrderGraph } from './graph-rank.js';
+import { MAX_GRAPH_EDGES, MAX_GRAPH_NODES, readEdges, readNodes, wrapLabel } from './graph-read.js';
 import type { UiValue } from './types.js';
-import { asRecord, display, isList, readProperty } from './values.js';
 
-/**
- * Places a graph the model described, so the model never has to pick a coordinate. Nodes are ranked by
- * the longest path from a source, ordered inside each rank by their neighbours, and an edge that skips
- * ranks is routed through a reserved slot in each rank it crosses, so it never runs through a node.
- * Everything is a pure function of the input, so the same graph always lands in the same place.
- */
+export { MAX_GRAPH_EDGES, MAX_GRAPH_NODES, wrapLabel };
 
-export const MAX_GRAPH_NODES = 24;
-export const MAX_GRAPH_EDGES = 48;
-const MAX_LABEL_LINE = 18;
-const MAX_LABEL_LINES = 3;
 const CHAR_WIDTH = 6.6;
 const LABEL_CHAR_WIDTH = 6;
-const MAX_EDGE_LABEL = 24;
 const LINE_HEIGHT = 15;
 const PAD_X = 12;
 const PAD_Y = 9;
@@ -24,7 +15,6 @@ const MIN_RANK_GAP = 64;
 const LABEL_ROOM = 24;
 const SLOT_GAP = 18;
 const MARGIN = 4;
-const SWEEPS = 2;
 
 export interface GraphNode {
   id: string;
@@ -56,139 +46,15 @@ export interface GraphLayout {
   edges: GraphEdge[];
 }
 
-interface RawEdge {
-  from: string;
-  to: string;
-  label: string;
-}
-
-/** Shortens `line` to fit a label line, ending in dots when something was cut. */
-const ellipsize = (line: string): string => (line.length > MAX_LABEL_LINE ? `${line.slice(0, MAX_LABEL_LINE - 3)}...` : line);
-
-/** Word-wraps a label to at most a few short lines, cutting a word that is too long on its own. */
-export function wrapLabel(label: string): string[] {
-  const lines: string[] = [];
-  let current = '';
-  for (const word of label.split(/\s+/).filter(Boolean)) {
-    const piece = ellipsize(word);
-    if (current && current.length + 1 + piece.length > MAX_LABEL_LINE) {
-      lines.push(current);
-      current = piece;
-    } else current = current ? `${current} ${piece}` : piece;
-  }
-  if (current) lines.push(current);
-  const kept = lines.slice(0, MAX_LABEL_LINES);
-  if (lines.length > MAX_LABEL_LINES) kept[MAX_LABEL_LINES - 1] = ellipsize(`${kept[MAX_LABEL_LINES - 1]}...`);
-  return kept.length > 0 ? kept : [''];
-}
-
-function readNodes(value: UiValue | undefined): Array<{ id: string; label: string; tone: string }> {
-  const seen = new Set<string>();
-  const nodes: Array<{ id: string; label: string; tone: string }> = [];
-  for (const entry of isList(value) ? value : []) {
-    const record = asRecord(entry);
-    const id = display(record ? readProperty(record, 'id') : entry).trim();
-    if (!id || seen.has(id) || nodes.length >= MAX_GRAPH_NODES) continue;
-    seen.add(id);
-    const label = record ? display(readProperty(record, 'label')).trim() : '';
-    nodes.push({ id, label: label || id, tone: record ? display(readProperty(record, 'tone')) : '' });
-  }
-  return nodes;
-}
-
-function readEdges(value: UiValue | undefined, known: ReadonlySet<string>): RawEdge[] {
-  const seen = new Set<string>();
-  const edges: RawEdge[] = [];
-  for (const entry of isList(value) ? value : []) {
-    const record = asRecord(entry);
-    const pair = isList(entry) ? entry : null;
-    const from = display(record ? readProperty(record, 'from') : pair?.[0]).trim();
-    const to = display(record ? readProperty(record, 'to') : pair?.[1]).trim();
-    const key = `${from}\n${to}`;
-    if (!known.has(from) || !known.has(to) || from === to || seen.has(key) || edges.length >= MAX_GRAPH_EDGES) continue;
-    seen.add(key);
-    const label = display(record ? readProperty(record, 'label') : pair?.[2]).trim();
-    edges.push({ from, to, label: label.length > MAX_EDGE_LABEL ? `${label.slice(0, MAX_EDGE_LABEL - 3)}...` : label });
-  }
-  return edges;
-}
-
-/** Flips the edges that close a cycle, so what is left is acyclic and every node can be ranked. */
-function acyclic(ids: readonly string[], edges: readonly RawEdge[]): Array<RawEdge & { reversed: boolean }> {
-  const out = new Map<string, number[]>();
-  edges.forEach((edge, index) => out.set(edge.from, [...(out.get(edge.from) ?? []), index]));
-  const state = new Map<string, 'open' | 'done'>();
-  const back = new Set<number>();
-  const visit = (id: string): void => {
-    state.set(id, 'open');
-    for (const index of out.get(id) ?? []) {
-      const next = edges[index]!.to;
-      if (state.get(next) === 'open') back.add(index);
-      else if (!state.has(next)) visit(next);
-    }
-    state.set(id, 'done');
-  };
-  for (const id of ids) if (!state.has(id)) visit(id);
-  return edges.map((edge, index) => (back.has(index) ? { from: edge.to, to: edge.from, label: edge.label, reversed: true } : { ...edge, reversed: false }));
-}
-
-/** One place in a rank: a real node, or the spot a long edge passes through. */
-interface Slot {
-  id: string;
-  node: boolean;
-}
-
+/**
+ * Places a graph the model described, so the model never has to pick a coordinate.
+ * Everything is a pure function of the input, so the same graph always lands in the same place.
+ */
 export function layoutGraph(nodesValue: UiValue | undefined, edgesValue: UiValue | undefined, direction: 'row' | 'column'): GraphLayout | null {
   const nodes = readNodes(nodesValue);
   if (nodes.length === 0) return null;
   const ids = nodes.map((node) => node.id);
-  const edges = acyclic(ids, readEdges(edgesValue, new Set(ids)));
-
-  const rank = new Map<string, number>(ids.map((id) => [id, 0]));
-  for (let pass = 0; pass < ids.length; pass += 1) {
-    let changed = false;
-    for (const edge of edges) {
-      const next = rank.get(edge.from)! + 1;
-      if (next > rank.get(edge.to)!) { rank.set(edge.to, next); changed = true; }
-    }
-    if (!changed) break;
-  }
-  const rankCount = Math.max(...rank.values()) + 1;
-
-  const ranks: Slot[][] = Array.from({ length: rankCount }, () => []);
-  ids.forEach((id) => ranks[rank.get(id)!]!.push({ id, node: true }));
-  const routes = edges.map((edge, index) => {
-    const slots: string[] = [];
-    for (let r = rank.get(edge.from)! + 1; r < rank.get(edge.to)!; r += 1) {
-      const id = `\u0000${index}:${r}`;
-      ranks[r]!.push({ id, node: false });
-      slots.push(id);
-    }
-    return [edge.from, ...slots, edge.to];
-  });
-
-  // Neighbours in the adjacent ranks, taken from the routes so a slot is ordered like the edge it carries.
-  const above = new Map<string, string[]>();
-  const below = new Map<string, string[]>();
-  for (const route of routes) {
-    route.slice(1).forEach((id, i) => above.set(id, [...(above.get(id) ?? []), route[i]!]));
-    route.slice(0, -1).forEach((id, i) => below.set(id, [...(below.get(id) ?? []), route[i + 1]!]));
-  }
-  const position = new Map<string, number>();
-  const reindex = (): void => ranks.forEach((slots) => slots.forEach((slot, i) => position.set(slot.id, i)));
-  reindex();
-  const sweep = (r: number, neighbours: Map<string, string[]>): void => {
-    const score = (slot: Slot): number => {
-      const near = neighbours.get(slot.id) ?? [];
-      return near.length === 0 ? position.get(slot.id)! : near.reduce((sum, id) => sum + position.get(id)!, 0) / near.length;
-    };
-    ranks[r] = ranks[r]!.map((slot) => ({ slot, at: score(slot) })).sort((a, b) => a.at - b.at).map((entry) => entry.slot);
-    reindex();
-  };
-  for (let pass = 0; pass < SWEEPS; pass += 1) {
-    for (let r = 1; r < rankCount; r += 1) sweep(r, above);
-    for (let r = rankCount - 2; r >= 0; r -= 1) sweep(r, below);
-  }
+  const { edges, rankCount, ranks, routes } = rankAndOrderGraph(ids, readEdges(edgesValue, new Set(ids)));
 
   const lines = new Map(nodes.map((node) => [node.id, wrapLabel(node.label)]));
   const widest = Math.max(...[...lines.values()].flat().map((line) => line.length));
