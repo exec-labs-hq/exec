@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { evaluate } from '../model/expression-eval.js';
 import { MAX_EXPRESSION_LENGTH, parseExpression } from '../model/expression-parse.js';
@@ -117,6 +117,18 @@ describe('expressions', () => {
   test('reject malformed input', () => {
     for (const bad of ['', '1 +', '(1', '"open', 'a b', '1 ? 2', '#', 'a.', '{ a }']) {
       expect(() => parseExpression(bad), bad).toThrow();
+    }
+  });
+
+  test('tokenizes near-max expressions by cursor index without allocating O(M^2) string slices', () => {
+    const expr = Array.from({ length: 499 }, (_, i) => (i % 2 === 0 ? 'x' : '12')).join('+');
+    const sliceSpy = vi.spyOn(String.prototype, 'slice');
+    try {
+      const parsed = parseExpression(expr);
+      expect(evaluate(parsed, { x: 1 })).toBe(250 + 249 * 12);
+      expect(sliceSpy).not.toHaveBeenCalled();
+    } finally {
+      sliceSpy.mockRestore();
     }
   });
 });

@@ -2,9 +2,16 @@ import { UiExprError } from './values.js';
 
 export type Token = { t: 'num' | 'str' | 'id' | 'p'; v: string };
 
+const NUMBER_AT = /\d+(?:\.\d+)?/y;
+const IDENT_AT = /[A-Za-z_$][\w$]*/y;
 const PUNCT = ['===', '!==', '&&', '||', '==', '!=', '<=', '>=', '??', '**'];
 const SINGLE = '+-*/%<>!?:,.()[]{}';
 const ESCAPES: Record<string, string> = { n: '\n', t: '\t' };
+
+function matchAt(pattern: RegExp, src: string, index: number): string | null {
+  pattern.lastIndex = index;
+  return pattern.exec(src)?.[0] ?? null;
+}
 
 export function tokenize(src: string): Token[] {
   const tokens: Token[] = [];
@@ -12,10 +19,10 @@ export function tokenize(src: string): Token[] {
   while (i < src.length) {
     const c = src.charAt(i);
     if (/\s/.test(c)) { i += 1; continue; }
-    const number = /^\d+(?:\.\d+)?/.exec(src.slice(i));
-    if (number) { tokens.push({ t: 'num', v: number[0] }); i += number[0].length; continue; }
-    const ident = /^[A-Za-z_$][\w$]*/.exec(src.slice(i));
-    if (ident) { tokens.push({ t: 'id', v: ident[0] }); i += ident[0].length; continue; }
+    const number = matchAt(NUMBER_AT, src, i);
+    if (number !== null) { tokens.push({ t: 'num', v: number }); i += number.length; continue; }
+    const ident = matchAt(IDENT_AT, src, i);
+    if (ident !== null) { tokens.push({ t: 'id', v: ident }); i += ident.length; continue; }
     if (c === '"' || c === "'") {
       let out = '';
       i += 1;
