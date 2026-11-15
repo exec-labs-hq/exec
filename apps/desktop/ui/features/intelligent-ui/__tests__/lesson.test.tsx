@@ -122,6 +122,24 @@ describe('Lesson without a voice', () => {
       vi.useRealTimers();
     }
   });
+
+  test('keeps keyboard focus inside Lesson/Reveal when controls disable or unmount, and suppresses aria-live while streaming', async () => {
+    await mount('<lesson title="T"><scene say="One."><text>A</text></scene></lesson>', { streaming: true });
+    expect(host.querySelector('[aria-live="polite"]')).toBeNull();
+
+    await mount(LESSON);
+    await click(button('Next scene'));
+    const showAnswer = button('Show answer');
+    showAnswer.focus();
+    await click(showAnswer);
+    expect(host.contains(document.activeElement)).toBe(true);
+
+    const next = button('Next scene');
+    next.focus();
+    await click(next);
+    expect(next.disabled).toBe(true);
+    expect(document.activeElement).toBe(button('Previous scene'));
+  });
 });
 
 describe('Lesson with a voice', () => {

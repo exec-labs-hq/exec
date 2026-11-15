@@ -26,8 +26,14 @@ export function Chart({ props }: { props: Props }): React.JSX.Element | null {
   const line = props.type === 'line';
   const labelEvery = Math.ceil(categories.length / MAX_LABELS);
   const at = (index: number): number => ((index + 0.5) / categories.length) * 100;
+  const maxSpoken = 12;
+  const spokenSeries = series.map((entry) => {
+    const sample = categories.slice(0, maxSpoken).map((category, i) => `${category} ${prefix}${entry.values[i] ?? 0}${suffix}`).join(', ');
+    const more = categories.length > maxSpoken ? `, and ${categories.length - maxSpoken} more` : '';
+    return series.length > 1 ? `${entry.name}: ${sample}${more}` : `${sample}${more}`;
+  }).join('; ');
   return (
-    <figure role="img" aria-label={`${line ? 'Line' : 'Bar'} chart of ${series.map((entry) => entry.name).join(', ')} by ${text(props.x)}`} className={`flex min-w-0 flex-col gap-1.5 ${inCard ? '' : 'rounded-card border border-border bg-card p-3'}`}>
+    <figure role="img" aria-label={`${line ? 'Line' : 'Bar'} chart of ${series.map((entry) => entry.name).join(', ')} by ${text(props.x)}: ${spokenSeries}`} className={`flex min-w-0 flex-col gap-1.5 ${inCard ? '' : 'rounded-card border border-border bg-card p-3'}`}>
       <div className="flex gap-2" style={{ height }}>
         <div className="relative w-10 shrink-0" aria-hidden="true">
           {ticks.map((tick) => (
@@ -51,12 +57,12 @@ export function Chart({ props }: { props: Props }): React.JSX.Element | null {
           ) : (
             <div className="absolute inset-0 flex">
               {categories.map((category, i) => (
-                <div key={`${category}-${i}`} className="relative flex-1 px-0.5">
-                  <div className="absolute inset-y-0 inset-x-1 flex gap-0.5">
+                <div key={`${category}-${i}`} className="relative min-w-0 flex-1">
+                  <div className="absolute inset-y-0 inset-x-[12%] flex gap-px">
                     {series.map((entry, s) => {
                       const value = entry.values[i] ?? 0;
                       return (
-                        <div key={entry.name} className="relative flex-1" title={`${category}: ${prefix}${value}${suffix}`}>
+                        <div key={entry.name} className="relative min-w-px flex-1" title={`${category}: ${prefix}${value}${suffix}`}>
                           <div className={`absolute inset-x-0 rounded-t-compact-control bg-current ${SERIES_COLOR[s]}`} style={{ bottom: `${percent(Math.min(value, 0))}%`, height: `${(Math.abs(value / 2) / halfSpan) * 100}%` }} />
                         </div>
                       );
@@ -69,7 +75,7 @@ export function Chart({ props }: { props: Props }): React.JSX.Element | null {
         </div>
       </div>
       <div className="flex pl-12" aria-hidden="true">
-        {categories.map((category, i) => <span key={`${category}-${i}`} className="min-w-0 flex-1 truncate text-center text-[10.5px] text-muted-foreground">{i % labelEvery === 0 ? category : ''}</span>)}
+        {categories.filter((_, i) => i % labelEvery === 0).map((category, s) => <span key={`${category}-${s}`} className="min-w-0 flex-1 truncate text-center text-[10.5px] text-muted-foreground">{category}</span>)}
       </div>
       {series.length > 1 && (
         <figcaption className="flex flex-wrap gap-x-3 gap-y-1 pl-12 text-[11px] text-muted-foreground">

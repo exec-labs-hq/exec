@@ -30,6 +30,10 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
   const [simplifying, setSimplifying] = useState(false);
   const cooldownTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(cooldownTimer.current), []);
+  const sectionRef = useRef<HTMLElement>(null);
+  const prevRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<'prev' | 'next' | 'any' | null>(null);
   const sceneKey = `\0lesson:${id}`;
   const [entry, setEntry] = useState<{ key: string | null; index: number | null }>(() => {
     const saved = stateKey ? readViewState(stateKey)[sceneKey] : undefined;
@@ -54,9 +58,20 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
   const title = text(props.title);
   const sceneTitle = scene ? text(scene.element.props.title) : '';
 
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    const nextBtn = nextRef.current && !nextRef.current.disabled ? nextRef.current : null;
+    const prevBtn = prevRef.current && !prevRef.current.disabled ? prevRef.current : null;
+    const chosen = target === 'next' ? nextBtn ?? prevBtn : target === 'prev' ? prevBtn ?? nextBtn : nextBtn ?? prevBtn;
+    (chosen ?? sectionRef.current)?.focus();
+  });
   const go = (index: number): void => {
-    narration?.stop();
     const clamped = Math.min(Math.max(index, 0), last);
+    if (clamped <= 0 && document.activeElement === prevRef.current) pendingFocus.current = 'next';
+    else if (clamped >= last && document.activeElement === nextRef.current) pendingFocus.current = 'prev';
+    narration?.stop();
     setEntry({ key: stateKey, index: clamped });
     if (stateKey) writeViewState(stateKey, { ...peekViewState(stateKey), [sceneKey]: clamped });
   };
@@ -73,10 +88,10 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
     return <p className="text-[12px] text-muted-foreground" role="status">{title ? `Getting ready: ${title}` : 'Getting the lesson ready'}</p>;
   }
   return (
-    <section aria-label={title || 'Lesson'} className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-3">
+    <section ref={sectionRef} tabIndex={-1} aria-label={title || 'Lesson'} className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-3 outline-none">
       <header className="flex min-w-0 items-center justify-between gap-3">
         <h4 className="min-w-0 truncate text-[13px] font-semibold text-foreground">{title || 'Lesson'}</h4>
-        <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground" aria-live="polite">{shown + 1} of {streaming ? `${scenes.length}+` : scenes.length}</span>
+        <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground" aria-live={speaking || streaming ? undefined : 'polite'} aria-atomic={speaking || streaming ? undefined : 'true'}>{shown + 1} of {streaming ? `${scenes.length}+` : scenes.length}</span>
       </header>
       {sceneTitle && <h5 className="text-[14px] font-semibold leading-snug text-foreground">{sceneTitle}</h5>}
       {silentScene && (
@@ -86,10 +101,10 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
       )}
       <InCardContext.Provider value><div className="flex min-w-0 flex-col gap-3">{scene.body}</div></InCardContext.Provider>
       <footer className="flex min-w-0 items-center gap-1">
-        <button type="button" className={NAV} aria-label="Previous scene" disabled={shown === 0} onClick={() => go(shown - 1)}><ChevronLeft aria-hidden="true" className="size-4" /></button>
-        <button type="button" className={NAV} aria-label="Next scene" disabled={shown >= last} onClick={() => go(shown + 1)}><ChevronRight aria-hidden="true" className="size-4" /></button>
+        <button ref={prevRef} type="button" className={NAV} aria-label="Previous scene" disabled={shown === 0} onClick={() => go(shown - 1)}><ChevronLeft aria-hidden="true" className="size-4" /></button>
+        <button ref={nextRef} type="button" className={NAV} aria-label="Next scene" disabled={shown >= last} onClick={() => go(shown + 1)}><ChevronRight aria-hidden="true" className="size-4" /></button>
         <span className="flex-1" />
-        {speaking && <button type="button" className={TEXT_BUTTON} onClick={narration.stop}><Square aria-hidden="true" className="size-3" />Stop voice</button>}
+        {speaking && <button type="button" className={TEXT_BUTTON} onClick={(event) => { if (document.activeElement === event.currentTarget) pendingFocus.current = 'any'; narration.stop(); }}><Square aria-hidden="true" className="size-3" />Stop voice</button>}
         {host.send && <button type="button" className={TEXT_BUTTON} disabled={simplifying} onClick={simplify}>Simplify</button>}
       </footer>
     </section>

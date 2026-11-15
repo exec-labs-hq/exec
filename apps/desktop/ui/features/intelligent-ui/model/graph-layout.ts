@@ -36,6 +36,8 @@ export interface GraphNode {
 
 export interface GraphEdge {
   key: string;
+  from: string;
+  to: string;
   /** Path through the node borders and any slots in between, always drawn from the lower rank to the higher. */
   d: string;
   label: string;
@@ -237,7 +239,16 @@ export function layoutGraph(nodesValue: UiValue | undefined, edgesValue: UiValue
         y: (points[0]!.y + points[1]!.y) / 2 + (paired && direction === 'column' ? (edge.reversed ? 9 : -9) : 0),
       };
     }
-    return { key: `${i}`, points, label: edge.label, labelX: middle.x, labelY: middle.y, reversed: edge.reversed };
+    return {
+      key: `${i}`,
+      from: edge.reversed ? edge.to : edge.from,
+      to: edge.reversed ? edge.from : edge.to,
+      points,
+      label: edge.label,
+      labelX: middle.x,
+      labelY: middle.y,
+      reversed: edge.reversed,
+    };
   });
 
   const majors = rankCount * along + (rankCount - 1) * rankGap + MARGIN * 2;
@@ -264,7 +275,7 @@ export function layoutGraph(nodesValue: UiValue | undefined, edgesValue: UiValue
       const c2 = direction === 'row' ? `${b.x - bend} ${b.y}` : `${b.x} ${b.y - bend}`;
       d += ` C${c1} ${c2} ${b.x} ${b.y}`;
     }
-    return { key: edge.key, d, label: edge.label, labelX: edge.labelX + padLeft, labelY: edge.labelY, reversed: edge.reversed };
+    return { key: edge.key, from: edge.from, to: edge.to, d, label: edge.label, labelX: edge.labelX + padLeft, labelY: edge.labelY, reversed: edge.reversed };
   });
 
   const placed = nodes.map((node): GraphNode => {
