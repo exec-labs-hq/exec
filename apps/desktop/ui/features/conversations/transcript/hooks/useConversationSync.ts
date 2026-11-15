@@ -7,6 +7,8 @@ import { on } from '../../../../platform/tauri/events.js';
 import { getHarnessConversationPageBefore, getHarnessConversationSnapshot } from '../../../../platform/tauri/harness/snapshots.js';
 import { lastHarnessLedgerSequence, mergeHarnessLedgerItems, mergeHarnessLedgerTurns } from '../model/ledger.js';
 import { useDeltaTailStream } from './useDeltaTailStream.js';
+import { clearConversationLiveTailBuffer, recordLiveTailEvent } from '../model/live-tail-buffer.js';
+import { newestAssistantSequence } from '../model/stream.js';
 import { snapshotForConversationCache } from '../model/snapshot.js';
 import { retainPersistenceFault, type PersistenceFault } from '../model/current-recovery.js';
 import { useFinalizingConversationRefresh } from './useFinalizingConversationRefresh.js';
@@ -46,7 +48,7 @@ export function useConversationSync({
   const lastSequence = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
-  const { deltaTails, setDeltaTails, resetDeltaTails, consumeDeltaEvent } = useDeltaTailStream(conversationId, itemsRef);
+  const { deltaTails, setDeltaTails, resetDeltaTails, seedDeltaTails, consumeDeltaEvent } = useDeltaTailStream(conversationId, itemsRef);
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   const subagentTasksRef = useRef(subagentTasks);
@@ -73,7 +75,7 @@ export function useConversationSync({
     setInitialLoading(!initial && Boolean(conversationId));
     setError(null);
     setConversationUnavailable(false);
-    resetDeltaTails();
+    seedDeltaTails(conversationId);
     setIncompleteTurns(new Set());
     setPersistenceFailure(null);
     setPendingItems([]);
@@ -93,6 +95,10 @@ export function useConversationSync({
           lastSequence.current = lastHarnessLedgerSequence(snapshot.items, 0);
           setState(snapshot.binding.state);
           notifyStateChange(snapshot.binding.state);
+          if (snapshot.binding.state !== 'working') {
+            clearConversationLiveTailBuffer(conversationId);
+            resetDeltaTails();
+          }
           setInitialLoading(false);
           setError(null);
           onSnapshotLoaded?.(snapshot);
@@ -166,6 +172,12 @@ export function useConversationSync({
       void pending.then((stop) => { if (cancelled) stop(); else stops.push(stop); }, () => undefined);
     };
     track(onHarnessEvent((event) => {
+      recordLiveTailEvent(
+        event,
+        event.sessionId === conversationId
+          ? (fragment) => newestAssistantSequence(itemsRef.current, fragment.execTurnId)
+          : undefined,
+      );
       if (event.sessionId !== conversationId) return;
       if (consumeDeltaEvent(event, conversationId, () => cancelled)) return;
       scheduleRefresh();

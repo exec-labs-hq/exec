@@ -10,6 +10,7 @@ import {
 
 import type { HarnessEventEnvelope } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
+import { readLiveTailBuffer, retainLiveTailOwner } from '../model/live-tail-buffer.js';
 import {
   applyDeltaFragments,
   eventDeltaFragment,
@@ -22,6 +23,7 @@ export interface DeltaTailStream {
   deltaTails: TurnDeltaTail[];
   setDeltaTails: Dispatch<SetStateAction<TurnDeltaTail[]>>;
   resetDeltaTails: () => void;
+  seedDeltaTails: (forConversationId: string) => void;
   consumeDeltaEvent: (
     event: HarnessEventEnvelope,
     forConversationId: string,
@@ -37,7 +39,7 @@ export function useDeltaTailStream(
   conversationId: string,
   itemsRef: MutableRefObject<HarnessLedgerItem[]>,
 ): DeltaTailStream {
-  const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>([]);
+  const [deltaTails, setDeltaTails] = useState<TurnDeltaTail[]>(() => readLiveTailBuffer(conversationId));
   const pendingDeltasRef = useRef<DeltaFragment[]>([]);
   const commitHandleRef = useRef<number | null>(null);
   const activeConversationRef = useRef(conversationId);
@@ -55,6 +57,13 @@ export function useDeltaTailStream(
     cancelPendingCommit();
     setDeltaTails([]);
   }, [cancelPendingCommit]);
+
+  const seedDeltaTails = useCallback((forConversationId: string): void => {
+    cancelPendingCommit();
+    setDeltaTails(readLiveTailBuffer(forConversationId));
+  }, [cancelPendingCommit]);
+
+  useEffect(() => retainLiveTailOwner(), []);
 
   useEffect(() => () => {
     cancelPendingCommit();
@@ -90,5 +99,5 @@ export function useDeltaTailStream(
     [itemsRef],
   );
 
-  return { deltaTails, setDeltaTails, resetDeltaTails, consumeDeltaEvent };
+  return { deltaTails, setDeltaTails, resetDeltaTails, seedDeltaTails, consumeDeltaEvent };
 }

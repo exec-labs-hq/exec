@@ -27,6 +27,8 @@ export type {
 } from './model/thread-primitives.js';
 export type { HarnessThreadViewProps } from './model/harness-thread-view.js';
 export { assistantMessageKey, liveTailMessageKey, turnIdOfMessageKey } from './model/stream.js';
+export { clearLiveTailBuffers } from './model/live-tail-buffer.js';
+export { useLiveTailCapture } from './runtime/useLiveTailCapture.js';
 export { pendingHarnessDecisions } from './model/harness-decisions.js';
 export type { PendingHarnessDecision, SettledHarnessDecision } from './model/harness-decisions.js';
 export { UNCONTROLLED_COPY } from './model/agent-turn.js';
