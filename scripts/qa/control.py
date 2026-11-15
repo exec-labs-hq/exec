@@ -34,9 +34,9 @@ def request(payload, root):
 
 
 def window_label(value):
-    if value in ("console", "auth", "teach-stage", "companion") or re.fullmatch(r"canvas-popout-[A-Za-z0-9_:-]{1,64}", value):
+    if value in ("console", "auth", "companion") or re.fullmatch(r"canvas-popout-[A-Za-z0-9_:-]{1,64}", value):
         return value
-    raise argparse.ArgumentTypeError("window must be console, auth, teach-stage, companion, or canvas-popout-<tab id>")
+    raise argparse.ArgumentTypeError("window must be console, auth, companion, or canvas-popout-<tab id>")
 
 
 def main():
@@ -45,7 +45,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("status", "capture"):
         command = commands.add_parser(name)
-        command.add_argument("--window", type=window_label, help="Exact console, auth, teach-stage, companion, or canvas-popout label")
+        command.add_argument("--window", type=window_label, help="Exact console, auth, companion, or canvas-popout label")
     commands.add_parser("smoke-fixture")
     commands.add_parser("clear-fixture")
     for name in ("click", "type", "scroll"):

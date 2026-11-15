@@ -34,9 +34,6 @@ const SURFACES = [
   'runtime/useLingering.ts',
   'runtime/usePillModels.ts',
   '../../companion',
-  '../../teach',
-  '../teaching',
-  '../../entities/explanation',
 ];
 
 function sourcesUnder(path: string): string[] {

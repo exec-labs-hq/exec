@@ -25,7 +25,6 @@ export function useConsoleConversationLifecycle({ conversation, root, shell, wor
       navigateAfterLeaveConfirmed: shell.navigateAfterLeaveConfirmed,
       captureNavigation: shell.captureExplicitThreadAction,
       setActiveThreadId: workspace.setActiveThreadId,
-      setRouteDirect: root.setRouteDirect,
     },
     task: {
       activeTaskConversationId: root.taskRuntimeState.activeTaskConversationId,

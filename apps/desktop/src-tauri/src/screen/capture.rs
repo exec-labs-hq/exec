@@ -19,7 +19,7 @@ use objc2_screen_capture_kit::{
 
 use super::display::Target;
 
-const STEP_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) const STEP_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A finished picture. A `CGImage` never changes after it is made, so passing it between threads is safe.
 pub struct Image(pub Retained<CGImage>);

@@ -12,8 +12,8 @@ use tauri::AppHandle;
 use crate::artifacts::mcp::{self as artifacts, ArtifactTools};
 use crate::browser::mcp::BrowserTools;
 use crate::computer::tools::{self as computer, ComputerTools};
+use crate::screen_grant::tools::ScreenTools;
 use crate::studio::mcp::StudioTools;
-use crate::teach::tools::ExplainTools;
 
 /// Canvas tools share one prefix and need the daemon-retained call context (contracts 12.1).
 const CANVAS_PREFIX: &str = "canvas_";
@@ -25,7 +25,7 @@ pub struct AgentTools {
     browser: BrowserTools,
     computer: ComputerTools,
     studio: StudioTools,
-    explain: ExplainTools,
+    screen: ScreenTools,
 }
 
 impl AgentTools {
@@ -37,7 +37,7 @@ impl AgentTools {
             browser: BrowserTools::new(app.clone()),
             computer: ComputerTools::new(app.clone()),
             studio: StudioTools::new(app.clone()),
-            explain: ExplainTools::new(app),
+            screen: ScreenTools::new(app),
         }
     }
 
@@ -56,7 +56,7 @@ impl ToolProvider for AgentTools {
         tools.extend(self.computer.catalog());
         tools.extend(self.studio.catalog());
         tools.extend(self.artifacts.catalog());
-        tools.extend(self.explain.catalog());
+        tools.extend(self.screen.catalog());
         tools
     }
 
@@ -66,7 +66,7 @@ impl ToolProvider for AgentTools {
             self.computer.instructions(),
             self.studio.instructions(),
             self.artifacts.instructions(),
-            self.explain.instructions(),
+            self.screen.instructions(),
         ];
         let joined = parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         (!joined.is_empty()).then_some(joined)
@@ -85,10 +85,10 @@ impl ToolProvider for AgentTools {
                 .artifacts
                 .call_with_context(session, None, tool, arguments, timeout);
         }
-        if ExplainTools::owns(tool) {
-            // Teaching is granted to one verified conversation, so a call without context is refused.
+        if ScreenTools::owns(tool) {
+            // Looking is granted to one verified conversation, so a call without context is refused.
             return self
-                .explain
+                .screen
                 .call_with_context(None, tool, arguments, timeout);
         }
         self.owner(tool).call(session, tool, arguments, timeout)
@@ -116,9 +116,9 @@ impl ToolProvider for AgentTools {
                 .artifacts
                 .call_with_context(session, context, tool, arguments, timeout);
         }
-        if ExplainTools::owns(tool) {
+        if ScreenTools::owns(tool) {
             return self
-                .explain
+                .screen
                 .call_with_context(context, tool, arguments, timeout);
         }
         let result = self.owner(tool).call(session, tool, arguments, timeout);
@@ -140,5 +140,6 @@ impl ToolProvider for AgentTools {
         self.browser.connection_ended();
         self.computer.connection_ended();
         self.studio.connection_ended();
+        self.screen.connection_ended();
     }
 }

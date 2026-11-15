@@ -22,7 +22,7 @@
     },
     {
       "rule": "direct-process-wait",
-      "file": "apps/desktop/src-tauri/src/voice_input/bridge.rs",
+      "file": "apps/desktop/src-tauri/src/voice_input/shutdown.rs",
       "fingerprint": "let _ = child.wait();",
       "reason": "Intentional exit-time reap after process-group termination. kill_process_tree sends SIGKILL before this wait, so it cannot block on a live child and prevents a zombie process."
     },
@@ -53,7 +53,7 @@
     {
       "rule": "node-child-process-boundary",
       "file": "scripts/agents/check-line-counts.mjs",
-      "fingerprint": "import { execSync } from 'node:child_process';",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
       "reason": "Developer verification script invokes git status to inspect working tree line counts."
     },
     {

@@ -24,15 +24,14 @@ function emitBatch(calls: ToolCalls, invocations: Invocation[]): void {
 async function batch(t: TestContext, invocations: Invocation[], run: ToolRunner['run']) {
   const outputs: Array<{ callId: string; value: Record<string, unknown> }> = [];
   let continuations = 0;
-  let steps = 0;
   const calls = new ToolCalls({
     sendToolOutput: (callId, output) => outputs.push({ callId, value: JSON.parse(output) as Record<string, unknown> }),
     continueDelegate: () => { continuations += 1; },
-  }, { run, lessonStep: () => { steps += 1; } }, 100);
+  }, { run }, 100);
   t.after(() => calls.cancelAll());
   emitBatch(calls, invocations);
   await calls.whenIdle();
-  return { outputs, continuations, steps };
+  return { outputs, continuations };
 }
 
 test('successful task admission sends its output and resumes the provider run once', async t => {
@@ -80,13 +79,6 @@ test('a batch mixing successful task admission and UI work still continues exact
   assert.equal(result.continuations, 1);
 });
 
-test('a successful lesson keeps step delivery and must resume its provider run', async t => {
-  const result = await batch(t, [{ name: 'explain', args: { title: 'A lesson', steps: [{ say: 'One point.', anchor: { type: 'board' }, ops: [] }] } }], async () => ({ ok: true }));
-  assert.equal(result.outputs.length, 1);
-  assert.equal(result.steps, 1);
-  assert.equal(result.continuations, 1);
-});
-
 async function liveWorker(t: TestContext, initialAudio: boolean, options: {
   playoutBufferMs?: number; lineEndQuietMs?: number; beforeAdmissionMs?: number;
 } = {}) {
@@ -123,7 +115,6 @@ async function liveWorker(t: TestContext, initialAudio: boolean, options: {
     run: async invocation => taskAdmissionOutput(call.handle({
       id: invocation.callId, offsetMs: 0, request: String(invocation.args.request), context: [],
     })),
-    lessonStep: () => undefined,
   }, 100);
   t.after(async () => {
     tools.cancelAll(); call.cancelAll(); finishWorker(); playback.silence();

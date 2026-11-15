@@ -38,7 +38,7 @@ fn fixture(name: &str) -> Fixture {
     let console = WebviewWindowBuilder::new(&app, "console", Default::default())
         .build()
         .unwrap();
-    let other = WebviewWindowBuilder::new(&app, "teach-overlay-1", Default::default())
+    let other = WebviewWindowBuilder::new(&app, "other-window", Default::default())
         .build()
         .unwrap();
     Fixture {

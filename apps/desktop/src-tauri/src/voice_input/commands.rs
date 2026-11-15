@@ -35,8 +35,9 @@ pub async fn voice_delegation_update<R: Runtime>(
         .await)
 }
 
-/// The longest lesson line sent to the voice. Lessons are validated natively to 400 characters.
+/// The longest lesson line sent to the voice (matches MAX_SCENE_SAY_CHARS = 600).
 const MAX_LINE_CHARS: usize = 600;
+const MAX_NARRATE_ID_CHARS: usize = 256;
 
 /// Ask the voice to say one lesson line word for word. Its progress arrives as `voice:narration`.
 #[tauri::command(rename_all = "snake_case")]
@@ -50,8 +51,9 @@ pub async fn voice_narrate<R: Runtime>(
     let Some(bridge) = slot.get("voice_narrate") else {
         return Ok(WriteAcceptance::Rejected);
     };
+    let bounded_id = id.chars().take(MAX_NARRATE_ID_CHARS).collect::<String>();
     let line = text.chars().take(MAX_LINE_CHARS).collect::<String>();
-    Ok(bridge.narrate(id, line).await)
+    Ok(bridge.narrate(bounded_id, line).await)
 }
 
 /// Stop the voice mid-sentence, as a lesson's stop button does. The microphone is left alone.
@@ -94,10 +96,6 @@ fn clip(text: String) -> String {
 #[cfg(test)]
 #[path = "guard_tests.rs"]
 mod guard_tests;
-
-#[cfg(test)]
-#[path = "capability_tests.rs"]
-mod capability_tests;
 
 #[cfg(test)]
 mod tests {

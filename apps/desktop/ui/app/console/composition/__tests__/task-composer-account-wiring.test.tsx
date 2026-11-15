@@ -21,8 +21,8 @@ vi.mock('../../../../features/conversations/public.js', () => ({
   useEnsureHarnessSession: () => ({ ensureHarnessSession: vi.fn(), startFreshHarnessSession: vi.fn() }),
   useSubmitHarnessText: () => ({ submitHarnessText: vi.fn() }),
 }));
-vi.mock('../../../../features/teaching/public.js', () => ({
-  useLessonPlayer: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
+vi.mock('../../../../features/intelligent-ui/public.js', () => ({
+  useLessonVoice: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
 }));
 vi.mock('../../../../features/voice/public.js', async () => ({
   isLiveVoiceState: () => false,

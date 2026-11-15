@@ -165,22 +165,17 @@ export function registerArtifactBrowserTerminalAndVoiceHandlers(host: Playwright
 
 /**
  * The spoken conversation, the call pill, lessons and voice settings. The fake shell takes each
- * command and answers as an idle, signed-in shell would: nothing is spoken, no lesson is playing,
+ * command and answers as an idle, signed-in shell would: nothing is spoken,
  * and the saved choices are the defaults. Specs that need more override the command they care about.
  */
 function registerSpokenConversationHandlers(host: PlaywrightTauriHost): void {
   for (const command of ['voice_delegation_update', 'voice_narrate', 'voice_stop_speaking', 'voice_tool_result']) {
     host.registerHandler(command, async () => 'accepted');
   }
-  for (const command of ['teach_begin', 'teach_stop', 'teach_end', 'teach_fade',
+  for (const command of ['screen_grant_begin', 'screen_grant_end',
     'companion_sync', 'companion_action', 'companion_choose', 'voice_realtime_record', 'voice_project_agent_clear', 'usage_outbox_settle']) {
     host.registerHandler(command, async () => undefined);
   }
-  for (const command of ['teach_submit_step', 'teach_finish']) host.registerHandler(command, async () => 0);
-  // No lesson has been kept for any chat.
-  host.registerHandler('teach_take_lesson', async () => null);
-  host.registerHandler('teach_present', async () => true);
-  host.registerHandler('teach_snapshot', async () => ({ scenes: [] }));
   host.registerHandler('companion_state', async () => null);
   host.registerHandler('companion_menu', async () => 'below');
   host.registerHandler('companion_menu_side', async () => 'below');

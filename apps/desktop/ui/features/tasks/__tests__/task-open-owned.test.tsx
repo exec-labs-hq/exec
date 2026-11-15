@@ -24,7 +24,7 @@ function mount(confirmLeave = vi.fn(async () => true)) {
   } as unknown as TaskRuntimeStatePort;
   const navigation = {
     confirmLeave, navigate: vi.fn(), navigateAfterLeaveConfirmed: vi.fn(),
-    captureNavigation: () => ({ current: () => intent.live }), setActiveThreadId: vi.fn(), setRouteDirect: vi.fn(),
+    captureNavigation: () => ({ current: () => intent.live }), setActiveThreadId: vi.fn(),
   };
   let runtime!: ReturnType<typeof useTaskRuntime>;
   const root = createRoot(document.createElement('div'));
@@ -53,7 +53,7 @@ test('archived history absent from the loaded list opens without warming a worke
     expect(await view.open('archived-1')).toBe('opened');
     expect(view.task.setActiveTaskConversationId).toHaveBeenCalledWith('archived-1');
     expect(view.task.activeTaskConversationRef.current).toBe('archived-1');
-    expect(view.navigation.setRouteDirect).toHaveBeenCalledWith('live');
+    expect(view.navigation.navigateAfterLeaveConfirmed).toHaveBeenCalledWith('live');
     expect(view.task.setRestoredConversationSnapshots).toHaveBeenCalled();
     expect(view.warm).not.toHaveBeenCalled();
   } finally { await act(async () => view.root.unmount()); }
@@ -89,7 +89,7 @@ test('a foreign or missing conversation is unavailable and leaves the current vi
     expect(await view.open('foreign')).toBe('unavailable');
     expect(view.navigation.confirmLeave).not.toHaveBeenCalled();
     expect(view.task.setActiveTaskConversationId).not.toHaveBeenCalled();
-    expect(view.navigation.setRouteDirect).not.toHaveBeenCalled();
+    expect(view.navigation.navigateAfterLeaveConfirmed).not.toHaveBeenCalled();
     expect(view.task.setTaskWorkspaceError).not.toHaveBeenCalled();
   } finally { await act(async () => view.root.unmount()); }
 });
@@ -100,7 +100,7 @@ test('a temporary lookup failure preserves the view and reports an opening failu
   try {
     expect(await view.open('older-1')).toBe('failed');
     expect(view.task.setTaskWorkspaceError).toHaveBeenCalledWith("Couldn't open this task. Try again.");
-    expect(view.navigation.setRouteDirect).not.toHaveBeenCalled();
+    expect(view.navigation.navigateAfterLeaveConfirmed).not.toHaveBeenCalled();
     expect(view.task.setActiveTaskConversationId).not.toHaveBeenCalled();
   } finally { await act(async () => view.root.unmount()); }
 });

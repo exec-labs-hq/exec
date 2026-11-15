@@ -78,7 +78,7 @@ impl ArtifactTools {
     }
 }
 
-/// The grant for the thread of a verified tool caller. Teaching saves lessons through it too.
+/// The grant for the thread of a verified tool caller.
 pub(crate) fn resolve_grant(
     state: &Arc<ArtifactState>,
     context: Option<&WireToolContext>,

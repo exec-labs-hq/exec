@@ -25,6 +25,8 @@ export interface LiveTaskChatProps {
   /** Continues this task as a new one on another coding agent. Absent hides the fork button. */
   onFork?: (request: TaskForkRequest) => void;
   onCompose?: (prompt: string) => void;
+  /** Sends text as the person's next message, for the interactive views an agent writes into the chat. */
+  onSendMessage?: (text: string) => void;
   /** Typed host port for opening a result. Absent until the host wires the resource viewer. */
   onOpenResource?: PersonalResourceOpenPort;
   /** Quiet notice of every result in the projection, so open resource tabs can refresh metadata. */
@@ -53,6 +55,7 @@ export function LiveTaskChat({
   onStartNewChat,
   onFork,
   onCompose,
+  onSendMessage,
   onOpenResource,
   onResultsObserved,
   onOverviewObserved,
@@ -63,7 +66,7 @@ export function LiveTaskChat({
   if (!taskKnown) return <ThreadTranscriptSkeleton />;
   if (purpose === 'personal') {
     return <PersonalTaskChat {...{ conversationId, initialSnapshot, resumeState, worktreePath, bottomInset, rightInset,
-      onViewChanges, onReviewChanges, onReconnect, onStartNewChat, onFork, onCompose, onOpenResource, onResultsObserved,
+      onViewChanges, onReviewChanges, onReconnect, onStartNewChat, onFork, onCompose, onSendMessage, onOpenResource, onResultsObserved,
       onOverviewObserved, focusWorkerId, onWorkerFocused, onStateChange }} />;
   }
   return (
@@ -79,6 +82,7 @@ export function LiveTaskChat({
       onReconnect={onReconnect}
       onStartNewChat={onStartNewChat}
       onCompose={onCompose}
+      onSendMessage={onSendMessage}
       onStateChange={onStateChange}
     />
   );

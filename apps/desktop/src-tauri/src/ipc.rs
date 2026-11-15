@@ -49,12 +49,8 @@ pub const EV_SESSION_LIST_UPDATED: &str = "session:list_updated";
 pub const EV_VOICE_TRANSCRIPT: &str = "voice:transcript";
 /// A lesson line asked for with `voice_narrate` became audible, ended, or never happened.
 pub const EV_VOICE_NARRATION: &str = "voice:narration";
-/// The voice model called a function the Console owns (switch project, choose agent, explain...).
+/// The voice model called a function the Console owns (switch project, choose agent, open a screen...).
 pub const EV_VOICE_TOOL_CALL: &str = "voice:tool_call";
-/// One step of a lesson is complete while the rest is still being written.
-pub const EV_VOICE_LESSON_STEP: &str = "voice:lesson_step";
-/// A partial lesson must stop and release only its matching grant.
-pub const EV_VOICE_LESSON_ABORTED: &str = "voice:lesson_aborted";
 /// Native service rejected a near-expiry Clerk token and requests a fresh one.
 pub const EV_AUTH_REFRESH_REQUIRED: &str = "auth:refresh-required";
 pub const EV_AUTH_OAUTH_CALLBACK: &str = "auth:oauth-callback";

@@ -243,21 +243,6 @@ test('an unknown function is refused to the model', async () => {
   await input.stop();
 });
 
-test('lesson steps reach the desktop one by one as the model writes them', async () => {
-  const steps: Array<[number, string | null]> = [];
-  const { input, board } = setup({ onToolCall: () => undefined, onLessonStep: (_id, index, title) => steps.push([index, title]) });
-  input.micOpened();
-  await tick(30);
-  const lesson = { title: 'Loops', steps: [
-    { id: 'a', say: 'One.', anchor: { type: 'board' }, ops: [] },
-    { id: 'b', say: 'Two.', anchor: { type: 'board' }, ops: [] },
-  ] };
-  emitToolRun(board.sockets[0]!, [{ callId: 'call_1', name: 'explain', args: lesson }]);
-  await tick(20);
-  assert.deepEqual(steps, [[0, 'Loops'], [1, 'Loops']]);
-  await input.stop();
-});
-
 test('a result that arrives while the person is talking is held, and told once they finish', async () => {
   const { input, board } = setup();
   input.micOpened();

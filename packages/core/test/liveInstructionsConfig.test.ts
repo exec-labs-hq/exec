@@ -56,7 +56,8 @@ test('the default wire policy preserves tools, exact requests, status, lessons a
   const { session: { instructions, delegation } } = await sentStartFrame();
   assert.equal(delegation.type, 'responses');
   const tools = delegation.responses.tools.map(tool => tool.name);
-  for (const name of ['start_task', 'task_status', 'explain']) assert.ok(tools.includes(name), name);
+  for (const name of ['start_task', 'task_status']) assert.ok(tools.includes(name), name);
+  assert.ok(!tools.includes('explain'), 'lessons are the coding agent\'s, not a tool of the voice');
   assert.match(instructions, /every request and every question/i);
   assert.match(instructions, /with their exact words/i);
   assert.match(instructions, /Never answer any of it yourself, from memory, or by guessing/i);
@@ -83,7 +84,7 @@ test('the default policy is friendly and energetic, and states what Exec can do 
   const { session: { instructions } } = await sentStartFrame();
   assert.match(instructions, /friendly, upbeat/i);
   assert.match(instructions, /Do not speak until the person speaks/i, 'energy never means speaking first');
-  for (const ability of [/switches the project/i, /which of its models, and how much effort/i, /creates Loops/i, /lesson on the board/i, /how earlier work is going/i]) {
+  for (const ability of [/switches the project/i, /which of its models, and how much effort/i, /creates Loops/i, /lesson on their screen/i, /how earlier work is going/i]) {
     assert.match(instructions, ability);
   }
   assert.match(instructions, /Never claim an ability that is not in this list/i);

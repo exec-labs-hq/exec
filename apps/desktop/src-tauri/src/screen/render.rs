@@ -17,7 +17,7 @@ use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use exec_mcp_protocol::limits::MAX_IMAGE_BYTES;
 
 use super::capture::Image;
-use super::frames::DisplayRect;
+use super::display_rect::DisplayRect;
 use super::picture::{fit, mask_pixels, PixelRect, RenderedImage};
 use super::reading::Rect;
 

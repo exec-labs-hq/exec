@@ -4,7 +4,7 @@ use core_graphics::display::CGDisplay;
 use core_graphics::event::CGEvent;
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 
-use super::frames::DisplayRect;
+use super::display_rect::DisplayRect;
 
 /// A display the capture can name and the overlay can sit exactly on.
 #[derive(Clone, Copy, Debug)]

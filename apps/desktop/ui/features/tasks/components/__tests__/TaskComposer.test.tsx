@@ -56,3 +56,27 @@ test('a task forwards the Talk to Baymax button to its composer', async () => {
     await act(async () => root.unmount());
   }
 });
+
+test('a task composer takes the send requests that interactive views make', async () => {
+  // Without this the request waited in the dock and expired: a task chat's view could not send.
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const submitRequest = { id: 3, text: 'Quote for 12 seats', keepDraft: true };
+  const onSubmitRequestHandled = vi.fn();
+  try {
+    await act(async () => root.render(
+      <TaskComposer
+        accountId="account-a" scopeId="scope" layout="docked" reuseActiveConversation
+        activeTaskConversationId="task-chat" activeTaskSnapshot={undefined} activeTaskReady={undefined}
+        activeTaskConversationState={undefined} storageStalled={false} onLoadModels={async () => []}
+        onEnsureTaskSession={async () => { throw new Error('This test must not create a session.'); }}
+        onSubmitText={vi.fn()} onInvokeCommand={vi.fn()} onInterrupt={vi.fn()} onOpenAgentSettings={vi.fn()}
+        submitRequest={submitRequest} onSubmitRequestHandled={onSubmitRequestHandled}
+      />,
+    ));
+    expect(composer.mock.lastCall?.[0]).toMatchObject({ submitRequest, onSubmitRequestHandled });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

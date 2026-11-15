@@ -34,7 +34,7 @@ pub(super) fn run() {
         .manage(computer::ComputerState::default())
         .manage(crate::keep_awake::KeepAwake::default())
         .manage(crate::companion::CompanionStore::default())
-        .manage(crate::teach::TeachState::default())
+        .manage(crate::screen_grant::ScreenGrantState::default())
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
         .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
@@ -72,6 +72,7 @@ pub(super) fn run() {
             {
                 browser::release_all_tabs(webview.app_handle());
                 artifacts::page::commands::release_person_pages(webview.app_handle());
+                crate::screen_grant::clear_all(webview.app_handle());
             }
         })
         .setup(move |app| {
@@ -173,7 +174,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !app.manage(auth_service.clone()) {
         return Err("authentication state was already initialized".into());
     }
-    crate::teach::install_lifecycle(app.handle());
     // The image catalog, paid generation and usage sync read the cloud client from state (contracts 13.0).
     // An invalid base URL is not fatal: those calls then report the existing cloud_unavailable error.
     let _ = crate::cloud_api::register_client(app);

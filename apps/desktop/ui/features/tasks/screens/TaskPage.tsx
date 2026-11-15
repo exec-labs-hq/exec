@@ -10,7 +10,6 @@ import { EMPTY_OVERVIEW, overviewKey, type PersonalOverview } from '../model/per
 import { computePanelLayout } from '../model/resource-panel-geometry.js';
 import type { PanelStoragePort } from '../model/resource-panel-storage.js';
 import { useMeasuredWidth } from '../runtime/useMeasuredWidth.js';
-import { useKeptLesson } from '../../teaching/public.js';
 import { useTaskResourcePanel } from '../runtime/useTaskResourcePanel.js';
 import { useTaskBrowserPages } from '../runtime/useTaskBrowserPages.js';
 import { TaskResourceSurface, type TaskViewerContext } from './TaskResourceSurface.js';
@@ -80,13 +79,6 @@ function TaskPageHost({
     setSettledTurns((count) => count + 1);
     void refreshRuns?.();
   }, [refreshRuns]);
-  useKeptLesson(chat.conversationId, (lesson) => {
-    openResource({
-      conversationId: chat.conversationId, workerId: null, generation: null, reportRevision: null,
-      resource: { resourceId: lesson.artifactId, kind: 'artifact', title: lesson.title, version: '', state: lesson.draft ? 'draft' : 'saved' },
-    });
-    recordMutation();
-  });
   // With no resource selected the panel is the narrow task overview. A resource takes the wide viewer.
   const viewing = state.entries.some((entry) => entry.key === state.activeKey);
   const layout = computePanelLayout(contentWidth, state.preferredWidth, !viewing);

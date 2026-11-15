@@ -15,7 +15,10 @@ const FONTS = [
 export function studioAliases(repositoryRoot: string): AliasOptions {
   const source = (name: string, file: string) =>
     path.join(repositoryRoot, 'packages/studio/packages', name, 'src', file);
+  const execUi = (file: string) => path.join(repositoryRoot, 'packages/core/src/exec-ui', file);
   return [
+    { find: /^@exec-core\/exec-ui$/, replacement: execUi('index.ts') },
+    { find: /^@exec-core\/exec-ui\/(.+)$/, replacement: execUi('$1') },
     { find: /^@exec-studio\/dom-css\/jsx-runtime$/, replacement: source('dom-css', 'import/jsx/runtime.ts') },
     { find: /^@exec-studio\/dom-css\/jsx-dev-runtime$/, replacement: source('dom-css', 'import/jsx/dev-runtime.ts') },
     { find: /^@exec-studio\/sync\/layer-tree$/, replacement: source('sync', 'tree/layer-tree.ts') },

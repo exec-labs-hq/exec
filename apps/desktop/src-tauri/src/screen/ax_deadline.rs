@@ -1,6 +1,6 @@
 //! One accessibility snapshot has one deadline, shared by every attribute request.
 use std::time::{Duration, Instant};
-const TOTAL: Duration = Duration::from_secs(2);
+pub(crate) const TOTAL: Duration = Duration::from_secs(2);
 const PER_MESSAGE: Duration = Duration::from_millis(600);
 
 pub(super) struct Deadline(Instant);

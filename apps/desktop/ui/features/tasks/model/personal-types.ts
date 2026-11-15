@@ -8,6 +8,8 @@ export interface PersonalMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant';
   readonly text: string;
+  /** Identifies an assistant reply across its live and saved forms, so its interactive views keep their state. */
+  readonly viewKey?: string;
   /** Unix seconds the message was saved, for the footer timestamp. */
   readonly createdAt?: number;
   readonly attachments?: readonly PersonalAttachment[];

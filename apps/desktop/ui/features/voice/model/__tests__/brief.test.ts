@@ -1,12 +1,10 @@
 import { expect, test } from 'vitest';
 import { VOICE_BRIEF } from '../brief.js';
 
-test('the agent must look at a fresh screen image before explaining the screen, and never invent what it did not see', () => {
-  expect(VOICE_BRIEF).toMatch(/screen_read before/);
-  expect(VOICE_BRIEF).toMatch(/again before each new/);
-  expect(VOICE_BRIEF).toMatch(/Never invent/);
-  expect(VOICE_BRIEF).toMatch(/anchor \{"type":"board"\}\) whenever the person asks for the board/);
-  expect(VOICE_BRIEF).toMatch(/only when they ask for marks directly on their screen/);
+test('an explain or teach request is answered with a lesson, which the agent is told never to make by editing files', () => {
+  expect(VOICE_BRIEF).toMatch(/explain or teach something, teach it with a lesson/);
+  expect(VOICE_BRIEF).toMatch(/Never edit files to teach/);
+  expect(VOICE_BRIEF).not.toMatch(/explain_step|explain_end|screen_read/);
 });
 
 test('a spoken question is answered from checked evidence, never from memory, and never edits files', () => {

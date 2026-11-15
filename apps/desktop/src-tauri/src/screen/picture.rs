@@ -5,7 +5,7 @@
 //! BEFORE the picture is encoded, so unmasked pixels never exist outside this computer's memory.
 //! A field whose place is unknown or unusable refuses the picture; it is never guessed around.
 
-use super::frames::DisplayRect;
+use super::display_rect::DisplayRect;
 use super::reading::Rect;
 
 /// The longest side of the picture an agent gets, in pixels.

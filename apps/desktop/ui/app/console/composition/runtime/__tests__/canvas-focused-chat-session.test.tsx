@@ -13,8 +13,8 @@ vi.mock('../../../../../features/conversations/public.js', () => ({
   useSubmitHarnessText: () => ({ submitHarnessText: ports.submit }),
 }));
 vi.mock('../../../../../features/tasks/public.js', () => ({ useTaskHarnessSession: () => ({}) }));
-vi.mock('../../../../../features/teaching/public.js', () => ({
-  useLessonPlayer: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
+vi.mock('../../../../../features/intelligent-ui/public.js', () => ({
+  useLessonVoice: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
 }));
 vi.mock('../../../../../features/voice/public.js', async () => ({
   ...(await import('../../../../../features/voice/runtime/useVoiceTranscriptDelivery.js')),

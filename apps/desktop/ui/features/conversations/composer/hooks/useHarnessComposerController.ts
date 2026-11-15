@@ -154,6 +154,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     activeConversationId: props.activeConversationId,
     captureMode,
     disabled,
+    hasDraft: hasPrompt || contextItems.length > 0,
     inputRef: presentation.inputRef,
     isWorking: props.isWorking,
     onSendFailureHandled: props.onSendFailureHandled,

@@ -5,7 +5,7 @@
 
 use objc2_app_kit::NSWorkspace;
 
-use super::frames::{DisplayRect, Frame};
+use super::display_rect::DisplayRect;
 use super::guard::{self, AppId, Scene, ScreenPort, Tree};
 use super::picture::RenderedImage;
 use super::reading::{Rect, TextLine};
@@ -59,12 +59,12 @@ impl ScreenPort for Computer {
         }
     }
 
-    fn read_words(&self) -> Result<(u32, DisplayRect, Vec<TextLine>, capture::Image), String> {
+    fn read_words(&self) -> Result<(DisplayRect, Vec<TextLine>, capture::Image), String> {
         let target = display::under_pointer();
         let image = capture::capture(&target)?;
         let lines = ocr::read_text(&image, target.rect)?;
         // The picture stays in memory only until the checks pass and `render` masks it.
-        Ok((target.id, target.rect, lines, image))
+        Ok((target.rect, lines, image))
     }
 
     fn render(
@@ -81,8 +81,8 @@ impl ScreenPort for Computer {
     }
 }
 
-/// Look at the display under the pointer. `register` turns that display into a frame id the agent
-/// can anchor steps to; it is called only after the picture was taken, read and cleared as safe.
-pub fn read_screen(register: impl FnOnce(u32, DisplayRect) -> Frame) -> Result<Reading, String> {
-    guard::look(&Computer, std::process::id() as i32, register)
+/// Look at the display under the pointer. Nothing is returned unless the picture was taken, read
+/// and cleared as safe.
+pub fn read_screen() -> Result<Reading, String> {
+    guard::look(&Computer, std::process::id() as i32)
 }

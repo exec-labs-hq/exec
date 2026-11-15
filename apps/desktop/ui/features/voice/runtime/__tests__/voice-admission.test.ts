@@ -1,11 +1,11 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { VOICE_BRIEF, withBrief } from '../../model/brief.js';
-import { NO_AGENT_READY, noWorktreeSentence, type ReadyAgent } from '../../model/destination.js';
+import { NO_AGENT_READY, type ReadyAgent } from '../../model/destination.js';
 import {
   admitVoiceRequest,
   COULDNT_START,
-  inOrder,
   NO_PROJECT_OPEN,
+  ON_SCREEN,
   runAdmittedTurn,
   TASKS_LOADING,
   VoiceRefusal,
@@ -149,22 +149,31 @@ test('an admitted request is followed from the conversation that was prepared', 
   const submit = vi.fn(async () => undefined);
   const report = vi.fn();
   await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit }), report });
-  expect(turn.run).toHaveBeenCalledWith({ sessionId: 'task-1', submit, report });
+  expect(turn.run).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'task-1', submit }));
   expect(report).not.toHaveBeenCalled();
 });
 
 function teachingPort(order: string[], settled: Promise<void> = Promise.resolve()) {
   return {
     begin: vi.fn(async (id: string) => { order.push(`begin ${id}`); }),
+    allowTurn: vi.fn((id: string, _reqId: string, turnId: string) => { order.push(`allowTurn ${id}:${turnId}`); }),
+    closeTurn: vi.fn((id: string, turnId: string) => { order.push(`closeTurn ${id}:${turnId}`); }),
     settled: vi.fn(async () => { await settled; order.push('settled'); }),
     finish: vi.fn(async (id: string) => { order.push(`finish ${id}`); }),
   };
 }
 
-test('a request that may be taught is granted first, its reports wait for any lesson, and the grant is returned', async () => {
+test('a request that may be taught is granted first, its reports wait for any lesson, and finish runs once after flush', async () => {
   const order: string[] = [];
   const teaching = teachingPort(order);
-  turn.run.mockImplementationOnce(async ({ report }: { report: (k: string, t: string) => void }) => {
+  turn.run.mockImplementationOnce(async ({
+    onTurn,
+    report,
+  }: {
+    onTurn?: (turnId: string) => void;
+    report: (k: string, t: string) => void;
+  }) => {
+    onTurn?.('turn-1');
     order.push('turn');
     report('progress', 'Looking.');
     report('done', 'Explained.');
@@ -175,7 +184,17 @@ test('a request that may be taught is granted first, its reports wait for any le
     report: (kind, text) => { sent.push(`${kind}:${text}`); order.push(`said ${kind}`); },
     teaching,
   });
-  expect(order).toEqual(['begin task-1', 'turn', 'settled', 'said progress', 'settled', 'said done', 'finish task-1']);
+  expect(order).toEqual([
+    'begin task-1',
+    'allowTurn task-1:turn-1',
+    'turn',
+    'closeTurn task-1:turn-1',
+    'settled',
+    'said progress',
+    'settled',
+    'said done',
+    'finish task-1',
+  ]);
   expect(sent).toEqual(['progress:Looking.', 'done:Explained.']);
 });
 
@@ -185,8 +204,60 @@ test('if teaching cannot be set up the request still runs as plain work, with no
   const report = vi.fn();
   const submit = vi.fn(async () => undefined);
   await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit }), report, teaching });
-  expect(turn.run).toHaveBeenCalledWith({ sessionId: 'task-1', submit, report });
+  const { report: given } = turn.run.mock.calls[0]![0] as { report: (kind: string, text: string) => void };
+  given('progress', 'Looking.');
+  expect(report).toHaveBeenCalledWith('progress', 'Looking.');
+  expect(teaching.settled).not.toHaveBeenCalled();
   expect(teaching.finish).not.toHaveBeenCalled();
+});
+
+test('a failed turn also winds a lesson up at once, so a failure is not left waiting on one still being written', async () => {
+  const order: string[] = [];
+  const teaching = teachingPort(order);
+  turn.run.mockImplementationOnce(async ({
+    onTurn,
+    report,
+  }: {
+    onTurn?: (turnId: string) => void;
+    report: (k: string, t: string) => void;
+  }) => {
+    onTurn?.('turn-1');
+    report('failed', 'It broke.');
+  });
+  await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }), report: vi.fn(), teaching });
+  expect(order).toEqual(['begin task-1', 'allowTurn task-1:turn-1', 'closeTurn task-1:turn-1', 'settled', 'finish task-1']);
+});
+
+const lessonReply = 'Here is the lesson.\n\n```exec-ui\n<lesson title="T"><scene say="One."><text>a</text></scene></lesson>\n```\n\nWant more depth?';
+
+test('a result with views is spoken as its words only, and as a pointer to the screen when it was all picture', async () => {
+  const sent: string[] = [];
+  turn.run.mockImplementationOnce(async ({ report }: { report: (k: string, t: string) => void }) => {
+    report('done', lessonReply);
+    report('done', '```exec-ui\n<lesson title="T"/>\n```');
+    report('done', 'Plain words.');
+    report('progress', '```exec-ui is a word here');
+  });
+  await runAdmittedTurn({
+    admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }),
+    report: (kind, text) => { sent.push(`${kind}:${text}`); },
+  });
+  expect(sent).toEqual([
+    'done:Here is the lesson.\n\nWant more depth?',
+    `done:${ON_SCREEN}`,
+    'done:Plain words.',
+    'progress:```exec-ui is a word here',
+  ]);
+});
+
+test('the Console is told which conversation a lesson began in, and only when it can show one', async () => {
+  const onLesson = vi.fn();
+  turn.run.mockImplementationOnce(async (turnArgs: { onLesson?: () => void }) => { turnArgs.onLesson?.(); });
+  await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }), report: vi.fn(), onLesson });
+  expect(onLesson).toHaveBeenCalledWith('task-1');
+
+  await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }), report: vi.fn() });
+  expect(turn.run.mock.calls.at(-1)![0].onLesson).toBeUndefined();
 });
 
 test('a request that cannot start never asks for teaching', async () => {
@@ -195,102 +266,8 @@ test('a request that cannot start never asks for teaching', async () => {
   expect(teaching.begin).not.toHaveBeenCalled();
 });
 
-test('the agent is told a request was spoken and may teach, and is told never to edit files to do it', () => {
+test('the agent is told a request was spoken and may teach with a lesson, and never to edit files to do it', () => {
   expect(withBrief('why is the sky blue')).toBe(`${VOICE_BRIEF}\n\nwhy is the sky blue`);
-  expect(VOICE_BRIEF).toMatch(/explain_step/);
-  expect(VOICE_BRIEF).toMatch(/screen_read/);
+  expect(VOICE_BRIEF).toMatch(/teach it with a lesson/);
   expect(VOICE_BRIEF).toMatch(/Never edit files/);
-});
-
-const startElsewhere = vi.fn(async (): Promise<Ready> => ({ binding: { sessionId: 'elsewhere-1' } }));
-const submitElsewhere = vi.fn(async () => undefined);
-const loadSavedElsewhere = vi.fn(async () => null as { harnessId: string; modelId: string | null } | null);
-const projects = [
-  { repositoryId: 'r1', repositoryName: 'vox', threadId: 't1' },
-  { repositoryId: 'r2', repositoryName: 'site', threadId: 't2' },
-  { repositoryId: 'r3', repositoryName: 'empty', threadId: null },
-];
-const elsewhere = (over: Partial<NonNullable<AdmissionContext<Ready>['other']>> = {}): AdmissionContext<Ready> => context({
-  destination: { kind: 'project', repositoryId: 'r2', repositoryName: 'site' },
-  project: { ...project, openChat: { conversationId: 'chat-7', agent: { harnessId: 'codex', modelId: null } } },
-  other: { projects, pick: null, loadSaved: loadSavedElsewhere, start: startElsewhere, submit: submitElsewhere, ...over },
-});
-
-test('work for another project starts a new chat in that project and never touches the open chat', async () => {
-  loadSavedElsewhere.mockResolvedValue({ harnessId: 'pi', modelId: null });
-  const admission = await admitVoiceRequest(elsewhere(), 'add a footer', name);
-  expect(startElsewhere).toHaveBeenCalledWith('t2', { harnessId: 'pi', modelId: null });
-  expect(ensureProject).not.toHaveBeenCalled();
-  expect(loadSavedElsewhere).toHaveBeenCalledWith('r2');
-  expect(admission.sessionId).toBe('elsewhere-1');
-  await admission.submit();
-  expect(submitElsewhere).toHaveBeenCalledWith(withBrief('add a footer'), [], 'add a footer', { binding: { sessionId: 'elsewhere-1' } });
-});
-
-test('the open chat agent does not leak into another project: its own pick, saved or last agent decides', async () => {
-  loadSavedElsewhere.mockResolvedValue(null);
-  await admitVoiceRequest(elsewhere({ pick: { harnessId: 'pi', modelId: null } }), 'x', name);
-  expect(startElsewhere).toHaveBeenCalledWith('t2', { harnessId: 'pi', modelId: null });
-  expect(loadSavedElsewhere).not.toHaveBeenCalled();
-  startElsewhere.mockClear();
-  await admitVoiceRequest(elsewhere(), 'x', name);
-  expect(startElsewhere).toHaveBeenCalledWith('t2', { harnessId: 'codex', modelId: null });
-});
-
-test('a project with no worktree is refused by name, and nothing is created', async () => {
-  const context3 = elsewhere();
-  await expect(admitVoiceRequest({ ...context3, destination: { kind: 'project', repositoryId: 'r3', repositoryName: 'empty' } }, 'x', name))
-    .rejects.toThrow(noWorktreeSentence('empty'));
-  expect(startElsewhere).not.toHaveBeenCalled();
-});
-
-test('a project that is not known, or no way to reach others, is refused plainly', async () => {
-  await expect(admitVoiceRequest({ ...elsewhere(), destination: { kind: 'project', repositoryId: 'gone', repositoryName: 'gone' } }, 'x', name))
-    .rejects.toThrow(NO_PROJECT_OPEN);
-  await expect(admitVoiceRequest({ ...elsewhere(), other: null }, 'x', name)).rejects.toThrow(NO_PROJECT_OPEN);
-  expect(startElsewhere).not.toHaveBeenCalled();
-});
-
-test('an agent chosen for another project that is not ready is refused, never replaced', async () => {
-  await expect(admitVoiceRequest(elsewhere({ pick: { harnessId: 'gone', modelId: null } }), 'x', name)).rejects.toThrow(/Gone Agent/);
-  expect(startElsewhere).not.toHaveBeenCalled();
-});
-
-const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-test('requests spoken back to back are handed over one at a time, not together', async () => {
-  const order: string[] = [];
-  const admit = inOrder(async (text) => {
-    order.push(`prepare ${text}`);
-    await later(10);
-    return { sessionId: text, submit: async () => { await later(10); order.push(`sent ${text}`); } };
-  });
-  // The second cannot have been prepared before the first was sent.
-  await Promise.all([admit('a'), admit('b')].map(async (pending) => (await pending).submit()));
-  expect(order).toEqual(['prepare a', 'sent a', 'prepare b', 'sent b']);
-});
-
-test('a request that fails to prepare does not block the next one', async () => {
-  let calls = 0;
-  const admit = inOrder(async () => {
-    calls += 1;
-    if (calls === 1) throw new VoiceRefusal('nope');
-    return { sessionId: 's', submit: async () => undefined };
-  });
-  await expect(admit('a')).rejects.toThrow('nope');
-  await expect((await admit('b')).submit()).resolves.toBeUndefined();
-});
-
-test('a request that is never sent releases the others after the hold, and a failed send releases at once', async () => {
-  const admit = inOrder(async () => ({ sessionId: 's', submit: async () => undefined }), 20);
-  await admit('never sent');
-  const started = Date.now();
-  await admit('next');
-  expect(Date.now() - started).toBeGreaterThanOrEqual(15);
-
-  const failing = inOrder(async () => ({ sessionId: 's', submit: async () => { throw new Error('send failed'); } }), 5_000);
-  await expect((await failing('a')).submit()).rejects.toThrow('send failed');
-  const quick = Date.now();
-  await failing('b');
-  expect(Date.now() - quick).toBeLessThan(1_000);
 });

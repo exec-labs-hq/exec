@@ -231,8 +231,6 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
         Some("realtime_usage") => decode!(RealtimeUsageMessage, RealtimeUsageMessage),
         Some("narration") => decode!(NarrationMessage, NarrationMessage),
         Some("tool_call") => decode!(ToolCallMessage, ToolCallMessage),
-        Some("lesson_step") => decode!(LessonStepMessage, LessonStepMessage),
-        Some("lesson_aborted") => decode!(LessonAbortedMessage, LessonAbortedMessage),
         Some("fatal") => decode!(FatalMessage, FatalMessage),
         Some("auth_token_required") => decode!(AuthTokenRequiredMessage, AuthTokenRequiredMessage),
         Some("unheard_speech") => decode!(UnheardSpeechMessage, UnheardSpeechMessage),

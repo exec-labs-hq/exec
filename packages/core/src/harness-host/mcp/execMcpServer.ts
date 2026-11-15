@@ -18,6 +18,7 @@
 
 import { isAbsolute } from 'node:path';
 import { canvasToolDeveloperInstructions } from './canvasInstructions.js';
+import { intelligentUiDeveloperInstructions } from './intelligentUiInstructions.js';
 
 import type * as acp from '@agentclientprotocol/sdk';
 
@@ -152,8 +153,10 @@ export function execMcpChildEnvironment(
 }
 
 /**
- * Developer instructions that steer an agent to Exec's own browser tools.
- * Attaching the tools is not enough: an agent that also sees a global browser
+ * Developer instructions for a session inside Exec: steer an agent to Exec's own browser tools, and teach it the
+ * interactive views Exec draws. Every vendor adapter already delivers this one string, so both ride together.
+ *
+ * Browser steering: attaching the tools is not enough, because an agent that also sees a global browser
  * skill will reach for it. Asserted only when the server is attached, so the
  * instruction never claims a tool the turn lacks.
  */
@@ -173,6 +176,8 @@ export function browserToolDeveloperInstructions(server: ExecMcpServer | null | 
     'Do not fall back to one merely because the built-in browser is initially closed or a first call fails.',
     'Use a different browser only when the `browser_*` tools are absent, the user explicitly asks for a specific other browser, or a `browser_*` call returns an explicit unsupported or unavailable error.',
     'Inspect a failed `browser_*` call and retry with corrected arguments when the error is actionable.',
+    '',
+    intelligentUiDeveloperInstructions(),
   ].join('\n');
 }
 

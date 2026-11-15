@@ -8,7 +8,7 @@ import type { TaskOpenOutcome } from '../../../../features/tasks/public.js';
 import { resolveVoiceConversation } from './voice-conversation-owner.js';
 import { useTaskHarnessSession } from '../../../../features/tasks/public.js';
 import { useConsoleVoiceDestination } from './useConsoleVoiceDestination.js';
-import { useLessonPlayer } from '../../../../features/teaching/public.js';
+import { useLessonVoice } from '../../../../features/intelligent-ui/public.js';
 import { isLiveVoiceState, useVoiceTools, useVoiceTranscriptDelivery } from '../../../../features/voice/public.js';
 import { getHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
@@ -70,7 +70,7 @@ export function useConsoleComposerRuntime({
     setActiveTaskConversationId: root.taskRuntimeState.setActiveTaskConversationId,
     setActiveThreadId: workspace.setActiveThreadId,
     setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,
-    setRouteDirect: root.setRouteDirect,
+    setRouteDirect: shell.navigateAfterLeaveConfirmed,
     setTaskWorkspaceError: root.taskRuntimeState.setTaskWorkspaceError,
     taskPendingReadyRef: root.taskPendingReadyRef,
   });
@@ -107,7 +107,7 @@ export function useConsoleComposerRuntime({
     tasks: { ensure: taskHarness.ensureTaskHarnessSession, submit: taskHarness.submitTaskHarnessText },
     workspace,
   });
-  const lesson = useLessonPlayer(isLiveVoiceState(root.voice.status.sessionState));
+  const lesson = useLessonVoice(isLiveVoiceState(root.voice.status.sessionState));
   const onOpenConversation = useCallback(async (conversationId: string | null): Promise<boolean> => {
     const intent = shell.captureExplicitThreadAction();
     if (!conversationId) { root.setRouteDirect('live'); return true; }
@@ -134,6 +134,9 @@ export function useConsoleComposerRuntime({
     composerOwnerTab: conversation.composerOwnerTab,
     ensureHarnessSession,
     teaching: lesson.teaching,
+    onLesson: async (conversationId) => {
+      await Promise.allSettled([onOpenConversation(conversationId), openExecConsole()]);
+    },
     onOpenConversation,
     setComposerSendFailure: conversation.setComposerSendFailure,
     submitHarnessText,
@@ -146,8 +149,6 @@ export function useConsoleComposerRuntime({
     chooseAgent: voice.chooseAgent,
     pickAgent: voice.pickAgent,
     loadModels: voice.loadModels,
-    teaching: lesson.teaching,
-    ownerConversationId: voice.ownerConversationId,
     showRoute: openExecConsole,
     showLatestTask: () => {
       if (!delivery.openRequest()) return false;

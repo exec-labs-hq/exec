@@ -237,3 +237,17 @@ test('the picker\'s highlight is not clipped: its column reaches left by the sam
   const plain = host.querySelector('[data-testid=destination]')?.parentElement?.parentElement;
   expect(plain?.className).not.toContain('-ml-1.5');
 });
+
+test('floating pill keeps agent, model, and stop controls available together while showing Teaching progress', async () => {
+  const modelPicker = { open: false, onToggle: vi.fn(), modelName: 'Sonnet', efforts: [], effort: null, effortLabel: null };
+  await show({
+    movesWindow: true,
+    lesson: { step: 40, total: 40 },
+    agent: { harnessId: 'pi', harnessName: 'Pi' },
+    modelPicker,
+    onStopLesson: vi.fn(),
+  });
+  expect(host.textContent).toContain('Teaching 40 of 40');
+  expect(host.querySelector('[data-testid="pill-config"]')).not.toBeNull();
+  expect(host.querySelector('button[aria-label="Stop the lesson"]')).not.toBeNull();
+});

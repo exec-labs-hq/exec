@@ -14,7 +14,6 @@ export const START_TASK = 'start_task';
 export const SWITCH_PROJECT = 'switch_project';
 export const CHOOSE_AGENT = 'choose_agent';
 export const LIST_OPTIONS = 'list_options';
-export const EXPLAIN = 'explain';
 export const TASK_STATUS = 'task_status';
 export const CREATE_LOOP = 'create_loop';
 export const OPEN = 'open';
@@ -25,52 +24,6 @@ export const OPEN_SCREENS = [
   'home', 'loops', 'plans', 'memory', 'library', 'settings', 'agent_settings', 'voice_settings',
   'permissions', 'notification_settings', 'usage', 'latest_task',
 ] as const;
-
-/** Everything `explain` may draw. Mirrors the native validator, which is the authority. */
-const EXPLAIN_DESCRIPTION = [
-  'Teach something by voice while drawing it, like a patient tutor at a whiteboard. Use it only when the person explicitly asks',
-  'to be taught on the board, for a concept that needs no view of their screen, such as how a loop works. It draws on Exec\'s board and cannot see their screen, windows, images, or UI;',
-  'for anything about those, use start_task instead. Write the whole lesson in this one call: 4 to 6 steps, each one short spoken sentence in `say`',
-  'plus the marks drawn while it is spoken. Write `say` the way a warm, patient tutor talks: plain words and contractions, one idea per step',
-  'that builds on the last, an everyday analogy when it helps, and never a description of the drawing or its coordinates.',
-  'Coordinates are 0 to 1 across the anchor, y grows downward. Anchor {"type":"board"} draws on Exec\'s board.',
-  'Each op is {"op": NAME, ...fields}. Points are [x, y]; boxes are [x, y, width, height]. Examples:',
-  '{"op":"text","at":[0.5,0.14],"text":"for i in 1...3 {"}, {"op":"ellipse","rect":[0.1,0.5,0.12,0.2]},',
-  '{"op":"arrow","from":[0.24,0.6],"to":[0.4,0.6]}, {"op":"label","at":[0.1,0.78],"text":"prints 1"},',
-  '{"op":"underline","from":[0.08,0.2],"to":[0.4,0.2]}, {"op":"highlight","rect":[0.06,0.1,0.4,0.1]}.',
-  'At most 24 ops per step. Put code or short phrases in `text` ops and short names in `label` ops, spread over the board',
-  'so nothing overlaps: give each idea its own area, keep every text and label clear of lines, boxes and arrows, and run an arrow',
-  'from the edge of one shape to the edge of the next, never through words. A text or label is centered on its `at` point, so keep `at` x between 0.2 and 0.8 for anything longer than a word,',
-  'or it runs off the board. Every other question goes to start_task, never answered from memory.',
-].join(' ');
-
-const POINT = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
-const OP_NAMES = [
-  'line', 'arrow', 'trace', 'polyline', 'polygon', 'rect', 'ellipse', 'path', 'text', 'label', 'pointer', 'highlight',
-  'ring', 'erase', 'clear', 'square_on_segment', 'angle_arc', 'right_angle', 'brace', 'underline', 'dimension',
-];
-
-/** One mark. Flat on purpose: a model fills a flat shape reliably, and the native validator is the authority. */
-const OP_SCHEMA = {
-  type: 'object',
-  properties: {
-    op: { type: 'string', enum: OP_NAMES },
-    at: { ...POINT, description: 'text, label, pointer' },
-    from: { ...POINT, description: 'line, arrow, trace, underline, brace, dimension, macros' },
-    to: { ...POINT },
-    vertex: { ...POINT, description: 'angle_arc, right_angle' },
-    rect: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4, description: '[x, y, width, height] for rect, ellipse, highlight, ring' },
-    points: { type: 'array', items: POINT, description: 'polyline, polygon, path' },
-    text: { type: 'string', description: 'text, label, dimension. At most 40 characters for a label, 120 for text.' },
-    label: { type: 'string' },
-    side: { type: 'string', enum: ['left', 'right'] },
-    target: { type: 'string', description: 'erase: the id of the mark to remove' },
-    id: { type: 'string' },
-    cue: { type: 'number', description: 'Where in the spoken sentence the mark starts, 0 to 1.' },
-    durMs: { type: 'number', description: 'How long it takes to draw, 100 to 4000.' },
-  },
-  required: ['op'],
-};
 
 export const LIVE_TOOLS: readonly LiveToolSpec[] = [
   {
@@ -208,33 +161,7 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
       additionalProperties: false,
     },
   },
-  {
-    name: EXPLAIN,
-    description: EXPLAIN_DESCRIPTION,
-    parameters: {
-      type: 'object',
-      properties: {
-        title: { type: 'string', description: 'A short lesson title of two to four words.' },
-        steps: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string', description: 'Lowercase letters, digits and dashes, unique in the lesson.' },
-              say: { type: 'string', description: 'What Exec says aloud for this step. One or two plain sentences.' },
-              anchor: { type: 'object', description: '{"type":"board"}' },
-              ops: { type: 'array', items: OP_SCHEMA },
-              clear: { type: 'string', enum: ['step', 'end', 'keep'], description: 'When the marks leave. Default end.' },
-            },
-            required: ['id', 'say', 'anchor', 'ops'],
-          },
-        },
-      },
-      required: ['title', 'steps'],
-      additionalProperties: false,
-    },
-  },
 ];
 
 /** The tools the desktop answers itself: the Console for most, the app's own record for task_status. The rest are handled inside the voice host. */
-export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, EXPLAIN, CREATE_LOOP, OPEN, STOP_TASK]);
+export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, CREATE_LOOP, OPEN, STOP_TASK]);

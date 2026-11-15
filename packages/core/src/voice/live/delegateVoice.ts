@@ -6,8 +6,8 @@ import type { ToolVoice } from './ToolCalls.js';
 export function delegateVoice(session: LiveSession, playback: Pick<Playback, 'expectVoice'>): ToolVoice {
   return {
     sendToolOutput: (callId, output) => session.sendToolOutput(callId, output),
-    continueDelegate: () => {
-      playback.expectVoice();
+    continueDelegate: (reserveVoice = true) => {
+      if (reserveVoice) playback.expectVoice();
       session.continueDelegate();
     },
   };

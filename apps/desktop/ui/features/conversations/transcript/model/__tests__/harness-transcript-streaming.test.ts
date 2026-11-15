@@ -10,6 +10,7 @@ import {
   MAX_DELTA_TAIL_BYTES,
   nextTranscriptLiveTailState,
 } from '../harness-transcript/public.js';
+import { assistantMessageKey, liveTailMessageKey, turnIdOfMessageKey } from '../stream.js';
 
 function item(overrides: Partial<HarnessLedgerItem> & Pick<HarnessLedgerItem, 'id' | 'kind'>): HarnessLedgerItem {
   return {
@@ -168,4 +169,18 @@ test('a fragment for a message already being shown extends it in place', () => {
   assert.equal(tails.length, 1);
   assert.equal(tails[0]?.text, 'First segment');
   assert.equal(tails[0]?.bytes, 13, 'the carried size stays true without re-encoding the tail');
+});
+
+test('turnIdOfMessageKey stays in lockstep with assistantMessageKey and liveTailMessageKey', () => {
+  const tailKey = liveTailMessageKey({ execTurnId: 'turn-uuid-42', itemId: 'item:with:colons' });
+  const settledKey = assistantMessageKey(item({
+    id: 'canonical:abc',
+    kind: 'assistant_message',
+    turnId: 'turn-uuid-42',
+    payloadJson: JSON.stringify({ kind: 'item_upsert', itemId: 'item:with:colons' }),
+  }));
+  assert.equal(settledKey, tailKey);
+  assert.equal(turnIdOfMessageKey(tailKey), 'turn-uuid-42');
+  assert.equal(turnIdOfMessageKey(`${settledKey}#0/0`), 'turn-uuid-42');
+  assert.equal(turnIdOfMessageKey(assistantMessageKey(item({ id: 'x', kind: 'assistant_message', turnId: null }))), null);
 });

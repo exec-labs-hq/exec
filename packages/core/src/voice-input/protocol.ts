@@ -265,24 +265,6 @@ export interface ToolCallMessage {
   arguments: string;
 }
 
-/**
- * One step of a lesson, complete while the rest of the lesson is still being written, so the first
- * sentence can be spoken at once. `step` is JSON text; the desktop validates it before anything is drawn.
- */
-export interface LessonStepMessage {
-  t: 'lesson_step';
-  call_id: string;
-  index: number;
-  title?: string;
-  step: string;
-}
-
-/** Retire only this streamed lesson, including partial failures. */
-export interface LessonAbortedMessage {
-  t: 'lesson_aborted';
-  call_id: string;
-}
-
 export interface FatalMessage {
   t: 'fatal';
   message: string;
@@ -314,8 +296,6 @@ export type VoiceInputToHost =
   | RealtimeUsageMessage
   | NarrationMessage
   | ToolCallMessage
-  | LessonStepMessage
-  | LessonAbortedMessage
   | FatalMessage
   | AuthTokenRequiredMessage
   | UnheardSpeechMessage

@@ -8,7 +8,7 @@ use objc2_vision::{
 };
 
 use super::capture::Image;
-use super::frames::DisplayRect;
+use super::display_rect::DisplayRect;
 use super::reading::{Rect, TextLine};
 
 /// Words found, as rectangles in the display's logical points. Vision reports fractions with the

@@ -1,7 +1,7 @@
 /**
  * The functions the desktop answers: asked here, answered later, never left hanging.
  *
- * Why: a function that belongs to the Console (switch project, explain) is asked over the wire and
+ * Why: a function that belongs to the Console (switch project, open a screen) is asked over the wire and
  * answered some time later by something this process does not control. Every call is answered
  * exactly once, whether the desktop replies, the call is hung up, or the wait is abandoned.
  */

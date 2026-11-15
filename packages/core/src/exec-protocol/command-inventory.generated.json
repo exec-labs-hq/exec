@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 403,
+  "command_count": 396,
   "core_command_count": 234,
-  "shell_command_count": 169,
+  "shell_command_count": 162,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -1835,6 +1835,18 @@
       "area": "shell"
     },
     {
+      "name": "screen_grant_begin",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "screen_grant_end",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "search_large_file",
       "scope": "core",
       "lane": "unary",
@@ -2196,60 +2208,6 @@
     },
     {
       "name": "take_notification_activation",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_begin",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_end",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_fade",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_finish",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_present",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_snapshot",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_stop",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_submit_step",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
-      "name": "teach_take_lesson",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

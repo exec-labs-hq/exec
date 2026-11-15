@@ -20,6 +20,8 @@ export interface ThreadActivityTraceProps {
 export interface ThreadAssistantMessageProps {
   content: string;
   streaming?: boolean;
+  /** Identifies this reply across its live and settled forms, so interactive views keep what the person changed. */
+  messageKey?: string;
   workspaceFileLinks?: WorkspaceFileLinkPort;
 }
 

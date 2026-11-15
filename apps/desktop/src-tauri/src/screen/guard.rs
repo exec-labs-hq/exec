@@ -7,7 +7,7 @@
 //! notes who is on screen before the picture is taken and checks that again before the text is
 //! handed back, so a window that changes in between cannot slip through.
 
-use super::frames::{DisplayRect, Frame};
+use super::display_rect::DisplayRect;
 use super::picture::{is_usable, RenderedImage};
 use super::reading::{describe, Element, FrontApp, Rect, TextLine};
 use crate::context::focused_app::FocusedApp;
@@ -74,7 +74,7 @@ pub trait ScreenPort {
     fn scene(&self) -> Scene;
     /// Capture the display under the pointer and read its words. The picture is handed back, not kept.
     #[allow(clippy::type_complexity)]
-    fn read_words(&self) -> Result<(u32, DisplayRect, Vec<TextLine>, Self::Picture), String>;
+    fn read_words(&self) -> Result<(DisplayRect, Vec<TextLine>, Self::Picture), String>;
     /// Paint over `masks` (pixels of the output), then encode the picture bounded in size. `secure`
     /// are the same fields in display points; an implementation must mask before encoding.
     fn render(
@@ -87,7 +87,6 @@ pub trait ScreenPort {
 }
 
 pub struct Reading {
-    pub frame: Frame,
     pub text: String,
     /// The display as a bounded picture with every known password field painted over.
     pub image: RenderedImage,
@@ -147,11 +146,7 @@ fn check_scene(before: &Scene, after: &Scene) -> Result<(), String> {
 }
 
 /// Look at the screen, or say why not. Nothing is returned unless every check passed.
-pub fn look(
-    port: &impl ScreenPort,
-    own_pid: i32,
-    register: impl FnOnce(u32, DisplayRect) -> Frame,
-) -> Result<Reading, String> {
+pub fn look(port: &impl ScreenPort, own_pid: i32) -> Result<Reading, String> {
     if !port.accessibility_trusted() {
         return Err(NEEDS_ACCESSIBILITY.to_owned());
     }
@@ -177,7 +172,7 @@ pub fn look(
     } else {
         Vec::new()
     };
-    let (display_id, display, lines, picture) = port.read_words()?;
+    let (display, lines, picture) = port.read_words()?;
     let after = port.scene();
     check_scene(&before, &after)?;
     let is_exec = after.front.as_ref().is_some_and(|a| a.pid == own_pid);
@@ -198,13 +193,12 @@ pub fn look(
         return Err(PRIVATE_SCREEN.to_owned());
     }
     let image = port.render(picture, display, &secure)?;
-    let frame = register(display_id, display);
     let name = final_scene
         .front
         .as_ref()
         .map_or("unknown", |a| a.name.as_str());
-    let text = describe(&frame, &FrontApp { name, is_exec }, &elements, &lines);
-    Ok(Reading { frame, text, image })
+    let text = describe(display, &FrontApp { name, is_exec }, &elements, &lines);
+    Ok(Reading { text, image })
 }
 
 #[cfg(test)]

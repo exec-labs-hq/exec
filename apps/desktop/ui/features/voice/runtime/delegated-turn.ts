@@ -8,6 +8,7 @@
  * How it fits: `useVoiceTranscriptDelivery` calls this when a transcript carries a delegation id.
  */
 
+import { hasLesson } from '../../intelligent-ui/public.js';
 import { isServiceError } from '../../../platform/tauri/client.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import type { DelegationUpdateKind } from '../../../platform/tauri/voice.js';
@@ -51,6 +52,10 @@ export interface DelegatedTurn {
   /** Sends the request into the conversation. Rejects if it cannot. */
   submit: () => Promise<void>;
   report: Report;
+  /** The agent has begun writing a lesson. Called once, so the Console can be brought to it. */
+  onLesson?: () => void;
+  /** Called once with the authoring turn id once `submit` has started the turn. */
+  onTurn?: (turnId: string) => void;
   now?: () => number;
   deadlineMs?: number;
 }
@@ -59,12 +64,14 @@ export async function runDelegatedTurn({
   sessionId,
   submit,
   report,
+  onLesson,
+  onTurn,
   now = Date.now,
   deadlineMs = TURN_DEADLINE_MS,
 }: DelegatedTurn): Promise<void> {
   let settle: (end: TurnEnd) => void = () => undefined;
   const ended = new Promise<TurnEnd>((resolve) => { settle = resolve; });
-  let stream: { outputText: () => string; stopListening: () => void } | null = null;
+  let stream: { outputText: () => string; markSubmitted: () => void; stopListening: () => void } | null = null;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let armed = false;
   // Restarted by every step the agent reports; stopped while it waits for the person.
@@ -95,6 +102,13 @@ export async function runDelegatedTurn({
     report('say', decision.kind === 'approval_request' ? NEEDS_APPROVAL : NEEDS_ANSWER);
   };
 
+  let announced = false;
+  const onText = (text: string): void => {
+    if (announced || !hasLesson(text)) return;
+    announced = true;
+    onLesson?.();
+  };
+
   // Listen before sending, so the first events of the turn cannot be missed.
   stream = await listenForAgentTurn(
     sessionId,
@@ -102,6 +116,9 @@ export async function runDelegatedTurn({
     (message) => ({ kind: 'failed', message }),
     onProgress,
     onDecision,
+    undefined,
+    onLesson ? onText : undefined,
+    { gateBeforeSubmit: true, onTurn },
   ).catch(() => null);
   if (!stream) {
     report('failed', COULDNT_START);
@@ -109,6 +126,7 @@ export async function runDelegatedTurn({
   }
   try {
     await submit();
+    stream.markSubmitted();
     armed = true;
     arm();
     const end = await ended;

@@ -26,10 +26,8 @@ describe('voice event payloads match the exact Rust shapes', () => {
     })).not.toThrow();
   });
 
-  test('voice:lesson_aborted is a known event carrying exactly a callId', () => {
-    expect(() => validateEventPayload('voice:lesson_aborted', { callId: 'c1' })).not.toThrow();
-    expect(() => validateEventPayload('voice:lesson_aborted', {})).toThrow();
-    expect(() => validateEventPayload('voice:lesson_aborted', { callId: 'c1', extra: 1 })).toThrow();
-    expect(() => validateEventPayload('voice:lesson_aborted', { callId: 3 })).toThrow();
+  test('the retired lesson events are no longer known', () => {
+    expect(() => validateEventPayload('voice:lesson_aborted', { callId: 'c1' })).toThrow();
+    expect(() => validateEventPayload('voice:lesson_step', { callId: 'c1', index: 0, title: null, step: '{}' })).toThrow();
   });
 });

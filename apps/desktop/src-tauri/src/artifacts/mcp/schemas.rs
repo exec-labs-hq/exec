@@ -63,8 +63,8 @@ pub fn descriptors() -> Vec<ToolDescriptor> {
                             "title": { "type": "string", "description": "Title for the new artifact." },
                             "kind": {
                                 "type": "string",
-                                "enum": ["artifact", "explanation"],
-                                "description": "Default 'artifact'. An 'explanation' is a lesson: write its steps to board.json, and each write is validated."
+                                "enum": ["artifact"],
+                                "description": "Always 'artifact', which is also the default. A lesson is not an artifact: write it in your reply as an interactive view."
                             }
                         },
                         "required": ["title"],

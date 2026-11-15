@@ -11,6 +11,8 @@ interface UseComposerExternalRequestsOptions {
   activeConversationId: string | null;
   captureMode: boolean;
   disabled: boolean;
+  /** Typed text or attachments are waiting in the draft. */
+  hasDraft: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   isWorking: boolean;
   onSendFailureHandled?: (id: number) => void;
@@ -27,6 +29,7 @@ export function useComposerExternalRequests({
   activeConversationId,
   captureMode,
   disabled,
+  hasDraft,
   inputRef,
   isWorking,
   onSendFailureHandled,
@@ -42,7 +45,7 @@ export function useComposerExternalRequests({
     if (!submitRequest || submitRequest.id === handledSubmitRequestRef.current) return;
     handledSubmitRequestRef.current = submitRequest.id;
     onSubmitRequestHandled?.(submitRequest.id);
-    const canSend = !disabled && !isWorking && !captureMode;
+    const canSend = !disabled && !isWorking && !captureMode && !(submitRequest.keepDraft && hasDraft);
     if (!canSend) {
       setText((current) => current.trim() ? current : submitRequest.text);
       inputRef.current?.focus();

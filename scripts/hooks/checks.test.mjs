@@ -58,6 +58,7 @@ test('staged files select only the services they belong to', () => {
   assert.ok(ids(['apps/desktop/src-tauri/Cargo.lock']).includes('desktop-rust-clippy'));
   assert.ok(ids(['packages/studio/packages/core/src/a.ts']).includes('desktop-typecheck'));
   assert.ok(ids(['packages/core/src/harness-host/protocol.ts']).includes('desktop-typecheck'));
+  assert.ok(ids(['packages/core/src/exec-ui/resolve.ts']).includes('desktop-typecheck'));
 });
 
 test('a deleted Rust file still triggers its checks', () => {

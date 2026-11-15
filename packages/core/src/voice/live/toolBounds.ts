@@ -2,10 +2,10 @@
  * Hard limits on what the delegate model may stream or ask for in one go.
  *
  * Why: function arguments arrive piece by piece from outside, so nothing about their size, count
- * or number of steps can be trusted. Each limit is checked before the data is kept or handed on.
+ * or number can be trusted. Each limit is checked before the data is kept or handed on.
  * How it fits: `ToolCalls` owns one `ArgBudget` and asks it before it keeps any piece.
  *
- * Plain English: a lesson may be long, but not long enough to fill the computer's memory.
+ * Plain English: a call may be long, but not long enough to fill the computer's memory.
  */
 
 /** Argument bytes one call may write. */
@@ -14,8 +14,6 @@ export const MAX_CALL_ARG_BYTES = 256 * 1024;
 export const MAX_TOTAL_ARG_BYTES = 768 * 1024;
 /** Calls that may be mid-write at once. */
 export const MAX_OPEN_STREAMS = 16;
-/** Steps one lesson may hand on. */
-export const MAX_LESSON_STEPS = 40;
 /** Calls one run may have answered; the rest get a short failure. */
 export const MAX_BATCH_CALLS = 32;
 /** Unfinished delegations retained at once, including those missing their end event. */

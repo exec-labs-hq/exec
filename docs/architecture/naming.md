@@ -62,14 +62,9 @@ The Tauri `rename_all = "snake_case"` attribute handles conversion.
 | `companion_menu` | `companionMenu` | The floating pill makes its window taller or shorter for its destination, agent or model menu |
 | `companion_menu_side` | `companionMenuSide` | The floating pill asks which side of itself a menu would open on, before it makes room |
 | `voice_narrate` | `narrateLine` | Ask the voice to say one lesson line word for word |
-| `teach_begin` | `teachBegin` | The Console lets the agent in one conversation teach for the request just delivered |
-| `teach_stop` | `teachStop` | The person stopped the lesson |
-| `teach_end` | `teachEnd` | The request is over: take the permission back |
-| `teach_present` | `teachPresent` | Draw one validated step over the screen |
-| `teach_fade` | `teachFade` | Fade everything drawn |
+| `screen_grant_begin` | `screenGrantBegin` | The Console lets the agent in one conversation look at the screen for the request just delivered |
+| `screen_grant_end` | `screenGrantEnd` | The request is over: take the permission to look back |
 | `voice_tool_result` | `voiceToolResult` | Answer a function the voice model called (`voice:tool_call`) |
-| `teach_submit_step` | `teachSubmitStep` | Add one step of a lesson the voice wrote; validated like an agent's step |
-| `teach_finish` | `teachFinish` | The voice finished writing a lesson |
 | `usage_outbox_next` | - | Core operation: the next batch of usage waiting for the cloud |
 | `usage_outbox_settle` | - | Core operation: mark a batch synced, or retire it when the cloud proved it can never accept it |
 

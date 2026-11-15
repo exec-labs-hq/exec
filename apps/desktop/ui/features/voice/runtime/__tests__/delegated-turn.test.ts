@@ -143,3 +143,102 @@ test('if the event stream cannot be opened the request is not sent and the perso
   expect(submit).not.toHaveBeenCalled();
   expect(reports[0]![0]).toBe('failed');
 });
+
+const delta = (text: string, itemId = 'm'): Event => ({ kind: 'message_delta', itemId, text }) as Event;
+
+test('the Console is told once, as soon as the agent begins a lesson, even when the words arrive in pieces', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(delta('Sure, here you go.\n\n```exec-'));
+  emit(delta('ui\n<les'));
+  expect(onLesson).not.toHaveBeenCalled();
+  emit(delta('son title="T">'));
+  expect(onLesson).toHaveBeenCalledOnce();
+  emit(delta('<scene say="One."></scene>'));
+  emit(reply('Sure.\n\n```exec-ui\n<lesson title="T"></lesson>\n```'));
+  emit(turn('completed'));
+  await done;
+  expect(onLesson).toHaveBeenCalledOnce();
+});
+
+test('a lesson is noticed in a later message of the turn, not only the first', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(reply('Let me think about how to show that.'));
+  emit(delta('```exec-ui\n<lesson title="T">', 'second'));
+  expect(onLesson).toHaveBeenCalledOnce();
+  emit(turn('completed'));
+  await done;
+});
+
+test('an ordinary answer, a view that is not a lesson, or the word lesson in prose never opens anything', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(delta('That is a <lesson> tag in html.'));
+  emit(delta('```exec-ui\n<card title="Plan"></card>\n```', 'other'));
+  emit(reply('Done.'));
+  emit(turn('completed'));
+  await done;
+  expect(onLesson).not.toHaveBeenCalled();
+});
+
+test('discussing exec-ui and <lesson> in prose, foreign fences, or prefix tags never opens the Console, while <Lesson> does', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(delta('In `exec-ui`, use `<lesson title="T">` to teach.', 'prose'));
+  emit(delta('````markdown\n```exec-ui\n<lesson title="Example"></lesson>\n```\n````', 'example'));
+  emit(delta('```exec-ui\n<lessonnote title="Note"></lessonnote>\n```', 'prefix'));
+  expect(onLesson).not.toHaveBeenCalled();
+  emit(delta('```exec-ui\n<Lesson title="Real">', 'real'));
+  expect(onLesson).toHaveBeenCalledOnce();
+  emit(turn('completed'));
+  await done;
+});
+
+test('reads v2 assistant.message item_upsert without message_completed and never double-counts streamed deltas (B4)', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+
+  const fullLesson = 'Here is why.\n\n```exec-ui\n<lesson title="Ice"><scene say="Ice crystals spread out."><text>Less dense</text></scene></lesson>\n```\n\nWant another example?';
+  // Working reservation with empty text is ignored, then v2 item_upsert arrives without message_delta.
+  emit({
+    kind: 'item_upsert',
+    canonicalKey: 'message/m1',
+    nativeItemId: 'm1',
+    revision: 0,
+    semanticType: 'assistant.message',
+    normalizedStatus: 'working',
+    blocks: [],
+  } as unknown as Event);
+  emit({
+    kind: 'item_upsert',
+    canonicalKey: 'message/m1',
+    nativeItemId: 'm1',
+    revision: 1,
+    semanticType: 'assistant.message',
+    normalizedStatus: 'succeeded',
+    blocks: [{ contentModelVersion: 1, blockKey: 'b0', ordinal: 0, revision: 1, semanticType: 'assistant.text', complete: true, storage: { kind: 'inline_text', text: fullLesson } }],
+  } as unknown as Event);
+  expect(onLesson).toHaveBeenCalledOnce();
+
+  // Second message in the same turn streams deltas AND finishes with durable v2 item_upsert: must not double-count.
+  emit(delta('Final ', 'm2'));
+  emit(delta('summary.', 'm2'));
+  emit({
+    kind: 'item_upsert',
+    canonicalKey: 'message/m2',
+    nativeItemId: 'm2',
+    revision: 1,
+    semanticType: 'assistant.message',
+    normalizedStatus: 'succeeded',
+    blocks: [{ contentModelVersion: 1, blockKey: 'b0', ordinal: 0, revision: 1, semanticType: 'assistant.text', complete: true, storage: { kind: 'inline_text', text: 'Final summary.' } }],
+  } as unknown as Event);
+  emit(turn('completed'));
+  await done;
+  expect(reports).toEqual([['done', 'Final summary.']]);
+});

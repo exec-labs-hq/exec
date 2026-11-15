@@ -33,6 +33,7 @@ export class TurnActivity {
   private micOpen = false;
   private vadSpeaking = false;
   private last = false;
+  private utterance = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private cueTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -47,6 +48,7 @@ export class TurnActivity {
 
   /** The person is speaking now: a held push-to-talk key, or hands-free voice the detector heard. */
   get talking(): boolean { return this.personTalking; }
+  get speechEpoch(): number { return this.utterance; }
 
   /** A turn that carried speech was handed to the service. */
   turnSubmitted(): void {
@@ -82,6 +84,7 @@ export class TurnActivity {
 
   /** The microphone opened for a new turn. */
   openTurn(pushToTalk: boolean): void {
+    this.utterance += 1;
     this.micOpen = true;
     this.pushToTalk = pushToTalk;
     this.turnVoiced = false;
@@ -105,7 +108,10 @@ export class TurnActivity {
 
   /** A forwarded frame, by loudness. Quieter than speech is silence or room noise. */
   observe(level: number): void {
-    if (level >= VOICED_RMS) this.turnVoiced = true;
+    if (level >= VOICED_RMS) {
+      if (!this.turnVoiced) this.utterance += 1;
+      this.turnVoiced = true;
+    }
   }
 
   /** A turn counts as submitted only if forwarded audio carried a voice and the line has not failed. */
@@ -117,6 +123,7 @@ export class TurnActivity {
 
   /** Hands-free speech detected or ended: the person is talking, which is listening, not thinking. */
   setVadSpeaking(speaking: boolean): void {
+    if (speaking && !this.vadSpeaking) this.utterance += 1;
     this.vadSpeaking = speaking;
     this.syncTalking();
   }
@@ -135,6 +142,7 @@ export class TurnActivity {
 
   /** The call is over or restarting: nothing is pending any more. */
   reset(): void {
+    this.utterance += 1;
     this.turnPending = false;
     this.tasks = 0;
     this.tools = 0;

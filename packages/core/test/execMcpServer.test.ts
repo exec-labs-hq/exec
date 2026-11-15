@@ -158,10 +158,27 @@ test('steering names the exec server and forbids other browsers', () => {
   assert.match(instructions, /capacity is reached/);
 });
 
+test('steering also teaches the interactive views, and canvas sessions do not get it', () => {
+  const instructions = browserToolDeveloperInstructions(server);
+  assert.match(instructions, /## Interactive views/);
+  assert.match(instructions, /```exec-ui/);
+  assert.match(instructions, /action="send"/);
+  assert.doesNotMatch(browserToolDeveloperInstructions({ ...server, canvasOnly: true }), /Interactive views/);
+});
+
 test('the steering preamble is added once, before the user text', () => {
   const preambled = browserPromptPreamble('Inspect the webpage', server, false);
   assert.match(preambled, /^## Exec built-in browser/);
   assert.match(preambled, /Inspect the webpage$/);
   assert.equal(browserPromptPreamble('Inspect the webpage', server, true), 'Inspect the webpage');
   assert.equal(browserPromptPreamble('Inspect the webpage', undefined, false), 'Inspect the webpage');
+});
+
+test('voice-request guidance matches Turn 1 prompts where browserPromptPreamble precedes the voice brief', () => {
+  const turn1VoicePrompt = browserPromptPreamble('[Voice request. Reply naturally.]\n\nTeach me tides', server, false);
+  assert.equal(turn1VoicePrompt.startsWith('[Voice request'), false);
+  assert.equal(turn1VoicePrompt.includes('[Voice request.'), true);
+  const instructions = browserToolDeveloperInstructions(server);
+  assert.doesNotMatch(instructions, /starts with "\[Voice request/);
+  assert.match(instructions, /\[Voice request\./);
 });

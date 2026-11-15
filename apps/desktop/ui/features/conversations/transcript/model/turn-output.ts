@@ -24,10 +24,25 @@ export class TurnOutput {
     }
   }
 
+  /** Current text of a message still being written when an adapter sends snapshots instead of deltas. */
+  snapshot(itemId: string, text: string): void {
+    const had = this.streaming.has(itemId);
+    this.streaming.set(itemId, text);
+    if (!had && this.streaming.size > MAX_OPEN_MESSAGES) {
+      const oldest = this.streaming.keys().next().value;
+      if (oldest !== undefined) this.streaming.delete(oldest);
+    }
+  }
+
   /** A whole message. It is the reply from now on, and its streamed words are no longer needed. */
   completed(itemId: string, text: string): void {
     this.reply = text;
     this.streaming.delete(itemId);
+  }
+
+  /** Words of one message still being written, so far. */
+  itemText(itemId: string): string {
+    return this.streaming.get(itemId) ?? '';
   }
 
   /** The newest completed message, or else the newest words still streaming, or nothing. */

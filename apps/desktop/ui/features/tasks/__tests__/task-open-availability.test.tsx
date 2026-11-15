@@ -27,7 +27,7 @@ async function mount() {
   } as unknown as TaskRuntimeStatePort;
   const navigation = {
     confirmLeave: vi.fn(async () => true), navigate: vi.fn(), navigateAfterLeaveConfirmed: vi.fn(),
-    captureNavigation: () => ({ current: () => true }), setActiveThreadId: vi.fn(), setRouteDirect: vi.fn(),
+    captureNavigation: () => ({ current: () => true }), setActiveThreadId: vi.fn(),
   };
   let runtime!: ReturnType<typeof useTaskRuntime>;
   const root = createRoot(document.createElement('div'));
@@ -47,6 +47,6 @@ test('a listed task opens and a missing one is reported unavailable, so a caller
   try {
     await expect(view.open('task-a')).resolves.toBe('opened');
     await expect(view.open('task-gone')).resolves.toBe('unavailable');
-    expect(view.navigation.setRouteDirect).toHaveBeenCalledTimes(1);
+    expect(view.navigation.navigateAfterLeaveConfirmed).toHaveBeenCalledTimes(1);
   } finally { await act(async () => view.root.unmount()); }
 });

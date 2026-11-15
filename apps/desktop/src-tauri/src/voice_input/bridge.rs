@@ -23,6 +23,7 @@ use super::call_record::{self, CallRecorder};
 use super::protocol::host;
 use super::protocol::*;
 use super::runtime_paths::resolve_voice_input_launch;
+use super::shutdown::{kill_process_tree, wait_or_kill_child};
 use super::{talk_cues, task_status};
 
 #[path = "auth_admission.rs"]
@@ -392,7 +393,18 @@ impl VoiceInputBridge {
         self.shared.write_priority(&host::stop_speaking())
     }
 
+    pub fn has_live_call(&self) -> bool {
+        if self.shared.inner.lock().unwrap().call_id.is_some() {
+            return true;
+        }
+        !matches!(
+            self.shared.state_tx.borrow().state,
+            SessionState::Idle | SessionState::Error
+        )
+    }
+
     pub async fn end_session(&self) -> WriteAcceptance {
+        crate::screen_grant::clear_all(&self.shared.app);
         self.shared.inner.lock().unwrap().mode = None;
         // Hang up as well as stop listening, so a call that is merely up does not linger.
         let hang_up = self.shared.cancel_call(&host::end_call());
@@ -426,26 +438,14 @@ impl VoiceInputBridge {
             }
             inner.shutting_down = true;
         }
+        crate::screen_grant::clear_all(&self.shared.app);
         self.shared.write_priority(&host::shutdown());
         self.shared.writer.begin_close();
         if !self.shared.writer.wait_closed(SHUTDOWN_GRACE) {
             eprintln!("[voice-input] writer did not close within {SHUTDOWN_GRACE:?}");
         }
-        let Some(mut child) = self.shared.child.lock().unwrap().take() else {
-            return;
-        };
-        let deadline = Instant::now() + SHUTDOWN_GRACE;
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(50))
-                }
-                Ok(None) | Err(_) => {
-                    kill_process_tree(&mut child);
-                    break;
-                }
-            }
+        if let Some(child) = self.shared.child.lock().unwrap().take() {
+            wait_or_kill_child(child, SHUTDOWN_GRACE);
         }
     }
 }
@@ -494,15 +494,6 @@ fn forward_diagnostics(stderr: std::process::ChildStderr) {
             }
         }
     });
-}
-
-fn kill_process_tree(child: &mut Child) {
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[derive(Default)]
@@ -613,6 +604,7 @@ fn reader_main(
                 shared.records.record(call_record::started(&message));
             }
             VoiceInputToHost::RealtimeSessionEndedMessage(message) => {
+                crate::screen_grant::clear_all(&shared.app);
                 shared
                     .inner
                     .lock()
@@ -631,9 +623,7 @@ fn reader_main(
             }
             message @ (VoiceInputToHost::RealtimeTranscriptMessage(_)
             | VoiceInputToHost::NarrationMessage(_)
-            | VoiceInputToHost::ToolCallMessage(_)
-            | VoiceInputToHost::LessonStepMessage(_)
-            | VoiceInputToHost::LessonAbortedMessage(_)) => {
+            | VoiceInputToHost::ToolCallMessage(_)) => {
                 if let Some((event, payload)) = live_events::event(message) {
                     let _ = shared.app.emit_to("console", event, payload);
                 }
@@ -706,6 +696,9 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
         reader.last_error.clone_from(&message.error);
     }
     let (state, mode) = session_for(message.state, message.hands_free);
+    if matches!(state, SessionState::Idle | SessionState::Error) {
+        crate::screen_grant::clear_all(&shared.app);
+    }
     let was_hands_free = shared.state_tx.borrow().mode == Some(Mode::HandsFree);
     talk_cues::hands_free_changed(was_hands_free, mode == Some(Mode::HandsFree));
     shared.broadcast(
@@ -720,6 +713,7 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
 }
 
 fn emit_voice_runtime_failure(app: &AppHandle) {
+    crate::screen_grant::clear_all(app);
     let _ = app.emit("exec:voice-input-runtime-failed", ());
 }
 

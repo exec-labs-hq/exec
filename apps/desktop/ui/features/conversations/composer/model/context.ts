@@ -25,6 +25,11 @@ import { PASTED_TEXT_ATTACHMENT_NAME, type PromptPastedTextAttachment } from '..
 export interface ComposerSubmitRequest {
   id: number;
   text: string;
+  /**
+   * Send only when no draft is waiting. A send clears the draft, so a request the person did not type
+   * (a button in the transcript) must not cost them a half-written message; the draft stays and is focused.
+   */
+  keepDraft?: boolean;
 }
 
 /**

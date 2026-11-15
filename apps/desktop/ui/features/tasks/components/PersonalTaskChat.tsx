@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribeArtifactChanges } from '../../artifacts/runtime/artifact-changes.js';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
-import { ThreadAssistantMessage, TranscriptViewport, parseMessageAttachments, useHarnessThreadView } from '../../conversations/transcript/public.js';
+import { ThreadAssistantMessage, TranscriptViewport, liveTailMessageKey, parseMessageAttachments, surfaceBottomInset, useHarnessThreadView } from '../../conversations/transcript/public.js';
+import { IntelligentUiHostContext } from '../../intelligent-ui/public.js';
 import { personalOverview } from '../model/personal-overview.js';
 import { collectPersonalResults } from '../model/personal-result-collect.js';
 import { personalStopCopy } from '../model/personal-stop-copy.js';
@@ -20,6 +21,18 @@ const EMPTY_DECISIONS = new Map();
 
 /** The personal surface consumes a projection, never a developer transcript renderer. */
 export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
+  // An archived task cannot take a new message, so the views in it cannot send one.
+  const send = props.initialSnapshot?.readOnly === true ? undefined : props.onSendMessage;
+  const { conversationId } = props;
+  const host = useMemo(() => ({ send, conversationId }), [send, conversationId]);
+  return (
+    <IntelligentUiHostContext.Provider value={host}>
+      <PersonalTaskSurface {...props} />
+    </IntelligentUiHostContext.Provider>
+  );
+}
+
+function PersonalTaskSurface(props: LiveTaskChatProps): React.JSX.Element {
   const readOnly = props.initialSnapshot?.readOnly === true;
   const view = useHarnessThreadView(props);
   const run = useRunForParent(props.conversationId);
@@ -69,7 +82,7 @@ export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
       {run && !readOnly && <PersonalQuestionSource key={run.runId} run={run} onChange={setQuestions} />}
       <TranscriptViewport
         scrollRef={view.liveTail.scrollRef} onScroll={view.liveTail.onScroll}
-        scrollPaddingBottom={props.bottomInset} scrollPaddingRight={props.rightInset} resumeState={props.resumeState}
+        scrollPaddingBottom={surfaceBottomInset(props.bottomInset ?? 0)} scrollPaddingRight={props.rightInset} resumeState={props.resumeState}
         onStartNewChat={props.onStartNewChat} onCompose={readOnly ? undefined : props.onCompose}
         error={view.error} conversationUnavailable={view.conversationUnavailable} onRetryLoad={view.retryLoad}
         initialLoading={view.initialLoading} hasTranscriptContent={content.length > 0 || tails.length > 0}
@@ -93,7 +106,7 @@ export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
             copy={stop.dialog ? personalStopCopy(stop.dialog.preview, stop.dialog.title) : undefined}
             onCancel={stop.cancel} onConfirm={() => { void stop.confirm(); }} />
         </>}
-        liveTailContent={<>{tails.map((tail) => <ThreadAssistantMessage key={tail.itemId} content={tail.text} streaming />)}</>}
+        liveTailContent={<>{tails.map((tail) => <ThreadAssistantMessage key={tail.itemId} content={tail.text} streaming messageKey={liveTailMessageKey(tail)} />)}</>}
       />
     </>
   );

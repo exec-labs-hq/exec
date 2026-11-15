@@ -47,9 +47,9 @@ export class LineAligner {
     this.started = false;
   }
 
-  /** The queued line became known after `follow`. */
-  queue(next: string): void {
-    this.expected = [...this.expected.slice(0, this.currentLength), ...words(next)];
+  /** Set or clear the queued line after `follow`. */
+  queue(next: string | null): void {
+    this.expected = [...this.expected.slice(0, this.currentLength), ...(next === null ? [] : words(next))];
   }
 
   /**

@@ -1,18 +1,35 @@
 import type { Report } from './delegated-turn.js';
 
-/** The part of the lesson player a spoken request needs. */
+/** The part of the lesson voice a spoken request needs. */
 export interface TeachingPort {
-  /**
-   * Let the agent in this conversation, or a lesson under this grant key, teach for the request
-   * being sent. A voice-written lesson also names the conversation that owns it.
-   */
-  begin(key: string, ownerConversationId?: string | null): Promise<void>;
-  /** Resolves when nothing is being taught or spoken for the conversation. */
+  /** A spoken request (`requestId`) was handed to `conversationId`. */
+  begin(conversationId: string, requestId: string): Promise<void>;
+  /** Authorizes lessons authored by `turnId` during `requestId`. */
+  allowTurn?(conversationId: string, requestId: string, turnId: string): void;
+  /** Notes that `requestId` produced a `<lesson>`, so `settled` waits boundedly for it to mount. */
+  expectLesson?(conversationId: string, requestId: string): void;
+  /** Winds up lessons of `turnId` once its turn ends so nothing further is awaited. */
+  closeTurn?(conversationId: string, turnId: string): void;
+  /** Resolves when no lesson of the conversation is being spoken. */
   settled(conversationId: string): Promise<void>;
-  /** The turn is over: wind the lesson up and take the permission back. */
-  finish(conversationId: string): Promise<void>;
-  /** Cut only the lesson under this key short, right now. Absent in simple doubles: `finish` stands in. */
-  abort?(key: string): Promise<void>;
+  /** Releases `requestId` once its reports have been flushed. */
+  finish(conversationId: string, requestId: string): Promise<void>;
+}
+
+/** Bounded wait for the Console to open a lesson's conversation (well below the 45s IPC watchdog). */
+export const LESSON_OPEN_WAIT_MS = 5_000;
+
+export async function waitForLessonOpen(
+  open: () => void | Promise<unknown>,
+  timeoutMs: number = LESSON_OPEN_WAIT_MS,
+): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = setTimeout(resolve, timeoutMs);
+  try {
+    await Promise.race([Promise.resolve().then(open).then(() => undefined, () => undefined), promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

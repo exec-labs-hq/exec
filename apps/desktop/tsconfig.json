@@ -118,6 +118,12 @@
       ],
       "@exec-studio/dom-css/jsx-dev-runtime": [
         "../../packages/studio/packages/dom-css/src/import/jsx/dev-runtime.ts"
+      ],
+      "@exec-core/exec-ui": [
+        "../../packages/core/src/exec-ui/index.ts"
+      ],
+      "@exec-core/exec-ui/*": [
+        "../../packages/core/src/exec-ui/*"
       ]
     }
   },

@@ -10,6 +10,7 @@
  */
 
 import type { SessionTargetRequest } from '../../conversations/session-target-public.js';
+import { hasIntelligentUi, withoutViews } from '../../intelligent-ui/public.js';
 import {
   NO_AGENT_READY,
   noWorktreeSentence,
@@ -22,7 +23,7 @@ import {
 } from '../model/destination.js';
 import { withBrief } from '../model/brief.js';
 import { runDelegatedTurn, type Report } from './delegated-turn.js';
-import { holdWhileTeaching, type TeachingPort } from './teaching-hold.js';
+import { holdWhileTeaching, LESSON_OPEN_WAIT_MS, waitForLessonOpen, type TeachingPort } from './teaching-hold.js';
 import { admitTerminalVoiceRequest, type TerminalVoicePorts } from './terminal-voice-admission.js';
 import { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
 export { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
@@ -211,12 +212,23 @@ export function inOrder(
 export interface AdmittedTurn {
   admit: () => Promise<VoiceAdmission>;
   report: Report;
-  /** When present, the agent may teach for this request, and reports wait for a lesson to finish. */
+  /** When present, a lesson written in reply is spoken, and reports wait for it to be heard. */
   teaching?: TeachingPort;
+  /** The agent began writing a lesson in this conversation, so the person should be shown it. */
+  onLesson?: (conversationId: string) => void | Promise<unknown>;
+  openWaitMs?: number;
 }
 
+/** Said when a reply was all picture: the views cannot be read aloud, but the person can be pointed to them. */
+export const ON_SCREEN = "It's on your screen.";
+
+/** Reports that can be said: the interactive views in a result are for the screen, so only its words are spoken. */
+const speakable = (report: Report): Report => (kind, text) => (
+  report(kind, kind === 'done' && hasIntelligentUi(text) ? withoutViews(text) || ON_SCREEN : text)
+);
+
 /** Prepares the conversation, then follows the turn. A request that cannot start is said plainly. */
-export async function runAdmittedTurn({ admit, report, teaching }: AdmittedTurn): Promise<void> {
+export async function runAdmittedTurn({ admit, report, teaching, onLesson, openWaitMs = LESSON_OPEN_WAIT_MS }: AdmittedTurn): Promise<void> {
   let admission: VoiceAdmission;
   try {
     admission = await admit();
@@ -234,17 +246,54 @@ export async function runAdmittedTurn({ admit, report, teaching }: AdmittedTurn)
     return;
   }
   const { sessionId, submit } = admission;
+  const said = speakable(report);
+  let lessonOpen: Promise<void> | null = null;
+  const openLesson = onLesson ? () => { lessonOpen ??= waitForLessonOpen(() => onLesson(sessionId), openWaitMs); } : undefined;
   if (!teaching) {
-    await runDelegatedTurn({ sessionId, submit, report });
+    await runDelegatedTurn({ sessionId, submit, report: said, onLesson: openLesson });
     return;
   }
-  // If teaching cannot be set up the request still runs, as plain work.
-  const granted = await teaching.begin(sessionId).then(() => true, () => false);
-  const held = holdWhileTeaching(report, teaching, sessionId);
+  const requestId = crypto.randomUUID();
+  let authoredTurnId: string | null = null;
+  // If a lesson cannot be set up the request still runs, as plain work.
+  const granted = await teaching.begin(sessionId, requestId).then(() => true, () => false);
+  let lessonExpected = false;
+  const lesson = onLesson
+    ? () => {
+        if (!lessonExpected) {
+          lessonExpected = true;
+          if (granted) teaching.expectLesson?.(sessionId, requestId);
+        }
+        openLesson?.();
+      }
+    : undefined;
+  const held = holdWhileTeaching(
+    said,
+    { settled: async (id) => { if (lessonOpen) await lessonOpen; await teaching.settled(id); } },
+    sessionId,
+  );
+  const onTurn = (turnId: string): void => {
+    authoredTurnId = turnId;
+    if (granted) teaching.allowTurn?.(sessionId, requestId, turnId);
+  };
+  const turnReport: Report = (kind, text) => {
+    // The turn is over, so no scene is still to come: let this turn's lesson wind up without revoking other requests.
+    if ((kind === 'done' || kind === 'failed') && authoredTurnId !== null) {
+      teaching.closeTurn?.(sessionId, authoredTurnId);
+    }
+    held.report(kind, text);
+  };
   try {
-    await runDelegatedTurn({ sessionId, submit, report: granted ? held.report : report });
+    await runDelegatedTurn({
+      sessionId,
+      submit,
+      report: granted ? turnReport : said,
+      onLesson: lesson,
+      onTurn: granted ? onTurn : undefined,
+    });
   } finally {
+    if (lessonOpen) await lessonOpen;
     await held.flush();
-    if (granted) await teaching.finish(sessionId).catch(() => undefined);
+    if (granted) await teaching.finish(sessionId, requestId).catch(() => undefined);
   }
 }
