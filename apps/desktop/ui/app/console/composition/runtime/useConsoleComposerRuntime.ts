@@ -70,7 +70,7 @@ export function useConsoleComposerRuntime({
     setActiveTaskConversationId: root.taskRuntimeState.setActiveTaskConversationId,
     setActiveThreadId: workspace.setActiveThreadId,
     setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,
-    setRouteDirect: root.setRouteDirect,
+    setRouteDirect: shell.navigateAfterLeaveConfirmed,
     setTaskWorkspaceError: root.taskRuntimeState.setTaskWorkspaceError,
     taskPendingReadyRef: root.taskPendingReadyRef,
   });
