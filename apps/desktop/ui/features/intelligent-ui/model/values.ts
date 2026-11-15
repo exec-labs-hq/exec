@@ -2,6 +2,15 @@ import type { UiValue } from './types.js';
 
 /** Raised for anything the view language refuses to evaluate. The caller drops the one element involved. */
 export class UiExprError extends Error {}
+/** Raised when a view exhausts its shared AST-node and loop step budget. */
+export class UiStepLimitError extends Error {}
+/** Single cap for string values, formatted display output, and text props (matches MAX_EXPRESSION_LENGTH = 2,000; max observed in DB corpus is 224). */
+export const MAX_TEXT_PROP = 2_000;
+
+export function boundedText(value: string): string {
+  if (value.length > MAX_TEXT_PROP) throw new UiExprError('Text is too long');
+  return value;
+}
 
 const isObject = (value: UiValue | undefined): value is { [key: string]: UiValue } =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -15,12 +24,55 @@ export function truthy(value: UiValue | undefined): boolean {
 }
 
 /** Text a value is shown as. Numbers drop float noise, so `0.1 + 0.2` reads `0.3`. */
-export function display(value: UiValue | undefined): string {
+function scalarDisplay(value: UiValue | undefined): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? String(Math.round(value * 1e10) / 1e10) : '-';
   if (typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return value.map(display).join(', ');
   return '';
+}
+
+function appendArrayDisplay(items: readonly UiValue[], out: { text: string; truncated: boolean }): void {
+  for (let i = 0; i < items.length; i += 1) {
+    if (i > 0) {
+      if (out.text.length + 2 > MAX_TEXT_PROP) {
+        out.text += ', '.slice(0, MAX_TEXT_PROP - out.text.length);
+        out.truncated = true;
+        return;
+      }
+      out.text += ', ';
+    }
+    const item = items[i];
+    if (Array.isArray(item)) {
+      appendArrayDisplay(item, out);
+      if (out.truncated) return;
+    } else {
+      const piece = scalarDisplay(item);
+      if (out.text.length + piece.length > MAX_TEXT_PROP) {
+        out.text += piece.slice(0, MAX_TEXT_PROP - out.text.length);
+        out.truncated = true;
+        return;
+      }
+      out.text += piece;
+    }
+  }
+}
+
+export function display(value: UiValue | undefined): string {
+  if (!Array.isArray(value)) {
+    const text = scalarDisplay(value);
+    return text.length <= MAX_TEXT_PROP ? text : text.slice(0, MAX_TEXT_PROP);
+  }
+  const out = { text: '', truncated: false };
+  appendArrayDisplay(value, out);
+  return out.text;
+}
+
+export function checkedDisplay(value: UiValue | undefined): string {
+  if (!Array.isArray(value)) return boundedText(scalarDisplay(value));
+  const out = { text: '', truncated: false };
+  appendArrayDisplay(value, out);
+  if (out.truncated) throw new UiExprError('Text is too long');
+  return out.text;
 }
 
 /** Member access that can only reach own data: array and string length, array index, own object keys. */

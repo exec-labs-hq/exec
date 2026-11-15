@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { evaluate } from '../model/expression-eval.js';
 import { MAX_EXPRESSION_LENGTH, parseExpression } from '../model/expression-parse.js';
 import type { UiValue } from '../model/types.js';
+import { MAX_TEXT_PROP, display } from '../model/values.js';
 
 const run = (source: string, scope: Record<string, UiValue> = {}): UiValue => evaluate(parseExpression(source), scope);
 
@@ -89,6 +90,12 @@ describe('expressions', () => {
     expect(() => parseExpression(`${'('.repeat(100)}1${')'.repeat(100)}`)).toThrow(/too deeply/);
     expect(() => parseExpression(`${'['.repeat(100)}${']'.repeat(100)}`)).toThrow(/too deeply/);
     expect(run('len(range(999999))')).toBe(1000);
+    expect(() => run('a + b', { a: 'x'.repeat(1_200), b: 'y'.repeat(900) })).toThrow(/too long/);
+    expect(() => run('join(range(900), "...")')).toThrow(/too long/);
+    let shared: UiValue = [1, 2, 3, 4];
+    for (let i = 0; i < 10; i += 1) shared = [shared, shared, shared, shared];
+    expect(display(shared).length).toBe(MAX_TEXT_PROP);
+    expect(() => evaluate(parseExpression('1 + 2 + 3 + 4'), {}, { steps: 3 })).toThrow();
   });
 
   test('reject malformed input', () => {

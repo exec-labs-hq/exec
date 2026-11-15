@@ -1,5 +1,5 @@
 import type { UiValue } from './types.js';
-import { UiExprError, display, isList, readProperty, truthy } from './values.js';
+import { MAX_TEXT_PROP, UiExprError, boundedText, checkedDisplay, display, isList, readProperty, truthy } from './values.js';
 
 type Builtin = (...args: UiValue[]) => UiValue;
 
@@ -72,7 +72,16 @@ export const BUILTINS: Readonly<Record<string, Builtin>> = Object.assign(Object.
     const count = Math.min(MAX_RANGE, Math.max(0, Math.ceil(to - from)));
     return Array.from({ length: count }, (_, index) => from + index);
   },
-  join: (items: UiValue, separator: UiValue) => list(items, 'join').map(display).join(typeof separator === 'string' ? separator : ', '),
+  join: (items: UiValue, separator: UiValue) => {
+    const sep = typeof separator === 'string' ? boundedText(separator) : ', ';
+    let out = '';
+    for (const [i, item] of list(items, 'join').entries()) {
+      const piece = (i > 0 ? sep : '') + checkedDisplay(item);
+      if (out.length + piece.length > MAX_TEXT_PROP) throw new UiExprError('Text is too long');
+      out += piece;
+    }
+    return out;
+  },
   includes: (haystack: UiValue, needle: UiValue) => (
     typeof haystack === 'string' ? haystack.includes(display(needle)) : list(haystack, 'includes').includes(needle)
   ),
@@ -81,8 +90,8 @@ export const BUILTINS: Readonly<Record<string, Builtin>> = Object.assign(Object.
   filterBy: (rows: UiValue, key: UiValue, value: UiValue) => (
     list(rows, 'filterBy').filter((row) => (value === undefined ? truthy(readProperty(row, display(key))) : readProperty(row, display(key)) === value))
   ),
-  upper: (x: UiValue) => display(x).toUpperCase(),
-  lower: (x: UiValue) => display(x).toLowerCase(),
+  upper: (x: UiValue) => boundedText(checkedDisplay(x).toUpperCase()),
+  lower: (x: UiValue) => boundedText(checkedDisplay(x).toLowerCase()),
   fixed: (x: UiValue, d: UiValue) => num(x, 'fixed').toFixed(digits(d, 2)),
   number: (x: UiValue, d: UiValue) => formatNumber(num(x, 'number'), { maximumFractionDigits: digits(d, 2) }),
   money: (x: UiValue, currency: UiValue, d: UiValue) => {

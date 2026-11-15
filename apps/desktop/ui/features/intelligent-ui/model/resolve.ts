@@ -1,13 +1,13 @@
 import { CATALOG, isUiTag, type PropKind, type TagSpec, type UiTag } from './catalog.js';
-import { evaluate, extendScope, type Scope } from './expression-eval.js';
+import { evaluate, extendScope, type EvalBudget, type Scope } from './expression-eval.js';
 import type { Attr, Diagnostic, UiDocument, UiNode, UiValue } from './types.js';
-import { display, isList, truthy } from './values.js';
+import { MAX_TEXT_PROP, UiStepLimitError, checkedDisplay, isList, truthy } from './values.js';
 
 const MAX_ELEMENTS = 1_500;
+/** Shared AST-node and loop step budget: 16 steps per allowed element (60 KiB benchmark uses ~3,100; caps empty nested loops in <2 ms). */
+const MAX_STEPS = MAX_ELEMENTS * 16;
 const MAX_EACH_ITEMS = 200;
 const MAX_ARRAY_PROP = 500;
-const MAX_TEXT_PROP = 2_000;
-
 /** One element the renderer draws: a catalog tag, props that passed the catalog, and resolved children. */
 export interface ViewElement {
   key: string;
@@ -23,7 +23,7 @@ export interface ResolvedView {
   diagnostics: Diagnostic[];
 }
 
-interface Context {
+interface Context extends EvalBudget {
   state: Scope;
   diagnostics: Diagnostic[];
   budget: number;
@@ -34,7 +34,9 @@ type Values = Record<string, UiValue>;
 /** Runs one piece of model-written logic. Whatever it throws costs that one element, never the view. */
 function attempt<T>(ctx: Context, action: () => T): T | undefined {
   try { return action(); } catch (error) {
-    ctx.diagnostics.push({ message: error instanceof Error ? error.message : 'Invalid expression' });
+    if (!(error instanceof UiStepLimitError)) {
+      ctx.diagnostics.push({ message: error instanceof Error ? error.message : 'Invalid expression' });
+    }
     return undefined;
   }
 }
@@ -43,11 +45,17 @@ function attempt<T>(ctx: Context, action: () => T): T | undefined {
 export function initialState(doc: UiDocument): { values: Values; diagnostics: Diagnostic[] } {
   const values: Values = {};
   const diagnostics: Diagnostic[] = [];
+  const budget: EvalBudget = { steps: MAX_STEPS };
   for (const { name, init } of doc.states) {
-    try { values[name] = evaluate(init, values); } catch (error) {
-      diagnostics.push({ message: `Could not start ${name}: ${error instanceof Error ? error.message : 'invalid value'}` });
+    if (budget.steps <= 0) break;
+    budget.steps -= 1;
+    try { values[name] = evaluate(init, values, budget); } catch (error) {
+      if (!(error instanceof UiStepLimitError)) {
+        diagnostics.push({ message: `Could not start ${name}: ${error instanceof Error ? error.message : 'invalid value'}` });
+      }
     }
   }
+  if (budget.steps <= 0) diagnostics.push({ message: 'View is too large' });
   return { values, diagnostics };
 }
 
@@ -66,7 +74,7 @@ export function mergeState(initial: Values, overrides: Values): Values {
 function coerce(kind: PropKind, value: UiValue): UiValue | undefined {
   if (typeof kind === 'object') return typeof value === 'string' && kind.oneOf.includes(value) ? value : undefined;
   switch (kind) {
-    case 'string': return value === null || typeof value === 'object' ? undefined : display(value).slice(0, MAX_TEXT_PROP);
+    case 'string': return value === null || typeof value === 'object' ? undefined : checkedDisplay(value);
     case 'number': {
       const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
       return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
@@ -95,11 +103,16 @@ function resolveProps(tag: UiTag, attrs: readonly Attr[], scope: Scope, ctx: Con
       props.value = ctx.state[name]!;
       continue;
     }
-    const raw = attempt(ctx, () => (attr.value.kind === 'str' ? attr.value.value : attr.value.kind === 'flag' ? true : evaluate(attr.value.expr, scope)));
+    const raw = attempt(ctx, () => (attr.value.kind === 'str' ? attr.value.value : attr.value.kind === 'flag' ? true : evaluate(attr.value.expr, scope, ctx)));
     if (raw === undefined) continue;
-    const value = coerce(kind, raw);
-    if (value === undefined) ctx.diagnostics.push({ message: `${tag} ${attr.name} is not valid` });
-    else props[attr.name] = value;
+    let invalid = false;
+    const value = attempt(ctx, () => {
+      const coerced = coerce(kind, raw);
+      if (coerced === undefined) invalid = true;
+      return coerced;
+    });
+    if (invalid) ctx.diagnostics.push({ message: `${tag} ${attr.name} is not valid` });
+    else if (value !== undefined) props[attr.name] = value;
   }
   const missing = (spec.required ?? []).find((name) => !Object.hasOwn(props, name));
   if (missing) { ctx.diagnostics.push({ message: `${tag} needs ${missing}` }); return null; }
@@ -112,17 +125,29 @@ const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim();
 function inlineText(nodes: readonly UiNode[], scope: Scope, ctx: Context): string {
   let out = '';
   let local = scope;
+  let overflowed = false;
+  const pushText = (piece: string): void => {
+    if (!piece || overflowed) return;
+    out = `${out}${piece}`.replace(/\s+/g, ' ');
+    if (out.trim().length > MAX_TEXT_PROP) {
+      out = out.trim().slice(0, MAX_TEXT_PROP);
+      overflowed = true;
+    }
+  };
   for (const node of nodes) {
-    if (node.type === 'text') out += node.value;
-    else if (node.type === 'expr') out += display(attempt(ctx, () => evaluate(node.expr, local)));
+    if (ctx.steps <= 0 || overflowed) break;
+    ctx.steps -= 1;
+    if (node.type === 'text') pushText(node.value);
+    else if (node.type === 'expr') pushText(attempt(ctx, () => checkedDisplay(evaluate(node.expr, local, ctx))) ?? '');
     else if (node.type === 'let') {
-      const value = attempt(ctx, () => evaluate(node.expr, local));
+      const value = attempt(ctx, () => evaluate(node.expr, local, ctx));
       if (value !== undefined) local = extendScope(local, node.name, value);
     } else if (node.type === 'if') {
-      const branch = node.branches.find((candidate) => attempt(ctx, () => truthy(evaluate(candidate.test, local))));
-      if (branch) out += inlineText(branch.children, local, ctx);
+      const branch = node.branches.find((candidate) => attempt(ctx, () => truthy(evaluate(candidate.test, local, ctx))));
+      if (branch) pushText(inlineText(branch.children, local, ctx));
     } else ctx.diagnostics.push({ message: 'Only text can go inside a text element' });
   }
+  if (overflowed) ctx.diagnostics.push({ message: 'Text is too long' });
   return collapse(out);
 }
 
@@ -153,34 +178,39 @@ function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx:
     if (content) emit({ key: `${path}/${runAt}`, tag: 'text', props: { content }, children: [], closed: true });
     run = [];
   };
-  nodes.forEach((node, index) => {
-    if (ctx.budget <= 0) return;
+  for (let index = 0; index < nodes.length; index += 1) {
+    if (ctx.budget <= 0 || ctx.steps <= 0) break;
+    ctx.steps -= 1;
+    const node = nodes[index]!;
     const at = `${path}/${index}`;
     if (node.type === 'text' || node.type === 'expr') {
       if (run.length === 0) runAt = index;
       run.push(node);
-      return;
+      continue;
     }
     flush();
     if (node.type === 'let') {
-      const value = attempt(ctx, () => evaluate(node.expr, local));
+      const value = attempt(ctx, () => evaluate(node.expr, local, ctx));
       if (value !== undefined) local = extendScope(local, node.name, value);
     } else if (node.type === 'element') emit(resolveElement(node, local, at, ctx));
     else if (node.type === 'if') {
-      const branchAt = node.branches.findIndex((branch) => attempt(ctx, () => truthy(evaluate(branch.test, local))));
+      const branchAt = node.branches.findIndex((branch) => attempt(ctx, () => truthy(evaluate(branch.test, local, ctx))));
       const branch = node.branches[branchAt];
       if (branch) out.push(...resolveNodes(branch.children, local, `${at}i${branchAt}`, ctx));
     } else {
-      const list = attempt(ctx, () => evaluate(node.list, local));
-      if (list === undefined) return;
-      if (!isList(list)) { ctx.diagnostics.push({ message: '{#each} needs a list' }); return; }
-      list.slice(0, MAX_EACH_ITEMS).forEach((item, position) => {
-        let inner = extendScope(local, node.item, item);
+      const list = attempt(ctx, () => evaluate(node.list, local, ctx));
+      if (list === undefined) continue;
+      if (!isList(list)) { ctx.diagnostics.push({ message: '{#each} needs a list' }); continue; }
+      const items = list.slice(0, MAX_EACH_ITEMS);
+      for (let position = 0; position < items.length; position += 1) {
+        if (ctx.budget <= 0 || ctx.steps <= 0) break;
+        ctx.steps -= 1;
+        let inner = extendScope(local, node.item, items[position]!);
         if (node.index) inner = extendScope(inner, node.index, position);
         out.push(...resolveNodes(node.children, inner, `${at}e${position}`, ctx));
-      });
+      }
     }
-  });
+  }
   flush();
   return out;
 }
@@ -190,8 +220,8 @@ function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx:
  * expression are settled here, so rendering stays a plain map from a checked element to a component.
  */
 export function resolveView(doc: UiDocument, state: Values): ResolvedView {
-  const ctx: Context = { state, diagnostics: [...doc.diagnostics], budget: MAX_ELEMENTS };
+  const ctx: Context = { state, diagnostics: [...doc.diagnostics], budget: MAX_ELEMENTS, steps: MAX_STEPS };
   const elements = resolveNodes(doc.nodes, state, '', ctx);
-  if (ctx.budget <= 0) ctx.diagnostics.push({ message: 'View is too large' });
+  if (ctx.budget <= 0 || ctx.steps <= 0) ctx.diagnostics.push({ message: 'View is too large' });
   return { elements, diagnostics: ctx.diagnostics };
 }

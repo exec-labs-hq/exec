@@ -63,6 +63,21 @@ describe('resolveView', () => {
     expect(big.diagnostics.some((d) => /too large/.test(d.message))).toBe(true);
   });
 
+  test('caps string doubling, shared array display/join expansion, and zero-element loop steps with diagnostics', () => {
+    const doubled = Array.from({ length: 10 }, (_, i) => `{@let s${i + 1} = s${i} + s${i} + s${i} + s${i}}`).join('');
+    const textView = view(`{@let s0 = "aaaaaaaaaaaaaaaa"}${doubled}<text>{s10}</text><text>${'x'.repeat(2_500)}</text>`);
+    expect(textView.diagnostics.some((d) => /too long/.test(d.message))).toBe(true);
+    for (const el of textView.elements) expect(String(el.props.content ?? '').length).toBeLessThanOrEqual(2_000);
+
+    const dag = Array.from({ length: 10 }, (_, i) => `{@let a${i + 1} = [a${i}, a${i}, a${i}, a${i}]}`).join('');
+    const dagView = view(`{@let a0 = [1, 2, 3, 4]}${dag}<text>{a10}</text><stat label="J" value={join(a10, ",")}/>`);
+    expect(dagView.elements.map((el) => [el.tag, el.props.content])).toEqual([['text', '']]);
+    expect(dagView.diagnostics.filter((d) => /too long/.test(d.message)).length).toBeGreaterThanOrEqual(2);
+
+    const emptyLoops = view('{#each range(120) as a}{#each range(120) as b}{#each range(120) as c}{@let x = a + b + c}{/each}{/each}{/each}');
+    expect(emptyLoops.diagnostics.some((d) => /too large/.test(d.message))).toBe(true);
+  });
+
   test('keeps the layout stable while a later part is still being written', () => {
     const source = '{@state a = 1}<stack><text>one</text><text>two</text></stack>';
     const early = view(source.slice(0, source.indexOf('<text>two')));
