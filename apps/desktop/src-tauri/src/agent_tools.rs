@@ -140,5 +140,6 @@ impl ToolProvider for AgentTools {
         self.browser.connection_ended();
         self.computer.connection_ended();
         self.studio.connection_ended();
+        self.screen.connection_ended();
     }
 }

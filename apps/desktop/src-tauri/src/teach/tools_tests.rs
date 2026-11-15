@@ -112,3 +112,37 @@ fn screen_read_returns_the_picture_as_an_image_block_and_never_in_the_text() {
     assert!(result["structuredContent"].get("data").is_none());
     assert!(result["structuredContent"].get("frameId").is_none());
 }
+
+#[test]
+fn screen_read_rechecks_the_grant_after_capture_and_discards_pixels_and_text_when_revoked() {
+    use crate::screen::picture::RenderedImage;
+    use std::cell::Cell;
+
+    let valid = Cell::new(true);
+    let outcome = run_guarded_capture(
+        || {
+            if valid.get() {
+                Ok(())
+            } else {
+                Err(refused(Refusal::NotGranted))
+            }
+        },
+        || {
+            // Simulate hangup / teach_end / reload revoking the grant while ScreenCaptureKit ran.
+            valid.set(false);
+            Ok(Reading {
+                text: "Sensitive OCR text".into(),
+                image: RenderedImage {
+                    mime_type: "image/png".into(),
+                    data: "U0VDUkVU".into(),
+                    width: 100,
+                    height: 100,
+                },
+            })
+        },
+    );
+    let err = outcome.expect_err("revoked grant must discard captured pixels and OCR");
+    assert_eq!(err.code, ErrorCode::NotAllowed);
+    assert!(!err.message.contains("Sensitive"));
+    assert!(!err.message.contains("U0VDUkVU"));
+}

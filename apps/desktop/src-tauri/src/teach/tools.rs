@@ -49,6 +49,10 @@ impl ScreenTools {
         tool == READ_TOOL
     }
 
+    pub fn connection_ended(&self) {
+        super::clear_all(&self.app);
+    }
+
     pub fn call_with_context(
         &self,
         context: Option<&WireToolContext>,
@@ -66,28 +70,44 @@ impl ScreenTools {
                 "The Exec app is not open. Open Exec, then try again.",
             )
         })?;
-        // The grant is checked first, so nothing is captured for a conversation that may not look,
-        // or for one whose account has since signed out.
-        let owner = state
-            .with(|grants, now| grants.require(&conversation, now))
-            .map_err(refused)?;
-        if !owner.current(&self.app) {
-            return Err(refused(Refusal::NotGranted));
-        }
+        let verify = || -> Result<(), ToolError> {
+            if !super::commands::live_call_active(&self.app) {
+                return Err(refused(Refusal::NotGranted));
+            }
+            let owner = state
+                .with(|grants, now| grants.require(&conversation, now))
+                .map_err(refused)?;
+            if !owner.current(&self.app) {
+                return Err(refused(Refusal::NotGranted));
+            }
+            crate::mcp_effect::check().map_err(|_| refused(Refusal::NotGranted))?;
+            Ok(())
+        };
         #[cfg(target_os = "macos")]
         {
-            let reading = crate::screen::read::read_screen()
-                .map_err(|message| ToolError::new(ErrorCode::ToolFailed, message))?;
-            Ok(read_output(&reading))
+            run_guarded_capture(verify, crate::screen::read::read_screen)
         }
         #[cfg(not(target_os = "macos"))]
         {
+            verify()?;
             Err(ToolError::new(
                 ErrorCode::ToolFailed,
                 "Looking at the screen is not available on this computer.",
             ))
         }
     }
+}
+
+/// Checks grant validity both before and after capture, discarding pixels and OCR text if revoked.
+pub(super) fn run_guarded_capture<V, C>(mut verify: V, capture: C) -> ToolOutcome
+where
+    V: FnMut() -> Result<(), ToolError>,
+    C: FnOnce() -> Result<Reading, String>,
+{
+    verify()?;
+    let reading = capture().map_err(|message| ToolError::new(ErrorCode::ToolFailed, message))?;
+    verify()?;
+    Ok(read_output(&reading))
 }
 
 /// The reading as text, and the picture as an MCP image block: pixels never go in the text.

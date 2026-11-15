@@ -16,3 +16,11 @@ pub mod state;
 pub mod tools;
 
 pub use state::TeachState;
+
+/// Revoke every active screen grant on lifecycle boundaries (call end, reload, MCP drop, sign-out).
+pub fn clear_all<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use tauri::Manager;
+    if let Some(state) = app.try_state::<TeachState>() {
+        state.clear_all();
+    }
+}

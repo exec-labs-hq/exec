@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import { on } from '../../../platform/tauri/events.js';
 import { teachBegin, teachEnd } from '../../../platform/tauri/teach.js';
@@ -12,6 +12,15 @@ import { lessonVoice } from './lesson-voice.js';
  * and the agent look at the screen. `progress` and `stop` are for the call pill.
  */
 export function useLessonVoice(callLive: boolean) {
+  const openLeases = useRef(new Map<string, string>());
+  const releaseOpenLeases = (): void => {
+    const active = [...openLeases.current.entries()];
+    openLeases.current.clear();
+    for (const [leaseId, conversationId] of active) {
+      void teachEnd(conversationId, leaseId).catch(() => undefined);
+    }
+  };
+
   useEffect(() => {
     const detach = lessonVoice.attach({
       narrate: (id, text) => narrateLine(id, text),
@@ -31,20 +40,25 @@ export function useLessonVoice(callLive: boolean) {
       live = false;
       unlisten?.();
       window.removeEventListener('keydown', onKey);
+      releaseOpenLeases();
       detach();
     };
   }, []);
 
   useEffect(() => {
-    if (!callLive) lessonVoice.stopAll(false);
+    if (!callLive) {
+      releaseOpenLeases();
+      lessonVoice.stopAll(false);
+    }
   }, [callLive]);
 
   const progress = useSyncExternalStore(lessonVoice.subscribe, lessonVoice.getProgress);
   const teaching = useMemo(() => ({
     // A request that cannot be allowed to look at the screen still gets its lesson spoken.
     begin: async (id: string, requestId: string) => {
+      openLeases.current.set(requestId, id);
       await lessonVoice.begin(id, requestId);
-      await teachBegin(id).catch(() => undefined);
+      await teachBegin(id, requestId).catch(() => undefined);
     },
     allowTurn: (id: string, requestId: string, turnId: string) => {
       lessonVoice.allowTurn(id, requestId, turnId);
@@ -55,7 +69,8 @@ export function useLessonVoice(callLive: boolean) {
     settled: (id: string) => lessonVoice.settled(id),
     // Looking ends with the request, not with the last sentence being heard.
     finish: async (id: string, requestId: string) => {
-      void teachEnd(id).catch(() => undefined);
+      openLeases.current.delete(requestId);
+      void teachEnd(id, requestId).catch(() => undefined);
       await lessonVoice.finish(id, requestId);
     },
   }), []);

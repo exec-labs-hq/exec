@@ -34,4 +34,9 @@ impl TeachState {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         f(&mut guard, now)
     }
+
+    /// Revoke every open screen grant immediately.
+    pub fn clear_all(&self) {
+        self.with(|grants, _| grants.clear_all());
+    }
 }

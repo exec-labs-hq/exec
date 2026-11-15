@@ -72,6 +72,7 @@ pub(super) fn run() {
             {
                 browser::release_all_tabs(webview.app_handle());
                 artifacts::page::commands::release_person_pages(webview.app_handle());
+                crate::teach::clear_all(webview.app_handle());
             }
         })
         .setup(move |app| {
