@@ -145,4 +145,24 @@ describe('LessonConductor', () => {
     conductor.stop();
     expect(listener).not.toHaveBeenCalled();
   });
+
+  test('marks state.stopped when a closed lesson finishes naturally and cleans up timed-out abort closures', async () => {
+    const { conductor, ports, say } = setup();
+    conductor.update(['First.', 'Second.'], true);
+    await flush();
+
+    await say(0, 'started');
+    await say(0, 'skipped');
+    await vi.advanceTimersByTimeAsync(1_200);
+    await flush();
+
+    await say(1, 'started');
+    await say(1, 'ended');
+    await flush();
+
+    expect(conductor.idle).toBe(true);
+    expect(conductor.getState().stopped).toBe(true);
+    expect(ports.interrupt).not.toHaveBeenCalled();
+    expect(conductor.pendingAbortCount).toBe(0);
+  });
 });

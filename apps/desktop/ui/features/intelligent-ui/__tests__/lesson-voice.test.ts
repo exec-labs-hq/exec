@@ -126,4 +126,34 @@ describe('LessonVoice', () => {
     for (let i = 1; i <= 16; i += 1) voice.conductorFor(`k:${i}#0/0`, 'c1');
     expect(first.getState().stopped).toBe(true);
   });
+
+  test('evicts an idle finished lesson ahead of an older lesson that is still speaking', async () => {
+    const voice = new LessonVoice();
+    voice.attach(ports());
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+
+    const activeOldest = voice.conductorFor('k:0#0/0', 'c1')!;
+    activeOldest.update(['Still speaking.'], false);
+    await flush();
+    voice.hear('k:0#0/0:0', 'started');
+    await flush();
+
+    const finishedIdle = voice.conductorFor('k:1#0/0', 'c1')!;
+    finishedIdle.update(['Already done.'], true);
+    await flush();
+    voice.hear('k:1#0/0:0', 'started');
+    await flush();
+    voice.hear('k:1#0/0:0', 'ended');
+    await flush();
+    expect(finishedIdle.idle).toBe(true);
+
+    for (let i = 2; i <= 16; i += 1) {
+      const c = voice.conductorFor(`k:${i}#0/0`, 'c1')!;
+      c.update([`Line ${i}.`], false);
+    }
+
+    expect(activeOldest.getState().stopped).toBe(false);
+    expect(voice.conductorFor('k:0#0/0', 'c1')).toBe(activeOldest);
+  });
 });

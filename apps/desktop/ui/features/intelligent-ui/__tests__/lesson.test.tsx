@@ -176,4 +176,28 @@ describe('Lesson with a voice', () => {
     await flush();
     expect(ports.narrate.mock.calls.filter((call) => call[0] === 'turn:item#4/0:0')).toHaveLength(1);
   });
+
+  test('hides Stop voice once the final scene finishes naturally and does not re-update the conductor on scene step renders', async () => {
+    await allowSpokenTurn('c1');
+    const twoScene = '<lesson title="T"><scene say="One."><text>Alpha</text></scene><scene say="Two."><text>Beta</text></scene></lesson>';
+    await mount(twoScene, { stateKey: 'turn:item#5', hostPort: { conversationId: 'c1' } });
+    await flush();
+    const conductor = lessonVoice.conductorFor('turn:item#5/0', 'c1')!;
+    const updateSpy = vi.spyOn(conductor, 'update');
+
+    await act(async () => { lessonVoice.hear('turn:item#5/0:0', 'started'); await flush(); });
+    expect(host.textContent).toContain('Stop voice');
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      lessonVoice.hear('turn:item#5/0:0', 'ended');
+      lessonVoice.hear('turn:item#5/0:1', 'started');
+      await flush();
+    });
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    await act(async () => { lessonVoice.hear('turn:item#5/0:1', 'ended'); await flush(); });
+    expect(host.textContent).not.toContain('Stop voice');
+    expect(ports.interrupt).not.toHaveBeenCalled();
+  });
 });

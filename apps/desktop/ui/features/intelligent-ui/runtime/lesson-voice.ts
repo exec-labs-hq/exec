@@ -16,6 +16,7 @@ interface Lesson {
   conversationId: string;
   turnId: string | null;
   conductor: LessonConductor;
+  unsubscribe: () => void;
 }
 
 interface ConversationEligibility {
@@ -86,13 +87,16 @@ export class LessonVoice {
     const state = this.conversations.get(conversationId);
     if (!turnId || !state || state.openRequests.size === 0 || !state.allowedTurns.has(turnId)) return null;
     const conductor = new LessonConductor(key, this.ports, this.lines);
-    conductor.subscribe(() => this.refresh());
-    this.lessons.set(key, { conversationId, turnId, conductor });
-    for (const [oldest, lesson] of this.lessons) {
-      if (this.lessons.size <= MAX_LESSONS) break;
-      lesson.conductor.stop();
-      this.lessons.delete(oldest);
+    const unsubscribe = conductor.subscribe(() => this.refresh());
+    this.lessons.set(key, { conversationId, turnId, conductor, unsubscribe });
+    while (this.lessons.size > MAX_LESSONS) {
+      const idleEntry = [...this.lessons.entries()].find(([, lesson]) => lesson.conductor.idle);
+      const [evictKey, evictLesson] = idleEntry ?? this.lessons.entries().next().value!;
+      evictLesson.unsubscribe();
+      evictLesson.conductor.stop(false);
+      this.lessons.delete(evictKey);
     }
+    this.refresh();
     return conductor;
   }
 

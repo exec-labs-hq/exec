@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Square } from 'lucide-react';
 
 import type { ViewElement } from '../model/resolve.js';
@@ -26,7 +26,10 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
   const { streaming, stateKey } = useBlock();
   const host = useIntelligentUiHost();
   const [manual, setManual] = useState<number | null>(null);
-  const finished = scenes.filter((scene) => scene.element.closed || !streaming).map((scene) => text(scene.element.props.say));
+  const finishedKey = JSON.stringify(
+    scenes.filter((scene) => scene.element.closed || !streaming).map((scene) => text(scene.element.props.say)),
+  );
+  const finished = useMemo(() => JSON.parse(finishedKey) as string[], [finishedKey]);
   // Told apart from another lesson in the same block by where it sits in it.
   const narration = useLessonNarration(stateKey === null ? null : `${stateKey}${id}`, host.conversationId ?? null, finished, !streaming);
 

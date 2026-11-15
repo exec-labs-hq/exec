@@ -100,10 +100,17 @@ export class LessonConductor {
     return this.stopped || (!this.playing && this.next >= this.lines.length && this.closed);
   }
 
+  /** Number of active wait guards; zero once every guard has settled or timed out. */
+  get pendingAbortCount(): number {
+    return this.aborts.size;
+  }
+
   /** Resolves when the lesson is idle. */
   settled(): Promise<void> {
     if (this.idle) return Promise.resolve();
-    return new Promise((resolve) => this.waiters.push(resolve));
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.waiters.push(resolve);
+    return promise;
   }
 
   /**
@@ -128,9 +135,10 @@ export class LessonConductor {
 
   private release(): void {
     if (!this.idle) return;
+    this.stopped = true;
     this.waiters.splice(0).forEach((resolve) => resolve());
-    // Being idle is not part of the state, but a listener that shows progress needs to hear of it.
-    this.listeners.forEach((listener) => listener());
+    if (!this.state.stopped) this.publish({ ...this.state, stopped: true });
+    else this.listeners.forEach((listener) => listener());
   }
 
   private async run(): Promise<void> {
@@ -179,16 +187,19 @@ export class LessonConductor {
 
   /** `promise`'s value, or `'timeout'` after `ms`, or `'stopped'` the moment the lesson is stopped. */
   private within<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout' | 'stopped'> {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve('timeout'), ms);
-      const abort = (): void => settle('stopped');
-      const settle = (value: T | 'stopped'): void => {
-        clearTimeout(timer);
-        this.aborts.delete(abort);
-        resolve(value);
-      };
-      void promise.then(settle);
-      this.aborts.add(abort);
-    });
+    const { promise: out, resolve } = Promise.withResolvers<T | 'timeout' | 'stopped'>();
+    let settled = false;
+    const abort = (): void => finish('stopped');
+    const finish = (value: T | 'timeout' | 'stopped'): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      this.aborts.delete(abort);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish('timeout'), ms);
+    void promise.then(finish);
+    this.aborts.add(abort);
+    return out;
   }
 }
