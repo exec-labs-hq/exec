@@ -15,8 +15,8 @@ use super::{COMPANION_LABEL, STATE_EVENT};
 /// How long the window stays up for the pill's fade out (`--duration-medium`, plus a margin), so the fade is seen to its end.
 const EXIT: Duration = Duration::from_millis(220);
 
-/// Logical size. The pill is 48 high, with 8 points of transparent inset around its hit target.
-pub(super) const WIDTH: f64 = 336.0;
+/// Logical size. Fits `Teaching 40 of 40` alongside agent, model, stop, mute, and end controls plus 8pt inset.
+pub(super) const WIDTH: f64 = 388.0;
 pub(super) const HEIGHT: f64 = 64.0;
 
 pub(super) fn area_of(monitor: &Monitor) -> Area {
@@ -153,3 +153,5 @@ pub(super) fn hide(app: &AppHandle, store: &CompanionStore) {
         });
     }
 }
+
+const _: () = assert!(WIDTH >= 384.0);
