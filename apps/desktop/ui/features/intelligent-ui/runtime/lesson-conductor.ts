@@ -12,8 +12,7 @@
  * Plain English: say the sentence, show its scene while it is said, then the next one.
  */
 
-import { MAX_LESSON_SCENES } from '../model/catalog.js';
-import { prepareSpeechText } from '../model/values.js';
+import { MAX_LESSON_SCENES, prepareSpeechText } from '@exec-core/exec-ui';
 import { deferred, type NarratedLine, type NarrationLines } from './narration-lines.js';
 
 export interface ConductorPorts {

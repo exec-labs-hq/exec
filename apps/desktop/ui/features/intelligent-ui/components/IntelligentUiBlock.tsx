@@ -1,8 +1,6 @@
 import { memo, useMemo } from 'react';
 
-import { parseMarkup } from '../model/markup-parse.js';
-import { initialState, resolveView } from '../model/resolve.js';
-import { MAX_VIEW_SOURCE } from '../model/segments.js';
+import { MAX_VIEW_SOURCE, initialState, parseMarkup, resolveView } from '@exec-core/exec-ui';
 import { SetViewValueContext } from './actions-context.js';
 import { BlockContext } from './block-context.js';
 import { useViewState } from '../runtime/useViewState.js';

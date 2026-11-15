@@ -7,11 +7,11 @@ The view is written as a fenced block with the language `exec-ui` inside the ass
 
 1. **Guidance.** `packages/core/src/harness-host/mcp/intelligentUiInstructions.ts` teaches the language.
    It rides in `browserToolDeveloperInstructions` alongside the interactive `exec` MCP tools, so tool-enabled Codex, Claude, Pi, OpenCode and ACP chat sessions receive it, while tool-less sessions (such as read-only Project Plan Mode, canvas-only sessions, and background memory workers) omit it intentionally.
-2. **Splitting.** `ThreadAssistantMessage` splits a reply into prose and `exec-ui` blocks (`model/segments.ts`).
+2. **Splitting.** `ThreadAssistantMessage` splits a reply into prose and `exec-ui` blocks (`packages/core/src/exec-ui/segments.ts`, imported as `@exec-core/exec-ui`).
    A block still being written has no closing fence and is drawn as far as it has arrived.
-3. **Parsing.** `model/markup-parse.ts` reads the markup and `model/expression-parse.ts` reads `{expressions}`.
+3. **Parsing.** `packages/core/src/exec-ui/markup-parse.ts` reads the markup and `expression-parse.ts` reads `{expressions}`.
    Both are written for half-finished input: a cut-off tag or brace is dropped, open elements stay open, nothing throws.
-4. **Resolving.** `model/resolve.ts` checks every element against `model/catalog.ts`, settles `{@let}`, `{#if}`, `{#each}` and expressions, and returns plain checked elements.
+4. **Resolving.** `packages/core/src/exec-ui/resolve.ts` checks every element against `catalog.ts`, settles `{@let}`, `{#if}`, `{#each}` and expressions, and returns plain checked elements.
 5. **Drawing.** `components/` maps each checked element to a token-styled component.
    Inputs write to view state through one context, and nothing else holds state.
 
@@ -46,7 +46,7 @@ A lesson in a typed chat is a stepper the person moves through.
 A lesson written for a spoken request is also spoken, one sentence per scene, and each scene appears when its sentence is heard.
 
 - **Elements for teaching.** `steps` and `flow` show a sequence, `graph` shows how things relate, and `reveal` hides an answer until asked.
-  `graph` places its own nodes (`model/graph-layout.ts`): nodes are ranked by the longest path from a source, ordered within each rank by their neighbours, and an edge that skips a rank is routed through a slot reserved in each rank it crosses.
+  `graph` places its own nodes (`packages/core/src/exec-ui/graph-layout.ts`): nodes are ranked by the longest path from a source, ordered within each rank by their neighbours, and an edge that skips a rank is routed through a slot reserved in each rank it crosses.
   The agent never writes a coordinate, and the same graph always lands in the same place.
 - **One clock.** `LessonConductor` (`runtime/lesson-conductor.ts`) is the only thing that decides which scene is shown while the voice speaks.
   It asks for a sentence, waits until the voice reports it audible, shows the scene, and asks for the next sentence while the current one is heard.
@@ -63,5 +63,5 @@ A lesson written for a spoken request is also spoken, one sentence per scene, an
 
 
 
-The guidance in core and the catalog, builtins and parser here must stay in step.
-`__tests__/agent-instructions.test.ts` fails when the example stops drawing, when the guidance names an element or function that does not exist, or when an element is not named.
+Both the guidance (`packages/core/src/harness-host/mcp/intelligentUiInstructions.ts`) and the pure `exec-ui` language (`packages/core/src/exec-ui/`) live in `packages/core`, while React components and voice conductors live in `apps/desktop/ui/features/intelligent-ui/`.
+`packages/core/test/execUiBoundary.test.ts` and `__tests__/agent-instructions.test.ts` fail when the example stops drawing, when the guidance names an element or function that does not exist, when an element is not named, or when `src/exec-ui/` imports host or UI dependencies.

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Square } from 'lucide-react';
 
-import type { ViewElement } from '../model/resolve.js';
+import type { ViewElement } from '@exec-core/exec-ui';
 import { peekViewState, readViewState, writeViewState } from '../model/state-store.js';
 import { encodeLessonKey } from '../runtime/lesson-voice.js';
 import { useIntelligentUiHost } from '../runtime/host.js';

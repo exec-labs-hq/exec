@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowRight } from 'lucide-react';
 
-import { isList } from '../model/values.js';
+import { isList } from '@exec-core/exec-ui';
 import { InlineText } from './InlineText.js';
 import { TONE_TEXT, tone, type Props } from './props.js';
 import { MAX_EXPLAIN_ITEMS, readItemFields } from './Steps.js';

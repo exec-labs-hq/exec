@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { layoutGraph, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, wrapLabel, type GraphLayout } from '../model/graph-layout.js';
-import type { UiValue } from '../model/types.js';
+import { MAX_GRAPH_EDGES, MAX_GRAPH_NODES, layoutGraph, wrapLabel, type GraphLayout, type UiValue } from '@exec-core/exec-ui';
 
 const layout = (nodes: UiValue, edges: UiValue = [], direction: 'row' | 'column' = 'row') => {
   const result = layoutGraph(nodes, edges, direction);

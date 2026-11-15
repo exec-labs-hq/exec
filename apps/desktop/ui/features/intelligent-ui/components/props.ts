@@ -1,5 +1,4 @@
-import type { UiValue } from '../model/types.js';
-import { display } from '../model/values.js';
+import { display, type UiValue } from '@exec-core/exec-ui';
 
 export type Props = Readonly<Record<string, UiValue>>;
 

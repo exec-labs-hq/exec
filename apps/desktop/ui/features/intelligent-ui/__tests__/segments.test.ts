@@ -1,8 +1,16 @@
 import { describe, expect, test } from 'vitest';
 
-import { parseMarkup } from '../model/markup-parse.js';
-import { initialState, resolveView, type ViewElement } from '../model/resolve.js';
-import { MAX_VIEW_SOURCE, hasIntelligentUi, hasLesson, splitMessage, withoutViews } from '../model/segments.js';
+import {
+  MAX_VIEW_SOURCE,
+  hasIntelligentUi,
+  hasLesson,
+  initialState,
+  parseMarkup,
+  resolveView,
+  splitMessage,
+  withoutViews,
+  type ViewElement,
+} from '@exec-core/exec-ui';
 
 describe('splitMessage', () => {
   test('leaves a message without a view as one prose segment', () => {

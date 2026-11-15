@@ -1,6 +1,6 @@
 import { useId } from 'react';
 
-import { layoutGraph } from '../model/graph-layout.js';
+import { layoutGraph } from '@exec-core/exec-ui';
 import { useInCard } from './surface-context.js';
 import { oneOf, tone, type Props, type Tone } from './props.js';
 

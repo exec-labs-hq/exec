@@ -1,7 +1,6 @@
 import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 
-import type { UiValue } from '../model/types.js';
-import { asRecord, display, isList, readProperty } from '../model/values.js';
+import { asRecord, display, isList, readProperty, type UiValue } from '@exec-core/exec-ui';
 import { useSetViewValue } from './actions-context.js';
 import { numberOr, text, type Props } from './props.js';
 

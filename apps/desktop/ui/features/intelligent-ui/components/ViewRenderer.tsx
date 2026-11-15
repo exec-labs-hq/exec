@@ -1,7 +1,6 @@
 import { ActionButton } from './ActionButton.js';
 import { Chart } from './Chart.js';
-import { MAX_LESSON_SCENES } from '../model/catalog.js';
-import type { ViewElement } from '../model/resolve.js';
+import { MAX_LESSON_SCENES, type ViewElement } from '@exec-core/exec-ui';
 import { DataTable, Progress, Stat } from './data.js';
 import { Flow } from './Flow.js';
 import { Reveal } from './Reveal.js';

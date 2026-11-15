@@ -1,5 +1,4 @@
-import type { UiValue } from '../model/types.js';
-import { asRecord, display, isList, readProperty } from '../model/values.js';
+import { asRecord, display, isList, readProperty, type UiValue } from '@exec-core/exec-ui';
 import { TONE_TEXT, numberOr, text, tone, type Props } from './props.js';
 
 const MAX_COLUMNS = 12;

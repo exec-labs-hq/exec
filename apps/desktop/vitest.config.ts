@@ -10,7 +10,7 @@ export default defineConfig(environment => mergeConfig(
   viteConfig(environment),
   defineConfig({
     root: desktopRoot,
-    server: { fs: { allow: [desktopRoot, ...browserPackages.map(name =>
+    server: { fs: { allow: [desktopRoot, fileURLToPath(new URL('../../packages/core/src/exec-ui/', import.meta.url)), ...browserPackages.map(name =>
       fileURLToPath(new URL(`../../packages/studio/packages/${name}/`, import.meta.url)))] } },
     // Tests discover their own imports; Console HTML is not a test entry.
     optimizeDeps: { entries: [] },

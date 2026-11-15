@@ -2,11 +2,11 @@ import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import type * as SegmentsModule from '../model/segments.js';
+import type * as SegmentsModule from '@exec-core/exec-ui/segments.js';
 
 const counts = vi.hoisted(() => ({ splitCalls: 0 }));
 vi.mock('../../../platform/tauri/window.js', () => ({ openExternalUrl: vi.fn() }));
-vi.mock('../model/segments.js', async (importOriginal) => {
+vi.mock('@exec-core/exec-ui/segments.js', async (importOriginal) => {
   const actual = await importOriginal<typeof SegmentsModule>();
   return {
     ...actual,

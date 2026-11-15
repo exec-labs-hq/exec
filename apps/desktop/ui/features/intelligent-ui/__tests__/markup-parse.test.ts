@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { parseMarkup } from '../model/markup-parse.js';
-import type { UiNode } from '../model/types.js';
+import { parseMarkup, type UiNode } from '@exec-core/exec-ui';
 
 const elements = (nodes: readonly UiNode[]): Array<Extract<UiNode, { type: 'element' }>> => nodes.filter((node): node is Extract<UiNode, { type: 'element' }> => node.type === 'element');
 const tags = (nodes: readonly UiNode[]): string[] => elements(nodes).map((node) => node.tag);

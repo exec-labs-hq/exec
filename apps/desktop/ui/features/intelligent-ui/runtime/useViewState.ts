@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { mergeState } from '../model/resolve.js';
+import { mergeState, type UiValue } from '@exec-core/exec-ui';
 import { peekViewState, readViewState, writeViewState } from '../model/state-store.js';
-import type { UiValue } from '../model/types.js';
 
 type Values = Record<string, UiValue>;
 

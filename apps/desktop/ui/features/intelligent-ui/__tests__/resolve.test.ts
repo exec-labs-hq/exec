@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { axisTicks, buildChart } from '../model/chart.js';
-import { parseMarkup } from '../model/markup-parse.js';
-import { initialState, mergeState, resolveView, type ViewElement } from '../model/resolve.js';
+import { axisTicks, buildChart, initialState, mergeState, parseMarkup, resolveView, type ViewElement } from '@exec-core/exec-ui';
 
 const view = (source: string, overrides: Record<string, string | number | boolean | string[]> = {}) => {
   const doc = parseMarkup(source);

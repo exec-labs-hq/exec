@@ -45,6 +45,34 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-explicit-any': 'error' },
   },
 
+  // Pure declarative view language shared with the browser renderer: zero Node, DOM, React, or host imports.
+  {
+    files: ['src/exec-ui/**'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                'node:*',
+                'fs', 'path', 'os', 'crypto', 'child_process', 'http', 'https', 'net', 'stream', 'url', 'util', 'worker_threads',
+                'react', 'react/*', 'react-dom', 'react-dom/*', '@tauri-apps/*',
+                '../harness-host/*', '../harness-host/**',
+                '../voice/*', '../voice/**',
+                '../voice-input/*', '../voice-input/**',
+                '../diagnostics/*', '../diagnostics/**',
+                '../protocol/*', '../protocol/**',
+              ],
+              message: 'src/exec-ui must stay a pure, zero-dependency language module shared by Core and Desktop.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // Node CLI scripts in scripts/*.mjs run in Node.js (process, console, timers, URL).
   {
     files: ['scripts/**/*.mjs'],

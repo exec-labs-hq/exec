@@ -3,12 +3,17 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 import { intelligentUiDeveloperInstructions } from '../../../../../../packages/core/src/harness-host/mcp/intelligentUiInstructions.js';
-import { BUILTINS } from '../model/builtins.js';
-import { CATALOG, MAX_LESSON_SCENES, MAX_SCENE_SAY_CHARS } from '../model/catalog.js';
+import {
+  BUILTINS,
+  CATALOG,
+  MAX_LESSON_SCENES,
+  MAX_SCENE_SAY_CHARS,
+  initialState,
+  parseMarkup,
+  resolveView,
+  splitMessage,
+} from '@exec-core/exec-ui';
 import { MAX_SCENES } from '../runtime/lesson-conductor.js';
-import { parseMarkup } from '../model/markup-parse.js';
-import { initialState, resolveView } from '../model/resolve.js';
-import { splitMessage } from '../model/segments.js';
 
 /** The guidance the agent receives lives in core; the language it describes lives here. They must not drift. */
 const text = intelligentUiDeveloperInstructions();

@@ -1,5 +1,4 @@
-import type { UiValue } from '../model/types.js';
-import { asRecord, isList, readProperty } from '../model/values.js';
+import { asRecord, isList, readProperty, type UiValue } from '@exec-core/exec-ui';
 import { InlineText } from './InlineText.js';
 import { text, type Props } from './props.js';
 

@@ -1,9 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 
-import { evaluate } from '../model/expression-eval.js';
-import { MAX_EXPRESSION_LENGTH, parseExpression } from '../model/expression-parse.js';
-import type { UiValue } from '../model/types.js';
-import { MAX_TEXT_PROP, display } from '../model/values.js';
+import { MAX_EXPRESSION_LENGTH, MAX_TEXT_PROP, display, evaluate, parseExpression, type UiValue } from '@exec-core/exec-ui';
 
 const run = (source: string, scope: Record<string, UiValue> = {}): UiValue => evaluate(parseExpression(source), scope);
 

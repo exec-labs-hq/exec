@@ -1,5 +1,4 @@
-import type { UiValue } from './types.js';
-import { plainObject } from './values.js';
+import { plainObject, type UiValue } from '@exec-core/exec-ui';
 
 const MAX_VIEWS = 100;
 const MAX_STATE_KEYS = 64;

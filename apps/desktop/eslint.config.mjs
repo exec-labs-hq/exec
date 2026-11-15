@@ -35,4 +35,34 @@ export default tseslint.config(
       'preserve-caught-error': 'off',
     },
   },
+  {
+    files: ['ui/**/*.{ts,tsx}'],
+    ignores: ['ui/**/__tests__/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/packages/core/src/harness-host/**',
+                '!**/packages/core/src/harness-host/deadlines.js',
+                '**/packages/core/src/voice-input/**',
+                '!**/packages/core/src/voice-input/talkKeys.js',
+                '**/packages/core/src/voice/**',
+                '!**/packages/core/src/voice/characters.js',
+                '**/packages/core/src/diagnostics/**',
+              ],
+              allowTypeImports: true,
+              message: 'Desktop UI may only import type declarations (or reviewed pure constants) from privileged Core hosts; shared runtime code must live in @exec-core/exec-ui or exec-protocol.',
+            },
+            {
+              group: ['**/packages/core/src/exec-ui/**'],
+              message: 'Import the shared exec-ui language through @exec-core/exec-ui rather than relative cross-package paths.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

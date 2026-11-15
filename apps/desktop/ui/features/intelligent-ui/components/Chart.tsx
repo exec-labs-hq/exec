@@ -1,5 +1,4 @@
-import { buildChart } from '../model/chart.js';
-import { isList } from '../model/values.js';
+import { buildChart, isList } from '@exec-core/exec-ui';
 import { useInCard } from './surface-context.js';
 import { numberOr, text, type Props } from './props.js';
 
