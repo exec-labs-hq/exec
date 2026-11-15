@@ -178,10 +178,7 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     if (projectId) return (await getRepositoryHarnessModels(projectId, harnessId)).models;
     throw new Error('No place to read models from yet.');
   }, [taskScopeId, projectId]);
-  const ownerConversationId = state.destination.kind === 'tasks'
-    ? root.taskRuntimeState.activeTaskConversationId
-    : state.destination.repositoryId === workspace.activeRepository?.id ? owner?.sessionId ?? null : null;
   const openChatAgent = owner?.harnessId ? { harnessId: owner.harnessId, modelId: owner.selectedModelId ?? null } : null;
   const tasksAgent = useMemo(() => ({ openTask: openTaskAgent, home: homeAgent }), [openTaskAgent, homeAgent]);
-  return { admit, ownerConversationId, pickAgent, loadModels, ...state, open, openChatAgent, projects, tasksAgent };
+  return { admit, pickAgent, loadModels, ...state, open, openChatAgent, projects, tasksAgent };
 }

@@ -5,7 +5,7 @@ import type { Diagnostic, Expr, IfBranch, StateDecl, UiDocument, UiNode } from '
 const MAX_DEPTH = 24;
 const MAX_NODES = 2_000;
 /** Tags that never hold children, so a missing `/>` cannot swallow the siblings after them. */
-const VOID_TAGS = new Set(['divider', 'stat', 'progress', 'table', 'chart', 'slider', 'choice', 'toggle', 'input']);
+const VOID_TAGS = new Set(['divider', 'stat', 'progress', 'table', 'chart', 'steps', 'flow', 'graph', 'slider', 'choice', 'toggle', 'input']);
 
 type ElementNode = Extract<UiNode, { type: 'element' }>;
 type IfNode = Extract<UiNode, { type: 'if' }>;
@@ -43,11 +43,14 @@ export function parseMarkup(src: string): UiDocument {
       return null;
     }
   };
+  const close = (frame: Frame | undefined): void => {
+    if (frame?.kind === 'el') frame.node.closed = true;
+  };
   /** Closes everything above the nearest open frame the test accepts. False when none is open. */
   const closeTo = (accept: (frame: Frame) => boolean): boolean => {
     const at = stack.findLastIndex(accept);
     if (at < 0) return false;
-    stack.length = at + 1;
+    stack.splice(at + 1).forEach(close);
     return true;
   };
 
@@ -80,7 +83,7 @@ export function parseMarkup(src: string): UiDocument {
       stack.push({ kind: 'each', node });
     } else if (text === '/if' || text === '/each') {
       const kind = text.slice(1);
-      if (closeTo((frame) => frame.kind === kind)) stack.pop();
+      if (closeTo((frame) => frame.kind === kind)) close(stack.pop());
     } else if (text && !'#:/@'.includes(text.charAt(0))) {
       const expr = expression(text);
       if (expr) add({ type: 'expr', expr });
@@ -102,19 +105,20 @@ export function parseMarkup(src: string): UiDocument {
       brace(src.slice(i + 1, end));
       i = end + 1;
     } else if (startsCloseTag(src, i)) {
-      const close = /^<\/([A-Za-z][\w-]*)\s*>/.exec(src.slice(i, i + 64));
-      if (!close) { if (src.indexOf('>', i) < 0) break; i = src.indexOf('>', i) + 1; continue; }
-      const name = close[1]!.toLowerCase();
-      if (closeTo((frame) => frame.kind === 'el' && frame.node.tag === name)) stack.pop();
-      i += close[0].length;
+      const end = /^<\/([A-Za-z][\w-]*)\s*>/.exec(src.slice(i, i + 64));
+      if (!end) { if (src.indexOf('>', i) < 0) break; i = src.indexOf('>', i) + 1; continue; }
+      const name = end[1]!.toLowerCase();
+      if (closeTo((frame) => frame.kind === 'el' && frame.node.tag === name)) close(stack.pop());
+      i += end[0].length;
     } else if (startsTag(src, i)) {
       const scan = scanTag(src, i, report);
       if (scan.kind === 'incomplete') break;
       if (scan.kind === 'text') { add({ type: 'text', value: '<' }); i += 1; continue; }
       if (stack.length >= MAX_DEPTH) { report({ message: 'View is nested too deeply' }); break; }
-      const node: ElementNode = { type: 'element', tag: scan.name, attrs: scan.attrs, children: [] };
+      const holdsChildren = !scan.selfClosing && !VOID_TAGS.has(scan.name);
+      const node: ElementNode = { type: 'element', tag: scan.name, attrs: scan.attrs, children: [], closed: !holdsChildren };
       add(node);
-      if (!scan.selfClosing && !VOID_TAGS.has(scan.name)) stack.push({ kind: 'el', node });
+      if (holdsChildren) stack.push({ kind: 'el', node });
       i = scan.end;
     } else {
       const end = textEnd(i);

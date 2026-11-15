@@ -6,6 +6,8 @@ export interface IntelligentUiHost {
   send?: (text: string) => void;
   /** Opens an http(s) address. The view has already checked the scheme. */
   openUrl?: (url: string) => void;
+  /** The conversation this surface shows, so a lesson in it can be spoken when a spoken request asked for it. */
+  conversationId?: string;
 }
 
 const NO_HOST: IntelligentUiHost = {};

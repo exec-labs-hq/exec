@@ -30,6 +30,11 @@ export class TurnOutput {
     this.streaming.delete(itemId);
   }
 
+  /** Words of one message still being written, so far. */
+  itemText(itemId: string): string {
+    return this.streaming.get(itemId) ?? '';
+  }
+
   /** The newest completed message, or else the newest words still streaming, or nothing. */
   text(): string {
     return this.reply ?? [...this.streaming.values()].at(-1) ?? '';

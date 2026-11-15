@@ -19,10 +19,6 @@ vi.mock('../../../../platform/tauri/events.js', () => ({
     return stop;
   }),
 }));
-vi.mock('../../../../platform/tauri/teach.js', () => ({
-  teachSubmitStep: vi.fn(async () => 0),
-  teachFinish: vi.fn(async () => 1),
-}));
 vi.mock('../../../../platform/tauri/voice.js', () => ({ voiceToolResult: vi.fn(async () => undefined) }));
 vi.mock('../../../agents/public.js', () => ({
   useReadyHarnesses: () => ({ items: [] }),
@@ -34,17 +30,12 @@ vi.mock('../../../terminal/public.js', () => ({
   launchableTerminalAgents: (items: unknown[]) => items,
 }));
 
-const teaching = {
-  begin: vi.fn(async () => undefined),
-  settled: vi.fn(async () => undefined),
-  finish: vi.fn(async () => undefined),
-};
 const screens = {
   showRoute: vi.fn(async (_route: string) => undefined),
   showLatestTask: vi.fn(() => true),
   stopRequest: vi.fn(async (): Promise<Record<string, unknown>> => ({ ok: true, stopped: 'run the tests', stillRunning: 0 })),
 };
-const options = (owner: string | null): UseVoiceToolsOptions => ({
+const options = (): UseVoiceToolsOptions => ({
   destination: TASKS_DESTINATION,
   projects: [],
   agentPick: null,
@@ -52,85 +43,30 @@ const options = (owner: string | null): UseVoiceToolsOptions => ({
   chooseAgent: vi.fn(),
   pickAgent: vi.fn(),
   loadModels: vi.fn(async () => []),
-  teaching,
-  ownerConversationId: owner,
   showRoute: screens.showRoute,
   showLatestTask: screens.showLatestTask,
   stopRequest: screens.stopRequest,
 });
 const emit = (name: string, payload: unknown): void => native.handlers.get(name)?.(payload as never);
-const step = JSON.stringify({ id: 'a', say: 'x', anchor: { type: 'board' }, ops: [] });
 const settle = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); }); };
 
-function Probe({ owner }: { owner: string | null }): null {
-  useVoiceTools(options(owner));
+function Probe(): null {
+  useVoiceTools(options());
   return null;
 }
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => { vi.clearAllMocks(); native.handlers.clear(); root = createRoot(document.createElement('div')); });
 afterEach(async () => { await act(async () => { root.unmount(); }); });
-const mount = async (owner: string | null): Promise<void> => {
-  await act(async () => { root.render(<Probe owner={owner} />); });
+const mount = async (): Promise<void> => {
+  await act(async () => { root.render(<Probe />); });
   await settle();
 };
-
-test('the owner when the first step arrives is forwarded to the grant', async () => {
-  await mount('conv-1');
-  emit('voice:lesson_step', { callId: 'c1', title: null, step });
-  await settle();
-  await mount('conv-2');
-  emit('voice:lesson_step', { callId: 'c1', title: null, step });
-  await settle();
-  expect(teaching.begin).toHaveBeenCalledWith('voice-lesson:c1', 'conv-1');
-});
-
-test('a native abort closes the grant', async () => {
-  await mount(null);
-  emit('voice:lesson_step', { callId: 'c1', title: null, step });
-  await settle();
-  emit('voice:lesson_aborted', { callId: 'c1' });
-  await settle();
-  expect(teaching.finish).toHaveBeenCalledWith('voice-lesson:c1');
-});
-
-test('unmounting closes the grant of a lesson in progress', async () => {
-  await mount(null);
-  emit('voice:lesson_step', { callId: 'c1', title: null, step });
-  await settle();
-  await act(async () => { root.unmount(); });
-  expect(teaching.finish).toHaveBeenCalledWith('voice-lesson:c1');
-  root = createRoot(document.createElement('div'));
-});
-
-test('a lesson finishing after unmount answers nothing', async () => {
-  const { teachFinish } = await import('../../../../platform/tauri/teach.js');
-  const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
-  await mount(null);
-  emit('voice:lesson_step', { callId: 'c1', title: null, step });
-  await settle();
-  emit('voice:tool_call', { callId: 'c1', name: 'explain', arguments: '{}' });
-  await settle();
-  expect(voiceToolResult).toHaveBeenCalledTimes(1);
-
-  vi.clearAllMocks();
-  let land: (n: number) => void = () => undefined;
-  vi.mocked(teachFinish).mockImplementationOnce(() => new Promise<number>((resolve) => { land = resolve; }));
-  emit('voice:lesson_step', { callId: 'c2', title: null, step });
-  await settle();
-  emit('voice:tool_call', { callId: 'c2', name: 'explain', arguments: '{}' });
-  await settle();
-  await act(async () => { root.unmount(); });
-  land(1);
-  await settle();
-  expect(voiceToolResult).not.toHaveBeenCalled();
-  root = createRoot(document.createElement('div'));
-});
 
 test('spoken options and selection include native terminal agents with a distinct terminal identity', async () => {
   const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
   const chooseAgent = vi.fn();
   function TerminalProbe() {
-    useVoiceTools({ ...options(null), destination: { kind: 'project', repositoryId: 'r', repositoryName: 'Exec' }, chooseAgent });
+    useVoiceTools({ ...options(), destination: { kind: 'project', repositoryId: 'r', repositoryName: 'Exec' }, chooseAgent });
     return null;
   }
   await act(async () => root.render(<TerminalProbe />));
@@ -143,7 +79,7 @@ test('spoken options and selection include native terminal agents with a distinc
 
 test('open shows a named screen and answers with what it shows', async () => {
   const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
-  await mount(null);
+  await mount();
   emit('voice:tool_call', { callId: 'o1', name: 'open', arguments: '{"screen":"voice_settings"}' });
   await settle();
   expect(screens.showRoute).toHaveBeenCalledWith('voice');
@@ -152,7 +88,7 @@ test('open shows a named screen and answers with what it shows', async () => {
 
 test('open says so when the screen cannot be shown or there is no task yet', async () => {
   const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
-  await mount(null);
+  await mount();
   screens.showRoute.mockRejectedValueOnce(new Error('gone'));
   emit('voice:tool_call', { callId: 'o2', name: 'open', arguments: '{"screen":"loops"}' });
   screens.showLatestTask.mockReturnValueOnce(false);
@@ -164,7 +100,7 @@ test('open says so when the screen cannot be shown or there is no task yet', asy
 
 test('stop_task answers with what the stop reported', async () => {
   const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
-  await mount(null);
+  await mount();
   emit('voice:tool_call', { callId: 's1', name: 'stop_task', arguments: '{}' });
   await settle();
   expect(screens.stopRequest).toHaveBeenCalledTimes(1);

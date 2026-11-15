@@ -93,4 +93,21 @@ describe('parseMarkup', () => {
     expect(wide.diagnostics.some((d) => /too large/.test(d.message))).toBe(true);
     expect(wide.nodes.length).toBeLessThanOrEqual(2000);
   });
+
+  test('knows which elements have been closed, so a scene still streaming in is told from a finished one', () => {
+    const doc = parseMarkup('<lesson><scene say="a"><text>x</text></scene><scene say="b"><text>y</text>');
+    const [lesson] = elements(doc.nodes);
+    const [first, second] = elements(lesson!.children);
+    expect(lesson!.closed).toBe(false);
+    expect(first!.closed).toBe(true);
+    expect(second!.closed).toBe(false);
+  });
+
+  test('an element closed by an outer closing tag, a self-closing tag or a childless tag counts as closed', () => {
+    const doc = parseMarkup('<lesson><scene say="a"><text>x</lesson><divider/><graph nodes={["a"]}><slider min={0} max={1} bind="v"/>');
+    const [lesson, divider, graph] = elements(doc.nodes);
+    const [scene] = elements(lesson!.children);
+    expect([lesson!.closed, scene!.closed, divider!.closed, graph!.closed]).toEqual([true, true, true, true]);
+    expect(elements(scene!.children)[0]!.closed).toBe(true);
+  });
 });

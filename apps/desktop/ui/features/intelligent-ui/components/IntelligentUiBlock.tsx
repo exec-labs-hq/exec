@@ -4,6 +4,7 @@ import { parseMarkup } from '../model/markup-parse.js';
 import { initialState, resolveView } from '../model/resolve.js';
 import { MAX_VIEW_SOURCE } from '../model/segments.js';
 import { SetViewValueContext } from './actions-context.js';
+import { BlockContext } from './block-context.js';
 import { useViewState } from '../runtime/useViewState.js';
 import { ViewTree } from './ViewRenderer.js';
 
@@ -36,13 +37,16 @@ export function IntelligentUiBlock({ source, streaming, stateKey }: IntelligentU
     if (streaming) return <p className="text-[12px] text-muted-foreground" role="status">Building view</p>;
     return <SourceFallback source={source} />;
   }
+  const block = useMemo(() => ({ streaming, stateKey }), [streaming, stateKey]);
   const partial = !streaming && start.diagnostics.length + view.diagnostics.length > 0;
   return (
     <SetViewValueContext.Provider value={setValue}>
-      <div role="group" aria-label="Interactive view" className="my-2 flex w-full min-w-0 flex-col gap-3">
-        <ViewTree elements={view.elements} />
-        {partial && <p className="text-[11.5px] text-muted-foreground">Part of this view could not be shown.</p>}
-      </div>
+      <BlockContext.Provider value={block}>
+        <div role="group" aria-label="Interactive view" className="my-2 flex w-full min-w-0 flex-col gap-3">
+          <ViewTree elements={view.elements} />
+          {partial && <p className="text-[11.5px] text-muted-foreground">Part of this view could not be shown.</p>}
+        </div>
+      </BlockContext.Provider>
     </SetViewValueContext.Provider>
   );
 }

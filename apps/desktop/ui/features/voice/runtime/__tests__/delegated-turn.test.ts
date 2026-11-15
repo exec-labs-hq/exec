@@ -143,3 +143,44 @@ test('if the event stream cannot be opened the request is not sent and the perso
   expect(submit).not.toHaveBeenCalled();
   expect(reports[0]![0]).toBe('failed');
 });
+
+const delta = (text: string, itemId = 'm'): Event => ({ kind: 'message_delta', itemId, text }) as Event;
+
+test('the Console is told once, as soon as the agent begins a lesson, even when the words arrive in pieces', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(delta('Sure, here you go.\n\n```exec-'));
+  emit(delta('ui\n<les'));
+  expect(onLesson).not.toHaveBeenCalled();
+  emit(delta('son title="T">'));
+  expect(onLesson).toHaveBeenCalledOnce();
+  emit(delta('<scene say="One."></scene>'));
+  emit(reply('Sure.\n\n```exec-ui\n<lesson title="T"></lesson>\n```'));
+  emit(turn('completed'));
+  await done;
+  expect(onLesson).toHaveBeenCalledOnce();
+});
+
+test('a lesson is noticed in a later message of the turn, not only the first', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(reply('Let me think about how to show that.'));
+  emit(delta('```exec-ui\n<lesson title="T">', 'second'));
+  expect(onLesson).toHaveBeenCalledOnce();
+  emit(turn('completed'));
+  await done;
+});
+
+test('an ordinary answer, a view that is not a lesson, or the word lesson in prose never opens anything', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+  emit(delta('That is a <lesson> tag in html.'));
+  emit(delta('```exec-ui\n<card title="Plan"></card>\n```', 'other'));
+  emit(reply('Done.'));
+  emit(turn('completed'));
+  await done;
+  expect(onLesson).not.toHaveBeenCalled();
+});

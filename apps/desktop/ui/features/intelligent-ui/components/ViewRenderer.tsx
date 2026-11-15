@@ -2,7 +2,10 @@ import { ActionButton } from './ActionButton.js';
 import { Chart } from './Chart.js';
 import type { ViewElement } from '../model/resolve.js';
 import { DataTable, Progress, Stat } from './data.js';
+import { Flow, Reveal, Steps } from './explain.js';
+import { Graph } from './Graph.js';
 import { Choice, Slider, TextField, Toggle } from './inputs.js';
+import { Lesson } from './Lesson.js';
 import { Card, Divider, Grid, Row, Stack } from './layout.js';
 import { Badge, Caption, Heading, Paragraph } from './typography.js';
 
@@ -23,6 +26,15 @@ function ElementView({ element }: { element: ViewElement }): React.JSX.Element |
     case 'progress': return <Progress props={props} />;
     case 'table': return <DataTable props={props} />;
     case 'chart': return <Chart props={props} />;
+    case 'steps': return <Steps props={props} />;
+    case 'flow': return <Flow props={props} />;
+    case 'graph': return <Graph props={props} />;
+    case 'reveal': return <Reveal props={props}>{children}</Reveal>;
+    case 'lesson': {
+      const scenes = element.children.filter((child) => child.tag === 'scene');
+      return <Lesson id={element.key} props={props} scenes={scenes.map((scene) => ({ element: scene, body: <ViewTree elements={scene.children} /> }))} />;
+    }
+    case 'scene': return <Stack props={props}>{children}</Stack>;
     case 'slider': return <Slider props={props} />;
     case 'choice': return <Choice props={props} />;
     case 'toggle': return <Toggle props={props} />;

@@ -1,18 +1,13 @@
 import type { Report } from './delegated-turn.js';
 
-/** The part of the lesson player a spoken request needs. */
+/** The part of the lesson voice a spoken request needs. */
 export interface TeachingPort {
-  /**
-   * Let the agent in this conversation, or a lesson under this grant key, teach for the request
-   * being sent. A voice-written lesson also names the conversation that owns it.
-   */
-  begin(key: string, ownerConversationId?: string | null): Promise<void>;
-  /** Resolves when nothing is being taught or spoken for the conversation. */
+  /** A spoken request was handed to this conversation: a lesson written in reply may be spoken. */
+  begin(conversationId: string): Promise<void>;
+  /** Resolves when no lesson of the conversation is being spoken. */
   settled(conversationId: string): Promise<void>;
-  /** The turn is over: wind the lesson up and take the permission back. */
+  /** The request is over: nothing more will be written, so a lesson winds up once it has been heard. */
   finish(conversationId: string): Promise<void>;
-  /** Cut only the lesson under this key short, right now. Absent in simple doubles: `finish` stands in. */
-  abort?(key: string): Promise<void>;
 }
 
 /**

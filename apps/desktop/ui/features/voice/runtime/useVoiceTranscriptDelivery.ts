@@ -22,8 +22,10 @@ interface UseVoiceTranscriptDeliveryOptions<Ready> {
   admit: (text: string) => Promise<VoiceAdmission>;
   composerOwnerTab: WorkspaceTab | null;
   ensureHarnessSession: (request: SessionTargetRequest) => Promise<Ready>;
-  /** Lets a spoken request be taught on screen. Without it every request is plain work. */
+  /** Lets a lesson written in reply to a spoken request be spoken. Without it every request is plain work. */
   teaching?: TeachingPort;
+  /** Brings the Console forward on the conversation a spoken request went to, once its agent has begun a lesson. */
+  onLesson?: (conversationId: string) => void;
   /** Opens the conversation a spoken request went to in the Console. */
   onOpenConversation?: (conversationId: string | null) => Promise<boolean> | boolean | void;
   setComposerSendFailure: Dispatch<SetStateAction<ComposerSendFailure | null>>;
@@ -64,6 +66,7 @@ export function useVoiceTranscriptDelivery<Ready>({
   composerOwnerTab,
   ensureHarnessSession,
   teaching,
+  onLesson,
   onOpenConversation,
   setComposerSendFailure,
   submitHarnessText,
@@ -137,6 +140,7 @@ export function useVoiceTranscriptDelivery<Ready>({
         },
         report: reportToVoice(delegationId),
         ...(teaching ? { teaching } : {}),
+        ...(onLesson ? { onLesson } : {}),
       }).finally(() => {
         running.current = running.current.filter((item) => item !== entry);
       });

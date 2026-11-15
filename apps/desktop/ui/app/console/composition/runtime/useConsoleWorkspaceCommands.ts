@@ -4,7 +4,6 @@ import {
 } from '../../../../features/conversations/public.js';
 import { useCanvasTabCommands } from '../../../../features/studio/public.js';
 import { useArtifactTabCommands } from '../../../../features/artifacts/public.js';
-import { useKeptLesson } from '../../../../features/teaching/public.js';
 import { useDelegatedWorkerTabs } from '../../../../features/orchestration/public.js';
 import {
   useBrowserTabCommands,
@@ -109,9 +108,6 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     workspaceTabsRef: workspace.workspaceTabsRef,
     onError: shell.setRepositoryFlowError,
   });
-  // A lesson the chat on screen taught opens in its own tab beside it, as it does in a Task.
-  const lessonChatId = conversation.composerOwnerTab?.kind === 'chat' ? conversation.composerOwnerTab.sessionId : null;
-  useKeptLesson(lessonChatId, (lesson) => { void artifacts.openArtifactTab(lesson.slug, lesson.artifactId, lesson.draft); });
   const { createMarkdownTab } = useMarkdownTabCommands({
     activeThread: workspace.activeThread,
     setRouteDirect: root.setRouteDirect,

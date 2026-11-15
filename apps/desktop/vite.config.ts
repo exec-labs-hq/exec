@@ -181,7 +181,6 @@ export default defineConfig(({ command }) => {
         console: consolePage,
         auth: page('auth'),
         companion: page('companion'),
-        teach: page('teach'),
       },
       output: {
         // Four pages would otherwise each bundle their own React copy (~45 kB gzip ×4).

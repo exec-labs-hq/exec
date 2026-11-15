@@ -6,6 +6,7 @@ import {
   COULDNT_START,
   inOrder,
   NO_PROJECT_OPEN,
+  ON_SCREEN,
   runAdmittedTurn,
   TASKS_LOADING,
   VoiceRefusal,
@@ -149,7 +150,7 @@ test('an admitted request is followed from the conversation that was prepared', 
   const submit = vi.fn(async () => undefined);
   const report = vi.fn();
   await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit }), report });
-  expect(turn.run).toHaveBeenCalledWith({ sessionId: 'task-1', submit, report });
+  expect(turn.run).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'task-1', submit }));
   expect(report).not.toHaveBeenCalled();
 });
 
@@ -175,7 +176,8 @@ test('a request that may be taught is granted first, its reports wait for any le
     report: (kind, text) => { sent.push(`${kind}:${text}`); order.push(`said ${kind}`); },
     teaching,
   });
-  expect(order).toEqual(['begin task-1', 'turn', 'settled', 'said progress', 'settled', 'said done', 'finish task-1']);
+  // The turn being over is told at once, so a lesson winds up; what is said still waits for it to be heard.
+  expect(order).toEqual(['begin task-1', 'turn', 'finish task-1', 'settled', 'said progress', 'settled', 'said done', 'finish task-1']);
   expect(sent).toEqual(['progress:Looking.', 'done:Explained.']);
 });
 
@@ -185,8 +187,51 @@ test('if teaching cannot be set up the request still runs as plain work, with no
   const report = vi.fn();
   const submit = vi.fn(async () => undefined);
   await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit }), report, teaching });
-  expect(turn.run).toHaveBeenCalledWith({ sessionId: 'task-1', submit, report });
+  const { report: given } = turn.run.mock.calls[0]![0] as { report: (kind: string, text: string) => void };
+  given('progress', 'Looking.');
+  expect(report).toHaveBeenCalledWith('progress', 'Looking.');
+  expect(teaching.settled).not.toHaveBeenCalled();
   expect(teaching.finish).not.toHaveBeenCalled();
+});
+
+test('a failed turn also winds a lesson up at once, so a failure is not left waiting on one still being written', async () => {
+  const order: string[] = [];
+  const teaching = teachingPort(order);
+  turn.run.mockImplementationOnce(async ({ report }: { report: (k: string, t: string) => void }) => { report('failed', 'It broke.'); });
+  await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }), report: vi.fn(), teaching });
+  expect(order.slice(0, 2)).toEqual(['begin task-1', 'finish task-1']);
+});
+
+const lessonReply = 'Here is the lesson.\n\n```exec-ui\n<lesson title="T"><scene say="One."><text>a</text></scene></lesson>\n```\n\nWant more depth?';
+
+test('a result with views is spoken as its words only, and as a pointer to the screen when it was all picture', async () => {
+  const sent: string[] = [];
+  turn.run.mockImplementationOnce(async ({ report }: { report: (k: string, t: string) => void }) => {
+    report('done', lessonReply);
+    report('done', '```exec-ui\n<lesson title="T"/>\n```');
+    report('done', 'Plain words.');
+    report('progress', '```exec-ui is a word here');
+  });
+  await runAdmittedTurn({
+    admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }),
+    report: (kind, text) => { sent.push(`${kind}:${text}`); },
+  });
+  expect(sent).toEqual([
+    'done:Here is the lesson.\n\nWant more depth?',
+    `done:${ON_SCREEN}`,
+    'done:Plain words.',
+    'progress:```exec-ui is a word here',
+  ]);
+});
+
+test('the Console is told which conversation a lesson began in, and only when it can show one', async () => {
+  const onLesson = vi.fn();
+  turn.run.mockImplementationOnce(async (turnArgs: { onLesson?: () => void }) => { turnArgs.onLesson?.(); });
+  await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }), report: vi.fn(), onLesson });
+  expect(onLesson).toHaveBeenCalledWith('task-1');
+
+  await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }), report: vi.fn() });
+  expect(turn.run.mock.calls.at(-1)![0].onLesson).toBeUndefined();
 });
 
 test('a request that cannot start never asks for teaching', async () => {
@@ -195,10 +240,9 @@ test('a request that cannot start never asks for teaching', async () => {
   expect(teaching.begin).not.toHaveBeenCalled();
 });
 
-test('the agent is told a request was spoken and may teach, and is told never to edit files to do it', () => {
+test('the agent is told a request was spoken and may teach with a lesson, and never to edit files to do it', () => {
   expect(withBrief('why is the sky blue')).toBe(`${VOICE_BRIEF}\n\nwhy is the sky blue`);
-  expect(VOICE_BRIEF).toMatch(/explain_step/);
-  expect(VOICE_BRIEF).toMatch(/screen_read/);
+  expect(VOICE_BRIEF).toMatch(/teach it with a lesson/);
   expect(VOICE_BRIEF).toMatch(/Never edit files/);
 });
 

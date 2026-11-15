@@ -11,14 +11,25 @@ import { splitMessage } from '../model/segments.js';
 const text = intelligentUiDeveloperInstructions();
 
 describe('agent instructions', () => {
-  test('the example is a view that draws cleanly', () => {
-    const view = splitMessage(text).find((segment) => segment.kind === 'view');
-    if (view?.kind !== 'view') throw new Error('The instructions carry no example view');
-    const doc = parseMarkup(view.source);
-    const start = initialState(doc);
-    const resolved = resolveView(doc, start.values);
-    expect([...doc.diagnostics, ...start.diagnostics, ...resolved.diagnostics]).toEqual([]);
-    expect(resolved.elements).toHaveLength(1);
+  test('every example is a view that draws cleanly', () => {
+    const views = splitMessage(text).flatMap((segment) => (segment.kind === 'view' ? [segment] : []));
+    expect(views).toHaveLength(2);
+    for (const view of views) {
+      const doc = parseMarkup(view.source);
+      const start = initialState(doc);
+      const resolved = resolveView(doc, start.values);
+      expect([...doc.diagnostics, ...start.diagnostics, ...resolved.diagnostics]).toEqual([]);
+      expect(resolved.elements).toHaveLength(1);
+    }
+  });
+
+  test('the example lesson is a lesson of closed scenes the conductor can speak', () => {
+    const view = splitMessage(text).flatMap((segment) => (segment.kind === 'view' ? [segment] : [])).at(1);
+    const doc = parseMarkup(view?.source ?? '');
+    const lesson = resolveView(doc, initialState(doc).values).elements[0];
+    expect(lesson?.tag).toBe('lesson');
+    expect(lesson?.children.map((scene) => [scene.tag, scene.closed])).toEqual([['scene', true], ['scene', true]]);
+    expect(lesson?.children.every((scene) => typeof scene.props.say === 'string' && scene.props.say !== '')).toBe(true);
   });
 
   test('every element the instructions name exists, and every element is named', () => {

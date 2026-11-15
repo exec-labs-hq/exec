@@ -23,7 +23,8 @@ const EMPTY_DECISIONS = new Map();
 export function PersonalTaskChat(props: LiveTaskChatProps): React.JSX.Element {
   // An archived task cannot take a new message, so the views in it cannot send one.
   const send = props.initialSnapshot?.readOnly === true ? undefined : props.onSendMessage;
-  const host = useMemo(() => ({ send }), [send]);
+  const { conversationId } = props;
+  const host = useMemo(() => ({ send, conversationId }), [send, conversationId]);
   return (
     <IntelligentUiHostContext.Provider value={host}>
       <PersonalTaskSurface {...props} />

@@ -14,9 +14,9 @@ export type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 /** Canonical durable transcript surface for every live Harness conversation. */
 export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Element {
   // Interactive views in the transcript act through this surface: they send as the person, and open links.
-  const { onSendMessage, workspaceFileLinks } = props;
+  const { onSendMessage, workspaceFileLinks, conversationId } = props;
   const openUrl = workspaceFileLinks?.openBrowserUrl;
-  const host = useMemo(() => ({ send: onSendMessage, openUrl }), [onSendMessage, openUrl]);
+  const host = useMemo(() => ({ send: onSendMessage, openUrl, conversationId }), [onSendMessage, openUrl, conversationId]);
   return (
     <IntelligentUiHostContext.Provider value={host}>
       <HarnessThreadSurface {...props} />

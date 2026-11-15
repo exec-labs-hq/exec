@@ -16,6 +16,14 @@ const closes = (line: string, marker: string): boolean => {
 
 export const hasIntelligentUi = (content: string): boolean => content.includes(INTELLIGENT_UI_FENCE);
 
+/** Whether a reply, even one still being written, has begun a lesson. */
+export const hasLesson = (content: string): boolean => hasIntelligentUi(content) && content.includes('<lesson');
+
+/** A reply with its views taken out, for a place that can only say it aloud. */
+export const withoutViews = (content: string): string => (
+  splitMessage(content).flatMap((segment) => (segment.kind === 'markdown' ? [segment.text.trim()] : [])).filter(Boolean).join('\n\n')
+);
+
 /**
  * Splits an assistant message into prose and `exec-ui` views. Other code fences pass through untouched,
  * so a message that shows the format inside a ```markdown block stays text. A view still being written

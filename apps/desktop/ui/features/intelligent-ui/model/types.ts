@@ -31,7 +31,8 @@ export type UiNode =
   | { type: 'text'; value: string }
   | { type: 'expr'; expr: Expr }
   | { type: 'let'; name: string; expr: Expr }
-  | { type: 'element'; tag: string; attrs: Attr[]; children: UiNode[] }
+  /** `closed` is false while the element's end has not been written yet, as in a view still streaming in. */
+  | { type: 'element'; tag: string; attrs: Attr[]; children: UiNode[]; closed: boolean }
   | { type: 'if'; branches: IfBranch[] }
   | { type: 'each'; list: Expr; item: string; index: string | null; children: UiNode[] };
 

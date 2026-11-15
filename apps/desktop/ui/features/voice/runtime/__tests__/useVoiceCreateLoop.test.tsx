@@ -28,11 +28,6 @@ vi.mock('../../../../platform/tauri/events.js', () => ({
   }),
 }));
 
-vi.mock('../../../../platform/tauri/teach.js', () => ({
-  teachSubmitStep: vi.fn(async () => undefined),
-  teachFinish: vi.fn(async () => ({ ok: true, steps: 0, refused: [] })),
-}));
-
 vi.mock('../../../../platform/tauri/voice.js', () => ({
   voiceToolResult: (callId: string, output: unknown) => bus.toolResult(callId, output),
 }));
@@ -67,11 +62,6 @@ const projects: ProjectOption[] = [
 ];
 
 const screenPorts = { showRoute: vi.fn(async () => undefined), showLatestTask: vi.fn(() => false), stopRequest: vi.fn(async () => ({})) };
-const teaching = {
-  begin: vi.fn(async () => undefined),
-  settled: vi.fn(async () => undefined),
-  finish: vi.fn(async () => undefined),
-};
 
 let root: Root;
 beforeEach(() => {
@@ -110,7 +100,6 @@ test('chains switch_project -> choose_agent -> create_loop in one voice turn and
       chooseAgent: vi.fn(),
       pickAgent: vi.fn(),
       loadModels: vi.fn(async () => []),
-      teaching,
       ...screenPorts,
     });
     return null;
@@ -167,7 +156,6 @@ test('asks which project when spoken on Tasks with multiple projects, and refuse
       chooseAgent: vi.fn(),
       pickAgent: vi.fn(),
       loadModels: vi.fn(async () => []),
-      teaching,
       ...screenPorts,
     });
     return null;
@@ -209,7 +197,6 @@ async function mountVoiceTools(): Promise<(callId: string, args: Record<string, 
       chooseAgent: vi.fn(),
       pickAgent: vi.fn(),
       loadModels: vi.fn(async () => []),
-      teaching,
       ...screenPorts,
     });
     return null;

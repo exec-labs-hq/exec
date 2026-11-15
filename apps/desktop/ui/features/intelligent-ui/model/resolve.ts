@@ -14,6 +14,8 @@ export interface ViewElement {
   tag: UiTag;
   props: Readonly<Record<string, UiValue>>;
   children: readonly ViewElement[];
+  /** The element's end was written. False for one still streaming in, which a lesson must not act on yet. */
+  closed: boolean;
 }
 
 export interface ResolvedView {
@@ -131,7 +133,7 @@ function resolveElement(node: Extract<UiNode, { type: 'element' }>, scope: Scope
   const { content } = CATALOG[node.tag];
   if (content === 'inline') props.content = inlineText(node.children, scope, ctx);
   const children = content === 'blocks' ? resolveNodes(node.children, scope, path, ctx) : [];
-  return { key: path, tag: node.tag, props, children };
+  return { key: path, tag: node.tag, props, children, closed: node.closed };
 }
 
 function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx: Context): ViewElement[] {
@@ -148,7 +150,7 @@ function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx:
   const flush = (): void => {
     if (run.length === 0) return;
     const content = inlineText(run, local, ctx);
-    if (content) emit({ key: `${path}/${runAt}`, tag: 'text', props: { content }, children: [] });
+    if (content) emit({ key: `${path}/${runAt}`, tag: 'text', props: { content }, children: [], closed: true });
     run = [];
   };
   nodes.forEach((node, index) => {

@@ -21,12 +21,16 @@ export async function listenForAgentTurn(
   onProgress?: (progress: TurnProgress) => void,
   onDecision?: (decision: TurnDecision) => void,
   isStopping: () => boolean = () => false,
+  /** Called with a message's text so far, each time it grows. */
+  onText?: (text: string) => void,
 ): Promise<AgentTurnStream> {
   const output = new TurnOutput();
   const unlisten = await onHarnessEvent((envelope) => {
     if (envelope.sessionId !== sessionId) return;
     if (envelope.event.kind === 'message_delta') output.delta(envelope.event.itemId, envelope.event.text);
     if (envelope.event.kind === 'message_completed') output.completed(envelope.event.itemId, envelope.event.text);
+    if (onText && envelope.event.kind === 'message_delta') onText(output.itemText(envelope.event.itemId));
+    if (onText && envelope.event.kind === 'message_completed') onText(envelope.event.text);
     const progress = onProgress && progressOf(envelope.event);
     if (progress) onProgress?.(progress);
     if (envelope.event.kind === 'approval_request' || envelope.event.kind === 'question') {

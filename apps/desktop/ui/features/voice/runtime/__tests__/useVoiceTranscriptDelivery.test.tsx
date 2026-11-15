@@ -39,6 +39,8 @@ const teaching = { begin: vi.fn(async () => undefined), settled: vi.fn(async () 
 
 let delivery: ReturnType<typeof useVoiceTranscriptDelivery> | null = null;
 
+const showLesson = vi.fn();
+
 function Probe({ tab, live = true }: { tab: WorkspaceTab | null; live?: boolean }): null {
   delivery = useVoiceTranscriptDelivery({
     callLive: live,
@@ -46,6 +48,7 @@ function Probe({ tab, live = true }: { tab: WorkspaceTab | null; live?: boolean 
     composerOwnerTab: tab,
     ensureHarnessSession: ensure,
     teaching,
+    onLesson: showLesson,
     onOpenConversation: openConversation,
     setComposerSendFailure: fail,
     submitHarnessText: submit,
@@ -76,6 +79,17 @@ test('a spoken request is admitted from anywhere, even with no chat on screen', 
   await run();
   expect(admit).toHaveBeenCalledWith('plan my week');
   expect(ensure).not.toHaveBeenCalled();
+});
+
+test('the Console is handed the way to show a lesson to the request it began in, on spoken requests only', async () => {
+  await mount(null);
+  await say({ delegationId: 'd1', messageId: 'spoken' });
+  const { onLesson } = firstCall() as { onLesson: (conversationId: string) => void };
+  onLesson('home-task');
+  expect(showLesson).toHaveBeenCalledWith('home-task');
+
+  await say({ messageId: 'typed' });
+  expect(mocks.runAdmitted).toHaveBeenCalledTimes(1);
 });
 
 test('a terminal in front does not stop a spoken request either', async () => {
