@@ -157,15 +157,24 @@ test('an admitted request is followed from the conversation that was prepared', 
 function teachingPort(order: string[], settled: Promise<void> = Promise.resolve()) {
   return {
     begin: vi.fn(async (id: string) => { order.push(`begin ${id}`); }),
+    allowTurn: vi.fn((id: string, _reqId: string, turnId: string) => { order.push(`allowTurn ${id}:${turnId}`); }),
+    closeTurn: vi.fn((id: string, turnId: string) => { order.push(`closeTurn ${id}:${turnId}`); }),
     settled: vi.fn(async () => { await settled; order.push('settled'); }),
     finish: vi.fn(async (id: string) => { order.push(`finish ${id}`); }),
   };
 }
 
-test('a request that may be taught is granted first, its reports wait for any lesson, and the grant is returned', async () => {
+test('a request that may be taught is granted first, its reports wait for any lesson, and finish runs once after flush', async () => {
   const order: string[] = [];
   const teaching = teachingPort(order);
-  turn.run.mockImplementationOnce(async ({ report }: { report: (k: string, t: string) => void }) => {
+  turn.run.mockImplementationOnce(async ({
+    onTurn,
+    report,
+  }: {
+    onTurn?: (turnId: string) => void;
+    report: (k: string, t: string) => void;
+  }) => {
+    onTurn?.('turn-1');
     order.push('turn');
     report('progress', 'Looking.');
     report('done', 'Explained.');
@@ -176,8 +185,17 @@ test('a request that may be taught is granted first, its reports wait for any le
     report: (kind, text) => { sent.push(`${kind}:${text}`); order.push(`said ${kind}`); },
     teaching,
   });
-  // The turn being over is told at once, so a lesson winds up; what is said still waits for it to be heard.
-  expect(order).toEqual(['begin task-1', 'turn', 'finish task-1', 'settled', 'said progress', 'settled', 'said done', 'finish task-1']);
+  expect(order).toEqual([
+    'begin task-1',
+    'allowTurn task-1:turn-1',
+    'turn',
+    'closeTurn task-1:turn-1',
+    'settled',
+    'said progress',
+    'settled',
+    'said done',
+    'finish task-1',
+  ]);
   expect(sent).toEqual(['progress:Looking.', 'done:Explained.']);
 });
 
@@ -197,9 +215,18 @@ test('if teaching cannot be set up the request still runs as plain work, with no
 test('a failed turn also winds a lesson up at once, so a failure is not left waiting on one still being written', async () => {
   const order: string[] = [];
   const teaching = teachingPort(order);
-  turn.run.mockImplementationOnce(async ({ report }: { report: (k: string, t: string) => void }) => { report('failed', 'It broke.'); });
+  turn.run.mockImplementationOnce(async ({
+    onTurn,
+    report,
+  }: {
+    onTurn?: (turnId: string) => void;
+    report: (k: string, t: string) => void;
+  }) => {
+    onTurn?.('turn-1');
+    report('failed', 'It broke.');
+  });
   await runAdmittedTurn({ admit: async () => ({ sessionId: 'task-1', submit: async () => undefined }), report: vi.fn(), teaching });
-  expect(order.slice(0, 2)).toEqual(['begin task-1', 'finish task-1']);
+  expect(order).toEqual(['begin task-1', 'allowTurn task-1:turn-1', 'closeTurn task-1:turn-1', 'settled', 'finish task-1']);
 });
 
 const lessonReply = 'Here is the lesson.\n\n```exec-ui\n<lesson title="T"><scene say="One."><text>a</text></scene></lesson>\n```\n\nWant more depth?';

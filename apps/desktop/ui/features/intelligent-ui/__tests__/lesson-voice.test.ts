@@ -6,46 +6,52 @@ const flush = async (): Promise<void> => { for (let i = 0; i < 10; i += 1) await
 const ports = () => ({ narrate: vi.fn(async (_id: string, _text: string) => undefined), interrupt: vi.fn() });
 
 describe('LessonVoice', () => {
-  test('a lesson is spoken only while a spoken request is being worked on in its conversation', async () => {
+  test('a lesson is spoken only while an open spoken request has allowed its authoring turn', async () => {
     const voice = new LessonVoice();
     voice.attach(ports());
     expect(voice.conductorFor('t:1#0/0', 'c1')).toBeNull();
 
-    await voice.begin('c1');
+    await voice.begin('c1', 'r1');
+    expect(voice.conductorFor('t:1#0/0', 'c1')).toBeNull();
+    voice.allowTurn('c1', 'r1', 't');
     expect(voice.conductorFor('t:1#0/0', 'c1')).not.toBeNull();
+    expect(voice.conductorFor('other:1#0/0', 'c1')).toBeNull();
     expect(voice.conductorFor('t:2#0/0', 'c2')).toBeNull();
     expect(voice.conductorFor('t:3#0/0', null)).toBeNull();
   });
 
   test('nothing is spoken before a voice is attached, or after it is detached', async () => {
     const voice = new LessonVoice();
-    await voice.begin('c1');
-    expect(voice.conductorFor('k', 'c1')).toBeNull();
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+    expect(voice.conductorFor('k:1#0/0', 'c1')).toBeNull();
 
     const detach = voice.attach(ports());
-    const conductor = voice.conductorFor('k', 'c1');
+    const conductor = voice.conductorFor('k:1#0/0', 'c1');
     detach();
     expect(conductor?.getState().stopped).toBe(true);
-    expect(voice.conductorFor('other', 'c1')).toBeNull();
+    expect(voice.conductorFor('k:2#0/0', 'c1')).toBeNull();
   });
 
   test('a lesson keeps its conductor when its request is over, so a view that remounts neither restarts nor falls silent', async () => {
     const voice = new LessonVoice();
     voice.attach(ports());
-    await voice.begin('c1');
-    const first = voice.conductorFor('k', 'c1');
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+    const first = voice.conductorFor('k:1#0/0', 'c1');
     first?.update(['One.'], false);
-    void voice.finish('c1');
-    expect(voice.conductorFor('k', 'c1')).toBe(first);
-    expect(voice.conductorFor('new', 'c1')).toBeNull();
+    void voice.finish('c1', 'r1');
+    expect(voice.conductorFor('k:1#0/0', 'c1')).toBe(first);
+    expect(voice.conductorFor('k:2#0/0', 'c1')).toBeNull();
   });
 
   test('a result waits for the lesson to be heard, and finishing winds the lesson up', async () => {
     const voice = new LessonVoice();
     const attached = ports();
     voice.attach(attached);
-    await voice.begin('c1');
-    const conductor = voice.conductorFor('k', 'c1')!;
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+    const conductor = voice.conductorFor('k:1#0/0', 'c1')!;
     conductor.update(['One.'], false);
     await flush();
 
@@ -55,7 +61,7 @@ describe('LessonVoice', () => {
     expect(settled).toBe(false);
 
     let finished = false;
-    void voice.finish('c1').then(() => { finished = true; });
+    void voice.finish('c1', 'r1').then(() => { finished = true; });
     await flush();
     expect(finished).toBe(false);
 
@@ -73,15 +79,16 @@ describe('LessonVoice', () => {
   test('progress follows the lesson being heard and clears when it is over', async () => {
     const voice = new LessonVoice();
     voice.attach(ports());
-    await voice.begin('c1');
-    const conductor = voice.conductorFor('k', 'c1')!;
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+    const conductor = voice.conductorFor('k:1#0/0', 'c1')!;
     const listener = vi.fn();
     voice.subscribe(listener);
     expect(voice.getProgress()).toBeNull();
 
     conductor.update(['One.', 'Two.'], false);
     await flush();
-    voice.hear('k:0', 'started');
+    voice.hear('k:1#0/0:0', 'started');
     await flush();
     expect(voice.getProgress()).toEqual({ step: 1, total: 2 });
 
@@ -94,15 +101,17 @@ describe('LessonVoice', () => {
     const voice = new LessonVoice();
     const attached = ports();
     voice.attach(attached);
-    await voice.begin('c1');
-    const conductor = voice.conductorFor('k', 'c1')!;
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+    const conductor = voice.conductorFor('k:1#0/0', 'c1')!;
     voice.stopAll(false);
     expect(attached.interrupt).not.toHaveBeenCalled();
     expect(conductor.getState().stopped).toBe(true);
-    expect(voice.conductorFor('later', 'c1')).toBeNull();
+    expect(voice.conductorFor('k:2#0/0', 'c1')).toBeNull();
 
-    await voice.begin('c2');
-    const other = voice.conductorFor('k2', 'c2')!;
+    await voice.begin('c2', 'r2');
+    voice.allowTurn('c2', 'r2', 'k2');
+    const other = voice.conductorFor('k2:1#0/0', 'c2')!;
     voice.stopAll();
     expect(other.getState().stopped).toBe(true);
     expect(attached.interrupt).toHaveBeenCalled();
@@ -111,9 +120,10 @@ describe('LessonVoice', () => {
   test('only a bounded number of lessons are kept, and the oldest is stopped', async () => {
     const voice = new LessonVoice();
     voice.attach(ports());
-    await voice.begin('c1');
-    const first = voice.conductorFor('k0', 'c1')!;
-    for (let i = 1; i <= 16; i += 1) voice.conductorFor(`k${i}`, 'c1');
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+    const first = voice.conductorFor('k:0#0/0', 'c1')!;
+    for (let i = 1; i <= 16; i += 1) voice.conductorFor(`k:${i}#0/0`, 'c1');
     expect(first.getState().stopped).toBe(true);
   });
 });

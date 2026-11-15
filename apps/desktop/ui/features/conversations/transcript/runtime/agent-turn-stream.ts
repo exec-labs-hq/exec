@@ -1,13 +1,24 @@
+import type { HarnessEventEnvelope } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import { onHarnessEvent } from '../../../../platform/tauri/harness/events.js';
 import type { TurnDecision, TurnEnd, TurnProgress } from '../model/agent-turn.js';
 import { TurnOutput } from '../model/turn-output.js';
 import { turnFailureMessage } from '../model/turn-failure.js';
 import { progressOf } from '../model/turn-progress.js';
 
+const MAX_PRE_SUBMIT_EVENTS = 256;
+
 /** The event stream state retained while one bounded turn is active. */
 export interface AgentTurnStream {
   outputText: () => string;
+  markSubmitted: () => void;
   stopListening: () => void;
+}
+
+export interface ListenForAgentTurnOptions {
+  /** Buffer events until `markSubmitted()` confirms the request started a turn, dropping earlier turns' traffic. */
+  gateBeforeSubmit?: boolean;
+  /** Called once with the `execTurnId` of the turn this request started. */
+  onTurn?: (turnId: string) => void;
 }
 
 /**
@@ -23,10 +34,26 @@ export async function listenForAgentTurn(
   isStopping: () => boolean = () => false,
   /** Called with a message's text so far, each time it grows. */
   onText?: (text: string) => void,
+  options?: ListenForAgentTurnOptions,
 ): Promise<AgentTurnStream> {
   const output = new TurnOutput();
-  const unlisten = await onHarnessEvent((envelope) => {
-    if (envelope.sessionId !== sessionId) return;
+  let submitted = !options?.gateBeforeSubmit;
+  let pinnedTurnId: string | null = null;
+  let announcedTurn = false;
+  let buffered: HarnessEventEnvelope[] = [];
+
+  const announceTurn = (turnId: string): void => {
+    if (announcedTurn) return;
+    announcedTurn = true;
+    options?.onTurn?.(turnId);
+  };
+
+  const handle = (envelope: HarnessEventEnvelope): void => {
+    if (envelope.execTurnId) {
+      if (pinnedTurnId === null) pinnedTurnId = envelope.execTurnId;
+      else if (envelope.execTurnId !== pinnedTurnId) return;
+      announceTurn(pinnedTurnId);
+    }
     if (envelope.event.kind === 'message_delta') output.delta(envelope.event.itemId, envelope.event.text);
     if (envelope.event.kind === 'message_completed') output.completed(envelope.event.itemId, envelope.event.text);
     if (onText && envelope.event.kind === 'message_delta') onText(output.itemText(envelope.event.itemId));
@@ -50,14 +77,37 @@ export async function listenForAgentTurn(
       else if (envelope.event.status === 'interrupted' && isStopping()) settleEnd({ kind: 'stopped' });
       else settleEnd(failed("The agent couldn't finish. Try again."));
     }
+  };
+
+  const unlisten = await onHarnessEvent((envelope) => {
+    if (envelope.sessionId !== sessionId) return;
+    if (!submitted) {
+      if (envelope.event.kind === 'turn' && envelope.event.status === 'started') {
+        pinnedTurnId = envelope.execTurnId ?? null;
+        buffered = [];
+      } else if (pinnedTurnId !== null && envelope.execTurnId === pinnedTurnId && buffered.length < MAX_PRE_SUBMIT_EVENTS) {
+        buffered.push(envelope);
+      }
+      return;
+    }
+    handle(envelope);
   });
 
   let listening = true;
   return {
     outputText: () => output.text(),
+    markSubmitted: () => {
+      if (submitted) return;
+      submitted = true;
+      if (pinnedTurnId !== null) announceTurn(pinnedTurnId);
+      const replay = buffered;
+      buffered = [];
+      for (const envelope of replay) handle(envelope);
+    },
     stopListening: () => {
       if (!listening) return;
       listening = false;
+      buffered = [];
       unlisten();
     },
   };

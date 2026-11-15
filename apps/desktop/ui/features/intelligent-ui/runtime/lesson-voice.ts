@@ -1,4 +1,5 @@
 import type { NarrationPhase } from '../../../platform/tauri/event-contract.js';
+import { turnIdOfMessageKey } from '../../conversations/transcript/public.js';
 import { LessonConductor, type ConductorPorts } from './lesson-conductor.js';
 import { NarrationLines } from './narration-lines.js';
 
@@ -13,28 +14,30 @@ export interface LessonProgress {
 
 interface Lesson {
   conversationId: string;
+  turnId: string | null;
   conductor: LessonConductor;
+}
+
+interface ConversationEligibility {
+  /** Open spoken request ids (`size` is the open request count). */
+  openRequests: Set<string>;
+  /** Allowed authoring turn ids mapped to the open request ids keeping them eligible. */
+  allowedTurns: Map<string, Set<string>>;
 }
 
 /**
  * Which lessons may be spoken, and the conductor for each.
  *
- * Why: only a request the person spoke is narrated. A lesson in a typed chat, or an old one shown
- * again, must stay silent, so a lesson is spoken only while a spoken request is being worked on in
- * its conversation. The conductor outlives the view that shows it: a transcript row can unmount
- * (tab switch, a streaming reply turning into a saved one) and the lesson must neither restart
- * nor fall silent.
- * How it fits: the voice side of the Console calls `begin`, `settled` and `finish` around a
- * spoken request; `Lesson` asks for its conductor with `conductorFor`.
+ * Invariant: a lesson is narrated if and only if it was authored in a turn that a live call
+ * started, and ending one request never removes another request's eligibility.
  */
 export class LessonVoice {
   private ports: ConductorPorts | null = null;
   private readonly lines = new NarrationLines();
-  private readonly turns = new Set<string>();
+  private readonly conversations = new Map<string, ConversationEligibility>();
   private readonly lessons = new Map<string, Lesson>();
   private readonly listeners = new Set<() => void>();
   private progress: LessonProgress | null = null;
-
   /** Start speaking through `ports`. Returns the way to stop, which also ends every lesson. */
   attach(ports: ConductorPorts): () => void {
     this.ports = ports;
@@ -48,23 +51,43 @@ export class LessonVoice {
   /** What the voice reported about a line. */
   readonly hear = (id: string, phase: NarrationPhase): void => this.lines.hear(id, phase);
 
-  /** A spoken request was handed to `conversationId`: a lesson written in reply may now be spoken. */
-  begin(conversationId: string): Promise<void> {
-    this.turns.add(conversationId);
+  /** Registers an open spoken request `requestId` on `conversationId`. */
+  begin(conversationId: string, requestId: string): Promise<void> {
+    let state = this.conversations.get(conversationId);
+    if (!state) {
+      state = { openRequests: new Set(), allowedTurns: new Map() };
+      this.conversations.set(conversationId, state);
+    }
+    state.openRequests.add(requestId);
     return Promise.resolve();
+  }
+
+  /** Authorizes lessons authored by `turnId` while `requestId` remains open on `conversationId`. */
+  allowTurn(conversationId: string, requestId: string, turnId: string): void {
+    const state = this.conversations.get(conversationId);
+    if (!state || !state.openRequests.has(requestId) || !turnId) return;
+    let owners = state.allowedTurns.get(turnId);
+    if (!owners) {
+      owners = new Set();
+      state.allowedTurns.set(turnId, owners);
+    }
+    owners.add(requestId);
   }
 
   /**
    * The conductor for the lesson under `key`, or null when it is not to be spoken. A lesson already
-   * being conducted keeps its conductor whatever has happened to its request since.
+   * being conducted keeps its conductor across live-to-settled handoffs and tab switches.
    */
   conductorFor(key: string, conversationId: string | null): LessonConductor | null {
     const known = this.lessons.get(key);
     if (known) return known.conductor;
-    if (!this.ports || conversationId === null || !this.turns.has(conversationId)) return null;
+    if (!this.ports || conversationId === null) return null;
+    const turnId = turnIdOfMessageKey(key);
+    const state = this.conversations.get(conversationId);
+    if (!turnId || !state || state.openRequests.size === 0 || !state.allowedTurns.has(turnId)) return null;
     const conductor = new LessonConductor(key, this.ports, this.lines);
     conductor.subscribe(() => this.refresh());
-    this.lessons.set(key, { conversationId, conductor });
+    this.lessons.set(key, { conversationId, turnId, conductor });
     for (const [oldest, lesson] of this.lessons) {
       if (this.lessons.size <= MAX_LESSONS) break;
       lesson.conductor.stop();
@@ -73,24 +96,42 @@ export class LessonVoice {
     return conductor;
   }
 
+  /** Winds up lessons authored by `turnId` so `settled` resolves once their queued lines finish. */
+  closeTurn(conversationId: string, turnId: string): void {
+    for (const lesson of this.lessons.values()) {
+      if (lesson.conversationId === conversationId && lesson.turnId === turnId) lesson.conductor.close();
+    }
+  }
+
   /** Resolves when no lesson of `conversationId` is being spoken, so a result can be said. */
   async settled(conversationId: string): Promise<void> {
     await Promise.all(this.inConversation(conversationId).map((lesson) => lesson.conductor.settled()));
   }
 
-  /** The request is over: nothing more will be written, so each lesson winds up once it has been heard. */
-  async finish(conversationId: string): Promise<void> {
-    this.turns.delete(conversationId);
-    this.inConversation(conversationId).forEach((lesson) => lesson.conductor.close());
+  /** Releases `requestId` and any turn eligibility owned solely by it once its reports have flushed. */
+  async finish(conversationId: string, requestId: string): Promise<void> {
+    const state = this.conversations.get(conversationId);
+    if (state) {
+      state.openRequests.delete(requestId);
+      for (const [turnId, owners] of state.allowedTurns) {
+        owners.delete(requestId);
+        if (owners.size === 0) {
+          state.allowedTurns.delete(turnId);
+          this.closeTurn(conversationId, turnId);
+        }
+      }
+      if (state.openRequests.size === 0 && state.allowedTurns.size === 0) {
+        this.conversations.delete(conversationId);
+      }
+    }
     await this.settled(conversationId);
   }
 
   /** Stop every lesson, cutting the voice off when `cutVoice` is set. */
   stopAll(cutVoice = true): void {
-    this.turns.clear();
+    this.conversations.clear();
     for (const { conductor } of this.lessons.values()) conductor.stop(cutVoice);
   }
-
   /** For `useSyncExternalStore`. Changes only when the step or the count does. */
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);

@@ -42,15 +42,21 @@ export function useLessonVoice(callLive: boolean) {
   const progress = useSyncExternalStore(lessonVoice.subscribe, lessonVoice.getProgress);
   const teaching = useMemo(() => ({
     // A request that cannot be allowed to look at the screen still gets its lesson spoken.
-    begin: async (id: string) => {
-      await lessonVoice.begin(id);
+    begin: async (id: string, requestId: string) => {
+      await lessonVoice.begin(id, requestId);
       await teachBegin(id).catch(() => undefined);
+    },
+    allowTurn: (id: string, requestId: string, turnId: string) => {
+      lessonVoice.allowTurn(id, requestId, turnId);
+    },
+    closeTurn: (id: string, turnId: string) => {
+      lessonVoice.closeTurn(id, turnId);
     },
     settled: (id: string) => lessonVoice.settled(id),
     // Looking ends with the request, not with the last sentence being heard.
-    finish: async (id: string) => {
+    finish: async (id: string, requestId: string) => {
       void teachEnd(id).catch(() => undefined);
-      await lessonVoice.finish(id);
+      await lessonVoice.finish(id, requestId);
     },
   }), []);
   return { teaching, progress, stop: () => lessonVoice.stopAll() };

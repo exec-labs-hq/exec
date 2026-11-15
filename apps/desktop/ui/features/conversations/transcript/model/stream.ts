@@ -119,11 +119,22 @@ function assistantItemIdOf(item: HarnessLedgerItem): string | null {
  * One key for an assistant reply in both forms, live tail and settled item, so the interactive views in it keep
  * what the person changed when the turn settles. The turn is unique across conversations; the vendor item id is not.
  */
+const MESSAGE_KEY_SEP = ':';
+
 export const assistantMessageKey = (item: HarnessLedgerItem): string | undefined => (
-  item.turnId ? `${item.turnId}:${assistantItemIdOf(item) ?? item.id}` : undefined
+  item.turnId ? `${item.turnId}${MESSAGE_KEY_SEP}${assistantItemIdOf(item) ?? item.id}` : undefined
 );
 
-export const liveTailMessageKey = (tail: Pick<TurnDeltaTail, 'execTurnId' | 'itemId'>): string => `${tail.execTurnId}:${tail.itemId}`;
+export const liveTailMessageKey = (tail: Pick<TurnDeltaTail, 'execTurnId' | 'itemId'>): string => (
+  `${tail.execTurnId}${MESSAGE_KEY_SEP}${tail.itemId}`
+);
+
+/** Reads the authoring turn id from a key built by `assistantMessageKey` or `liveTailMessageKey` (and any `#view/path` suffix). */
+export function turnIdOfMessageKey(key: string | null | undefined): string | null {
+  if (!key) return null;
+  const at = key.indexOf(MESSAGE_KEY_SEP);
+  return at > 0 ? key.slice(0, at) : null;
+}
 
 export function savedAssistantItemIds(items: readonly HarnessLedgerItem[]): ReadonlySet<string> {
   const cached = assistantIdsByItems.get(items);

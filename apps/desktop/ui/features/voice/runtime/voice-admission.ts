@@ -251,18 +251,32 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson }: Adm
     await runDelegatedTurn({ sessionId, submit, report: said, onLesson: lesson });
     return;
   }
+  const requestId = crypto.randomUUID();
+  let authoredTurnId: string | null = null;
   // If a lesson cannot be set up the request still runs, as plain work.
-  const granted = await teaching.begin(sessionId).then(() => true, () => false);
+  const granted = await teaching.begin(sessionId, requestId).then(() => true, () => false);
   const held = holdWhileTeaching(said, teaching, sessionId);
+  const onTurn = (turnId: string): void => {
+    authoredTurnId = turnId;
+    if (granted) teaching.allowTurn?.(sessionId, requestId, turnId);
+  };
   const turnReport: Report = (kind, text) => {
-    // The turn is over, so no scene is still to come: let the lesson wind up and the result wait only for what is left to hear.
-    if (kind === 'done' || kind === 'failed') void teaching.finish(sessionId).catch(() => undefined);
+    // The turn is over, so no scene is still to come: let this turn's lesson wind up without revoking other requests.
+    if ((kind === 'done' || kind === 'failed') && authoredTurnId !== null) {
+      teaching.closeTurn?.(sessionId, authoredTurnId);
+    }
     held.report(kind, text);
   };
   try {
-    await runDelegatedTurn({ sessionId, submit, report: granted ? turnReport : said, onLesson: lesson });
+    await runDelegatedTurn({
+      sessionId,
+      submit,
+      report: granted ? turnReport : said,
+      onLesson: lesson,
+      onTurn: granted ? onTurn : undefined,
+    });
   } finally {
     await held.flush();
-    if (granted) await teaching.finish(sessionId).catch(() => undefined);
+    if (granted) await teaching.finish(sessionId, requestId).catch(() => undefined);
   }
 }

@@ -115,8 +115,13 @@ describe('Lesson with a voice', () => {
     lessonVoice.attach(ports);
   });
 
+  const allowSpokenTurn = async (conversationId: string, turnId = 'turn'): Promise<void> => {
+    await lessonVoice.begin(conversationId, `req-${turnId}`);
+    lessonVoice.allowTurn(conversationId, `req-${turnId}`, turnId);
+  };
+
   test('a scene appears only when its sentence is heard, and the lesson follows the voice', async () => {
-    await lessonVoice.begin('c1');
+    await allowSpokenTurn('c1');
     await mount(LESSON, { stateKey: 'turn:item#0', hostPort: { conversationId: 'c1' } });
     await flush();
     expect(ports.narrate).toHaveBeenCalledWith('turn:item#0/0:0', 'First idea.');
@@ -133,7 +138,7 @@ describe('Lesson with a voice', () => {
   });
 
   test('taking over with Next stops the voice and keeps the person where they chose', async () => {
-    await lessonVoice.begin('c1');
+    await allowSpokenTurn('c1');
     await mount(LESSON, { stateKey: 'turn:item#1', hostPort: { conversationId: 'c1' } });
     await act(async () => { lessonVoice.hear('turn:item#1/0:0', 'started'); await flush(); });
 
@@ -146,7 +151,7 @@ describe('Lesson with a voice', () => {
   });
 
   test('a lesson still being written hands on only the scenes that are finished', async () => {
-    await lessonVoice.begin('c1');
+    await allowSpokenTurn('c1');
     const partial = '<lesson title="T"><scene say="One."><text>Alpha</text></scene><scene say="Two."><text>Be';
     await mount(partial, { streaming: true, stateKey: 'turn:item#2', hostPort: { conversationId: 'c1' } });
     await flush();
@@ -161,7 +166,7 @@ describe('Lesson with a voice', () => {
   });
 
   test('remounting the view does not start the lesson again', async () => {
-    await lessonVoice.begin('c1');
+    await allowSpokenTurn('c1');
     const options = { stateKey: 'turn:item#4', hostPort: { conversationId: 'c1' } };
     await mount(LESSON, options);
     await flush();

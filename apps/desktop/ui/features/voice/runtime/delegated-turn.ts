@@ -54,6 +54,8 @@ export interface DelegatedTurn {
   report: Report;
   /** The agent has begun writing a lesson. Called once, so the Console can be brought to it. */
   onLesson?: () => void;
+  /** Called once with the authoring turn id once `submit` has started the turn. */
+  onTurn?: (turnId: string) => void;
   now?: () => number;
   deadlineMs?: number;
 }
@@ -63,12 +65,13 @@ export async function runDelegatedTurn({
   submit,
   report,
   onLesson,
+  onTurn,
   now = Date.now,
   deadlineMs = TURN_DEADLINE_MS,
 }: DelegatedTurn): Promise<void> {
   let settle: (end: TurnEnd) => void = () => undefined;
   const ended = new Promise<TurnEnd>((resolve) => { settle = resolve; });
-  let stream: { outputText: () => string; stopListening: () => void } | null = null;
+  let stream: { outputText: () => string; markSubmitted: () => void; stopListening: () => void } | null = null;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let armed = false;
   // Restarted by every step the agent reports; stopped while it waits for the person.
@@ -115,6 +118,7 @@ export async function runDelegatedTurn({
     onDecision,
     undefined,
     onLesson ? onText : undefined,
+    { gateBeforeSubmit: true, onTurn },
   ).catch(() => null);
   if (!stream) {
     report('failed', COULDNT_START);
@@ -122,6 +126,7 @@ export async function runDelegatedTurn({
   }
   try {
     await submit();
+    stream.markSubmitted();
     armed = true;
     arm();
     const end = await ended;

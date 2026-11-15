@@ -2,12 +2,16 @@ import type { Report } from './delegated-turn.js';
 
 /** The part of the lesson voice a spoken request needs. */
 export interface TeachingPort {
-  /** A spoken request was handed to this conversation: a lesson written in reply may be spoken. */
-  begin(conversationId: string): Promise<void>;
+  /** A spoken request (`requestId`) was handed to `conversationId`. */
+  begin(conversationId: string, requestId: string): Promise<void>;
+  /** Authorizes lessons authored by `turnId` during `requestId`. */
+  allowTurn?(conversationId: string, requestId: string, turnId: string): void;
+  /** Winds up lessons of `turnId` once its turn ends so nothing further is awaited. */
+  closeTurn?(conversationId: string, turnId: string): void;
   /** Resolves when no lesson of the conversation is being spoken. */
   settled(conversationId: string): Promise<void>;
-  /** The request is over: nothing more will be written, so a lesson winds up once it has been heard. */
-  finish(conversationId: string): Promise<void>;
+  /** Releases `requestId` once its reports have been flushed. */
+  finish(conversationId: string, requestId: string): Promise<void>;
 }
 
 /**
