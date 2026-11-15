@@ -249,14 +249,14 @@ fn boot_configured(
         session.clone(),
     )
     .map_err(boxed)?;
-    mcp.registry()
-        .register(crate::mcp::LoopsProvider::with_swarm(
-            store.clone(),
-            clock.clone(),
-            events.clone() as Arc<dyn EventSink>,
-            swarm.service.clone(),
-        ))
-        .map_err(boxed)?;
+    crate::mcp::register_builtin(
+        mcp.registry(),
+        store.clone(),
+        clock.clone(),
+        events.clone() as Arc<dyn EventSink>,
+        swarm.service.clone(),
+    )
+    .map_err(boxed)?;
 
     let services = Services {
         store: store.clone(),

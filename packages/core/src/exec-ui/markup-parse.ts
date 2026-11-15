@@ -23,7 +23,7 @@ const TRUE: Expr = { k: 'lit', v: true };
  * a tag or `{...}` cut off by the end of the source is dropped, open elements stay open, and anything it
  * does not understand is skipped and reported instead of thrown.
  */
-export function parseMarkup(src: string): UiDocument {
+export function parseMarkup(src: string, options?: { complete?: boolean }): UiDocument {
   const root: UiNode[] = [];
   const states: StateDecl[] = [];
   const diagnostics: Diagnostic[] = [];
@@ -102,18 +102,22 @@ export function parseMarkup(src: string): UiDocument {
   while (i < src.length && count < MAX_NODES) {
     if (src.charAt(i) === '{') {
       const end = scanBraced(src, i);
-      if (end < 0) break;
+      if (end < 0) { if (options?.complete) report({ message: 'Unclosed { expression or directive' }); break; }
       brace(src.slice(i + 1, end));
       i = end + 1;
     } else if (startsCloseTag(src, i)) {
       const end = /^<\/([A-Za-z][\w-]*)\s*>/.exec(src.slice(i, i + 64));
-      if (!end) { if (src.indexOf('>', i) < 0) break; i = src.indexOf('>', i) + 1; continue; }
+      if (!end) {
+        if (src.indexOf('>', i) < 0) { if (options?.complete) report({ message: 'Unclosed closing tag' }); break; }
+        i = src.indexOf('>', i) + 1;
+        continue;
+      }
       const name = end[1]!.toLowerCase();
       if (closeTo((frame) => frame.kind === 'el' && frame.node.tag === name)) close(stack.pop());
       i += end[0].length;
     } else if (startsTag(src, i)) {
       const scan = scanTag(src, i, report);
-      if (scan.kind === 'incomplete') break;
+      if (scan.kind === 'incomplete') { if (options?.complete) report({ message: 'Unclosed opening tag' }); break; }
       if (scan.kind === 'text') { add({ type: 'text', value: '<' }); i += 1; continue; }
       if (stack.length >= MAX_DEPTH) { report({ message: 'View is nested too deeply' }); break; }
       const holdsChildren = !scan.selfClosing && !VOID_TAGS.has(scan.name);
@@ -128,5 +132,11 @@ export function parseMarkup(src: string): UiDocument {
     }
   }
   if (count >= MAX_NODES) report({ message: 'View is too large' });
+  if (options?.complete) {
+    for (const frame of stack) {
+      if (frame.kind === 'el') report({ message: `Unclosed <${frame.node.tag}> element` });
+      else report({ message: `Unclosed {#${frame.kind}} block` });
+    }
+  }
   return { states, nodes: root, diagnostics };
 }

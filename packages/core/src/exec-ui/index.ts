@@ -9,6 +9,7 @@ export {
   type UiTag,
 } from './catalog.js';
 export { axisTicks, buildChart, type ChartModel, type ChartSeries } from './chart.js';
+export { checkExecUi, type ExecUiCheckResult } from './check.js';
 export { evaluate, extendScope, type EvalBudget, type Scope } from './expression-eval.js';
 export { MAX_EXPRESSION_LENGTH, parseExpression } from './expression-parse.js';
 export {

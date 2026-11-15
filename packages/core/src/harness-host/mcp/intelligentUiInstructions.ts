@@ -52,6 +52,7 @@ const INSTRUCTIONS = [
   'For a lesson, write no text before the block and one short closing sentence after it, such as an offer to go deeper. A voice request reads that sentence aloud once the lesson has been heard.',
   'Label invented numbers as examples. For anything that may have changed, check a current source first and end with a scene of `action="open"` buttons to your sources.',
   'The person can click Simplify on a scene, which asks to explain that scene of the lesson more simply. Answer with a new lesson of just that scene, in simpler words.',
+  'Before sending a lesson or a complex interactive view, you may call `lesson_check` with the `exec-ui` block to check its tags, expressions, data and scenes without changing anything.',
   '',
   'Example lesson:',
   '```exec-ui',

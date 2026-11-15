@@ -14,6 +14,7 @@ The view is written as a fenced block with the language `exec-ui` inside the ass
 4. **Resolving.** `packages/core/src/exec-ui/resolve.ts` checks every element against `catalog.ts`, settles `{@let}`, `{#if}`, `{#each}` and expressions, and returns plain checked elements.
 5. **Drawing.** `components/` maps each checked element to a token-styled component.
    Inputs write to view state through one context, and nothing else holds state.
+6. **Checking.** Agents may call the read-only `lesson_check` MCP tool (`crates/exec-daemon/src/mcp/exec_ui.rs` -> `packages/core/src/exec-ui/check.ts`) to check an `exec-ui` view or lesson for tag, expression, data, graph, or scene diagnostics before replying.
 
 ## Why there is no code execution
 

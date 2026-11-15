@@ -187,8 +187,20 @@ fn an_agent_calls_a_tool_the_native_shell_offers() {
         let tools = agent.request("tools/list", json!({}));
         tools["result"]["tools"]
             .as_array()
-            .is_some_and(|tools| !tools.is_empty())
+            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "demo_read"))
     });
+    let checked = agent.request(
+        "tools/call",
+        json!({
+            "name": "lesson_check",
+            "arguments": {
+                "source": "<lesson title=\"T\"><scene say=\"One.\"><text>Body</text></scene></lesson>"
+            }
+        }),
+    );
+    assert_eq!(checked["result"]["structuredContent"]["ok"], true);
+    assert_eq!(checked["result"]["structuredContent"]["lessons"], 1);
+    assert_eq!(checked["result"]["structuredContent"]["scenes"], 1);
     let init = agent.request("initialize", json!({"protocolVersion":"2025-06-18"}));
     assert_eq!(init["result"]["instructions"], "Demo guidance.");
     let reply = agent.request(
