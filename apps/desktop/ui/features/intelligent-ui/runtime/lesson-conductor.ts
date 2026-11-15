@@ -40,11 +40,13 @@ const MAX_SAY_MS = 20_000;
 const estimateSayMs = (text: string): number => Math.min(MAX_SAY_MS, Math.max(MIN_SAY_MS, text.length * MS_PER_CHAR));
 
 export interface ConductorState {
-  /** The scene being heard, or the last one that was; -1 before the first is audible. */
+  /** The scene shown so far; -1 before the first scene is ready. */
   current: number;
   /** How many scenes are known so far. */
   total: number;
-  /** Narration is over for good: stopped by the person, spoken over, or the call ended. */
+  /** Whether the current scene's sentence actually became audible. */
+  audible: boolean;
+  /** Narration is over for good: finished, stopped by the person, spoken over, or the call ended. */
   stopped: boolean;
 }
 
@@ -59,7 +61,7 @@ export class LessonConductor {
   private readonly aborts = new Set<() => void>();
   private readonly waiters: Array<() => void> = [];
   private readonly listeners = new Set<() => void>();
-  private state: ConductorState = { current: -1, total: 0, stopped: false };
+  private state: ConductorState = { current: -1, total: 0, audible: false, stopped: false };
 
   constructor(
     private readonly id: string,
@@ -124,7 +126,7 @@ export class LessonConductor {
     this.ahead = null;
     if (cutVoice) this.ports.interrupt();
     [...this.aborts].forEach((abort) => abort());
-    this.publish({ ...this.state, stopped: true });
+    this.publish({ ...this.state, audible: false, stopped: true });
     this.release();
   }
 
@@ -137,7 +139,7 @@ export class LessonConductor {
     if (!this.idle) return;
     this.stopped = true;
     this.waiters.splice(0).forEach((resolve) => resolve());
-    if (!this.state.stopped) this.publish({ ...this.state, stopped: true });
+    if (!this.state.stopped) this.publish({ ...this.state, audible: false, stopped: true });
     else this.listeners.forEach((listener) => listener());
   }
 
@@ -156,17 +158,21 @@ export class LessonConductor {
     const line = this.ahead?.index === index ? this.ahead.line : this.ask(index);
     if (this.ahead?.index === index) this.ahead = null;
     try {
-      const audible = await this.within(line.started, this.timing.startGuardMs);
+      const started = await this.within(line.started, this.timing.startGuardMs);
       if (this.stopped) return;
-      this.publish({ ...this.state, current: index });
-      this.speaking = audible === true;
+      const isAudible = started === true;
+      this.publish({ ...this.state, current: index, audible: isAudible });
+      this.speaking = isAudible;
       this.askAhead();
       const sayMs = estimateSayMs(this.lines[index]!);
       const outcome = await this.within(line.ended, sayMs + this.timing.endGuardMs);
       this.speaking = false;
       if (outcome === 'interrupted') this.stop(false);
-      // A voice that would not say it still leaves the scene up long enough to be read.
-      else if (outcome === 'skipped') await this.within(deferred<never>().promise, sayMs);
+      else if (outcome === 'skipped') {
+        if (this.state.audible) this.publish({ ...this.state, audible: false });
+        // A voice that would not say it still leaves the scene up long enough to be read.
+        await this.within(deferred<never>().promise, sayMs);
+      }
     } finally {
       this.speaking = false;
       line.dispose();

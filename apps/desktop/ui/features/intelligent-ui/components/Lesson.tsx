@@ -33,8 +33,10 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
   // Told apart from another lesson in the same block by where it sits in it.
   const narration = useLessonNarration(stateKey === null ? null : `${stateKey}${id}`, host.conversationId ?? null, finished, !streaming);
 
-  const speaking = narration !== null && !narration.state.stopped;
-  const waiting = speaking && manual === null && narration.state.current < 0;
+  const activeNarration = narration !== null && !narration.state.stopped;
+  const waiting = activeNarration && manual === null && narration.state.current < 0;
+  const speaking = activeNarration && narration.state.audible;
+  const silentScene = activeNarration && manual === null && narration.state.current >= 0 && !narration.state.audible;
   const last = Math.max(scenes.length - 1, 0);
   const shown = Math.min(manual ?? Math.max(narration?.state.current ?? 0, 0), last);
   const scene = scenes[shown];
@@ -55,6 +57,11 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
         <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground" aria-live="polite">{shown + 1} of {streaming ? `${scenes.length}+` : scenes.length}</span>
       </header>
       {sceneTitle && <h5 className="text-[14px] font-semibold leading-snug text-foreground">{sceneTitle}</h5>}
+      {silentScene && (
+        <p className="text-[11.5px] text-muted-foreground" role="status">
+          Narration is not playing - step through the scenes or mute your mic.
+        </p>
+      )}
       <InCardContext.Provider value><div className="flex min-w-0 flex-col gap-3">{scene.body}</div></InCardContext.Provider>
       <footer className="flex min-w-0 items-center gap-1">
         <button type="button" className={NAV} aria-label="Previous scene" disabled={shown === 0} onClick={() => go(shown - 1)}><ChevronLeft aria-hidden="true" className="size-4" /></button>

@@ -97,6 +97,21 @@ describe('LessonVoice', () => {
     expect(listener).toHaveBeenCalled();
   });
 
+  test('does not report Teaching progress on the call pill when a scene line was skipped', async () => {
+    const voice = new LessonVoice();
+    voice.attach(ports());
+    await voice.begin('c1', 'r1');
+    voice.allowTurn('c1', 'r1', 'k');
+    const conductor = voice.conductorFor('k:1#0/0', 'c1')!;
+
+    conductor.update(['One.', 'Two.'], false);
+    await flush();
+    voice.hear('k:1#0/0:0', 'skipped');
+    await flush();
+    expect(conductor.getState().current).toBe(0);
+    expect(voice.getProgress()).toBeNull();
+  });
+
   test('stopAll ends every lesson, cuts the voice only when asked, and closes the door to new ones', async () => {
     const voice = new LessonVoice();
     const attached = ports();

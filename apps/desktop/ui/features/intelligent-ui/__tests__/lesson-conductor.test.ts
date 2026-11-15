@@ -97,11 +97,12 @@ describe('LessonConductor', () => {
     conductor.update(['One.', 'Two.'], false);
     await flush();
     await say(0, 'started');
+    expect(conductor.getState().audible).toBe(true);
     const settled = conductor.settled();
     conductor.stop();
     await settled;
     expect(ports.interrupt).toHaveBeenCalledOnce();
-    expect(conductor.getState()).toEqual({ current: 0, total: 2, stopped: true });
+    expect(conductor.getState()).toEqual({ current: 0, total: 2, audible: false, stopped: true });
 
     conductor.update(['One.', 'Two.', 'Three.'], true);
     await say(1, 'started');

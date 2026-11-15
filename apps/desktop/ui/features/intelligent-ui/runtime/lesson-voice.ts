@@ -152,8 +152,8 @@ export class LessonVoice {
   private refresh(): void {
     let next: LessonProgress | null = null;
     for (const { conductor } of this.lessons.values()) {
-      const { current, total } = conductor.getState();
-      if (current >= 0 && !conductor.idle) next = { step: current + 1, total };
+      const { current, total, audible } = conductor.getState();
+      if (current >= 0 && audible && !conductor.idle) next = { step: current + 1, total };
     }
     if (next?.step === this.progress?.step && next?.total === this.progress?.total) return;
     this.progress = next;

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ConductorState } from './lesson-conductor.js';
 import { lessonVoice } from './lesson-voice.js';
 
-const NO_NARRATION: ConductorState = { current: -1, total: 0, stopped: true };
+const NO_NARRATION: ConductorState = { current: -1, total: 0, audible: false, stopped: true };
 const NEVER = (): (() => void) => () => undefined;
 
 export interface Narration {

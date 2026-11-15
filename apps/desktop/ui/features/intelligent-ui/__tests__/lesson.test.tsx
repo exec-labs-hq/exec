@@ -200,4 +200,15 @@ describe('Lesson with a voice', () => {
     expect(host.textContent).not.toContain('Stop voice');
     expect(ports.interrupt).not.toHaveBeenCalled();
   });
+
+  test('shows that narration is not playing and omits Stop voice when a scene line is skipped', async () => {
+    await allowSpokenTurn('c1');
+    await mount(LESSON, { stateKey: 'turn:item#6', hostPort: { conversationId: 'c1' } });
+    await flush();
+
+    await act(async () => { lessonVoice.hear('turn:item#6/0:0', 'skipped'); await flush(); });
+    expect(host.textContent).toContain('Alpha');
+    expect(host.textContent).toContain('Narration is not playing');
+    expect(host.textContent).not.toContain('Stop voice');
+  });
 });
