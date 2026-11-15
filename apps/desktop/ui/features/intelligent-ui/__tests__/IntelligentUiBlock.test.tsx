@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { IntelligentUiBlock } from '../components/IntelligentUiBlock.js';
-import { clearViewStateForTests } from '../model/state-store.js';
+import { clearViewStateForTests, readViewState, writeViewState } from '../model/state-store.js';
 import { IntelligentUiHostContext, type IntelligentUiHost } from '../runtime/host.js';
 
 const mocks = vi.hoisted(() => ({ openExternalUrl: vi.fn<(url: string) => Promise<void>>() }));
@@ -230,5 +230,51 @@ describe('IntelligentUiBlock', () => {
     expect(points).not.toContain('NaN');
     expect(points).not.toContain('Infinity');
     expect(host.querySelectorAll('polyline')).toHaveLength(1);
+  });
+
+  test('supports null-initialized choice, bounds stored strings, isolates switched stateKeys, updates LRU on read, and persists Lesson/Reveal', async () => {
+    await mount('{@state pick = null}<choice label="Plan" options={["Starter", "Pro"]} bind="pick"/><text>Chosen: {pick ?? "none"}</text>');
+    expect(host.textContent).toContain('Chosen: none');
+    await act(async () => buttonByText('Pro').click());
+    expect(host.textContent).toContain('Chosen: Pro');
+
+    await mount('{@state note = ""}<input label="Note" bind="note"/>', { stateKey: 'turn:huge#0' });
+    const field = host.querySelector<HTMLInputElement>('input[type="text"]')!;
+    const huge = 'x'.repeat(200_000);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, huge);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect((readViewState('turn:huge#0').note as string).length).toBeLessThanOrEqual(500);
+    writeViewState('turn:direct#0', { raw: huge });
+    expect((readViewState('turn:direct#0').raw as string).length).toBeLessThanOrEqual(2_000);
+
+    await mount(PLAN, { stateKey: 'turn-2:item-2#0' });
+    await drag(35);
+    await mount(PLAN, { stateKey: 'turn-1:item-1#0' });
+    expect(slider().value).toBe('8');
+    expect(readViewState('turn-1:item-1#0')).toEqual({});
+    await mount(PLAN, { stateKey: 'turn-2:item-2#0' });
+    expect(slider().value).toBe('35');
+
+    clearViewStateForTests();
+    for (let i = 0; i < 100; i += 1) writeViewState(`lru:${i}`, { v: i });
+    expect(readViewState('lru:0')).toEqual({ v: 0 });
+    writeViewState('lru:100', { v: 100 });
+    expect(readViewState('lru:0')).toEqual({ v: 0 });
+    expect(readViewState('lru:1')).toEqual({});
+
+    const lessonReveal = '<lesson title="T"><scene say="S1"><text>One</text><reveal prompt="Q?"><text>Secret answer</text></reveal></scene><scene say="S2"><text>Two</text></scene></lesson>';
+    await mount(lessonReveal, { stateKey: 'turn:persist#0' });
+    await act(async () => buttonByText('Show answer').click());
+    expect(host.textContent).toContain('Secret answer');
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next scene"]')!.click());
+    expect(host.textContent).toContain('Two');
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(lessonReveal, { stateKey: 'turn:persist#0' });
+    expect(host.textContent).toContain('Two');
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Previous scene"]')!.click());
+    expect(host.textContent).toContain('Secret answer');
   });
 });

@@ -30,7 +30,7 @@ function ElementView({ element }: { element: ViewElement }): React.JSX.Element |
     case 'steps': return <Steps props={props} />;
     case 'flow': return <Flow props={props} />;
     case 'graph': return <Graph props={props} />;
-    case 'reveal': return <Reveal props={props}>{children}</Reveal>;
+    case 'reveal': return <Reveal id={element.key} props={props}>{children}</Reveal>;
     case 'lesson': {
       const scenes = element.children.filter((child) => child.tag === 'scene').slice(0, MAX_LESSON_SCENES);
       return <Lesson id={element.key} props={props} scenes={scenes.map((scene) => ({ element: scene, body: <ViewTree elements={scene.children} /> }))} />;

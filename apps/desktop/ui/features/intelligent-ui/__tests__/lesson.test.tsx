@@ -211,4 +211,19 @@ describe('Lesson with a voice', () => {
     expect(host.textContent).toContain('Narration is not playing');
     expect(host.textContent).not.toContain('Stop voice');
   });
+
+  test('separates stateKey from element path so slash-containing stateKeys never collide on conductor identity', async () => {
+    await allowSpokenTurn('c1', 'turn/a');
+    await mount('<card><lesson title="First"><scene say="Alpha line."><text>One</text></scene></lesson></card>', {
+      stateKey: 'turn/a:doc',
+      hostPort: { conversationId: 'c1' },
+    });
+    await flush();
+    await mount('<lesson title="Second"><scene say="Beta line."><text>Two</text></scene></lesson>', {
+      stateKey: 'turn/a:doc/0',
+      hostPort: { conversationId: 'c1' },
+    });
+    await flush();
+    expect(ports.narrate.mock.calls.map((call) => call[1])).toEqual(['Alpha line.', 'Beta line.']);
+  });
 });

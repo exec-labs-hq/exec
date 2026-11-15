@@ -9,7 +9,7 @@ import {
 } from './catalog.js';
 import { evaluate, extendScope, type EvalBudget, type Scope } from './expression-eval.js';
 import type { Attr, Diagnostic, UiDocument, UiNode, UiValue } from './types.js';
-import { MAX_TEXT_PROP, UiStepLimitError, checkedDisplay, isList, prepareSpeechText, truthy } from './values.js';
+import { MAX_TEXT_PROP, UiStepLimitError, checkedDisplay, isList, plainObject, prepareSpeechText, truthy } from './values.js';
 
 const MAX_ELEMENTS = 1_500;
 /** Shared AST-node and loop step budget: 16 steps per allowed element (60 KiB benchmark uses ~3,100; caps empty nested loops in <2 ms). */
@@ -51,7 +51,7 @@ function attempt<T>(ctx: Context, action: () => T): T | undefined {
 
 /** Evaluates the `@state` declarations in order. A declaration that fails is left out, and reported. */
 export function initialState(doc: UiDocument): { values: Values; diagnostics: Diagnostic[] } {
-  const values: Values = {};
+  const values: Values = plainObject();
   const diagnostics: Diagnostic[] = [];
   const budget: EvalBudget = { steps: MAX_STEPS };
   for (const { name, init } of doc.states) {
@@ -67,12 +67,17 @@ export function initialState(doc: UiDocument): { values: Values; diagnostics: Di
   return { values, diagnostics };
 }
 
-const sameKind = (a: UiValue, b: UiValue): boolean => (Array.isArray(a) ? Array.isArray(b) : typeof a === typeof b && !Array.isArray(b));
+const sameKind = (a: UiValue, b: UiValue): boolean => {
+  if (a === null) return typeof b === 'string' || typeof b === 'number' || typeof b === 'boolean' || Array.isArray(b);
+  if (b === null) return false;
+  return Array.isArray(a) ? Array.isArray(b) : typeof a === typeof b && !Array.isArray(b);
+};
 
 /** What the person changed wins over the declared start value, as long as it still fits the declaration. */
 export function mergeState(initial: Values, overrides: Values): Values {
-  const merged: Values = { ...initial };
+  const merged: Values = Object.assign(plainObject(), initial);
   for (const name of Object.keys(initial)) {
+    if (!Object.hasOwn(overrides, name)) continue;
     const override = overrides[name];
     if (override !== undefined && sameKind(initial[name]!, override)) merged[name] = override;
   }

@@ -109,12 +109,13 @@ export function ThreadAssistantMessage({
         const last = index === segments.length - 1;
         if (segment.kind === 'markdown') return <Fragment key={index}>{renderMarkdown(segment.text, streaming && last)}</Fragment>;
         const ordinal = segments.slice(0, index).filter((earlier) => earlier.kind === 'view').length;
+        const stateKey = messageKey ? `${messageKey}#${ordinal}` : null;
         return (
           <IntelligentUiBlock
-            key={index}
+            key={stateKey ?? index}
             source={segment.source}
             streaming={streaming && !segment.complete}
-            stateKey={messageKey ? `${messageKey}#${ordinal}` : null}
+            stateKey={stateKey}
           />
         );
       })}

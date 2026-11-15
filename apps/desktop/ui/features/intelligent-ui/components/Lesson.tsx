@@ -2,6 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Square } from 'lucide-react';
 
 import type { ViewElement } from '../model/resolve.js';
+import { peekViewState, readViewState, writeViewState } from '../model/state-store.js';
+import { encodeLessonKey } from '../runtime/lesson-voice.js';
 import { useIntelligentUiHost } from '../runtime/host.js';
 import { useLessonNarration } from '../runtime/useLessonNarration.js';
 import { useBlock } from './block-context.js';
@@ -25,13 +27,19 @@ const TEXT_BUTTON = 'inline-flex h-6 items-center gap-1 rounded-sm px-2 text-[12
 export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes: readonly SceneView[] }): React.JSX.Element {
   const { streaming, stateKey } = useBlock();
   const host = useIntelligentUiHost();
-  const [manual, setManual] = useState<number | null>(null);
+  const sceneKey = `\0lesson:${id}`;
+  const [entry, setEntry] = useState<{ key: string | null; index: number | null }>(() => {
+    const saved = stateKey ? readViewState(stateKey)[sceneKey] : undefined;
+    return { key: stateKey, index: typeof saved === 'number' ? saved : null };
+  });
+  const savedManual = stateKey ? peekViewState(stateKey)[sceneKey] : undefined;
+  const manual = entry.key === stateKey ? entry.index : (typeof savedManual === 'number' ? savedManual : null);
   const finishedKey = JSON.stringify(
     scenes.filter((scene) => scene.element.closed || !streaming).map((scene) => text(scene.element.props.say)),
   );
   const finished = useMemo(() => JSON.parse(finishedKey) as string[], [finishedKey]);
   // Told apart from another lesson in the same block by where it sits in it.
-  const narration = useLessonNarration(stateKey === null ? null : `${stateKey}${id}`, host.conversationId ?? null, finished, !streaming);
+  const narration = useLessonNarration(stateKey === null ? null : encodeLessonKey(stateKey, id), host.conversationId ?? null, finished, !streaming);
 
   const activeNarration = narration !== null && !narration.state.stopped;
   const waiting = activeNarration && manual === null && narration.state.current < 0;
@@ -45,7 +53,9 @@ export function Lesson({ id, props, scenes }: { id: string; props: Props; scenes
 
   const go = (index: number): void => {
     narration?.stop();
-    setManual(Math.min(Math.max(index, 0), last));
+    const clamped = Math.min(Math.max(index, 0), last);
+    setEntry({ key: stateKey, index: clamped });
+    if (stateKey) writeViewState(stateKey, { ...peekViewState(stateKey), [sceneKey]: clamped });
   };
   if (!scene || waiting) {
     return <p className="text-[12px] text-muted-foreground" role="status">{title ? `Getting ready: ${title}` : 'Getting the lesson ready'}</p>;

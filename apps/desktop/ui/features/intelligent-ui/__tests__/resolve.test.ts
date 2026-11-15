@@ -115,6 +115,18 @@ describe('state', () => {
     expect(mergeState({ a: 1, b: 'x', c: [1], d: true }, { a: 5, b: 7, c: [2], d: false, gone: 1 }))
       .toEqual({ a: 5, b: 'x', c: [2], d: false });
   });
+
+  test('allows updating a state declared as null, rejects null overriding an object, and isolates __proto__', () => {
+    expect(mergeState({ pick: null, count: null }, { pick: 'Pro', count: 5 })).toEqual({ pick: 'Pro', count: 5 });
+    expect(mergeState({ config: { ok: true } }, { config: null })).toEqual({ config: { ok: true } });
+    const doc = parseMarkup('{@state __proto__ = { tag: "safe" }}{@state constructor = "plain"}<text>{__proto__.tag}:{constructor}</text>');
+    const start = initialState(doc);
+    expect(Object.getPrototypeOf(start.values)).toBeNull();
+    expect(Object.hasOwn(start.values, '__proto__')).toBe(true);
+    const resolved = resolveView(doc, mergeState(start.values, {}));
+    expect(resolved.diagnostics).toEqual([]);
+    expect(resolved.elements[0]?.props.content).toBe('safe:plain');
+  });
 });
 
 describe('chart model', () => {

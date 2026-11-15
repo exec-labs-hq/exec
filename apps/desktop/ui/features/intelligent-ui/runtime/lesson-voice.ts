@@ -6,6 +6,15 @@ import { NarrationLines } from './narration-lines.js';
 /** Most lessons kept at once. Past it the oldest is stopped and forgotten. */
 const MAX_LESSONS = 16;
 
+/** Encodes `(stateKey, elementPath)` without `/` collisions while keeping `turn:item#0/0` readable. */
+export const encodeLessonKey = (stateKey: string, elementPath: string): string =>
+  `${stateKey.replaceAll('%', '%25').replaceAll('/', '%2F')}${elementPath}`;
+
+function decodeLessonStateKey(key: string): string {
+  const slash = key.indexOf('/');
+  return (slash < 0 ? key : key.slice(0, slash)).replaceAll('%2F', '/').replaceAll('%25', '%');
+}
+
 /** Where the lesson being spoken has got to, for the call pill. */
 export interface LessonProgress {
   step: number;
@@ -83,7 +92,7 @@ export class LessonVoice {
     const known = this.lessons.get(key);
     if (known) return known.conductor;
     if (!this.ports || conversationId === null) return null;
-    const turnId = turnIdOfMessageKey(key);
+    const turnId = turnIdOfMessageKey(decodeLessonStateKey(key));
     const state = this.conversations.get(conversationId);
     if (!turnId || !state || state.openRequests.size === 0 || !state.allowedTurns.has(turnId)) return null;
     const conductor = new LessonConductor(key, this.ports, this.lines);

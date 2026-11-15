@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowRight } from 'lucide-react';
 
+import { peekViewState, readViewState, writeViewState } from '../model/state-store.js';
+import { useBlock } from './block-context.js';
 import type { UiValue } from '../model/types.js';
 import { asRecord, isList, readProperty } from '../model/values.js';
 import { InlineText } from './InlineText.js';
@@ -66,14 +68,24 @@ export function Flow({ props }: { props: Props }): React.JSX.Element {
 }
 
 /** A question first and its answer on request, so the person guesses before they are told. */
-export function Reveal({ props, children }: { props: Props; children: ReactNode }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
+export function Reveal({ id = '', props, children }: { id?: string; props: Props; children: ReactNode }): React.JSX.Element {
+  const { stateKey } = useBlock();
+  const revealKey = `\0reveal:${id}`;
+  const [entry, setEntry] = useState<{ key: string | null; open: boolean }>(() => ({
+    key: stateKey,
+    open: stateKey ? readViewState(stateKey)[revealKey] === true : false,
+  }));
+  const open = entry.key === stateKey ? entry.open : (stateKey ? peekViewState(stateKey)[revealKey] === true : false);
   const label = text(props.label) || 'Show answer';
+  const reveal = (): void => {
+    setEntry({ key: stateKey, open: true });
+    if (stateKey) writeViewState(stateKey, { ...peekViewState(stateKey), [revealKey]: true });
+  };
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-card border border-dashed border-border-strong p-3">
       <p className="text-transcript font-medium text-foreground [overflow-wrap:anywhere]"><InlineText value={text(props.prompt)} /></p>
       {open ? <div className="flex min-w-0 flex-col gap-2">{children}</div> : (
-        <button type="button" onClick={() => setOpen(true)} className="inline-flex h-7 w-fit items-center rounded-sm border border-border px-3 type-button text-foreground interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{label}</button>
+        <button type="button" onClick={reveal} className="inline-flex h-7 w-fit items-center rounded-sm border border-border px-3 type-button text-foreground interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{label}</button>
       )}
     </div>
   );

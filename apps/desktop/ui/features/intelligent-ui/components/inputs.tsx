@@ -6,6 +6,7 @@ import { useSetViewValue } from './actions-context.js';
 import { numberOr, text, type Props } from './props.js';
 
 const MAX_OPTIONS = 40;
+const MAX_TEXT_INPUT = 500;
 const FIELD = 'h-7 min-w-0 rounded-sm border border-border bg-transparent px-2 text-[12.5px] text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-ring';
 
 function Field({ label, id, aside, children }: { label: string; id?: string; aside?: ReactNode; children: ReactNode }): React.JSX.Element {
@@ -117,17 +118,18 @@ export function TextField({ props }: { props: Props }): React.JSX.Element {
     if (!numeric || draft.trim() === '' || Number(draft) !== props.value) setDraft(shown);
   }
   const change = (raw: string): void => {
-    setDraft(raw);
-    if (!numeric) { set(name, raw); return; }
-    const parsed = Number(raw);
-    if (raw.trim() !== '' && Number.isFinite(parsed)) set(name, parsed);
+    const bounded = raw.slice(0, MAX_TEXT_INPUT);
+    setDraft(bounded);
+    if (!numeric) { set(name, bounded); return; }
+    const parsed = Number(bounded);
+    if (bounded.trim() !== '' && Number.isFinite(parsed)) set(name, parsed);
   };
   return (
     <Field label={text(props.label)} id={id}>
       <input
         id={id} className={FIELD} type={numeric ? 'number' : 'text'} value={numeric ? draft : shown} placeholder={text(props.placeholder) || undefined}
         min={typeof props.min === 'number' ? props.min : undefined} max={typeof props.max === 'number' ? props.max : undefined}
-        onChange={(event) => change(event.target.value)} maxLength={numeric ? undefined : 500}
+        onChange={(event) => change(event.target.value)} maxLength={numeric ? undefined : MAX_TEXT_INPUT}
       />
     </Field>
   );
