@@ -7,7 +7,9 @@ import {
   type TagSpec,
   type UiTag,
 } from './catalog.js';
+import { buildChart } from './chart.js';
 import { evaluate, extendScope, type EvalBudget, type Scope } from './expression-eval.js';
+import { diagnoseGraph } from './graph-read.js';
 import type { Attr, Diagnostic, UiDocument, UiNode, UiValue } from './types.js';
 import { MAX_TEXT_PROP, UiStepLimitError, checkedDisplay, isList, plainObject, prepareSpeechText, truthy } from './values.js';
 
@@ -164,10 +166,29 @@ function inlineText(nodes: readonly UiNode[], scope: Scope, ctx: Context): strin
   return collapse(out);
 }
 
-function resolveElement(node: Extract<UiNode, { type: 'element' }>, scope: Scope, path: string, ctx: Context): ViewElement | null {
+function resolveElement(
+  node: Extract<UiNode, { type: 'element' }>,
+  scope: Scope,
+  path: string,
+  parentTag: UiTag | null,
+  ctx: Context,
+): ViewElement | null {
   if (!isUiTag(node.tag)) { ctx.diagnostics.push({ message: `Unknown element ${node.tag}` }); return null; }
+  if (node.tag === 'scene' && parentTag !== 'lesson') {
+    ctx.diagnostics.push({ message: 'scene must be inside lesson' });
+    return null;
+  }
   const props = resolveProps(node.tag, node.attrs, scope, ctx);
   if (!props) return null;
+  if (node.tag === 'chart' && buildChart(props.data as readonly UiValue[], String(props.x), props.y!) === null) {
+    ctx.diagnostics.push({ message: 'chart needs non-empty object data and y series' });
+    return null;
+  }
+  if (node.tag === 'graph') {
+    const check = diagnoseGraph(props.nodes, props.edges);
+    for (const message of check.messages) ctx.diagnostics.push({ message });
+    if (check.empty) return null;
+  }
   if (node.tag === 'scene' && typeof props.say === 'string') {
     const speech = prepareSpeechText(props.say);
     props.say = speech.text;
@@ -175,9 +196,14 @@ function resolveElement(node: Extract<UiNode, { type: 'element' }>, scope: Scope
   }
   const { content } = CATALOG[node.tag];
   if (content === 'inline') props.content = inlineText(node.children, scope, ctx);
-  let children = content === 'blocks' ? resolveNodes(node.children, scope, path, ctx) : [];
+  let children = content === 'blocks' ? resolveNodes(node.children, scope, path, node.tag, ctx) : [];
   if (node.tag === 'lesson') {
     const scenes = children.filter((child) => child.tag === 'scene');
+    if (scenes.length < children.length) ctx.diagnostics.push({ message: 'lesson holds only scene elements' });
+    if (node.closed && scenes.length === 0) {
+      ctx.diagnostics.push({ message: 'lesson needs at least one scene' });
+      return null;
+    }
     if (scenes.length > MAX_LESSON_SCENES) {
       ctx.diagnostics.push({ message: `Lesson shortened to ${MAX_LESSON_SCENES} scenes` });
     }
@@ -186,7 +212,7 @@ function resolveElement(node: Extract<UiNode, { type: 'element' }>, scope: Scope
   return { key: path, tag: node.tag, props, children, closed: node.closed };
 }
 
-function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx: Context): ViewElement[] {
+function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, parentTag: UiTag | null, ctx: Context): ViewElement[] {
   const out: ViewElement[] = [];
   let local = scope;
   let run: UiNode[] = [];
@@ -217,11 +243,11 @@ function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx:
     if (node.type === 'let') {
       const value = attempt(ctx, () => evaluate(node.expr, local, ctx));
       if (value !== undefined) local = extendScope(local, node.name, value);
-    } else if (node.type === 'element') emit(resolveElement(node, local, at, ctx));
+    } else if (node.type === 'element') emit(resolveElement(node, local, at, parentTag, ctx));
     else if (node.type === 'if') {
       const branchAt = node.branches.findIndex((branch) => attempt(ctx, () => truthy(evaluate(branch.test, local, ctx))));
       const branch = node.branches[branchAt];
-      if (branch) out.push(...resolveNodes(branch.children, local, `${at}i${branchAt}`, ctx));
+      if (branch) out.push(...resolveNodes(branch.children, local, `${at}i${branchAt}`, parentTag, ctx));
     } else {
       const list = attempt(ctx, () => evaluate(node.list, local, ctx));
       if (list === undefined) continue;
@@ -232,7 +258,7 @@ function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx:
         ctx.steps -= 1;
         let inner = extendScope(local, node.item, items[position]!);
         if (node.index) inner = extendScope(inner, node.index, position);
-        out.push(...resolveNodes(node.children, inner, `${at}e${position}`, ctx));
+        out.push(...resolveNodes(node.children, inner, `${at}e${position}`, parentTag, ctx));
       }
     }
   }
@@ -246,7 +272,7 @@ function resolveNodes(nodes: readonly UiNode[], scope: Scope, path: string, ctx:
  */
 export function resolveView(doc: UiDocument, state: Values): ResolvedView {
   const ctx: Context = { state, diagnostics: [...doc.diagnostics], budget: MAX_ELEMENTS, steps: MAX_STEPS };
-  const elements = resolveNodes(doc.nodes, state, '', ctx);
+  const elements = resolveNodes(doc.nodes, state, '', null, ctx);
   if (ctx.budget <= 0 || ctx.steps <= 0) ctx.diagnostics.push({ message: 'View is too large' });
   return { elements, diagnostics: ctx.diagnostics };
 }

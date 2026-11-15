@@ -69,3 +69,24 @@ export function readEdges(value: UiValue | undefined, known: ReadonlySet<string>
   }
   return edges;
 }
+
+/** Reports authoring mistakes that `readNodes` and `readEdges` would otherwise drop silently. */
+export function diagnoseGraph(nodesValue: UiValue | undefined, edgesValue: UiValue | undefined): { empty: boolean; messages: string[] } {
+  const nodes = readNodes(nodesValue);
+  if (nodes.length === 0) return { empty: true, messages: ['graph needs at least one node'] };
+  const known = new Set(nodes.map((node) => node.id));
+  const messages: string[] = [];
+  for (const entry of isList(edgesValue) ? edgesValue : []) {
+    const record = asRecord(entry);
+    const pair = isList(entry) ? entry : null;
+    const from = display(record ? readProperty(record, 'from') : pair?.[0]).trim();
+    const to = display(record ? readProperty(record, 'to') : pair?.[1]).trim();
+    if (!from || !to || !known.has(from) || !known.has(to)) {
+      const bad = !from || !known.has(from) ? from || '(empty)' : to || '(empty)';
+      messages.push(`graph edge references unknown node ${bad}`);
+    } else if (from === to) {
+      messages.push(`graph edge on ${from} cannot loop to itself`);
+    }
+  }
+  return { empty: false, messages };
+}

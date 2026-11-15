@@ -156,4 +156,32 @@ describe('chart model', () => {
 
     expect(buildChart(data, 'm', ['a', 'a'])?.series.map((s) => s.name)).toEqual(['a']);
   });
+
+  test('reports silent-drop authoring mistakes across lesson, scene, chart, and graph', () => {
+    const strayInLesson = view('<lesson title="T"><text>Stray</text><scene say="One."><text>Ok</text></scene></lesson>');
+    expect(strayInLesson.diagnostics.map((d) => d.message)).toContain('lesson holds only scene elements');
+    expect(first(strayInLesson.elements).children).toHaveLength(1);
+
+    const emptyClosedLesson = view('<lesson title="Empty"></lesson>');
+    expect(emptyClosedLesson.diagnostics.map((d) => d.message)).toContain('lesson needs at least one scene');
+    expect(emptyClosedLesson.elements).toHaveLength(0);
+
+    const streamingOpenLesson = view('<lesson title="Streaming">');
+    expect(streamingOpenLesson.diagnostics).toEqual([]);
+
+    const orphanScene = view('<scene say="Orphan."><text>Body</text></scene>');
+    expect(orphanScene.diagnostics.map((d) => d.message)).toContain('scene must be inside lesson');
+    expect(orphanScene.elements).toHaveLength(0);
+
+    const deadChart = view('<chart data={[]} x="m" y="a"/>');
+    expect(deadChart.diagnostics.map((d) => d.message)).toContain('chart needs non-empty object data and y series');
+    expect(deadChart.elements).toHaveLength(0);
+
+    const badGraph = view('<graph nodes={["a", "b"]} edges={[{from: "a", to: "missing"}, {from: "a", to: "a"}]}/>');
+    expect(badGraph.diagnostics.map((d) => d.message)).toEqual([
+      'graph edge references unknown node missing',
+      'graph edge on a cannot loop to itself',
+    ]);
+    expect(badGraph.elements).toHaveLength(1);
+  });
 });
