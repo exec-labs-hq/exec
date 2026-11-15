@@ -17,7 +17,7 @@ async fn test_periodic_sync_scheduling_controlled_time() {
         child
             .args([
                 "--exact",
-                "test_periodic_sync_scheduling_controlled_time",
+                "regression_scheduler::test_periodic_sync_scheduling_controlled_time",
                 "--nocapture",
             ])
             .env(ISOLATED, "1");
@@ -232,7 +232,4 @@ async fn test_periodic_sync_scheduling_controlled_time() {
     assert_eq!(queued_901, 1, "Must not queue duplicate job");
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

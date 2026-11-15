@@ -7,8 +7,7 @@ use exec_memoryd::db::queries_candidate::{approve_candidate, get_candidate, Cand
 use exec_memoryd::db::queries_memory::{get_memory, insert_memory};
 use rusqlite::params;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn draft(title: &str, line: &str) -> exec_memory_protocol::MemoryDraft {
     exec_memory_protocol::MemoryDraft::tidy(RawDraft {

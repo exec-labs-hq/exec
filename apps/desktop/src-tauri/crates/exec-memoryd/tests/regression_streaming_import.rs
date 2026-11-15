@@ -200,7 +200,4 @@ async fn test_streaming_cancellation_midway_halts_and_preserves_uncommitted_stat
     );
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

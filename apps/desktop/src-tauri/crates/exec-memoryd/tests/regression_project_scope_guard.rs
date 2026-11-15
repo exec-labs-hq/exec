@@ -1,7 +1,6 @@
+use crate::support::memory_v2;
 use exec_memory_protocol::{errors::MemoryProtocolError, MemoryScopeKind};
 use exec_memoryd::db::queries_candidate::{approve_candidate, update_candidate, CandidateApproval};
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
 
 #[test]
 fn database_refuses_new_project_rows_without_a_scope_id() {

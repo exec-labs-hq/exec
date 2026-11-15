@@ -1,6 +1,5 @@
 //! Complete catalogs may exceed token capacity; only returned notes allocate tokens.
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 use exec_memory_protocol::*;
 use exec_memoryd::{
     db::{note_access, queries_memory::insert_memory_text, DbHandle},

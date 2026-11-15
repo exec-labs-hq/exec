@@ -275,7 +275,4 @@ async fn a_huge_limit_is_capped_by_the_server() {
     assert!(page.next_cursor.is_some());
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

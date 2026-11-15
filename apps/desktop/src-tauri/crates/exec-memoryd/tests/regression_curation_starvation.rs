@@ -4,8 +4,7 @@ use chrono::Utc;
 use exec_memoryd::curation::sweep_once;
 use rusqlite::{params, Connection};
 
-#[path = "support/curation_chat.rs"]
-mod chat;
+use crate::support::curation_chat as chat;
 
 const WINDOW: i64 = 200;
 

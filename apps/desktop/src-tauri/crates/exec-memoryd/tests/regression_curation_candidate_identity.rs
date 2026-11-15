@@ -12,8 +12,7 @@ use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, insert_traj
 use exec_memoryd::queue::job::enqueue_curation;
 use rusqlite::Connection;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn queued_job(conn: &mut Connection, session: &str, project_id: &str) -> (String, String) {
     let trajectory = insert_or_get_trajectory(

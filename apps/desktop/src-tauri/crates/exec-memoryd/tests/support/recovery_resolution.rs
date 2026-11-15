@@ -5,8 +5,7 @@ use exec_memory_protocol::{
 use exec_memoryd::db::{note_runtime, queries_memory as memories, write_resolution};
 use rusqlite::Connection;
 
-#[path = "memory_v2.rs"]
-pub(crate) mod memory_v2;
+pub(crate) use super::memory_v2;
 
 pub(crate) fn draft(scope: Option<&str>, line: &str) -> MemoryDraft {
     MemoryDraft::tidy(RawDraft {

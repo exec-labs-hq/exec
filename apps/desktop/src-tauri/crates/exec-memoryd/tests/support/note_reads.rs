@@ -1,6 +1,5 @@
 //! Isolated note-tool fixtures shared by retrieval and overview regressions.
-#[path = "memory_v2.rs"]
-pub(crate) mod memory_v2;
+pub(crate) use super::memory_v2;
 use exec_memory_protocol::*;
 use exec_memoryd::{
     db::{queries_memory::insert_memory_text, DbHandle},

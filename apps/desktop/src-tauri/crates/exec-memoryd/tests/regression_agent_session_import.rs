@@ -281,7 +281,4 @@ async fn codex_session_compressed_by_codex_is_still_imported() {
     assert_eq!(rescan, 0);
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

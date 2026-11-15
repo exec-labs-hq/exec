@@ -116,7 +116,4 @@ async fn list_sources_reports_memory_tools_status_for_configurable_sources() {
     );
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

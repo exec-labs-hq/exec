@@ -11,8 +11,7 @@ use exec_memoryd::ingest::redact::scrub_secrets;
 use exec_memoryd::search::execute_search;
 use tempfile::tempdir;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[tokio::test]
 async fn test_runtime_baseline_reuses_the_exec_database() {

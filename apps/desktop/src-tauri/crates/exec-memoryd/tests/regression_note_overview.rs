@@ -1,11 +1,9 @@
 //! Generated indexes and unreadable notes remain visible in overview.
-#[path = "support/note_reads.rs"]
-mod note_reads;
+use crate::support::note_reads::fixture;
 use exec_memory_protocol::*;
 use exec_memoryd::{
     db::queries_memory_state::archive_memory, health::HealthTracker, server::dispatch::dispatch_op,
 };
-use note_reads::fixture;
 use std::sync::Arc;
 #[tokio::test]
 async fn overview_reports_unreadable_files_and_only_indexes_active_notes() {

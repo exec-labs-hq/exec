@@ -1,6 +1,5 @@
 //! A copied ID in another lane cannot substitute its body or reference for a hit.
-#[path = "support/note_reads.rs"]
-mod note_reads;
+use crate::support::note_reads;
 use exec_memory_protocol::*;
 use std::{collections::BTreeSet, fs};
 

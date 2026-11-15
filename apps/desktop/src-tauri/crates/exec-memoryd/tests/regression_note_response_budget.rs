@@ -1,7 +1,5 @@
 //! Large full indexes must fail explicitly without losing socket framing.
-#[path = "support/note_reads.rs"]
-#[allow(dead_code)]
-mod note_reads;
+use crate::support::note_reads;
 use exec_memory_protocol::{
     frames::{read_frame, write_frame},
     *,

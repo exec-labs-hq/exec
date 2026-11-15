@@ -2,9 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::support::memory_v2;
 use exec_memory_protocol::MemoryScopeKind;
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
 use exec_memoryd::db::queries_candidate_list::list_candidates_for_project;
 use exec_memoryd::db::queries_memory::insert_memory_text;
 use exec_memoryd::db::DbHandle;

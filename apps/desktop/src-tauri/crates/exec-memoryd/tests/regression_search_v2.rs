@@ -1,9 +1,8 @@
 //! Regression coverage for the precision-first, project-aware search contract.
 
+use crate::support::memory_v2;
 use exec_memory_protocol::MemoryScopeKind;
 use exec_memoryd::db::queries_memory::insert_memory_text;
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
 use exec_memoryd::projects::{list_projects, resolve_known_project, upsert_project};
 use exec_memoryd::search::searcher::{execute_search_v2, SearchOptions};
 

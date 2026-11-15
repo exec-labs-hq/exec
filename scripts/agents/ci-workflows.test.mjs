@@ -58,26 +58,113 @@ for (const name of ['desktop-rust']) {
   });
 }
 
-for (const subcommand of ['clippy', 'test']) {
-  test(`desktop workspace ${subcommand} covers the remote harness`, () => {
-    const workspaceChecks = commands('desktop-rust', subcommand)
-      .filter((command) => cargoArgs(command).includes('--workspace'));
-    assert.ok(workspaceChecks.length > 0, `desktop must ${subcommand} every workspace member`);
-    for (const command of workspaceChecks) {
-      const args = cargoArgs(command);
-      const features = args.flatMap((arg, index) => arg === '--features' ? [args[index + 1] ?? '']
-        : arg.startsWith('--features=') ? [arg.slice('--features='.length)] : []);
-      assert.ok(features.some((value) => value.split(/[,\s]+/).includes('exec-daemon/remote-test-harness')),
-        `${subcommand} must enable exec-daemon/remote-test-harness`);
-    }
+function cargoSection(toml, header) {
+  return toml.split(/^(?=\[)/mu).find((section) =>
+    section.startsWith(`${header}\n`) || section.startsWith(`${header}\r\n`)) ?? '';
+}
+
+function desktopWorkspacePackages() {
+  const tauriDir = new URL('../../apps/desktop/src-tauri/', import.meta.url);
+  const rootToml = readFileSync(new URL('Cargo.toml', tauriDir), 'utf8');
+  const rootName = cargoSection(rootToml, '[package]').match(/^name\s*=\s*"([^"]+)"/mu)?.[1];
+  assert.ok(rootName, 'missing [package].name in apps/desktop/src-tauri/Cargo.toml');
+  const membersBlock = cargoSection(rootToml, '[workspace]').match(/^members\s*=\s*\[([\s\S]*?)\]/mu)?.[1];
+  assert.ok(membersBlock, 'missing [workspace].members in apps/desktop/src-tauri/Cargo.toml');
+  const memberDirs = [...membersBlock.matchAll(/"([^"]+)"/gu)].map((match) => match[1]);
+  const memberNames = memberDirs.map((memberDir) => {
+    const memberToml = readFileSync(new URL(`${memberDir}/Cargo.toml`, tauriDir), 'utf8');
+    const name = cargoSection(memberToml, '[package]').match(/^name\s*=\s*"([^"]+)"/mu)?.[1];
+    assert.ok(name, `missing [package].name in ${memberDir}/Cargo.toml`);
+    return name;
+  });
+  return [rootName, ...memberNames];
+}
+
+function optionValues(args, longFlag, shortFlag = null) {
+  return args.flatMap((arg, index) => {
+    if (arg === longFlag || (shortFlag && arg === shortFlag)) return [args[index + 1] ?? ''];
+    if (arg.startsWith(`${longFlag}=`)) return [arg.slice(longFlag.length + 1)];
+    if (shortFlag && arg.startsWith(`${shortFlag}=`)) return [arg.slice(shortFlag.length + 1)];
+    return [];
   });
 }
 
-test('desktop-rust disables Homebrew auto-update', () => {
-  const workflowSteps = steps('desktop-rust');
-  const brew = workflowSteps.find((step) => /\bbrew\s+install\b/.test(String(step.run ?? '')));
-  assert.equal(String(brew?.env?.HOMEBREW_NO_AUTO_UPDATE ?? ''), '1',
-    'disable Homebrew auto-update in CI');
+function cargoFeatures(args) {
+  return optionValues(args, '--features').flatMap((value) => value.split(/[,\s]+/).filter(Boolean));
+}
+
+test('desktop workspace clippy covers the remote harness', () => {
+  const workspaceChecks = commands('desktop-rust', 'clippy')
+    .filter((command) => cargoArgs(command).includes('--workspace'));
+  assert.ok(workspaceChecks.length > 0, 'desktop must clippy every workspace member');
+  for (const command of workspaceChecks) {
+    const args = cargoArgs(command);
+    assert.ok(args.includes('--locked'), `--locked must precede rustc flags: ${command}`);
+    assert.ok(cargoFeatures(args).includes('exec-daemon/remote-test-harness'),
+      'clippy must enable exec-daemon/remote-test-harness');
+  }
+});
+
+test('desktop-rust tests every workspace package once with locked dependencies and remote harness', () => {
+  const workspacePackages = desktopWorkspacePackages();
+  assert.equal(workspacePackages.length, 11);
+  const testCommands = commands('desktop-rust', 'test');
+  assert.ok(testCommands.length > 0, 'desktop-rust must run cargo test');
+  const counts = new Map(workspacePackages.map((pkg) => [pkg, 0]));
+  let daemonHarnessTested = false;
+  const forbiddenTargetFilters = ['--lib', '--bins', '--bin', '--tests', '--test', '--examples', '--example', '--benches', '--bench', '--doc'];
+  for (const command of testCommands) {
+    const args = cargoArgs(command);
+    assert.ok(args.includes('--locked'), `--locked must precede test binary flags: ${command}`);
+    for (const flag of forbiddenTargetFilters) {
+      assert.equal(args.includes(flag), false,
+        `do not narrow targets with ${flag} in CI cargo test (keeps doc-tests active): ${command}`);
+    }
+    const selected = args.includes('--workspace')
+      ? workspacePackages
+      : optionValues(args, '--package', '-p');
+    assert.ok(selected.length > 0, `cargo test must select --workspace or explicit -p packages: ${command}`);
+    for (const pkg of selected) {
+      assert.ok(counts.has(pkg), `unknown workspace package "${pkg}" in: ${command}`);
+      counts.set(pkg, (counts.get(pkg) ?? 0) + 1);
+    }
+    if (selected.includes('exec-daemon')) {
+      assert.ok(cargoFeatures(args).includes('exec-daemon/remote-test-harness'),
+        `cargo test covering exec-daemon must enable exec-daemon/remote-test-harness: ${command}`);
+      daemonHarnessTested = true;
+    }
+  }
+  assert.equal(daemonHarnessTested, true, 'exec-daemon must be tested with remote-test-harness');
+  for (const [pkg, count] of counts) {
+    assert.equal(count, 1, `workspace package "${pkg}" must be tested once across desktop-rust jobs (saw ${count})`);
+  }
+});
+
+test('desktop-rust disables Homebrew auto-update on every brew install step', () => {
+  const brewSteps = steps('desktop-rust').filter((step) => /\bbrew\s+install\b/.test(String(step.run ?? '')));
+  assert.ok(brewSteps.length > 0, 'expected at least one brew install step in desktop-rust');
+  for (const step of brewSteps) {
+    assert.equal(String(step.env?.HOMEBREW_NO_AUTO_UPDATE ?? ''), '1',
+      `disable Homebrew auto-update in CI step "${step.name ?? step.run}"`);
+  }
+});
+
+test('TAURI_CONFIG matches across desktop-rust CI jobs, agent-verify, and pre-commit hooks', async () => {
+  const { CHECKS } = await import('../hooks/checks.mjs');
+  const hookClippy = CHECKS.find((entry) => entry.id === 'desktop-rust-clippy');
+  assert.ok(hookClippy?.env?.TAURI_CONFIG, 'desktop-rust-clippy hook must define TAURI_CONFIG');
+  const expected = JSON.parse(hookClippy.env.TAURI_CONFIG);
+
+  const runner = readFileSync(new URL('./agent-verify', import.meta.url), 'utf8');
+  const verifyConfig = runner.match(/TAURI_CONFIG='([^']+)'/u)?.[1];
+  assert.ok(verifyConfig, 'agent-verify without_packaging_inputs must define TAURI_CONFIG');
+  assert.deepEqual(JSON.parse(verifyConfig), expected);
+
+  for (const jobId of ['rust-lint', 'rust-host-daemon-tests']) {
+    const jobConfig = workflows['desktop-rust'].jobs[jobId]?.env?.TAURI_CONFIG;
+    assert.ok(jobConfig, `desktop-rust.${jobId} must define TAURI_CONFIG`);
+    assert.deepEqual(JSON.parse(jobConfig), expected, `desktop-rust.${jobId} TAURI_CONFIG drifted`);
+  }
 });
 
 for (const name of ['core', 'desktop-e2e', 'desktop-ui', 'studio']) {

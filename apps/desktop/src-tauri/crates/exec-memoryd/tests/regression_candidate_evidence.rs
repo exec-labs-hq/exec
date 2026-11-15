@@ -4,9 +4,7 @@ use exec_memoryd::db::queries_evidence::{list_evidence, EvidenceOwner};
 use exec_memoryd::db::queries_trajectory::{insert_or_get_trajectory, insert_trajectory_event};
 use rusqlite::params;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-use memory_v2::migrated_database;
+use crate::support::memory_v2::{self, migrated_database};
 
 #[test]
 fn candidate_evidence_resolves_the_referenced_session_event() {

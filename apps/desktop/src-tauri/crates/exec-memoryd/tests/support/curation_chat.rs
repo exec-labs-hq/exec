@@ -7,9 +7,8 @@ use exec_memoryd::curation::{curation_next, curation_report, sweep_once, Curatio
 use exec_memoryd::ingest::{envelope::IngestEventEnvelope, pipeline::ingest_single_event};
 use rusqlite::Connection;
 
-#[path = "memory_v2.rs"]
-mod memory_v2;
-pub use memory_v2::{configure, migrated_database, TestDatabase};
+use super::memory_v2;
+pub use super::memory_v2::{configure, migrated_database, TestDatabase};
 
 /// Six messages that pass the free filter, so one sweep queues the chat.
 pub fn seed(conn: &mut Connection, now: i64) {

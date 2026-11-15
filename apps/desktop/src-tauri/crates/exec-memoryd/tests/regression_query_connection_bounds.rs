@@ -97,7 +97,4 @@ async fn excess_query_connection_is_rejected_without_waiting_for_idle_timeout() 
     assert_eq!(read.unwrap().unwrap(), 0, "excess socket must be closed");
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

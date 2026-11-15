@@ -253,7 +253,4 @@ async fn replayed_event_replaces_same_content_when_its_activity_type_changes() {
     assert_eq!(events[0].tool_name.as_deref(), Some("read_file"));
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};

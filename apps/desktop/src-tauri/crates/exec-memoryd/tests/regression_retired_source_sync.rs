@@ -5,8 +5,7 @@ use exec_memoryd::db::queries_source::upsert_source;
 use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
 use exec_memoryd::queue::job::enqueue_all_sources;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn jobs_for(conn: &rusqlite::Connection, source_id: &str) -> i64 {
     conn.query_row(

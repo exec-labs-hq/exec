@@ -5,12 +5,13 @@ use exec_memoryd::intake::{intake_continue_with_gate, intake_prepare_with_gate};
 use exec_memoryd::judge::cache;
 use exec_memoryd::judge::gates::Gates;
 
-use crate::intake_classifier_support::{answer, answers, draft, needs_judge, seed};
+use super::intake_classifier_support::{answer, answers, draft, needs_judge, seed};
+use crate::support::memory_v2;
 
 #[test]
 fn cached_answers_are_model_scoped_and_do_not_spend_another_call() {
-    let mut conn = crate::memory_v2::migrated_database();
-    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
+    let mut conn = memory_v2::migrated_database();
+    let scope_id = memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     seed(&mut conn);
@@ -82,8 +83,8 @@ fn cached_answers_are_model_scoped_and_do_not_spend_another_call() {
 
 #[test]
 fn matching_none_after_a_concurrent_write_confirms_the_new_exact_memory() {
-    let mut conn = crate::memory_v2::migrated_database();
-    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
+    let mut conn = memory_v2::migrated_database();
+    let scope_id = memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     seed(&mut conn);
@@ -129,8 +130,8 @@ fn matching_none_after_a_concurrent_write_confirms_the_new_exact_memory() {
 
 #[test]
 fn relation_answer_requires_a_new_decision_when_its_target_changes() {
-    let mut conn = crate::memory_v2::migrated_database();
-    let scope_id = crate::memory_v2::project(&conn, "proj_classifier").project_id;
+    let mut conn = memory_v2::migrated_database();
+    let scope_id = memory_v2::project(&conn, "proj_classifier").project_id;
     let gates = Gates::default();
     let actor = Actor::agent(Some("codex".into()));
     let target_id = seed(&mut conn);
@@ -193,7 +194,7 @@ fn relation_answer_requires_a_new_decision_when_its_target_changes() {
 }
 
 fn change_target(conn: &mut rusqlite::Connection, id: &str) {
-    let scope_id = crate::memory_v2::project(conn, "proj_classifier").project_id;
+    let scope_id = memory_v2::project(conn, "proj_classifier").project_id;
     let memory = get_memory(conn, id, Some(&scope_id)).unwrap();
     let mut lines: Vec<String> = memory.body.lines().map(str::to_string).collect();
     lines.push(format!("Independent human edit {}", uuid::Uuid::new_v4()));

@@ -7,8 +7,7 @@ use exec_memoryd::db::queries_memory::insert_memory;
 use exec_memoryd::db::queries_memory_state::archive_memory;
 use exec_memoryd::intake::{intake_prepare, FakeJudge};
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 fn raw_draft(scope_id: &str, title: &str, line: &str, label: &str) -> RawDraft {
     RawDraft {

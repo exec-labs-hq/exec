@@ -16,14 +16,21 @@ function setup() {
 }
 
 for (const name of ['desktop-rust']) {
-  test(`${name} exposes rustup before setup and bounds parallel build resources`, () => {
+  test(`${name} exposes rustup, prepares isolated caches, and bounds parallel build resources in every job`, () => {
     const workflow = parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
-    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps);
-    assert.ok(steps.some((step) => step.uses === './.github/actions/setup-rust'));
-    assert.ok(!steps.some((step) => step.uses?.startsWith('dtolnay/rust-toolchain@')),
-      'direct setup can reinstall rustup before its bin directory is on PATH');
-    assert.equal(Number(workflow.env.CARGO_BUILD_JOBS), 2);
-    assert.equal(Number(workflow.env.RUST_TEST_THREADS), 2);
+    const jobs = Object.entries(workflow.jobs);
+    assert.ok(jobs.length > 0, `${name} must define at least one job`);
+    for (const [jobId, job] of jobs) {
+      const jobSteps = job.steps ?? [];
+      assert.ok(jobSteps.some((step) => step.uses === './.github/actions/setup-rust'),
+        `${jobId} must use ./.github/actions/setup-rust`);
+      assert.ok(jobSteps.some((step) => /\bprepare-rust-cache\.sh\b/.test(String(step.run ?? ''))),
+        `${jobId} must invoke prepare-rust-cache.sh`);
+      assert.ok(!jobSteps.some((step) => step.uses?.startsWith('dtolnay/rust-toolchain@')),
+        `${jobId}: direct setup can reinstall rustup before its bin directory is on PATH`);
+    }
+    assert.equal(Number(workflow.env.CARGO_BUILD_JOBS), 4);
+    assert.equal(Number(workflow.env.RUST_TEST_THREADS), 4);
   });
 }
 

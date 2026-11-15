@@ -256,5 +256,4 @@ fn concurrent_hook_writers_cannot_exceed_spool_capacity() {
     assert_eq!(spool.pending_files().unwrap().len(), 500);
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;

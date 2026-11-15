@@ -5,8 +5,7 @@ use exec_memoryd::curation::{mark_completed, sweep_once};
 use exec_memoryd::ingest::envelope::IngestEventEnvelope;
 use exec_memoryd::ingest::pipeline::ingest_single_event;
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
+use crate::support::memory_v2;
 
 #[test]
 fn completion_hint_enqueues_a_quiet_high_signal_chat_without_waiting_for_idle_timeout() {

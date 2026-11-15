@@ -286,7 +286,4 @@ async fn test_project_scoped_memory_isolation() {
     .unwrap();
 }
 
-#[path = "support/memory_v2.rs"]
-mod memory_v2;
-
-use memory_v2::configure_persisted as run_migrations;
+use crate::support::memory_v2::{self, configure_persisted as run_migrations};
