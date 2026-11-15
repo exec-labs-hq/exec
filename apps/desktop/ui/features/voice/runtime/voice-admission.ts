@@ -23,7 +23,7 @@ import {
 } from '../model/destination.js';
 import { withBrief } from '../model/brief.js';
 import { runDelegatedTurn, type Report } from './delegated-turn.js';
-import { holdWhileTeaching, type TeachingPort } from './teaching-hold.js';
+import { holdWhileTeaching, LESSON_OPEN_WAIT_MS, waitForLessonOpen, type TeachingPort } from './teaching-hold.js';
 import { admitTerminalVoiceRequest, type TerminalVoicePorts } from './terminal-voice-admission.js';
 import { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
 export { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
@@ -215,7 +215,8 @@ export interface AdmittedTurn {
   /** When present, a lesson written in reply is spoken, and reports wait for it to be heard. */
   teaching?: TeachingPort;
   /** The agent began writing a lesson in this conversation, so the person should be shown it. */
-  onLesson?: (conversationId: string) => void;
+  onLesson?: (conversationId: string) => void | Promise<unknown>;
+  openWaitMs?: number;
 }
 
 /** Said when a reply was all picture: the views cannot be read aloud, but the person can be pointed to them. */
@@ -227,7 +228,7 @@ const speakable = (report: Report): Report => (kind, text) => (
 );
 
 /** Prepares the conversation, then follows the turn. A request that cannot start is said plainly. */
-export async function runAdmittedTurn({ admit, report, teaching, onLesson }: AdmittedTurn): Promise<void> {
+export async function runAdmittedTurn({ admit, report, teaching, onLesson, openWaitMs = LESSON_OPEN_WAIT_MS }: AdmittedTurn): Promise<void> {
   let admission: VoiceAdmission;
   try {
     admission = await admit();
@@ -246,7 +247,8 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson }: Adm
   }
   const { sessionId, submit } = admission;
   const said = speakable(report);
-  const lesson = onLesson ? () => onLesson(sessionId) : undefined;
+  let lessonOpen: Promise<void> | null = null;
+  const lesson = onLesson ? () => { lessonOpen ??= waitForLessonOpen(() => onLesson(sessionId), openWaitMs); } : undefined;
   if (!teaching) {
     await runDelegatedTurn({ sessionId, submit, report: said, onLesson: lesson });
     return;
@@ -255,7 +257,11 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson }: Adm
   let authoredTurnId: string | null = null;
   // If a lesson cannot be set up the request still runs, as plain work.
   const granted = await teaching.begin(sessionId, requestId).then(() => true, () => false);
-  const held = holdWhileTeaching(said, teaching, sessionId);
+  const held = holdWhileTeaching(
+    said,
+    { settled: async (id) => { if (lessonOpen) await lessonOpen; await teaching.settled(id); } },
+    sessionId,
+  );
   const onTurn = (turnId: string): void => {
     authoredTurnId = turnId;
     if (granted) teaching.allowTurn?.(sessionId, requestId, turnId);
@@ -276,6 +282,7 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson }: Adm
       onTurn: granted ? onTurn : undefined,
     });
   } finally {
+    if (lessonOpen) await lessonOpen;
     await held.flush();
     if (granted) await teaching.finish(sessionId, requestId).catch(() => undefined);
   }

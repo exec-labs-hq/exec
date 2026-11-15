@@ -14,6 +14,22 @@ export interface TeachingPort {
   finish(conversationId: string, requestId: string): Promise<void>;
 }
 
+/** Bounded wait for the Console to open a lesson's conversation (well below the 45s IPC watchdog). */
+export const LESSON_OPEN_WAIT_MS = 5_000;
+
+export async function waitForLessonOpen(
+  open: () => void | Promise<unknown>,
+  timeoutMs: number = LESSON_OPEN_WAIT_MS,
+): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = setTimeout(resolve, timeoutMs);
+  try {
+    await Promise.race([Promise.resolve().then(open).then(() => undefined, () => undefined), promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Reports in the order they were made, each only once any lesson in progress has finished.
  *

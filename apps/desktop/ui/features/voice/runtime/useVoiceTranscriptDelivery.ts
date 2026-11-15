@@ -25,7 +25,7 @@ interface UseVoiceTranscriptDeliveryOptions<Ready> {
   /** Lets a lesson written in reply to a spoken request be spoken. Without it every request is plain work. */
   teaching?: TeachingPort;
   /** Brings the Console forward on the conversation a spoken request went to, once its agent has begun a lesson. */
-  onLesson?: (conversationId: string) => void;
+  onLesson?: (conversationId: string) => void | Promise<unknown>;
   /** Opens the conversation a spoken request went to in the Console. */
   onOpenConversation?: (conversationId: string | null) => Promise<boolean> | boolean | void;
   setComposerSendFailure: Dispatch<SetStateAction<ComposerSendFailure | null>>;

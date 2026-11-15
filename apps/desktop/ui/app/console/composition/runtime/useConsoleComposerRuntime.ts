@@ -134,9 +134,8 @@ export function useConsoleComposerRuntime({
     composerOwnerTab: conversation.composerOwnerTab,
     ensureHarnessSession,
     teaching: lesson.teaching,
-    onLesson: (conversationId) => {
-      void onOpenConversation(conversationId);
-      void openExecConsole().catch(() => undefined);
+    onLesson: async (conversationId) => {
+      await Promise.allSettled([onOpenConversation(conversationId), openExecConsole()]);
     },
     onOpenConversation,
     setComposerSendFailure: conversation.setComposerSendFailure,

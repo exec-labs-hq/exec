@@ -4,6 +4,7 @@ import type { HarnessEventEnvelope } from '../../../../../../packages/core/src/h
 import type { HarnessLedgerItem } from '../../../entities/harness/model/ledger.js';
 import { assistantMessageKey, liveTailMessageKey, turnIdOfMessageKey } from '../../conversations/transcript/public.js';
 import { runAdmittedTurn } from '../../voice/runtime/voice-admission.js';
+import type { LessonConductor } from '../runtime/lesson-conductor.js';
 import { LessonVoice } from '../runtime/lesson-voice.js';
 
 const events = vi.hoisted(() => ({ listen: vi.fn() }));
@@ -183,5 +184,73 @@ describe('A1 (F-01): lesson narration turn eligibility', () => {
     expect(voice.conductorFor('turn-a:msg-a#0/0', 'c1')).toBe(conductorA);
     expect(voice.conductorFor('turn-a:msg-a-other#0/0', 'c1')).toBeNull();
     expect(voice.conductorFor('turn-b:msg-b#0/0', 'c1')).not.toBeNull();
+  });
+
+  test('awaits bounded conversation open on onLesson before settling reports or revoking turn eligibility (B1.1)', async () => {
+    const voice = new LessonVoice();
+    const attached = ports();
+    voice.attach(attached);
+    const teaching = teachingFor(voice);
+    const reports: Array<[string, string]> = [];
+    const openGate = Promise.withResolvers<void>();
+    let mountedConductor: LessonConductor | null = null;
+
+    const turnPromise = runAdmittedTurn({
+      admit: async () => ({
+        sessionId: 'c1',
+        submit: async () => {
+          emit('turn-fast', { kind: 'turn', status: 'started', nativeTurnId: 'nf' } as Event);
+        },
+      }),
+      report: (kind, text) => { reports.push([kind, text]); },
+      teaching,
+      onLesson: async () => {
+        await openGate.promise;
+        mountedConductor = voice.conductorFor('turn-fast:m1#0/0', 'c1');
+        mountedConductor?.update(['Fast lesson scene.'], true);
+      },
+    });
+    await flush();
+
+    const lessonReply = 'Intro.\n\n```exec-ui\n<lesson title="Fast"><scene say="Fast lesson scene."><text>Body</text></scene></lesson>\n```';
+    emit('turn-fast', { kind: 'message_delta', itemId: 'm1', text: lessonReply } as Event);
+    emit('turn-fast', { kind: 'message_completed', itemId: 'm1', text: lessonReply } as Event);
+    emit('turn-fast', { kind: 'turn', status: 'completed', nativeTurnId: 'nf' } as Event);
+    await flush();
+
+    // Turn completed while Console is still opening: report must wait for open + lesson narration.
+    expect(reports).toEqual([]);
+    openGate.resolve();
+    await flush();
+
+    expect(mountedConductor).not.toBeNull();
+    expect(reports).toEqual([]);
+
+    voice.hear('turn-fast:m1#0/0:0', 'started');
+    await flush();
+    voice.hear('turn-fast:m1#0/0:0', 'ended');
+    await turnPromise;
+    expect(reports).toEqual([['done', 'Intro.']]);
+
+    // A stalled onLesson gives up after openWaitMs rather than hanging the request.
+    const stalledReports: Array<[string, string]> = [];
+    const stalledTurn = runAdmittedTurn({
+      admit: async () => ({
+        sessionId: 'c1',
+        submit: async () => {
+          emit('turn-stalled', { kind: 'turn', status: 'started', nativeTurnId: 'ns' } as Event);
+        },
+      }),
+      report: (kind, text) => { stalledReports.push([kind, text]); },
+      teaching,
+      onLesson: () => new Promise<void>(() => undefined),
+      openWaitMs: 15,
+    });
+    await flush();
+    emit('turn-stalled', { kind: 'message_delta', itemId: 'm2', text: lessonReply } as Event);
+    emit('turn-stalled', { kind: 'message_completed', itemId: 'm2', text: lessonReply } as Event);
+    emit('turn-stalled', { kind: 'turn', status: 'completed', nativeTurnId: 'ns' } as Event);
+    await stalledTurn;
+    expect(stalledReports).toEqual([['done', 'Intro.']]);
   });
 });
