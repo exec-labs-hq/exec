@@ -70,6 +70,7 @@ export function useConsoleNavigation({
       saveStoredWorkspaceTabs(currentThreadId, pruned);
     }
     if (view.threadId) setActiveTaskConversationId(null);
+    activeThreadIdRef.current = view.threadId;
     setActiveThreadId(view.threadId);
     if (view.threadId) {
       const existing = workspaceTabsByThreadRef.current[view.threadId];
@@ -127,11 +128,12 @@ export function useConsoleNavigation({
     if (parsed.kind === 'thread') {
       view = { route: 'live', threadId: parsed.threadId };
     } else if (parsed.kind === 'session') {
-      view = { route: 'live', threadId: activeThreadIdRef.current ?? current.threadId };
+      view = { route: 'live', threadId: activeThreadIdRef.current };
     } else {
-      view = { route: routeKeyFor(parsed), threadId: activeThreadIdRef.current ?? current.threadId };
+      view = { route: routeKeyFor(parsed), threadId: activeThreadIdRef.current };
     }
     if (parsed.kind === 'thread' && view.threadId) {
+      activeThreadIdRef.current = view.threadId;
       openThreadWorkspace(view.threadId);
     } else {
       applyView(view);

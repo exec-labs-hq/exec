@@ -24,7 +24,7 @@ function mount(confirmLeave = vi.fn(async () => true)) {
   } as unknown as TaskRuntimeStatePort;
   const navigation = {
     confirmLeave, navigate: vi.fn(), navigateAfterLeaveConfirmed: vi.fn(),
-    captureNavigation: () => ({ current: () => true }), setActiveThreadId: vi.fn(), setRouteDirect: vi.fn(),
+    captureNavigation: () => ({ current: () => true }), setActiveThreadId: vi.fn(),
   };
   let runtime!: ReturnType<typeof useTaskRuntime>;
   const root = createRoot(document.createElement('div'));

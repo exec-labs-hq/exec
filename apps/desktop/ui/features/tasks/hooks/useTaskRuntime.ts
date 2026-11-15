@@ -17,7 +17,6 @@ export interface TaskRuntimeNavigationPort {
   /** Captured per open so a newer explicit navigation wins over a late completion. */
   captureNavigation: () => { current: () => boolean };
   setActiveThreadId: Dispatch<SetStateAction<string | null>>;
-  setRouteDirect: (route: string) => void;
 }
 
 export interface TaskRuntimeWorkspacePort {
@@ -108,10 +107,11 @@ export function useTaskRuntime({
       }
       task.activeTaskConversationRef.current = conversationId;
       task.setActiveTaskConversationId(conversationId);
+      workspace.activeThreadIdRef.current = null;
       navigation.setActiveThreadId(null);
       workspace.setWorkspaceTabs(emptyWorkspaceTabs());
       task.setRestoredConversationSnapshots((current) => ({ ...current, [snapshot.binding.id]: snapshot }));
-      navigation.setRouteDirect('live');
+      navigation.navigateAfterLeaveConfirmed('live');
       // Native marks archived history read-only: it is shown, never warmed or resumed.
       if (!snapshot.readOnly) warmManagedConversationWhenIdle(snapshot.binding.id);
       return 'opened';
