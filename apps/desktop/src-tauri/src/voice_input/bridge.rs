@@ -23,6 +23,7 @@ use super::call_record::{self, CallRecorder};
 use super::protocol::host;
 use super::protocol::*;
 use super::runtime_paths::resolve_voice_input_launch;
+use super::shutdown::{kill_process_tree, wait_or_kill_child};
 use super::{talk_cues, task_status};
 
 #[path = "auth_admission.rs"]
@@ -443,21 +444,8 @@ impl VoiceInputBridge {
         if !self.shared.writer.wait_closed(SHUTDOWN_GRACE) {
             eprintln!("[voice-input] writer did not close within {SHUTDOWN_GRACE:?}");
         }
-        let Some(mut child) = self.shared.child.lock().unwrap().take() else {
-            return;
-        };
-        let deadline = Instant::now() + SHUTDOWN_GRACE;
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(50))
-                }
-                Ok(None) | Err(_) => {
-                    kill_process_tree(&mut child);
-                    break;
-                }
-            }
+        if let Some(child) = self.shared.child.lock().unwrap().take() {
+            wait_or_kill_child(child, SHUTDOWN_GRACE);
         }
     }
 }
@@ -506,15 +494,6 @@ fn forward_diagnostics(stderr: std::process::ChildStderr) {
             }
         }
     });
-}
-
-fn kill_process_tree(child: &mut Child) {
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[derive(Default)]

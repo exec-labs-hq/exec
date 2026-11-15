@@ -238,10 +238,9 @@ export class Narrator {
     this.paused = false;
     const next = this.next;
     this.next = null;
-    if (next) {
-      this.aligner.queue(null);
-      this.deps.onPhase(next.id, 'skipped');
-    }
+    if (!next) return;
+    this.aligner.queue(null);
+    this.deps.onPhase(next.id, 'skipped');
   }
 
   private ask(): void {
@@ -262,10 +261,7 @@ export class Narrator {
     this.clearCue();
     // A line about to start no longer waits to become audible: its own cue is the bound now.
     if (this.line?.stage === 'asked') this.clear();
-    if (ms <= 0) {
-      fn();
-      return;
-    }
+    if (ms <= 0) { fn(); return; }
     this.cue = setTimeout(() => {
       this.cue = null;
       fn();
