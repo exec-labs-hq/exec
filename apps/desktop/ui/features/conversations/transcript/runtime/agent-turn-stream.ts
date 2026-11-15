@@ -7,6 +7,15 @@ import { progressOf } from '../model/turn-progress.js';
 
 const MAX_PRE_SUBMIT_EVENTS = 256;
 
+function assistantUpsertText(event: Extract<HarnessEventEnvelope['event'], { kind: 'item_upsert' }>): string | null {
+  if (event.semanticType !== 'assistant.message') return null;
+  let text = '';
+  for (const block of event.blocks) {
+    if (block.storage.kind === 'inline_text') text += block.storage.text;
+  }
+  return text;
+}
+
 /** The event stream state retained while one bounded turn is active. */
 export interface AgentTurnStream {
   outputText: () => string;
@@ -58,6 +67,17 @@ export async function listenForAgentTurn(
     if (envelope.event.kind === 'message_completed') output.completed(envelope.event.itemId, envelope.event.text);
     if (onText && envelope.event.kind === 'message_delta') onText(output.itemText(envelope.event.itemId));
     if (onText && envelope.event.kind === 'message_completed') onText(envelope.event.text);
+    if (envelope.event.kind === 'item_upsert') {
+      const text = assistantUpsertText(envelope.event);
+      const id = envelope.event.nativeItemId ?? envelope.event.canonicalKey;
+      if (text !== null && envelope.event.normalizedStatus !== 'working') {
+        output.completed(id, text);
+        onText?.(text);
+      } else if (text) {
+        output.snapshot(id, text);
+        onText?.(text);
+      }
+    }
     const progress = onProgress && progressOf(envelope.event);
     if (progress) onProgress?.(progress);
     if (envelope.event.kind === 'approval_request' || envelope.event.kind === 'question') {

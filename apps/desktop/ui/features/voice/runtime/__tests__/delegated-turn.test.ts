@@ -198,3 +198,47 @@ test('discussing exec-ui and <lesson> in prose, foreign fences, or prefix tags n
   emit(turn('completed'));
   await done;
 });
+
+test('reads v2 assistant.message item_upsert without message_completed and never double-counts streamed deltas (B4)', async () => {
+  const onLesson = vi.fn();
+  const done = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report, onLesson });
+  await settle();
+
+  const fullLesson = 'Here is why.\n\n```exec-ui\n<lesson title="Ice"><scene say="Ice crystals spread out."><text>Less dense</text></scene></lesson>\n```\n\nWant another example?';
+  // Working reservation with empty text is ignored, then v2 item_upsert arrives without message_delta.
+  emit({
+    kind: 'item_upsert',
+    canonicalKey: 'message/m1',
+    nativeItemId: 'm1',
+    revision: 0,
+    semanticType: 'assistant.message',
+    normalizedStatus: 'working',
+    blocks: [],
+  } as unknown as Event);
+  emit({
+    kind: 'item_upsert',
+    canonicalKey: 'message/m1',
+    nativeItemId: 'm1',
+    revision: 1,
+    semanticType: 'assistant.message',
+    normalizedStatus: 'succeeded',
+    blocks: [{ contentModelVersion: 1, blockKey: 'b0', ordinal: 0, revision: 1, semanticType: 'assistant.text', complete: true, storage: { kind: 'inline_text', text: fullLesson } }],
+  } as unknown as Event);
+  expect(onLesson).toHaveBeenCalledOnce();
+
+  // Second message in the same turn streams deltas AND finishes with durable v2 item_upsert: must not double-count.
+  emit(delta('Final ', 'm2'));
+  emit(delta('summary.', 'm2'));
+  emit({
+    kind: 'item_upsert',
+    canonicalKey: 'message/m2',
+    nativeItemId: 'm2',
+    revision: 1,
+    semanticType: 'assistant.message',
+    normalizedStatus: 'succeeded',
+    blocks: [{ contentModelVersion: 1, blockKey: 'b0', ordinal: 0, revision: 1, semanticType: 'assistant.text', complete: true, storage: { kind: 'inline_text', text: 'Final summary.' } }],
+  } as unknown as Event);
+  emit(turn('completed'));
+  await done;
+  expect(reports).toEqual([['done', 'Final summary.']]);
+});
