@@ -49,7 +49,7 @@ export interface TaskComposerRuntimeProps {
 }
 
 export interface TaskComposerProps extends TaskComposerRuntimeProps,
-  Pick<HarnessComposerProps, 'draftContextId' | 'draftRequest' | 'onDraftRequestHandled'> {
+  Pick<HarnessComposerProps, 'draftContextId' | 'draftRequest' | 'onDraftRequestHandled' | 'submitRequest' | 'onSubmitRequestHandled'> {
   scopeId: string | null;
   layout: 'home' | 'docked';
   reuseActiveConversation: boolean;
@@ -71,6 +71,8 @@ export function TaskComposer({
   draftContextId,
   draftRequest,
   onDraftRequestHandled,
+  submitRequest,
+  onSubmitRequestHandled,
   accountId,
   activeTaskConversationId,
   activeTaskSnapshot,
@@ -135,6 +137,8 @@ export function TaskComposer({
       draftContextId={draftContextId}
       draftRequest={draftRequest}
       onDraftRequestHandled={onDraftRequestHandled}
+      submitRequest={submitRequest}
+      onSubmitRequestHandled={onSubmitRequestHandled}
       onRepositoryChange={homeEntry?.onChange}
       onCapture={homeEntry?.onCapture}
       homeWorkMode={homeEntry?.workMode}

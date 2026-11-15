@@ -58,12 +58,14 @@ export function DataTable({ props }: { props: Props }): React.JSX.Element | null
   const columns = columnsOf(props.columns);
   const rows = (isList(props.rows) ? props.rows : []).slice(0, MAX_ROWS);
   if (columns.length === 0) return null;
+  // A column of numbers lines up on its right edge, header included.
+  const numeric = columns.map((column, position) => rows.length > 0 && rows.every((row) => typeof cellOf(row, column, position) === 'number'));
   return (
     <div className="max-w-full overflow-x-auto rounded-card border border-border">
       <table className="w-full border-collapse text-[12.5px]">
         <thead>
           <tr className="bg-muted/50">
-            {columns.map((column) => <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-1.5 text-left text-[11.5px] font-medium text-muted-foreground">{column.label}</th>)}
+            {columns.map((column, position) => <th key={column.key} scope="col" className={`whitespace-nowrap px-3 py-1.5 text-[11.5px] font-medium text-muted-foreground ${numeric[position] ? 'text-right' : 'text-left'}`}>{column.label}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -71,7 +73,7 @@ export function DataTable({ props }: { props: Props }): React.JSX.Element | null
             <tr key={rowIndex} className="border-t border-border">
               {columns.map((column, position) => {
                 const cell = cellOf(row, column, position);
-                return <td key={column.key} className={`px-3 py-1.5 align-top text-foreground ${typeof cell === 'number' ? 'text-right tabular-nums' : ''}`}>{typeof cell === 'boolean' ? (cell ? 'Yes' : 'No') : display(cell)}</td>;
+                return <td key={column.key} className={`px-3 py-1.5 align-top text-foreground ${numeric[position] ? 'text-right tabular-nums' : ''}`}>{typeof cell === 'boolean' ? (cell ? 'Yes' : 'No') : display(cell)}</td>;
               })}
             </tr>
           ))}

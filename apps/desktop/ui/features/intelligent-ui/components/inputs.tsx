@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 
 import type { UiValue } from '../model/types.js';
 import { asRecord, display, isList, readProperty } from '../model/values.js';
@@ -36,7 +36,8 @@ export function Slider({ props }: { props: Props }): React.JSX.Element {
       <input
         id={id} type="range" min={min} max={max} step={step} value={value} aria-valuetext={shown}
         onChange={(event) => set(name, Number(event.target.value))}
-        className="h-4 w-full cursor-pointer accent-primary"
+        className="exec-range w-full"
+        style={{ '--range-fill': `${max === min ? 0 : ((value - min) / (max - min)) * 100}%` } as CSSProperties}
       />
     </Field>
   );

@@ -1,5 +1,5 @@
 import type { HarnessLedgerItem } from '../../../entities/harness/model/ledger.js';
-import { parseMessageAttachments, type PendingHarnessDecision, type SettledHarnessDecision } from '../../conversations/transcript/public.js';
+import { assistantMessageKey, parseMessageAttachments, type PendingHarnessDecision, type SettledHarnessDecision } from '../../conversations/transcript/public.js';
 import type { RunView } from '../../orchestration/public.js';
 import { claimedWorkerIds } from './personal-delegation-refs.js';
 import { canonicalId, inventoryResults } from './personal-results.js';
@@ -23,7 +23,10 @@ function message(item: HarnessLedgerItem): PersonalMessage | null {
   const assistant = item.kind === 'assistant_message' && item.source === 'harness'
     && (item.contentOrigin === undefined || item.contentOrigin === 'harness_generated');
   if ((!human && !assistant) || !item.textContent) return null;
-  if (assistant) return { kind: 'message', id: item.id, role: 'assistant', text: item.textContent, createdAt: item.createdAt };
+  if (assistant) {
+    const viewKey = assistantMessageKey(item);
+    return { kind: 'message', id: item.id, role: 'assistant', text: item.textContent, createdAt: item.createdAt, ...(viewKey ? { viewKey } : {}) };
+  }
   const parsed = parseMessageAttachments(item.textContent);
   if (!parsed.cleanPrompt && !parsed.hasAttachments) return null;
   return { kind: 'message', id: item.id, role: 'user', text: parsed.cleanPrompt,

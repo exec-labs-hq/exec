@@ -1,5 +1,6 @@
 import { buildChart } from '../model/chart.js';
 import { isList } from '../model/values.js';
+import { useInCard } from './surface-context.js';
 import { numberOr, text, type Props } from './props.js';
 
 /** One colour per series, all design tokens. A series draws with `currentColor`. */
@@ -13,6 +14,7 @@ function formatTick(value: number, prefix: string, suffix: string): string {
 
 /** Bar or line chart in plain elements, so its text stays crisp and sizes itself to the column it sits in. */
 export function Chart({ props }: { props: Props }): React.JSX.Element | null {
+  const inCard = useInCard();
   const model = buildChart(isList(props.data) ? props.data : [], text(props.x), props.y ?? null);
   if (!model) return null;
   const { categories, series, ticks, lo, hi } = model;
@@ -24,11 +26,11 @@ export function Chart({ props }: { props: Props }): React.JSX.Element | null {
   const labelEvery = Math.ceil(categories.length / MAX_LABELS);
   const at = (index: number): number => ((index + 0.5) / categories.length) * 100;
   return (
-    <figure role="img" aria-label={`${line ? 'Line' : 'Bar'} chart of ${series.map((entry) => entry.name).join(', ')} by ${text(props.x)}`} className="flex min-w-0 flex-col gap-1.5 rounded-card border border-border bg-card p-3">
+    <figure role="img" aria-label={`${line ? 'Line' : 'Bar'} chart of ${series.map((entry) => entry.name).join(', ')} by ${text(props.x)}`} className={`flex min-w-0 flex-col gap-1.5 ${inCard ? '' : 'rounded-card border border-border bg-card p-3'}`}>
       <div className="flex gap-2" style={{ height }}>
         <div className="relative w-10 shrink-0" aria-hidden="true">
           {ticks.map((tick) => (
-            <span key={tick} className="absolute right-0 -translate-y-1/2 text-[10px] tabular-nums text-muted-foreground" style={{ bottom: `${percent(tick)}%` }}>{formatTick(tick, prefix, suffix)}</span>
+            <span key={tick} className="absolute right-0 translate-y-1/2 text-[10px] tabular-nums text-muted-foreground" style={{ bottom: `${percent(tick)}%` }}>{formatTick(tick, prefix, suffix)}</span>
           ))}
         </div>
         <div className="relative min-w-0 flex-1 border-b border-border">

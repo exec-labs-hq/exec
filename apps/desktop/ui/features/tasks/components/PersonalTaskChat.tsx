@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribeArtifactChanges } from '../../artifacts/runtime/artifact-changes.js';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
-import { ThreadAssistantMessage, TranscriptViewport, parseMessageAttachments, useHarnessThreadView } from '../../conversations/transcript/public.js';
+import { ThreadAssistantMessage, TranscriptViewport, liveTailMessageKey, parseMessageAttachments, useHarnessThreadView } from '../../conversations/transcript/public.js';
 import { IntelligentUiHostContext } from '../../intelligent-ui/public.js';
 import { personalOverview } from '../model/personal-overview.js';
 import { collectPersonalResults } from '../model/personal-result-collect.js';
@@ -105,7 +105,7 @@ function PersonalTaskSurface(props: LiveTaskChatProps): React.JSX.Element {
             copy={stop.dialog ? personalStopCopy(stop.dialog.preview, stop.dialog.title) : undefined}
             onCancel={stop.cancel} onConfirm={() => { void stop.confirm(); }} />
         </>}
-        liveTailContent={<>{tails.map((tail) => <ThreadAssistantMessage key={tail.itemId} content={tail.text} streaming />)}</>}
+        liveTailContent={<>{tails.map((tail) => <ThreadAssistantMessage key={tail.itemId} content={tail.text} streaming messageKey={liveTailMessageKey(tail)} />)}</>}
       />
     </>
   );

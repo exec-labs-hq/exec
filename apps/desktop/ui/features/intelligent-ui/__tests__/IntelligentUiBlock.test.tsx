@@ -134,6 +134,29 @@ describe('IntelligentUiBlock', () => {
     expect(host.querySelector('[title="Pro: $29"]')).not.toBeNull();
   });
 
+  test('aligns a column of numbers, header included, to the right', async () => {
+    await mount('<table columns={["name", "price"]} rows={[["Pro", 29], ["Starter", 9]]}/>');
+    const heads = [...host.querySelectorAll('th')].map((th) => th.className.includes('text-right'));
+    expect(heads).toEqual([false, true]);
+    expect([...host.querySelectorAll('tbody tr:first-child td')].map((td) => td.className.includes('text-right'))).toEqual([false, true]);
+  });
+
+  test('draws a chart without a second frame when a card already frames it', async () => {
+    const chart = '<chart data={[{m: "a", v: 1}]} x="m" y="v"/>';
+    await mount(chart);
+    expect(host.querySelector('figure')?.className).toContain('border');
+    await mount(`<card title="Sales">${chart}</card>`);
+    expect(host.querySelector('figure')?.className).not.toContain('border');
+  });
+
+  test('centres each axis label on its gridline', async () => {
+    await mount('<chart data={[{m: "a", v: 10}]} x="m" y="v"/>');
+    const labels = [...host.querySelectorAll('figure span.absolute')];
+    expect(labels.length).toBeGreaterThan(1);
+    // Anchored at the line by its bottom edge, then moved down half its own height.
+    for (const label of labels) expect(label.className).toContain('translate-y-1/2');
+  });
+
   test('shows only what has arrived while a view is streaming, then the whole view', async () => {
     await mount('<card title="Plan"><text>One</text><text>Tw', { streaming: true });
     expect(host.textContent).toContain('One');

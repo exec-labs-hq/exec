@@ -61,6 +61,8 @@ export function ConsoleComposerSurface({
             draftContextId={conversation.draftContextId}
             draftRequest={conversation.draftRequest}
             onDraftRequestHandled={conversation.onDraftRequestHandled}
+            submitRequest={conversation.submitRequest}
+            onSubmitRequestHandled={conversation.onSubmitRequestHandled}
           />
         </>
       )}

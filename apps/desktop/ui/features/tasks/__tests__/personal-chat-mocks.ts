@@ -5,6 +5,8 @@ import { ports } from './personal-chat-ports.js';
 export const transcriptMock = async () => ({
   parseMessageAttachments: (await import('../../conversations/composer/attachments/model/attachment-format.js')).parseMessageAttachments,
   useHarnessThreadView: ports.view,
+  assistantMessageKey: (await import('../../conversations/transcript/model/stream.js')).assistantMessageKey,
+  liveTailMessageKey: (await import('../../conversations/transcript/model/stream.js')).liveTailMessageKey,
   AssistantMessageFooter: ({ content }: { content: string }) => createElement('div', { 'data-footer': '' }, `footer:${content.length}`),
   UserMessageCopy: ({ children }: { children: unknown }) => createElement('div', null, children as never),
   ThreadAssistantMessage: ({ content }: { content: string }) => createElement('div', { 'data-assistant': '' }, content),

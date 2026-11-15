@@ -1,0 +1,35 @@
+/* The slider an agent's interactive view can draw. A native range input styled from the canonical tokens:
+   a slim track that fills to `--range-fill` (set inline from the value) and a small round handle. */
+.exec-range {
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.exec-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius-pill-base);
+  background:
+    linear-gradient(var(--primary), var(--primary)) 0 / var(--range-fill, 0%) 100% no-repeat,
+    var(--accent);
+}
+
+.exec-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--background);
+  border-radius: var(--radius-pill-base);
+  background: var(--foreground);
+  transition: box-shadow var(--duration-fast);
+}
+
+.exec-range:focus-visible {
+  outline: none;
+}
+
+.exec-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--ring);
+}

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { InCardContext } from './surface-context.js';
 import { TONE_TEXT, gapClass, oneOf, text, tone, type Props } from './props.js';
 
 const ALIGN_CLASS = { start: 'items-start', center: 'items-center', end: 'items-end', stretch: 'items-stretch' } as const;
@@ -41,7 +42,7 @@ export function Card({ props, children }: { props: Props; children: ReactNode })
           {description && <p className="text-[12px] text-muted-foreground">{description}</p>}
         </header>
       )}
-      {children}
+      <InCardContext.Provider value>{children}</InCardContext.Provider>
     </section>
   );
 }

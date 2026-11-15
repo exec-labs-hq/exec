@@ -15,7 +15,7 @@ export function PersonalMessageRow({ message, onOpenAttachment, onFork, showFoot
   if (message.role === 'assistant') {
     return (
       <div className="flex w-full min-w-0 flex-col gap-1.5">
-        <ThreadAssistantMessage content={message.text} />
+        <ThreadAssistantMessage content={message.text} messageKey={message.viewKey} />
         {showFooter && message.createdAt !== undefined && <AssistantMessageFooter content={message.text} createdAt={message.createdAt}
           onForkToManaged={onFork && ((harnessId, displayName) => onFork(message.id, harnessId, displayName))} />}
       </div>

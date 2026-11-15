@@ -150,3 +150,11 @@ test('live tails are fail-closed: only positively answer-shaped text from this c
   expect(shown.map((t) => t.itemId)).toEqual(['live']);
   expect(JSON.stringify(shown)).not.toContain(SECRET);
 });
+
+test('an assistant reply carries the key its live tail uses, so interactive views keep their state when it settles', () => {
+  const reply = item('a1', 2, 'assistant_message', 'Plan', { turnId: 'turn-9', payloadJson: JSON.stringify({ itemId: 'msg_7' }) });
+  const [message] = projectPersonalContent([reply], { conversationId: 'chat' });
+  expect(message).toMatchObject({ kind: 'message', viewKey: 'turn-9:msg_7' });
+  const [orphan] = projectPersonalContent([item('a2', 3, 'assistant_message', 'Plan', { turnId: null })], { conversationId: 'chat' });
+  expect(orphan).not.toHaveProperty('viewKey');
+});
