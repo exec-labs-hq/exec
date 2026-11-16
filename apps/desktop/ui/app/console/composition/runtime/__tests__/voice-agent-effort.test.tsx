@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   options: null as null | { tasks: { submit: (...a: unknown[]) => Promise<void> }; project: { submit: (...a: unknown[]) => Promise<void> } | null; other: { submit: (...a: unknown[]) => Promise<void> } | null },
   destination: { kind: 'tasks' } as { kind: string; repositoryId?: string },
   chooseAgent: vi.fn(),
+  agentPick: null as null | { harnessId: string; modelId: string | null },
   items: [] as unknown[],
   models: vi.fn(async (..._args: unknown[]) => ({ models: [] as unknown[] })),
   repoModels: vi.fn(async (..._args: unknown[]) => ({ models: [] as unknown[] })),
@@ -18,7 +19,7 @@ vi.mock('../../../../../features/agents/public.js', () => ({ useReadyHarnesses: 
 vi.mock('../../../../../features/voice/public.js', () => ({
   projectOptions: () => [{ repositoryId: 'r1', repositoryName: 'vox', threadId: 't' }],
   useVoiceAdmission: (options: typeof mocks.options) => { mocks.options = options; return vi.fn(); },
-  useVoiceDestination: () => ({ destination: mocks.destination, agentPick: null, chooseAgent: mocks.chooseAgent }),
+  useVoiceDestination: () => ({ destination: mocks.destination, agentPick: mocks.agentPick, chooseAgent: mocks.chooseAgent }),
   withBrief: (text: string) => text,
 }));
 vi.mock('../../../../../platform/tauri/voice-project-agent.js', () => ({ voiceProjectAgentGet: vi.fn() }));
@@ -33,9 +34,9 @@ let root: Root;
 let pick!: (agent: { harnessId: string; modelId: string | null }) => void;
 let loadModels!: (harnessId: string) => Promise<unknown>;
 
-function Harness({ taskId, scope = 's', repo = 'r1' }: { taskId: string | null; scope?: string | null; repo?: string | null }) {
+function Harness({ taskId, scope = 's', repo = 'r1', taskModel = 'sonnet' }: { taskId: string | null; scope?: string | null; repo?: string | null; taskModel?: string | null }) {
   const voice = useConsoleVoiceDestination({
-    conversation: { composerOwnerTab: { kind: 'chat', sessionId: 'c1', harnessId: 'claude-code', selectedModelId: 'sonnet' }, activeTaskSnapshot: taskId ? { readOnly: false, binding: { harnessId: 'claude-code', selectedModelId: 'sonnet' } } : undefined },
+    conversation: { composerOwnerTab: { kind: 'chat', sessionId: 'c1', harnessId: 'claude-code', selectedModelId: 'sonnet' }, activeTaskSnapshot: taskId ? { readOnly: false, binding: { harnessId: 'claude-code', selectedModelId: taskModel } } : undefined },
     project: { ensure: vi.fn(), startInThread: vi.fn(), submit: submits.project },
     root: {
       currentUser: { id: 'a' }, workspace: { repositories: [{ id: 'r1', name: 'vox' }], threads: [] }, routeState: { isLive: true },
@@ -48,7 +49,7 @@ function Harness({ taskId, scope = 's', repo = 'r1' }: { taskId: string | null; 
   loadModels = voice.loadModels;
   return null;
 }
-const show = async (taskId: string | null = null, scope: string | null = 's', repo: string | null = 'r1'): Promise<void> => { await act(async () => root.render(<Harness taskId={taskId} scope={scope} repo={repo} />)); };
+const show = async (taskId: string | null = null, scope: string | null = 's', repo: string | null = 'r1', taskModel: string | null = 'sonnet'): Promise<void> => { await act(async () => root.render(<Harness taskId={taskId} scope={scope} repo={repo} taskModel={taskModel} />)); };
 const ready = (modelId: string | null) => ({ binding: { sessionId: 'c1', harnessId: 'claude-code', modelId } });
 
 beforeEach(async () => {
@@ -59,6 +60,7 @@ beforeEach(async () => {
   setModelEffort('sonnet', 'medium');
   mocks.items = [claude];
   mocks.destination = { kind: 'tasks' };
+  mocks.agentPick = null;
   root = createRoot(document.createElement('div'));
 });
 afterEach(async () => { await act(async () => root.unmount()); });
@@ -107,14 +109,14 @@ test('in Tasks the agent picked on the pill is the agent Home would use for the 
   await show();
   pick({ harnessId: 'codex', modelId: null });
   expect(home.setHomeAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
-  expect(mocks.chooseAgent).not.toHaveBeenCalled();
+  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null }, 'tasks');
 });
 
-test('an open Task keeps its own agent, so a pick changes nothing', async () => {
+test('an explicit agent pick while a Task is open is saved for the next spoken request', async () => {
   await show('task-9');
   pick({ harnessId: 'codex', modelId: 'gpt-5' });
-  expect(home.setHomeAgent).not.toHaveBeenCalled();
-  expect(mocks.chooseAgent).not.toHaveBeenCalled();
+  expect(home.setHomeAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: 'gpt-5' });
+  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: 'gpt-5' }, 'tasks');
 });
 
 test('the effort comes from the catalog the Composer remembered, because the inventory\'s own model list is usually empty', async () => {
@@ -125,6 +127,48 @@ test('the effort comes from the catalog the Composer remembered, because the inv
   const bound = { binding: { sessionId: 'c1', harnessId: 'remembered-agent', modelId: 'sonnet' } };
   await mocks.options?.tasks.submit('hi', [], 'hi', bound);
   expect(submits.task).toHaveBeenLastCalledWith('hi', [], 'hi', bound, 'medium');
+});
+
+test('a bound Task sends its chosen effort from its known catalog during an inventory refresh', async () => {
+  const { rememberHarnessModels } = await import('../../../../../features/conversations/harness-catalog-public.js');
+  const { setModelEffort } = await import('../../../../../features/conversations/model-effort-public.js');
+  rememberHarnessModels('refreshing-agent', [sonnet]);
+  setModelEffort('sonnet', 'high');
+  mocks.items = [];
+  await show('task-9');
+  const bound = { binding: { sessionId: 'task-9', harnessId: 'refreshing-agent', modelId: 'sonnet' } };
+  await mocks.options?.tasks.submit('hi', [], 'hi', bound);
+  expect(submits.task).toHaveBeenLastCalledWith('hi', [], 'hi', bound, 'high');
+});
+
+test('a catalog supplied by inventory also keeps the chosen effort while that inventory refreshes', async () => {
+  await show('task-9');
+  const { setModelEffort } = await import('../../../../../features/conversations/model-effort-public.js');
+  setModelEffort('sonnet', 'high');
+  mocks.items = [];
+  await show('task-9');
+  await mocks.options?.tasks.submit('hi', [], 'hi', ready('sonnet'));
+  expect(submits.task).toHaveBeenLastCalledWith('hi', [], 'hi', ready('sonnet'), 'high');
+});
+
+test('without a declared default, a null model binding uses the first catalog model just like the pill', async () => {
+  mocks.items = [{ ...claude, models: [{ ...sonnet, isDefault: false }, plain] }];
+  await show();
+  await mocks.options?.tasks.submit('hi', [], 'hi', ready(null));
+  expect(submits.task).toHaveBeenLastCalledWith('hi', [], 'hi', ready(null), 'medium');
+});
+
+test('reselecting the effective Task default preserves its stored default binding', async () => {
+  await show('task-9', 's', 'r1', null);
+  pick({ harnessId: 'claude-code', modelId: 'sonnet' });
+  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: null }, 'tasks');
+});
+
+test('choosing the original Task default cancels a pending different model without starting another Task', async () => {
+  mocks.agentPick = { harnessId: 'claude-code', modelId: 'plain' };
+  await show('task-9', 's', 'r1', null);
+  pick({ harnessId: 'claude-code', modelId: 'sonnet' });
+  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: null }, 'tasks');
 });
 
 test('models are read in the Tasks scope the way the Composer reads them, else in the open project, else not at all', async () => {

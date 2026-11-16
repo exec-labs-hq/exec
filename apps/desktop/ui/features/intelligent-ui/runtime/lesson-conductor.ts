@@ -58,6 +58,7 @@ export class LessonConductor {
   private playing = false;
   private speaking = false;
   private stopped = false;
+  private cut = false;
   private ahead: { index: number; line: NarratedLine } | null = null;
   private readonly aborts = new Set<() => void>();
   private readonly waiters: Array<() => void> = [];
@@ -106,6 +107,11 @@ export class LessonConductor {
     return this.stopped || (!this.playing && this.next >= this.lines.length && this.closed);
   }
 
+  /** The narration was ended before every scene was heard: the person stopped it or spoke over it. */
+  get cutShort(): boolean {
+    return this.cut;
+  }
+
   /** Number of active wait guards; zero once every guard has settled or timed out. */
   get pendingAbortCount(): number {
     return this.aborts.size;
@@ -126,6 +132,7 @@ export class LessonConductor {
   stop(cutVoice = true): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.cut = true;
     this.ahead?.line.dispose();
     this.ahead = null;
     if (cutVoice) this.ports.interrupt();

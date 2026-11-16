@@ -17,7 +17,7 @@ import { barsStateFor, type BarsState } from './VoiceBars.js';
 import { VoiceStatusLine, VoiceStatusMark } from './VoiceStatusMark.js';
 import { VoiceDestinationMenu } from './VoiceDestinationMenu.js';
 import { VoiceModelTrigger } from './VoiceModelTrigger.js';
-import { VoiceAgentMenu, VoiceModelMenu } from './VoicePickerPanels.js';
+import { VoiceAgentMenu, VoiceModelMenu, type ModelMenuView } from './VoicePickerPanels.js';
 
 export interface VoiceHuddleDockProps {
   state: SessionState;
@@ -68,6 +68,7 @@ export function VoiceHuddleDock({
   effort = null, collapsed = false, onExpandSidebar, onChoose, onStopLesson, onMuteChange, onEnd,
 }: VoiceHuddleDockProps): React.JSX.Element {
   const [openMenu, setOpenMenu] = useState<DockMenuKind | null>(null);
+  const [modelView, setModelView] = useState<ModelMenuView>('effort');
   const rootRef = useRef<HTMLDivElement>(null);
 
   const teaching = lesson !== null && !muted;
@@ -111,7 +112,10 @@ export function VoiceHuddleDock({
     };
   }, [openMenu]);
 
-  const toggleMenu = (kind: DockMenuKind): void => setOpenMenu((current) => (current === kind ? null : kind));
+  const toggleMenu = (kind: DockMenuKind): void => {
+    setModelView('effort');
+    setOpenMenu((current) => (current === kind ? null : kind));
+  };
   const pickAndClose = (kind: 'place' | 'agent' | 'model', id: string): void => { setOpenMenu(null); onChoose({ kind, id }); };
 
   const renderControls = (placement?: 'end'): React.JSX.Element => {
@@ -177,7 +181,7 @@ export function VoiceHuddleDock({
           ) : openMenu === 'agent' && agents.length > 0 ? (
             <VoiceAgentMenu agents={agents} selectedId={agent?.harnessId ?? null} onChoose={(id) => pickAndClose('agent', id)} />
           ) : openMenu === 'model' && currentModel !== undefined ? (
-            <VoiceModelMenu models={models} selectedId={currentModel.id} effort={effort} onChooseModel={(id) => pickAndClose('model', id)} onChooseEffort={(id) => onChoose({ kind: 'effort', id })} />
+            <VoiceModelMenu models={models} selectedId={currentModel.id} effort={effort} view={modelView} onViewChange={setModelView} onChooseModel={(id) => pickAndClose('model', id)} onChooseEffort={(id) => onChoose({ kind: 'effort', id })} />
           ) : null}
         </div>
       ) : null}

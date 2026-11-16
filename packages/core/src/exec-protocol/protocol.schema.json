@@ -249,6 +249,7 @@
         "harness_session_respond",
         "harness_session_resume",
         "harness_session_send",
+        "harness_session_steer",
         "pty_close",
         "pty_close_thread",
         "pty_create",
@@ -874,6 +875,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "ec6dbdc37759a379f670dddf94ab29d96e7b24519ed58cdcdb922913b5d70c5d",
-  "x-protocol-version": 3966614979
+  "x-protocol-hash": "eb89b1011855466cf86858fefd0c2f00c613e01ba8d25d7a50c8b172e569173b",
+  "x-protocol-version": 3951669505
 }

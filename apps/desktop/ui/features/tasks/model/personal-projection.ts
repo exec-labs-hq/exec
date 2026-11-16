@@ -1,15 +1,24 @@
-import type { HarnessLedgerItem } from '../../../entities/harness/model/ledger.js';
-import { assistantMessageKey, parseMessageAttachments, type PendingHarnessDecision, type SettledHarnessDecision } from '../../conversations/transcript/public.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../entities/harness/model/ledger.js';
+import {
+  assistantMessageKey,
+  harnessErrorMessage,
+  parseMessageAttachments,
+  type PendingHarnessDecision,
+  type SettledHarnessDecision,
+} from '../../conversations/transcript/public.js';
 import type { RunView } from '../../orchestration/public.js';
 import { claimedWorkerIds } from './personal-delegation-refs.js';
 import { canonicalId, inventoryResults } from './personal-results.js';
 import type { PersonalContent, PersonalDecision, PersonalMessage } from './personal-types.js';
 import { buildGroup, ownRun, type QuestionsByWorker } from './personal-work-groups.js';
 
+const FALLBACK_TURN_FAILURE = 'This task could not finish. Try again.';
+
 export interface PersonalProjectionInput {
   /** The chat this projection belongs to; a Run for any other conversation is ignored. */
   conversationId?: string;
   run?: RunView | null;
+  turns?: readonly HarnessLedgerTurn[];
   /** True while earlier history is not loaded, so finished unanchored work waits for it. */
   hasOlder?: boolean;
   pending?: ReadonlyMap<string, PendingHarnessDecision>;
@@ -56,6 +65,7 @@ export function projectPersonalContent(items: readonly HarnessLedgerItem[], inpu
   const shown = new Set<string>();
   const taken = new Set<string>();
   const out: PersonalContent[] = [];
+  const visibleOutcomeTurnIds = new Set<string>();
   // Ledger sequence is the only ordering; timestamps are never consulted.
   for (const item of [...items].sort((a, b) => a.sequence - b.sequence)) {
     if (item.parentItemId !== null) continue;
@@ -64,8 +74,17 @@ export function projectPersonalContent(items: readonly HarnessLedgerItem[], inpu
       if (entry) out.push(entry);
       continue;
     }
+    if (item.kind === 'error') {
+      if (item.turnId) visibleOutcomeTurnIds.add(item.turnId);
+      out.push({ kind: 'error', id: item.id, message: harnessErrorMessage(item) });
+      continue;
+    }
     const entry = message(item);
-    if (entry) { out.push(entry); continue; }
+    if (entry) {
+      if (entry.role === 'assistant' && item.turnId) visibleOutcomeTurnIds.add(item.turnId);
+      out.push(entry);
+      continue;
+    }
     if (!owned) continue;
     // Claims are corroborated: only direct children of the owned root can anchor.
     const top = claimedWorkerIds(item).flatMap((id) => {
@@ -74,6 +93,14 @@ export function projectPersonalContent(items: readonly HarnessLedgerItem[], inpu
     });
     const group = buildGroup(item.id, false, owned, top, questions, shown, taken);
     if (group) out.push(group);
+  }
+  for (const turn of [...(input.turns ?? [])].sort((a, b) => a.ordinal - b.ordinal)) {
+    if (turn.terminalState === 'failed' && !visibleOutcomeTurnIds.has(turn.id)) {
+      const userIdx = out.findIndex((entry) => entry.kind === 'message' && entry.id === turn.userItemId);
+      const fallback: PersonalContent = { kind: 'error', id: `turn-error:${turn.id}`, message: FALLBACK_TURN_FAILURE };
+      if (userIdx >= 0) out.splice(userIdx + 1, 0, fallback);
+      else out.push(fallback);
+    }
   }
   if (!owned) return out;
   const waiting = (owned.childrenOf.get(owned.rootId) ?? []).filter((w) => !shown.has(canonicalId(w.id))

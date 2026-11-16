@@ -17,11 +17,14 @@ export interface CompanionPillHandlers {
   onOpenConsole: () => void;
   /** The person picked a place, agent, model or effort from the pill. The id is one the Console offered. */
   onChoose: (pick: CompanionPick) => void;
+  onStart?: () => Promise<boolean | void>;
 }
 
 /** Native accepts at most this many Unicode code points for the destination. */
 const MAX_DESTINATION_CHARS = 80;
 const ELLIPSIS = '\u2026';
+/** The longest a switch waits for the new agent's models before the pill is shown without them. */
+export const MODELS_WAIT_MS = 1_200;
 
 const shorten = (text: string, max: number): string => {
   const points = [...text];
@@ -47,12 +50,27 @@ export function companionDestination(label: string): string {
  * Keeps the floating pill in step with the call: shown with `state` while it is not `null`,
  * hidden otherwise and when this goes away. Controls used on the pill come back as handlers.
  *
+ * A pick of an agent whose models are still being read is shown once, with them, instead of first
+ * without a model button and then with one. That wait is at most `MODELS_WAIT_MS`, and only while the
+ * pill had a model button and nothing else about the call changed.
+ *
  * If the pill cannot be shown while the call needs it, the call ends. A microphone that may be
  * open must never be open with nothing on screen to say so.
  */
-export function useCompanionPill(state: CompanionState | null, handlers: CompanionPillHandlers): void {
+export function useCompanionPill(
+  state: CompanionState | null,
+  handlers: CompanionPillHandlers,
+  launcher = false,
+  modelsPending = false,
+): void {
   const latest = useRef(handlers);
   latest.current = handlers;
+  const canStart = useRef(launcher && state === null);
+  canStart.current = launcher && state === null;
+  const starting = useRef(false);
+  const pushed = useRef<{ models: boolean; steady: string } | null>(null);
+  const pending = useRef(modelsPending);
+  pending.current = modelsPending;
 
   const sessionState = state?.sessionState;
   const muted = state?.muted;
@@ -84,12 +102,20 @@ export function useCompanionPill(state: CompanionState | null, handlers: Compani
     const next = sessionState === undefined || muted === undefined || destination === undefined
       ? null
       : { sessionState, muted, destination, ...(endFailed ? { endFailed } : {}), ...agentField, ...lesson, ...places, ...agents, ...models };
+    const steady = `${sessionState}|${muted}|${endFailed}|${step}/${total}`;
     let current = true;
-    void companionSync(next).catch(() => {
-      if (current && next !== null) latest.current.onEnd();
-    });
-    return () => { current = false; };
-  }, [sessionState, muted, destination, endFailed, agentKey, step, total, choicesKey, selected, agentsKey, modelsKey, model, effort]);
+    const push = (): void => {
+      pushed.current = next === null ? null : { models: 'models' in next, steady };
+      void (launcher ? companionSync(next, true) : companionSync(next)).catch(() => {
+        if (current && next !== null) latest.current.onEnd();
+      });
+    };
+    const switching = next !== null && !('models' in next) && pending.current
+      && pushed.current?.models === true && pushed.current.steady === steady;
+    const wait = switching ? setTimeout(push, MODELS_WAIT_MS) : undefined;
+    if (!switching) push();
+    return () => { current = false; clearTimeout(wait); };
+  }, [sessionState, muted, destination, endFailed, agentKey, step, total, choicesKey, selected, agentsKey, modelsKey, model, effort, launcher]);
 
   // Hide on unmount only: the effect above must not flicker the window between state changes.
   useEffect(() => () => { void companionSync(null).catch(() => undefined); }, []);
@@ -103,6 +129,16 @@ export function useCompanionPill(state: CompanionState | null, handlers: Compani
       else if (action === 'end') latest.current.onEnd();
       else if (action === 'stop_lesson') latest.current.onStopLesson();
       else if (action === 'open_console') latest.current.onOpenConsole();
+      else if (action === 'start_voice' && canStart.current && !starting.current && latest.current.onStart) {
+        starting.current = true;
+        const resetIdle = (): void => {
+          if (canStart.current) void companionSync(null, true).catch(() => undefined);
+        };
+        void latest.current.onStart()
+          .then((started) => { if (started === false) resetIdle(); })
+          .catch(() => { resetIdle(); })
+          .finally(() => { starting.current = false; });
+      }
     }).then((unlisten) => { if (live) stop = unlisten; else unlisten(); });
     return () => { live = false; stop?.(); };
   }, []);

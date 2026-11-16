@@ -56,6 +56,8 @@ export class LessonVoice {
   private readonly lines = new NarrationLines();
   private readonly conversations = new Map<string, ConversationEligibility>();
   private readonly lessons = new Map<string, Lesson>();
+  /** The turns each open request authored, kept past `stopAll` so a stopped lesson can still be traced to its request. */
+  private readonly turnsByRequest = new Map<string, Set<string>>();
   private readonly listeners = new Set<() => void>();
   private progress: LessonProgress | null = null;
   /** Start speaking through `ports`. Returns the way to stop, which also ends every lesson. */
@@ -92,6 +94,9 @@ export class LessonVoice {
       state.allowedTurns.set(turnId, owners);
     }
     owners.add(requestId);
+    const turns = this.turnsByRequest.get(requestId) ?? new Set<string>();
+    turns.add(turnId);
+    this.turnsByRequest.set(requestId, turns);
   }
 
   /** Waits boundedly in `settled` for a lesson of `requestId` to mount and push its first scenes. */
@@ -172,8 +177,22 @@ export class LessonVoice {
     await Promise.all(this.inConversation(conversationId).map((lesson) => lesson.conductor.settled()));
   }
 
+  /**
+   * Whether the person ended a lesson of `requestId` before it was heard through, by speaking over it,
+   * Escape, the stop button or taking over. What the request has left to say is then stale: they have
+   * moved on, and saying it would answer whatever they asked next.
+   */
+  cutShort(requestId: string): boolean {
+    const turns = this.turnsByRequest.get(requestId);
+    if (!turns) return false;
+    return [...this.lessons.values()].some(
+      (lesson) => lesson.turnId !== null && turns.has(lesson.turnId) && lesson.conductor.cutShort,
+    );
+  }
+
   /** Releases `requestId` and any turn eligibility owned solely by it once its reports have flushed. */
   async finish(conversationId: string, requestId: string): Promise<void> {
+    this.turnsByRequest.delete(requestId);
     const state = this.conversations.get(conversationId);
     if (state) {
       state.openRequests.delete(requestId);
@@ -209,6 +228,7 @@ export class LessonVoice {
     this.stopAll(false);
     for (const { unsubscribe } of this.lessons.values()) unsubscribe();
     this.lessons.clear();
+    this.turnsByRequest.clear();
     this.refresh();
   }
   /** For `useSyncExternalStore`. Changes only when the step or the count does. */

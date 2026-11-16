@@ -15,13 +15,19 @@ use tokio::net::UnixStream;
 #[tokio::test]
 async fn combined_full_indexes_over_frame_budget_return_a_typed_error_and_keep_the_connection() {
     let (_root, db, checkout, project, personal) = note_reads::fixture();
-    for memory in [&project, &personal] {
-        let mut template = db.with_writer(|conn| {
-            exec_memoryd::db::note_access::pinned(conn, memory.read_ref.as_ref().unwrap())
-                .unwrap()
-                .2
-                .note
-        });
+    // Parallel fixtures can evict an unowned store and its old read tokens. Hold the active store
+    // through bulk generation and read templates by id; this test exercises framing, not tokens.
+    let store = db
+        .with_writer(|conn| exec_memoryd::db::note_access::store(conn))
+        .unwrap();
+    let lanes = [
+        store
+            .project_lane(std::path::Path::new(&checkout.root_path))
+            .unwrap(),
+        store.personal_lane().unwrap(),
+    ];
+    for (memory, lane) in [&project, &personal].into_iter().zip(lanes) {
+        let mut template = store.get(&lane, &memory.id).unwrap().note;
         template.title = "🧠".repeat(80);
         template.applies_when = Some("🧠".repeat(200));
         template.labels = (b'a'..=b'd')

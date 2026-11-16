@@ -9,7 +9,7 @@ import { VoiceStatusMark } from '../VoiceStatusMark.js';
 
 vi.mock('../../../../platform/tauri/voice-settings.js', async (load) => ({
   ...(await load<object>()),
-  savedTalkKeys: () => 'option_control',
+  savedTalkKeys: () => 'right_option',
 }));
 
 let host: HTMLDivElement;
@@ -64,7 +64,7 @@ for (const surface of ['pill', 'dock'] as const) {
   test(`${surface}: talk that was not heard says so with the person's own keys, in place of the destination`, async () => {
     await render(surface, 'on_call', { handsFree: false, unheard: true });
     expect(status()).toBe('Not listening');
-    expect(hint()).toBe('Hold ⌥ ⌃ to talk');
+    expect(hint()).toBe('Hold ⌥ to talk');
     expect(host.querySelector('[data-testid=destination]')).toBeNull();
   });
 }

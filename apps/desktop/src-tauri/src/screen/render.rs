@@ -22,9 +22,9 @@ use super::picture::{fit, mask_pixels, PixelRect, RenderedImage};
 use super::reading::Rect;
 
 /// Best first. The first that fits `MAX_IMAGE_BYTES` once base64-encoded is used.
-const QUALITIES: [f64; 4] = [0.7, 0.5, 0.35, 0.2];
+pub(in crate::screen) const QUALITIES: [f64; 4] = [0.7, 0.5, 0.35, 0.2];
 /// Larger captures are refused: the masked copy is held at full size.
-const MAX_CAPTURE_PIXELS: usize = 32_000_000;
+pub(in crate::screen) const MAX_CAPTURE_PIXELS: usize = 32_000_000;
 /// `kCGImageAlphaNoneSkipLast`: opaque RGB, no alpha to leak through.
 const OPAQUE_RGB: u32 = 5;
 
@@ -77,7 +77,7 @@ extern "C" {
 }
 
 /// An owned CGImage reference, released on drop.
-struct Img(*mut c_void);
+pub(in crate::screen) struct Img(pub(in crate::screen) *mut c_void);
 
 impl Drop for Img {
     fn drop(&mut self) {
@@ -87,7 +87,7 @@ impl Drop for Img {
 }
 
 /// An owned bitmap context, released on drop.
-struct Bitmap(*mut c_void);
+pub(in crate::screen) struct Bitmap(pub(in crate::screen) *mut c_void);
 
 impl Drop for Bitmap {
     fn drop(&mut self) {
@@ -96,17 +96,23 @@ impl Drop for Bitmap {
     }
 }
 
+/// A reference of its own to a capture's pixels, and their width and height.
+pub(in crate::screen) fn own(image: &Image) -> (Img, usize, usize) {
+    // SAFETY: the pointer is a live CGImage; `CGImageRetain` gives the result its own reference.
+    let source =
+        Img(unsafe { CGImageRetain(objc2::rc::Retained::as_ptr(&image.0) as *mut c_void) });
+    // SAFETY: `source` is a live CGImage.
+    let (width, height) = unsafe { (CGImageGetWidth(source.0), CGImageGetHeight(source.0)) };
+    (source, width, height)
+}
+
 /// Mask, scale and encode a capture of `display`.
 pub fn render(
     image: Image,
     display: DisplayRect,
     secure: &[Rect],
 ) -> Result<RenderedImage, String> {
-    // SAFETY: the pointer is a live CGImage; `CGImageRetain` gives this value its own reference.
-    let source =
-        Img(unsafe { CGImageRetain(objc2::rc::Retained::as_ptr(&image.0) as *mut c_void) });
-    // SAFETY: `source` is a live CGImage.
-    let (full_w, full_h) = unsafe { (CGImageGetWidth(source.0), CGImageGetHeight(source.0)) };
+    let (source, full_w, full_h) = own(&image);
     if full_w
         .checked_mul(full_h)
         .is_none_or(|n| n > MAX_CAPTURE_PIXELS)
@@ -151,7 +157,7 @@ fn masked_scaled(
     image_of(&compose(&flat, to.0, to.1, &[])?)
 }
 
-fn image_of(context: &Bitmap) -> Result<Img, String> {
+pub(in crate::screen) fn image_of(context: &Bitmap) -> Result<Img, String> {
     // SAFETY: `context` is a live bitmap context; the image is a copy with its own reference.
     let image = Img(unsafe { CGBitmapContextCreateImage(context.0) });
     if image.0.is_null() {
@@ -161,7 +167,7 @@ fn image_of(context: &Bitmap) -> Result<Img, String> {
 }
 
 /// `source` drawn at `width` x `height` with `masks` filled black on top.
-fn compose(
+pub(in crate::screen) fn compose(
     source: &Img,
     width: usize,
     height: usize,
@@ -204,7 +210,7 @@ fn compose(
     }
 }
 
-fn jpeg(image: &Img, quality: f64) -> Option<Vec<u8>> {
+pub(in crate::screen) fn jpeg(image: &Img, quality: f64) -> Option<Vec<u8>> {
     // SAFETY: the key is an immutable CFString constant exported by ImageIO.
     let key = unsafe { CFString::wrap_under_get_rule(kCGImageDestinationLossyCompressionQuality) };
     let options = CFDictionary::from_CFType_pairs(&[(

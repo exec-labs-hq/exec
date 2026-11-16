@@ -54,7 +54,7 @@ test('a delegation carries only an id and a time, never the words', () => {
 });
 
 test('appended acknowledgements name their kind and the command they answer', () => {
-  for (const kind of ['thinking', 'commentary', 'instructions'] as const) {
+  for (const kind of ['thinking', 'commentary', 'status', 'instructions'] as const) {
     const event = parseLiveEvent(JSON.stringify({ type: `session.${kind}.appended`, client_event_id: 'ack' }));
     assert.deepEqual(event, { type: 'appended', kind, clientEventId: 'ack' });
   }

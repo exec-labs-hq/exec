@@ -1,4 +1,5 @@
 import type { TerminalPromptAgent } from '../../terminal/public.js';
+import { withTerminalBrief } from '../model/brief.js';
 import { noWorktreeSentence, type AgentChoice, type VoiceDestination } from '../model/destination.js';
 import { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
 
@@ -11,7 +12,7 @@ export interface TerminalVoicePorts {
   deliver: (agent: TerminalPromptAgent, text: string, threadId: string) => Promise<void>;
 }
 
-export function admitTerminalVoiceRequest(ports: TerminalVoicePorts, destination: VoiceDestination, text: string): VoiceAdmission {
+export function admitTerminalVoiceRequest(ports: TerminalVoicePorts, destination: VoiceDestination, text: string, note?: string): VoiceAdmission {
   if (destination.kind !== 'project') throw new VoiceRefusal('Choose a project on the call before using a terminal agent.');
   const selected = ports.agents().find(agent => agent.id === ports.choice?.harnessId);
   if (!selected) throw new VoiceRefusal("The selected terminal agent isn't ready. Choose another agent on the call.");
@@ -23,7 +24,7 @@ export function admitTerminalVoiceRequest(ports: TerminalVoicePorts, destination
     submit: async () => {
       const agent = ports.agents().find(candidate => candidate.id === selected.id);
       if (!agent) throw new VoiceRefusal(`${selected.name} isn't ready. Choose another agent on the call.`);
-      await ports.deliver(agent, text, threadId);
+      await ports.deliver(agent, withTerminalBrief(text, note), threadId);
     },
   };
 }

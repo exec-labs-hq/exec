@@ -3,26 +3,33 @@ import type { TalkKeys, VoicePreferences, VoiceSettingsView } from '../../../../
 
 export { DEFAULT_VOICE };
 
-type Modifier = 'option' | 'command' | 'control';
+type Modifier = 'option' | 'command';
+type Side = 'left' | 'right';
 
-/** What each keycap shows. Right-hand only, which is the point, so the cap says so. */
-export const KEYCAPS: Readonly<Record<Modifier, { symbol: string; name: string }>> = {
-  option: { symbol: '⌥', name: 'right option' },
-  command: { symbol: '⌘', name: 'right command' },
-  control: { symbol: '⌃', name: 'right control' },
-};
+/** What each keycap shows. The side is part of the name, because the side is the choice. */
+const keycap = (side: Side, key: Modifier): { symbol: string; name: string } => ({
+  symbol: key === 'option' ? '⌥' : '⌘',
+  name: `${side} ${key}`,
+});
 
-/** The pairs on offer. The first is the default, and the order mirrors `TalkKeys::ALL` natively. */
-export const TALK_KEYS_OPTIONS: ReadonlyArray<{ value: TalkKeys; label: string; keys: readonly [Modifier, Modifier] }> = [
-  { value: 'option_command', label: 'Option + Command', keys: ['option', 'command'] },
-  { value: 'option_control', label: 'Option + Control', keys: ['option', 'control'] },
-  { value: 'command_control', label: 'Command + Control', keys: ['command', 'control'] },
+/** The keys on offer. The first is the default, and the order mirrors `TalkKeys::ALL` natively. */
+export const TALK_KEYS_OPTIONS: ReadonlyArray<{ value: TalkKeys; label: string; side: Side }> = [
+  { value: 'left_option', label: 'Left Option', side: 'left' },
+  { value: 'right_option', label: 'Right Option', side: 'right' },
 ];
 
-/** The two keycaps for a choice. */
+const sideOf = (talkKeys: TalkKeys): Side =>
+  (TALK_KEYS_OPTIONS.find((candidate) => candidate.value === talkKeys) ?? TALK_KEYS_OPTIONS[0]!).side;
+
+/** The key held to talk. */
 export function talkKeycaps(talkKeys: TalkKeys): ReadonlyArray<{ symbol: string; name: string }> {
-  const option = TALK_KEYS_OPTIONS.find((candidate) => candidate.value === talkKeys) ?? TALK_KEYS_OPTIONS[0]!;
-  return option.keys.map((key) => KEYCAPS[key]);
+  return [keycap(sideOf(talkKeys), 'option')];
+}
+
+/** The keys for hands-free: the talk key held, then the Command key beside it pressed. */
+export function handsFreeKeycaps(talkKeys: TalkKeys): ReadonlyArray<{ symbol: string; name: string }> {
+  const side = sideOf(talkKeys);
+  return [keycap(side, 'option'), keycap(side, 'command')];
 }
 
 /** The name shown for a voice. An unknown voice is never shown by its provider name. */

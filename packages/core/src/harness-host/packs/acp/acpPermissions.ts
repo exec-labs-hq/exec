@@ -48,6 +48,7 @@ export async function handleAcpPermissionRequest(
     return { outcome: { outcome: 'cancelled' } };
   }
 
+  session.turnOutputObserved = true;
   if (question) {
     const response = new Promise<acp.RequestPermissionResponse>((resolve) => {
       session.pendingPermissions.set(nativeRequestId, {

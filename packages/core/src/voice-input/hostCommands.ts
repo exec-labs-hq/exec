@@ -80,8 +80,14 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
     case 'handsfree_toggle':
       startUnmutedWhenIdle(state);
       ops.talkKeys.reset();
-      state.pttHeld = false;
-      state.handsfreeLocked = !state.handsfreeLocked;
+      {
+        // A hold switched to hands-free keeps the gate open, so the gate reports no change: the voice is
+        // told here, as hold-to-lock does, or it stays in push-to-talk and never answers on its own.
+        const heldTurn = state.pttHeld && !state.voiceMuted;
+        state.pttHeld = false;
+        state.handsfreeLocked = !state.handsfreeLocked;
+        if (heldTurn && state.handsfreeLocked) state.liveInput?.micOpened(false);
+      }
       if (!state.handsfreeLocked) void state.liveInput?.endCall();
       ops.applyCaptureGate(active);
       return;
@@ -107,6 +113,9 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
     case 'narrate':
       if (state.liveInput) state.liveInput.narrate(message.id, message.text);
       else ops.send({ t: 'narration', id: message.id, phase: 'skipped' });
+      return;
+    case 'screen_image':
+      state.liveInput?.screenImage(message.data);
       return;
     case 'tool_result':
       state.liveInput?.toolResult(message.call_id, parseToolOutput(message.output));

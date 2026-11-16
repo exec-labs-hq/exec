@@ -22,6 +22,7 @@ export interface VoiceCallPillProps {
   destinationLabel: string;
   /** The pill sits in its own window, which the person moves by dragging the pill's body. */
   movesWindow?: boolean;
+  dragging?: boolean;
   /** One coding-agent icon; model details are available on hover. Absent when no agent is known. */
   agent?: PillAgent | null;
   /** The lesson being taught: which step, out of how many are known so far. */
@@ -39,6 +40,7 @@ export interface VoiceCallPillProps {
   onStopLesson?: () => void;
   /** Available in the floating window, where the Console is one click away. */
   onOpenConsole?: () => void;
+  onWindowDrag?: () => Promise<void>;
   onMuteChange: (muted: boolean) => void;
   onEnd: () => void;
 }
@@ -63,7 +65,7 @@ const dragRegion = (movesWindow: boolean): Record<string, true> => (movesWindow 
  * is always shown when offered; a passive destination is shown only when it differs from Tasks.
  */
 export function VoiceCallPill({
-  state, muted, destinationLabel, movesWindow = false, agent = null, lesson = null, endFailed = false, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, onStopLesson, onOpenConsole, onMuteChange, onEnd,
+  state, muted, destinationLabel, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, onStopLesson, onOpenConsole, onWindowDrag, onMuteChange, onEnd,
 }: VoiceCallPillProps): React.JSX.Element {
   const teaching = lesson !== null && !muted;
   const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
@@ -81,9 +83,10 @@ export function VoiceCallPill({
       role="group"
       aria-label={`${labels.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}`}
       {...dragRegion(nativeDrag)}
-      className={`relative flex h-12 max-w-full select-none items-center gap-2 rounded-pill border border-border bg-floating-panel p-1 ${movesWindow ? 'w-full' : 'shrink-0'}`}
+      data-dragging={dragging}
+      className={`voice-call-pill relative flex h-12 max-w-full select-none items-center gap-2 rounded-pill border border-border bg-floating-panel p-1 ${movesWindow ? 'w-full' : 'shrink-0'}`}
     >
-      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} /> : null}
+      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} /> : null}
       <VoiceStatusMark bars={bars} size="lg" arming={lines.arming} locked={lines.locked} unheard={lines.unheard} className={quiet(movesWindow)} />
       <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
         <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
@@ -151,6 +154,7 @@ export function VoiceCallPill({
           </button>
         </Tooltip>
       </div>
+      {dragging ? <span className="sr-only" role="status">Dragging voice controls. Release to place them in a screen corner.</span> : null}
     </div>
   );
 }

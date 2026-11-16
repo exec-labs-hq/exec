@@ -18,6 +18,7 @@ export const TASK_STATUS = 'task_status';
 export const CREATE_LOOP = 'create_loop';
 export const OPEN = 'open';
 export const STOP_TASK = 'stop_task';
+export const STEER_TASK = 'steer_task';
 
 /** The Exec screens `open` can show. The desktop maps each to its own route. */
 export const OPEN_SCREENS = [
@@ -34,9 +35,11 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
       'Returns at once; the result is spoken to the person when it is ready.',
       'Also use it for anything about what is on their screen, a window, an image, or the UI, including explaining it or guiding them',
       'through an action there: the agent can look at the screen, you cannot.',
-      'Pass the request in the person\'s own words with the needed detail. Never answer such questions from memory.',
+      'Pass the request in the person\'s own words with the needed detail, and never add a request for a lesson, a longer answer, or more depth than they asked for.',
+      'Never answer such questions from memory.',
       'Do not use it to ask how work already handed over is going (that is task_status), to create a Loop (that is create_loop),',
-      'to stop that work (that is stop_task), or to show one of Exec\'s own screens (that is open).',
+      'to stop that work (that is stop_task), to add an idea or correction to work that is still running (that is steer_task),',
+      'or to show one of Exec\'s own screens (that is open).',
     ].join(' '),
     parameters: {
       type: 'object',
@@ -145,6 +148,23 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
     parameters: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: STEER_TASK,
+    description: [
+      'Pass the person\'s idea, correction, or extra detail to work already handed to the coding agent and still running,',
+      'when they say it while that work is in progress, such as "focus on login instead", "also check the staging config", "try a mock", or "leave the tests alone".',
+      'Pass their words in full. It redirects the running work: it never starts new work and never stops it.',
+      'Use start_task for an unrelated new request, stop_task to stop, and task_status for how it is going.',
+      'When delivered, say that the idea was passed along, never that anything has changed.',
+      'If it reports that nothing is running, say so plainly in one sentence and offer to start it as a new request; if the running agent cannot take mid-turn input, say so plainly and offer to wait until it finishes or stop it first.',
+    ].join(' '),
+    parameters: {
+      type: 'object',
+      properties: { idea: { type: 'string', description: 'What the person wants changed or added, in their own words.' } },
+      required: ['idea'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: TASK_STATUS,
     description: [
       'Report on work already handed to the coding agent, including earlier work from before this call or before the app restarted: how it is going,',
@@ -164,4 +184,4 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
 ];
 
 /** The tools the desktop answers itself: the Console for most, the app's own record for task_status. The rest are handled inside the voice host. */
-export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, CREATE_LOOP, OPEN, STOP_TASK]);
+export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, CREATE_LOOP, OPEN, STOP_TASK, STEER_TASK]);

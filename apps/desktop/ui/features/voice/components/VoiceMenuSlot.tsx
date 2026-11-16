@@ -13,7 +13,7 @@ export interface VoiceMenuSlotProps {
 
 /**
  * Where a menu hangs from the pill. It is always mounted while a menu is open, first out of sight so
- * its height can be measured and the window made tall enough, then eased in; it eases out on close.
+ * its height can be measured and the window made tall enough, then shown; it fades on close.
  * Position is relative to the pill, so the menu never depends on how tall the window is.
  */
 export function VoiceMenuSlot({ open, align, onMeasure, children }: VoiceMenuSlotProps): React.JSX.Element {
@@ -40,6 +40,8 @@ export function VoiceMenuSlot({ open, align, onMeasure, children }: VoiceMenuSlo
       data-companion-menu
       data-side={above ? 'above' : 'below'}
       data-closing={open.closing ? 'true' : 'false'}
+      // Background WebKit clocks may pause. Opening controls must not wait for an opacity transition.
+      style={{ transitionProperty: open.closing ? undefined : 'none' }}
       className={`absolute z-10 w-max max-w-full ${above ? 'bottom-full mb-1' : 'top-full mt-1'} ${align === 'start' ? 'left-0' : 'right-0'} ${open.ready ? 'menu-pop' : 'menu-rest pointer-events-none invisible'}`}
     >
       {children}

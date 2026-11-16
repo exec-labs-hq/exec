@@ -21,7 +21,7 @@ fn what_is_saved_is_loaded_back() {
     let path = temp("round-trip");
     let saved = VoicePreferences {
         enabled: true,
-        talk_keys: TalkKeys::CommandControl,
+        talk_keys: TalkKeys::RightOption,
         voice: Some("Puck".into()),
         ..Default::default()
     };
@@ -84,7 +84,7 @@ fn legacy_voices_follow_the_new_default_without_losing_saved_preferences() {
         let loaded = load(&path);
         assert_eq!(loaded.voice, None, "{voice} should follow the new default");
         assert!(loaded.enabled);
-        assert_eq!(loaded.talk_keys, TalkKeys::CommandControl);
+        assert_eq!(loaded.talk_keys, TalkKeys::LeftOption);
         assert!(!loaded.spoken_replies);
         assert_eq!(fs::read_to_string(&path).unwrap(), content);
         assert!(!path.with_extension("json.corrupt").exists());

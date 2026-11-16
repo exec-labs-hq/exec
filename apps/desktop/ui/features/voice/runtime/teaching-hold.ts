@@ -10,6 +10,8 @@ export interface TeachingPort {
   expectLesson?(conversationId: string, requestId: string): void;
   /** Winds up lessons of `turnId` once its turn ends so nothing further is awaited. */
   closeTurn?(conversationId: string, turnId: string): void;
+  /** Whether the person ended a lesson of `requestId` before it was heard through. */
+  cutShort?(requestId: string): boolean;
   /** Resolves when no lesson of the conversation is being spoken. */
   settled(conversationId: string): Promise<void>;
   /** Releases `requestId` once its reports have been flushed. */
@@ -38,18 +40,42 @@ export async function waitForLessonOpen(
  * Why: the voice speaks what it is told. A progress note or a result said while a lesson is being
  * spoken would talk over it, so everything waits for the lesson, and a request that teaches nothing
  * waits for nothing. `flush` resolves when every held report has been sent.
+ *
+ * When `cutShort` says the person ended the lesson early, the request's result is not said: they have
+ * moved on, and it would be heard as the answer to whatever they asked next. The request still ends
+ * (`done` with no words), so the call does not wait for it.
  */
 export function holdWhileTeaching(
   report: Report,
   teaching: Pick<TeachingPort, 'settled'>,
   conversationId: string,
+  cutShort: () => boolean = () => false,
 ): { report: Report; flush: () => Promise<void> } {
   let chain: Promise<void> = Promise.resolve();
+  let held = 0;
+  let ended = false;
   return {
     report: (kind, text) => {
+      if (kind === 'status') {
+        if (ended || held > 0) return;
+        const settled = teaching.settled(conversationId).then(() => true, () => true);
+        void Promise.race([
+          settled,
+          Promise.resolve().then(() => undefined).then(() => undefined).then(() => undefined).then(() => false),
+        ]).then((idle) => {
+          if (idle && !ended && held === 0) report(kind, text);
+        });
+        return;
+      }
+      if (kind === 'done' || kind === 'failed') ended = true;
+      held += 1;
       chain = chain.then(async () => {
-        await teaching.settled(conversationId).catch(() => undefined);
-        report(kind, text);
+        try {
+          await teaching.settled(conversationId).catch(() => undefined);
+          report(kind, kind === 'done' && cutShort() ? '' : text);
+        } finally {
+          held -= 1;
+        }
       });
     },
     flush: () => chain,

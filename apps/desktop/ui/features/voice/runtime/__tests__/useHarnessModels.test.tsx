@@ -19,12 +19,12 @@ const model = (id: string): HarnessModel => ({ id, displayName: id, isDefault: f
 type Load = (id: string) => Promise<readonly HarnessModel[]>;
 let root: Root;
 let seen: readonly HarnessModel[] = [];
-function Probe({ agent, load, enabled }: { agent: AvailableHarness | null; load: Load; enabled: boolean }): null {
-  seen = useHarnessModels(agent, load, enabled);
+function Probe({ agent, load, enabled, selected }: { agent: AvailableHarness | null; load: Load; enabled: boolean; selected?: string }): null {
+  seen = useHarnessModels(agent, load, enabled, selected);
   return null;
 }
-const render = async (agent: AvailableHarness | null, load: Load, enabled = true): Promise<void> => {
-  await act(async () => { root.render(<Probe agent={agent} load={load} enabled={enabled} />); });
+const render = async (agent: AvailableHarness | null, load: Load, enabled = true, selected?: string): Promise<void> => {
+  await act(async () => { root.render(<Probe agent={agent} load={load} enabled={enabled} selected={selected} />); });
   await act(async () => { await Promise.resolve(); });
 };
 beforeEach(() => { root = createRoot(document.createElement('div')); seen = []; });
@@ -87,4 +87,27 @@ test('an empty answer is not remembered as a catalog', async () => {
   await render(item(id), async () => []);
   expect(seen).toEqual([]);
   expect(rememberedHarnessModels(id)).toEqual([]);
+});
+
+test('the selected Task retains its known model efforts while its inventory entry is being refreshed', async () => {
+  const id = fresh();
+  const load = vi.fn(async () => [model('retained')]);
+  await render(item(id), load, true, id);
+  expect(seen[0]?.efforts).toEqual([{ id: 'low' }]);
+  await render(null, load, true, id);
+  expect(seen.map(entry => entry.id)).toEqual(['retained']);
+  expect(seen[0]?.efforts).toEqual([{ id: 'low' }]);
+  expect(load).toHaveBeenCalledTimes(1);
+  await render(null, load, true, 'unrelated');
+  expect(seen).toEqual([]);
+});
+
+test('an inventory-provided catalog also survives a refresh for the same selected Task', async () => {
+  const id = fresh();
+  const load = vi.fn(async () => []);
+  await render(item(id, { models: [model('listed')] }), load, true, id);
+  await render(null, load, true, id);
+  expect(seen[0]?.id).toBe('listed');
+  expect(seen[0]?.efforts).toEqual([{ id: 'low' }]);
+  expect(load).not.toHaveBeenCalled();
 });

@@ -26,5 +26,11 @@ export function taskAdmissionOutput(admission: Admission): Record<string, unknow
     status: 'started',
     note: 'The work is running. No spoken update is needed now; its result will be spoken when ready.',
   };
-  return admission === 'duplicate' ? markSilentContinuation(output) : output;
+  if (admission === 'duplicate') return markSilentContinuation(output);
+  // Only fresh admission gets a reply: retries must neither repeat it nor reserve another turn.
+  return {
+    ...output,
+    acknowledge: true,
+    note: 'Give one brief, natural acknowledgement that you are working on it, then wait for the result. Do not claim completion or repeat the acknowledgement.',
+  };
 }

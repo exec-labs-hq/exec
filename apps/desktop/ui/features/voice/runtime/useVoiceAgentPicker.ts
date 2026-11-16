@@ -10,36 +10,40 @@ import { usePillModels, type PillModels } from './usePillModels.js';
 
 /** Terminal choices share the selector, while their identity, dispatch, and model ownership stay distinct. */
 export function useVoiceAgentPicker(
-  items: readonly AvailableHarness[], agent: AgentChoice | null, locked: AgentChoice | null,
+  items: readonly AvailableHarness[], agent: AgentChoice | null,
   onChoose: (agent: AgentChoice) => void, loadModels: (id: string) => Promise<readonly HarnessModel[]>,
-  live: boolean, _tasks?: boolean,
+  live: boolean,
 ): PillModels & { terminalName: string | null } {
   const { items: catalog } = useTerminalAgentCatalog();
   const terminals = useMemo(() => launchableTerminalAgents(catalog), [catalog]);
   const terminal = agent?.kind === 'terminal' ? terminals.find(item => item.id === agent.harnessId) : undefined;
-  const managed = usePillModels(items, agent?.kind === 'terminal' ? null : agent, locked !== null, onChoose, loadModels, live);
+  const managed = usePillModels(items, agent?.kind === 'terminal' ? null : agent, onChoose, loadModels, live);
+  // A bound Task can outlive its inventory entry. Keep its identity as a no-op row so native can
+  // validate the selected member while ready replacements remain available.
+  const unlistedManaged = agent !== null && agent.kind !== 'terminal' && !items.some(item => item.harnessId === agent.harnessId);
   const agents = useMemo(() => agentChoices([
-    ...items.filter(item => locked === null || item.harnessId === locked.harnessId)
-      .map(item => ({ harnessId: item.harnessId, name: item.displayName || formatHarnessName(item.harnessId) })),
+    ...(unlistedManaged && agent ? [{ harnessId: agent.harnessId, name: formatHarnessName(agent.harnessId) }] : []),
+    ...items.map(item => ({ harnessId: item.harnessId, name: item.displayName || formatHarnessName(item.harnessId) })),
     ...terminals.map(item => ({ harnessId: item.id, name: item.displayName })),
-  ], agent?.harnessId ?? null), [items, locked, terminals, agent?.harnessId]);
+  ], agent?.harnessId ?? null), [items, terminals, agent?.harnessId, unlistedManaged]);
   const choose = useCallback((pick: CompanionPick) => {
     if (pick.kind === 'agent') {
       if (!agents.some(item => item.id === pick.id)) return;
+      if (unlistedManaged && pick.id === agent?.harnessId) return;
       if (terminals.some(item => item.id === pick.id)) {
         onChoose({ kind: 'terminal', harnessId: pick.id, modelId: null });
         return;
       }
       if (agent?.kind === 'terminal') {
-        onChoose(locked ?? { harnessId: pick.id, modelId: null });
+        onChoose({ harnessId: pick.id, modelId: null });
         return;
       }
     }
     managed.choose(pick);
-  }, [agents, terminals, onChoose, agent?.kind, locked, managed.choose]);
+  }, [agents, terminals, onChoose, agent?.kind, agent?.harnessId, unlistedManaged, managed.choose]);
   return {
     ...managed,
-    offer: terminals.length > 0 || agent?.kind === 'terminal' ? { ...(managed.offer ?? {}), agents } : managed.offer,
+    offer: unlistedManaged || terminals.length > 0 || agent?.kind === 'terminal' ? { ...(managed.offer ?? {}), agents } : managed.offer,
     terminalName: terminal ? `${terminal.displayName} (Terminal)` : null,
     choose,
   };

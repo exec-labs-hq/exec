@@ -9,7 +9,7 @@ import { DEFAULT_VOICE } from '../src/voice/characters.js';
 import { liveInstructions } from '../src/voice/live/instructions.js';
 
 const LIVE_INSTRUCTIONS = liveInstructions(DEFAULT_VOICE);
-import { CHOOSE_AGENT, CONSOLE_TOOLS, CREATE_LOOP, LIVE_TOOLS, START_TASK, TASK_STATUS } from '../src/voice/live/tools.js';
+import { CHOOSE_AGENT, CONSOLE_TOOLS, CREATE_LOOP, LIVE_TOOLS, START_TASK, STEER_TASK, TASK_STATUS } from '../src/voice/live/tools.js';
 
 // Mirrors services/api/internal/voicelive/start.go.
 const MAX_TOOLS = 12;
@@ -37,7 +37,12 @@ test('every function is handled by exactly one side: the host runs start_task, t
 
 test('the voice has no tool of its own for teaching: a lesson is handed to the coding agent like any other request', () => {
   assert.ok(!LIVE_TOOLS.some((tool) => tool.name === 'explain'));
-  assert.match(LIVE_INSTRUCTIONS, /To explain or teach anything, hand it over too/);
+  assert.match(LIVE_INSTRUCTIONS, /how something works/);
+});
+
+test('start_task passes the person\'s words on without asking for a lesson or more depth than they asked for', () => {
+  const start = LIVE_TOOLS.find((tool) => tool.name === 'start_task')!;
+  assert.match(start.description, /never add a request for a lesson, a longer answer, or more depth than they asked for/);
 });
 
 test('the voice is not scripted to say an acknowledgement, because it then says it without handing the work over', () => {
@@ -105,4 +110,30 @@ test('choose_agent takes an effort level, and every field is optional so "set ef
   assert.deepEqual(Object.keys(parameters.properties).sort(), ['agent', 'effort', 'model']);
   assert.deepEqual(parameters.required, []);
   assert.match(choose.description, /effort/i);
+});
+
+test('an idea added to running work goes to steer_task, never to a second task', () => {
+  // Fail-before-fix: with only start_task, "focus on login instead" said mid-task started a competing task,
+  // which the busy conversation refused, so the idea was lost and the person was told to say it again.
+  const steer = LIVE_TOOLS.find((tool) => tool.name === STEER_TASK)!;
+  assert.ok(steer, 'steer_task is offered');
+  assert.equal(CONSOLE_TOOLS.has(STEER_TASK), true, 'the desktop answers it');
+  assert.deepEqual(steer.parameters.required, ['idea']);
+  assert.match(steer.description, /still running|in progress/i);
+  const start = LIVE_TOOLS.find((tool) => tool.name === START_TASK)!;
+  assert.match(start.description, /steer_task/);
+  assert.match(LIVE_INSTRUCTIONS, /steer_task/);
+  assert.match(LIVE_INSTRUCTIONS, /Never start a new task for it/);
+  assert.doesNotMatch(LIVE_INSTRUCTIONS, /nothing is running or the agent cannot take it[^.]*new request/i);
+  assert.match(LIVE_INSTRUCTIONS, /nothing is running[^.;]*offer to start it as a new request/i);
+  assert.match(LIVE_INSTRUCTIONS, /cannot take[^.;]*wait until it finishes or stop it first/i);
+  assert.match(LIVE_INSTRUCTIONS, /passed along, never that anything has changed/i);
+  assert.match(steer.description, /nothing is running[^.;]*offer to start it as a new request/i);
+  assert.match(steer.description, /cannot take[^.;]*wait until it finishes or stop it first/i);
+  assert.match(steer.description, /passed along, never that anything has changed/i);
+});
+
+test('a progress note is spoken as what is being done, never as a finish', () => {
+  assert.match(LIVE_INSTRUCTIONS, /progress note/i);
+  assert.match(LIVE_INSTRUCTIONS, /never say the work is finished until a result says so/i);
 });

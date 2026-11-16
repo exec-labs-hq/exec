@@ -15,9 +15,14 @@ mod session_prepare;
 pub mod session_send;
 #[cfg(test)]
 mod session_send_busy_tests;
+#[cfg(test)]
+mod session_send_fixture;
 mod session_send_request;
 #[cfg(test)]
 mod session_send_request_tests;
+pub mod session_steer;
+#[cfg(test)]
+mod session_steer_tests;
 pub mod settings;
 mod sign_in_launcher;
 mod sign_in_terminal_macos;

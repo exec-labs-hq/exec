@@ -6,6 +6,10 @@ export function safeHarnessErrorCopy(message: string): string {
   if (!message.trim() || INTERNAL_DIAGNOSTIC.test(message)) return FALLBACK;
   return message.trim()
     .replace(/\u2014/g, '-')
+    .replace(/\s*\[request[_-]?id=[^\]]+\]\s*/gi, ' ')
+    .replace(/\s+\./g, '.')
+    .replace(/\s+/g, ' ')
+    .trim()
     .replace(/(\bBearer\s+)[A-Za-z0-9._~+/-]+=*/gi,
       (value, label: string) => `${label}[redacted]${value.match(/[.]+$/)?.[0] ?? ''}`)
     .replace(/(\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|secret|password|authorization)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&]+)/gi,

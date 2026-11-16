@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { VoiceSettingsView } from '../../../../platform/tauri/voice-settings.js';
 import {
+  handsFreeKeycaps,
   TALK_KEYS_OPTIONS,
   needsRestart,
   talkKeycaps,
@@ -9,27 +10,25 @@ import {
 } from '../model/preferences.js';
 
 const view = (enabled: boolean, active: boolean): VoiceSettingsView => ({
-  preferences: { enabled, talkKeys: 'option_command', voice: null, spokenReplies: true },
+  preferences: { enabled, talkKeys: 'left_option', voice: null, spokenReplies: true },
   active,
   voices: ['Puck'],
 });
 
 describe('talk keys', () => {
-  test('the default pair is first and every pair has two different keycaps', () => {
-    expect(TALK_KEYS_OPTIONS[0]?.value).toBe('option_command');
-    for (const { value } of TALK_KEYS_OPTIONS) {
-      const [first, second] = talkKeycaps(value);
-      expect(first?.name).not.toBe(second?.name);
-    }
+  test('the default is left option, first on offer', () => {
+    expect(TALK_KEYS_OPTIONS[0]?.value).toBe('left_option');
   });
 
-  test('the keycaps name the right-hand keys of the pair', () => {
-    expect(talkKeycaps('option_command').map((key) => key.name)).toEqual(['right option', 'right command']);
-    expect(talkKeycaps('command_control').map((key) => key.symbol)).toEqual(['⌘', '⌃']);
+  test('the talk keycap names its side, and hands-free adds the command key beside it', () => {
+    expect(talkKeycaps('left_option').map((key) => key.name)).toEqual(['left option']);
+    expect(talkKeycaps('right_option').map((key) => key.symbol)).toEqual(['⌥']);
+    expect(handsFreeKeycaps('left_option').map((key) => key.name)).toEqual(['left option', 'left command']);
+    expect(handsFreeKeycaps('right_option').map((key) => key.symbol)).toEqual(['⌥', '⌘']);
   });
 
   test('the choices are the native ones, in the native order', () => {
-    expect(TALK_KEYS_OPTIONS.map((option) => option.value)).toEqual(['option_command', 'option_control', 'command_control']);
+    expect(TALK_KEYS_OPTIONS.map((option) => option.value)).toEqual(['left_option', 'right_option']);
   });
 });
 

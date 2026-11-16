@@ -30,6 +30,7 @@ export function serializePersonalContent(content: readonly PersonalContent[]): s
       case 'result': return resultLine(entry);
       case 'decision': return entry.state === 'pending' ? `Needs your decision: ${entry.prompt}`
         : `Decision: ${entry.prompt}${entry.answer.trim() ? ` - ${entry.answer.trim()}` : ''}`;
+      case 'error': return '';
     }
   }).filter(Boolean).join('\n\n');
 }

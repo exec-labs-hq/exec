@@ -35,7 +35,7 @@
 //! voice surface that appears only when summoned. Loudness for the pill's
 //! waveform arrives straight from the voice host. The
 //! voice keys are physical and deterministic:
-//! hold the chosen pair (right Option + right Command by default) to capture, release to
+//! hold the chosen Option key (left by default) to capture, release to
 //! send, and Escape to end voice.
 
 // Hide the console window on Windows release builds; harmless elsewhere.

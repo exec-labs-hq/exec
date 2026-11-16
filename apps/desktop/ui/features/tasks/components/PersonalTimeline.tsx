@@ -1,4 +1,4 @@
-import type { PendingHarnessDecision } from '../../conversations/transcript/public.js';
+import { ThreadErrorCard, type PendingHarnessDecision } from '../../conversations/transcript/public.js';
 import type { PersonalContent } from '../model/personal-types.js';
 import { PersonalDecisionCard } from './PersonalDecisionCard.js';
 import { PersonalMessageRow } from './PersonalMessageRow.js';
@@ -27,6 +27,7 @@ export function PersonalTimeline({ content, actions, pending, onRespond, onOpenA
             pending={pending.get(entry.id)} onRespond={onRespond} readOnly={actions.readOnly} />;
           case 'result': return <PersonalResultCard key={entry.id} result={entry}
             conversationId={actions.conversationId} onOpenResource={actions.onOpenResource} />;
+          case 'error': return <ThreadErrorCard key={entry.id} message={entry.message} />;
         }
       })}
     </>

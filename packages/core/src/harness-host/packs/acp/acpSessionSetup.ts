@@ -225,7 +225,7 @@ export function isAcpAuthRequiredError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && error.code === -32000);
 }
 
-function extractAcpErrorText(error: unknown): string {
+export function extractAcpErrorText(error: unknown): string {
   if (typeof error === 'string') return error;
   if (!error || typeof error !== 'object') return '';
   const parts: string[] = [];

@@ -122,6 +122,7 @@ export function sanitizeVendorErrorMessage(raw: string, displayName: string): st
     .replace(/^(?:GET|POST|PUT|PATCH|DELETE)\s+\/\S*\s*(?:->|→|:)?\s*(?:\d{3}\s*(?:error)?\s*:?\s*)?/i, '')
     .replace(/^(?:400|401|402|403|404|408|422|429|500|502|503|504)\s+(?:[A-Za-z ]*error\s*:\s*|:\s*)?/i, '')
     .replace(/^(?:Internal error|Execution failed|API Error)\s*:\s*/i, '')
+    .replace(/\s*\[request[_-]?id=[^\]]+\]\s*/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 

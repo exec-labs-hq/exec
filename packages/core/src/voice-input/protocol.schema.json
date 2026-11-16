@@ -117,7 +117,7 @@
     },
     "DelegationUpdateMessage": {
       "additionalProperties": false,
-      "description": "The desktop's report on a request it was given with `realtime_transcript.delegation_id`. `progress` is background the voice may use, `say` is spoken now, `done` and `failed` end the request.",
+      "description": "The desktop's report on a request it was given with `realtime_transcript.delegation_id`. `progress` is background, `say` is spoken now, `status` is said only if the voice is quiet, `done` and `failed` end it.",
       "properties": {
         "delegation_id": {
           "type": "string"
@@ -126,6 +126,7 @@
           "enum": [
             "progress",
             "say",
+            "status",
             "done",
             "failed"
           ],
@@ -299,6 +300,9 @@
         },
         {
           "$ref": "#/definitions/NarrateMessage"
+        },
+        {
+          "$ref": "#/definitions/ScreenImageMessage"
         },
         {
           "$ref": "#/definitions/ToolResultMessage"
@@ -625,6 +629,29 @@
       ],
       "type": "object"
     },
+    "ScreenImageMessage": {
+      "additionalProperties": false,
+      "description": "A screenshot the person drew on while asking, for the live voice to look at, in the Voice Input Host contract. `data` is a base64 JPEG of at most `MAX_SCREEN_IMAGE_CHARS`; the host drops it when no call is up, so it never outlives its question.",
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "mime_type": {
+          "const": "image/jpeg",
+          "type": "string"
+        },
+        "t": {
+          "const": "screen_image",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "mime_type",
+        "data"
+      ],
+      "type": "object"
+    },
     "SetSpokenRepliesMessage": {
       "additionalProperties": false,
       "description": "Turn spoken replies on or off for the conversation that is already bound, without rebinding it.",
@@ -918,6 +945,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "74ef87a49d21828873094133be26a07e69a4ce93581c0aa15cc98dc50b9d4fe7",
-  "x-protocol-version": 1961854884
+  "x-protocol-hash": "bba056f2e6527834bba88568ee5c39b952d5c7a507c33ad7f0038341f9617dbb",
+  "x-protocol-version": 3147847410
 }

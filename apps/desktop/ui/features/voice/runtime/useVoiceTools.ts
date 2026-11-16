@@ -30,11 +30,14 @@ export interface UseVoiceToolsOptions {
   showLatestTask: () => boolean;
   /** Stop the newest spoken request on this call that is still running. */
   stopRequest: () => Promise<Record<string, unknown>>;
+  /** Add the person's idea to the newest spoken request that is still running. */
+  steerRequest: (idea: string) => Promise<Record<string, unknown>>;
 }
 
 const LOOP_FAILED = "Couldn't create the Loop right now. Try again.";
 const NO_TASK_YET = 'Nothing has been asked for on this call yet, so there is no task to show.';
 const COULDNT_OPEN = "Couldn't open that right now. Try again.";
+const NO_IDEA = 'There was no idea to pass on. Ask what they would like changed.';
 
 /**
  * Answers the functions the voice model calls: switching project, choosing an agent, listing what
@@ -77,6 +80,9 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
     const shown = readEffectiveAgent();
     target.effective = shown.agent;
     target.agentFixed = shown.fixed;
+    // An agent-only pick that continues a Task keeps that Task's actual model, including for effort.
+    if (target.destination.kind === 'tasks' && target.agentPick?.modelId === null
+      && target.agentPick.harnessId === shown.agent?.harnessId) target.agentPick = shown.agent;
     target.ready = target.ready.map((agent) => {
       const models = knownModels(inventory.current.find((item) => item.harnessId === agent.harnessId));
       return models.length === 0 ? agent : { ...agent, models: models.map((model) => model.id), catalog: models.map(toVoiceModel) };
@@ -137,6 +143,13 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
           void actions.current.showRoute(route).then(() => ({ ok: true, shows }), () => ({ ok: false, error: COULDNT_OPEN }))
             .then((output) => { if (live) answer(callId, output); });
         }
+        return;
+      }
+      if (name === 'steer_task') {
+        const idea = parseArguments(raw).idea;
+        const said = typeof idea === 'string' ? idea.trim() : '';
+        const outcome = said === '' ? Promise.resolve({ ok: false, error: NO_IDEA }) : actions.current.steerRequest(said);
+        void outcome.then((output) => { if (live) answer(callId, output); });
         return;
       }
       if (name === 'stop_task') {

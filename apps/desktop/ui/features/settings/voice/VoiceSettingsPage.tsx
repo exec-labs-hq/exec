@@ -3,6 +3,7 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { VoiceModeGlyph } from '../../../components/icons/index.js';
 import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { restartExec } from '../../../platform/tauri/app.js';
+import { useVoiceLauncherPreference } from '../../voice/public.js';
 import {
   SettingsButton,
   SettingsError,
@@ -19,6 +20,7 @@ import { useVoiceSettings } from './useVoiceSettings.js';
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
 export function VoiceSettingsPage(): React.JSX.Element {
   const { view, error, update, dismissError } = useVoiceSettings();
+  const launcher = useVoiceLauncherPreference();
   // A different sound is still the same companion.
   const name = view ? activeVoiceName(view.preferences.voice) : 'your voice companion';
 
@@ -27,7 +29,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
       <SettingsHeader
         id="settings-section-heading"
         title="Voice"
-        description={`Talk to ${name}, your AI voice companion. Hold the talk keys, or double-tap for a hands-free call.`}
+        description={`Talk to ${name}, your AI voice companion. Hold the talk key, and press Command with it for a hands-free call.`}
         icon={VoiceModeGlyph}
         actions={view ? <VoiceStatusChip view={view} /> : undefined}
       />
@@ -62,6 +64,11 @@ export function VoiceSettingsPage(): React.JSX.Element {
                 control={<SettingsButton label="Restart Exec" variant="primary" onClick={() => void restartExec()} />}
               />
             )}
+            <SettingsRow
+              title="Floating voice widget"
+              description="Keep a small shortcut above other apps. Click to talk, or drag it to any corner of your screen. Your microphone stays off until you start a call."
+              control={<Switch label="Floating voice widget" isLabelHidden size="sm" value={launcher.enabled} onChange={launcher.setEnabled} />}
+            />
             <SettingsRow
               title="Spoken replies"
               description={`${name} answers out loud and tells you what the agent found. Turn off to only turn your speech into text.`}

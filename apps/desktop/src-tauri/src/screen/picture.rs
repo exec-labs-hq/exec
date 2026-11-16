@@ -46,16 +46,21 @@ impl std::fmt::Debug for RenderedImage {
 /// Output size for a capture of `width` x `height` pixels: the long edge is at most
 /// `MAX_LONG_EDGE`, the shape is kept, and a small capture is never enlarged.
 pub fn fit(width: usize, height: usize) -> Option<(usize, usize)> {
+    fit_within(width, height, MAX_LONG_EDGE)
+}
+
+/// Like `fit`, for a picture whose long edge may be up to `max_edge`.
+pub fn fit_within(width: usize, height: usize, max_edge: usize) -> Option<(usize, usize)> {
     if width == 0 || height == 0 {
         return None;
     }
     let long = width.max(height);
-    if long <= MAX_LONG_EDGE {
+    if long <= max_edge {
         return Some((width, height));
     }
     // u128 so no usize product can overflow.
     let scale = |side: usize| {
-        let scaled = (side as u128 * MAX_LONG_EDGE as u128).div_ceil(long as u128);
+        let scaled = (side as u128 * max_edge as u128).div_ceil(long as u128);
         (scaled as usize).max(1)
     };
     Some((scale(width), scale(height)))

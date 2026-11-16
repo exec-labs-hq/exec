@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { withTerminalBrief } from '../../model/brief.js';
 import { admitVoiceRequest, inOrder, runAdmittedTurn, type AdmissionContext, type VoiceAdmission } from '../voice-admission.js';
 
 const managed = vi.hoisted(() => ({ run: vi.fn() }));
@@ -29,7 +30,13 @@ test('a terminal selection uses the project terminal port without creating a man
   expect(ensure).not.toHaveBeenCalled();
   expect(deliver).not.toHaveBeenCalled();
   await admission.submit();
-  expect(deliver).toHaveBeenCalledWith(agent, 'read the README', 'thread-r');
+  expect(deliver).toHaveBeenCalledWith(agent, withTerminalBrief('read the README'), 'thread-r');
+});
+
+test('a drawn-on picture note goes ahead of the words a terminal agent is given', async () => {
+  const admission = await admitVoiceRequest(context(), 'fix this', id => id, '[note]');
+  await admission.submit();
+  expect(deliver).toHaveBeenCalledWith(agent, withTerminalBrief('fix this', '[note]'), 'thread-r');
 });
 
 test('terminal readiness and the target worktree are checked without substituting a chat agent', async () => {

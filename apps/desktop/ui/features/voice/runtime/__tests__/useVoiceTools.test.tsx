@@ -34,6 +34,7 @@ const screens = {
   showRoute: vi.fn(async (_route: string) => undefined),
   showLatestTask: vi.fn(() => true),
   stopRequest: vi.fn(async (): Promise<Record<string, unknown>> => ({ ok: true, stopped: 'run the tests', stillRunning: 0 })),
+  steerRequest: vi.fn(async (_idea: string): Promise<Record<string, unknown>> => ({ ok: true, passedTo: 'run the tests' })),
 };
 const options = (): UseVoiceToolsOptions => ({
   destination: TASKS_DESTINATION,
@@ -46,6 +47,7 @@ const options = (): UseVoiceToolsOptions => ({
   showRoute: screens.showRoute,
   showLatestTask: screens.showLatestTask,
   stopRequest: screens.stopRequest,
+  steerRequest: screens.steerRequest,
 });
 const emit = (name: string, payload: unknown): void => native.handlers.get(name)?.(payload as never);
 const settle = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); }); };
@@ -105,4 +107,26 @@ test('stop_task answers with what the stop reported', async () => {
   await settle();
   expect(screens.stopRequest).toHaveBeenCalledTimes(1);
   expect(voiceToolResult).toHaveBeenCalledWith('s1', { ok: true, stopped: 'run the tests', stillRunning: 0 });
+});
+
+test('steer_task passes the idea on and answers with what that reported', async () => {
+  const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
+  await mount();
+  emit('voice:tool_call', { callId: 't1', name: 'steer_task', arguments: '{"idea":"  focus on login  "}' });
+  await settle();
+  expect(screens.steerRequest).toHaveBeenCalledWith('focus on login');
+  expect(voiceToolResult).toHaveBeenCalledWith('t1', { ok: true, passedTo: 'run the tests' });
+});
+
+test('steer_task with no idea asks for one instead of sending nothing to the agent', async () => {
+  const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
+  await mount();
+  for (const [callId, args] of [['t2', '{}'], ['t3', '{"idea":"   "}'], ['t4', '{"idea":7}'], ['t5', 'not json']] as const) {
+    emit('voice:tool_call', { callId, name: 'steer_task', arguments: args });
+  }
+  await settle();
+  expect(screens.steerRequest).not.toHaveBeenCalled();
+  for (const callId of ['t2', 't3', 't4', 't5']) {
+    expect(voiceToolResult).toHaveBeenCalledWith(callId, expect.objectContaining({ ok: false }));
+  }
 });

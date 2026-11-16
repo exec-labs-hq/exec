@@ -1,7 +1,7 @@
 //! Boundary cues owned by `Inner`: push-to-talk wake/dictation edges and goodbye on call end.
 use std::time::Instant;
 
-use super::{HostToVoiceInput, Inner, WriteAcceptance};
+use super::{HostToVoiceInput, Inner, Shared, WriteAcceptance};
 use crate::state::{Mode, SessionState};
 use crate::voice_cues::{self, VoiceCue};
 
@@ -9,6 +9,12 @@ impl Inner {
     pub(super) fn call_started(&mut self, id: String) {
         self.call_id = Some(id);
         self.end_requested = false;
+    }
+
+    pub(super) fn has_live_call(&self, state: SessionState) -> bool {
+        self.spoken_replies
+            && (self.call_id.is_some()
+                || !matches!(state, SessionState::Idle | SessionState::Error))
     }
 
     pub(super) fn call_command(
@@ -26,11 +32,18 @@ impl Inner {
                 self.end_requested = self.call_id.is_some();
             }
             HostToVoiceInput::BindConversationMessage(m) => {
+                let next_spoken = m.spoken_replies.unwrap_or(self.spoken_replies);
+                if !self.spoken_replies || !next_spoken {
+                    self.call_id = None;
+                }
                 self.bound_conversation_id.clone_from(&m.conversation_id);
-                self.spoken_replies = m.spoken_replies.unwrap_or(self.spoken_replies);
+                self.spoken_replies = next_spoken;
                 self.end_requested = false;
             }
             HostToVoiceInput::SetSpokenRepliesMessage(m) => {
+                if self.spoken_replies != m.enabled {
+                    self.call_id = None;
+                }
                 self.spoken_replies = m.enabled;
                 self.end_requested = false;
             }
@@ -38,17 +51,18 @@ impl Inner {
                 if !m.conversation_id.is_empty()
                     && self.bound_conversation_id.as_deref() == Some(m.conversation_id.as_str())
                 {
+                    self.call_id = None;
                     self.bound_conversation_id = None;
                     self.spoken_replies = false;
                 }
                 self.end_requested = false;
             }
             HostToVoiceInput::ShutdownMessage(_) | HostToVoiceInput::AuthClearedMessage(_) => {
+                self.call_id = None;
                 self.bound_conversation_id = None;
                 self.spoken_replies = false;
                 self.end_requested = false;
             }
-            // Voice switch and retry are lifecycle changes, not the person hanging up.
             HostToVoiceInput::SetVoiceMessage(_) | HostToVoiceInput::RetryVoiceMessage(_) => {
                 self.end_requested = false;
             }
@@ -92,4 +106,45 @@ impl Inner {
         self.snoozed_until
             .is_some_and(|until| Instant::now() < until)
     }
+}
+
+impl Shared {
+    pub(super) fn after_command(
+        &self,
+        message: &HostToVoiceInput,
+        accepted: WriteAcceptance,
+        hands_free: bool,
+    ) -> WriteAcceptance {
+        self.inner
+            .lock()
+            .unwrap()
+            .call_command(message, accepted, hands_free);
+        if cancels_ink_on_command(message) {
+            crate::screen::ink::cancel(&self.app);
+        }
+        accepted
+    }
+}
+
+pub(super) fn clear_screen_surfaces(app: &tauri::AppHandle) {
+    crate::screen_grant::clear_all(app);
+    crate::screen::ink::cancel(app);
+}
+
+pub(super) fn cancels_ink_on_command(message: &HostToVoiceInput) -> bool {
+    match message {
+        HostToVoiceInput::AuthClearedMessage(_)
+        | HostToVoiceInput::EndCallMessage(_)
+        | HostToVoiceInput::ShutdownMessage(_)
+        | HostToVoiceInput::ToggleCaptureMessage(_)
+        | HostToVoiceInput::HandsfreeToggleMessage(_)
+        | HostToVoiceInput::HandsfreeStartMessage(_) => true,
+        HostToVoiceInput::SetSpokenRepliesMessage(m) => !m.enabled,
+        HostToVoiceInput::BindConversationMessage(m) => m.spoken_replies == Some(false),
+        _ => false,
+    }
+}
+
+pub(super) fn cancels_ink_on_snapshot(state: SessionState, mode: Option<Mode>) -> bool {
+    matches!(state, SessionState::Idle | SessionState::Error) || mode == Some(Mode::HandsFree)
 }

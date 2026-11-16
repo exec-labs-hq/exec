@@ -35,9 +35,14 @@ func (s *geminiSession) planRotation(timeLeft any) {
 	}
 }
 
+// rotationPending reports whether a resumable planned rotation is waiting for a safe boundary. Caller holds mu.
+func (s *geminiSession) rotationPending() bool {
+	return !s.drainBy.IsZero() && s.resumable && s.handle != "" && s.resumes < maxResumes
+}
+
 // readyToRotate reports whether a planned rotation can happen now without losing work. Caller holds mu.
 func (s *geminiSession) readyToRotate() bool {
-	idle := !s.generating && !s.awaiting && !s.userHeld() && len(s.tools.calls) == 0 && len(s.tools.buffered) == 0
+	idle := !s.generating && !s.interrupted && !s.awaiting && !s.userHeld() && len(s.tools.calls) == 0 && len(s.tools.buffered) == 0
 	return !s.drainBy.IsZero() && s.ready && s.resumable && s.handle != "" && idle
 }
 
@@ -61,6 +66,11 @@ func (s *geminiSession) resume(ctx context.Context, force bool) bool {
 	s.handle, s.resumable = "", false
 	s.drainBy = time.Time{}
 	s.up, s.ready, s.generating = nil, false, false
+	s.interrupted = false
+	if s.unstarted != nil && s.unstarted.sent {
+		s.unstarted = nil // resumed context may contain the dispatched prompt; never replay it blindly
+	}
+	s.status = ""
 	s.outputStarted()
 	s.userTurnOver()
 	// Provider transcript offsets are only known relative to the first connection (see roleClock).

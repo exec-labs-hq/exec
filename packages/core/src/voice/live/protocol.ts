@@ -42,7 +42,8 @@ export type LiveEvent =
   /** `usageSeconds` is the final accepted input PCM duration reported by the API. */
   | { type: 'closed'; reason: string; usageSeconds: number | null };
 
-export type AppendKind = 'thinking' | 'commentary' | 'instructions';
+/** `status` is a progress note the voice says in its own words, only if nothing else is going on. */
+export type AppendKind = 'thinking' | 'commentary' | 'status' | 'instructions';
 
 type Frame = Record<string, unknown>;
 
@@ -98,6 +99,7 @@ export function parseLiveEvent(raw: string): LiveEvent | null {
       return parseDelegateEvent(frame);
     case 'session.thinking.appended':
     case 'session.commentary.appended':
+    case 'session.status.appended':
     case 'session.instructions.appended': {
       const clientEventId = text(frame.client_event_id);
       if (clientEventId === null) return null;
@@ -235,6 +237,10 @@ export const responseCreateFrame = (eventId: string): string =>
 export const audioFrame = (pcm: Buffer): string =>
   JSON.stringify({ type: 'session.input_audio.append', audio: pcm.toString('base64') });
 
+/** One screenshot (base64 JPEG) the person drew on, as the live video frame the service shows the voice. */
+export const imageFrame = (base64Jpeg: string): string =>
+  JSON.stringify({ type: 'session.input_image.append', image: base64Jpeg });
+
 export const controlFrame = (type: 'session.input_audio.mute' | 'session.input_audio.unmute' | 'session.close'): string =>
   JSON.stringify({ type });
 
@@ -247,18 +253,24 @@ export const controlFrame = (type: 'session.input_audio.mute' | 'session.input_a
 export const speechFrame = (speaking: boolean): string =>
   JSON.stringify({ type: speaking ? 'session.input_audio.speech_started' : 'session.input_audio.speech_stopped' });
 
-/** An update about one delegation, or about the whole session when `delegationId` is `null`. */
+/**
+ * An update about one delegation, or about the whole session when `delegationId` is `null`. `result`
+ * marks a worker's report on a request the person made: the API keeps it when they speak over the
+ * voice, where any other spoken update is dropped as stale. It is sent only when true.
+ */
 export const appendFrame = (
   kind: AppendKind,
   eventId: string,
   delegationId: string | null,
   content: string,
+  result = false,
 ): string =>
   JSON.stringify({
     type: `session.${kind}.append`,
     event_id: eventId,
     delegation_id: delegationId,
     content,
+    ...(result ? { result } : {}),
   });
 
 /**

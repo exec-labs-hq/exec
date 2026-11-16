@@ -38,8 +38,15 @@ export interface AcpLaunchArgsContext {
   readonly effort?: string | null;
   readonly nativeSessionId?: string | null;
   readonly toolFree?: boolean;
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
+export interface AcpPromptRetryContext {
+  readonly errorText: string;
+  readonly modelId: string | null;
+  readonly knownModelIds: ReadonlySet<string>;
+  readonly currentArgs: readonly string[];
+}
 export interface AcpModelEnrichmentContext {
   readonly selectedModelId: string | null;
   readonly thoughtConfigId: string | null;
@@ -58,6 +65,7 @@ export interface AcpDialect {
     initialEffort?: string | null,
   ) => AcpResolvedChildEnv;
   readonly resolveLaunchArgs?: (context: AcpLaunchArgsContext) => readonly string[];
+  readonly resolvePromptRetryArgs?: (context: AcpPromptRetryContext) => readonly string[] | null;
   readonly launchesWithModel?: true;
   readonly toolFreeLaunchArgs?: readonly string[];
   readonly skipPlanModeWhenToolFree?: true;

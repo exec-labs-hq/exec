@@ -11,7 +11,7 @@ vi.mock('../../../../platform/tauri/client.js', () => ({ invokeFinite: mocks.inv
 vi.mock('../../../../platform/tauri/runtime.js', () => ({ isBrowserPreview: false }));
 
 const view = (voice: string | null): VoiceSettingsView => ({
-  preferences: { enabled: true, talkKeys: 'option_command', voice, spokenReplies: true }, active: true, voices: ['Puck', 'Achird'],
+  preferences: { enabled: true, talkKeys: 'left_option', voice, spokenReplies: true }, active: true, voices: ['Puck', 'Achird'],
 });
 let root: Root;
 let shown = '';

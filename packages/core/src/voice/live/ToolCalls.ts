@@ -28,7 +28,8 @@ export interface ToolRunner {
 /** The part of `LiveSession` a run needs. */
 export interface ToolVoice {
   sendToolOutput(callId: string, output: string): void;
-  continueDelegate(reserveVoice?: boolean): void;
+  continueDelegate(reserveVoice?: boolean): number | void;
+  abandonDelegateVoice?(token: number): void;
 }
 
 /** A tool that has not answered by now is reported failed, so the delegate never waits forever. */
@@ -56,6 +57,7 @@ export class ToolCalls {
   private readonly open = new Map<string, Open>();
   private readonly batches = new Map<string, Batch>();
   private readonly executions = new Map<string, ToolExecution>();
+  private readonly reserved = new Map<number, Set<string>>();
   private readonly controller = new AbortController();
   private readonly budget = new ArgBudget();
 
@@ -96,6 +98,7 @@ export class ToolCalls {
     for (const open of this.open.values()) this.discard(open, null);
     this.open.clear();
     this.batches.clear();
+    this.reserved.clear();
   }
 
   /** Resolves when nothing is running. Used in tests. */
@@ -142,6 +145,13 @@ export class ToolCalls {
     for (const batch of this.batches.values()) {
       batch.answers = batch.answers.filter(answer => !cancelled.has(answer.callId));
     }
+    for (const [token, owners] of this.reserved) {
+      for (const callId of cancelled) owners.delete(callId);
+      if (owners.size === 0) {
+        this.reserved.delete(token);
+        this.voice.abandonDelegateVoice?.(token);
+      }
+    }
   }
 
   private onCall(delegationId: string, itemId: string, callId: string, name: string, raw: string): void {
@@ -157,7 +167,7 @@ export class ToolCalls {
     if (!batch) {
       // No global slot means no retained work: refuse immediately without allocating a batch.
       this.voice.sendToolOutput(callId, failureOutput('Too many calls at once.'));
-      this.voice.continueDelegate();
+      this.rememberReserved(this.voice.continueDelegate(), new Set([callId]));
       return;
     }
     if (batch.calls >= MAX_BATCH_CALLS) {
@@ -208,7 +218,17 @@ export class ToolCalls {
     this.batches.delete(delegationId);
     if (batch.answers.length === 0) return;
     for (const { callId, output } of batch.answers) this.voice.sendToolOutput(callId, output);
-    this.voice.continueDelegate(batch.answers.some((answer) => answer.reserveVoice));
+    const owners = new Set(batch.answers.filter((answer) => answer.reserveVoice).map((answer) => answer.callId));
+    this.rememberReserved(this.voice.continueDelegate(owners.size > 0), owners);
+  }
+
+  private rememberReserved(token: number | void, owners: Set<string>): void {
+    if (typeof token !== 'number' || owners.size === 0) return;
+    if (this.reserved.size >= MAX_PENDING_BATCHES) {
+      const oldest = this.reserved.keys().next().value;
+      if (oldest !== undefined) this.reserved.delete(oldest);
+    }
+    this.reserved.set(token, owners);
   }
 
 }

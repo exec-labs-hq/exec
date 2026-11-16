@@ -107,6 +107,13 @@ export interface StateChangedPayload {
 }
 
 export interface VoiceMutedPayload { muted: boolean; }
+/** A screenshot the person drew on, saved by the shell for the coding agent to open. */
+export interface VoiceDrawingPayload {
+  path: string;
+  app: string;
+  window: string;
+  display: string;
+}
 export interface VoiceTranscriptPayload {
   messageId: string;
   text: string;
@@ -115,6 +122,8 @@ export interface VoiceTranscriptPayload {
   delegationId?: string | null;
   /** The conversation the spoken request belongs to, when the call is tied to one. */
   conversationId?: string | null;
+  /** The screenshot the person drew on for a delegated request, when they did. */
+  drawing?: VoiceDrawingPayload | null;
 }
 
 /** What became of a lesson line asked for with `narrateLine`: `started` is audible now, and one of the others ends it. */

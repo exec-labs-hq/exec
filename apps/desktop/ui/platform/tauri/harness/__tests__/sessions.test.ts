@@ -19,6 +19,9 @@ test('browser preview preserves unavailable actions and the acknowledged close r
   await expect(api.sendHarnessText('conversation_1', 'Hello')).rejects.toThrow(
     'Coding agents are unavailable in the browser preview.',
   );
+  await expect(api.steerHarnessSession('conversation_1', 'Hello')).rejects.toThrow(
+    'Coding agents are unavailable in the browser preview.',
+  );
   await expect(api.closeHarnessSession('conversation_1')).resolves.toEqual({ op: 'acknowledged' });
   await expect(api.respondToHarnessRequest('conversation_1', 'request_1', {})).rejects.toThrow(
     'Coding agents are unavailable in the browser preview.',
@@ -38,6 +41,7 @@ test('native session lifecycle preserves attachment and command payloads', async
   await api.resumeHarnessSession('conversation_1');
   await api.sendHarnessText('conversation_1', 'Hello', attachments, 'Shown', 'ticket_1', 'high');
   await api.interruptHarnessSession('conversation_1');
+  await api.steerHarnessSession('conversation_1', 'Focus on login.');
   await api.closeHarnessSession('conversation_1');
   await api.invokeHarnessCommand('conversation_1', 'command_1', '/status');
   await api.respondToHarnessRequest('conversation_1', 'request_1', response);
@@ -64,6 +68,7 @@ test('native session lifecycle preserves attachment and command payloads', async
       effort: 'high',
     }],
     ['harness_session_interrupt', { conversation_id: 'conversation_1' }],
+    ['harness_session_steer', { conversation_id: 'conversation_1', text: 'Focus on login.' }],
     ['harness_session_close', { conversation_id: 'conversation_1' }],
     ['harness_session_invoke_command', {
       conversation_id: 'conversation_1', command_id: 'command_1', command_slash: '/status', argument_text: null,

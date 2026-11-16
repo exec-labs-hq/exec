@@ -19,7 +19,7 @@ test('a binding may name no conversation, but a conversation id must still be a 
 });
 
 test('a delegation update carries its id, a known kind and text', () => {
-  for (const kind of ['progress', 'say', 'done', 'failed']) {
+  for (const kind of ['progress', 'say', 'status', 'done', 'failed']) {
     const message = { t: 'delegation_update', delegation_id: 'd', kind, text: 'ok' };
     assert.deepEqual(parseHostToVoiceInput(message), message);
   }

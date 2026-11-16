@@ -6,7 +6,7 @@ vi.mock('../client.js', () => ({ invokeFinite: mocks.invokeFinite }));
 
 const preferences: VoicePreferences = {
   enabled: true,
-  talkKeys: 'command_control',
+  talkKeys: 'right_option',
   voice: 'cedar',
   spokenReplies: false,
 };

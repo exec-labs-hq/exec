@@ -58,6 +58,18 @@ export const interruptHarnessSession = (conversationId: string): Promise<Acknowl
     ? unavailable()
     : invokeHarness('harness_session_interrupt', { conversation_id: conversationId });
 
+/** What became of an idea offered to running work. `reason` says why it was not delivered. */
+export interface SteerResult {
+  delivered: boolean;
+  reason?: 'no_active_turn' | 'unsupported';
+}
+
+/** Add an idea to the turn a conversation is running, without interrupting it. Only some agents can take it. */
+export const steerHarnessSession = (conversationId: string, text: string): Promise<SteerResult> =>
+  isBrowserPreview
+    ? unavailable()
+    : invokeHarness('harness_session_steer', { conversation_id: conversationId, text });
+
 export const closeHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
   isBrowserPreview
     ? Promise.resolve({ op: 'acknowledged' })

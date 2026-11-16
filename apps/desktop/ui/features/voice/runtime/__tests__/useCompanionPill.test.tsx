@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CompanionAction, CompanionPick, CompanionState } from '../../../../platform/tauri/companion.js';
-import { useCompanionPill } from '../useCompanionPill.js';
+import { MODELS_WAIT_MS, useCompanionPill } from '../useCompanionPill.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,11 +19,11 @@ vi.mock('../../../../platform/tauri/companion.js', () => ({
 }));
 
 const live: CompanionState = { sessionState: 'listening', muted: false, destination: 'Tasks' };
-const handlers = { onMuteChange: vi.fn(), onEnd: vi.fn(), onStopLesson: vi.fn(), onOpenConsole: vi.fn(), onChoose: vi.fn() };
+const handlers = { onMuteChange: vi.fn(), onEnd: vi.fn(), onStopLesson: vi.fn(), onOpenConsole: vi.fn(), onChoose: vi.fn(), onStart: vi.fn(async (): Promise<void> => undefined) };
 let root: ReturnType<typeof createRoot>;
 
-function Probe({ state }: { state: CompanionState | null }): null {
-  useCompanionPill(state, handlers);
+function Probe({ state, launcher = false, pending = false }: { state: CompanionState | null; launcher?: boolean; pending?: boolean }): null {
+  useCompanionPill(state, handlers, launcher, pending);
   return null;
 }
 const render = async (state: CompanionState | null): Promise<void> => {
@@ -55,6 +55,35 @@ test('an equal state is not sent again, so the window does not flicker', async (
   await render(live);
   await render({ ...live });
   expect(bus.sync).toHaveBeenCalledTimes(1);
+});
+
+test('only an enabled idle launcher starts voice, and concurrent clicks share one admission', async () => {
+  let finish = (): void => undefined;
+  handlers.onStart.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  await render(null);
+  act(() => bus.handler?.('start_voice'));
+  expect(handlers.onStart).not.toHaveBeenCalled();
+  await act(async () => root.render(<Probe state={null} launcher />));
+  expect(bus.sync).toHaveBeenLastCalledWith(null, true);
+  act(() => { bus.handler?.('start_voice'); bus.handler?.('start_voice'); });
+  expect(handlers.onStart).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); await Promise.resolve(); });
+  await render(live);
+  act(() => bus.handler?.('start_voice'));
+  expect(handlers.onStart).toHaveBeenCalledTimes(1);
+});
+
+test('a launcher start that rejects or finishes without starting re-pushes idle launcher state at once', async () => {
+  await act(async () => root.render(<Probe state={null} launcher />));
+  bus.sync.mockClear();
+  handlers.onStart.mockRejectedValueOnce(new Error('denied'));
+  await act(async () => { bus.handler?.('start_voice'); await Promise.resolve(); });
+  expect(bus.sync).toHaveBeenCalledWith(null, true);
+
+  bus.sync.mockClear();
+  handlers.onStart.mockResolvedValueOnce(false as never);
+  await act(async () => { bus.handler?.('start_voice'); await Promise.resolve(); });
+  expect(bus.sync).toHaveBeenCalledWith(null, true);
 });
 
 test('leaving the screen hides the pill', async () => {
@@ -180,4 +209,26 @@ test('the models offered are forwarded with the current model and effort, resent
     { ...live, models, model: 'h/m', effort: 'high' },
     live,
   ]);
+});
+
+test('a switch to an agent whose models are still being read waits for them, but only so long, and never holds other changes', async () => {
+  vi.useFakeTimers();
+  try {
+    const withModels: CompanionState = { ...live, models: [{ id: 'a', name: 'A' }], model: 'a' };
+    await act(async () => { root.render(<Probe state={withModels} />); });
+    bus.sync.mockClear();
+
+    await act(async () => { root.render(<Probe state={{ ...live, agent: { harnessId: 'x', harnessName: 'X', } }} pending />); });
+    expect(bus.sync).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(MODELS_WAIT_MS); });
+    expect(bus.sync).toHaveBeenCalledTimes(1);
+    expect(bus.sync.mock.lastCall?.[0]).not.toHaveProperty('models');
+
+    await act(async () => { root.render(<Probe state={withModels} />); });
+    bus.sync.mockClear();
+    await act(async () => { root.render(<Probe state={{ ...live, muted: true }} pending />); });
+    expect(bus.sync).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -147,6 +147,7 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
   for (const cmd of ['harness_session_interrupt', 'harness_session_close', 'harness_session_respond']) {
     host.registerHandler(cmd, async (args) => ({ op: 'acknowledged', sessionId: String(args.conversation_id ?? 'conv-main') }));
   }
+  host.registerHandler('harness_session_steer', async () => ({ delivered: false, reason: 'unsupported' }));
   host.registerHandler('harness_session_invoke_command', async (args) => {
     const convId = String(args.conversation_id ?? 'conv-main'), conv = ensureConversation(convId);
     const seq = ++conv.binding.lastSequence;

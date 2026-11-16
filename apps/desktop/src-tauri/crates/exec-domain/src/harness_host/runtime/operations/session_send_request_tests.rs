@@ -1,62 +1,10 @@
 //! Retry the same foreground send through SQLite and the actual native request path.
 use super::super::*;
 use super::session_send::{harness_session_send, SessionSendContext, SessionSendInput};
-use std::sync::atomic::{AtomicUsize, Ordering};
+pub(super) use super::session_send_fixture::{fixture, Fixture};
+use std::sync::atomic::Ordering;
 
 const REQUEST: &str = "ad735498-c874-45fe-bb85-8887866342e7";
-
-pub(super) struct Fixture {
-    pub(super) runtime: Arc<HarnessHostRuntime>,
-    tasks: Arc<TaskService>,
-    pub(super) count: Arc<AtomicUsize>,
-    _directory: tempfile::TempDir,
-}
-
-pub(super) fn fixture(first_fails: bool) -> Fixture {
-    let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(crate::store::tests::store_with_conversation());
-    let runtime = Arc::new(HarnessHostRuntime::new(
-        store,
-        directory.path().join("artifacts"),
-        None,
-        "test".into(),
-    ));
-    let ack = || {
-        Ok(HarnessResponse::AcknowledgedResult(AcknowledgedResult {
-            op: "acknowledged".into(),
-            session_id: Some("conversation-1".into()),
-        }))
-    };
-    let first = if first_fails {
-        Err(crate::harness_host::protocol::HarnessFailure {
-            code: crate::harness_host::protocol::HarnessFailureCode::InternalError,
-            message: "Delivery outcome unavailable".into(),
-            retryable: true,
-        })
-    } else {
-        ack()
-    };
-    let (bridge, count) = crate::harness_host::bridge::scripted_response_bridge(vec![first, ack()]);
-    let ready = serde_json::from_value(serde_json::json!({"op":"session.ready","reused":false,
-        "binding":{"sessionId":"conversation-1","threadId":"thread-1","harnessId":"codex","nativeSessionId":null,
-          "modelId":null,"worktreePath":"/tmp/thread-1","adapterVersion":"test","bindingGeneration":1,"phase":"ready"},
-        "capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic",
-          "executableCommands":true,"approvals":"native_interactive","persistentSessions":false,"interrupt":true,
-          "questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},
-        "models":[],"commands":[]})).unwrap();
-    bridge.remember_durable_ready(&ready);
-    *runtime.state.lock().unwrap() = RuntimeState::Running {
-        user_id: "user-1".into(),
-        bridge,
-    };
-    let tasks = Arc::new(TaskService::new(directory.path().join("tasks")).unwrap());
-    Fixture {
-        runtime,
-        tasks,
-        count,
-        _directory: directory,
-    }
-}
 
 pub(super) fn input() -> SessionSendInput {
     SessionSendInput {

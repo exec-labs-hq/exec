@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { VoiceCallPill } from '../features/voice/components/VoiceCallPill.js';
+import { VoiceLauncherPill } from '../features/voice/components/VoiceLauncherPill.js';
 import { VoiceDestinationMenu } from '../features/voice/components/VoiceDestinationMenu.js';
 import { VoiceMenuSlot } from '../features/voice/components/VoiceMenuSlot.js';
 import { VoiceAgentMenu, VoiceModelMenu } from '../features/voice/components/VoicePickerPanels.js';
 import { modelEffortLabel } from '../features/conversations/model-effort-public.js';
-import { useCompanionMenu } from '../features/voice/runtime/useCompanionMenu.js';
+import { useCompanionMenu, type MenuView } from '../features/voice/runtime/useCompanionMenu.js';
+import { useCompanionCorner } from '../features/voice/runtime/useCompanionCorner.js';
+import { useCompanionDrag } from '../features/voice/runtime/useCompanionDrag.js';
 import { useLingering } from '../features/voice/runtime/useLingering.js';
 import { useTalkKeyCues } from '../features/voice/runtime/useTalkKeyCues.js';
 import {
   companionAct,
+  companionDrag,
   companionState,
   onCompanionState,
   type CompanionState,
@@ -25,6 +29,9 @@ export const PILL_EXIT_MS = 180;
  */
 export function CompanionApp(): React.JSX.Element | null {
   const [sent, setSent] = useState<CompanionState | null>(null);
+  const [idleReset, setIdleReset] = useState(0);
+  const corner = useCompanionCorner();
+  const dragging = useCompanionDrag();
 
   useEffect(() => {
     let current = true;
@@ -37,6 +44,7 @@ export function CompanionApp(): React.JSX.Element | null {
         if (!current) return;
         heardEvent = true;
         setSent(next);
+        if (next === null) setIdleReset((count) => count + 1);
       });
       if (!current) {
         stop();
@@ -68,10 +76,12 @@ export function CompanionApp(): React.JSX.Element | null {
   const { reset } = menu;
   // The shell puts the window back with the call, so a menu left open goes with it.
   useEffect(() => { if (sent === null) reset(); }, [sent, reset]);
-  if (state === null) return null;
+  if (state === null) return corner === null ? null : <VoiceLauncherPill corner={corner} dragging={dragging} resetSignal={idleReset} onStart={() => companionAct('start_voice')} />;
 
   const act = (action: Parameters<typeof companionAct>[0]) => () => { void companionAct(action).catch(() => undefined); };
-  const toggle = (kind: 'place' | 'agent' | 'model') => ({ open: menu.open?.kind === kind && !menu.open.closing, onToggle: () => menu.toggle(kind) });
+  // A button reads as pressed as soon as its menu is asked for, while the one it replaces is still on screen.
+  const asked = menu.next ?? (menu.open?.closing ? null : menu.open);
+  const toggle = (kind: 'place' | 'agent' | 'model') => ({ open: asked?.kind === kind, onToggle: () => menu.toggle(kind) });
   const current = models.find((model) => model.id === state.model);
   const effortLabel = state.effort ? modelEffortLabel(state.effort) : null;
   const pill = (
@@ -80,6 +90,7 @@ export function CompanionApp(): React.JSX.Element | null {
       muted={state.muted}
       destinationLabel={state.destination}
       movesWindow
+      dragging={dragging}
       agent={state.agent ?? null}
       lesson={state.lesson ?? null}
       endFailed={state.endFailed === true}
@@ -95,22 +106,25 @@ export function CompanionApp(): React.JSX.Element | null {
       } : null}
       onStopLesson={act('stop_lesson')}
       onOpenConsole={act('open_console')}
+      onWindowDrag={companionDrag}
       onMuteChange={(muted) => act(muted ? 'mute' : 'unmute')()}
       onEnd={act('end')}
     />
   );
   // Each menu hangs from the pill on the side with room: the places from the left, where the destination
   // is, the agent and model from the right, where their buttons are, so which one is open is plain.
-  const open = menu.open;
-  const content = open === null ? null : open.kind === 'place' ? (
+  const { open, next } = menu;
+  const content = (view: MenuView): React.JSX.Element => view === 'place' ? (
     <VoiceDestinationMenu choices={choices} selectedId={state.selected ?? null} onChoose={(id) => menu.pick('place', id)} />
-  ) : open.kind === 'agent' ? (
+  ) : view === 'agent' ? (
     <VoiceAgentMenu agents={agents} selectedId={state.agent?.harnessId ?? null} onChoose={(id) => menu.pick('agent', id)} />
   ) : (
     <VoiceModelMenu
       models={models}
       selectedId={state.model ?? null}
       effort={state.effort ?? null}
+      view={view}
+      onViewChange={menu.show}
       onChooseModel={(id) => menu.pick('model', id)}
       onChooseEffort={(id) => menu.pick('effort', id)}
     />
@@ -120,10 +134,17 @@ export function CompanionApp(): React.JSX.Element | null {
   return (
     <div className={`flex h-screen w-screen flex-col items-center p-2 ${place}`}>
       <div className="relative w-full">
-        <div className={`flex w-full justify-center ${leaving ? 'pill-out' : 'pill-in'}`}>{pill}</div>
+        {/* Call controls must paint immediately even while a background WebKit animation clock pauses. */}
+        <div className={`flex w-full justify-center ${leaving ? 'pill-out' : ''}`}>{pill}</div>
         {open === null ? null : (
-          <VoiceMenuSlot key={open.kind} open={open} align={open.kind === 'place' ? 'start' : 'end'} onMeasure={menu.measure}>
-            {content}
+          <VoiceMenuSlot key={open.view} open={open} align={open.kind === 'place' ? 'start' : 'end'} onMeasure={menu.measure}>
+            {content(open.view)}
+          </VoiceMenuSlot>
+        )}
+        {/* Out of sight until the window has room for it, and then it takes the open menu's place. */}
+        {next === null ? null : (
+          <VoiceMenuSlot key={`next-${next.view}`} open={next} align={next.kind === 'place' ? 'start' : 'end'} onMeasure={menu.measureNext}>
+            {content(next.view)}
           </VoiceMenuSlot>
         )}
       </div>

@@ -9,6 +9,7 @@
  */
 
 import { hasLesson } from '../../intelligent-ui/public.js';
+import { TurnDigest } from '../model/turn-digest.js';
 import { isServiceError } from '../../../platform/tauri/client.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import type { DelegationUpdateKind } from '../../../platform/tauri/voice.js';
@@ -26,6 +27,8 @@ export const MAX_PROGRESS_REPORTS = 6;
 export const PROGRESS_GAP_MS = 2_500;
 /** Far below the voice host's own silence limit (25 minutes), so one lost report never costs a task. */
 export const KEEPALIVE_MS = 5 * 60_000;
+/** How often the digest is asked whether the agent has something worth saying. The voice itself spaces and drops notes. */
+export const NARRATION_TICK_MS = 2_000;
 
 export const NEEDS_APPROVAL = 'The agent is waiting for your approval in the conversation.';
 export const NEEDS_ANSWER = 'The agent has a question for you in the conversation.';
@@ -44,7 +47,7 @@ export const BUSY_SENTENCE =
   "The agent is still working on your last request, so I haven't sent that yet. Ask me how it's going, or say it again when it's done.";
 const BUSY_CODE = 'conversation_busy';
 const COULDNT_START = "I couldn't send that to the agent.";
-const STOPPED = 'The agent was stopped before it finished.';
+export const STOPPED = 'The agent was stopped before it finished.';
 const NO_REPLY = 'The agent finished without a written reply.';
 
 export interface DelegatedTurn {
@@ -56,6 +59,8 @@ export interface DelegatedTurn {
   onLesson?: () => void;
   /** Called once with the authoring turn id once `submit` has started the turn. */
   onTurn?: (turnId: string) => void;
+  /** True when this turn was interrupted by voice `stop_task`, so it settles silently. */
+  stoppedByVoice?: () => boolean;
   now?: () => number;
   deadlineMs?: number;
 }
@@ -66,6 +71,7 @@ export async function runDelegatedTurn({
   report,
   onLesson,
   onTurn,
+  stoppedByVoice,
   now = Date.now,
   deadlineMs = TURN_DEADLINE_MS,
 }: DelegatedTurn): Promise<void> {
@@ -79,11 +85,13 @@ export async function runDelegatedTurn({
     clearTimeout(deadline);
     if (armed) deadline = setTimeout(() => settle({ kind: 'failed', message: TOO_LONG }), deadlineMs);
   };
+  const digest = new TurnDigest(now());
   let reported = 0;
   let lastAt = -Infinity;
   let lastLabel = '';
   const onProgress = (progress: TurnProgress): void => {
     arm();
+    if (progress.status === 'working') digest.activity(progress.label, progress.detail);
     const at = now();
     // The cap keeps the voice from narrating, but the voice host also times a task by the reports it gets.
     // Once the cap is used, one report every KEEPALIVE_MS proves the task is alive without narrating.
@@ -104,9 +112,10 @@ export async function runDelegatedTurn({
 
   let announced = false;
   const onText = (text: string): void => {
-    if (announced || !hasLesson(text)) return;
+    digest.text(text);
+    if (announced || !onLesson || !hasLesson(text)) return;
     announced = true;
-    onLesson?.();
+    onLesson();
   };
 
   // Listen before sending, so the first events of the turn cannot be missed.
@@ -116,23 +125,31 @@ export async function runDelegatedTurn({
     (message) => ({ kind: 'failed', message }),
     onProgress,
     onDecision,
-    undefined,
-    onLesson ? onText : undefined,
+    () => true,
+    onText,
     { gateBeforeSubmit: true, onTurn },
   ).catch(() => null);
   if (!stream) {
     report('failed', COULDNT_START);
     return;
   }
+  let narrator: ReturnType<typeof setInterval> | undefined;
   try {
     await submit();
     stream.markSubmitted();
     armed = true;
     arm();
+    // A lesson is spoken by its own lines, and a question for the person is theirs to answer: neither is narrated over.
+    narrator = setInterval(() => {
+      const note = asked || announced ? null : digest.note(now());
+      if (note !== null) report('status', note);
+    }, NARRATION_TICK_MS);
     const end = await ended;
     if (end.kind === 'completed') {
       const said = stream.outputText().trim() || NO_REPLY;
       report('done', said);
+    } else if (end.kind === 'stopped' && stoppedByVoice?.()) {
+      report('done', '');
     } else {
       const message = end.kind === 'stopped' ? STOPPED : end.message;
       report('failed', message);
@@ -142,6 +159,7 @@ export async function runDelegatedTurn({
     else report('failed', errorMessage(reason, COULDNT_START));
   } finally {
     armed = false;
+    clearInterval(narrator);
     clearTimeout(deadline);
     stream.stopListening();
   }

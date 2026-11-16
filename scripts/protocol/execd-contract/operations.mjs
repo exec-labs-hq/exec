@@ -2,8 +2,8 @@
 //!
 //! Two outputs: the TypeScript operation manifest (which feeds `protocol.ts` and
 //! therefore the Rust operation-name types) and the JSON command inventory (read
-//! by the daemon conformance ledger). The manifest rendering is byte-for-byte
-//! the historical format so promoting to a contract introduces zero type drift.
+//! by the daemon conformance ledger). Types derive from the runtime manifest so
+//! operation names and lane membership have one generated representation.
 
 import { GENERATED_HEADER } from './paths.mjs';
 
@@ -11,23 +11,15 @@ import { GENERATED_HEADER } from './paths.mjs';
 export function renderOperationManifest(operations) {
   const core = operations.filter((op) => op.scope === 'core');
   const entries = core.map((op) => `  { name: '${op.name}', area: '${op.area}', lane: '${op.lane}' },`);
-  const namesFor = (lane) => core.filter((op) => op.lane === lane).map((op) => op.name);
-  const renderNames = (typeName, names) => [
-    `export type ${typeName} =`,
-    ...names.map((name) => `  | '${name}'`),
-    ';',
-  ];
   return [
     GENERATED_HEADER,
     'export const CORE_OPERATION_MANIFEST = [',
     ...entries,
     '] as const;',
     '',
-    ...renderNames('CoreOperationName', core.map((op) => op.name)),
-    '',
-    ...renderNames('UnaryOperationName', namesFor('unary')),
-    '',
-    ...renderNames('StreamOperationName', namesFor('stream')),
+    "export type CoreOperationName = (typeof CORE_OPERATION_MANIFEST)[number]['name'];",
+    "export type UnaryOperationName = Extract<(typeof CORE_OPERATION_MANIFEST)[number], { lane: 'unary' }>['name'];",
+    "export type StreamOperationName = Extract<(typeof CORE_OPERATION_MANIFEST)[number], { lane: 'stream' }>['name'];",
     '',
   ].join('\n');
 }

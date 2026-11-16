@@ -41,6 +41,8 @@ export interface VoiceRuntimeStatus {
 
 export interface VoiceRuntimeActions {
   activate: () => Promise<void>;
+  /** Idle launcher admission. Never interrupts or ends an existing session. */
+  start: () => Promise<boolean>;
   /** Hang up the call, whatever it is doing. */
   end: () => Promise<void>;
   release: () => Promise<void>;
@@ -66,10 +68,14 @@ export function useVoiceRuntime({
   const liveIdRef = useRef<string | null>(null);
   const [error, setError] = useState<ErrorPayload | null>(null);
   const [muted, setMutedState] = useState(false);
+  const startPending = useRef(false);
   const unavailable = error?.message === "Voice isn't available right now. You can keep using text.";
 
   useCoreEvent('error', setError);
   useCoreEvent('voice:muted', ({ muted: nextMuted }) => setMutedState(nextMuted));
+  useCoreEvent('perms:changed', ({ microphone }) => {
+    if (microphone === 'granted') setError((current) => (current?.kind === 'microphone_permission' ? null : current));
+  });
 
   // Pull once on mount: a fast Voice Input Host boot failure broadcasts its error before
   // any window's listeners exist and tauri never replays it. Seed only if no
@@ -93,6 +99,7 @@ export function useVoiceRuntime({
     if (live) onLiveSession();
     // Voice errors clear once capture returns to idle.
     if (payload.state === 'idle') setError(null);
+    else if (live) setError((current) => (current?.kind === 'microphone_permission' ? null : current));
     if (live && payload.session_id !== liveIdRef.current) {
       liveIdRef.current = payload.session_id;
       setLiveSessionId(payload.session_id);
@@ -127,11 +134,22 @@ export function useVoiceRuntime({
         : cancel()
   ), [retry, sessionState, unavailable]);
 
+  const start = useCallback(async (): Promise<boolean> => {
+    if (sessionState !== 'idle' || startPending.current) return false;
+    startPending.current = true;
+    try {
+      await wake('hands_free');
+      return true;
+    } finally {
+      startPending.current = false;
+    }
+  }, [sessionState]);
+
   const live = isLiveVoiceState(sessionState);
   const toggle = useCallback((): Promise<void> => (live ? end() : activate()), [live, end, activate]);
 
   return {
-    actions: { activate, end, release, retry, setMuted, toggle },
+    actions: { activate, start, end, release, retry, setMuted, toggle },
     status: { error, liveSessionId, muted, sessionState, unavailable, live },
   };
 }

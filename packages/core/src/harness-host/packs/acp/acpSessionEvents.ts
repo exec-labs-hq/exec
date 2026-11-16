@@ -27,7 +27,10 @@ export interface AcpPackSession extends AdapterSession {
   thoughtConfigId: string | null;
   currentEffort: string | null;
   connection: AcpConnection | null;
+  launchArgs?: readonly string[];
   applySessionEffort?: (effort: string) => Promise<void>;
+  recoverPromptConnection?: (error: unknown) => Promise<boolean>;
+  turnOutputObserved?: boolean;
   retainedClose?: () => Promise<void>;
   readonly commands: Map<string, HarnessCommand>;
   lastCommandsSignature?: string;
@@ -110,6 +113,15 @@ export async function handleAcpSessionUpdate(
         update = { ...update, content: { ...update.content, text: filtered } };
       }
     }
+  }
+
+  if (
+    update.sessionUpdate === 'agent_message_chunk'
+    || update.sessionUpdate === 'agent_thought_chunk'
+    || update.sessionUpdate === 'tool_call'
+    || update.sessionUpdate === 'tool_call_update'
+  ) {
+    session.turnOutputObserved = true;
   }
 
   if (

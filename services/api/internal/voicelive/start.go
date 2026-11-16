@@ -156,21 +156,26 @@ var clientEvents = []string{
 	"session.input_audio.unmute",
 	"session.input_audio.speech_started",
 	"session.input_audio.speech_stopped",
+	"session.input_image.append",
 	"session.thinking.append",
 	"session.commentary.append",
+	"session.status.append",
 	"session.instructions.append",
 	"response.item.create",
 	"response.create",
 	"session.close",
 }
 
-// presenceEvent reports the client's voice-detector events, which only the Gemini session uses.
+// presenceEvent reports the events only the Gemini session uses: the client's voice-detector events,
+// the progress note it says in its own words, and the drawn-on picture.
 func presenceEvent(raw []byte) bool {
 	var frame struct {
 		Type string `json:"type"`
 	}
 	_ = json.Unmarshal(raw, &frame)
-	return frame.Type == "session.input_audio.speech_started" || frame.Type == "session.input_audio.speech_stopped"
+	return frame.Type == "session.input_audio.speech_started" || frame.Type == "session.input_audio.speech_stopped" ||
+		frame.Type == "session.status.append" ||
+		frame.Type == "session.input_image.append"
 }
 
 func allowedClientEvent(raw []byte) bool {

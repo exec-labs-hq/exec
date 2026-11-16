@@ -9,7 +9,7 @@ import type { BackendTask } from './LiveCall.js';
 import type { NarrationPhase } from './Narrator.js';
 
 export type EndReason = 'idle' | 'stopped' | 'connection_lost';
-export type UpdateKind = 'progress' | 'say' | 'done' | 'failed';
+export type UpdateKind = 'progress' | 'say' | 'status' | 'done' | 'failed';
 
 export interface LiveVoiceInputDeps {
   substrate: AudioSubstrate;

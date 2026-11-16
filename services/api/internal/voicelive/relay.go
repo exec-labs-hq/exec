@@ -27,7 +27,7 @@ const (
 	DefaultDelegateModel = "gpt-5.1"
 
 	startTimeout    = 10 * time.Second
-	maxClientFrame  = 256 << 10
+	maxClientFrame  = 512 << 10
 	maxUpstreamSize = 4 << 20
 )
 

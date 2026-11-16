@@ -549,6 +549,24 @@
       "area": "shell"
     },
     {
+      "name": "companion_corner",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_drag",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_drag_feedback",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "companion_menu",
       "scope": "shell",
       "lane": "shell",
@@ -886,6 +904,12 @@
     },
     {
       "name": "harness_session_send",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_steer",
       "scope": "core",
       "lane": "stream",
       "area": "harness"

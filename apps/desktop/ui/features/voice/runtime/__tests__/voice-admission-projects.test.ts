@@ -63,6 +63,12 @@ test('work for another project starts a new chat in that project and never touch
   expect(submitElsewhere).toHaveBeenCalledWith(withBrief('add a footer'), [], 'add a footer', { binding: { sessionId: 'elsewhere-1' } });
 });
 
+test('the note about a drawn-on picture reaches the agent in the brief and never the chat text', async () => {
+  const admission = await admitVoiceRequest(elsewhere(), 'fix this', name, '[note]');
+  await admission.submit();
+  expect(submitElsewhere).toHaveBeenCalledWith(withBrief('fix this', '[note]'), [], 'fix this', expect.anything());
+});
+
 test('the open chat agent does not leak into another project: its own pick, saved or last agent decides', async () => {
   await admitVoiceRequest(elsewhere({ pick: { harnessId: 'pi', modelId: null } }), 'x', name);
   expect(startElsewhere).toHaveBeenCalledWith('t2', { harnessId: 'pi', modelId: null });

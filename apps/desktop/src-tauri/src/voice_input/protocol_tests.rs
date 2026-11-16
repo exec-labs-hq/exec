@@ -28,7 +28,7 @@ fn stopping_the_voice_is_written_exactly_as_the_host_reads_it() {
 
 #[test]
 fn every_update_kind_the_host_knows_is_accepted_and_nothing_else() {
-    for kind in ["progress", "say", "done", "failed"] {
+    for kind in ["progress", "say", "status", "done", "failed"] {
         assert!(
             host::delegation_update("d".into(), kind, String::new()).is_some(),
             "{kind}"

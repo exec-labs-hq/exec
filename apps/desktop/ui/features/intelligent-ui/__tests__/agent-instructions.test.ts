@@ -40,6 +40,14 @@ describe('agent instructions', () => {
     expect(lesson?.children.every((scene) => typeof scene.props.say === 'string' && scene.props.say !== '')).toBe(true);
   });
 
+  test('a lesson is for being taught, not for every question: plain by default, and offered when it would help', () => {
+    expect(text).toContain('Answer in plain words by default.');
+    expect(text).toMatch(/only when the person asks to be taught or walked through/);
+    expect(text).toMatch(/Yes or no questions, facts, definitions[^.]*follow-ups after a lesson get one to three sentences and no `exec-ui` block, even when the person says "explain"/);
+    expect(text).toContain('end with one sentence offering it');
+    expect(text).not.toContain('asks you to explain or teach something, answer with a lesson');
+  });
+
   test('every element the instructions name exists, and every element is named', () => {
     const named = [...text.matchAll(/<([a-z]+)[ >/]/g)].map((match) => match[1]!);
     for (const tag of named) expect(Object.keys(CATALOG), tag).toContain(tag);

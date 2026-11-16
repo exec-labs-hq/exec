@@ -77,8 +77,29 @@ test('a spoken request is admitted from anywhere, even with no chat on screen', 
   expect(mocks.runAdmitted).toHaveBeenCalledTimes(1);
   const { admit: run } = firstCall() as { admit: () => Promise<unknown> };
   await run();
-  expect(admit).toHaveBeenCalledWith('plan my week');
+  expect(admit).toHaveBeenCalledWith('plan my week', undefined);
   expect(ensure).not.toHaveBeenCalled();
+});
+
+const drawing = { path: '/Users/me/exec/overlay-drawings/drawing-1.jpg', app: 'Cursor', window: 'auth.ts', display: 'display 1 of 2' };
+
+test('a request spoken with a drawn-on picture hands the agent a note about it, not the chat', async () => {
+  await mount(null);
+  await say({ delegationId: 'd1', text: 'fix this', drawing });
+  const { admit: run } = firstCall() as { admit: () => Promise<unknown> };
+  await run();
+  const [text, note] = admit.mock.calls[0] as [string, string];
+  expect(text).toBe('fix this');
+  expect(note).toContain('/Users/me/exec/overlay-drawings/drawing-1.jpg');
+  expect(note).toContain('Cursor, "auth.ts", display 1 of 2');
+});
+
+test('a request spoken with no drawing carries no note', async () => {
+  await mount(null);
+  await say({ delegationId: 'd1', text: 'fix this', drawing: null });
+  const { admit: run } = firstCall() as { admit: () => Promise<unknown> };
+  await run();
+  expect(admit.mock.calls[0]![1]).toBeUndefined();
 });
 
 test('the Console is handed the way to show a lesson to the request it began in, on spoken requests only', async () => {

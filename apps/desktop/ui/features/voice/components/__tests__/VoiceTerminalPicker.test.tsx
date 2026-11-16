@@ -1,11 +1,11 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { VoiceCallPillContainer } from '../VoiceCallPillContainer.js';
 
 const native = vi.hoisted(() => ({
   sync: vi.fn(async (_value: unknown) => undefined), choose: null as null | ((pick: { kind: string; id: string }) => void),
-  selected: vi.fn(), load: vi.fn(async (_id: string) => []),
+  selected: vi.fn(), ended: vi.fn(), load: vi.fn(async (_id: string) => []),
   terminals: [] as Array<{ id: string; displayName: string; icon: string; readiness: string; enabled: boolean; acceptsLaunchPrompt: boolean }>,
   items: [{ harnessId: 'pi', displayName: 'Pi', models: [], capabilities: { modelSelection: 'none' } }],
 }));
@@ -27,19 +27,23 @@ vi.mock('../../../../platform/tauri/companion.js', () => ({
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot> | null = null;
+beforeEach(() => {
+  native.items = [{ harnessId: 'pi', displayName: 'Pi', models: [], capabilities: { modelSelection: 'none' } }];
+  native.sync.mockImplementation(async () => undefined);
+});
 afterEach(async () => { await act(async () => root?.unmount()); root = null; vi.clearAllMocks(); });
-async function show(selected = false, ready = true) {
+async function show(selected = false, ready = true, task = false) {
   native.terminals = ready ? [terminal] : [];
-  root = createRoot(document.createElement('div'));
+  root ??= createRoot(document.createElement('div'));
   await act(async () => root!.render(<VoiceCallPillContainer
     sessionState="listening" muted={false} destination={selected ? { kind: 'project', repositoryId: 'r', repositoryName: 'Exec' } : { kind: 'tasks' }}
     projects={[{ repositoryId: 'r', repositoryName: 'Exec', threadId: 't' }]} open={null} openChatAgent={null}
     agentPick={selected ? { kind: 'terminal', harnessId: terminal.id, modelId: null } : null}
-    tasksAgent={{ openTask: null, home: { harnessId: 'pi', modelId: null } }} lesson={null}
+    tasksAgent={{ openTask: task ? { harnessId: 'pi', modelId: 'thinking' } : null, home: { harnessId: 'pi', modelId: null } }} lesson={null}
     onChooseDestination={vi.fn()} onChooseAgent={native.selected} loadModels={native.load} onOpenConsole={vi.fn()}
-    onStopLesson={vi.fn()} onMuteChange={vi.fn()} onEnd={vi.fn()}
+    onStopLesson={vi.fn()} onMuteChange={vi.fn()} onEnd={native.ended}
   />));
-  return native.sync.mock.lastCall?.[0] as { agents?: Array<{ id: string; name: string }>; agent?: { harnessId: string }; models?: unknown[] };
+  return native.sync.mock.lastCall?.[0] as { agents?: Array<{ id: string; name: string }>; agent?: { harnessId: string }; models?: unknown[]; effort?: string };
 }
 
 test('voice offers native terminal choices distinctly and requires a project without changing Tasks', async () => {
@@ -63,4 +67,35 @@ test('an unavailable terminal can still be explicitly replaced by a ready chat a
   expect(sent.agents).toContainEqual({ id: 'pi', name: 'Pi' });
   await act(async () => native.choose?.({ kind: 'agent', id: 'pi' }));
   expect(native.selected).toHaveBeenCalledWith({ harnessId: 'pi', modelId: null });
+});
+
+test('a managed inventory refresh with ready terminals keeps the bound Task valid and its effort visible', async () => {
+  native.items[0]!.capabilities.modelSelection = 'dynamic';
+  const managed = native.items[0]!;
+  const { rememberHarnessModels } = await import('../../../conversations/harness-catalog-public.js');
+  rememberHarnessModels('pi', [{ id: 'thinking', displayName: 'Thinking', isDefault: true, efforts: [{ id: 'high' }], defaultEffort: 'high' }]);
+  // Enforce the native CompanionState::validate selected-agent membership rule at the sync boundary.
+  native.sync.mockImplementation(async value => {
+    const state = value as { agent?: { harnessId: string }; agents?: Array<{ id: string }> } | null;
+    if (state?.agent && state.agents?.length && !state.agents.some(item => item.id === state.agent?.harnessId)) {
+      throw new Error('Those choices are not valid.');
+    }
+  });
+  await show(false, true, true);
+  native.items = [];
+  const refreshing = await show(false, true, true);
+  expect(native.ended).not.toHaveBeenCalled();
+  expect(refreshing.agent?.harnessId).toBe('pi');
+  expect(refreshing.agents?.some(item => item.id === 'pi')).toBe(true);
+  expect(refreshing.agents).toContainEqual({ id: terminal.id, name: 'AGY' });
+  expect(refreshing.effort).toBe('high');
+  await act(async () => native.choose?.({ kind: 'agent', id: 'pi' }));
+  expect(native.selected).not.toHaveBeenCalled();
+  await act(async () => native.choose?.({ kind: 'agent', id: terminal.id }));
+  expect(native.selected).toHaveBeenCalledWith({ kind: 'terminal', harnessId: terminal.id, modelId: null });
+  native.items = [managed];
+  const recovered = await show(false, true, true);
+  expect(recovered.agents).toContainEqual({ id: terminal.id, name: 'AGY' });
+  expect(recovered.effort).toBe('high');
+  expect(native.ended).not.toHaveBeenCalled();
 });

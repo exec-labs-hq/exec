@@ -8,20 +8,23 @@
  */
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import { HarnessHost } from '../src/harness-host/host.js';
 import * as shellEnv from '../src/harness-host/transport/loginShellEnv.js';
+import { PROCESS_GROUP_GRACE_MS } from '../src/harness-host/transport/terminateProcessGroup.js';
 
 const { augmentedCliPath, invalidateLoginShellEnvCache, readUserShellEnvVar } = shellEnv;
 const prepare = (shellEnv as { prepareLoginShellEnvironment?: (o: { shell: string }) => Promise<void> })
   .prepareLoginShellEnvironment;
 
 const ENV_OUT = "printf '__EXEC_SHELL_ENV_START__=\\0PATH=/nvm/bin:/usr/bin\\0FOO_KEY=bar\\0'";
+const realSetTimeout = setTimeout;
 
 function fakeShell(body: (dir: string) => string): { shell: string; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'exec-fake-shell-'));
@@ -121,43 +124,88 @@ test('REV-011: a minimal GUI PATH is augmented with the recovered login-shell PA
 test('REV-010: concurrent warmups share one probe and a hung probe is reaped with its children', async (t) => {
   if (!prepare) return t.skip('single-flight and tree cleanup are new behaviour');
   const { shell, dir } = fakeShell((d) => `sleep 60 &\necho $! > "${d}/child.pid"\nwait`);
-  await withFakeShell(shell, async () => {
+  await withTimedProbe(t, shell, dir, async (pending, pid) => {
     const started = Date.now();
-    await Promise.all([1, 2, 3].map(() => (shellEnv.prepareLoginShellEnvironment as never as (o: object) => Promise<void>)({ shell, timeoutMs: 1_500 })));
-    assert.ok(Date.now() - started < 5_000);
     assert.equal(callCount(dir), 1);
-    const pid = Number(readFileSync(join(dir, 'child.pid'), 'utf8').trim());
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    t.mock.timers.tick(1_499);
+    assert.equal(alive(pid), true, 'the initialized probe stays alive before its deadline');
+    t.mock.timers.tick(1);
+    await pending;
+    assert.ok(Date.now() - started < 5_000);
+    t.mock.timers.tick(PROCESS_GROUP_GRACE_MS);
+    await waitUntil(() => !alive(pid), 'timed-out probe left its child alive');
     assert.throws(() => process.kill(pid, 0), /ESRCH/);
-  });
+  }, 3);
 });
 
 const alive = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => realSetTimeout(resolve, ms));
 const prepareWith = shellEnv.prepareLoginShellEnvironment as (o: object) => Promise<void>;
+const waitUntil = async (ready: () => boolean, message: string): Promise<void> => {
+  for (let i = 0; i < 100; i += 1) {
+    if (ready()) return;
+    await sleep(50);
+  }
+  assert.ok(ready(), message);
+};
 const readPid = async (dir: string): Promise<number> => {
-  for (let i = 0; i < 100 && !existsSync(join(dir, 'child.pid')); i += 1) await sleep(50);
-  return Number(readFileSync(join(dir, 'child.pid'), 'utf8').trim());
+  let pid = 0;
+  await waitUntil(() => {
+    if (existsSync(join(dir, 'child.pid'))) pid = Number(readFileSync(join(dir, 'child.pid'), 'utf8').trim());
+    return Number.isInteger(pid) && pid > 1;
+  }, 'fake shell never initialized its child');
+  return pid;
 };
 const HANG = (d: string): string => `sleep 60 &\necho $! > "${d}/child.pid"\nwait`;
 
-test('REV-010: a timed-out probe gets SIGTERM first so the shell can clean up', async () => {
+/** Hold only the probe clock until the real shell is ready, then drain its cleanup before restoring it. */
+async function withTimedProbe(
+  t: TestContext, shell: string, dir: string,
+  run: (pending: Promise<void>, pid: number) => Promise<void>, warmups = 1,
+): Promise<void> {
+  const spawn = t.mock.method(childProcess, 'spawn');
+  syncBuiltinESMExports();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let closed: Promise<void> | undefined;
+  try {
+    await withFakeShell(shell, async () => {
+      const pending = Promise.all(Array.from({ length: warmups }, () => prepareWith({ shell, timeoutMs: 1_500 }))).then(() => undefined);
+      const child = spawn.mock.calls[0]?.result as ChildProcess | undefined;
+      assert.ok(child, 'the probe must spawn a real shell');
+      closed = new Promise((resolve) => child.once('close', () => resolve()));
+      await run(pending, await readPid(dir));
+    });
+  } finally {
+    invalidateLoginShellEnvCache();
+    t.mock.timers.tick(PROCESS_GROUP_GRACE_MS);
+    await closed;
+    // The close handler schedules liveGroups removal after the kill grace.
+    t.mock.timers.tick(PROCESS_GROUP_GRACE_MS + 50);
+    t.mock.timers.reset();
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+test('REV-010: a timed-out probe gets SIGTERM first so the shell can clean up', async (t) => {
   const { shell, dir } = fakeShell((d) => `trap 'echo term > "${d}/got-term"; exit 0' TERM\n${HANG(d)}`);
-  await withFakeShell(shell, async () => {
-    await prepareWith({ shell, timeoutMs: 1_500 });
-    await sleep(300);
-    assert.ok(existsSync(join(dir, 'got-term')), 'probe was killed without a SIGTERM grace period');
+  await withTimedProbe(t, shell, dir, async (pending) => {
+    t.mock.timers.tick(1_500);
+    await pending;
+    await waitUntil(() => existsSync(join(dir, 'got-term')), 'probe was killed without a SIGTERM grace period');
   });
 });
 
-test('REV-010: a probe that ignores SIGTERM is SIGKILLed after a bounded grace, tree included', async () => {
+test('REV-010: a probe that ignores SIGTERM is SIGKILLed after a bounded grace, tree included', async (t) => {
   const { shell, dir } = fakeShell((d) => `trap '' TERM\n(trap '' TERM; sleep 60) &\necho $! > "${d}/child.pid"\nwhile :; do sleep 1; done`);
-  await withFakeShell(shell, async () => {
-    await prepareWith({ shell, timeoutMs: 1_500 });
-    const pid = await readPid(dir);
-    await sleep(1_200);
+  await withTimedProbe(t, shell, dir, async (pending, pid) => {
+    t.mock.timers.tick(1_500);
+    await pending;
+    assert.equal(alive(pid), true, 'a TERM-ignoring child must survive until the kill grace');
+    t.mock.timers.tick(PROCESS_GROUP_GRACE_MS);
+    await waitUntil(() => !alive(pid), 'TERM-ignoring descendant survived the bounded grace');
     assert.equal(alive(pid), false, 'TERM-ignoring descendant survived the bounded grace');
   });
 });

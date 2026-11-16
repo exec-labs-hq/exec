@@ -167,18 +167,18 @@ test('a model with no effort ladder shows no effort, and a rung picked for it is
   expect(currentModelEffort({ id: 'opus', displayName: 'Opus', isDefault: false })).toBeNull();
 });
 
-test('an open Task keeps its own agent and model, so only its effort is offered: no agent list, no other model', async () => {
+test('an open Task still offers every ready agent and model for the next spoken request', async () => {
   window.localStorage.clear();
   native.items = [claude, codex];
   await show('listening', { tasks: { openTask: { harnessId: 'claude-code', modelId: 'sonnet' }, home: null } });
   const sent = lastState();
-  expect('agents' in sent).toBe(false);
-  expect((sent.models as Array<{ id: string }>).map((model) => model.id)).toEqual(['sonnet']);
+  expect(sent.agents).toEqual([{ id: 'claude-code', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }]);
+  expect((sent.models as Array<{ id: string }>).map((model) => model.id)).toEqual(['sonnet', 'opus']);
   expect(sent.model).toBe('sonnet');
   expect(sent.effort).toBe('medium');
   native.choose?.({ kind: 'model', id: 'opus' });
   native.choose?.({ kind: 'agent', id: 'codex' });
-  expect(native.agentPicked).not.toHaveBeenCalled();
+  expect(native.agentPicked.mock.calls).toEqual([[{ harnessId: 'claude-code', modelId: 'opus' }], [{ harnessId: 'codex', modelId: null }]]);
   const { currentModelEffort } = await import('../../../conversations/model-effort-public.js');
   await act(async () => { native.choose?.({ kind: 'effort', id: 'high' }); });
   expect(currentModelEffort(sonnet)).toBe('high');
@@ -194,19 +194,63 @@ test('opening and closing a Task over and over never loses the effort control, a
     await show('listening', { tasks: { openTask: task, home } });
     const sent = lastState();
     expect(sent.effort).toBe('medium');
-    expect('agents' in sent).toBe(task === null);
-    expect((sent.models as unknown[]).length).toBe(task === null ? 2 : 1);
+    expect('agents' in sent).toBe(true);
+    expect((sent.models as unknown[]).length).toBe(2);
   }
 });
 
-test('an open Task whose model has no effort ladder offers nothing to change', async () => {
+test('an open Task whose model has no effort ladder still offers other agents and models', async () => {
   native.items = [claude, codex];
   await show('listening', { tasks: { openTask: { harnessId: 'claude-code', modelId: 'opus' }, home: null } });
-  expect('agents' in lastState() || 'models' in lastState() || 'effort' in lastState()).toBe(false);
+  expect(lastState().agents).toHaveLength(2);
+  expect(lastState().models).toHaveLength(2);
+  expect('effort' in lastState()).toBe(false);
+});
+
+test('an explicit Tasks pick is shown ahead of the open Task without losing its selected model effort', async () => {
+  native.items = [claude, codex];
+  await show('listening', { pick: { harnessId: 'claude-code', modelId: 'sonnet' }, tasks: { openTask: { harnessId: 'codex', modelId: 'gpt-5' }, home: null } });
+  expect(lastState().agent).toMatchObject({ harnessId: 'claude-code', modelId: 'sonnet' });
+  expect(lastState().effort).toBe('medium');
+});
+
+test('choosing the current Task agent without a model keeps its actual model and effort', async () => {
+  const deep = { ...sonnet, id: 'deep', displayName: 'Deep', isDefault: false, defaultEffort: 'high' };
+  native.items = [{ ...claude, models: [sonnet, deep] }, codex];
+  await show('listening', { pick: { harnessId: 'claude-code', modelId: null }, tasks: { openTask: { harnessId: 'claude-code', modelId: 'deep' }, home: null } });
+  expect(lastState().agent).toMatchObject({ harnessId: 'claude-code', modelId: 'deep' });
+  expect(lastState().model).toBe('deep');
+  expect(lastState().effort).toBe('high');
+});
+
+test('reselecting the displayed default model is a no-op for a Task with an implicit model', async () => {
+  native.items = [claude, codex];
+  await show('listening', { tasks: { openTask: { harnessId: 'claude-code', modelId: null }, home: null } });
+  expect(lastState().model).toBe('sonnet');
+  await act(async () => native.choose?.({ kind: 'model', id: 'sonnet' }));
+  expect(native.agentPicked).not.toHaveBeenCalled();
 });
 
 test('no model is offered when no agent is ready', async () => {
   native.items = [];
   await show('listening');
   expect('models' in lastState()).toBe(false);
+});
+
+test('switching to an agent whose catalog is still being read changes the pill once, with its models, not through a pill with no model button', async () => {
+  window.localStorage.clear();
+  const bare = { ...claude, harnessId: 'switch-agent', displayName: 'Switch', models: [] };
+  native.items = [claude, bare];
+  let arrive: (models: unknown[]) => void = () => undefined;
+  native.load.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+  await show('listening', { tasks: { openTask: null, home: { harnessId: 'claude-code', modelId: 'sonnet' } } });
+  expect(lastState().models).toBeDefined();
+  native.sync.mockClear();
+
+  await show('listening', { pick: { harnessId: 'switch-agent', modelId: null }, tasks: { openTask: null, home: { harnessId: 'claude-code', modelId: 'sonnet' } } });
+  expect(native.sync.mock.calls.filter(([state]) => !('models' in (state as object)))).toEqual([]);
+
+  await act(async () => { arrive([sonnet]); });
+  expect(native.sync).toHaveBeenCalledTimes(1);
+  expect(lastState()).toMatchObject({ agent: { harnessId: 'switch-agent' }, model: 'sonnet' });
 });

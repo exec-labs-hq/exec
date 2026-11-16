@@ -3,6 +3,7 @@
 use exec_domain::harness_host::runtime::operations::{
     session_interaction, session_lifecycle,
     session_send::{self, SessionSendContext, SessionSendInput},
+    session_steer,
 };
 use exec_domain::harness_host::runtime::PastedTextAttachmentInput;
 use exec_domain::orchestration;
@@ -156,6 +157,19 @@ pub(super) fn dispatch(
                 ),
             )?)
         }
+        "harness_session_steer" => {
+            let args: SteerArgs = decode(payload)?;
+            to_json(
+                &services
+                    .runtime
+                    .block_on(session_steer::harness_session_steer(
+                        runtime,
+                        user_id,
+                        args.conversation_id,
+                        args.text,
+                    ))?,
+            )
+        }
         "harness_session_respond" => {
             let args: RespondArgs = decode(payload)?;
             to_json(
@@ -178,6 +192,13 @@ pub(super) fn dispatch(
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct ConversationArgs {
     conversation_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct SteerArgs {
+    conversation_id: String,
+    text: String,
 }
 
 #[derive(Deserialize)]

@@ -11,6 +11,7 @@ import { LIVE_BYTES_PER_MS } from './protocol.js';
 export class PreBuffer {
   private chunks: Buffer[] = [];
   private bytes = 0;
+  private image: string | null = null;
 
   constructor(private readonly limitMs: number = 4_000) {}
 
@@ -21,15 +22,21 @@ export class PreBuffer {
     while (this.bytes > limit && this.chunks.length > 1) this.bytes -= (this.chunks.shift() as Buffer).length;
   }
 
-  /** Everything kept, oldest first. The buffer is empty afterwards. */
+  setImage(base64Jpeg: string): void { this.image = base64Jpeg; }
+  drainImage(): string | null { const kept = this.image; this.image = null; return kept; }
+  clearImage(): void { this.image = null; }
+
+  /** Everything kept, oldest first. The audio buffer is empty afterwards. */
   drain(): Buffer[] {
     const kept = this.chunks;
-    this.clear();
+    this.chunks = [];
+    this.bytes = 0;
     return kept;
   }
 
   clear(): void {
     this.chunks = [];
     this.bytes = 0;
+    this.image = null;
   }
 }

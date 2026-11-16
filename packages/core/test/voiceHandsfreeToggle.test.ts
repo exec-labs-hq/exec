@@ -14,7 +14,10 @@ function setup(over: Partial<VoiceHostState> = {}) {
   const gates: boolean[] = [];
   const state = {
     voiceSession: null,
-    liveInput: { endCall: async () => { calls.push('endCall'); } },
+    liveInput: {
+      micOpened: (pushToTalk: boolean) => { calls.push(`micOpened:${pushToTalk}`); },
+      endCall: async () => { calls.push('endCall'); },
+    },
     liveSpeaking: false, liveCallUp: true, captureWasOpen: false, voiceBinding: null,
     voiceSessionGeneration: 0, pttHeld: false, handsfreeLocked: false, voiceMuted: false, shuttingDown: false,
     ...over,
@@ -42,7 +45,7 @@ test('toggle on clears ptt, opens the gate and keeps the call', () => {
   run(TOGGLE);
   assert.equal(state.handsfreeLocked, true);
   assert.equal(state.pttHeld, false);
-  assert.deepEqual(calls, ['gate:true']);
+  assert.deepEqual(calls, ['micOpened:false', 'gate:true']);
 });
 
 test('toggle off clears both flags, closes the gate and ends the live call', () => {

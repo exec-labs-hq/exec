@@ -5,7 +5,7 @@ import { delegateVoice } from '../src/voice/live/delegateVoice.js';
 import { LiveCall } from '../src/voice/live/LiveCall.js';
 import { LiveSession } from '../src/voice/live/LiveSession.js';
 import { Playback } from '../src/voice/live/Playback.js';
-import { taskAdmissionOutput } from '../src/voice/live/taskAdmission.js';
+import { reservesDelegateVoice, taskAdmissionOutput } from '../src/voice/live/taskAdmission.js';
 import { TaskVoice } from '../src/voice/live/TaskVoice.js';
 import { ToolCalls, type ToolRunner } from '../src/voice/live/ToolCalls.js';
 import { LIVE_TOOLS } from '../src/voice/live/tools.js';
@@ -23,15 +23,16 @@ function emitBatch(calls: ToolCalls, invocations: Invocation[]): void {
 
 async function batch(t: TestContext, invocations: Invocation[], run: ToolRunner['run']) {
   const outputs: Array<{ callId: string; value: Record<string, unknown> }> = [];
+  const reservations: boolean[] = [];
   let continuations = 0;
   const calls = new ToolCalls({
     sendToolOutput: (callId, output) => outputs.push({ callId, value: JSON.parse(output) as Record<string, unknown> }),
-    continueDelegate: () => { continuations += 1; },
+    continueDelegate: (reserve = true) => { continuations += 1; reservations.push(reserve); },
   }, { run }, 100);
   t.after(() => calls.cancelAll());
   emitBatch(calls, invocations);
   await calls.whenIdle();
-  return { outputs, continuations };
+  return { outputs, continuations, reservations };
 }
 
 test('successful task admission sends its output and resumes the provider run once', async t => {
@@ -39,10 +40,25 @@ test('successful task admission sends its output and resumes the provider run on
   assert.equal(result.outputs.length, 1);
   assert.deepEqual(result.outputs[0], { callId: 'call-0', value: taskAdmissionOutput('started') });
   assert.equal(result.continuations, 1);
+  assert.deepEqual(result.reservations, [true]);
 });
 
-test('successful task admission does not instruct the delegate to speak another sentence', () => {
-  assert.doesNotMatch(String(taskAdmissionOutput('started').note), /say[^.]*sentence|acknowledg/i);
+test('fresh task admission requests one spoken acknowledgement before the worker result', () => {
+  const output = taskAdmissionOutput('started');
+  assert.equal(output.acknowledge, true);
+  assert.equal(reservesDelegateVoice(output), true);
+  assert.match(String(output.note), /brief.*acknowledgement/i);
+  assert.match(String(output.note), /working on it/i);
+});
+
+test('duplicate task admission stays quiet and does not reserve another reply', async t => {
+  const output = taskAdmissionOutput('duplicate');
+  assert.notEqual(output.acknowledge, true);
+  assert.equal(reservesDelegateVoice(output), false);
+  assert.match(String(output.note), /No spoken update is needed now/);
+  const result = await batch(t, [{ name: 'start_task' }], async () => output);
+  assert.equal(result.continuations, 1);
+  assert.deepEqual(result.reservations, [false]);
 });
 
 for (const admission of ['busy', 'empty'] as const) {
@@ -176,4 +192,71 @@ test('a fast result before any reply PCM retains continuation and first-audio ow
   speak();
   t.mock.timers.tick(601);
   assert.equal(commentary().length, 1, 'the worker result follows actual reply PCM and its quiet boundary');
+});
+
+test('cancelling all reserve-owning tool calls of a flushed batch releases expectVoice immediately', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const socket = new FakeRealtimeSocket();
+  let created!: () => void;
+  const ready = new Promise<void>(resolve => { created = resolve; });
+  const session = new LiveSession({
+    url: 'wss://voice.test/live',
+    instructions: '', voice: 'marin', tools: LIVE_TOOLS, authorization: async () => 'test-only-token',
+    socketFactory: () => { created(); return socket; },
+  });
+  const connecting = session.connect({ onTool: event => tools.handle(event) });
+  await ready;
+  socket.open();
+  socket.emit({ type: 'session.started', session: { id: 'session' } });
+  await connecting;
+  let taskVoice: TaskVoice | null = null;
+  const playback = new Playback({
+    substrate: { play: () => undefined, flush: () => undefined },
+    onSpeaking: () => taskVoice?.release(), onOpen: () => taskVoice?.release(), touch: () => undefined,
+    lines: { voiceStarted: () => undefined, voiceStopped: () => undefined, interrupted: () => undefined },
+  });
+  taskVoice = new TaskVoice(session, playback);
+  const tools = new ToolCalls(delegateVoice(session, playback), {
+    run: async invocation => invocation.name === 'start_task'
+      ? taskAdmissionOutput('started')
+      : { ok: true, passedTo: 'run the check' },
+  }, 100);
+  t.after(async () => {
+    tools.cancelAll(); taskVoice?.clear(); playback.silence();
+    socket.close(); await session.close();
+  });
+
+  // Single reserve-owning call flushes, then gets cancelled before any audio arrives, followed by worker done.
+  emitBatch(tools, [{ name: 'steer_task', args: { idea: 'focus on login' } }]);
+  await tools.whenIdle();
+  assert.equal(playback.responding, true);
+  socket.emit({ type: 'session.tool_call.cancelled', call_ids: ['call-0'] });
+  assert.equal(playback.responding, false, 'cancelling the reserve-owning tool call must release expectVoice immediately');
+  taskVoice.append('commentary', 'd1', 'The login check passed.');
+  const commentary = () => socket.sentFrames().filter(frame => frame.type === 'session.commentary.append');
+  assert.deepEqual(commentary().map(frame => frame.content), ['The login check passed.']);
+
+  // Reset audio ownership via reply audio + quiet so we can test a multi-call batch too.
+  const loud = Buffer.alloc(4_800);
+  for (let offset = 0; offset < loud.length; offset += 2) loud.writeInt16LE(2_000, offset);
+  playback.voice(loud);
+  t.mock.timers.tick(1_501);
+  assert.equal(playback.responding, false);
+
+  // Multi-call batch: cancelling one of two reserve-owning calls keeps the reservation until all are cancelled.
+  tools.handle({ type: 'tool_call', delegationId: 'run2', itemId: 'i-a', callId: 'call-a', name: 'start_task', arguments: '{"request":"a"}' });
+  tools.handle({ type: 'tool_call', delegationId: 'run2', itemId: 'i-b', callId: 'call-b', name: 'switch_project', arguments: '{"project":"vox"}' });
+  tools.handle({ type: 'delegate_ended', delegationId: 'run2', status: 'completed' });
+  await tools.whenIdle();
+  assert.equal(playback.responding, true);
+  taskVoice.append('commentary', 'd2', 'Held until both calls cancel.');
+  assert.equal(commentary().length, 1);
+  socket.emit({ type: 'session.tool_call.cancelled', call_ids: ['call-a'] });
+  assert.equal(playback.responding, true, 'uncancelled sibling call still owns the reservation');
+  assert.equal(commentary().length, 1);
+  socket.emit({ type: 'session.tool_call.cancelled', call_ids: ['call-b'] });
+  assert.deepEqual(commentary().map(frame => frame.content), ['The login check passed.', 'Held until both calls cancel.'],
+    'once all reserve-owning calls cancel, tool reservation releases so held commentary speaks immediately');
+  assert.equal(playback.responding, true, 'newly spoken commentary now owns its own reply reservation');
 });

@@ -66,8 +66,11 @@ export const stopSpeaking = (): Promise<void> => invokeVoiceInput('voice_stop_sp
 export const setVoiceMuted = (muted: boolean): Promise<void> =>
   invokeVoiceInput('set_voice_muted', { muted });
 
-/** What became of a request the person spoke, so the voice can say it. */
-export type DelegationUpdateKind = 'progress' | 'say' | 'done' | 'failed';
+/**
+ * What became of a request the person spoke, so the voice can say it. `status` is a note about what
+ * the agent is doing now, said in the voice's own words only if the voice is quiet, otherwise dropped.
+ */
+export type DelegationUpdateKind = 'progress' | 'say' | 'status' | 'done' | 'failed';
 
 export const voiceDelegationUpdate = (
   delegationId: string,

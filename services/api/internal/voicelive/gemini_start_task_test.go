@@ -12,7 +12,7 @@ const startTaskStartFrame = `{"type":"session.start","session":{"delegation":{"t
 
 const startTaskAcceptedOutput = `{"ok":true,"status":"started","note":"The work is running. No spoken update is needed now; its result will be spoken when ready."}`
 
-func TestStartTaskIsSilentOnlyWhenAcceptedAsStarted(t *testing.T) {
+func TestStartTaskSpeechSchedulingUsesFreshAdmission(t *testing.T) {
 	cases := []struct {
 		name   string
 		tool   string
@@ -20,6 +20,9 @@ func TestStartTaskIsSilentOnlyWhenAcceptedAsStarted(t *testing.T) {
 		silent bool
 	}{
 		{"accepted started", "start_task", startTaskAcceptedOutput, true},
+		{"new task acknowledgement", "start_task", `{"ok":true,"status":"started","acknowledge":true}`, false},
+		{"duplicate stays quiet", "start_task", `{"ok":true,"status":"started","acknowledge":false}`, true},
+		{"acknowledge without acceptance", "start_task", `{"ok":false,"status":"started","acknowledge":true}`, false},
 		{"busy refusal", "start_task", `{"ok":false,"error":"Too many tasks are already running."}`, false},
 		{"empty refusal", "start_task", `{"ok":false,"error":"There was no request to hand over."}`, false},
 		{"missing status", "start_task", `{"ok":true}`, false},
@@ -42,6 +45,34 @@ func TestStartTaskIsSilentOnlyWhenAcceptedAsStarted(t *testing.T) {
 		if got := out[0]["scheduling"]; got != want {
 			t.Errorf("%s: scheduling = %v, want %s", tc.name, got, want)
 		}
+	}
+}
+
+func TestAcknowledgedStartTaskKeepsNarrationBehindItsSpokenAnswer(t *testing.T) {
+	g := newGemini(t)
+	conn, ctx := geminiSessionStarted(t, g, startTaskStartFrame)
+	g.push(`{"toolCall":{"functionCalls":[{"id":"s1","name":"start_task","args":{"request":"Check the code"}}]}}`)
+	for range 4 {
+		read(t, conn, ctx)
+	}
+	send(t, conn, ctx, `{"type":"session.commentary.append","event_id":"n1","content":"The check passed."}`)
+	read(t, conn, ctx)
+	output, _ := json.Marshal(`{"ok":true,"status":"started","acknowledge":true,"note":"Briefly say you are working on it."}`)
+	send(t, conn, ctx, `{"type":"response.item.create","item":{"type":"function_call_output","call_id":"s1","output":`+string(output)+`}}`)
+	got := g.waitFor(2)
+	answer := got[1]["toolResponse"].(map[string]any)["functionResponses"].([]any)[0].(map[string]any)
+	if answer["scheduling"] != "WHEN_IDLE" {
+		t.Fatalf("new background work must allow its acknowledgement before completion: %v", answer)
+	}
+	g.push(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"` + pcm(1, 480) + `"}}]}}}`)
+	read(t, conn, ctx)
+	if g.count() != 2 {
+		t.Fatal("the worker result interrupted its initial acknowledgement")
+	}
+	g.push(`{"serverContent":{"turnComplete":true}}`)
+	got = g.waitFor(3)
+	if got[2]["clientContent"] == nil {
+		t.Fatalf("the worker result was not released after the acknowledgement: %v", got[2])
 	}
 }
 
@@ -113,7 +144,9 @@ func TestCancelledStartTaskProducesNoLateAnnouncement(t *testing.T) {
 	if len(cancelled) != 1 || len(ready) != 0 {
 		t.Fatalf("cancel = %v %v", cancelled, ready)
 	}
-	if late := tools.answer("s1", `{"ok":false,"error":"That took too long."}`); len(late) != 0 {
-		t.Fatalf("a cancelled call was answered late: %v", late)
+	for _, output := range []string{`{"ok":false,"error":"That took too long."}`, `{"ok":true,"status":"started","acknowledge":true}`} {
+		if late := tools.answer("s1", output); len(late) != 0 {
+			t.Fatalf("a cancelled call was answered late: %v", late)
+		}
 	}
 }

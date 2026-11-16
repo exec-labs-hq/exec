@@ -18,6 +18,7 @@ import {
   type ProjectOption,
   unreadyAgentSentence,
   type AgentChoice,
+  type AgentResolution,
   type ReadyAgent,
   type VoiceDestination,
 } from '../model/destination.js';
@@ -27,6 +28,7 @@ import { holdWhileTeaching, LESSON_OPEN_WAIT_MS, waitForLessonOpen, type Teachin
 import { admitTerminalVoiceRequest, type TerminalVoicePorts } from './terminal-voice-admission.js';
 import { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
 export { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
+export { ADMISSION_HOLD_MS, inOrder } from './admission-order.js';
 
 interface SessionReady {
   binding: { sessionId: string };
@@ -44,6 +46,7 @@ export interface TasksPorts<Ready extends SessionReady> {
   openTask: { conversationId: string; agent: AgentChoice } | null;
   /** The agent Home would use for a new Task. */
   homeAgent: AgentChoice | null;
+  pick?: AgentChoice | null; // An explicit call selection overrides the open Task for the next request.
   ensure: (scopeId: string | null, request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
   submit: Send<Ready>;
 }
@@ -84,7 +87,7 @@ export interface AdmissionContext<Ready extends SessionReady> {
 
 /** The agent to use, or a refusal the voice can say. A chosen agent that is not ready is never replaced. */
 function agentOrRefuse(
-  resolution: ReturnType<typeof resolveProjectAgent>,
+  resolution: AgentResolution,
   displayName: (harnessId: string) => string,
 ): AgentChoice {
   if (resolution.kind === 'agent') return resolution.agent;
@@ -98,22 +101,24 @@ export async function admitVoiceRequest<Ready extends SessionReady>(
   context: AdmissionContext<Ready>,
   text: string,
   displayName: (harnessId: string) => string,
+  note?: string,
 ): Promise<VoiceAdmission> {
-  if (context.terminal?.choice?.kind === 'terminal') return admitTerminalVoiceRequest(context.terminal, context.destination, text);
+  if (context.terminal?.choice?.kind === 'terminal') return admitTerminalVoiceRequest(context.terminal, context.destination, text, note);
   const { destination, ready, last } = context;
-  const selected = destination.kind === 'tasks' ? context.tasks.openTask?.agent ?? context.tasks.homeAgent
+  const selected = destination.kind === 'tasks' ? context.tasks.pick ?? context.tasks.openTask?.agent ?? context.tasks.homeAgent
     : destination.repositoryId === context.project?.repositoryId ? context.project.pick ?? context.project.openChat?.agent : context.other?.pick;
   if (selected?.kind === 'terminal') throw new VoiceRefusal('The selected terminal agent is unavailable. Choose it again on the call.');
   if (destination.kind === 'tasks') {
     const { tasks } = context;
     if (tasks.scopeId === null) throw new VoiceRefusal(TASKS_LOADING);
-    const open = tasks.openTask;
+    const pick = tasks.pick;
+    const open = !pick || (pick.harnessId === tasks.openTask?.agent.harnessId && (pick.modelId === null || pick.modelId === tasks.openTask.agent.modelId)) ? tasks.openTask : null;
     let request: SessionTargetRequest;
     if (open) {
       request = { conversationId: open.conversationId, ...open.agent };
     } else {
       const agent = agentOrRefuse(
-        resolveProjectAgent({ pick: tasks.homeAgent, openChat: null, saved: null, last, ready }),
+        resolveProjectAgent({ pick: pick ?? tasks.homeAgent, openChat: null, saved: null, last, ready }),
         displayName,
       );
       request = { conversationId: null, ...agent };
@@ -122,17 +127,15 @@ export async function admitVoiceRequest<Ready extends SessionReady>(
     return {
       sessionId: prepared.binding.sessionId,
       // The agent is told the request was spoken; the chat shows only the person's words.
-      submit: () => tasks.submit(withBrief(text), [], text, prepared),
+      submit: () => tasks.submit(withBrief(text, note), [], text, prepared),
     };
   }
-
   const { project } = context;
   if (destination.repositoryId !== project?.repositoryId) {
-    return admitElsewhere(context, text, displayName);
+    return admitElsewhere(context, text, displayName, note);
   }
   // Equal ids mean the open project, so its ports exist; this narrows the type for what follows.
   if (!project) throw new VoiceRefusal(NO_PROJECT_OPEN);
-  // The saved agent only matters when nothing more specific names one, so skip the read otherwise.
   const saved = project.pick || project.openChat?.agent ? null : await project.loadSaved();
   const agent = agentOrRefuse(
     resolveProjectAgent({ pick: project.pick, openChat: project.openChat?.agent ?? null, saved, last, ready }),
@@ -146,7 +149,7 @@ export async function admitVoiceRequest<Ready extends SessionReady>(
   });
   return {
     sessionId: prepared.binding.sessionId,
-    submit: () => project.submit(withBrief(text), [], text, prepared),
+    submit: () => project.submit(withBrief(text, note), [], text, prepared),
   };
 }
 
@@ -155,6 +158,7 @@ async function admitElsewhere<Ready extends SessionReady>(
   context: AdmissionContext<Ready>,
   text: string,
   displayName: (harnessId: string) => string,
+  note?: string,
 ): Promise<VoiceAdmission> {
   const { destination, ready, last, other } = context;
   if (destination.kind !== 'project' || !other) throw new VoiceRefusal(NO_PROJECT_OPEN);
@@ -169,43 +173,7 @@ async function admitElsewhere<Ready extends SessionReady>(
   const prepared = await other.start(target.threadId, agent);
   return {
     sessionId: prepared.binding.sessionId,
-    submit: () => other.submit(withBrief(text), [], text, prepared),
-  };
-}
-
-/** The longest one request may hold the others back, if its text is never sent. */
-export const ADMISSION_HOLD_MS = 30_000;
-
-/**
- * Runs admissions one at a time, from preparing the conversation until its text has been sent.
- *
- * Why: two requests spoken back to back would otherwise prepare their conversations together and
- * can land in the same new Task. The turn itself is not held, only the short hand-over. The hold
- * is released when the text has been sent or failed, when preparing fails, and in any case after
- * `holdMs`, so a request that is never sent cannot block the ones behind it.
- */
-export function inOrder(
-  admit: (text: string) => Promise<VoiceAdmission>,
-  holdMs: number = ADMISSION_HOLD_MS,
-): (text: string) => Promise<VoiceAdmission> {
-  let tail: Promise<void> = Promise.resolve();
-  return async (text) => {
-    const before = tail;
-    let release: () => void = () => undefined;
-    tail = new Promise<void>((resolve) => { release = resolve; });
-    await before;
-    const timer = setTimeout(release, holdMs);
-    const done = (): void => { clearTimeout(timer); release(); };
-    try {
-      const admission = await admit(text);
-      return {
-        ...admission,
-        submit: () => admission.submit().finally(done),
-      };
-    } catch (reason) {
-      done();
-      throw reason;
-    }
+    submit: () => other.submit(withBrief(text, note), [], text, prepared),
   };
 }
 
@@ -217,6 +185,10 @@ export interface AdmittedTurn {
   /** The agent began writing a lesson in this conversation, so the person should be shown it. */
   onLesson?: (conversationId: string) => void | Promise<unknown>;
   openWaitMs?: number;
+  /** Called once the agent turn itself ends, before waiting on any lesson playback. */
+  onTurnEnd?: () => void;
+  /** True when the turn was interrupted by voice `stop_task`. */
+  stoppedByVoice?: () => boolean;
 }
 
 /** Said when a reply was all picture: the views cannot be read aloud, but the person can be pointed to them. */
@@ -228,7 +200,9 @@ const speakable = (report: Report): Report => (kind, text) => (
 );
 
 /** Prepares the conversation, then follows the turn. A request that cannot start is said plainly. */
-export async function runAdmittedTurn({ admit, report, teaching, onLesson, openWaitMs = LESSON_OPEN_WAIT_MS }: AdmittedTurn): Promise<void> {
+export async function runAdmittedTurn({
+  admit, report, teaching, onLesson, onTurnEnd, stoppedByVoice, openWaitMs = LESSON_OPEN_WAIT_MS,
+}: AdmittedTurn): Promise<void> {
   let admission: VoiceAdmission;
   try {
     admission = await admit();
@@ -250,7 +224,13 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson, openW
   let lessonOpen: Promise<void> | null = null;
   const openLesson = onLesson ? () => { lessonOpen ??= waitForLessonOpen(() => onLesson(sessionId), openWaitMs); } : undefined;
   if (!teaching) {
-    await runDelegatedTurn({ sessionId, submit, report: said, onLesson: openLesson });
+    try {
+      await runDelegatedTurn({
+        sessionId, submit, report: said, onLesson: openLesson, ...(stoppedByVoice ? { stoppedByVoice } : {}),
+      });
+    } finally {
+      onTurnEnd?.();
+    }
     return;
   }
   const requestId = crypto.randomUUID();
@@ -269,8 +249,9 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson, openW
     : undefined;
   const held = holdWhileTeaching(
     said,
-    { settled: async (id) => { if (lessonOpen) await lessonOpen; await teaching.settled(id); } },
+    { settled: (id) => (lessonOpen ? lessonOpen.then(() => teaching.settled(id)) : teaching.settled(id)) },
     sessionId,
+    () => granted && (teaching.cutShort?.(requestId) ?? false),
   );
   const onTurn = (turnId: string): void => {
     authoredTurnId = turnId;
@@ -284,13 +265,18 @@ export async function runAdmittedTurn({ admit, report, teaching, onLesson, openW
     held.report(kind, text);
   };
   try {
-    await runDelegatedTurn({
-      sessionId,
-      submit,
-      report: granted ? turnReport : said,
-      onLesson: lesson,
-      onTurn: granted ? onTurn : undefined,
-    });
+    try {
+      await runDelegatedTurn({
+        sessionId,
+        submit,
+        report: granted ? turnReport : said,
+        onLesson: lesson,
+        onTurn: granted ? onTurn : undefined,
+        ...(stoppedByVoice ? { stoppedByVoice } : {}),
+      });
+    } finally {
+      onTurnEnd?.();
+    }
   } finally {
     if (lessonOpen) await lessonOpen;
     await held.flush();

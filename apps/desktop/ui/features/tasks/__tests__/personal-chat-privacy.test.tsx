@@ -138,3 +138,25 @@ test('older history loads through the existing viewport paging and anchors move 
   const after = projectPersonalContent([piDelegate('c', 3, ['w_a']), item('u', 9, 'user_message', 'later')], { conversationId: 'personal', hasOlder: false, run });
   expect(after.map((entry) => entry.kind)).toEqual(['work', 'message']);
 });
+
+test('root turn errors render sanitized error copy in PersonalTaskChat while nested worker errors and fork copy stay excluded', async () => {
+  const rootError = {
+    ...item('err-root', 2, 'error', 'Model "muse-ember-1.0" does not exist or you lack access [request_id=72b20019-26ea-406f-b8f2-017d3a9e5cbd].'),
+    payloadJson: JSON.stringify({
+      kind: 'error',
+      failure: {
+        code: 'native_protocol_error',
+        message: 'Model "muse-ember-1.0" does not exist or you lack access [request_id=72b20019-26ea-406f-b8f2-017d3a9e5cbd].',
+        retryable: true,
+      },
+    }),
+  };
+  const workerError = { ...item('err-worker', 3, 'error', SECRET), parentItemId: 'worker-call' };
+  const items = [item('u1', 1, 'user_message', 'Verify the latest model released by the company Alibaba.'), rootError, workerError];
+  ports.view.mockReturnValue(chatView(items, { state: 'failed' }));
+  const state = await mountChat(); cleanup = state.unmount;
+
+  expect(state.host.textContent).toContain('Model "muse-ember-1.0" does not exist or you lack access');
+  expect(state.host.textContent).not.toContain(SECRET);
+  expect(serializePersonalContent(projectPersonalContent(items, { conversationId: 'personal' }))).not.toContain('muse-ember-1.0');
+});

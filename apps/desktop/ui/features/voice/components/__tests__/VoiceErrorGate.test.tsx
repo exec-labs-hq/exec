@@ -43,3 +43,19 @@ test('a failed end stays visible while the call is live and retry ends the call,
   await act(async () => button('Try again')!.click());
   expect(end).toHaveBeenCalledOnce(); expect(retry).not.toHaveBeenCalled();
 });
+test('a microphone permission failure while idle shows its message and opens Permissions', async () => {
+  const micError = {
+    kind: 'microphone_permission',
+    message: 'Microphone access is not granted. Open Permissions to allow it.',
+    transient: false,
+  };
+  await act(async () => root.render(<VoiceErrorGate sessionState="idle" voiceUnavailable={false}
+    error={micError} onRetryVoice={retry} onOpenSettings={settings} />));
+  expect(host.textContent).toContain('Microphone access is not granted. Open Permissions to allow it.');
+  await act(async () => button('Open Permissions')?.click());
+  expect(settings).toHaveBeenCalledOnce();
+  expect(retry).not.toHaveBeenCalled();
+  await act(async () => root.render(<VoiceErrorGate sessionState="on_call" voiceUnavailable={false}
+    error={micError} onRetryVoice={retry} onOpenSettings={settings} />));
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});

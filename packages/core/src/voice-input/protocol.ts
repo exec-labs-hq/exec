@@ -1,7 +1,7 @@
 /** Voice Input Host NDJSON contract: capture, spoken requests and process lifecycle.
- * Coding work stays in the desktop's selected Harness Host conversation.
- */
+ * Coding work stays in the desktop's selected Harness Host conversation. */
 
+import type { ScreenImageMessage } from './screenImage.js';
 export { VOICE_INPUT_PROTOCOL_VERSION } from './protocol.generated.js';
 
 export interface HelloMessage {
@@ -118,12 +118,12 @@ export interface ShutdownMessage {
 
 /**
  * The desktop's report on a request it was given with `realtime_transcript.delegation_id`.
- * `progress` is background the voice may use, `say` is spoken now, `done` and `failed` end the request.
+ * `progress` is background, `say` is spoken now, `status` is said only if the voice is quiet, `done` and `failed` end it.
  */
 export interface DelegationUpdateMessage {
   t: 'delegation_update';
   delegation_id: string;
-  kind: 'progress' | 'say' | 'done' | 'failed';
+  kind: 'progress' | 'say' | 'status' | 'done' | 'failed';
   text: string;
 }
 
@@ -158,7 +158,7 @@ export type HostToVoiceInput =
   | SetSpokenRepliesMessage
   | SetVoiceMessage
   | DelegationUpdateMessage
-  | NarrateMessage
+  | NarrateMessage | ScreenImageMessage
   | ToolResultMessage
   | ShutdownMessage;
 

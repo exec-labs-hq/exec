@@ -2,7 +2,7 @@
  * Mid-turn and boundary injection dispatch for `session.inject` (`O4.1`).
  */
 
-import { AdapterError, type AdapterSession, type HarnessAdapter } from './adapter.js';
+import type { AdapterSession, HarnessAdapter } from './adapter.js';
 import type {
   HarnessCapabilities,
   SessionInjectRequest,
@@ -22,14 +22,8 @@ export async function dispatchSessionInject(
   bound: InjectableSessionView,
   request: SessionInjectRequest,
 ): Promise<SessionInjectedResult> {
-  if (bound.restrictedOutput) {
-    throw new AdapterError(
-      'unsupported_capability',
-      'Private lesson writers cannot receive injected messages.',
-    );
-  }
   const midTurn = bound.capabilities.midTurnInput ?? 'none';
-  if (midTurn === 'none' || !bound.adapter.inject) {
+  if (bound.restrictedOutput || midTurn === 'none' || !bound.adapter.inject) {
     return {
       op: 'session.injected',
       sessionId: request.sessionId,

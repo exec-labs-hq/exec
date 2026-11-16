@@ -106,3 +106,10 @@ fn debug_output_never_contains_the_picture() {
     };
     assert!(!format!("{image:?}").contains("SECRETPIXELS"));
 }
+
+#[test]
+fn a_larger_edge_keeps_the_shape_and_never_enlarges() {
+    assert_eq!(fit_within(5120, 2880, 1600), Some((1600, 900)));
+    assert_eq!(fit_within(1500, 900, 1600), Some((1500, 900)));
+    assert_eq!(fit_within(0, 900, 1600), None);
+}

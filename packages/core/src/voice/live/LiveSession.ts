@@ -8,7 +8,7 @@ import { SpeechSignal } from './SpeechSignal.js';
 import { InputAudioPacer } from './InputAudioPacer.js';
 import type { CommentaryOutcome, LiveHandlers, LiveSessionOptions, LiveState } from './sessionTypes.js';
 import {
-  appendFrame, chunkForAppend, controlFrame, LIVE_BYTES_PER_MS, LIVE_MODEL, parseLiveEvent,
+  appendFrame, chunkForAppend, controlFrame, imageFrame, LIVE_BYTES_PER_MS, LIVE_MODEL, parseLiveEvent,
   responseCreateFrame, startFrame, toolOutputFrame, type AppendKind,
 } from './protocol.js';
 
@@ -126,13 +126,13 @@ export class LiveSession {
   mute(): void {
     if (this.inputMuted || this.state !== 'live' || !this.socket) return;
     this.inputMuted = true;
-    this.control('session.input_audio.mute');
+    this.sendInOrder(controlFrame('session.input_audio.mute'));
   }
 
   unmute(): void {
     if (!this.inputMuted || this.state !== 'live' || !this.socket) return;
     this.inputMuted = false;
-    this.control('session.input_audio.unmute');
+    this.sendInOrder(controlFrame('session.input_audio.unmute'));
   }
 
   /** The person started or stopped speaking, as the client's detector hears it. Sent in order with the audio. */
@@ -156,11 +156,12 @@ export class LiveSession {
   /**
    * Have the voice say `content` aloud, in order with other spoken updates. The API refuses an
    * update it has no room for, and says so: the outcome names the text that was not accepted, so the
-   * caller can retry it, give it up, or report it (see `CommentaryLane`).
+   * caller can retry it, give it up, or report it (see `CommentaryLane`). `result` marks a worker's
+   * report on a request the person made, which the API keeps even if they speak over the voice.
    */
-  speak(delegationId: string | null, content: string): Promise<CommentaryOutcome> {
+  speak(delegationId: string | null, content: string, result = false): Promise<CommentaryOutcome> {
     // The service refuses an append to a function-calling delegation: in tools mode it is call-wide news.
-    return this.commentary.speak(this.options.tools ? null : delegationId, content);
+    return this.commentary.speak(this.options.tools ? null : delegationId, content, result);
   }
 
   /** Ask the voice to say one lesson line; the API queues it behind any active generation. */
@@ -280,9 +281,8 @@ export class LiveSession {
     }, id, offsetMs);
   }
 
-  private control(type: Parameters<typeof controlFrame>[0]): void {
-    if (this.state === 'live' && this.socket) this.input.control(controlFrame(type));
-  }
+  sendInOrder(frame: string): void { if (this.state === 'live' && this.socket) this.input.control(frame); }
+  sendImage(base64Jpeg: string): void { if (this.state === 'live' && this.socket) this.input.image(imageFrame(base64Jpeg)); }
 
   private onSocketClosed(): void {
     this.clearTimers();

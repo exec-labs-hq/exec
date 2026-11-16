@@ -69,6 +69,7 @@ export function useLessonVoice(callLive: boolean) {
     closeTurn: (id: string, turnId: string) => {
       lessonVoice.closeTurn(id, turnId);
     },
+    cutShort: (requestId: string) => lessonVoice.cutShort(requestId),
     settled: (id: string) => lessonVoice.settled(id),
     // Looking ends with the request, not with the last sentence being heard.
     finish: async (id: string, requestId: string) => {

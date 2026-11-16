@@ -76,10 +76,10 @@ func TestInterruptionRetiresOwnershipAndAReplacementTurnTakesItAgain(t *testing.
 	read(t, conn, ctx)
 	send(t, conn, ctx, `{"type":"session.commentary.append","event_id":"n1","content":"Later."}`)
 	read(t, conn, ctx)
-	// Interruption retired the stale ownership; nothing is pending, so narration is not held.
-	g.waitFor(2)
+	// Ownership is retired, but the cancelled generation must reach its completion boundary.
 	g.push(`{"serverContent":{"turnComplete":true}}`)
 	read(t, conn, ctx)
+	g.waitFor(2)
 	// A replacement turn owns the floor again.
 	g.push(userWords)
 	read(t, conn, ctx)

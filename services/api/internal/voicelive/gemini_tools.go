@@ -75,26 +75,27 @@ func (t *geminiTools) remember(id string) bool {
 
 func response(id, name string, output any) map[string]any {
 	scheduling := "WHEN_IDLE"
-	if name == "start_task" && taskAccepted(output) {
-		// Accepted background work and lessons speak later as commentary/narration, so their own answer stays quiet.
+	if name == "start_task" && silentTaskAdmission(output) {
+		// Duplicates and legacy clients stay quiet. Fresh admissions opt in to one spoken acknowledgement.
 		scheduling = "SILENT"
 	}
 	return map[string]any{"id": id, "name": name, "scheduling": scheduling, "response": map[string]any{"output": output}}
 }
 
-func taskAccepted(output any) bool {
+func silentTaskAdmission(output any) bool {
 	text, ok := output.(string)
 	if !ok {
 		return false
 	}
 	var answer struct {
-		OK     *bool  `json:"ok"`
-		Status string `json:"status"`
+		OK          *bool  `json:"ok"`
+		Status      string `json:"status"`
+		Acknowledge bool   `json:"acknowledge"`
 	}
 	if json.Unmarshal([]byte(text), &answer) != nil || answer.OK == nil || !*answer.OK {
 		return false
 	}
-	return answer.Status == "started"
+	return answer.Status == "started" && !answer.Acknowledge
 }
 
 // accept turns one toolCall message into a batch. It returns the client events to emit (each call

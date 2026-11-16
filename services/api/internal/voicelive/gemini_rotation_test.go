@@ -208,3 +208,49 @@ func TestGoAwayDeadlineRotatesEvenIfTheUserTurnWasNeverAnswered(t *testing.T) {
 	g.push(`{"goAway":{"timeLeft":"1.3s"}}`)
 	waitConnections(t, g, 2)
 }
+
+// When a resumable planned rotation is waiting on an active reply, turnComplete must rotate first
+// instead of starting a new clientContent turn on the dying socket.
+func TestGoAwayRotatesBeforeFlushingQueuedNarrationOrStatus(t *testing.T) {
+	t.Run("commentary", func(t *testing.T) {
+		g := newGemini(t)
+		conn, ctx := geminiSessionStarted(t, g, geminiStartFrame)
+		g.push(resumableHandle)
+		g.push(audioFrame())
+		read(t, conn, ctx)
+		g.push(`{"goAway":{"timeLeft":"5s"}}`)
+		send(t, conn, ctx, commentaryFrame(0, "The test passed."))
+		read(t, conn, ctx)
+		g.push(`{"serverContent":{"turnComplete":true}}`)
+		read(t, conn, ctx)
+		if got := g.waitFor(2); got[1]["setup"] == nil {
+			t.Fatalf("started a new turn on the dying socket instead of rotating: %v", got[1])
+		}
+		waitConnections(t, g, 2)
+		g.push(`{"setupComplete":{}}`)
+		if text := narrationText(t, g.waitFor(3)[2]); !contains(text, "The test passed.") {
+			t.Fatalf("queued commentary did not flush after resumption: %q", text)
+		}
+	})
+	t.Run("status", func(t *testing.T) {
+		g := newGemini(t)
+		conn, ctx := geminiSessionStarted(t, g, geminiStartFrame)
+		g.push(resumableHandle)
+		g.push(audioFrame())
+		read(t, conn, ctx)
+		g.push(`{"goAway":{"timeLeft":"5s"}}`)
+		send(t, conn, ctx, statusFrame("s1", "Reading logs."))
+		read(t, conn, ctx)
+		g.push(`{"serverContent":{"turnComplete":true}}`)
+		read(t, conn, ctx)
+		if got := g.waitFor(2); got[1]["setup"] == nil {
+			t.Fatalf("started a new turn on the dying socket instead of rotating: %v", got[1])
+		}
+		waitConnections(t, g, 2)
+		g.push(`{"setupComplete":{}}`)
+		settle()
+		if g.count() != 2 {
+			t.Fatalf("dropped status note was spoken after rotation: %v", g.waitFor(3)[2])
+		}
+	})
+}
