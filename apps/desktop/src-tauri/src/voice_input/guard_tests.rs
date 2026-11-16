@@ -72,7 +72,7 @@ fn args(cmd: &str) -> Value {
         "voice_stop_speaking" => json!({}),
         "voice_tool_result" => json!({"call_id": "c", "output": "{}"}),
         "voice_settings_get" => json!({}),
-        _ => json!({"preferences": {"enabled": true, "talkKeys": "command_control",
+        _ => json!({"preferences": {"enabled": true, "talkKeys": "right_option",
             "voice": null, "spokenReplies": false}}),
     }
 }

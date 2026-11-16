@@ -18,6 +18,8 @@ import { MAX_BATCH_CALLS } from './toolBounds.js';
 export type BackendEvent =
   | { type: 'progress'; text: string }
   | { type: 'say'; text: string }
+  /** What the worker is doing now, in a sentence. Said in the voice's own words, and dropped if the voice is busy. */
+  | { type: 'status'; text: string }
   | { type: 'done'; text?: string }
   | { type: 'failed'; message: string };
 
@@ -70,24 +72,28 @@ export class LiveCall {
     return this.active.size;
   }
 
-  /** True once per distinct request in one user speech epoch while no identical request is active. */
-  claimToolRequest(request: string, speechEpoch: number): boolean {
-    const key = normalizeRequest(request);
-    if (key === '') return false;
+  /** Admit once per distinct spoken request; refused work never becomes a successful duplicate. */
+  handleToolRequest(delegation: Delegation, speechEpoch: number): Admission {
+    const key = normalizeRequest(delegation.request);
+    if (key === '') return 'empty';
     if (speechEpoch !== this.lastSpeechEpoch) {
       this.lastSpeechEpoch = speechEpoch;
       this.seenInTurn.clear();
     }
     for (const entry of this.active.values()) {
-      if (entry.key === key) return false;
+      if (entry.key === key) return 'duplicate';
     }
-    if (this.seenInTurn.has(key)) return false;
+    if (this.seenInTurn.has(key)) return 'duplicate';
+    // The tool result voices this refusal. Legacy delegations report theirs through commentary.
+    if (this.active.size >= this.maxActive) return 'busy';
+    const admission = this.handle(delegation);
+    if (admission !== 'started') return admission;
     if (this.seenInTurn.size >= MAX_SEEN_REQUESTS) {
       const oldest = this.seenInTurn.values().next().value;
       if (oldest !== undefined) this.seenInTurn.delete(oldest);
     }
     this.seenInTurn.add(key);
-    return true;
+    return admission;
   }
 
   /** Start work for a delegation. Never throws: every outcome ends in something the person hears. */
@@ -139,6 +145,7 @@ export class LiveCall {
         if (signal.aborted || finished) break;
         if (event.type === 'progress') this.voice.append('thinking', id, event.text);
         else if (event.type === 'say') this.voice.append('commentary', id, event.text);
+        else if (event.type === 'status') this.voice.append('status', id, event.text);
         else if (event.type === 'done') finish(event.text);
         else finish(`That didn't work. ${event.message}`);
       }

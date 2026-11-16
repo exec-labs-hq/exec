@@ -25,21 +25,28 @@ export function VoiceErrorGate({
   onRetryVoice,
   onOpenSettings,
 }: VoiceErrorGateProps): React.JSX.Element | null {
-  if (!error || (!endFailed && sessionState !== 'error')) return null;
+  const micPermission = error?.kind === 'microphone_permission' && (sessionState === 'idle' || sessionState === 'error');
+  if (!error || (!endFailed && !micPermission && sessionState !== 'error')) return null;
   const retryEnd = endFailed && onEnd !== undefined;
+  const description = retryEnd
+    ? END_FAILED_COPY
+    : micPermission
+      ? (error.message || 'Microphone access is not granted. Open Permissions to allow it.')
+      : errorMessage(error);
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-30 px-8">
       <div className="pointer-events-auto mx-auto w-full max-w-[720px]">
         <ErrorNotice
           title="Voice needs attention"
-          description={retryEnd ? END_FAILED_COPY : errorMessage(error)}
+          description={description}
           className="my-2 shadow-panel"
           action={retryEnd ? { label: 'Try again', onClick: onEnd,
             failureMessage: END_FAILED_COPY }
+            : micPermission ? { label: 'Open Permissions', onClick: onOpenSettings }
             : voiceUnavailable ? { label: 'Try again', onClick: onRetryVoice,
               failureMessage: "Voice couldn't reconnect. You can continue using text and try again." } : undefined}
-          secondaryAction={error.fix_deeplink ? { label: 'Open Settings', onClick: onOpenSettings } : undefined}
+          secondaryAction={!micPermission && error.fix_deeplink ? { label: 'Open Settings', onClick: onOpenSettings } : undefined}
         />
       </div>
     </div>

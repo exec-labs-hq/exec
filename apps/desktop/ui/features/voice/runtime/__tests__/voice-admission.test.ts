@@ -266,8 +266,8 @@ test('a request that cannot start never asks for teaching', async () => {
   expect(teaching.begin).not.toHaveBeenCalled();
 });
 
-test('the agent is told a request was spoken and may teach with a lesson, and never to edit files to do it', () => {
+test('the agent is told a request was spoken, may teach with a lesson only when asked to, and never edits files to do it', () => {
   expect(withBrief('why is the sky blue')).toBe(`${VOICE_BRIEF}\n\nwhy is the sky blue`);
-  expect(VOICE_BRIEF).toMatch(/teach it with a lesson/);
+  expect(VOICE_BRIEF).toMatch(/Teach with a lesson[^.]*only when the person asks to be taught/);
   expect(VOICE_BRIEF).toMatch(/Never edit files/);
 });

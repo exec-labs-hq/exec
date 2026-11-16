@@ -63,7 +63,9 @@ test('the default wire policy preserves tools, exact requests, status, lessons a
   assert.match(instructions, /Never answer any of it yourself, from memory, or by guessing/i);
   assert.match(instructions, /call task_status/i);
   assert.match(instructions, /Never start a new task for that/i);
-  assert.match(instructions, /To explain or teach anything, hand it over too/i);
+  assert.match(instructions, /facts, current information[^.]*and how something works/i, 'explanations are handed over as ordinary questions');
+  assert.doesNotMatch(instructions, /teaches or explains anything with a lesson/i, 'the voice must not promise a lesson for every explanation');
+  assert.match(instructions, /when they ask to be taught a topic step by step, it teaches it with a lesson/i);
   assert.match(instructions, /While a lesson plays, its lines reach you one at a time as commentary\. Say each line exactly as written/i);
   assert.match(instructions, /Say only what a result told you/i);
   assert.match(instructions, /If it failed or you do not know, say so plainly/i);

@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import type { CompanionChoice, CompanionModel } from '../../../platform/tauri/companion.js';
 import { useOptimisticValue } from '../runtime/useOptimisticValue.js';
 import { EffortPanel, HarnessPickerPanel, ModelPickerPanel } from '../../conversations/model-picker-public.js';
@@ -39,12 +37,18 @@ export function VoiceAgentMenu({ agents, selectedId, onChoose }: VoiceAgentMenuP
   );
 }
 
+/** The effort popover, or the list of models it leads on to. */
+export type ModelMenuView = 'effort' | 'models';
+
 export interface VoiceModelMenuProps {
   models: readonly CompanionModel[];
   /** The model doing the work now. */
   selectedId: string | null;
   /** The effort in use, one of the current model's. */
   effort: string | null;
+  /** Which of the two views is showing. The caller keeps it, so it can swap them without a blink. */
+  view: ModelMenuView;
+  onViewChange: (view: ModelMenuView) => void;
   onChooseModel: (id: string) => void;
   onChooseEffort: (id: string) => void;
 }
@@ -53,10 +57,9 @@ export interface VoiceModelMenuProps {
  * The prompt box's own model picker: the effort popover first, whose heading leads on to the list of
  * models; a model with no effort ladder goes straight to the list. Picking is the caller's.
  */
-export function VoiceModelMenu({ models, selectedId, effort, onChooseModel, onChooseEffort }: VoiceModelMenuProps): React.JSX.Element {
+export function VoiceModelMenu({ models, selectedId, effort, view, onViewChange, onChooseModel, onChooseEffort }: VoiceModelMenuProps): React.JSX.Element {
   const current = models.find((model) => model.id === selectedId);
   const efforts = current?.efforts ?? [];
-  const [view, setView] = useState<'effort' | 'models'>(efforts.length > 0 ? 'effort' : 'models');
   // The meter moves with the pointer at once, as in the prompt box, and a late answer to an earlier rung
   // never pulls it back mid-drag.
   const [shown, setShown] = useOptimisticValue(effort);
@@ -67,7 +70,7 @@ export function VoiceModelMenu({ models, selectedId, effort, onChooseModel, onCh
         effort={shown}
         onEffortChange={(id) => { setShown(id); onChooseEffort(id); }}
         modelName={current.name}
-        {...(models.length > 1 ? { onOpenModels: () => setView('models') } : {})}
+        {...(models.length > 1 ? { onOpenModels: () => onViewChange('models') } : {})}
       />
     );
   }
@@ -78,7 +81,7 @@ export function VoiceModelMenu({ models, selectedId, effort, onChooseModel, onCh
       modelsLoading={false}
       onModelChange={onChooseModel}
       onPickerChange={nothing}
-      {...(efforts.length > 0 ? { onBack: () => setView('effort') } : {})}
+      {...(efforts.length > 0 ? { onBack: () => onViewChange('effort') } : {})}
       style={capped}
     />
   );

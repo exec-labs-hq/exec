@@ -53,9 +53,9 @@ function PersonalTaskSurface(props: LiveTaskChatProps): React.JSX.Element {
     return () => { offConversation(); offThread?.(); };
   }, [props.conversationId, runThreadId, refresh]);
   const content = useMemo(() => projectPersonalContent(view.items, {
-    conversationId: props.conversationId, run, hasOlder: view.hasOlder, pending: view.decisionsByItemId,
-    settled: view.settledByItemId, questions: questions?.byWorkerId,
-  }), [props.conversationId, run, view.hasOlder, view.items, view.decisionsByItemId, view.settledByItemId, questions]);
+    conversationId: props.conversationId, run, turns: view.turns, hasOlder: view.hasOlder,
+    pending: view.decisionsByItemId, settled: view.settledByItemId, questions: questions?.byWorkerId,
+  }), [props.conversationId, run, view.turns, view.hasOlder, view.items, view.decisionsByItemId, view.settledByItemId, questions]);
   const focus = usePersonalFocus(run?.threadId, content);
   const { onResultsObserved } = props;
   useEffect(() => { onResultsObserved?.(collectPersonalResults(content)); }, [content, onResultsObserved]);

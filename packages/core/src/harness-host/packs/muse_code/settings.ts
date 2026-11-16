@@ -1,16 +1,18 @@
 /** Muse Code CLI installation detection and safe native configuration targets. */
 
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { HarnessConfigurationTarget } from '../../protocol.js';
 import { fileExistsSafe, parseCliVersion, probeAcpCliVersion } from '../acp/acpCliProbe.js';
+import { resolveMuseChildEnv, resolveMuseConfigDir } from './museState.js';
 
 export interface MuseCodeDetection {
   readonly installed: boolean;
   readonly version?: string;
   readonly configPath: string;
   readonly configPresent: boolean;
+  readonly authPresent?: boolean;
+  readonly apiKeyPresent?: boolean;
   readonly failure?: string;
 }
 
@@ -19,21 +21,31 @@ export interface DetectMuseCodeOptions {
   readonly runVersion?: (executable: string) => Promise<string>;
   readonly fileExists?: (path: string) => Promise<boolean>;
   readonly homeDir?: string;
+  readonly sourceEnv?: Readonly<Record<string, string | undefined>>;
 }
 
 export async function detectMuseCode(options: DetectMuseCodeOptions = {}): Promise<MuseCodeDetection> {
-  const configPath = join(options.homeDir ?? homedir(), '.config', 'muse', 'config.json');
+  const configDir = resolveMuseConfigDir(options.sourceEnv, options.homeDir);
+  const configPath = join(configDir, 'settings.json');
+  const authPath = join(configDir, 'auth.json');
   const fileExists = options.fileExists ?? fileExistsSafe;
   try {
     const output = await (options.runVersion ?? probeAcpCliVersion)(
       options.executablePath ?? 'muse',
     );
     const version = parseCliVersion(output);
+    const [settingsPresent, authPresent] = await Promise.all([
+      fileExists(configPath),
+      fileExists(authPath),
+    ]);
+    const apiKeyPresent = Boolean(resolveMuseChildEnv(options.sourceEnv).META_API_KEY);
     return {
       installed: true,
       ...(version ? { version } : {}),
       configPath,
-      configPresent: await fileExists(configPath),
+      configPresent: settingsPresent,
+      authPresent,
+      apiKeyPresent,
     };
   } catch (error) {
     const isMissing = Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
@@ -41,12 +53,22 @@ export async function detectMuseCode(options: DetectMuseCodeOptions = {}): Promi
       installed: false,
       configPath,
       configPresent: false,
+      authPresent: false,
+      apiKeyPresent: false,
       ...(isMissing ? {} : { failure: 'Exec could not run the Muse Code command line tool.' }),
     };
   }
 }
 
 export function museCodeConfigurationTargets(detection: MuseCodeDetection): HarnessConfigurationTarget[] {
+  const authSatisfied = Boolean(
+    detection.authPresent || detection.apiKeyPresent || detection.configPresent,
+  );
+  const authDetail = detection.apiKeyPresent
+    ? 'Meta API credentials detected from your environment.'
+    : authSatisfied
+      ? 'Muse Code account found on this Mac.'
+      : 'Sign in to Muse Code to start coding sessions.';
   return [
     {
       id: 'executable_path',
@@ -62,11 +84,9 @@ export function museCodeConfigurationTargets(detection: MuseCodeDetection): Harn
       id: 'sign_in',
       title: 'Muse Code account',
       kind: 'sign_in',
-      satisfied: detection.configPresent,
+      satisfied: authSatisfied,
       description: 'Sign in to a model provider in Muse Code. Exec never stores your credentials.',
-      detail: detection.configPresent
-        ? 'Muse Code configuration found on this Mac.'
-        : 'Sign in to Muse Code to start coding sessions.',
+      detail: authDetail,
     },
     {
       id: 'config_file',

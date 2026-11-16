@@ -31,6 +31,7 @@ export async function dispatchAcpPromptTurn(
   session.activeExecTurnId = context?.execTurnId ?? null;
   session.activeTurnSettled = false;
   session.syntheticTurnError = null;
+  session.turnOutputObserved = false;
   const turnId = nextAcpEventId(session, 'turn');
   session.activeTurnId = turnId;
   try {
@@ -74,8 +75,34 @@ export async function dispatchAcpPromptTurn(
   });
   const text = session.toolFree ? exactText : browserPromptPreamble(exactText, session.execMcp, session.steered);
   session.steered = true;
-  void session.connection.client
-    .prompt({ sessionId: session.nativeSessionId, prompt: [{ type: 'text', text }] })
+  const runPrompt = async () => {
+    if (!session.connection || !session.nativeSessionId) {
+      throw new AdapterError('unknown_session', `This ${ctx.displayName} conversation is not ready yet.`, true);
+    }
+    try {
+      return await session.connection.client.prompt({
+        sessionId: session.nativeSessionId,
+        prompt: [{ type: 'text', text }],
+      });
+    } catch (error) {
+      if (
+        !session.turnOutputObserved
+        && !session.activeTurnSettled
+        && !session.closed
+        && session.recoverPromptConnection
+        && await session.recoverPromptConnection(error)
+        && session.connection
+        && session.nativeSessionId
+      ) {
+        return session.connection.client.prompt({
+          sessionId: session.nativeSessionId,
+          prompt: [{ type: 'text', text }],
+        });
+      }
+      throw error;
+    }
+  };
+  void runPrompt()
     .then((result) => finishAcpPromptTurn(ctx, session, result.stopReason))
     .catch((error: unknown) => failAcpPromptTurn(ctx, session, error))
     .catch(() => ctx.closeSession(session).catch(ignoreCanvasCloseFailure(session)));

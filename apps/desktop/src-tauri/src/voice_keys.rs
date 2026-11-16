@@ -10,10 +10,10 @@ use crate::ipc::{self, ErrorEvent};
 use crate::permissions;
 use crate::voice_cues;
 use crate::voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
-use crate::{monotonic_millis, voice_settings, BridgeSlot};
+use crate::{voice_settings, BridgeSlot};
 
 /// Wire physical voice keys into deterministic commands:
-/// Hold the chosen pair to talk, double-tap it for a hands-free call, Escape to end.
+/// Hold the chosen Option key to talk, press Command beside it for a hands-free call, Escape to end.
 pub(crate) fn spawn_voice_key_source(
     app: AppHandle,
     slot: Arc<BridgeSlot>,
@@ -36,22 +36,38 @@ pub(crate) fn spawn_voice_key_source(
         let app = app.clone();
         let slot = slot.clone();
         let tracker = tracker.clone();
-        let focus_rx = focus_rx.clone();
         move || {
             eprintln!("[hotkey] ptt up");
             if let Some(session) = slot.get("voice key release") {
-                on_ptt_up(&app, &session, &tracker, &focus_rx);
+                on_ptt_up(&app, &session, &tracker);
             }
         }
     };
+    let toggle = {
+        let slot = slot.clone();
+        let tracker = tracker.clone();
+        move || {
+            eprintln!("[hotkey] hands-free toggle");
+            if let Some(session) = slot.get("voice key hands-free") {
+                // Only a hold that was admitted can switch; anything else is a stray Command press.
+                if tracker.lock().unwrap().lock_in_hold() {
+                    session.toggle_handsfree();
+                }
+            }
+        }
+    };
+    let escape_app = app.clone();
     let escape = move || {
         eprintln!("[hotkey] escape end");
         if let Some(session) = slot.get("escape") {
             {
                 tracker.lock().unwrap().cancel();
             }
+            crate::screen::ink::cancel(&escape_app);
             let s = session.clone();
             tauri::async_runtime::spawn(async move { s.end_session().await });
+        } else {
+            crate::screen::ink::cancel(&escape_app);
         }
     };
     // The person's key choice is shared with the tap, so a Settings change needs no restart.
@@ -59,7 +75,7 @@ pub(crate) fn spawn_voice_key_source(
         .state::<Arc<voice_settings::VoiceSettingsState>>()
         .hotkey();
     voice_cues::warm_up();
-    hotkey::spawn_fn_key_listener(hotkey_config, ptt_down, ptt_up, escape);
+    hotkey::spawn_fn_key_listener(hotkey_config, ptt_down, ptt_up, toggle, escape);
 }
 
 fn on_ptt_down(
@@ -68,20 +84,16 @@ fn on_ptt_down(
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
     focus_rx: &watch::Receiver<Option<FocusedApp>>,
 ) {
+    // Before anything of this press is written, so a release held back for the last picture cannot cancel it.
+    crate::screen::ink::on_ptt_down(app);
     let press = {
         let mut tracker = tracker.lock().unwrap();
         let Some(press) = tracker.begin(&focus_rx.borrow()) else {
             return;
         };
-        tracker.key_down(
-            app.state::<Arc<voice_settings::VoiceSettingsState>>()
-                .hotkey()
-                .keys(),
-            monotonic_millis(),
-        );
         press
     };
-    activate(app, session, tracker, press, false);
+    activate(app, session, tracker, press);
 }
 
 fn activate(
@@ -89,32 +101,25 @@ fn activate(
     session: &Arc<VoiceInputBridge>,
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
     press: u64,
-    hands_free: bool,
 ) {
     let app = app.clone();
     let s = session.clone();
     let tracker = tracker.clone();
     tauri::async_runtime::spawn(async move {
         let permission = voice_microphone_state().await;
-        let acceptance = {
-            let mut tracker = tracker.lock().unwrap();
-            if !tracker.is_pending(press) {
-                return;
-            }
-            if tracker.complete(press, permission == permissions::PermissionState::Granted) {
-                let acceptance = if hands_free {
-                    tracker.release();
-                    s.toggle_handsfree()
-                } else {
-                    s.ptt_start()
-                };
-                if acceptance == WriteAcceptance::Rejected {
-                    tracker.release();
+        let Some(acceptance) = admit_press(
+            &tracker,
+            press,
+            permission == permissions::PermissionState::Granted,
+            || s.ptt_start(),
+            || {},
+            || {
+                if s.spoken_replies() {
+                    crate::screen::ink::on_ptt_started(&app);
                 }
-                Some(acceptance)
-            } else {
-                None
-            }
+            },
+        ) else {
+            return;
         };
         match acceptance {
             Some(WriteAcceptance::Rejected) => {
@@ -142,23 +147,21 @@ fn on_ptt_up(
     app: &AppHandle,
     session: &Arc<VoiceInputBridge>,
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
-    focus_rx: &watch::Receiver<Option<FocusedApp>>,
 ) {
-    let toggle = {
+    let stop = {
         let mut tracker = tracker.lock().unwrap();
-        let twice = tracker.key_up(monotonic_millis());
-        if tracker.release() {
-            session.ptt_stop();
-        }
-        if twice {
-            tracker.begin(&focus_rx.borrow())
-        } else {
-            None
-        }
+        // A hold that switched to hands-free leaves the microphone open when the key is let go.
+        let locked = tracker.take_locked();
+        tracker.release() && !locked
     };
-    if let Some(press) = toggle {
-        activate(app, session, tracker, press, true);
-    }
+    // The release goes through the drawing layer, which holds it back only while a picture of a
+    // drawing is being sent, so the voice has the picture before its question ends.
+    let stopper = session.clone();
+    crate::screen::ink::on_ptt_released(app, move || {
+        if stop {
+            stopper.ptt_stop();
+        }
+    });
 }
 
 /// Check the microphone grant at the Voice admission boundary.
@@ -212,3 +215,36 @@ fn report_microphone_permission(app: &AppHandle, state: permissions::PermissionS
         }
     }
 }
+
+fn admit_press(
+    tracker: &Mutex<VoiceKeyTracker>,
+    press: u64,
+    granted: bool,
+    start: impl FnOnce() -> WriteAcceptance,
+    after_lock: impl FnOnce(),
+    start_ink: impl FnOnce(),
+) -> Option<Option<WriteAcceptance>> {
+    let acceptance = {
+        let mut tracker = tracker.lock().unwrap();
+        if !tracker.is_pending(press) {
+            return None;
+        }
+        if tracker.complete(press, granted) {
+            let acceptance = start();
+            if acceptance == WriteAcceptance::Rejected {
+                tracker.release();
+            } else {
+                start_ink();
+            }
+            Some(acceptance)
+        } else {
+            None
+        }
+    };
+    after_lock();
+    Some(acceptance)
+}
+
+#[cfg(test)]
+#[path = "voice_keys_tests.rs"]
+mod tests;

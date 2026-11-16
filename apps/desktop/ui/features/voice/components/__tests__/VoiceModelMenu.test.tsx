@@ -13,7 +13,7 @@ afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(
 const efforts = [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }];
 const show = async (models: Array<{ id: string; name: string; efforts?: typeof efforts }>): Promise<void> => {
   await act(async () => {
-    root.render(<VoiceModelMenu models={models} selectedId="m1" effort="low" onChooseModel={vi.fn()} onChooseEffort={vi.fn()} />);
+    root.render(<VoiceModelMenu models={models} selectedId="m1" effort="low" view="effort" onViewChange={vi.fn()} onChooseModel={vi.fn()} onChooseEffort={vi.fn()} />);
   });
 };
 

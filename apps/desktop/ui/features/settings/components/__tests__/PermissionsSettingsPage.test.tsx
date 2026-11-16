@@ -57,6 +57,14 @@ test('lists all four grants with the action each state calls for', async () => {
   expect(host.textContent).toContain('known sensitive apps and fields');
 });
 
+test('Screen Recording grant explains drawing on screen and names ~/exec/overlay-drawings', async () => {
+  mocks.status.mockResolvedValue(snapshot());
+  await open();
+  expect(host.textContent).toContain(
+    'Drawing on your screen while you hold the voice key is different: it sends that whole screen as it is to the voice and saves a copy in ~/exec/overlay-drawings.',
+  );
+});
+
 test('Fix starts setup for that one grant, and Retry never opens a consent sheet', async () => {
   mocks.status.mockResolvedValue(snapshot());
   mocks.setup.mockResolvedValue(snapshot({ inputMonitoring: 'granted' }));

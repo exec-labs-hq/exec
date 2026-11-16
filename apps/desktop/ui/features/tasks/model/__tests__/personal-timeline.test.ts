@@ -158,3 +158,25 @@ test('an assistant reply carries the key its live tail uses, so interactive view
   const [orphan] = projectPersonalContent([item('a2', 3, 'assistant_message', 'Plan', { turnId: null })], { conversationId: 'chat' });
   expect(orphan).not.toHaveProperty('viewKey');
 });
+
+test('a failed turn with no reply or error item emits one fallback error after its prompt, without duplicating explicit errors', () => {
+  const silentTurn = {
+    id: 't1', userItemId: 'u1', ordinal: 1, lifecycleState: 'settled' as const, terminalState: 'failed' as const,
+    terminalAssistantContract: 'required' as const, outputDisposition: 'missing' as const,
+    integrityState: null, integrityCode: null, integrityCategory: null, integrityEventId: null,
+    integrityDetail: null, settledAt: 10, completedAt: 10,
+  };
+  const explicitTurn = { ...silentTurn, id: 't2', userItemId: 'u2', ordinal: 2 };
+  const items = [
+    item('u1', 1, 'user_message', 'First try', { turnId: 't1' }),
+    item('u2', 2, 'user_message', 'Second try', { turnId: 't2' }),
+    item('e2', 3, 'error', 'Sign in to Muse Code, then try again.', { turnId: 't2' }),
+  ];
+  const projected = projectPersonalContent(items, { conversationId: 'chat', turns: [silentTurn, explicitTurn] });
+  expect(projected.map((entry) => `${entry.kind}:${entry.id}`)).toEqual([
+    'message:u1',
+    'error:turn-error:t1',
+    'message:u2',
+    'error:e2',
+  ]);
+});

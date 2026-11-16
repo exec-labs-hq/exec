@@ -61,7 +61,7 @@ const projects: ProjectOption[] = [
   { repositoryId: 'repo-vox', repositoryName: 'Vox', threadId: 'wt-2' },
 ];
 
-const screenPorts = { showRoute: vi.fn(async () => undefined), showLatestTask: vi.fn(() => false), stopRequest: vi.fn(async () => ({})) };
+const screenPorts = { showRoute: vi.fn(async () => undefined), showLatestTask: vi.fn(() => false), stopRequest: vi.fn(async () => ({})), steerRequest: vi.fn(async () => ({})) };
 
 let root: Root;
 beforeEach(() => {

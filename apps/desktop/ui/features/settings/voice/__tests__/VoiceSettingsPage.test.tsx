@@ -25,7 +25,7 @@ vi.mock('../../../../platform/tauri/permissions.js', () => ({
 vi.mock('../../../../platform/tauri/app.js', () => ({ restartExec: mocks.restart }));
 vi.mock('../../../../components/hooks/use-core-event.js', () => ({ useCoreEvent: () => undefined }));
 
-const base: VoicePreferences = { enabled: true, talkKeys: 'option_command', voice: null, spokenReplies: true };
+const base: VoicePreferences = { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true };
 const viewOf = (preferences: VoicePreferences, active = true): VoiceSettingsView => ({
   preferences,
   active,
@@ -53,6 +53,7 @@ const toggle = (label: string) => [...host.querySelectorAll('[role="switch"]')]
   .find((item) => host.querySelector(`label[for="${item.id}"]`)?.textContent === label);
 
 beforeEach(async () => {
+  window.localStorage.clear();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div');
   document.body.append(host);
@@ -73,12 +74,26 @@ async function open() {
   await settle();
 }
 
+test('the floating widget can be hidden and the choice survives reopening settings', async () => {
+  await open();
+  expect((toggle('Floating voice widget') as HTMLInputElement)?.checked).toBe(true);
+  expect(text()).toContain('drag it to any corner of your screen');
+  expect(text()).not.toContain('drag it anywhere on your screen');
+  await click(toggle('Floating voice widget'));
+  expect((toggle('Floating voice widget') as HTMLInputElement)?.checked).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await open();
+  expect((toggle('Floating voice widget') as HTMLInputElement)?.checked).toBe(false);
+  expect(mocks.set).not.toHaveBeenCalled();
+});
+
 test('shows the saved choices, the voices on offer, and that voice is on', async () => {
   await open();
   expect(host.querySelector('#settings-section-heading')?.textContent).toBe('Voice');
   expect(text()).toContain('On');
-  expect(keycaps()).toEqual(['right option', 'right command', 'right option', 'right command']);
-  expect(radio('Option + Command')).toBeUndefined();
+  expect(keycaps()).toEqual(['left option', 'left option', 'left command']);
+  expect(radio('Left Option')).toBeUndefined();
   const options = [...host.querySelectorAll('[role="radiogroup"][aria-label="Spoken voice"] [role="radio"]')]
     .map((o) => o.querySelector('span:nth-of-type(2)')?.textContent);
   expect(options).toEqual(['Baymax', 'Baymax Juno']);
@@ -90,18 +105,18 @@ test('shows the saved choices, the voices on offer, and that voice is on', async
   expect(host.textContent?.match(/Selected/g)).toHaveLength(1);
   expect(text()).toContain('Push to talk');
   expect(text()).toContain('Hands-free');
-  expect(text()).toContain('Double-tap the talk shortcut');
+  expect(text()).toContain('press the Command key beside it');
 });
 
-test('Change offers the pairs, choosing one saves it, updates the keycaps and closes the choices', async () => {
+test('Change offers the keys, choosing one saves it, updates the keycaps and closes the choices', async () => {
   await open();
   await click(button('Change'));
-  expect(radio('Option + Command')?.getAttribute('aria-checked')).toBe('true');
-  await click(radio('Command + Control'));
+  expect(radio('Left Option')?.getAttribute('aria-checked')).toBe('true');
+  await click(radio('Right Option'));
   await settle();
-  expect(mocks.set).toHaveBeenCalledWith({ ...base, talkKeys: 'command_control' });
-  expect(keycaps()).toEqual(['right command', 'right control', 'right command', 'right control']);
-  expect(radio('Command + Control')).toBeUndefined();
+  expect(mocks.set).toHaveBeenCalledWith({ ...base, talkKeys: 'right_option' });
+  expect(keycaps()).toEqual(['right option', 'right option', 'right command']);
+  expect(radio('Right Option')).toBeUndefined();
 });
 
 test('hands-free uses a deliberate gesture rather than an always-on preference, and Esc stops it', async () => {
@@ -147,23 +162,23 @@ test('two quick edits are saved in order and the second keeps the first', async 
   await click(button('Change'));
   await act(async () => {
     toggle('Spoken replies')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    radio('Option + Control')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    radio('Right Option')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
   await settle();
   await settle();
   expect(order.map((next) => next.spokenReplies)).toEqual([false, false]);
-  expect(order.at(-1)).toEqual({ ...base, spokenReplies: false, talkKeys: 'option_control' });
+  expect(order.at(-1)).toEqual({ ...base, spokenReplies: false, talkKeys: 'right_option' });
 });
 
 test('a failed save says so and shows what the app really has', async () => {
   await open();
   mocks.set.mockRejectedValueOnce(new Error('disk'));
   await click(button('Change'));
-  await click(radio('Command + Control'));
+  await click(radio('Right Option'));
   await settle();
   await settle();
   expect(text()).toContain('Could not save that change');
-  expect(keycaps()).toEqual(['right option', 'right command', 'right option', 'right command']);
+  expect(keycaps()).toEqual(['left option', 'left option', 'left command']);
 });
 
 test('a failed first load is an error, not an empty page', async () => {

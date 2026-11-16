@@ -5,34 +5,20 @@ const RIGHT: Area = (1512, -98, 1920, 1080);
 const SIZE: (i32, i32) = (340, 64);
 
 #[test]
-fn first_time_it_sits_bottom_center_above_the_dock() {
-    assert_eq!(place(None, SIZE, &[MAIN], MAIN), (586, 90 + 859 - 64 - 48));
-}
-
-#[test]
-fn a_position_the_person_chose_is_kept() {
-    assert_eq!(place(Some((300, 400)), SIZE, &[MAIN], MAIN), (300, 400));
-}
-
-#[test]
-fn a_negative_origin_screen_counts_as_a_screen() {
-    let at = (2000, -50);
-    assert_eq!(place(Some(at), SIZE, &[MAIN, RIGHT], MAIN), at);
-}
-
-#[test]
-fn a_position_on_an_unplugged_display_falls_back_instead_of_being_lost() {
-    let at = (2000, -50);
+fn compact_tab_clears_the_menu_bar_but_still_touches_the_other_display_edges() {
     assert_eq!(
-        place(Some(at), SIZE, &[MAIN], MAIN),
-        (586, 90 + 859 - 64 - 48)
+        launcher_area((0, 0, 1512, 982), (80, 33, 1432, 881)),
+        (0, 33, 1512, 949)
     );
-}
-
-#[test]
-fn a_tiny_screen_never_pushes_the_pill_above_it() {
-    let small: Area = (0, 0, 800, 100);
-    assert_eq!(place(None, SIZE, &[small], small).1, 0);
+    // A display above/left of the primary shares the same logical coordinate space.
+    assert_eq!(
+        launcher_area((-1920, -1080, 1920, 1080), (-1920, -1055, 1840, 1000)),
+        (-1920, -1055, 1920, 1055)
+    );
+    assert_eq!(
+        launcher_area((0, 0, 1512, 982), (0, 0, 1512, 914)),
+        (0, 0, 1512, 982)
+    );
 }
 
 #[test]
@@ -47,7 +33,7 @@ fn screens_of_different_density_end_up_in_one_space() {
 
 #[test]
 fn the_menu_opens_above_when_the_screen_has_room() {
-    let pill = (586, 90 + 859 - 64 - 48);
+    let pill = (586, 90 + 859 - 64);
     assert_eq!(menu_side(pill, SIZE, 240, &[MAIN]), MenuSide::Above);
 }
 

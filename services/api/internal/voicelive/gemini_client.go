@@ -16,7 +16,10 @@ type clientFrame struct {
 	EventID string `json:"event_id"`
 	Audio   string `json:"audio"`
 	Content string `json:"content"`
-	Item    struct {
+	// Result marks a commentary update as a worker's report on a request the person made.
+	Result bool   `json:"result"`
+	Image  string `json:"image"`
+	Item   struct {
 		CallID string `json:"call_id"`
 		Output string `json:"output"`
 	} `json:"item"`
@@ -80,7 +83,7 @@ func (s *geminiSession) handleClient(ctx context.Context, f clientFrame) []byte 
 			spoke := s.audioSince || s.userSpeaking
 			s.audioSince, s.userSpeaking = false, false
 			if spoke {
-				s.userSpoke() // the person ended their input: an answer is due
+				s.clientSpoke() // the person ended their input: an answer is due
 			}
 			if !s.ready {
 				if n := len(s.pending); n == 0 || !s.pending[n-1].end {
@@ -94,13 +97,15 @@ func (s *geminiSession) handleClient(ctx context.Context, f clientFrame) []byte 
 				s.sendUp(ctx, map[string]any{"realtimeInput": map[string]any{"audioStreamEnd": true}})
 			}
 		}
+	case "session.input_image.append":
+		s.handleImage(ctx, f)
 	case "session.input_audio.unmute":
 		s.muted = false
 	case "session.input_audio.speech_started":
 		s.userSpeechStarted()
 	case "session.input_audio.speech_stopped":
 		s.userSpeechStopped()
-	case "session.thinking.append", "session.instructions.append", "session.commentary.append":
+	case "session.thinking.append", "session.instructions.append", "session.commentary.append", "session.status.append":
 		return s.handleAppend(ctx, f)
 	case "response.item.create":
 		s.sendToolResponses(ctx, s.tools.answer(f.Item.CallID, f.Item.Output))
@@ -112,10 +117,16 @@ func (s *geminiSession) handleClient(ctx context.Context, f clientFrame) []byte 
 	return nil
 }
 
+const maxStatusBytes = 1 << 10
+
 func (s *geminiSession) handleAppend(ctx context.Context, f clientFrame) []byte {
 	kind := strings.Split(f.Type, ".")[1]
 	content := strings.TrimSpace(f.Content)
-	if len(content) > maxAppendBytes {
+	limit := maxAppendBytes
+	if kind == "status" {
+		limit = maxStatusBytes
+	}
+	if len(content) > limit {
 		return marshal(map[string]any{"type": "error", "error": map[string]any{
 			"code": "append_too_long", "message": "That update is too long.", "client_event_id": f.EventID}})
 	}
@@ -129,8 +140,16 @@ func (s *geminiSession) handleAppend(ctx context.Context, f clientFrame) []byte 
 			return marshal(map[string]any{"type": "error", "error": map[string]any{
 				"code": "commentary_queue_full", "message": "Too many updates are waiting to be spoken.", "client_event_id": f.EventID}})
 		}
-		s.queue = append(s.queue, content)
+		s.queue = append(s.queue, narration{text: content, result: f.Result})
+		s.status = "" // a result supersedes a progress note that has not been said yet
 		s.tryFlush(ctx)
+	case kind == "status":
+		// A progress note is only worth hearing now: it replaces the one before it, is never queued,
+		// and is ignored while a result waits (the result is the news) or the person has the floor.
+		if len(s.queue) == 0 && !s.userHeld() {
+			s.status = content
+			s.tryFlush(ctx)
+		}
 	default:
 		// Thinking and instructions must stay silent, and a live text message would start a reply,
 		// so they ride along with the next narration instead. They are intentionally lossy: progress

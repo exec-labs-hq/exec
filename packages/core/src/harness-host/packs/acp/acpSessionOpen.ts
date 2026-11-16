@@ -89,7 +89,11 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
   if (canvas) sessions.set(session.sessionId, session);
 
   try {
-    const openWithEffort = async (effort: string | null | undefined, resumeId: string | null) => {
+    const openWithEffort = async (options: {
+      readonly effort: string | null | undefined;
+      readonly resumeId: string | null;
+      readonly customArgs?: readonly string[];
+    }) => {
       const generation = (session.connectionGeneration ?? 0) + 1;
       session.connectionGeneration = generation;
       const callbacks: AcpConnectionCallbacks = {
@@ -102,18 +106,20 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
           if (generation === session.connectionGeneration) handleAcpUnexpectedClose(eventCtx, sessions, session);
         },
       };
-      const launchArgs = session.toolFree && dialect.toolFreeLaunchArgs
-        ? dialect.toolFreeLaunchArgs
-        : dialect.resolveLaunchArgs
-          ? dialect.resolveLaunchArgs({
-            baseArgs: descriptor.acpArgs,
-            modelId: session.modelId ?? request.modelId ?? null,
-            effort: effort ?? null,
-            nativeSessionId: resumeId,
-            toolFree: session.toolFree,
-          })
-          : descriptor.acpArgs;
-      return openAcpConnection({
+      const launchArgs = options.customArgs
+        ?? (session.toolFree && dialect.toolFreeLaunchArgs
+          ? dialect.toolFreeLaunchArgs
+          : dialect.resolveLaunchArgs
+            ? dialect.resolveLaunchArgs({
+              baseArgs: descriptor.acpArgs,
+              modelId: session.modelId ?? request.modelId ?? null,
+              effort: options.effort ?? null,
+              nativeSessionId: options.resumeId,
+              toolFree: session.toolFree,
+              ...(params.connectionFactory ? {} : { env: process.env }),
+            })
+            : descriptor.acpArgs);
+      const connection = await openAcpConnection({
         command: params.executablePath ?? descriptor.defaultExecutable,
         args: launchArgs,
         logTag: descriptor.harnessId,
@@ -121,13 +127,16 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
         callbacks,
         exitRequired: canvas || session.toolFree,
         dialect,
-        initialEffort: effort ?? null,
+        initialEffort: options.effort ?? null,
         connectionFactory: params.connectionFactory,
       });
+      return { connection, launchArgs };
     };
 
-    const connection = await openWithEffort(null, nativeSessionId);
+    const opened = await openWithEffort({ effort: null, resumeId: nativeSessionId });
+    const connection = opened.connection;
     session.connection = connection;
+    session.launchArgs = opened.launchArgs;
     const mcpServers = [...acpMcpServers(session.execMcp), ...customAcpMcp(request, descriptor.harnessId)];
     const started = await setupAcpSession({
       client: connection.client,

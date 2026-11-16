@@ -138,8 +138,15 @@ test('Claude Code suppresses synthetic API-error assistant bubbles and emits dur
 
 test('ACP packs preserve clean non-programmatic vendor error details on prompt failure', async () => {
   const events: HarnessEvent[] = [];
+  let onError: () => void = () => undefined;
+  const errorSeen = new Promise<void>((resolve) => {
+    onError = resolve;
+  });
   const kimi = new KimiCodeAdapter({
-    emit: (_sid, ev) => events.push(ev.event),
+    emit: (_sid, ev) => {
+      events.push(ev.event);
+      if (ev.event.kind === 'error') onError();
+    },
     detectFn: async () => ({
       installed: true,
       version: '2.3.1',
@@ -172,6 +179,8 @@ test('ACP packs preserve clean non-programmatic vendor error details on prompt f
   });
   kimi.bound(ready.session);
   await kimi.send(ready.session, 'ping', { execTurnId: 'turn-k1' });
+  // send() only dispatches the prompt; the vendor failure is delivered asynchronously.
+  await Promise.race([errorSeen, new Promise((_, reject) => setTimeout(() => reject(new Error('no error event')), 2000).unref())]);
 
   const errEv = events.find((e) => e.kind === 'error');
   assert.ok(errEv && errEv.kind === 'error');

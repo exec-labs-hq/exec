@@ -51,7 +51,7 @@ export const GRANTS: ReadonlyArray<Grant> = [
     id: 'screen_recording',
     state: 'screenRecording',
     title: 'Screen Recording',
-    description: 'Needed when a task asks about what is on screen, and to show an approved app. When you ask about your screen, a screenshot and screen text go to your coding agent. The agent and its provider may retain this content in conversation history. Exec checks known sensitive apps and fields before sharing.',
+    description: 'Needed when a task asks about what is on screen, and to show an approved app. When you ask about your screen, a screenshot and screen text go to your coding agent. The agent and its provider may retain this content in conversation history. Exec checks known sensitive apps and fields before sharing. Drawing on your screen while you hold the voice key is different: it sends that whole screen as it is to the voice and saves a copy in ~/exec/overlay-drawings.',
   },
 ];
 

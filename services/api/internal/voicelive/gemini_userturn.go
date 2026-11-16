@@ -27,6 +27,7 @@ func (s *geminiSession) userHeld() bool { return s.userPending || s.userSpeaking
 // userSpoke records evidence that the person has the floor and restarts the bound: a long
 // utterance keeps ownership while it continues. Caller holds mu.
 func (s *geminiSession) userSpoke() {
+	s.status = "" // a progress note said after the person speaks would answer a question they did not ask
 	s.userTurn++
 	turn := s.userTurn
 	s.userPending = true
@@ -54,14 +55,34 @@ func (s *geminiSession) userSpeechStarted() {
 		return
 	}
 	s.userSpeaking = true
-	s.userSpoke()
+	s.clientSpoke()
 }
 
 // userSpeechStopped ends a reported stretch of speech; an answer is now due. Caller holds mu.
 func (s *geminiSession) userSpeechStopped() {
 	if s.userSpeaking {
 		s.userSpeaking = false
-		s.userSpoke()
+		s.clientSpoke()
+	}
+}
+
+func (s *geminiSession) clientSpoke() {
+	s.userSpoke()
+	s.clientTurn = s.userTurn
+}
+
+// Only new model output answers a newer client turn. A tail packet, interruption, or completion
+// from the old response cannot give away the floor after the person finishes their next question.
+func (s *geminiSession) modelAnswered() {
+	if !s.generating {
+		s.responseTurn = s.userTurn
+	}
+	s.responseOver()
+}
+
+func (s *geminiSession) responseOver() {
+	if s.clientTurn <= s.responseTurn {
+		s.userTurnOver()
 	}
 }
 

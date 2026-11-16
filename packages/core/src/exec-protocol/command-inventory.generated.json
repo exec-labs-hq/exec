@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 396,
-  "core_command_count": 234,
-  "shell_command_count": 162,
+  "command_count": 400,
+  "core_command_count": 235,
+  "shell_command_count": 165,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -551,6 +551,24 @@
       "area": "shell"
     },
     {
+      "name": "companion_corner",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_drag",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "companion_drag_feedback",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "companion_menu",
       "scope": "shell",
       "lane": "shell",
@@ -888,6 +906,12 @@
     },
     {
       "name": "harness_session_send",
+      "scope": "core",
+      "lane": "stream",
+      "area": "harness"
+    },
+    {
+      "name": "harness_session_steer",
       "scope": "core",
       "lane": "stream",
       "area": "harness"

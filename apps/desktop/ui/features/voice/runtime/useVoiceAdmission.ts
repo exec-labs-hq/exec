@@ -32,11 +32,11 @@ interface Options<Ready extends SessionReady> {
  */
 export function useVoiceAdmission<Ready extends SessionReady>(
   options: Options<Ready>,
-): (text: string) => Promise<VoiceAdmission> {
+): (text: string, note?: string) => Promise<VoiceAdmission> {
   const { items } = useReadyHarnesses();
   const latest = useRef({ options, items });
   latest.current = { options, items };
-  return useMemo(() => inOrder((text: string) => {
+  return useMemo(() => inOrder((text: string, note?: string) => {
     const { options: current, items: inventory } = latest.current;
     const ready: ReadyAgent[] = inventory.map((item) => ({
       harnessId: item.harnessId,
@@ -47,6 +47,7 @@ export function useVoiceAdmission<Ready extends SessionReady>(
       { ...current, ready, last: readLastChatAgent() },
       text,
       (harnessId) => formatHarnessName(harnessId),
+      note,
     );
   }), []);
 }

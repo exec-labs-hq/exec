@@ -32,6 +32,8 @@ mod auth_admission;
 mod call_end;
 #[path = "live_events.rs"]
 mod live_events;
+#[path = "process_watch.rs"]
+mod process_watch;
 #[path = "ptt_edge.rs"]
 mod ptt_edge;
 
@@ -87,29 +89,21 @@ struct Shared {
 
 impl Shared {
     fn write_priority(&self, message: &HostToVoiceInput) -> WriteAcceptance {
-        let mut inner = self.inner.lock().unwrap();
-        let accepted = self.writer.priority(frame(message));
-        inner.call_command(message, accepted, false);
-        accepted
+        self.after_command(message, self.writer.priority(frame(message)), false)
     }
 
     fn write_normal(&self, message: &HostToVoiceInput) -> WriteAcceptance {
-        let mut inner = self.inner.lock().unwrap();
-        let accepted = self.writer.normal(frame(message));
-        inner.call_command(message, accepted, false);
-        accepted
+        self.after_command(message, self.writer.normal(frame(message)), false)
     }
 
     fn cancel_call(&self, message: &HostToVoiceInput) -> WriteAcceptance {
         let hands_free = self.state_tx.borrow().mode == Some(Mode::HandsFree);
-        let mut inner = self.inner.lock().unwrap();
-        let accepted = ptt_edge::cancel(&self.writer, message);
-        inner.call_command(message, accepted, hands_free);
-        accepted
+        self.after_command(message, ptt_edge::cancel(&self.writer, message), hands_free)
     }
 
     fn write_capture(&self, message: &HostToVoiceInput) -> WriteAcceptance {
-        self.writer.coalesced(CoalescedKey::Capture, frame(message))
+        let accepted = self.writer.coalesced(CoalescedKey::Capture, frame(message));
+        self.after_command(message, accepted, false)
     }
 
     fn broadcast(&self, state: SessionState, mode: Option<Mode>, session_id: Option<String>) {
@@ -214,8 +208,8 @@ impl VoiceInputBridge {
             auth_admission: AtomicU64::new(1),
             auth_scope: Mutex::new(None),
         });
-        spawn_writer_watchdog(&shared);
-        forward_diagnostics(stderr);
+        process_watch::spawn_writer_watchdog(&shared);
+        process_watch::forward_diagnostics(stderr);
 
         let (ready_tx, ready_rx) = oneshot::channel();
         {
@@ -258,14 +252,20 @@ impl VoiceInputBridge {
         self.shared.inner.lock().unwrap().muted
     }
 
+    pub fn spoken_replies(&self) -> bool {
+        self.shared.inner.lock().unwrap().spoken_replies
+    }
+
     pub fn update_auth(&self, token: String, expires_at: i64, _generation: u64) {
         self.shared.publish_auth(token, expires_at);
     }
 
     pub fn clear_auth(&self) {
+        call_end::clear_screen_surfaces(&self.shared.app);
         auth_admission::clear_auth(&self.shared.writer);
+        self.shared
+            .after_command(&host::auth_cleared(), WriteAcceptance::Accepted, false);
     }
-
     pub async fn wake_tap(&self) -> WriteAcceptance {
         if self.shared.snoozed("toggle capture") {
             return WriteAcceptance::Accepted;
@@ -352,6 +352,15 @@ impl VoiceInputBridge {
         }
     }
 
+    /// Show the live voice the screenshot the person drew on. It goes in the priority lane, in order
+    /// with the key release that follows it, so the voice has the picture before its question ends.
+    pub fn screen_image(&self, jpeg_base64: String) -> WriteAcceptance {
+        match host::screen_image(jpeg_base64) {
+            Some(message) => self.shared.write_priority(&message),
+            None => WriteAcceptance::Rejected,
+        }
+    }
+
     /// Ask the voice to say one lesson line. Empty text is refused here, as the host refuses it.
     pub async fn narrate(&self, id: String, text: String) -> WriteAcceptance {
         if id.is_empty() || text.trim().is_empty() {
@@ -394,17 +403,12 @@ impl VoiceInputBridge {
     }
 
     pub fn has_live_call(&self) -> bool {
-        if self.shared.inner.lock().unwrap().call_id.is_some() {
-            return true;
-        }
-        !matches!(
-            self.shared.state_tx.borrow().state,
-            SessionState::Idle | SessionState::Error
-        )
+        let state = self.shared.state_tx.borrow().state;
+        self.shared.inner.lock().unwrap().has_live_call(state)
     }
 
     pub async fn end_session(&self) -> WriteAcceptance {
-        crate::screen_grant::clear_all(&self.shared.app);
+        call_end::clear_screen_surfaces(&self.shared.app);
         self.shared.inner.lock().unwrap().mode = None;
         // Hang up as well as stop listening, so a call that is merely up does not linger.
         let hang_up = self.shared.cancel_call(&host::end_call());
@@ -438,7 +442,7 @@ impl VoiceInputBridge {
             }
             inner.shutting_down = true;
         }
-        crate::screen_grant::clear_all(&self.shared.app);
+        call_end::clear_screen_surfaces(&self.shared.app);
         self.shared.write_priority(&host::shutdown());
         self.shared.writer.begin_close();
         if !self.shared.writer.wait_closed(SHUTDOWN_GRACE) {
@@ -454,46 +458,6 @@ impl Drop for VoiceInputBridge {
     fn drop(&mut self) {
         self.shutdown();
     }
-}
-
-fn spawn_writer_watchdog(shared: &Arc<Shared>) {
-    let shared = Arc::downgrade(shared);
-    std::thread::Builder::new()
-        .name("voice-input-writer-watchdog".into())
-        .spawn(move || loop {
-            std::thread::sleep(WRITER_WATCH_INTERVAL);
-            let Some(shared) = shared.upgrade() else {
-                return;
-            };
-            if shared.inner.lock().unwrap().shutting_down {
-                return;
-            }
-            if !shared.writer.stalled(Instant::now(), WRITER_STALL_TIMEOUT) {
-                continue;
-            }
-            if !shared.writer.claim_watchdog() {
-                return;
-            }
-            eprintln!("[voice-input] writer stalled; stopping process tree");
-            shared.writer.mark_unhealthy();
-            emit_voice_runtime_failure(&shared.app);
-            if let Some(mut child) = shared.child.lock().unwrap().take() {
-                kill_process_tree(&mut child);
-            }
-            return;
-        })
-        .expect("voice input writer watchdog starts");
-}
-
-fn forward_diagnostics(stderr: std::process::ChildStderr) {
-    std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines() {
-            match line {
-                Ok(line) => eprintln!("[voice-input] {line}"),
-                Err(_) => return,
-            }
-        }
-    });
 }
 
 #[derive(Default)]
@@ -604,7 +568,7 @@ fn reader_main(
                 shared.records.record(call_record::started(&message));
             }
             VoiceInputToHost::RealtimeSessionEndedMessage(message) => {
-                crate::screen_grant::clear_all(&shared.app);
+                call_end::clear_screen_surfaces(&shared.app);
                 shared
                     .inner
                     .lock()
@@ -624,7 +588,9 @@ fn reader_main(
             message @ (VoiceInputToHost::RealtimeTranscriptMessage(_)
             | VoiceInputToHost::NarrationMessage(_)
             | VoiceInputToHost::ToolCallMessage(_)) => {
-                if let Some((event, payload)) = live_events::event(message) {
+                if let Some((event, payload)) =
+                    live_events::event(message, || crate::screen::ink::take_drawing(&shared.app))
+                {
                     let _ = shared.app.emit_to("console", event, payload);
                 }
             }
@@ -697,7 +663,9 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
     }
     let (state, mode) = session_for(message.state, message.hands_free);
     if matches!(state, SessionState::Idle | SessionState::Error) {
-        crate::screen_grant::clear_all(&shared.app);
+        call_end::clear_screen_surfaces(&shared.app);
+    } else if call_end::cancels_ink_on_snapshot(state, mode) {
+        crate::screen::ink::cancel(&shared.app);
     }
     let was_hands_free = shared.state_tx.borrow().mode == Some(Mode::HandsFree);
     talk_cues::hands_free_changed(was_hands_free, mode == Some(Mode::HandsFree));
@@ -713,7 +681,7 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
 }
 
 fn emit_voice_runtime_failure(app: &AppHandle) {
-    crate::screen_grant::clear_all(app);
+    call_end::clear_screen_surfaces(app);
     let _ = app.emit("exec:voice-input-runtime-failed", ());
 }
 

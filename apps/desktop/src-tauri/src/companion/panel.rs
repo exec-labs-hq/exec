@@ -14,16 +14,39 @@ mod mac {
     use objc2::ffi::object_setClass;
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
     use objc2::{msg_send, sel};
+    use objc2_foundation::NSRect;
     use std::ffi::c_void;
     use std::sync::OnceLock;
 
     /// `NSWindowStyleMaskNonactivatingPanel`.
     const NONACTIVATING_PANEL: usize = 1 << 7;
-    /// `CanJoinAllSpaces | Stationary | FullScreenAuxiliary`: on every Space, over full-screen apps.
-    const ALL_SPACES_OVER_FULL_SCREEN: usize = (1 << 0) | (1 << 4) | (1 << 8);
+    /// `CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary`: on every Space, over full-screen apps.
+    const ALL_SPACES_OVER_FULL_SCREEN: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
 
     extern "C" fn never(_this: &AnyObject, _sel: Sel) -> Bool {
         Bool::NO
+    }
+
+    /// Corner tabs deliberately touch the desktop edges, including behind the Dock.
+    extern "C" fn unconstrained(
+        _this: &AnyObject,
+        _sel: Sel,
+        frame: NSRect,
+        _screen: *mut AnyObject,
+    ) -> NSRect {
+        frame
+    }
+
+    pub unsafe fn set_level(window: *mut c_void, tab: bool) {
+        if window.is_null() {
+            return;
+        }
+        // AppKit's documented NSStatusWindowLevel and NSFloatingWindowLevel. Read no screen data.
+        let level: isize = if tab { 25 } else { 3 };
+        // SAFETY: caller provides a live NSWindow and runs on its main thread.
+        unsafe {
+            let _: () = msg_send![&*window.cast::<AnyObject>(), setLevel: level];
+        }
     }
 
     /// The panel class, made once. `None` if the layout assumption does not hold on this system.
@@ -45,6 +68,10 @@ mod mac {
                 builder.add_method(
                     sel!(canBecomeMainWindow),
                     never as extern "C" fn(_, _) -> Bool,
+                );
+                builder.add_method(
+                    sel!(constrainFrameRect:toScreen:),
+                    unconstrained as extern "C" fn(_, _, _, _) -> NSRect,
                 );
             }
             Some(builder.register())
@@ -74,8 +101,26 @@ mod mac {
             let _: () = msg_send![&*object, setHidesOnDeactivate: Bool::NO];
             let _: () = msg_send![&*object, setBecomesKeyOnlyIfNeeded: Bool::YES];
             let _: () = msg_send![&*object, setCollectionBehavior: ALL_SPACES_OVER_FULL_SCREEN];
+            let _: () = msg_send![&*object, setExcludedFromWindowsMenu: Bool::YES];
         }
         true
+    }
+}
+
+/// Main thread only, alongside the frame transaction. Active call controls use normal float level.
+pub(super) fn set_corner_tab_level(window: &tauri::WebviewWindow, tab: bool) {
+    #[cfg(target_os = "macos")]
+    if let Ok(pointer) = window.ns_window() {
+        if objc2::MainThreadMarker::new().is_some() {
+            // SAFETY: the window is live and this is the main thread.
+            unsafe {
+                mac::set_level(pointer, tab);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, tab);
     }
 }
 
@@ -89,7 +134,7 @@ pub fn make_non_activating(app: &tauri::AppHandle, window: &tauri::WebviewWindow
         };
         // A raw pointer is not Send; carry it as an address and rebuild it on the main thread.
         let address = pointer as usize;
-        let _ = app.run_on_main_thread(move || {
+        let apply = move || {
             // SAFETY: the window outlives this call (the shell keeps it for the app's lifetime) and
             // this runs on the main thread.
             if !unsafe { mac::apply(address as *mut std::ffi::c_void) } {
@@ -97,7 +142,12 @@ pub fn make_non_activating(app: &tauri::AppHandle, window: &tauri::WebviewWindow
                     "[companion] panel behavior unavailable; the pill may need a first click"
                 );
             }
-        });
+        };
+        if objc2::MainThreadMarker::new().is_some() {
+            apply();
+        } else {
+            let _ = app.run_on_main_thread(apply);
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {

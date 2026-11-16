@@ -1,8 +1,8 @@
 import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
 
-/** The two right-hand modifiers held together to talk. Mirrors `hotkey::TalkKeys` in the native shell. */
-export type TalkKeys = 'option_command' | 'option_control' | 'command_control';
+/** The Option key held to talk. Mirrors `hotkey::TalkKeys` in the native shell. */
+export type TalkKeys = 'left_option' | 'right_option';
 
 /** Mirrors the native `VoicePreferences`, which is the only validator. */
 export interface VoicePreferences {
@@ -24,7 +24,7 @@ export interface VoiceSettingsView {
 
 const PREVIEW_VOICES = ['Puck', 'Achird', 'Zephyr', 'Aoede'] as const;
 let previewView: VoiceSettingsView = {
-  preferences: { enabled: false, talkKeys: 'option_command', voice: null, spokenReplies: true },
+  preferences: { enabled: false, talkKeys: 'left_option', voice: null, spokenReplies: true },
   active: false,
   voices: PREVIEW_VOICES,
 };
@@ -49,7 +49,7 @@ export function subscribeSavedVoice(listener: () => void): () => void {
 }
 
 /** The saved talk keys, and the default pair until preferences have been read. */
-export const savedTalkKeys = (): TalkKeys => lastSeen?.talkKeys ?? 'option_command';
+export const savedTalkKeys = (): TalkKeys => lastSeen?.talkKeys ?? 'left_option';
 
 /** False until preferences have been read once, which errs toward the older, text-only behavior. */
 export const spokenRepliesEnabled = (): boolean => lastSeen?.spokenReplies === true;

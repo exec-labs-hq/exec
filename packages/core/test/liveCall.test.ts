@@ -9,6 +9,7 @@ import {
 } from '../src/voice/live/LiveCall.js';
 import type { Delegation } from '../src/voice/live/LiveSession.js';
 import type { AppendKind } from '../src/voice/live/protocol.js';
+import { taskAdmissionOutput } from '../src/voice/live/taskAdmission.js';
 
 type Said = [AppendKind, string | null, string];
 
@@ -38,6 +39,19 @@ test('the backend gets the words, the context and a stable id', async () => {
   call.handle(delegation('d1'));
   await call.whenIdle();
   assert.deepEqual(tasks, [{ id: 'd1', request: 'check my files', context: ['user: check my files'] }]);
+});
+
+test('a status is passed on as a status, so the voice can say it in its own words or drop it', async () => {
+  const { call, said } = harness(() => events(
+    { type: 'status', text: 'I am reading the CI logs.' },
+    { type: 'done', text: 'The auth test timed out.' },
+  ));
+  call.handle(delegation('d1'));
+  await call.whenIdle();
+  assert.deepEqual(said, [
+    ['status', 'd1', 'I am reading the CI logs.'],
+    ['commentary', 'd1', 'The auth test timed out.'],
+  ]);
 });
 
 test('progress is background context, said text is spoken, and a spoken done ends the task', async () => {
@@ -137,6 +151,25 @@ test('past the limit a new request is turned down out loud, and a slot frees whe
   await call.whenIdle();
   assert.equal(said.length, 1, 'a freed slot accepts work again');
   assert.equal(MAX_ACTIVE_TASKS, 4);
+});
+
+test('tool admission reports a busy refusal through its tool result without extra commentary', async () => {
+  const { call, said, tasks } = harness(async function* (_task, signal) {
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+    yield { type: 'done' };
+  }, 1);
+  try {
+    assert.equal(call.handleToolRequest(delegation('first', 'Read the first file.'), 1), 'started');
+    const admission = call.handleToolRequest(delegation('second', 'Read the second file.'), 2);
+    assert.equal(admission, 'busy');
+    assert.equal(taskAdmissionOutput(admission).ok, false);
+    assert.match(taskAdmissionOutput(admission).error as string, /finish one first/i);
+    assert.equal(tasks.length, 1, 'the refused task never starts');
+    assert.deepEqual(said, [], 'the tool result already asks the voice to explain the refusal');
+  } finally {
+    call.cancelAll();
+    await call.whenIdle();
+  }
 });
 
 test('the same delegation twice runs once', async () => {

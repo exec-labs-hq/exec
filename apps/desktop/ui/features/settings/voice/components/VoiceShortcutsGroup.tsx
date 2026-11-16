@@ -2,10 +2,10 @@ import { useState } from 'react';
 
 import type { TalkKeys } from '../../../../platform/tauri/voice-settings.js';
 import { SettingsButton, SettingsGroup, SettingsRow, SettingsSegmented } from '../../primitives/public.js';
-import { TALK_KEYS_OPTIONS, talkKeycaps } from '../model/preferences.js';
+import { handsFreeKeycaps, TALK_KEYS_OPTIONS, talkKeycaps } from '../model/preferences.js';
 import { ShortcutKeys } from './ShortcutKeys.js';
 
-/** The keys that talk to Exec. The pair is shown as keycaps, and Change offers the other pairs. */
+/** The keys that talk to Exec. The key is shown as a keycap, and Change offers the other side. */
 export function VoiceShortcutsGroup({ name, talkKeys, onChange }: {
   /** The name of the voice in use, as the voice answers to it. */
   name: string;
@@ -17,7 +17,7 @@ export function VoiceShortcutsGroup({ name, talkKeys, onChange }: {
     <SettingsGroup title="Shortcuts" labelledBy="voice-shortcut-heading">
       <SettingsRow
         title="Push to talk"
-        description={`Hold both right-hand keys to talk to ${name} from any app. Release to send.`}
+        description={`Hold this key to talk to ${name} from any app. Release to send.`}
         control={(
           <>
             <ShortcutKeys keys={talkKeycaps(talkKeys)} />
@@ -41,11 +41,10 @@ export function VoiceShortcutsGroup({ name, talkKeys, onChange }: {
       </SettingsRow>
       <SettingsRow
         title="Hands-free"
-        description="Double-tap the talk shortcut to keep listening. Double-tap again or press Escape to end the call."
+        description="While holding the talk key, press the Command key beside it to keep listening. Do it again or press Escape to end the call."
         control={(
           <div className="flex items-center gap-2">
-            <ShortcutKeys keys={talkKeycaps(talkKeys)} />
-            <span className="type-caption text-muted-foreground">twice</span>
+            <ShortcutKeys keys={handsFreeKeycaps(talkKeys)} />
           </div>
         )}
       />

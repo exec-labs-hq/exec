@@ -120,7 +120,7 @@ func (s *geminiSession) handleUpstream(ctx context.Context, data []byte) string 
 	case m.ServerContent != nil:
 		frames = s.content(ctx, m.ServerContent)
 	case m.ToolCall != nil:
-		s.userTurnOver() // a tool call is the model answering
+		s.modelAnswered() // a tool call is the model answering
 		events, refused := s.tools.accept(m.ToolCall.FunctionCalls, marshal)
 		if s.tools.invalid {
 			s.fatal("invalid_tool_call")
@@ -158,10 +158,15 @@ func (s *geminiSession) handleUpstream(ctx context.Context, data []byte) string 
 func (s *geminiSession) content(ctx context.Context, c *geminiContent) [][]byte {
 	var frames [][]byte
 	if c.Interrupted {
+		s.responseOver()
 		s.generating = false
+		s.interrupted = true
 		s.outputStarted()
-		s.userTurnOver()
-		s.queue = nil
+		if s.unstarted != nil {
+			s.unstarted.sent = false
+		}
+		s.queue = afterInterruption(s.queue)
+		s.status = ""
 		frames = append(frames, marshal(map[string]any{"type": "session.interrupted"}))
 	}
 	if c.InputTranscription != nil && c.InputTranscription.Text != "" {
@@ -180,9 +185,10 @@ func (s *geminiSession) content(ctx context.Context, c *geminiContent) [][]byte 
 					s.fatal("invalid_audio_output")
 					continue
 				}
+				s.modelAnswered()
 				s.generating = true
 				s.outputStarted()
-				s.userTurnOver()
+				s.finishResult()
 				s.outputBytes += n
 				frames = append(frames, marshal(map[string]any{"type": "session.output_audio.delta", "delta": d.Data}))
 			}
@@ -190,15 +196,17 @@ func (s *geminiSession) content(ctx context.Context, c *geminiContent) [][]byte 
 	}
 	if c.OutputTranscription != nil && c.OutputTranscription.Text != "" {
 		t := c.OutputTranscription
+		s.modelAnswered()
 		s.generating = true
 		s.outputStarted()
-		s.userTurnOver()
 		start, end, exact := s.out.span(t.StartOffset, t.EndOffset, s.outputBytes/pcmBytesPerMS)
 		frames = append(frames, transcriptFrame("session.output_transcript.delta", t.Text, start, end, exact))
 	}
 	if c.TurnComplete {
+		s.finishResult()
+		s.responseOver()
 		s.generating = false
-		s.userTurnOver()
+		s.interrupted = false
 		// A tool-call turn can complete after its answer was sent. Keep the reservation until
 		// result text/audio arrives or its bounded wait expires, so narration cannot cut it off.
 		frames = append(frames, marshal(map[string]any{"type": "session.usage.updated",

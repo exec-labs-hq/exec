@@ -5,6 +5,7 @@ import { SettingsOverlay, routeForSettingsTab, settingsTabForRoute } from '../..
 import { VoiceCallPillContainer, VoiceErrorGate } from '../../../features/voice/public.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
+import { openExecConsole } from '../../../platform/tauri/voice.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
@@ -13,6 +14,15 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
   const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly, ports.lifecycle.openTaskConversation);
   const openVoiceSettings = useCallback(() => shell.navigate('perms'), [shell.navigate]);
+  const startVoice = voice.actions.start;
+  const startFromLauncher = useCallback(async () => {
+    try {
+      return await startVoice();
+    } catch (reason) {
+      void openExecConsole().catch(() => undefined);
+      throw reason;
+    }
+  }, [startVoice]);
   return (
     <>
       <SettingsOverlay
@@ -62,6 +72,8 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         onOpenConsole={ports.composer.voiceDestination.openRequest}
         onMuteChange={voice.actions.setMuted}
         onEnd={voice.actions.end}
+        launcherAvailable={voice.status.sessionState === 'idle' && root.voiceInputEnabled && !coreUnavailable && !coreRecovering && !coreIncompatible && !voice.status.unavailable}
+        onStart={startFromLauncher}
       />
     </>
   );

@@ -117,7 +117,7 @@ pub mod host {
     }
 
     /// The outcome of a request the spoken conversation handed to a coding conversation.
-    /// `kind` is one of `progress`, `say`, `done`, `failed`; anything else is refused here so
+    /// `kind` is one of `progress`, `say`, `status`, `done`, `failed`; anything else is refused here so
     /// the host never receives a frame it would drop.
     pub fn delegation_update(
         delegation_id: String,
@@ -127,6 +127,7 @@ pub mod host {
         let kind = match kind {
             "progress" => DelegationUpdateMessageKind::Progress,
             "say" => DelegationUpdateMessageKind::Say,
+            "status" => DelegationUpdateMessageKind::Status,
             "done" => DelegationUpdateMessageKind::Done,
             "failed" => DelegationUpdateMessageKind::Failed,
             _ => return None,
@@ -139,6 +140,22 @@ pub mod host {
                 text,
             },
         ))
+    }
+
+    /// The most base64 characters one screenshot may carry. The host refuses more.
+    pub const MAX_SCREEN_IMAGE_CHARS: usize = 360_000;
+
+    /// A screenshot the person drew on, for the live voice to look at. Refused here when it is empty
+    /// or larger than the host accepts, so the host never receives a frame it would drop.
+    pub fn screen_image(data: String) -> Option<HostToVoiceInput> {
+        if data.is_empty() || data.len() > MAX_SCREEN_IMAGE_CHARS {
+            return None;
+        }
+        Some(HostToVoiceInput::ScreenImageMessage(ScreenImageMessage {
+            t: "screen_image".into(),
+            mime_type: "image/jpeg".into(),
+            data,
+        }))
     }
 
     /// Say one lesson line aloud, word for word. The host answers with `narration` messages.
@@ -242,6 +259,9 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
     }
 }
 
+#[cfg(test)]
+#[path = "screen_image_tests.rs"]
+mod screen_image_tests;
 #[cfg(test)]
 #[path = "protocol_tests.rs"]
 mod tests;

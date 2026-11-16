@@ -1,6 +1,6 @@
 //! What the pill shows, and the last place the person put it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 
 use super::choices::{self, ChoiceKind, DestinationChoice};
 use super::models::{self, ModelChoice};
+use super::{corner::Corner, saved::Saved};
+
+#[path = "launcher.rs"]
+mod launcher;
+#[path = "position.rs"]
+mod position;
 
 /// Longest destination text accepted. It is shown on one truncated line.
 const MAX_DESTINATION_CHARS: usize = 80;
@@ -161,6 +167,7 @@ impl CompanionState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompanionAction {
+    StartVoice,
     Mute,
     Unmute,
     End,
@@ -171,8 +178,11 @@ pub enum CompanionAction {
 /// The last state (in memory only) and the last position (also saved, so it survives a restart).
 #[derive(Default)]
 pub struct CompanionStore {
-    state: Mutex<Option<CompanionState>>,
-    position: Mutex<Option<(i32, i32)>>,
+    launcher: launcher::Launcher,
+    state: Mutex<launcher::Presentation>,
+    position: Mutex<Option<Saved>>,
+    /// The last full-pill origin placed natively, so programmatic moves are ignored by Moved.
+    placed: Mutex<Option<(i32, i32)>>,
     /// The room the open menu has taken, and how much of it is above the pill: `(extra, above)`.
     menu: Mutex<(i32, i32)>,
     /// Counts every show and hide, so a hide that waits for the exit animation can tell it was overtaken.
@@ -181,29 +191,18 @@ pub struct CompanionStore {
     menus: AtomicU64,
     /// Where the position is saved. Set once at startup, when the app data folder is known.
     file: OnceLock<PathBuf>,
+    save_lock: Mutex<()>,
 }
 
 impl CompanionStore {
     pub fn state(&self) -> Option<CompanionState> {
-        self.state.lock().ok().and_then(|guard| guard.clone())
+        self.state.lock().ok().and_then(|guard| guard.state.clone())
     }
 
+    #[cfg(test)]
     pub fn set_state(&self, next: Option<CompanionState>) {
         if let Ok(mut guard) = self.state.lock() {
-            *guard = next;
-        }
-    }
-
-    pub fn position(&self) -> Option<(i32, i32)> {
-        self.position.lock().ok().and_then(|guard| *guard)
-    }
-
-    /// Remember where the window is. The pill, not the window, is what the person placed, so the
-    /// room the menu has taken above it is added back.
-    pub fn remember_position(&self, at: (i32, i32)) {
-        let offset = self.menu_offset();
-        if let Ok(mut guard) = self.position.lock() {
-            *guard = Some((at.0, at.1 + offset));
+            guard.state = next;
         }
     }
 
@@ -242,35 +241,6 @@ impl CompanionStore {
     pub fn set_menu(&self, extra: i32, above: i32) {
         if let Ok(mut guard) = self.menu.lock() {
             *guard = (extra, above);
-        }
-    }
-
-    /// Start from the position saved by an earlier run. Called once, at startup.
-    pub fn attach(&self, data_root: &Path) {
-        let path = data_root.join(super::saved::FILE_NAME);
-        if let Some(at) = super::saved::load(&path) {
-            self.remember_position(at);
-        }
-        let _ = self.file.set(path);
-    }
-
-    /// Save the current position. Dragging moves the window many times a second, so this is called
-    /// when the person is done (the call ends) rather than on every move.
-    pub fn save_position(&self) {
-        let Some(path) = self.file.get() else {
-            return;
-        };
-        let Ok(guard) = self.position.lock() else {
-            return;
-        };
-        let Some(at) = *guard else {
-            return;
-        };
-        if let Err(error) = super::saved::save(path, at) {
-            eprintln!(
-                "[companion] could not save the pill position ({:?})",
-                error.kind()
-            );
         }
     }
 }

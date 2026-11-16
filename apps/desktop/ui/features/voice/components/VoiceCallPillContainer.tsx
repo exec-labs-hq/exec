@@ -22,6 +22,7 @@ import { publishEffectiveAgent } from '../runtime/voice-effective-agent.js';
 import { useVoiceAgentPicker } from '../runtime/useVoiceAgentPicker.js';
 import { useVoiceDockMode } from '../runtime/useVoiceDockMode.js';
 import { useTalkKeyCues } from '../runtime/useTalkKeyCues.js';
+import { useVoiceLauncherPreference } from '../runtime/useVoiceLauncherPreference.js';
 import { VoiceHuddleDock } from './VoiceHuddleDock.js';
 
 export interface VoiceCallPillContainerProps {
@@ -61,12 +62,15 @@ export interface VoiceCallPillContainerProps {
   onOpenConsole: () => void;
   onMuteChange: (muted: boolean) => void;
   onEnd: () => void;
+  launcherAvailable?: boolean;
+  onStart?: () => Promise<boolean | void>;
 }
 
-/** Shows the call while the person is talking or Exec is answering, and nothing otherwise. */
+/** Coordinates the native corner widget and live controls, including the optional sidebar mode. */
 export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): React.JSX.Element | null {
   const { destination, open, openChatAgent, agentPick, tasksAgent, sessionState } = props;
   const { items } = useReadyHarnesses();
+  const launcher = useVoiceLauncherPreference();
   const ready = useMemo<ReadyAgent[]>(() => items.map((item) => ({
     harnessId: item.harnessId,
     name: item.displayName || formatHarnessName(item.harnessId),
@@ -94,7 +98,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
   const last = readLastChatAgent();
   const lastHarness = last?.harnessId;
   const lastModel = last?.modelId;
-  const pick = agentPick?.kind === 'terminal' ? agentPick : tasks ? tasksAgent.home : agentPick;
+  const pick = agentPick ?? (tasks ? tasksAgent.home : null);
   // Admission reads the saved agent only when neither a pick nor the open chat names one. Until that
   // lookup has answered for this project (or if it failed), no agent is claimed rather than a guessed one.
   const awaitingSaved = !tasks && pick === null && chatAgent === null && savedFor?.status !== 'ok';
@@ -106,19 +110,21 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     last: lastHarness ? { harnessId: lastHarness, modelId: lastModel ?? null } : null,
     ready,
   }), [pick, chatAgent, savedFor, lastHarness, lastModel, ready]);
-  const agent = pick?.kind === 'terminal' ? pick : tasks && tasksAgent.openTask ? tasksAgent.openTask
+  const currentTask = tasks ? tasksAgent.openTask : null;
+  const keepTask = currentTask && (!agentPick || (agentPick.harnessId === currentTask.harnessId
+    && (agentPick.modelId === null || agentPick.modelId === currentTask.modelId)));
+  const agent = pick?.kind === 'terminal' ? pick : keepTask ? currentTask
     : awaitingSaved ? null : resolution.kind === 'agent' ? resolution.agent : null;
   const live = isLiveVoiceState(sessionState);
-  const fixedAgent = tasks && tasksAgent.openTask !== null;
   const agentKind = agent?.kind;
   const agentHarness = agent?.harnessId;
   const agentModel = agent?.modelId;
   // The voice tools read this, so a spoken effort lands on the agent and model shown here.
   useEffect(() => {
-    publishEffectiveAgent({ agent: agentHarness ? { ...(agentKind ? { kind: agentKind } : {}), harnessId: agentHarness, modelId: agentModel ?? null } : null, fixed: fixedAgent });
+    publishEffectiveAgent({ agent: agentHarness ? { ...(agentKind ? { kind: agentKind } : {}), harnessId: agentHarness, modelId: agentModel ?? null } : null, fixed: false });
     return () => publishEffectiveAgent({ agent: null, fixed: false });
-  }, [agentKind, agentHarness, agentModel, fixedAgent]);
-  const models = useVoiceAgentPicker(items, agent, tasks ? tasksAgent.openTask : null, props.onChooseAgent, props.loadModels, live, tasks);
+  }, [agentKind, agentHarness, agentModel]);
+  const models = useVoiceAgentPicker(items, agent, props.onChooseAgent, props.loadModels, live);
   const agentName = agent?.kind === 'terminal' ? models.terminalName : (agent
     ? ready.find((item) => item.harnessId === agent.harnessId)?.name ?? formatHarnessName(agent.harnessId)
     : null);
@@ -136,7 +142,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     if (place) onChooseDestination(place.destination);
   }, [places, onChooseDestination]);
   const choices = useMemo(() => places.map(({ id, name }) => ({ id, name })), [places]);
-  // An open Task keeps its own agent and model for the whole conversation, so only its effort can change then.
+  // An explicit agent or model pick applies to the next request; admitted work keeps its own owner.
   const identity = pillAgent(agent?.kind === 'terminal' && models.terminalName === null ? null : agent, agentName, models.modelName);
   const onChoose = useCallback((pick: CompanionPick): void => {
     if (pick.kind === 'place') choosePlace(pick.id);
@@ -162,7 +168,10 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     {
       onMuteChange: props.onMuteChange, onEnd: props.onEnd, onStopLesson: props.onStopLesson,
       onOpenConsole: handleOpenConsole, onChoose,
+      ...(props.onStart ? { onStart: props.onStart } : {}),
     },
+    !live && props.launcherAvailable === true && launcher.enabled,
+    models.waiting,
   );
 
   if (docked && portalTarget !== null) {

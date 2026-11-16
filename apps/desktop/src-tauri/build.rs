@@ -31,6 +31,11 @@ fn main() {
             .file("src/qa/native_input.m")
             .flag("-fno-objc-arc")
             .compile("exec_qa_input");
+        println!("cargo:rerun-if-changed=src/companion/drop_targets.m");
+        cc::Build::new()
+            .file("src/companion/drop_targets.m")
+            .flag("-fobjc-arc")
+            .compile("exec_voice_drop_targets");
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
         println!("cargo:rustc-link-lib=framework=WebKit");

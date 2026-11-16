@@ -156,6 +156,7 @@ export function useConsoleComposerRuntime({
       return true;
     },
     stopRequest: delivery.stopRequest,
+    steerRequest: delivery.steerRequest,
   });
   const activeFileTab = root.routeState.isLive
     ? isFileTab(workspace.activeWorkspaceTab)

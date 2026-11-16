@@ -12,17 +12,53 @@ afterEach(() => {
 
 const state = { sessionState: 'listening', muted: false, destination: 'Tasks' };
 
+test('native drag feedback exposes its revision and tracking state through exact wire names', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  const dragging = { revision: 1, dragging: true };
+  mocks.invokeFinite.mockResolvedValue(dragging);
+  mocks.listen.mockResolvedValue(() => undefined);
+  const { companionDragFeedback, onCompanionDragFeedback } = await import('../companion.js');
+  await expect(companionDragFeedback()).resolves.toEqual(dragging);
+  expect(mocks.invokeFinite).toHaveBeenCalledWith('companion_drag_feedback');
+  const seen = vi.fn();
+  await onCompanionDragFeedback(seen);
+  const [event, handler] = mocks.listen.mock.calls[0] as [string, (event: { payload: unknown }) => void];
+  expect(event).toBe('companion://drag');
+  handler({ payload: dragging });
+  handler({ payload: { revision: 2, dragging: false } });
+  expect(seen.mock.calls).toEqual([[dragging], [{ revision: 2, dragging: false }]]);
+});
+
+test('corner geometry has its own typed native query and event, independent of call state', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeFinite.mockResolvedValue('top-left');
+  mocks.listen.mockResolvedValue(() => undefined);
+  const { companionCorner, companionDrag, onCompanionCorner } = await import('../companion.js');
+  await expect(companionCorner()).resolves.toBe('top-left');
+  const receive = vi.fn();
+  await onCompanionCorner(receive);
+  expect(mocks.invokeFinite).toHaveBeenCalledWith('companion_corner');
+  await companionDrag();
+  expect(mocks.invokeFinite).toHaveBeenCalledWith('companion_drag');
+  const [event, handler] = mocks.listen.mock.calls[0] as [string, (event: { payload: string }) => void];
+  expect(event).toBe('companion://corner');
+  handler({ payload: 'bottom-left' });
+  expect(receive).toHaveBeenCalledWith('bottom-left');
+});
+
 test('the pill is driven through the three native commands with their exact wire names', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   mocks.invokeFinite.mockResolvedValue(undefined);
   const { companionSync, companionState, companionAct } = await import('../companion.js');
   await companionSync(state);
   await companionSync(null);
+  await companionSync(null, true);
   await companionState();
   await companionAct('open_console');
   expect(mocks.invokeFinite.mock.calls).toEqual([
     ['companion_sync', { state }],
     ['companion_sync', { state: null }],
+    ['companion_sync', { state: null, launcher: true }],
     ['companion_state'],
     ['companion_action', { action: 'open_console' }],
   ]);

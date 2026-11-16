@@ -97,11 +97,7 @@ export class LiveVoiceInput {
     const onSpeechEnd = this.deps.substrate.onSpeechEnd?.(() => this.onSpeechEnd());
     if (onSpeechEnd) this.unsubscribers.push(onSpeechEnd);
   }
-  async stop(): Promise<void> {
-    this.stopped = true;
-    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
-    await this.hangUp('stopped');
-  }
+  async stop(): Promise<void> { this.stopped = true; for (const u of this.unsubscribers.splice(0)) u(); await this.hangUp('stopped'); }
   async endCall(): Promise<void> { this.preBuffer.clear(); await this.hangUp('stopped'); }
 
   micOpened(pushToTalk = true): void {
@@ -115,11 +111,8 @@ export class LiveVoiceInput {
     // Unmuted first: opening the turn can report speech, and the API ignores speech while muted.
     this.session?.unmute();
     if (locking) { this.playback.releaseFloor(); this.activity.lockHandsFree(!this.stopped); this.flushPttStage(); this.taskVoice?.release(); }
-    else { this.pttStage.reset(); this.activity.openTurn(pushToTalk); }
-    if (pushToTalk && (this.playback.speaking || this.playback.pending || this.playback.responding || this.playback.silenced)) {
-      this.playback.interrupt();
-      this.activity.turnEnded();
-    }
+    else { this.preBuffer.clearImage(); this.pttStage.reset(); this.activity.openTurn(pushToTalk); }
+    if (pushToTalk && (this.playback.speaking || this.playback.pending || this.playback.responding || this.playback.silenced)) { this.playback.interrupt(); this.activity.turnEnded(); }
     void this.connect();
   }
 
@@ -148,6 +141,11 @@ export class LiveVoiceInput {
 
   narrate(id: string, text: string): void { this.touch(); this.narrator.say(id, text); }
   toolResult(callId: string, output: unknown): void { this.touch(); this.desktop.answer(callId, output); }
+  screenImage(base64Jpeg: string): void {
+    this.touch();
+    if (this.session?.state === 'live') this.session.sendImage(base64Jpeg);
+    else if ((this.micOpen || this.connecting !== null) && !this.dialFailed && !this.stopped) this.preBuffer.setImage(base64Jpeg);
+  }
   stopSpeaking(): void { this.pttStage.reset(); const requested = this.narrator.cancel(); this.playback.hush(requested); }
   bargeIn(): void { this.pttStage.reset(); this.interruptions.force(); }
   private flushPttStage(): void {
@@ -219,6 +217,8 @@ export class LiveVoiceInput {
       this.deps.onSessionStarted({ id: this.sessionId, startedAt: Date.now() });
       if (this.activity.talking) session.userSpeech(true);
       for (const pcm of this.preBuffer.drain()) { if (!this.uplink.send(session, pcm)) return false; }
+      const pendingImage = this.preBuffer.drainImage();
+      if (pendingImage !== null) session.sendImage(pendingImage);
       if (!this.micOpen) {
         if (!sendSilence(session, this.deps.tailSilenceMs ?? DEFAULT_TAIL_SILENCE_MS)) { this.inputFailed(); return false; }
         session.mute();
@@ -251,7 +251,7 @@ export class LiveVoiceInput {
   private async hangUp(reason: EndReason): Promise<void> {
     this.dialGeneration += 1;
     this.dialFailed = false;
-    this.pttStage.reset();
+    this.preBuffer.clearImage(); this.pttStage.reset();
     this.replyStartedAtInputMs = null;
     this.interruptions.reset();
     this.activity.reset();

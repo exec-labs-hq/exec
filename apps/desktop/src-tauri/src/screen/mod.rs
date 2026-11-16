@@ -10,6 +10,7 @@
 
 pub mod display_rect;
 pub mod guard;
+pub mod ink;
 pub mod picture;
 pub mod reading;
 

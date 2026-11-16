@@ -17,30 +17,15 @@ pub fn logical_area(position: (i32, i32), size: (u32, u32), scale: f64) -> Area 
     )
 }
 
-/// Gap kept between the pill and the bottom of the usable screen, in points.
-const BOTTOM_GAP: i32 = 48;
-
-/// The top-left corner for a window of `size` (width, height).
-///
-/// The person's last position is kept while any of the window is still on one of the `screens`;
-/// otherwise the pill goes bottom-center of `fallback`, so it can never be lost off-screen after a
-/// display is unplugged.
-pub fn place(
-    remembered: Option<(i32, i32)>,
-    size: (i32, i32),
-    screens: &[Area],
-    fallback: Area,
-) -> (i32, i32) {
-    if let Some((x, y)) = remembered {
-        let center = (x + size.0 / 2, y + size.1 / 2);
-        if screens.iter().any(|&area| contains(area, center)) {
-            return (x, y);
-        }
-    }
-    let (left, top, width, height) = fallback;
-    let x = left + (width - size.0) / 2;
-    let y = top + height - size.1 - BOTTOM_GAP;
-    (x, y.max(top))
+/// The compact tab uses the display edges while leaving the menu bar available.
+pub fn launcher_area(screen: Area, usable: Area) -> Area {
+    let top_inset = (usable.1 - screen.1).clamp(0, screen.3);
+    (
+        screen.0,
+        screen.1 + top_inset,
+        screen.2,
+        screen.3 - top_inset,
+    )
 }
 
 /// Which side of the pill its menu opens on.

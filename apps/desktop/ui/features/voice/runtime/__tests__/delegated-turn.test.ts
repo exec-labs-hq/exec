@@ -67,7 +67,8 @@ test('a request that cannot be sent is reported in plain words, never with the r
 test('a failed turn is reported with its reason, and a stopped or finished-silent one plainly', async () => {
   for (const [terminal, expected] of [
     [{ kind: 'error', failure: { code: 'x' } }, /./],
-    [turn('interrupted'), /couldn't finish/],
+    [turn('failed'), /couldn't finish/],
+    [turn('interrupted'), /stopped before it finished/],
   ] as const) {
     reports = [];
     const run = runDelegatedTurn({ sessionId: 's1', submit: async () => undefined, report });
@@ -83,6 +84,19 @@ test('a failed turn is reported with its reason, and a stopped or finished-silen
   emit(turn('completed'));
   await quiet;
   expect(reports).toEqual([['done', 'The agent finished without a written reply.']]);
+});
+
+test('an interrupt caused by voice stop_task settles silently without a failure report', async () => {
+  const run = runDelegatedTurn({
+    sessionId: 's1',
+    submit: async () => undefined,
+    report,
+    stoppedByVoice: () => true,
+  });
+  await settle();
+  emit(turn('interrupted'));
+  await run;
+  expect(reports).toEqual([['done', '']]);
 });
 
 test('only events from the conversation that was asked are followed', async () => {

@@ -3,18 +3,27 @@
 use serde_json::{json, Value};
 
 use crate::ipc::{EV_VOICE_NARRATION, EV_VOICE_TOOL_CALL, EV_VOICE_TRANSCRIPT};
+use crate::screen::ink::Drawing;
 use crate::voice_input::protocol::VoiceInputToHost;
 
-pub(super) fn event(message: VoiceInputToHost) -> Option<(&'static str, Value)> {
+/// `drawing` is asked for only when the transcript is a request handed to the coding agent, and
+/// then names the picture the person drew on for it, if they did.
+pub(super) fn event(
+    message: VoiceInputToHost,
+    drawing: impl FnOnce() -> Option<Drawing>,
+) -> Option<(&'static str, Value)> {
     Some(match message {
-        VoiceInputToHost::RealtimeTranscriptMessage(message) => (
-            EV_VOICE_TRANSCRIPT,
-            json!({
-                "messageId": message.message_id, "text": message.text,
-                "createdAt": message.created_at, "conversationId": message.conversation_id,
-                "delegationId": message.delegation_id,
-            }),
-        ),
+        VoiceInputToHost::RealtimeTranscriptMessage(message) => {
+            let drawing = message.delegation_id.is_some().then(drawing).flatten();
+            (
+                EV_VOICE_TRANSCRIPT,
+                json!({
+                    "messageId": message.message_id, "text": message.text,
+                    "createdAt": message.created_at, "conversationId": message.conversation_id,
+                    "delegationId": message.delegation_id, "drawing": drawing,
+                }),
+            )
+        }
         VoiceInputToHost::NarrationMessage(message) => (
             EV_VOICE_NARRATION,
             json!({ "id": message.id, "phase": message.phase }),
@@ -25,4 +34,59 @@ pub(super) fn event(message: VoiceInputToHost) -> Option<(&'static str, Value)> 
         ),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::voice_input::protocol::decode_voice_input_line;
+    use std::cell::Cell;
+
+    fn transcript(delegation: Option<&str>) -> VoiceInputToHost {
+        let extra = delegation.map_or(String::new(), |d| format!(r#","delegation_id":"{d}""#));
+        let line = format!(
+            r#"{{"t":"realtime_transcript","conversation_id":"c","realtime_session_id":"s","message_id":"m","text":"fix this","created_at":5{extra}}}"#
+        );
+        decode_voice_input_line(&line).unwrap()
+    }
+
+    fn drawing() -> Drawing {
+        Drawing {
+            path: "/Users/me/exec/overlay-drawings/drawing-1.jpg".into(),
+            app: "Cursor".into(),
+            window: "auth.ts".into(),
+            display: "display 1 of 2".into(),
+        }
+    }
+
+    #[test]
+    fn a_request_for_the_agent_carries_the_picture_drawn_on_for_it() {
+        let (name, payload) = event(transcript(Some("d")), || Some(drawing())).unwrap();
+        assert_eq!(name, EV_VOICE_TRANSCRIPT);
+        assert_eq!(payload["delegationId"], "d");
+        assert_eq!(
+            payload["drawing"]["path"],
+            "/Users/me/exec/overlay-drawings/drawing-1.jpg"
+        );
+        assert_eq!(payload["drawing"]["display"], "display 1 of 2");
+    }
+
+    // Wrong outcome: dictation or a plain reply using up the picture meant for the next request.
+    #[test]
+    fn a_plain_transcript_never_asks_for_the_picture() {
+        let asked = Cell::new(false);
+        let (_, payload) = event(transcript(None), || {
+            asked.set(true);
+            Some(drawing())
+        })
+        .unwrap();
+        assert!(!asked.get());
+        assert!(payload["drawing"].is_null());
+    }
+
+    #[test]
+    fn a_request_with_no_drawing_carries_no_picture() {
+        let (_, payload) = event(transcript(Some("d")), || None).unwrap();
+        assert!(payload["drawing"].is_null());
+    }
 }

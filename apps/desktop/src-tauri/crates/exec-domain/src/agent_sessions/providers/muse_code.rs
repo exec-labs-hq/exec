@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    is_authored_prompt, is_jsonl_transcript, path_field, string_field, AgentExperience,
+    is_authored_prompt, is_jsonl_transcript, path_field, string_field, text_parts, AgentExperience,
     ResumeContract, SessionHeader, SessionSourceAdapter,
 };
 
@@ -29,7 +29,17 @@ impl SessionSourceAdapter for MuseCodeSource {
     }
 
     fn roots(&self, home: &Path) -> Vec<PathBuf> {
-        vec![home.join(".local/share/muse/sessions")]
+        let default_root = home.join(".local/share/muse/sessions");
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            let xdg_path = PathBuf::from(xdg);
+            if xdg_path.is_absolute() {
+                let custom = xdg_path.join("muse/sessions");
+                if custom != default_root {
+                    return vec![custom, default_root];
+                }
+            }
+        }
+        vec![default_root]
     }
 
     fn is_candidate(&self, file_name: &str) -> bool {
@@ -64,17 +74,61 @@ impl SessionSourceAdapter for MuseCodeSource {
     }
 
     fn first_prompt(&self, record: &Value) -> Option<String> {
-        if string_field(record, "payload_type").as_deref() != Some("conversation.user_message") {
-            return None;
-        }
-        let text = record
-            .get("payload")
-            .and_then(|p| string_field(p, "text"))?;
-        let trimmed = text.trim();
+        let payload = record.get("payload")?;
+        let candidate: String = match string_field(record, "payload_type")?.as_str() {
+            "runtime.user_intent.accepted" => {
+                if let Some(surface) = string_field(payload, "surface") {
+                    if surface != "main" {
+                        return None;
+                    }
+                }
+                text_parts(payload.get("refill_blocks")?)
+                    .into_iter()
+                    .map(str::trim)
+                    .find(|text| !text.is_empty())?
+                    .to_string()
+            }
+            "runtime.command_intake.received" => {
+                let command = payload.get("record")?.get("command")?;
+                if string_field(command, "kind").as_deref() != Some("turn_submit") {
+                    return None;
+                }
+                string_field(command, "prompt")?
+            }
+            "conversation.user_message" => string_field(payload, "text")?,
+            _ => return None,
+        };
+        let trimmed = candidate.trim();
         is_authored_prompt(trimmed).then(|| trimmed.to_string())
     }
 
     fn resume(&self) -> ResumeContract {
         ResumeContract::ManagedAdapter
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_first_prompt_from_real_muse_user_intent_and_skips_injected_preamble() {
+        let parse = |row: &str| serde_json::from_str::<Value>(row).expect("fixture parses");
+
+        let tui_prompt = parse(
+            r#"{"record_type":"event","payload_type":"runtime.user_intent.accepted","payload":{"surface":"main","semantic_kind":{"kind":"chat"},"refill_blocks":[{"kind":"text","text":"What's up bro?"}]}}"#,
+        );
+        assert_eq!(
+            MuseCodeSource.first_prompt(&tui_prompt).as_deref(),
+            Some("What's up bro?")
+        );
+
+        let acp_steered_prompt = parse(
+            r###"{"record_type":"event","payload_type":"runtime.user_intent.accepted","payload":{"surface":"main","semantic_kind":{"kind":"chat"},"refill_blocks":[{"kind":"text","text":"## Exec built-in browser\n\nYou are running inside Exec.\n\nVerify the latest model released by the company Alibaba."}]}}"###,
+        );
+        assert_eq!(
+            MuseCodeSource.first_prompt(&acp_steered_prompt).as_deref(),
+            None
+        );
     }
 }

@@ -114,6 +114,9 @@
   --overlay-background: #0a0a0a;
   --overlay-border: #262626;
 
+  --launcher-background: #0a0a0a;
+  --launcher-border: #404040;
+  --launcher-foreground: #fafafa;
   /* Canvas workspace presentation; artwork colors remain document data. */
   --canvas-floor: #121316;
   --canvas-selection: var(--primary);
@@ -372,6 +375,9 @@
   --color-overlay-muted-foreground: var(--overlay-muted-foreground);
   --color-overlay-background: var(--overlay-background);
   --color-overlay-border: var(--overlay-border);
+  --color-launcher-background: var(--launcher-background);
+  --color-launcher-border: var(--launcher-border);
+  --color-launcher-foreground: var(--launcher-foreground);
   --color-icon-foreground: var(--icon-foreground);
   --color-icon-muted: var(--icon-muted);
   --color-icon-subtle: var(--icon-subtle);

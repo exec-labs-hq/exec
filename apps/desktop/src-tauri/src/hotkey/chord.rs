@@ -5,24 +5,29 @@
 //! with no OS types, so it can be tested on any host and the callback stays a thin adapter.
 //! How it fits: `fn_key` tap callback -> [`Chord::on_flags`] -> [`Gesture`] -> bounded queue.
 //!
-//! Plain English: the person picks two right-hand modifiers to hold together while talking.
-//! Both down starts push-to-talk; letting go of either one ends it. This file knows the keys;
-//! it never talks to the operating system.
+//! Plain English: the person picks one Option key to hold while talking (left by default).
+//! Holding it starts push-to-talk; letting go ends it. While it is held, pressing the Command key
+//! on the same side switches to hands-free. This file knows the keys; it never talks to the
+//! operating system.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-/// The two modifiers a person holds together to talk. Right-hand only: the left-hand ones are
-/// used by ordinary typing shortcuts, so a hold on them would fire while someone types. A pair,
-/// not one key, so brushing a single modifier never opens the microphone.
+/// The Option key held to talk. Its Command key on the same side, pressed while it is held,
+/// toggles hands-free.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TalkKeys {
     #[default]
-    OptionCommand,
-    OptionControl,
-    CommandControl,
+    // Choices saved by builds that held a pair of right-hand keys move to the new default.
+    #[serde(
+        alias = "option_command",
+        alias = "option_control",
+        alias = "command_control"
+    )]
+    LeftOption,
+    RightOption,
 }
 
 /// What the tap observed, in the vocabulary the product cares about.
@@ -33,6 +38,8 @@ pub enum TalkKeys {
 pub enum Gesture {
     PushToTalkDown,
     PushToTalkUp,
+    /// Command was pressed while the talk key is held: switch to (or out of) hands-free.
+    HandsFreeToggle,
     Escape,
 }
 
@@ -43,17 +50,29 @@ struct Modifier {
     keycode: i64,
     /// Set while ANY key of this kind (left or right) is down.
     aggregate: u64,
-    /// Device-dependent bit for THIS physical key, so a held left key cannot hide a release.
+    /// Device-dependent bit for THIS physical key, so a held other-side key cannot hide a release.
     device: u64,
     /// Device-dependent bits for both keys of this kind.
     family_devices: u64,
 }
 
+const LEFT_OPTION: Modifier = Modifier {
+    keycode: 58,
+    aggregate: 0x0008_0000,
+    device: 0x0000_0020,
+    family_devices: 0x0000_0020 | 0x0000_0040,
+};
 const RIGHT_OPTION: Modifier = Modifier {
     keycode: 61,
     aggregate: 0x0008_0000,
     device: 0x0000_0040,
     family_devices: 0x0000_0020 | 0x0000_0040,
+};
+const LEFT_COMMAND: Modifier = Modifier {
+    keycode: 55,
+    aggregate: 0x0010_0000,
+    device: 0x0000_0008,
+    family_devices: 0x0000_0008 | 0x0000_0010,
 };
 const RIGHT_COMMAND: Modifier = Modifier {
     keycode: 54,
@@ -61,34 +80,23 @@ const RIGHT_COMMAND: Modifier = Modifier {
     device: 0x0000_0010,
     family_devices: 0x0000_0008 | 0x0000_0010,
 };
-const RIGHT_CONTROL: Modifier = Modifier {
-    keycode: 62,
-    aggregate: 0x0004_0000,
-    device: 0x0000_2000,
-    family_devices: 0x0000_0001 | 0x0000_2000,
-};
 
 impl TalkKeys {
-    const ALL: [Self; 3] = [
-        Self::OptionCommand,
-        Self::OptionControl,
-        Self::CommandControl,
-    ];
+    const ALL: [Self; 2] = [Self::LeftOption, Self::RightOption];
 
+    /// The key held to talk, then the key pressed with it to toggle hands-free.
     fn modifiers(self) -> [Modifier; 2] {
         match self {
-            Self::OptionCommand => [RIGHT_OPTION, RIGHT_COMMAND],
-            Self::OptionControl => [RIGHT_OPTION, RIGHT_CONTROL],
-            Self::CommandControl => [RIGHT_COMMAND, RIGHT_CONTROL],
+            Self::LeftOption => [LEFT_OPTION, LEFT_COMMAND],
+            Self::RightOption => [RIGHT_OPTION, RIGHT_COMMAND],
         }
     }
 
     /// Spoken name used in logs.
     pub fn label(self) -> &'static str {
         match self {
-            Self::OptionCommand => "right Option + right Command",
-            Self::OptionControl => "right Option + right Control",
-            Self::CommandControl => "right Command + right Control",
+            Self::LeftOption => "left Option (+ left Command for hands-free)",
+            Self::RightOption => "right Option (+ right Command for hands-free)",
         }
     }
 
@@ -144,11 +152,13 @@ impl HotkeyConfig {
 pub struct Chord {
     keys: Option<TalkKeys>,
     talking: bool,
+    /// Whether Command was already down at the last Command event, so a repeat is not a press.
+    command_down: bool,
 }
 
 impl Chord {
     /// Apply the person's current choice. Returns a release when the choice changes while the
-    /// old keys are held, so the microphone is not left open by keys that no longer count.
+    /// old key is held, so the microphone is not left open by a key that no longer counts.
     pub fn reconfigure(&mut self, keys: TalkKeys) -> Option<Gesture> {
         if self.keys == Some(keys) {
             return None;
@@ -156,30 +166,36 @@ impl Chord {
         let release = self.talking.then_some(Gesture::PushToTalkUp);
         *self = Self {
             keys: Some(keys),
-            talking: false,
+            ..Self::default()
         };
         release
     }
 
-    /// One flags-changed event. `keycode` names the key that changed; `flags` is the full state,
-    /// so both keys are read from the same event and can never disagree.
+    /// One flags-changed event. `keycode` names the key that changed; `flags` is the full state.
     pub fn on_flags(&mut self, keycode: i64, flags: u64) -> Option<Gesture> {
-        let [first, second] = self.keys?.modifiers();
-        if keycode != first.keycode && keycode != second.keycode {
-            return None;
+        let [talk, command] = self.keys?.modifiers();
+        if keycode == talk.keycode {
+            let down = is_down(flags, talk);
+            return match (down, self.talking) {
+                (true, false) => {
+                    self.talking = true;
+                    Some(Gesture::PushToTalkDown)
+                }
+                (false, true) => {
+                    self.talking = false;
+                    Some(Gesture::PushToTalkUp)
+                }
+                _ => None,
+            };
         }
-        let both_down = is_down(flags, first) && is_down(flags, second);
-        match (both_down, self.talking) {
-            (true, false) => {
-                self.talking = true;
-                Some(Gesture::PushToTalkDown)
+        if keycode == command.keycode {
+            let was_down = std::mem::replace(&mut self.command_down, is_down(flags, command));
+            // Only the press edge counts, and only while the talk key is held.
+            if self.command_down && !was_down && self.talking {
+                return Some(Gesture::HandsFreeToggle);
             }
-            (false, true) => {
-                self.talking = false;
-                Some(Gesture::PushToTalkUp)
-            }
-            _ => None,
         }
+        None
     }
 }
 

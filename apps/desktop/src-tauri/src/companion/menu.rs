@@ -13,8 +13,7 @@ use super::COMPANION_LABEL;
 use super::{dismiss, frame};
 
 #[cfg(target_os = "macos")]
-#[path = "menu_dispatch.rs"]
-mod dispatch;
+use super::menu_dispatch as dispatch;
 
 /// The most room the menu may take, in points. Anything larger is a malformed request.
 pub const MAX_EXTRA: u32 = 360;

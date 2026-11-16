@@ -1,5 +1,5 @@
 import { Show } from '@clerk/react';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 import { OrchestrationProvider } from '../../../features/orchestration/public.js';
 import { NotificationProvider } from '../../../features/notifications/public.js';
@@ -9,6 +9,14 @@ import { ClerkSessionBridge } from '../../providers/ClerkSessionBridge.js';
 import { TauriClerkProvider } from '../../providers/TauriClerkProvider.js';
 import { ReloadOnAuthSessionChange } from './ReloadOnAuthSessionChange.js';
 import { ConsoleSignOutBoundary } from './ConsoleSignOutBoundary.js';
+import { companionSync } from '../../../platform/tauri/companion.js';
+
+function SignedOutConsoleNotice(): React.JSX.Element {
+  useEffect(() => {
+    void companionSync(null).catch(() => undefined);
+  }, []);
+  return <main className="grid h-full place-items-center text-sm text-muted-foreground">Sign in to continue.</main>;
+}
 
 /** Gates the Console application composition behind the native Clerk session. */
 export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JSX.Element {
@@ -52,7 +60,7 @@ export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JS
             </OrganizationProvider>
           </Show>
           <Show when="signed-out">
-            <main className="grid h-full place-items-center text-sm text-muted-foreground">Sign in to continue.</main>
+            <SignedOutConsoleNotice />
           </Show>
         </ConsoleSignOutBoundary>
       </TauriClerkProvider>

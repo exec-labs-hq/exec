@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { useReadyHarnesses } from '../../../../features/agents/public.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
-import { rememberedHarnessModels } from '../../../../features/conversations/harness-catalog-public.js';
+import { rememberHarnessModels, rememberedHarnessModels } from '../../../../features/conversations/harness-catalog-public.js';
 import { currentModelEffort } from '../../../../features/conversations/model-effort-public.js';
 import { projectOptions, useVoiceAdmission, useVoiceDestination } from '../../../../features/voice/public.js';
 import type { AgentChoice } from '../../../../features/voice/public.js';
@@ -70,15 +70,17 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
   terminalInventory.current = terminalItems;
   const inventory = useRef(items);
   inventory.current = items;
-  // A spoken request carries the same effort the Composer would send for the same model, read when it
-  // is sent from the catalog the Composer remembered (an inventory item's own list is usually empty). A
-  // model with no ladder, or an agent that is not in the inventory any more, sends none.
+  const modelsFor = useCallback((harnessId: string) => {
+    const remembered = rememberedHarnessModels(harnessId);
+    return remembered.length > 0 ? remembered : inventory.current.find(item => item.harnessId === harnessId)?.models ?? [];
+  }, []);
+  // A prepared binding already passed admission. Its known catalog supplies the same effort as the
+  // pill even while inventory refreshes; the catalog itself never authorizes starting another agent.
   const effortFor = (ready: SessionReady): string | null => {
     const { harnessId, modelId } = ready.binding;
-    if (!harnessId || !inventory.current.some((item) => item.harnessId === harnessId)) return null;
-    const remembered = rememberedHarnessModels(harnessId);
-    const models = remembered.length > 0 ? remembered : inventory.current.find((item) => item.harnessId === harnessId)?.models;
-    return currentModelEffort(models?.find((model) => (modelId ? model.id === modelId : model.isDefault)));
+    if (!harnessId) return null;
+    const models = modelsFor(harnessId);
+    return currentModelEffort(modelId ? models.find(model => model.id === modelId) : models.find(model => model.isDefault) ?? models[0]);
   };
   const withEffort = (send: Send<Ready>): Send<Ready> => (text, pasted, display, ready) => send(text, pasted, display, ready, effortFor(ready));
   const sendProject = withEffort(project.submit);
@@ -98,6 +100,11 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     () => taskOpen && taskBinding && openTaskId ? { harnessId: taskBinding.harnessId, modelId: taskModel } : null,
     [taskOpen, taskBinding?.harnessId, taskModel, openTaskId],
   );
+  useEffect(() => {
+    if (!openTaskAgent || rememberedHarnessModels(openTaskAgent.harnessId).length > 0) return;
+    const listed = items.find(item => item.harnessId === openTaskAgent.harnessId)?.models;
+    if (listed?.length) rememberHarnessModels(openTaskAgent.harnessId, listed);
+  }, [items, openTaskAgent]);
 
   const admittedAccount = account.current;
   const admit = useVoiceAdmission({
@@ -125,6 +132,7 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
       scopeId: root.taskRuntimeState.taskState.scopeId,
       openTask: openTaskAgent && openTaskId ? { conversationId: openTaskId, agent: openTaskAgent } : null,
       homeAgent,
+      pick: state.agentPick,
       ensure: tasks.ensure,
       submit: sendTask,
     },
@@ -159,17 +167,21 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
       }
       : null,
   });
-  // The agent and model for spoken work, picked on the pill. A project remembers it for the call; Tasks
-  // uses the agent Home would, so that is what changes. An open Task keeps its own, so there is no pick.
+  // An explicit choice applies to the next request. Admission starts a new Task only when its agent
+  // or model differs, so work already in flight keeps its original binding.
   const pickAgent = useCallback((agent: AgentChoice): void => {
     if (state.destination.kind === 'project' || agent.kind === 'terminal') {
       state.chooseAgent(agent, state.destination.kind === 'project' ? state.destination.repositoryId : 'tasks');
     } else {
-      // A terminal picked for Tasks is replaced by this agent. With nothing picked there is nothing to clear.
-      if (state.agentPick) state.chooseAgent(null, 'tasks');
-      if (openTaskAgent === null) root.homeDraft.setHomeAgent({ harnessId: agent.harnessId, modelId: agent.modelId });
+      const catalog = modelsFor(agent.harnessId);
+      const defaultId = (catalog.find(model => model.isDefault) ?? catalog[0])?.id;
+      // Preserve an existing implicit default when either clicked or spoken selection names it.
+      const choice = openTaskAgent?.harnessId === agent.harnessId && openTaskAgent.modelId === null && agent.modelId === defaultId
+        ? { ...agent, modelId: null } : agent;
+      state.chooseAgent(choice, 'tasks');
+      root.homeDraft.setHomeAgent({ harnessId: choice.harnessId, modelId: choice.modelId });
     }
-  }, [state.destination, state.agentPick, state.chooseAgent, openTaskAgent, root.homeDraft.setHomeAgent]);
+  }, [state.destination, state.chooseAgent, openTaskAgent, modelsFor, root.homeDraft.setHomeAgent]);
   // Read an agent's model catalog the way the Composer does: Tasks in the Tasks scope, else in the open project.
   const taskScopeId = root.taskRuntimeState.taskState.scopeId;
   const projectId = workspace.activeRepository?.id ?? null;

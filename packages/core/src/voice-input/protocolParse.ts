@@ -4,9 +4,11 @@ import type {
  PttStartMessage, PttStopMessage, HandsfreeStartMessage, HandsfreeStopMessage, HandsfreeToggleMessage, BargeInMessage,
  StopSpeakingMessage, RetryVoiceMessage, ShutdownMessage,
 } from './protocol.js';
+import { MAX_SCREEN_IMAGE_CHARS } from './screenImage.js';
 
 type UnknownRecord = Record<string, unknown>;
 const MAX_PROTOCOL_STRING_LENGTH = 8_192;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -71,7 +73,7 @@ export function parseHostToVoiceInput(value: unknown): HostToVoiceInput | null {
       const text = string(value.text);
       const kind = value.kind;
       return id === null || text === null
-        || (kind !== 'progress' && kind !== 'say' && kind !== 'done' && kind !== 'failed')
+        || (kind !== 'progress' && kind !== 'say' && kind !== 'status' && kind !== 'done' && kind !== 'failed')
         ? null
         : { t: 'delegation_update', delegation_id: id, kind, text };
     }
@@ -81,6 +83,14 @@ export function parseHostToVoiceInput(value: unknown): HostToVoiceInput | null {
       return id === null || id === '' || text === null || text.trim() === '' || Object.keys(value).length !== 3
         ? null
         : { t: 'narrate', id, text };
+    }
+    case 'screen_image': {
+      const data = value.data;
+      return value.mime_type !== 'image/jpeg' || Object.keys(value).length !== 3 || typeof data !== 'string'
+        || data.length === 0 || data.length > MAX_SCREEN_IMAGE_CHARS || data.length % 4 !== 0
+        || !data.startsWith('/9j/') || !BASE64.test(data)
+        ? null
+        : { t: 'screen_image', mime_type: 'image/jpeg', data };
     }
     case 'tool_result': {
       const callId = string(value.call_id);

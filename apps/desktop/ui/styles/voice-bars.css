@@ -1,3 +1,81 @@
+/* The native window is exactly the corner tab: no outer inset or shadow creates an edge gap.
+   Each orientation rounds only the corner facing the desktop content. */
+.voice-launcher {
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  background: var(--launcher-background);
+  border: 1px solid var(--launcher-border);
+  border-radius: 0;
+
+  &[data-corner='bottom-right'] { border-top-left-radius: var(--radius-pill-base); }
+  &[data-corner='bottom-left'] { border-top-right-radius: var(--radius-pill-base); }
+  &[data-corner='top-right'] { border-bottom-left-radius: var(--radius-pill-base); }
+  &[data-corner='top-left'] { border-bottom-right-radius: var(--radius-pill-base); }
+  &[data-corner^='top'] { top: 0; bottom: auto; align-items: flex-start; }
+  &[data-corner$='left'] { left: 0; right: auto; justify-content: flex-start; }
+
+  & > button { border-radius: inherit; }
+  & > button:focus-visible { outline-color: var(--launcher-foreground); }
+}
+
+.voice-launcher-head { fill: var(--launcher-foreground); }
+.voice-launcher-gaze {
+  fill: var(--launcher-background);
+  stroke: var(--launcher-background);
+}
+.voice-launcher-smile { opacity: 0; }
+.voice-launcher-eye-left,
+.voice-launcher-eye-right {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* The gaze keeps moving gently through blinks, either wink, and a smile. The head stays anchored.
+   These are decorative gestures only; explicit call status remains the source of microphone state. */
+@keyframes voice-launcher-look {
+  0%, 100% { transform: translate(0, 0); }
+  16% { transform: translate(-2px, 0.5px); }
+  36% { transform: translate(2px, -0.5px); }
+  56% { transform: translate(-1px, -0.5px); }
+  78% { transform: translate(2px, 0.5px); }
+}
+@keyframes voice-launcher-eye-left {
+  0%, 17%, 20%, 23%, 26%, 54%, 60%, 100% { transform: scaleY(1); }
+  18.5%, 24.5%, 57% { transform: scaleY(0.12); }
+}
+@keyframes voice-launcher-eye-right {
+  0%, 17%, 20%, 23%, 26%, 78%, 84%, 100% { transform: scaleY(1); }
+  18.5%, 24.5%, 81% { transform: scaleY(0.12); }
+}
+@keyframes voice-launcher-open-eyes {
+  0%, 35%, 47%, 100% { opacity: 1; }
+  37%, 45% { opacity: 0; }
+}
+@keyframes voice-launcher-smile {
+  0%, 35%, 47%, 100% { opacity: 0; }
+  37%, 45% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .voice-launcher-gaze,
+  .voice-launcher-eye-left,
+  .voice-launcher-eye-right,
+  .voice-launcher-open-eyes,
+  .voice-launcher-smile {
+    animation-duration: calc(var(--duration-sweep) * 3);
+    animation-timing-function: var(--motion-ease-standard);
+    animation-iteration-count: infinite;
+  }
+  .voice-launcher-gaze { animation-name: voice-launcher-look; }
+  .voice-launcher-eye-left { animation-name: voice-launcher-eye-left; }
+  .voice-launcher-eye-right { animation-name: voice-launcher-eye-right; }
+  .voice-launcher-open-eyes { animation-name: voice-launcher-open-eyes; }
+  .voice-launcher-smile { animation-name: voice-launcher-smile; }
+}
+
 /* Holding the talk keys in silence arms hands-free: after a beat a ring fills around the status circle,
    and the hint beneath fades in with it. The beat and the fill come from the host's own lock time
    (`--voice-lock-delay`, `--voice-lock-fill` on the circle), so the ring closes into a sealed arc and
@@ -53,17 +131,10 @@
   }
 }
 
-/* The floating call pill and its menus ease in and out instead of cutting. Durations are the shared
+/* The floating call pill and its menus appear immediately and fade on close. Durations use shared
    tokens, which are zero under reduced motion, so nothing here needs its own guard. A menu grows from
    the edge it hangs from. Its panel's own shadow is dropped: the window is no taller than the menu,
    so the shadow would be cut off in a straight line at the window's edge. */
-@keyframes pill-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.97);
-  }
-}
-
 @keyframes pill-out {
   to {
     opacity: 0;
@@ -71,17 +142,12 @@
   }
 }
 
-.pill-in {
-  animation: pill-in var(--duration-medium) var(--motion-ease-standard) both;
-}
-
 .pill-out {
   animation: pill-out var(--duration-medium) var(--motion-ease-standard) both;
   pointer-events: none;
 }
 
-/* The menu eases with transitions, not keyframes, so pressing its button mid-fade turns it around from
-   wherever it is instead of snapping to nothing and starting over. */
+/* VoiceMenuSlot enables these transitions only while closing; opening never waits on a background clock. */
 .menu-pop,
 .menu-rest {
   --menu-away: translateY(var(--menu-shift)) scale(0.97);

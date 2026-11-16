@@ -35,14 +35,14 @@ export class CommentaryLane {
 
   constructor(private readonly deps: CommentaryLaneDeps) {}
 
-  /** Say `content`, about `target` (a delegation, or `null` for the whole call). */
-  speak(target: string | null, content: string): Promise<CommentaryOutcome> {
+  /** Say `content`, about `target` (a delegation, or `null` for the whole call). `result` marks a worker's report. */
+  speak(target: string | null, content: string, result = false): Promise<CommentaryOutcome> {
     return new Promise((resolve) => {
       if (this.jobs.length >= MAX_BACKLOG) {
         resolve({ status: 'refused', remaining: content, code: 'client_backlog' });
         return;
       }
-      this.jobs.push((release) => this.send(target, content, resolve, release));
+      this.jobs.push((release) => this.send(target, content, result, resolve, release));
       this.pump();
     });
   }
@@ -67,7 +67,7 @@ export class CommentaryLane {
     job(() => { this.busy = false; this.pump(); });
   }
 
-  private send(target: string | null, content: string, resolve: (outcome: CommentaryOutcome) => void, release: () => void): void {
+  private send(target: string | null, content: string, result: boolean, resolve: (outcome: CommentaryOutcome) => void, release: () => void): void {
     const chunks = chunkForAppend(content);
     const outcome = (code: string | null, from: number): CommentaryOutcome =>
       code === null ? { status: 'sent' }
@@ -78,7 +78,7 @@ export class CommentaryLane {
       if (!this.deps.isLive()) { resolve({ status: 'closed' }); release(); return; }
       const id = this.deps.nextEventId();
       const answer = this.awaitAnswer(id);
-      this.deps.send(appendFrame('commentary', id, target, chunks[i]!));
+      this.deps.send(appendFrame('commentary', id, target, chunks[i]!, result));
       if (i === chunks.length - 1) { release(); void answer.then((code) => resolve(outcome(code, i))); return; }
       void answer.then((code) => {
         if (code === null) step(i + 1);

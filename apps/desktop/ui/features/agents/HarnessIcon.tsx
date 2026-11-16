@@ -4,7 +4,7 @@ import { HarnessGlyph } from '../../components/icons/index.js';
 // The development server intentionally serves these assets as immutable. Bump
 // this revision whenever an existing vendor asset is replaced so an open
 // desktop window does not continue rendering its previously cached icon.
-const ASSET_REVISION = '20261113-1';
+const ASSET_REVISION = '20261115-1';
 
 type HarnessIconAsset = string | { light: string; dark: string };
 
@@ -26,7 +26,7 @@ const ICONS: Record<string, HarnessIconAsset> = {
   cursor: 'cursor.ico',
   cloud_code: 'cloud-code.ico',
   omp: 'omp.svg',
-  droid: 'droid.svg',
+  droid: 'droid.svg', // https://factory.com/favicon.svg
 };
 
 export interface HarnessIconProps {

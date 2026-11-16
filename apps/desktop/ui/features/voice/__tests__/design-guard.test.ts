@@ -14,6 +14,9 @@ import { describe, expect, it } from 'vitest';
 const VOICE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SURFACES = [
   'components/VoiceCallPill.tsx',
+  'components/VoiceLauncherPill.tsx',
+  'components/VoiceLauncherFace.tsx',
+  'components/VoicePillOpenButton.tsx',
   'components/VoiceDestinationMenu.tsx',
   'components/VoiceMenuSlot.tsx',
   'components/VoiceModelTrigger.tsx',
@@ -30,6 +33,8 @@ const SURFACES = [
   'runtime/useVoiceDockMode.ts',
   'runtime/useCompanionPill.ts',
   'runtime/useCompanionMenu.ts',
+  'runtime/useCompanionCorner.ts',
+  'runtime/useCompanionDrag.ts',
   'runtime/useHarnessModels.ts',
   'runtime/useLingering.ts',
   'runtime/usePillModels.ts',

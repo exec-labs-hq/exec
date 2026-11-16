@@ -125,6 +125,7 @@ async fn run_clear(
             },
             |was_signed_in, successful| {
                 crate::screen_grant::clear_all(&app);
+                crate::companion::clear(&app);
                 if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
                     bridge.clear_auth();
                 }

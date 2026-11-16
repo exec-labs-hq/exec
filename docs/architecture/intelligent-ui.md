@@ -46,6 +46,11 @@ It replaces the old voice-drawn board.
 A lesson in a typed chat is a stepper the person moves through.
 A lesson written for a spoken request is also spoken, one sentence per scene, and each scene appears when its sentence is heard.
 
+A lesson is for a person who asks to be taught or walked through a topic with several steps.
+Every other question, including yes or no questions, facts, comparisons and follow-ups, gets a plain answer of one to three sentences, and the agent offers a lesson in its closing sentence when one would help.
+This rule lives in the agent guidance (`intelligentUiInstructions.ts`) and in the spoken-request brief (`voice/model/brief.ts`), which are tested together.
+An agent in a terminal cannot draw a lesson, so it gets a separate brief with no lesson wording.
+
 - **Elements for teaching.** `steps` and `flow` show a sequence, `graph` shows how things relate, and `reveal` hides an answer until asked.
   `graph` places its own nodes (`packages/core/src/exec-ui/graph-layout.ts`): nodes are ranked by the longest path from a source, ordered within each rank by their neighbours, and an edge that skips a rank is routed through a slot reserved in each rank it crosses.
   The agent never writes a coordinate, and the same graph always lands in the same place.

@@ -48,6 +48,7 @@ afterEach(async () => {
   await act(async () => { root.unmount(); });
   host.remove();
   document.getElementById('sidebar-voice-dock')?.remove();
+  localStorage.removeItem('exec.voice.floatingWidget');
   vi.restoreAllMocks();
 });
 
@@ -81,7 +82,7 @@ async function show(
   });
 }
 
-test('Baymax uses its floating window even while Exec is focused or Settings covers the chat', async () => {
+test('Baymax floats when there is no sidebar to dock in', async () => {
   await show('listening');
   expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'Tasks', choices: offered, selected: 'tasks' });
   expect(host.textContent).toBe('');
@@ -119,14 +120,20 @@ test('an unavailable or unknown agent is not drawn as a default', async () => {
 
 const pi = { harnessId: 'pi', displayName: 'Pi', capabilities: { modelSelection: 'new_session' }, models: [{ id: 'claude-sonnet-4', displayName: 'Claude Sonnet 4' }] };
 
-test('Tasks shows the home agent dispatch will use, not the project pick or the last agent', async () => {
+test('Tasks shows its home agent until an explicit call pick changes subsequent work', async () => {
   native.items = [codex, pi];
+  await show('listening', {
+    tasks: { openTask: null, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } },
+  });
+  expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
+    destination: 'Tasks', agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' },
+  }));
   await show('listening', {
     pick: { harnessId: 'codex', modelId: 'gpt-5' },
     tasks: { openTask: null, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } },
   });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
-    destination: 'Tasks', agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' },
+    destination: 'Tasks', agent: { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' },
   }));
 });
 
@@ -218,6 +225,14 @@ function mountDockSlot(): HTMLDivElement {
   document.body.append(slot);
   return slot;
 }
+
+test('a live call docks in the focused Console sidebar with the floating widget on, which is the default', async () => {
+  expect(localStorage.getItem('exec.voice.floatingWidget')).toBeNull();
+  const slot = mountDockSlot();
+  await show('listening');
+  expect(slot.querySelector('[data-testid="voice-huddle-dock"]')).not.toBeNull();
+  expect(native.sync).toHaveBeenLastCalledWith(null);
+});
 
 test('docks in the focused sidebar on call start, floats when blurred or covered, and re-docks on open_console', async () => {
   const slot = mountDockSlot();

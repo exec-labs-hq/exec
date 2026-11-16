@@ -32,10 +32,11 @@ const opus = { id: 'opus', displayName: 'Opus', isDefault: true, efforts: ladder
 const teaching = { begin: vi.fn(async () => undefined), settled: vi.fn(async () => undefined), finish: vi.fn(async () => undefined) };
 const loadModels = vi.fn(async () => [opus]);
 const pickAgent = vi.fn();
+let agentPick: { harnessId: string; modelId: string | null } | null = null;
 
 function Probe(): null {
   useVoiceTools({
-    destination: TASKS_DESTINATION, projects: [], agentPick: null, chooseDestination: vi.fn(), chooseAgent: vi.fn(),
+    destination: TASKS_DESTINATION, projects: [], agentPick, chooseDestination: vi.fn(), chooseAgent: vi.fn(),
     pickAgent, loadModels, teaching,
   } as never);
   return null;
@@ -52,6 +53,7 @@ const call = async (callId: string, args: object): Promise<unknown> => {
 beforeEach(async () => {
   vi.clearAllMocks();
   native.handlers.clear();
+  agentPick = null;
   window.localStorage.clear();
   setModelEffort('opus', 'medium');
   publishEffectiveAgent({ agent: { harnessId: 'claude-code', modelId: null }, fixed: false });
@@ -78,4 +80,16 @@ test('a spoken agent change outside a project goes through the same pick the pil
   expect(await call('b', { agent: 'claude', model: 'opus', effort: 'low' })).toMatchObject({ ok: true, effort: 'Low' });
   expect(pickAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: 'opus' });
   expect(currentModelEffort(opus as never)).toBe('low');
+});
+
+test('effort follows the actual Task model after choosing its current agent without naming a model', async () => {
+  const deep = { ...opus, id: 'deep', isDefault: false };
+  const { rememberHarnessModels } = await import('../../../conversations/harness-catalog-public.js');
+  rememberHarnessModels('claude-code', [opus, deep] as never);
+  agentPick = { harnessId: 'claude-code', modelId: null };
+  publishEffectiveAgent({ agent: { harnessId: 'claude-code', modelId: 'deep' }, fixed: false });
+  await act(async () => { root.render(<Probe />); });
+  expect(await call('actual-model', { effort: 'high' })).toMatchObject({ ok: true, model: 'deep', effort: 'High' });
+  expect(currentModelEffort(deep as never)).toBe('high');
+  expect(pickAgent).not.toHaveBeenCalled();
 });

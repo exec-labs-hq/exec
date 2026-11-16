@@ -14,6 +14,8 @@ export { ConversationWelcome } from './components/ConversationWelcome.js';
 export { WelcomeSuggestions } from './components/WelcomeSuggestions.js';
 export { HarnessThreadView } from './components/HarnessThreadView.js';
 export { TaskCompletionSummary } from './components/TaskCompletionSummary.js';
+export { ThreadErrorCard } from './components/ThreadErrorCard.js';
+export { harnessErrorMessage } from './model/harness-transcript/public.js';
 export type {
   ThreadActivityEntry,
   ThreadActivityStatus,

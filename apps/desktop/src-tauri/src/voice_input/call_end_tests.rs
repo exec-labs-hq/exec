@@ -152,3 +152,77 @@ fn dictation_without_spoken_replies_keeps_start_and_stop_boundaries() {
     inner.muted = true;
     assert!(capture_cues(|| inner.ptt_stop_cue(Some(Mode::PushToTalk))).is_empty());
 }
+
+#[test]
+fn dictation_press_with_call_id_and_ptt_capture_is_not_a_live_call() {
+    let mut inner = Inner::default();
+    inner.call_command(
+        &host::bind_conversation(Some("chat-1".into()), None, None, false),
+        WriteAcceptance::Accepted,
+        false,
+    );
+    inner.call_started("dictation-session-1".into());
+    assert!(!inner.has_live_call(SessionState::PttCapture));
+    assert!(!inner.has_live_call(SessionState::PttArming));
+    assert!(!inner.has_live_call(SessionState::Idle));
+
+    // Enabling spoken replies clears the dictation session id; a live call begins once PTT or dial starts.
+    inner.call_command(
+        &host::set_spoken_replies(true),
+        WriteAcceptance::Accepted,
+        false,
+    );
+    assert!(!inner.has_live_call(SessionState::Idle));
+    assert!(inner.has_live_call(SessionState::PttCapture));
+    inner.call_started("live-call-1".into());
+    assert!(inner.has_live_call(SessionState::OnCall));
+
+    // Turning spoken replies off immediately stops treating the binding as a live call.
+    inner.call_command(
+        &host::set_spoken_replies(false),
+        WriteAcceptance::Accepted,
+        false,
+    );
+    assert!(!inner.has_live_call(SessionState::PttCapture));
+}
+
+#[test]
+fn call_end_auth_clear_and_handsfree_transitions_cancel_ink() {
+    for cmd in [
+        host::auth_cleared(),
+        host::end_call(),
+        host::shutdown(),
+        host::toggle_capture(),
+        host::handsfree_toggle(),
+        host::handsfree_start(),
+        host::set_spoken_replies(false),
+        host::bind_conversation(Some("chat-1".into()), None, None, false),
+    ] {
+        assert!(
+            call_end::cancels_ink_on_command(&cmd),
+            "expected ink cancel for {:?}",
+            cmd.safe_label()
+        );
+    }
+    assert!(!call_end::cancels_ink_on_command(&host::ptt_start()));
+    assert!(!call_end::cancels_ink_on_command(
+        &host::set_spoken_replies(true)
+    ));
+    assert!(!call_end::cancels_ink_on_command(&host::bind_conversation(
+        Some("chat-1".into()),
+        None,
+        None,
+        true,
+    )));
+
+    assert!(call_end::cancels_ink_on_snapshot(SessionState::Idle, None));
+    assert!(call_end::cancels_ink_on_snapshot(SessionState::Error, None));
+    assert!(call_end::cancels_ink_on_snapshot(
+        SessionState::HandsfreeLocked,
+        Some(Mode::HandsFree),
+    ));
+    assert!(!call_end::cancels_ink_on_snapshot(
+        SessionState::PttCapture,
+        Some(Mode::PushToTalk),
+    ));
+}

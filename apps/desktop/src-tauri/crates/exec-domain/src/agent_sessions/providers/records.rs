@@ -75,6 +75,7 @@ pub fn is_authored_prompt(text: &str) -> bool {
     }
     let lower = trimmed.to_ascii_lowercase();
     !(lower.starts_with("# exec - agent guide")
+        || lower.starts_with("## exec built-in browser")
         || lower.starts_with("# agents")
         || lower.starts_with("# system")
         || lower.starts_with("# instructions"))

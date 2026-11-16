@@ -31,6 +31,38 @@ export type CompanionChoiceKind = 'place' | 'agent' | 'model' | 'effort';
 /** Which side of the pill its menu opens on. Chosen by the shell, which knows the screen. */
 export type MenuSide = 'above' | 'below';
 
+/** The native desktop anchor. It belongs to the shell, independently of call state. */
+export type CompanionCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+/** Ordered native tracking feedback; an old end must never clear a newer drag. */
+export interface CompanionDragFeedback { revision: number; dragging: boolean }
+
+export function companionDragFeedback(): Promise<CompanionDragFeedback> {
+  if (isBrowserPreview) return Promise.resolve({ revision: 0, dragging: false });
+  return invokeFinite('companion_drag_feedback');
+}
+
+export function onCompanionDragFeedback(handler: (state: CompanionDragFeedback) => void): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  return listen<CompanionDragFeedback>('companion://drag', (event) => handler(event.payload));
+}
+
+export function companionCorner(): Promise<CompanionCorner> {
+  if (isBrowserPreview) return Promise.resolve('bottom-right');
+  return invokeFinite('companion_corner');
+}
+
+/** Start a native drag whose release attaches the tab or call controls to a desktop corner. */
+export function companionDrag(): Promise<void> {
+  if (isBrowserPreview) return Promise.resolve();
+  return invokeFinite('companion_drag');
+}
+
+export function onCompanionCorner(handler: (corner: CompanionCorner) => void): Promise<UnlistenFn> {
+  if (isBrowserPreview) return Promise.resolve(() => {});
+  return listen<CompanionCorner>('companion://corner', (event) => handler(event.payload));
+}
+
 /** What the floating call pill shows. Mirrors `companion::CompanionState`, the only validator. */
 export interface CompanionState {
   sessionState: string;
@@ -58,12 +90,12 @@ export interface CompanionState {
 }
 
 /** A control used on the floating pill. Mirrors `companion::CompanionAction`. */
-export type CompanionAction = 'mute' | 'unmute' | 'end' | 'open_console' | 'stop_lesson';
+export type CompanionAction = 'mute' | 'unmute' | 'end' | 'open_console' | 'stop_lesson' | 'start_voice';
 
 /** Console only. Show the floating pill with this state, or hide it with `null`. */
-export function companionSync(state: CompanionState | null): Promise<void> {
+export function companionSync(state: CompanionState | null, launcher = false): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('companion_sync', { state });
+  return invokeFinite('companion_sync', { state, ...(launcher ? { launcher } : {}) });
 }
 
 /** Pill only. The state to draw right now. */

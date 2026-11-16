@@ -53,8 +53,22 @@ fn shareable_content() -> Result<Retained<SCShareableContent>, String> {
     }
 }
 
+/// Which of this process's windows a capture leaves out.
+#[derive(Clone, Copy, Debug)]
+pub enum Leave {
+    /// Every one: what an agent reads on its own must not include Exec's own windows.
+    AllOwn,
+    /// Only this window, so the person can ask about Exec's own screens too.
+    Only(u32),
+}
+
 /// Capture `target`, leaving out every window of this process.
 pub fn capture(target: &Target) -> Result<Image, String> {
+    capture_leaving(target, Leave::AllOwn)
+}
+
+/// Capture `target`, leaving out the windows `leave` names.
+pub fn capture_leaving(target: &Target, leave: Leave) -> Result<Image, String> {
     let content = shareable_content()?;
     // SAFETY: plain property reads on retained objects.
     let (display, excluded) = unsafe {
@@ -67,9 +81,11 @@ pub fn capture(target: &Target) -> Result<Image, String> {
         let windows: Vec<Retained<SCWindow>> = content
             .windows()
             .iter()
-            .filter(|w| {
-                w.owningApplication()
-                    .is_some_and(|app| app.processID() == own)
+            .filter(|w| match leave {
+                Leave::AllOwn => w
+                    .owningApplication()
+                    .is_some_and(|app| app.processID() == own),
+                Leave::Only(id) => w.windowID() == id,
             })
             .collect();
         (display, NSArray::from_retained_slice(&windows))

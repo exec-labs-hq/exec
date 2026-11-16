@@ -18,6 +18,11 @@ use super::{COMPANION_LABEL, DISMISS_EVENT};
 /// How often the buttons are looked at. A click is held far longer than this.
 const POLL: Duration = Duration::from_millis(25);
 
+/// Shared with the move worker: pausing with the pointer held must not end a native drag.
+pub(super) fn button_down() -> bool {
+    mac::button_down()
+}
+
 /// Is the window's rectangle (left, top, width, height) around this point, all in screen points?
 pub(super) fn contains(
     (left, top, width, height): (f64, f64, f64, f64),

@@ -9,6 +9,32 @@ use tauri::WebviewWindow;
 
 use super::window::HEIGHT;
 
+/// Change size and origin together so a compact tab never flashes in the expanded pill's center.
+pub(super) fn place(
+    window: &WebviewWindow,
+    at: (i32, i32),
+    size: (i32, i32),
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::place(window, at, size)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        window
+            .set_size(tauri::LogicalSize::new(size.0, size.1))
+            .map_err(|error| error.to_string())?;
+        window
+            .set_position(tauri::LogicalPosition::new(at.0, at.1))
+            .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn placed_bottom(bottom: f64, height: f64, old_top: f64, top: i32, next_height: i32) -> f64 {
+    bottom + height + old_top - f64::from(top) - f64::from(next_height)
+}
+
 /// The window's new bottom edge in Cocoa's coordinates, which measure up from the bottom of the
 /// screen. The pill's bottom edge is the window's own plus whatever menu was below the pill, and it
 /// must not move; the new window then reaches below it by whatever menu is below it now.
@@ -59,6 +85,34 @@ mod mac {
 
     use super::HEIGHT;
 
+    pub fn place(window: &WebviewWindow, at: (i32, i32), size: (i32, i32)) -> Result<(), String> {
+        let _main_thread = MainThreadMarker::new().ok_or("Voice controls aren't available.")?;
+        let scale = window.scale_factor().map_err(|error| error.to_string())?;
+        let old = window
+            .outer_position()
+            .map_err(|error| error.to_string())?
+            .to_logical::<f64>(scale);
+        let pointer = window.ns_window().map_err(|error| error.to_string())?;
+        if pointer.is_null() {
+            return Err("Voice controls aren't available.".into());
+        }
+        // SAFETY: the live NSWindow pointer is used only on the main thread. The selectors take
+        // and return NSRect values. Relative top-edge conversion works on negative-origin displays.
+        unsafe {
+            let object = &*pointer.cast::<AnyObject>();
+            let frame: NSRect = msg_send![object, frame];
+            let next = NSRect::new(
+                NSPoint::new(
+                    frame.origin.x + f64::from(at.0) - old.x,
+                    super::placed_bottom(frame.origin.y, frame.size.height, old.y, at.1, size.1),
+                ),
+                NSSize::new(f64::from(size.0), f64::from(size.1)),
+            );
+            let _: () = msg_send![object, setFrame: next, display: Bool::YES];
+        }
+        Ok(())
+    }
+
     pub fn set(
         window: &WebviewWindow,
         before: (i32, i32),
@@ -90,7 +144,15 @@ mod mac {
 
 #[cfg(test)]
 mod tests {
-    use super::bottom_edge;
+    use super::{bottom_edge, placed_bottom};
+
+    #[test]
+    fn placing_a_compact_tab_changes_size_and_origin_in_one_coordinate_conversion() {
+        assert_eq!(placed_bottom(100.0, 64.0, 736.0, 872, 28), 0.0);
+        assert_eq!(placed_bottom(0.0, 28.0, 872.0, 24, 64), 812.0);
+        // A display above the primary uses negative top coordinates.
+        assert_eq!(placed_bottom(1200.0, 64.0, -364.0, -900, 28), 1772.0);
+    }
 
     // Cocoa measures up from the bottom of the screen: a window at y = 100 has its bottom 100 up.
 

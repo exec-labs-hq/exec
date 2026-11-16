@@ -198,14 +198,16 @@ mod imp {
 
     /// Start the voice-key watcher and its worker. `config` is read on every key event, so a
     /// change to the chosen keys applies at once without restarting the tap.
-    pub fn spawn_fn_key_listener<PD, PU, ES>(
+    pub fn spawn_fn_key_listener<PD, PU, HT, ES>(
         config: Arc<HotkeyConfig>,
         on_ptt_down: PD,
         on_ptt_up: PU,
+        on_hands_free_toggle: HT,
         on_escape: ES,
     ) where
         PD: Fn() + Send + 'static,
         PU: Fn() + Send + 'static,
+        HT: Fn() + Send + 'static,
         ES: Fn() + Send + 'static,
     {
         let (tx, rx) = sync_channel::<Gesture>(GESTURE_QUEUE_DEPTH);
@@ -220,6 +222,7 @@ mod imp {
                     match gesture {
                         Gesture::PushToTalkDown => on_ptt_down(),
                         Gesture::PushToTalkUp => on_ptt_up(),
+                        Gesture::HandsFreeToggle => on_hands_free_toggle(),
                         Gesture::Escape => on_escape(),
                     }
                 }
@@ -333,14 +336,11 @@ pub use imp::spawn_fn_key_listener;
 
 /// No-op on non-macOS: there is no raw right-hand modifier watcher yet.
 #[cfg(not(target_os = "macos"))]
-pub fn spawn_fn_key_listener<PD, PU, ES>(
+pub fn spawn_fn_key_listener(
     _config: std::sync::Arc<super::chord::HotkeyConfig>,
-    _on_ptt_down: PD,
-    _on_ptt_up: PU,
-    _on_escape: ES,
-) where
-    PD: Fn() + Send + 'static,
-    PU: Fn() + Send + 'static,
-    ES: Fn() + Send + 'static,
-{
+    _on_ptt_down: impl Fn() + Send + 'static,
+    _on_ptt_up: impl Fn() + Send + 'static,
+    _on_hands_free_toggle: impl Fn() + Send + 'static,
+    _on_escape: impl Fn() + Send + 'static,
+) {
 }

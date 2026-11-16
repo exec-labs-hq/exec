@@ -1,7 +1,7 @@
 //! The call pill, outside the Console window.
 //!
-//! While a call is live and the Console is not in front, the pill floats above other apps so the
-//! person can always see that the microphone is open and can mute or end the call.
+//! The optional corner tab and live call controls share one native window. With the corner widget
+//! enabled, it stays outside the Console so microphone controls remain in the chosen desktop corner.
 //!
 //! ```text
 //!   Console (owns the call) -- companion_sync --> shell --> companion window (draws the pill)
@@ -14,9 +14,15 @@
 
 mod choices;
 pub mod commands;
+mod corner;
+mod corner_window;
 mod dismiss;
+mod drag;
+mod drop_targets;
 mod frame;
 mod menu;
+#[cfg(target_os = "macos")]
+mod menu_dispatch;
 mod models;
 pub(crate) mod panel;
 mod placement;
@@ -36,3 +42,16 @@ pub(crate) const ACTION_EVENT: &str = "companion://action";
 pub(crate) const CHOOSE_EVENT: &str = "companion://choose";
 /// Sent to the pill when the person clicked outside it while a menu was open.
 pub(crate) const DISMISS_EVENT: &str = "companion://dismiss";
+/// Native corner orientation, independent of the Console-owned call state.
+pub(crate) const CORNER_EVENT: &str = "companion://corner";
+/// Native tracking feedback, including an ordered revision for begin/end races.
+pub(crate) const DRAG_EVENT: &str = "companion://drag";
+
+/// Revoke live and idle voice controls on sign-out while keeping the saved desktop corner.
+pub fn clear(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(store) = app.try_state::<CompanionStore>() {
+        store.clear();
+        window::hide(app);
+    }
+}

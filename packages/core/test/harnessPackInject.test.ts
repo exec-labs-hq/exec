@@ -174,3 +174,42 @@ test('ClaudeCodeAdapter.inject queues boundary input, interrupts on interrupt: t
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(seenInput.length, 2);
 });
+
+test('PiAdapter.inject keeps activeExecTurnId alive across sub-turns until agentSettled', async () => {
+  const emitted: Array<{ eventId: string; kind: string; execTurnId?: string }> = [];
+  let onLineHandler: (line: string) => void | Promise<void> = () => {};
+  const channel: JsonRpcChannel = {
+    write(line: string) {
+      const req = JSON.parse(line) as Record<string, unknown>;
+      const type = String(req.type ?? '');
+      const data = type === 'get_state'
+        ? { sessionFile: '/tmp/pi-sess.jsonl', isStreaming: false, thinkingLevel: 'medium' }
+        : {};
+      void onLineHandler(JSON.stringify({ type: 'response', id: req.id, command: type, success: true, data }));
+    },
+    onLine(handler) { onLineHandler = handler; },
+    onExit() {},
+    log() {},
+  };
+  const adapter = new PiAdapter({
+    emit: (_sid, ev) => { emitted.push({ eventId: ev.eventId, kind: ev.event.kind, execTurnId: ev.execTurnId }); },
+    channelFactory: () => channel,
+  });
+  const ready = await adapter.create({ sessionId: 'pi-steer', bindingGeneration: 1, threadId: 't-pi', worktreePath: '/tmp/wt' });
+  await adapter.send(ready.session, 'step one', { execTurnId: 'turn-pi-1' });
+  await onLineHandler(JSON.stringify({ type: 'agent_start' }));
+  assert.deepEqual(await adapter.inject(ready.session, 'also check login', { interrupt: false }), { injected: true });
+  await onLineHandler(JSON.stringify({ type: 'turn_end' }));
+  await onLineHandler(JSON.stringify({
+    type: 'message_end',
+    message: { role: 'assistant', id: 'm-steered', content: [{ type: 'text', text: 'Checked login too.' }] },
+  }));
+  await onLineHandler(JSON.stringify({ type: 'agent_end' }));
+  await onLineHandler(JSON.stringify({ type: 'agent_settled' }));
+
+  const turnCompleted = emitted.filter((e) => e.kind === 'turn' && e.eventId.endsWith(':completed'));
+  assert.equal(turnCompleted.length, 1);
+  assert.equal(turnCompleted[0]?.execTurnId, 'turn-pi-1');
+  const messageEvents = emitted.filter((e) => e.kind === 'message_completed');
+  assert.equal(messageEvents.length, 1);
+});

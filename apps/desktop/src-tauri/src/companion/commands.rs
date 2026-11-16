@@ -3,6 +3,7 @@
 use tauri::{AppHandle, Emitter, Manager, State, Webview};
 
 use super::choices::ChoiceKind;
+use super::corner::Corner;
 use super::placement::MenuSide;
 use super::state::{CompanionAction, CompanionState, CompanionStore};
 use super::{menu, window, ACTION_EVENT, CHOOSE_EVENT, COMPANION_LABEL};
@@ -19,36 +20,23 @@ fn called_by(webview: &Webview, label: &str) -> Result<(), String> {
     }
 }
 
-/// Console only. `Some` shows the pill with this state, `None` hides it.
+/// Console only. A live state shows the pill; idle shows the optional launcher or hides it.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn companion_sync(
     app: AppHandle,
     webview: Webview,
     store: State<'_, CompanionStore>,
     state: Option<CompanionState>,
+    launcher: Option<bool>,
 ) -> Result<(), String> {
     called_by(&webview, CONSOLE_LABEL)?;
-    match state {
-        Some(next) => {
-            next.validate()?;
-            store.set_state(Some(next.clone()));
-            if crate::qa::isolated() {
-                tauri::async_runtime::spawn_blocking(move || {
-                    let store = app.state::<CompanionStore>();
-                    window::show(&app, &store, &next)
-                })
-                .await
-                .map_err(|error| error.to_string())?
-            } else {
-                window::show(&app, &store, &next)
-            }
-        }
-        None => {
-            store.set_state(None);
-            window::hide(&app, &store);
-            Ok(())
-        }
+    if let Some(next) = &state {
+        next.validate()?;
     }
+    store.set_presentation(state, launcher.unwrap_or(false));
+    tauri::async_runtime::spawn_blocking(move || window::sync(&app))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// Pill only. What to draw right now, for a window that opened after the last change.
@@ -59,6 +47,57 @@ pub fn companion_state(
 ) -> Result<Option<CompanionState>, String> {
     called_by(&webview, COMPANION_LABEL)?;
     Ok(store.state())
+}
+
+/// Pill only. The shell's current corner, including when there is no live call state.
+#[tauri::command(rename_all = "snake_case")]
+pub fn companion_corner(
+    webview: Webview,
+    store: State<'_, CompanionStore>,
+) -> Result<Corner, String> {
+    called_by(&webview, COMPANION_LABEL)?;
+    Ok(store.corner().unwrap_or_default())
+}
+
+/// Pill only. Native drag feedback, including when the window reloads during a gesture.
+#[tauri::command(rename_all = "snake_case")]
+pub fn companion_drag_feedback(
+    webview: Webview,
+    store: State<'_, CompanionStore>,
+) -> Result<super::drag::DragFeedback, String> {
+    called_by(&webview, COMPANION_LABEL)?;
+    Ok(store.drag_feedback())
+}
+
+/// Pill only. Record drag intent before the platform queues its native drag loop.
+#[tauri::command(rename_all = "snake_case")]
+pub fn companion_drag(
+    app: AppHandle,
+    webview: Webview,
+    store: State<'_, CompanionStore>,
+) -> Result<(), String> {
+    called_by(&webview, COMPANION_LABEL)?;
+    if store.menu_open() {
+        return Err("Close the menu before moving voice controls.".into());
+    }
+    let window = app
+        .get_webview_window(COMPANION_LABEL)
+        .ok_or("Voice controls aren't available.")?;
+    let feedback = store.begin_drag_feedback();
+    let start = || {
+        super::drag::emit(&app, feedback)?;
+        // A missing visual hint must not prevent the person from moving their controls.
+        if let Err(error) = super::drop_targets::show(&app, feedback.revision) {
+            eprintln!("[companion] {error}");
+        }
+        store.persist_after_move(app.clone(), true);
+        window.start_dragging().map_err(|error| error.to_string())
+    };
+    if let Err(error) = start() {
+        super::drag::finish(&app, &store, feedback.revision);
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Bring the Console to the front and make Exec the active app. Showing the window alone is not
@@ -88,8 +127,12 @@ pub async fn companion_action(
     app: AppHandle,
     webview: Webview,
     action: CompanionAction,
+    store: State<'_, CompanionStore>,
 ) -> Result<(), String> {
     called_by(&webview, COMPANION_LABEL)?;
+    if action == CompanionAction::StartVoice && !store.can_start_voice() {
+        return Err("Voice is already active or unavailable.".into());
+    }
     if action == CompanionAction::OpenConsole {
         show_console(app.clone()).await?;
     }

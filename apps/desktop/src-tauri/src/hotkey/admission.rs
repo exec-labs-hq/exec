@@ -1,6 +1,5 @@
 //! Admission belongs to one held press, including while its permission read is pending.
 
-use super::{DoubleTap, TalkKeys};
 use crate::context::{is_sensitive_context, FocusedApp};
 
 #[derive(Default)]
@@ -8,27 +7,30 @@ pub(crate) struct VoiceKeyTracker {
     sequence: u64,
     pending: Option<u64>,
     active: bool,
-    taps: DoubleTap,
-    tap_keys: Option<TalkKeys>,
+    /// The held press switched to hands-free, so its release must not close the microphone.
+    locked: bool,
 }
 
 impl VoiceKeyTracker {
-    pub(crate) fn key_down(&mut self, keys: TalkKeys, now_ms: u64) {
-        if self.tap_keys != Some(keys) {
-            self.taps.reset();
-            self.tap_keys = Some(keys);
+    /// Command was pressed during an admitted hold. False while the hold is still being admitted
+    /// or has already ended, so a stray press never toggles hands-free on its own, and false once the
+    /// hold has switched, so a second press in the same hold cannot switch it back.
+    pub(crate) fn lock_in_hold(&mut self) -> bool {
+        if !self.active || self.locked {
+            return false;
         }
-        self.taps.down(now_ms);
+        self.locked = true;
+        true
     }
 
-    pub(crate) fn key_up(&mut self, now_ms: u64) -> bool {
-        self.taps.up(now_ms)
+    /// Whether the hold that just ended had switched to hands-free. Clears the mark.
+    pub(crate) fn take_locked(&mut self) -> bool {
+        std::mem::take(&mut self.locked)
     }
 
     pub(crate) fn cancel(&mut self) {
         self.release();
-        self.taps.reset();
-        self.tap_keys = None;
+        self.locked = false;
     }
 
     pub(crate) fn begin(&mut self, focused: &Option<FocusedApp>) -> Option<u64> {
@@ -36,6 +38,7 @@ impl VoiceKeyTracker {
             return None;
         }
         self.sequence = self.sequence.checked_add(1)?;
+        self.locked = false;
         self.pending = Some(self.sequence);
         Some(self.sequence)
     }

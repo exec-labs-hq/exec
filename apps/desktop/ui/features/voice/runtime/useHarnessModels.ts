@@ -21,26 +21,32 @@ export function useHarnessModels(
   item: AvailableHarness | null,
   loadModels: (harnessId: string) => Promise<readonly HarnessModel[]>,
   enabled: boolean,
+  selectedHarnessId?: string,
 ): readonly HarnessModel[] {
   const remembered = useRememberedCatalogs();
   const tried = useRef(new Set<string>());
   const load = useRef(loadModels);
+  const retained = useRef<{ harnessId: string; models: readonly HarnessModel[] } | null>(null);
   load.current = loadModels;
-  const harnessId = item !== null && hasModelCatalog(item) ? item.harnessId : null;
+  // An open Task retains its binding during an inventory refresh. Its known catalog remains valid
+  // for effort controls; an absent entry never authorizes a fresh model-discovery request.
+  const harnessId = item === null ? selectedHarnessId ?? null : hasModelCatalog(item) ? item.harnessId : null;
   const listed = item !== null && item.models.length > 0;
   const known = harnessId !== null && remembered[harnessId] !== undefined;
+  const current = harnessId === null ? [] : remembered[harnessId] ?? item?.models ?? [];
+  if (harnessId !== null && current.length > 0) retained.current = { harnessId, models: current };
 
   useEffect(() => {
     if (!enabled) tried.current.clear();
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled || harnessId === null || listed || known || tried.current.has(harnessId)) return;
+    if (!enabled || item === null || harnessId === null || listed || known || tried.current.has(harnessId)) return;
     tried.current.add(harnessId);
     // Remembered even if the agent has changed meanwhile: the memory is shared, and it is the answer.
     load.current(harnessId).then((models) => rememberHarnessModels(harnessId, models)).catch(() => undefined);
-  }, [enabled, harnessId, listed, known]);
+  }, [enabled, item, harnessId, listed, known]);
 
-  if (item === null || harnessId === null) return [];
-  return remembered[harnessId] ?? item.models;
+  if (harnessId === null) return [];
+  return current.length > 0 ? current : item === null && retained.current?.harnessId === harnessId ? retained.current.models : [];
 }

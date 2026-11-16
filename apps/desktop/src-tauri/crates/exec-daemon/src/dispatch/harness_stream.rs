@@ -26,6 +26,7 @@ pub(crate) fn supports(name: &str) -> bool {
             | "harness_session_respond"
             | "harness_session_resume"
             | "harness_session_send"
+            | "harness_session_steer"
     )
 }
 
@@ -47,7 +48,8 @@ pub(crate) fn dispatch_stream(
         | "harness_session_invoke_command"
         | "harness_session_respond"
         | "harness_session_resume"
-        | "harness_session_send" => {
+        | "harness_session_send"
+        | "harness_session_steer" => {
             use exec_domain::auth_session::AuthSessionPort;
             let caller = if services
                 .session
@@ -101,6 +103,7 @@ mod tests {
             "harness_session_respond",
             "harness_session_resume",
             "harness_session_send",
+            "harness_session_steer",
         ];
         assert!(names.iter().all(|name| supports(name)));
         assert!(!supports("harness_inventory"));

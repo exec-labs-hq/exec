@@ -2,8 +2,8 @@
 //! a question they asked is being worked on, and when they hang up.
 //!
 //! Why: all three happen while the person is talking and often looking elsewhere. The start cue means
-//! the microphone opened and the stop cue that it closed, so entering hands-free (by holding the keys
-//! in silence or by a double tap) plays start, leaving it plays stop, and talking after letting go
+//! the microphone opened and the stop cue that it closed, so entering hands-free (by holding the key
+//! in silence or by pressing Command with it) plays start, leaving it plays stop, and talking after letting go
 //! plays stop again ("not listening") while every window shows a hint. Cues are best effort.
 
 use tauri::AppHandle;

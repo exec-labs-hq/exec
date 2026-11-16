@@ -173,19 +173,21 @@ function registerSpokenConversationHandlers(host: PlaywrightTauriHost): void {
     host.registerHandler(command, async () => 'accepted');
   }
   for (const command of ['screen_grant_begin', 'screen_grant_end',
-    'companion_sync', 'companion_action', 'companion_choose', 'voice_realtime_record', 'voice_project_agent_clear', 'usage_outbox_settle']) {
+    'companion_sync', 'companion_action', 'companion_choose', 'companion_drag', 'voice_realtime_record', 'voice_project_agent_clear', 'usage_outbox_settle']) {
     host.registerHandler(command, async () => undefined);
   }
   host.registerHandler('companion_state', async () => null);
   host.registerHandler('companion_menu', async () => 'below');
   host.registerHandler('companion_menu_side', async () => 'below');
+  host.registerHandler('companion_corner', async () => 'bottom-right');
+  host.registerHandler('companion_drag_feedback', async () => ({ revision: 0, dragging: false }));
   host.registerHandler('voice_project_agent_get', async () => null);
   host.registerHandler('voice_project_agent_set', async (args) => ({
     repositoryId: String(args.repository_id), harnessId: String(args.harness_id),
     modelId: typeof args.model_id === 'string' ? args.model_id : null, updatedAtMs: 0,
   }));
   host.registerHandler('usage_outbox_next', async () => null);
-  let preferences = { enabled: false, talkKeys: 'option_command', voice: null as string | null, spokenReplies: true };
+  let preferences = { enabled: false, talkKeys: 'left_option', voice: null as string | null, spokenReplies: true };
   const view = () => ({ preferences, active: false, voices: ['Puck', 'Achird', 'Zephyr', 'Aoede'] });
   host.registerHandler('voice_settings_get', async () => view());
   host.registerHandler('voice_preview', async () => ({ mime: 'audio/mpeg', audio: '' }));

@@ -73,36 +73,30 @@ fn voice_key_admission_release_cancels_permission_and_duplicate_down_is_ignored(
 }
 
 #[test]
-fn voice_key_admission_escape_and_key_changes_cancel_a_partial_double_tap() {
-    use super::super::TalkKeys;
+fn voice_key_admission_only_an_admitted_hold_can_switch_to_hands_free() {
     let mut tracker = VoiceKeyTracker::default();
-    tracker.key_down(TalkKeys::OptionCommand, 0);
-    assert!(!tracker.key_up(50));
-    tracker.cancel();
-    tracker.key_down(TalkKeys::OptionCommand, 100);
-    assert!(!tracker.key_up(150));
-    tracker.key_down(TalkKeys::OptionControl, 200);
-    assert!(!tracker.key_up(250));
-    tracker.key_down(TalkKeys::OptionControl, 300);
-    assert!(tracker.key_up(350));
+    assert!(!tracker.lock_in_hold(), "no hold yet");
+    let press = tracker.begin(&None).unwrap();
+    assert!(!tracker.lock_in_hold(), "still being admitted");
+    assert!(tracker.complete(press, true));
+    assert!(tracker.lock_in_hold());
+    assert!(
+        !tracker.lock_in_hold(),
+        "a second Command press in the same hold must not switch it back"
+    );
+    assert!(tracker.take_locked(), "the release sees the switch");
+    assert!(!tracker.take_locked(), "and only once");
 }
 
 #[test]
-fn voice_key_admission_a_double_tap_admits_its_own_request_after_releasing_ptt() {
-    use super::super::TalkKeys;
+fn voice_key_admission_a_new_hold_or_escape_forgets_a_switch() {
     let mut tracker = VoiceKeyTracker::default();
-    for now in [0, 100] {
-        tracker.begin(&None).unwrap();
-        tracker.key_down(TalkKeys::OptionCommand, now);
-        let twice = tracker.key_up(now + 50);
-        assert!(!tracker.release());
-        assert_eq!(twice, now == 100);
-    }
-    let toggle = tracker.begin(&None).unwrap();
-    assert!(tracker.complete(toggle, true));
+    let press = tracker.begin(&None).unwrap();
+    tracker.complete(press, true);
+    tracker.lock_in_hold();
     tracker.release();
-    assert!(
-        tracker.begin(&None).is_some(),
-        "A hands-free toggle cannot wedge later held presses."
-    );
+    tracker.begin(&None).unwrap();
+    assert!(!tracker.take_locked(), "a later hold starts unlocked");
+    tracker.cancel();
+    assert!(!tracker.take_locked());
 }

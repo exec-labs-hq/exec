@@ -3,7 +3,6 @@ package voicelive
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +21,7 @@ const (
 	maxBackground   = 8
 	narrationPrefix = "Say the following update to the user aloud, word for word, in your own voice. Add nothing and do not answer it: "
 	contextPrefix   = "Background context for you only. Never read it out or mention it: "
+	statusPrefix    = "Work is still in progress. In one short, natural sentence in your own voice, tell the user what is being done right now, based on this note. Do not answer anything else, do not call any functions, do not repeat yourself, and do not say it is finished: "
 )
 
 // geminiSession is one relayed Gemini Live session. The up and down goroutines share its state
@@ -33,14 +33,19 @@ type geminiSession struct {
 
 	mu           sync.Mutex
 	up           *websocket.Conn
-	ready        bool // setupComplete seen on the current upstream connection
-	started      bool // session.started already sent to the client
+	images       int       // drawn-on pictures sent upstream in this session
+	imageAt      time.Time // when the last one was sent
+	ready        bool      // setupComplete seen on the current upstream connection
+	started      bool      // session.started already sent to the client
 	muted        bool
 	generating   bool
+	interrupted  bool  // cancelled generation still owes its turnComplete boundary
 	inputBytes   int64 // accepted input PCM
 	outputBytes  int64
-	queue        []string // commentary waiting for a generation boundary
-	background   []string // thinking and instructions, delivered with the next narration
+	queue        []narration      // commentary waiting for a generation boundary
+	unstarted    *unstartedResult // one dispatched result, retained until its first PCM or completion
+	status       string           // the newest progress note worth saying, if nothing else is waiting; never queued
+	background   []string         // thinking and instructions, delivered with the next narration
 	tools        *geminiTools
 	in, out      roleClock
 	handle       string
@@ -57,6 +62,8 @@ type geminiSession struct {
 	userPending  bool          // a validated user turn the model has not begun to answer
 	userSpeaking bool          // the client reports voiced speech in progress
 	userTurn     int           // generation of that turn, so a stale timer cannot release a newer one
+	clientTurn   int           // latest floor claim supported by client speech, not a late provider transcript
+	responseTurn int           // floor generation being answered by the current model output
 	userTimer    *time.Timer
 	drainBy      time.Time // planned rotation deadline after a goAway; zero when none
 	audioSince   bool      // input audio accepted since the last end of input
@@ -250,24 +257,4 @@ func (s *geminiSession) sendClosed(ctx context.Context, reason string) {
 	wctx, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
 	s.toClient(wctx, marshal(map[string]any{"type": "session.closed", "reason": reason, "usage": map[string]any{"seconds": seconds}}))
-}
-
-// tryFlush speaks the next queued narration if the voice is idle. Caller holds mu.
-func (s *geminiSession) tryFlush(ctx context.Context) {
-	if !s.ready || s.generating || s.awaiting || s.userHeld() || len(s.tools.calls) > 0 || len(s.queue) == 0 {
-		return
-	}
-	prompt := narrationPrefix + s.queue[0]
-	if len(s.background) > 0 {
-		prompt = contextPrefix + strings.Join(s.background, "\n") + "\n\n" + prompt
-	}
-	if !s.sendUp(ctx, map[string]any{"clientContent": map[string]any{
-		"turns":        []map[string]any{{"role": "user", "parts": []map[string]any{{"text": prompt}}}},
-		"turnComplete": true,
-	}}) {
-		return
-	}
-	s.queue = s.queue[1:]
-	s.background = nil
-	s.generating = true
 }

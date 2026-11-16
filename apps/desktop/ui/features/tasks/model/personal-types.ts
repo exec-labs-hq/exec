@@ -74,7 +74,13 @@ export interface PersonalWork {
   readonly rows: readonly PersonalWorkRow[];
 }
 
-export type PersonalContent = PersonalMessage | PersonalWork | PersonalDecision | PersonalResult;
+export interface PersonalError {
+  readonly kind: 'error';
+  readonly id: string;
+  readonly message: string;
+}
+
+export type PersonalContent = PersonalMessage | PersonalWork | PersonalDecision | PersonalResult | PersonalError;
 
 /** Typed host port: the owner (worker receipt) is passed, never a path or URL. */
 export interface PersonalResourceOpenRequest {

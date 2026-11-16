@@ -10,7 +10,7 @@ const BYTES_PER_MS = 1.1 * LIVE_BYTES_PER_MS;
 const MAX_QUEUED_BYTES = 2_000 * LIVE_BYTES_PER_MS;
 const MAX_QUEUED_CHUNKS = 256;
 const CHUNK_BYTES = 100 * LIVE_BYTES_PER_MS;
-type Frame = Buffer | string;
+type Frame = Buffer | string | { image: string };
 
 export class InputAudioPacer {
   private queue: Frame[] = [];
@@ -46,6 +46,13 @@ export class InputAudioPacer {
     this.drain(true);
   }
 
+  /** Queue an optional image in order with prior audio; drop it rather than fail the call. */
+  image(frame: string): void {
+    if (this.closed || this.queue.length >= MAX_QUEUED_CHUNKS) return;
+    this.queue.push({ image: frame });
+    this.drain(true);
+  }
+
   cancel(): void {
     this.closed = true;
     if (this.timer !== null) clearTimeout(this.timer);
@@ -62,7 +69,7 @@ export class InputAudioPacer {
 
   private accepts(length: number): boolean {
     if (this.bytes + length > this.credit + MAX_QUEUED_BYTES) return false;
-    const sizes = this.queue.map(frame => typeof frame === 'string' ? 0 : frame.length);
+    const sizes = this.queue.map(frame => Buffer.isBuffer(frame) ? frame.length : 0);
     for (let left = length; left > 0; left -= CHUNK_BYTES) sizes.push(Math.min(left, CHUNK_BYTES));
     let credit = this.credit;
     let bytes = this.bytes + length;
@@ -83,27 +90,35 @@ export class InputAudioPacer {
     this.refill();
     while (this.queue.length > 0) {
       const frame = this.queue[0]!;
-      if (typeof frame !== 'string' && frame.length > this.credit) break;
+      if (Buffer.isBuffer(frame) && frame.length > this.credit) break;
       this.queue.shift();
-      if (typeof frame !== 'string') {
+      if (Buffer.isBuffer(frame)) {
         this.bytes -= frame.length;
         this.credit -= frame.length;
       }
-      if (!this.write(frame)) return this.fail(asynchronous);
+      if (typeof frame === 'object' && !Buffer.isBuffer(frame)) this.writeImage(frame.image);
+      else if (!this.write(frame)) return this.fail(asynchronous);
       if (this.closed) return false;
     }
-    if (this.queue.length > 0) {
-      const wait = Math.ceil((this.queue[0]!.length - this.credit) / BYTES_PER_MS);
+    const head = this.queue[0];
+    if (Buffer.isBuffer(head)) {
+      const wait = Math.ceil((head.length - this.credit) / BYTES_PER_MS);
       this.timer = setTimeout(() => { this.timer = null; this.drain(true); }, wait);
     }
     return true;
   }
 
-  private write(frame: Frame): boolean {
+  private write(frame: Buffer | string): boolean {
     if (typeof frame !== 'string') return writeInputAudio(this.socket(), frame);
     const socket = this.socket();
     if (!socket) return false;
     try { socket.send(frame); return true; } catch { return false; }
+  }
+
+  private writeImage(frame: string): void {
+    const socket = this.socket();
+    if (!socket) return;
+    try { socket.send(frame); } catch { return; }
   }
 
   private fail(asynchronous: boolean): false {
