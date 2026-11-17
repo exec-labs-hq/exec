@@ -64,7 +64,9 @@ process.on('SIGTERM', () => {
   server.closeAllConnections();
   server.close(() => Promise.all(exits).then(() => process.exit(0)));
 });
-record('unrelated.json').then(() => server.listen(port,'127.0.0.1')).catch(() => process.exit(1));
+record('unrelated.json').then(() => server.listen(port,'127.0.0.1', () => {
+  process.stdout.write('\\nopencode server listening on http://127.0.0.1:' + server.address().port + '\\n');
+})).catch(() => process.exit(1));
 `, { flag: 'wx', mode: 0o600 });
   const children: Array<{ child: ChildProcess; exited: Promise<void> }> = [];
   let outputReady!: () => void;
