@@ -89,7 +89,7 @@ fn native_terminal_relay_authority_does_not_reach_unrelated_mcp_children() {
     let fixture = Fixture::new(|root| {
         let preamble = format!("exe={:?}\nsocket={:?}\nhelper='dispatch::pty_user_mcp::builtin_tests::relay_tests::terminal_relay_child_fixture'\n",executable.to_str().unwrap(),root.join("native-mcp.sock").to_str().unwrap());
         let probe = format!("{preamble}{PROBE}");
-        format!("{probe}\ndirect=probe()\nsibling=subprocess.run([sys.executable,'-c',{}],capture_output=True,text=True,timeout=20,check=True)\nresult=dict(direct=direct,sibling=json.loads(sibling.stdout),token=bool(os.environ.get('EXEC_MCP_TOKEN')),canvas_only=bool(os.environ.get('EXEC_MCP_CANVAS_ONLY')))\nopen({:?},'w').write(json.dumps(result))\ntime.sleep(5)\n", serde_json::to_string(&(probe.clone()+"\nprint(json.dumps(probe()))\n")).unwrap(),root.join("receipt").to_str().unwrap())
+        format!("{probe}\ndirect=probe()\nsibling=subprocess.run([sys.executable,'-c',{}],capture_output=True,text=True,timeout=20,check=True)\nresult=dict(direct=direct,sibling=json.loads(sibling.stdout),token=bool(os.environ.get('EXEC_MCP_TOKEN')),canvas_only=bool(os.environ.get('EXEC_MCP_CANVAS_ONLY')))\npublish_receipt(json.dumps(result))\ntime.sleep(5)\n", serde_json::to_string(&(probe.clone()+"\nprint(json.dumps(probe()))\n")).unwrap())
     });
     let services = &fixture.daemon.services;
     services

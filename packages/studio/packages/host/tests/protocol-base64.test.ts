@@ -39,3 +39,36 @@ it("preserves the exact 180 MiB encoded-length ceiling", () => {
   expect(open(maximum).stateVector).toBe(maximum);
   expect(() => open(maximum + "AAAA")).toThrow("Canvas arguments are invalid.");
 });
+
+it("keeps every sync payload within its own ceiling", () => {
+  const value = "A".repeat(180 * 1024 * 1024 + 4);
+  const base = { projectId: "cp_test", clientId: "client-test" };
+  for (const op of ["project.edit", "undo.person", "redo.person"]) {
+    const args = {
+      ...base,
+      ...(op === "project.edit" ? { edit: { kind: "title", title: "New name" } } : {}),
+    };
+    expect(() => parseArgs(op, { ...args, stateVector: "TQ==" })).not.toThrow();
+    expect(() => parseArgs(op, { ...args, stateVector: value })).toThrow("Canvas arguments are invalid.");
+  }
+  const sync = { ...base, origin: { actor: "person:test", label: "Sync" } };
+  expect(() => parseArgs("sync.push", { ...sync, update: "TQ==" })).not.toThrow();
+  expect(() => parseArgs("sync.push", { ...sync, update: value })).toThrow("Canvas arguments are invalid.");
+  const clipboard = { ...base, actor: "person:test", update: "TQ==", nodeIds: ["1:1"] };
+  expect(() => parseArgs("clipboard.commit", clipboard)).not.toThrow();
+  for (const field of ["stateVector", "update"]) {
+    expect(() => parseArgs("clipboard.commit", {
+      ...clipboard, [field]: value,
+    })).toThrow("Canvas arguments are invalid.");
+  }
+});
+
+it("admits a full 256 MiB fig import but refuses an extra decoded byte", () => {
+  const encodedLength = Math.ceil((256 * 1024 * 1024) / 3) * 4;
+  const prefix = "A".repeat(encodedLength - 4);
+  const fig = prefix + "AA==";
+  expect(parseArgs("import.fig", { projectId: "cp_test", fig }).fig).toBe(fig);
+  expect(() => parseArgs("import.fig", {
+    projectId: "cp_test", fig: prefix + "AAA=",
+  })).toThrow("Canvas arguments are invalid.");
+});

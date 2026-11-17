@@ -37,7 +37,10 @@ impl Fixture {
         let vendor = root.path().join("droid-fixture");
         std::fs::write(
             &vendor,
-            format!("#!/usr/bin/python3\n{}", script(root.path())),
+            format!(
+                "#!/usr/bin/python3\nimport os,pathlib\nreceipt_path={:?}\ndef publish_receipt(value):\n    temporary=pathlib.Path(receipt_path+'.tmp')\n    temporary.write_text(value)\n    os.replace(temporary,receipt_path)\n{}",
+                receipt.to_str().unwrap(), script(root.path())
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&vendor, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -106,11 +109,8 @@ impl Drop for Fixture {
 
 #[test]
 fn native_terminal_launch_receives_builtin_mcp_authority() {
-    let fixture = Fixture::new(|root| {
-        format!(
-        "import os,pathlib,time\npathlib.Path({:?}).write_text(str(os.getpid())+':'+('present' if os.environ.get('EXEC_MCP_TOKEN') else 'missing'))\ntime.sleep(5)\n",
-        root.join("receipt").to_str().unwrap()
-    )
+    let fixture = Fixture::new(|_| {
+        "import os,time\npublish_receipt(str(os.getpid())+':'+('present' if os.environ.get('EXEC_MCP_TOKEN') else 'missing'))\ntime.sleep(5)\n".into()
     });
     fixture.launch();
     let receipt = fixture.receipt();
@@ -164,4 +164,48 @@ fn native_missing_relay_and_invalid_droid_config_fail_before_spawning() {
     assert!(!fixture.daemon.services.ptys.is_live("terminal-proof"));
     std::fs::write(config, "{}").unwrap();
     fixture.launch_result().unwrap();
+}
+
+#[test]
+fn native_terminal_receipt_is_visible_only_after_complete_write() {
+    let fixture = Fixture::new(|root| {
+        format!(
+            r#"import time
+original_write=pathlib.Path.write_text
+writing=pathlib.Path({writing:?})
+release=pathlib.Path({release:?})
+def paused_write(path,value,*args,**kwargs):
+    with path.open('w') as output:
+        output.write(value[:1]);output.flush()
+        original_write(writing,'ready')
+        deadline=time.monotonic()+5
+        while not release.exists():
+            if time.monotonic()>=deadline:raise RuntimeError('publication barrier timed out')
+            time.sleep(.01)
+        output.write(value[1:])
+pathlib.Path.write_text=paused_write
+publish_receipt('{{"complete":true}}')
+time.sleep(5)
+"#,
+            writing = root.join("writing").to_str().unwrap(),
+            release = root.join("release").to_str().unwrap(),
+        )
+    });
+    fixture.launch();
+    let writing = fixture._root.path().join("writing");
+    let until = Instant::now() + Duration::from_secs(10);
+    while !writing.is_file() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(writing.is_file(), "child reached the publication barrier");
+    let partial_visible = fixture.receipt.is_file();
+    std::fs::write(fixture._root.path().join("release"), "continue").unwrap();
+    assert!(
+        !partial_visible,
+        "an incomplete receipt must never be published"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&fixture.receipt()).unwrap(),
+        serde_json::json!({"complete": true})
+    );
 }
