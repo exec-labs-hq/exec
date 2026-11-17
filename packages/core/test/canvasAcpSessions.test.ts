@@ -145,7 +145,8 @@ for (const kind of ACP_CANVAS_KINDS) {
       try {
         const server = h.sessions[0]?.mcpServers[0];
         assert.ok(server && 'command' in server);
-        assert.equal(server.name, 'exec');
+        assert.equal(server.name, kind === 'copilot' || kind === 'antigravity_cli'
+          ? 'exec_f7209bccee587901e1f2247a' : 'exec');
         assert.deepEqual(server.args, []);
       } finally { await h.adapter.close(ready.session); }
       await h.adapter.close(ready.session);

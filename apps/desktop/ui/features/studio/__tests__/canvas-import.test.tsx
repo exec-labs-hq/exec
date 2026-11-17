@@ -147,7 +147,7 @@ test("an oversized file failure exposes structured 100 MB toast data and can be 
       state: "failed",
       error: {
         code: "file_too_large",
-        message: "/Users/alice/Desktop/hero-shot.png raw",
+        message: "/fixture/private-person/Desktop/hero-shot.png raw",
         retryable: false,
         details: { code: "file_too_large", fileName: "hero-shot.png", bytes: 142 * 1024 * 1024 },
       },
@@ -159,7 +159,7 @@ test("an oversized file failure exposes structured 100 MB toast data and can be 
     badge: "Max 100 MB",
     description: '"hero-shot.png" is 142 MB, which exceeds the 100 MB maximum limit.',
   });
-  expect(owner.importToast?.description).not.toContain("/Users/alice");
+  expect(owner.importToast?.description).not.toContain("/fixture/private-person");
   await act(async () => owner.dismissImportToast());
   expect(owner.importToast).toBeNull();
 });

@@ -16,9 +16,10 @@ use core_foundation::string::{CFString, CFStringRef};
 use exec_domain::reliability::ServiceError;
 
 pub(crate) use pasteboard_files::{clipboard_file_paths, clipboard_png_for_import};
-pub(crate) use transcode::{
-    downscale_reference, prepare_import, prepare_import_cancellable, TRANSCODE_PERMITS,
-};
+pub(crate) use transcode::{downscale_reference, prepare_import_cancellable, TRANSCODE_PERMITS};
+
+#[cfg(test)]
+pub(crate) use transcode::prepare_import;
 
 use super::{extension, Raster, RasterError};
 use crate::studio::{

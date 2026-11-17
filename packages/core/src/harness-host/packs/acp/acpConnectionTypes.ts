@@ -41,4 +41,3 @@ export interface AcpConnectionCallbacks {
   ) => Promise<acp.RequestPermissionResponse>;
   readonly onClosed: () => void;
 }
-

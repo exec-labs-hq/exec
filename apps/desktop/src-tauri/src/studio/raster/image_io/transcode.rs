@@ -192,6 +192,7 @@ fn encode_normalized(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn prepare_import(bytes: &[u8]) -> Result<Cow<'_, [u8]>, RasterError> {
     prepare_import_cancellable(bytes, &|| false)
 }

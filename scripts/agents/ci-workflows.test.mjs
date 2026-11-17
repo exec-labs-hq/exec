@@ -212,3 +212,15 @@ test('protected branches ruleset matches every core CI job context', () => {
   const jobNames = coreNames.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
   assert.deepEqual(contexts, new Set(jobNames));
 });
+
+
+test('native CI prepares the real Studio host before starting readiness tests', () => {
+  const steps = workflows['desktop-rust'].jobs['rust-host-daemon-tests'].steps;
+  const prepare = steps.findIndex(step => step.run === 'npm --prefix ../../../packages/studio run bundle:host');
+  const tests = steps.findIndex(step => String(step.run).startsWith('cargo test '));
+  assert.ok(prepare >= 0 && prepare < tests, 'compile assets before the four-second readiness window');
+  const config = JSON.parse(readFileSync(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
+  assert.match(config.build.beforeDevCommand, /^npm run prepare-execd-bundle && /u);
+  const studio = JSON.parse(readFileSync(new URL('../../packages/studio/package.json', import.meta.url), 'utf8'));
+  assert.equal(studio.scripts.prehost, 'npm run bundle:host');
+});

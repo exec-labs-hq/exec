@@ -25,10 +25,6 @@ var gptImage1Tokens = map[string]map[string]int64{
 	"2:3": {"low": 408, "medium": 1584, "high": 6240},
 }
 
-func sunburstPrice(model *inference.ImageModel, endpoint *components.ImageEndpoint) bool {
-	return openAIImagePrice(model, "openai/gpt-image-2.5-sunburst", endpoint)
-}
-
 func openAIImagePrice(model *inference.ImageModel, modelID string, endpoint *components.ImageEndpoint) bool {
 	estimator, ok := openAITokenEstimator(modelID)
 	if !ok || model == nil || endpoint == nil {

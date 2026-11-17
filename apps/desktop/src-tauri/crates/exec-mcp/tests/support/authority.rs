@@ -78,6 +78,7 @@ impl Provider for Echo {
         self.calls.fetch_add(1, Ordering::AcqRel);
         let principal = match call.principal {
             Principal::Canvas(_) => "canvas",
+            Principal::Terminal(_) => "terminal",
             Principal::Conversation(_) => "conversation",
             Principal::LocalUser => "local",
             Principal::ExternalClient(_) => "external",

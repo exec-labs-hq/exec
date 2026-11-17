@@ -19,7 +19,7 @@ async function fixture(work) {
     for (const [name, body] of [
       ['uname', 'printf "Darwin\\n"'],
       ['security', 'if [[ "${QA_SIGNING_IDENTITIES:-available}" == "missing" ]]; then\n  printf "0 valid identities found\\n"\nelse\n  printf \'1) 0123456789 "Exec Local Dev Code Signing"\\n2) 0123456789 "Exec Local QA Code Signing"\\n\'\nfi'],
-      ['node', 'printf "fresh" > "$QA_STAGE"\nexit "${QA_STAGE_EXIT:-0}"'],
+      ['node', 'printf "%s\\n" "$*" >> "$QA_STEPS"\nprintf "fresh" > "$QA_STAGE"\nif [[ "$1" == */bundle.mjs ]]; then exit "${QA_STUDIO_STAGE_EXIT:-0}"; fi\nexit "${QA_STAGE_EXIT:-0}"'],
       ['cargo', 'printf "%s\\n" "$@" > "$QA_ARGS"\nprintf "%s" "$$" > "$QA_PID"\nprintf "%s" "${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER:-}" > "$QA_RUNNER"\nprintf "%s" "${EXEC_LOCAL_SIGNING_IDENTITY:-}" > "$QA_IDENTITY"'],
     ]) {
       const file = path.join(bin, name);
@@ -29,7 +29,7 @@ async function fixture(work) {
     await work({
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`,
         EXEC_LOCAL_SIGNING_IDENTITY: '', EXEC_ISOLATED_QA: '',
-        QA_STAGE: path.join(root, 'stage'), QA_ARGS: path.join(root, 'args'),
+        QA_STEPS: path.join(root, 'steps'), QA_STAGE: path.join(root, 'stage'), QA_ARGS: path.join(root, 'args'),
         QA_PID: path.join(root, 'pid'), QA_RUNNER: path.join(root, 'runner'),
         QA_IDENTITY: path.join(root, 'identity') },
     });
@@ -98,5 +98,25 @@ test('an explicitly configured signing identity remains authoritative', async ()
       EXEC_LOCAL_SIGNING_IDENTITY: 'Configured development certificate',
       QA_SIGNING_IDENTITIES: 'missing' } });
     assert.equal(await readFile(env.QA_IDENTITY, 'utf8'), 'Configured development certificate');
+  });
+});
+
+
+test('every native reload refreshes Studio before the app enters its readiness window', async () => {
+  await fixture(async ({ env }) => {
+    await execute(runner, ['run'], { env });
+    const steps = (await readFile(env.QA_STEPS, 'utf8')).trim().split('\n');
+    assert.equal(steps.length, 2);
+    assert.match(steps[0], /build-execd-sidecars\.mjs --host$/);
+    assert.match(steps[1], /packages\/studio\/packages\/host\/scripts\/bundle\.mjs$/);
+  });
+});
+
+test('a failed Studio preparation never reloads native code with stale assets', async () => {
+  await fixture(async ({ env }) => {
+    await assert.rejects(execute(runner, ['run'], {
+      env: { ...env, QA_STUDIO_STAGE_EXIT: '9' },
+    }), { code: 9 });
+    await assert.rejects(readFile(env.QA_ARGS), { code: 'ENOENT' });
   });
 });

@@ -127,6 +127,9 @@ jobs:
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
 
+      - name: Prepare Studio runtime before native readiness tests
+        run: npm --prefix ../../../packages/studio run bundle:host
+
       - name: Run host, daemon, and memory crate tests
         run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness
 

@@ -10,9 +10,12 @@ use exec_domain::reliability::ServiceError;
 pub(crate) mod image_io;
 #[cfg(target_os = "macos")]
 pub(crate) use image_io::{
-    clipboard_file_paths, clipboard_png_for_import, downscale_reference, inspect, prepare_import,
+    clipboard_file_paths, clipboard_png_for_import, downscale_reference, inspect,
     prepare_import_cancellable, TRANSCODE_PERMITS,
 };
+
+#[cfg(all(test, target_os = "macos"))]
+use image_io::prepare_import;
 
 use super::media_registry::{MAX_FILE_MIB, MAX_IMAGE_MP};
 
@@ -120,7 +123,12 @@ fn has_isobmff_image_brand(bytes: &[u8]) -> bool {
     if is_image_brand(&bytes[8..12]) {
         return true;
     }
-    end >= 20 && bytes[16..end].chunks_exact(4).any(is_image_brand)
+    end >= 20
+        && bytes[16..end]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|chunk| is_image_brand(chunk))
 }
 
 /// Rejects non-image containers in O(1) from a small header prefix before reading up to 100 MiB.
@@ -146,10 +154,6 @@ pub(crate) static TRANSCODE_PERMITS: tokio::sync::Semaphore = tokio::sync::Semap
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn inspect(_bytes: &[u8]) -> Result<Raster, ServiceError> {
     Err(super::host::errors::unavailable())
-}
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn prepare_import(_bytes: &[u8]) -> Result<Cow<'_, [u8]>, RasterError> {
-    Err(RasterError::UnreadableFile)
 }
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn prepare_import_cancellable(

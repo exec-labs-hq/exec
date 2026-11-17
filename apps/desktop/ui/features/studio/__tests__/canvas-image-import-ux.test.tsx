@@ -36,7 +36,7 @@ test("formatImportToast formats 100 MB, 64 MP, unsupported format, and strips un
   expect(formatMegabytes(142 * 1024 * 1024)).toBe("142 MB");
 
   expect(safeFileName("../secret/IMG_0001.HEIC")).toBeNull();
-  expect(safeFileName("/Users/alice/IMG_0001.HEIC")).toBeNull();
+  expect(safeFileName("/fixture/private-person/IMG_0001.HEIC")).toBeNull();
   expect(safeFileName("..")).toBeNull();
   expect(safeFileName("IMG_0001\n.HEIC")).toBeNull();
   expect(safeFileName("IMG\u202Egpj.exe")).toBeNull();
@@ -111,7 +111,7 @@ test("formatImportToast formats 100 MB, 64 MP, unsupported format, and strips un
     state: "failed",
     error: {
       code: "file_too_large",
-      message: "/Users/alice/secret",
+      message: "/fixture/private-person/secret",
       retryable: false,
       details: { code: "file_too_large", fileName: "../secret.png", bytes: 110 * 1024 * 1024 },
     },
@@ -243,7 +243,7 @@ test("CanvasFileStatus renders structured 100 MB toast when Replace image fails 
     state: "failed",
     error: {
       code: "file_too_large",
-      message: "/Users/alice/raw.png",
+      message: "/fixture/private-person/raw.png",
       retryable: false,
       details: { code: "file_too_large", fileName: "replacement.png", bytes: 135 * 1024 * 1024 },
     },
@@ -267,7 +267,7 @@ test("CanvasFileStatus renders structured 100 MB toast when Replace image fails 
   expect(alert.textContent).toContain("Can't replace image");
   expect(alert.textContent).toContain("Max 100 MB");
   expect(alert.textContent).toContain('"replacement.png" is 135 MB');
-  expect(alert.textContent).not.toContain("/Users/alice");
+  expect(alert.textContent).not.toContain("/fixture/private-person");
 });
 
 test("snapshotMediaRecord admits up to 100 MiB and 64 MP and rejects beyond either ceiling", () => {

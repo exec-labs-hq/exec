@@ -65,7 +65,7 @@ pub enum PtyLaunch {
         program: PathBuf,
         args: Vec<String>,
         extra_env: Vec<(String, String)>,
-        tool_grant: Option<TerminalToolGrant>,
+        tool_grant: Option<Box<TerminalToolGrant>>,
         trusted_harness: Option<String>,
     },
 }
@@ -106,14 +106,14 @@ impl PtyLaunch {
             if let Some(token) = token {
                 extra_env.push(("EXEC_MCP_TOKEN".into(), token));
             }
-            *tool_grant = Some(grant);
+            *tool_grant = Some(Box::new(grant));
         }
         self
     }
 
     pub(super) fn take_tool_grant(&mut self) -> Option<TerminalToolGrant> {
         match self {
-            Self::Agent { tool_grant, .. } => tool_grant.take(),
+            Self::Agent { tool_grant, .. } => tool_grant.take().map(|grant| *grant),
             Self::Shell => None,
         }
     }

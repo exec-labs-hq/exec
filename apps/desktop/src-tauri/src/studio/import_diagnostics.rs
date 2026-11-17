@@ -34,7 +34,7 @@ pub(crate) struct ImportIssue {
 
 pub(crate) struct ImportFailure {
     pub(crate) error: ServiceError,
-    pub(crate) details: Option<Value>,
+    pub(crate) details: Option<Box<Value>>,
 }
 
 impl From<ServiceError> for ImportFailure {
@@ -48,7 +48,7 @@ impl From<ServiceError> for ImportFailure {
 
 impl From<ImportFailure> for (ServiceError, Option<Value>) {
     fn from(failure: ImportFailure) -> Self {
-        (failure.error, failure.details)
+        (failure.error, failure.details.map(|details| *details))
     }
 }
 
@@ -94,7 +94,7 @@ impl ImportIssue {
                 format!("You can import up to {MAX_IMPORT_FILES} images at once."),
                 false,
             ),
-            details: serde_json::to_value(issue).ok(),
+            details: serde_json::to_value(issue).ok().map(Box::new),
         }
     }
 }
@@ -109,7 +109,7 @@ pub(crate) fn batch_failure(first_error: RasterError, issues: &[ImportIssue]) ->
     }
     ImportFailure {
         error: first_error.into_service_error(),
-        details: serde_json::to_value(detail).ok(),
+        details: serde_json::to_value(detail).ok().map(Box::new),
     }
 }
 
@@ -211,3 +211,6 @@ pub(crate) fn read_selected_for_import(path: &Path) -> Result<Vec<u8>, RasterErr
         }
     })
 }
+
+#[cfg(test)]
+mod tests;

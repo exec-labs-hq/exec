@@ -45,3 +45,17 @@ test('Copilot HTTP descriptors also avoid a saved exec server with the same name
   assert.match(server?.name ?? '', /^exec_[a-f0-9]{24}$/);
   assert.equal(server?.token, request.mcpToken);
 });
+
+for (const harnessId of ['antigravity_cli', 'copilot']) {
+  test(`${harnessId} retains conversation identity on resume while refreshing credentials`, () => {
+    const first = execMcpForSession(request, harnessId, env)!;
+    const resumed = execMcpForSession({
+      ...request, mcpToken: 'FreshConversationCapability_456',
+    }, harnessId, env)!;
+    assert.equal(resumed.name, first.name);
+    assert.equal(resumed.token, 'FreshConversationCapability_456');
+    assert.notEqual(resumed.token, first.token);
+    assert.equal(acpMcpServers(resumed)[0]?.env.find(row => row.name === 'EXEC_MCP_TOKEN')?.value,
+      resumed.token);
+  });
+}

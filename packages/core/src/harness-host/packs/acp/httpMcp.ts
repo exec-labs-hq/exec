@@ -157,4 +157,3 @@ class HttpMcpOwner {
     } finally { this.requests -= 1; }
   }
 }
-
