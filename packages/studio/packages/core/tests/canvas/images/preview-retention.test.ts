@@ -71,7 +71,7 @@ test('declared decoded pixels bound concurrent decodes while a lone large image 
 })
 
 test('active encoded source bytes bound concurrent decodes', async () => {
-  const graph = graphWith([60 * MB, 60 * MB])
+  const graph = graphWith([120 * MB, 120 * MB])
   const { decoder, pending, peak } = pendingDecoder()
   const cache = new ImagePreviewCache(() => undefined)
   cache.setDecoder(decoder)
@@ -89,7 +89,7 @@ test('active encoded source bytes bound concurrent decodes', async () => {
 })
 
 test('held source bytes refuse new admission until a decode settles, then repaint', async () => {
-  const graph = graphWith([60 * MB, 60 * MB, 60 * MB])
+  const graph = graphWith([120 * MB, 120 * MB, 120 * MB])
   const { decoder, pending } = pendingDecoder()
   let ready = 0
   const cache = new ImagePreviewCache(() => {
@@ -106,7 +106,7 @@ test('held source bytes refuse new admission until a decode settles, then repain
   pending.shift()?.()
   await tick()
   expect(ready).toBeGreaterThan(before)
-  // h1 now runs; the re-admitted h2 is held (120 MB) but waits on the active byte budget.
+  // h1 now runs; the re-admitted h2 is held (240 MB) but waits on the active byte budget.
   cache.get(graph, 'h2', 128)
   await tick()
   expect(pending.length).toBe(1)

@@ -20,13 +20,25 @@ mod browser_mcp_config;
 #[cfg(test)]
 mod browser_mcp_config_tests;
 mod browser_mcp_fs;
+mod droid_process;
 mod events;
+#[cfg(unix)]
+mod hermes_mcp;
 mod launch;
+mod legacy_native_mcp;
 mod manager;
+mod native_mcp_launch;
+mod opencode_mcp;
 pub mod operations;
+#[cfg(unix)]
+mod prime_mcp;
 mod process;
+mod process_identity;
 mod spawn;
 mod terminal_agent_observer;
+mod tool_grants;
+mod vibe_mcp;
+pub use tool_grants::{TerminalToolGrant, TerminalToolGrants, TerminalToolScope};
 mod user_mcp;
 mod validation;
 pub use user_mcp::TerminalUserMcp;

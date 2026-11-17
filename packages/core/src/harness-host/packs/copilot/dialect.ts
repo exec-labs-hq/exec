@@ -54,6 +54,7 @@ function normalizeCopilotToolUpdate(update: acp.ToolCallUpdate): acp.ToolCallUpd
 }
 
 export const COPILOT_ACP_DIALECT: AcpDialect = {
+  requiresHttpMcp: true,
   scrubEnvKeys: ['COPILOT_ALLOW_ALL'],
   withheldCommands: ['allow-all', 'permissions', 'autopilot'],
   launchesWithModel: true,

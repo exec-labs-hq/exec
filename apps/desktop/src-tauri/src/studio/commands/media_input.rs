@@ -16,6 +16,8 @@ pub(super) struct MediaImportArgs {
     pub(super) drop_token: Option<String>,
     pub(super) at: Option<Point>,
     pub(super) replace: Option<Replacement>,
+    #[serde(default)]
+    pub(super) fill_node_id: Option<String>,
 }
 
 pub(super) fn decode(body: &InvokeBody) -> Result<MediaImportArgs, ServiceError> {
@@ -45,6 +47,16 @@ mod tests {
         assert!(input.drop_token.is_none());
         assert!(input.at.is_none());
         assert!(input.replace.is_none());
+        assert!(input.fill_node_id.is_none());
+
+        let fill = decode(&InvokeBody::Json(json!({
+            "project_id": "project",
+            "client_id": "client",
+            "source": "dialog",
+            "fill_node_id": "12:4"
+        })))
+        .unwrap();
+        assert_eq!(fill.fill_node_id.as_deref(), Some("12:4"));
     }
 
     #[test]

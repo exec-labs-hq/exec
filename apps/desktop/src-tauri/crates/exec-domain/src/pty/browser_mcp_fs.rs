@@ -1,4 +1,4 @@
-//! Unix descriptor operations for the Cursor project configuration.
+//! Unix descriptor operations for agent project configurations.
 
 #[cfg(unix)]
 mod imp {
@@ -23,9 +23,17 @@ mod imp {
     }
 
     impl Directory {
+        pub(crate) fn open_worktree(worktree: &Path) -> io::Result<Self> {
+            Self::open_path(worktree)
+        }
         pub(crate) fn open_cursor(worktree: &Path) -> io::Result<Self> {
             let root = Self::open_path(worktree)?;
             root.child(".cursor", true)
+        }
+
+        pub(crate) fn open_droid(worktree: &Path) -> io::Result<Self> {
+            let root = Self::open_path(worktree)?;
+            root.child(".factory", true)
         }
 
         pub(crate) fn try_lock(&self) -> io::Result<()> {
@@ -111,7 +119,7 @@ mod imp {
         pub(crate) fn replace(&self, temporary: &Temporary, destination: &str) -> io::Result<()> {
             let destination = component(destination)?;
             // `renameat` changes directory entries relative to this pinned
-            // `.cursor` descriptor. It never resolves a swapped parent path.
+            // configuration descriptor. It never resolves a swapped parent path.
             if unsafe {
                 libc::renameat(
                     self.0.as_raw_fd(),
@@ -157,7 +165,7 @@ mod imp {
             Ok(Self(unsafe { OwnedFd::from_raw_fd(descriptor) }))
         }
 
-        fn child(&self, name: &str, create: bool) -> io::Result<Self> {
+        pub(crate) fn child(&self, name: &str, create: bool) -> io::Result<Self> {
             let name = component(name)?;
             let descriptor = unsafe {
                 libc::openat(
@@ -210,10 +218,19 @@ mod imp {
     }
 
     impl Directory {
+        pub(crate) fn open_worktree(_worktree: &Path) -> io::Result<Self> {
+            Err(io::Error::other("unavailable"))
+        }
         pub(crate) fn open_cursor(_worktree: &Path) -> io::Result<Self> {
             Err(io::Error::other(
                 "descriptor-safe configuration is unavailable",
             ))
+        }
+        pub(crate) fn open_droid(worktree: &Path) -> io::Result<Self> {
+            Self::open_cursor(worktree)
+        }
+        pub(crate) fn child(&self, _name: &str, _create: bool) -> io::Result<Self> {
+            Err(io::Error::other("unavailable"))
         }
         pub(crate) fn try_lock(&self) -> io::Result<()> {
             Err(io::Error::other("unavailable"))

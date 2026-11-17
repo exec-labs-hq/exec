@@ -21,6 +21,8 @@ test('REV-026 unexpected physical child exit removes its config overlay exactly 
     });
   `);
   let cleanups = 0;
+  let notifyCleanup!: () => void;
+  const cleaned = new Promise<void>((resolve) => { notifyCleanup = resolve; });
   const connection = await openAcpConnection({
     command: process.execPath, args: [script], logTag: 'overlay-review',
     request: { ...reviewRequest, worktreePath: temp }, exitRequired: false,
@@ -29,12 +31,12 @@ test('REV-026 unexpected physical child exit removes its config overlay exactly 
     },
     dialect: { resolveChildEnvironment: () => {
       writeFileSync(overlay, 'agent: {}');
-      return { cleanup: () => { cleanups += 1; rmSync(overlay, { force: true }); } };
+      return { cleanup: () => { cleanups += 1; rmSync(overlay, { force: true }); notifyCleanup(); } };
     } },
   });
   try {
     assert.equal(existsSync(overlay), true);
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await cleaned;
     assert.equal(existsSync(overlay), false, 'crashed child left its session overlay');
     assert.equal(cleanups, 1);
     await connection.close();
@@ -78,19 +80,21 @@ test('REV-026 SDK EOF closes a still-live child before removing its config overl
   `);
   let notifyClosed!: () => void;
   const closed = new Promise<void>((resolve) => { notifyClosed = resolve; });
+  let notifyCleanup!: () => void;
+  const cleaned = new Promise<void>((resolve) => { notifyCleanup = resolve; });
   const connection = await openAcpConnection({ command: process.execPath, args: [script], logTag: 'eof-review',
     request: { ...reviewRequest, worktreePath: temp }, exitRequired: false,
     callbacks: { onClosed: notifyClosed, onSessionUpdate: () => undefined,
       onPermissionRequest: async () => ({ outcome: { outcome: 'cancelled' } }),
     }, dialect: { resolveChildEnvironment: () => {
       writeFileSync(overlay, 'agent: {}');
-      return { cleanup: () => rmSync(overlay, { force: true }) };
+      return { cleanup: () => { rmSync(overlay, { force: true }); notifyCleanup(); } };
     } },
   });
   try {
     await closed;
     assert.equal(existsSync(overlay), true, 'SDK EOF is not proof of physical exit');
-    await new Promise((resolve) => setTimeout(resolve, 550));
+    await cleaned;
     assert.equal(existsSync(overlay), false, 'EOF child was not physically closed');
   } finally { await connection.close(); rmSync(temp, { recursive: true, force: true }); }
 });

@@ -5,6 +5,7 @@ import type {
 import type { CanvasPreset } from "@exec-studio/core/exec-frame-presets";
 import type { Rect } from "@exec-studio/scene-graph/primitives";
 import type { CanvasWorkspaceTab } from "../../../entities/workspace-tab/model/types.js";
+import type { CanvasImportToastData } from "./import-notice.js";
 import type { StudioProjectView } from "./project-view.js";
 export type { CanvasPreset } from "@exec-studio/core/exec-frame-presets";
 export type CanvasPromptIntent =
@@ -37,10 +38,14 @@ export interface CanvasChromeProps {
   onDismissPresets: () => void;
   onCreatePreset: (preset: CanvasPreset) => void;
   onImport: () => Promise<void>;
+  onImportAt?: (at: { x: number; y: number }) => Promise<void>;
+  onAddImageFill?: (nodeId: string) => Promise<void>;
   /** Rejects when nothing could be copied; a copy with nothing selected resolves without touching the pasteboard. */
   onCopySelection: () => Promise<void>;
   onPasteAt: (at?: { x: number; y: number }) => Promise<void>;
   importError?: string | null;
+  importToast?: CanvasImportToastData | null;
+  onDismissImportToast?: () => void;
   onSettle: () => Promise<void>;
   onFocusPrompt?: (intent: CanvasPromptIntent) => void;
   /** Fills the prompt box with starter text. */

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { CanvasToolbar } from "../components/chrome/CanvasToolbar.js";
+import { IMPORT_FAILED } from "../model/import-notice.js";
 import { byLabel, click, createFixture, render, type Fixture } from "./support/inspector-fixture.js";
 
 let fixture: Fixture;
@@ -32,13 +33,13 @@ test("the import button starts the native import and a refusal shows fixed copy"
   await mount({ onImport });
   await click(byLabel(fixture, "Import image (I)"));
   expect(onImport).toHaveBeenCalledTimes(1);
-  expect(fixture.container.textContent).toContain("This image can't be added. Use PNG, JPG, WEBP, or GIF under 50 MB.");
+  expect(fixture.container.textContent).toContain(IMPORT_FAILED);
   expect(fixture.container.textContent).not.toContain("/private");
 });
 
 test("a terminal native import failure is shown without a click error", async () => {
   fixture = createFixture();
-  await mount({ importError: "This image can't be added. Use PNG, JPG, WEBP, or GIF under 50 MB." });
+  await mount({ importError: IMPORT_FAILED });
   expect(fixture.container.textContent).toContain("can't be added");
 });
 

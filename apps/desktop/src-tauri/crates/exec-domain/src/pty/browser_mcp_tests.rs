@@ -57,7 +57,7 @@ fn agent_detection_recognizes_all_curated_terminal_agents() {
         ("grok", Some(TerminalAgentKind::GrokBuild)),
         ("agy", Some(TerminalAgentKind::Antigravity)),
         ("antigravity", Some(TerminalAgentKind::Antigravity)),
-        ("droid", None),
+        ("droid", Some(TerminalAgentKind::Droid)),
         ("hermes", Some(TerminalAgentKind::Hermes)),
         ("prime-agent", Some(TerminalAgentKind::PrimeAgent)),
         ("kimi", Some(TerminalAgentKind::KimiCode)),
@@ -70,4 +70,17 @@ fn agent_detection_recognizes_all_curated_terminal_agents() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn native_provider_identity_survives_executable_overrides() {
+    use super::agent_for_launch;
+    assert_eq!(
+        agent_for_launch(std::path::Path::new("/bin/vendor-release"), Some("droid")),
+        Some(TerminalAgentKind::Droid)
+    );
+    assert_eq!(
+        agent_for_launch(std::path::Path::new("/bin/droid"), Some("unknown")),
+        None
+    );
 }

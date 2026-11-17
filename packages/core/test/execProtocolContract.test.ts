@@ -29,11 +29,14 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 400);
-  assert.equal(inventory.core_command_count, 235);
+  assert.equal(inventory.command_count, 401);
+  assert.equal(inventory.core_command_count, 236);
   assert.equal(inventory.shell_command_count, 165);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 235);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 236);
+  assert.deepEqual(inventory.commands.find((command) => command.name === 'harness_install_agent'), {
+    name: 'harness_install_agent', scope: 'core', lane: 'unary', area: 'harness',
+  });
   for (const name of ['orchestration_messages_list', 'orchestration_send', 'orchestration_children_page',
     'orchestration_save_adhoc_as_role', 'orchestration_raise_run_budget',
     'orchestration_thread_sessions', 'orchestration_thread_session_seen',
@@ -79,7 +82,7 @@ test('the derived command inventory matches the authored operations contract', a
     assert.ok(studio.some((command) => command.name === name), `${name} requires native shell ownership`);
   }
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 24);
-  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 41);
+  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 42);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'document_harness_session_respond'), {
     name: 'document_harness_session_respond', scope: 'core', lane: 'stream', area: 'harness',
   });

@@ -5,6 +5,18 @@ use serde::Deserialize;
 use super::super::support::{decode, to_json};
 use crate::services::Services;
 
+pub(super) fn install_agent(
+    services: &Services,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    let args: InstallAgentArgs = decode(payload)?;
+    to_json(
+        &services
+            .runtime
+            .block_on(operations::install::harness_install_agent(args.harness_id))?,
+    )
+}
+
 pub(super) fn set_api_key(
     services: &Services,
     user_id: String,
@@ -103,6 +115,12 @@ struct ApiKeyArgs {
     harness_id: String,
     target_id: String,
     api_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct InstallAgentArgs {
+    harness_id: String,
 }
 
 #[derive(Deserialize)]

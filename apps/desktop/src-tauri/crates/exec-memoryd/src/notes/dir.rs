@@ -161,7 +161,10 @@ impl Dir {
             if m.uid() != unsafe { libc::geteuid() } {
                 return Err(NoteError::Invalid("private file owner mismatch".into()));
             }
-            chmod(&file, 0o600)?;
+            // Reads must not rewrite already-correct metadata for every catalog entry.
+            if m.mode() & 0o7777 != 0o600 {
+                chmod(&file, 0o600)?;
+            }
         }
         let mut bytes = vec![];
         Read::by_ref(&mut file)

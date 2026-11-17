@@ -3,6 +3,30 @@ use serde_json::json;
 use super::descriptors;
 
 #[test]
+fn canvas_open_exposes_nested_argument_types_at_the_schema_root() {
+    let schema = descriptors()
+        .into_iter()
+        .find(|tool| tool.name == "canvas_open")
+        .unwrap()
+        .input_schema;
+    // Muse serialized `create` as text when its type appeared only inside oneOf.
+    assert_eq!(schema["properties"]["canvas"]["type"], json!("string"));
+    let create = &schema["properties"]["create"];
+    assert_eq!(create["type"], json!("object"));
+    assert_eq!(create["properties"]["title"]["type"], json!("string"));
+    assert_eq!(create["properties"]["worktree"]["type"], json!("string"));
+    assert_eq!(create["required"], json!(["title"]));
+    assert_eq!(create["additionalProperties"], json!(false));
+    assert_eq!(schema["additionalProperties"], json!(false));
+    assert_eq!(schema["required"], json!([]));
+    // Both/neither still fail; exposing the types must not loosen the contract.
+    assert_eq!(
+        schema["oneOf"],
+        json!([{"required":["canvas"]},{"required":["create"]}])
+    );
+}
+
+#[test]
 fn layout_catalog_accepts_either_layout_or_child_fields() {
     let descriptor = descriptors()
         .into_iter()

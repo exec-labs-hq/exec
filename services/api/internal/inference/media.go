@@ -66,6 +66,8 @@ type ImagePrice struct {
 	Unit         string            `json:"unit"`
 	ByResolution map[string]string `json:"by_resolution"`
 	Estimate     string            `json:"estimate"`
+	RateUSD      string            `json:"rate_usd,omitempty"`
+	RateUnit     string            `json:"rate_unit,omitempty"`
 }
 
 type ImageModel struct {

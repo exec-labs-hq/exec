@@ -166,6 +166,16 @@ heavy() {
 
 acquire_lock
 
+# Native readiness has the same four-second budget as the app. Compilation and
+# asset staging are prerequisites, never work performed by the spawned runtime.
+if selected tauri-test || selected reliability-faults; then
+  echo "agent-verify: preparing Studio runtime"
+  if ! node scripts/dev/run-bounded.mjs --timeout-ms 60000 -- node packages/studio/packages/host/scripts/bundle.mjs; then
+    echo "agent-verify: Studio runtime preparation failed"
+    exit 1
+  fi
+fi
+
 # Longest chain first, so its heavy gates get the first slots.
 # The three Rust host checks are independent, so they run as separate gates. Cargo holds the
 # target-directory lock only while compiling, never while test binaries run, so Clippy compiles
@@ -189,7 +199,7 @@ gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
 gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs
 gate qa-window-labels   env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/qa/test_window_labels.py
-gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/qa/start-release-qa.test.mjs
+gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/qa/start-release-qa.test.mjs
 gate studio-lint        npm --prefix packages/studio run lint
 gate studio-typecheck   npm --prefix packages/studio run typecheck
 gate studio-test        heavy npm --prefix packages/studio test

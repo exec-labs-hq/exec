@@ -48,7 +48,7 @@ export async function screenshot(
       scale,
       format: "PNG",
     });
-    if (!bytes || bytes.length > 50 * 1024 * 1024)
+    if (!bytes || bytes.length > 100 * 1024 * 1024)
       throw new Error("Canvas image is too large");
     const png = Buffer.from(bytes).toString("base64");
     if (options.scale !== undefined || png.length <= 640 * 1024)

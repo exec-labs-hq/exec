@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { CreateSessionRequest } from '../adapter.js';
 import { customMcpForSession } from './customMcpConfig.js';
 import { canvasMcpServer } from './canvasMcpServer.js';
@@ -15,7 +16,14 @@ export function execMcpForSession(
   customMcpForSession(request, harnessId);
   if (request.sessionMode === 'tool_free_output') return null;
   const options = { workspacePath: request.worktreePath, harnessId, token: request.mcpToken };
-  return request.sessionMode === 'canvas_scoped'
-    ? canvasMcpServer(request.sessionId, { ...options, token: request.mcpToken ?? '' }, env)
-    : execMcpFromEnv(env, options);
+  if (request.sessionMode === 'canvas_scoped') {
+    return canvasMcpServer(request.sessionId, { ...options, token: request.mcpToken ?? '' }, env);
+  }
+  const server = execMcpFromEnv(env, options);
+  // These vendors prefer or protect a saved `exec` server over this session's descriptor.
+  if (server && (harnessId === 'antigravity_cli' || harnessId === 'copilot')) {
+    const identity = createHash('sha256').update(request.sessionId).digest('hex').slice(0, 24);
+    return { ...server, name: `exec_${identity}` };
+  }
+  return server;
 }

@@ -13,6 +13,7 @@ import { CanvasPaneStatus } from "./CanvasPaneStatus.js";
 import { CanvasTitle } from "./CanvasTitle.js";
 import { CanvasContextMenu } from "./CanvasContextMenu.js";
 import { CanvasFileStatus } from "./CanvasFileStatus.js";
+import { CanvasImportToast } from "./CanvasImportToast.js";
 import { ExportScope } from "../../runtime/export-scope.js";
 import { ChromeButton } from "./ChromeButton.js";
 import { CHROME_BAR } from "./chrome-bar.js";
@@ -145,7 +146,8 @@ function CanvasChromeBody(props: CanvasChromeProps) {
           </div>
         </>
       )}
-      <CanvasFileStatus />
+      <CanvasImportToast toast={props.importToast ?? null} onDismiss={props.onDismissImportToast} />
+      <CanvasFileStatus offset={Boolean(props.importToast)} />
       {props.view.saveError && (
         <p
           role="alert"

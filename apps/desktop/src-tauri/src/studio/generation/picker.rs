@@ -111,17 +111,20 @@ fn account_failure(error: &ServiceError) -> bool {
     )
 }
 
-/// Fresh copy, else a new read (cached and kept as last-good), else the last-good copy when the
-/// read fails for a reason other than the account. `fetch` is only awaited when needed.
-pub(crate) async fn resolve(
+/// Fresh copy (unless `force_refresh` is set), else a new read (cached and kept as last-good),
+/// else the last-good copy when the read fails for a reason other than the account.
+pub(crate) async fn resolve_with_refresh(
     cache: &PickerCache,
     last: &LastGood,
     user: &str,
     now: Instant,
+    force_refresh: bool,
     fetch: impl Future<Output = Result<Value, ServiceError>>,
 ) -> Result<Value, ServiceError> {
-    if let Some(raw) = cache.fresh(user, now) {
-        return Ok(raw);
+    if !force_refresh {
+        if let Some(raw) = cache.fresh(user, now) {
+            return Ok(raw);
+        }
     }
     match fetch.await {
         Ok(raw) => {
@@ -134,11 +137,32 @@ pub(crate) async fn resolve(
     }
 }
 
+#[cfg(test)]
+pub(crate) async fn resolve(
+    cache: &PickerCache,
+    last: &LastGood,
+    user: &str,
+    now: Instant,
+    fetch: impl Future<Output = Result<Value, ServiceError>>,
+) -> Result<Value, ServiceError> {
+    resolve_with_refresh(cache, last, user, now, false, fetch).await
+}
+
 /// The picker's catalog for the verified user. `epoch` fences the account like every scoped read.
 pub(crate) async fn catalog_for_picker(
     state: &std::sync::Arc<crate::studio::state::StudioState>,
     epoch: u64,
     deadline: crate::studio::deadline::Deadline,
+) -> Result<Value, ServiceError> {
+    catalog_for_picker_refresh(state, epoch, deadline, false).await
+}
+
+/// Like `catalog_for_picker`, bypassing the 10-minute in-memory cache when `force_refresh` is true.
+pub(crate) async fn catalog_for_picker_refresh(
+    state: &std::sync::Arc<crate::studio::state::StudioState>,
+    epoch: u64,
+    deadline: crate::studio::deadline::Deadline,
+    force_refresh: bool,
 ) -> Result<Value, ServiceError> {
     use tauri::Manager;
     let user = state
@@ -154,11 +178,12 @@ pub(crate) async fn catalog_for_picker(
         .join("studio/image-models");
     let last = LastGood { directory };
     let fetch = async { Ok(catalog::load(state, epoch, deadline).await?.raw) };
-    resolve(
+    resolve_with_refresh(
         &state.generations.picker,
         &last,
         &user,
         Instant::now(),
+        force_refresh,
         fetch,
     )
     .await

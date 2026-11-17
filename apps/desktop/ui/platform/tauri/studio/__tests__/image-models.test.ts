@@ -73,6 +73,8 @@ test.each([
   ['models missing', { updated_at: 'x', default: '' }],
   ['a model without a ref', { ...wire(), models: [{ ...wire().models[0], ref: '' }] }],
   ['a price that is not a decimal string', { ...wire(), models: [{ ...wire().models[0], price: { unit: 'image', by_resolution: { '1K': 0.1 }, estimate: 'exact' } }] }],
+  ['a non-string rate_usd', { ...wire(), models: [{ ...wire().models[0], price: { unit: 'image', by_resolution: {}, estimate: 'unavailable', rate_usd: 0.03 } }] }],
+  ['a non-string rate_unit', { ...wire(), models: [{ ...wire().models[0], price: { unit: 'image', by_resolution: {}, estimate: 'unavailable', rate_usd: '0.03', rate_unit: 42 } }] }],
   ['an unknown estimate', { ...wire(), models: [{ ...wire().models[0], price: { unit: 'image', by_resolution: {}, estimate: 'maybe' } }] }],
   ['a parameter of an unknown type', { ...wire(), models: [{ ...wire().models[0], params: { resolution: { type: 'blob' } } }] }],
   ['a missing price', { ...wire(), models: [{ ...wire().models[0], price: null }] }],
@@ -88,6 +90,10 @@ test('studioImageModels calls the one finite command with no arguments and retur
   const catalog = await studioImageModels();
   expect(native.invoke.mock.calls.map(([command, args]) => [command, args])).toEqual([['studio_image_models', {}]]);
   expect(catalog.models.map((model) => model.name)).toEqual(['Alpha One', 'Beta']);
+
+  native.invoke.mockResolvedValueOnce(wire());
+  await studioImageModels({ refresh: true });
+  expect(native.invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(['studio_image_models', { refresh: true }]);
 });
 
 test('the browser preview refuses with the existing unavailable copy and calls nothing', async () => {
@@ -107,4 +113,20 @@ test('a model the server cannot price is listed with no price instead of refusin
   const wrong = wire();
   wrong.models[1]!.price = { unit: 'image', by_resolution: {}, estimate: 'free' } as never;
   expect(() => parseImageCatalog(wrong)).toThrow("Couldn't load image models");
+});
+
+test('parses optional upstream rate_usd and rate_unit including when per-image estimate is unavailable', async () => {
+  const { parseImageCatalog } = await import('../image-models.js');
+  const input = wire();
+  input.models[0]!.price = {
+    unit: 'image', by_resolution: {}, estimate: 'unavailable', rate_usd: '0.03', rate_unit: 'megapixel',
+  } as never;
+  input.models[1]!.price = {
+    unit: 'image', by_resolution: {}, estimate: 'unavailable', rate_usd: '', rate_unit: '',
+  } as never;
+  const parsed = parseImageCatalog(input).models;
+  expect(parsed[0]!.rateUsd).toBe('0.03');
+  expect(parsed[0]!.rateUnit).toBe('megapixel');
+  expect('rateUsd' in parsed[1]!).toBe(false);
+  expect('rateUnit' in parsed[1]!).toBe(false);
 });

@@ -12,11 +12,14 @@ const http = require('node:http');
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
 const expected = 'Basic ' + Buffer.from('exec:' + process.env.OPENCODE_SERVER_PASSWORD).toString('base64');
 process.on('SIGTERM', () => {});
-http.createServer((request, response) => {
+const server = http.createServer((request, response) => {
   if (request.headers.authorization !== expected) { response.writeHead(401); response.end(); return; }
   response.setHeader('Content-Type', 'application/json');
   response.end(JSON.stringify({healthy:${JSON.stringify(healthy)}}));
-}).listen(port, '127.0.0.1');
+});
+server.listen(port, '127.0.0.1', () => {
+  process.stdout.write('opencode server listening on http://127.0.0.1:' + server.address().port + '\\n');
+});
 `, { flag: 'wx' });
   const children: Array<{ child: ChildProcess; stop: (signal: NodeJS.Signals) => boolean; exited: Promise<void> }> = [];
   const spawnFn: SpawnFn = (_command, args, options) => {

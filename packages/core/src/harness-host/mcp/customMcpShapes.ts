@@ -27,10 +27,14 @@ function codexServer(server: CustomMcpServer): JsonObject {
   return { url: server.url, http_headers: server.headers };
 }
 
-/** ACP agents must support stdio. Remote support requires future negotiated capabilities. */
-export function customAcpMcp(request: CreateSessionRequest, harnessId: string): acp.McpServerStdio[] {
+/** OpenCode V2 also negotiates HTTP descriptors; other ACP packs remain stdio-only. */
+export function customAcpMcp(request: CreateSessionRequest, harnessId: string): acp.McpServer[] {
   return customMcpForSession(request, harnessId).map((server) => {
-    if (server.type !== 'stdio') throw invalid();
+    if (server.type === 'http') {
+      if (harnessId !== 'opencode') throw invalid();
+      return { type: 'http', name: server.name, url: server.url,
+        headers: Object.entries(server.headers).map(([name, value]) => ({ name, value })) };
+    }
     return { name: server.name, command: server.command, args: server.args,
       env: Object.entries(server.env).map(([name, value]) => ({ name, value })) };
   });

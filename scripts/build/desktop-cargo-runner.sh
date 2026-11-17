@@ -22,6 +22,7 @@ if [[ "${1:-}" == "run" ]]; then
     export CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER="$signed_runner"
   fi
   node "$(dirname -- "$0")/build-execd-sidecars.mjs" --host
+  node "$(dirname -- "$0")/../../packages/studio/packages/host/scripts/bundle.mjs"
 fi
 
 # Keep Tauri in charge of the actual Cargo PID when it stops or reloads.

@@ -19,6 +19,7 @@ pub(crate) fn permits(principal: &Principal, tool: &ToolDescriptor) -> bool {
         }
         (Principal::LocalUser, None) => true,
         (Principal::LocalUser, Some(_)) => false,
+        (Principal::Terminal(_), scope) => scope.is_none(),
         (Principal::ExternalClient(scope), required) => {
             scope.policy.allows_tool(tool)
                 && match required {
@@ -71,6 +72,9 @@ pub(crate) fn authorized(
         // The daemon always installs an authority, which denies unpaired callers.
         Principal::LocalUser => authority.is_none_or(|owner| owner.permits_local_user()),
         Principal::Conversation(scope) => authority.is_some_and(|owner| owner.still_valid(scope)),
+        Principal::Terminal(scope) => {
+            authority.is_some_and(|owner| owner.still_valid_terminal(scope))
+        }
         Principal::Canvas(scope) => authority.is_some_and(|owner| owner.still_valid_canvas(scope)),
         Principal::ExternalClient(scope) => {
             authority.is_some_and(|owner| owner.still_valid_external(scope))

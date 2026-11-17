@@ -136,6 +136,11 @@ export class AcpClient {
     await withTimeout(this.connection.agent.request(acp.methods.agent.session.close, { sessionId }), this.requestTimeoutMs, 'The coding agent did not respond in time.');
   }
 
+  async deleteSession(sessionId: string): Promise<void> {
+    await withTimeout(this.connection.agent.request(acp.methods.agent.session.delete, { sessionId }),
+      Math.min(this.requestTimeoutMs, 5_000), 'The coding agent did not remove the private session in time.');
+  }
+
   async cancel(sessionId: string): Promise<void> {
     await this.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
   }

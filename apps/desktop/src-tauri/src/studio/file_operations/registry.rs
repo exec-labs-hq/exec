@@ -37,6 +37,8 @@ pub(crate) struct Failure {
     code: String,
     message: String,
     retryable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<Value>,
 }
 impl From<ServiceError> for Failure {
     fn from(error: ServiceError) -> Self {
@@ -44,6 +46,17 @@ impl From<ServiceError> for Failure {
             code: error.code,
             message: error.message,
             retryable: error.retryable,
+            details: None,
+        }
+    }
+}
+impl Failure {
+    pub(crate) fn with_details(error: ServiceError, details: Option<Value>) -> Self {
+        Self {
+            code: error.code,
+            message: error.message,
+            retryable: error.retryable,
+            details,
         }
     }
 }

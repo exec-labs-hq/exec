@@ -4,6 +4,10 @@ use crate::services::Services;
 use exec_domain::auth_session::AuthSessionPort;
 use exec_domain::pty::TerminalUserMcp;
 
+#[cfg(all(test, unix))]
+#[path = "pty_builtin_mcp_tests.rs"]
+mod builtin_tests;
+
 pub(super) fn capability(services: &Services, context: &RequestContext) -> Option<TerminalUserMcp> {
     if services
         .session
@@ -18,13 +22,25 @@ pub(super) fn capability(services: &Services, context: &RequestContext) -> Optio
     let accounts = services.accounts.clone();
     let principal = context.principal.clone();
     let subscriber = context.subscriber_id.clone();
-    Some(TerminalUserMcp::new(
-        services.harness.secrets.clone(),
-        move || {
+    let tool_accounts = accounts.clone();
+    let tool_lease = lease.clone();
+    let tool_session = session.clone();
+    let tool_principal = principal.clone();
+    Some(
+        TerminalUserMcp::new(services.harness.secrets.clone(), move || {
             session.principal_for(&subscriber).as_ref() == Some(&principal)
                 && accounts.validate(&lease).is_ok()
-        },
-    ))
+        })
+        .with_builtin_tools(
+            services.ptys.tool_grants(),
+            tool_lease.epoch,
+            services.mcp_command.clone(),
+            move || {
+                tool_accounts.validate(&tool_lease).is_ok()
+                    && tool_session.principal().as_ref() == Some(&tool_principal)
+            },
+        ),
+    )
 }
 
 #[cfg(test)]

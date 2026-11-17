@@ -95,6 +95,7 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
   host.registerHandler('harness_set_api_key', async () => inventory);
   host.registerHandler('harness_open_configuration', async () => undefined);
   host.registerHandler('harness_start_sign_in', async () => undefined);
+  host.registerHandler('harness_install_agent', async () => undefined);
   host.registerHandler('harness_verify_connection', async (args) => {
     const harnessId = String(args.harness_id ?? 'codex');
     const item = inventory.items.find((i) => i.harnessId === harnessId);

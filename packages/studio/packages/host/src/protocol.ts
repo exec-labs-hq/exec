@@ -16,19 +16,13 @@ import {
 } from "./schema";
 import { HostError } from "./errors";
 import { fontSet } from "./font-schema";
+import { MAX_MEDIA_PIXELS } from "./media-limits";
+import { figBase64, syncBase64 } from "./protocol-base64";
+import { CLIPBOARD_BYTES } from "./ops/clipboard-limits";
 const object = v.record(v.string(), v.unknown());
 const path = v.pipe(v.string(), v.minLength(1), v.maxLength(4096));
-const projectId = id,
-  clientId = id,
-  runId = id,
-  generationId = id;
+const [projectId, clientId, runId, generationId] = [id, id, id, id];
 const base = { projectId };
-const b64 = v.pipe(
-  v.string(),
-  v.maxLength(180 * 1024 * 1024),
-  v.check((value) => value.length % 4 === 0),
-  v.regex(/^[A-Za-z0-9+/]*={0,2}$/),
-);
 const args = {
   "project.create": v.strictObject({
     projectDir: path,
@@ -56,7 +50,7 @@ const args = {
     clientId,
     actor,
     readOnly: v.optional(v.boolean(), false),
-    stateVector: v.optional(b64),
+    stateVector: v.optional(syncBase64),
   }),
   "project.close": v.strictObject({ ...base, clientId }),
   "project.unload": v.strictObject({ ...base, discard: v.optional(v.boolean(), false), projectDir: v.optional(path) }),
@@ -67,9 +61,9 @@ const args = {
     ...base,
     clientId,
     edit,
-    stateVector: v.optional(b64),
+    stateVector: v.optional(syncBase64),
   }),
-  "sync.push": v.strictObject({ ...base, clientId, update: b64, origin }),
+  "sync.push": v.strictObject({ ...base, clientId, update: syncBase64, origin }),
   "sync.stateVector": v.strictObject(base),
   "viewport.report": v.strictObject({
     ...base, clientId, pageId: id, rect,
@@ -96,12 +90,12 @@ const args = {
   "undo.person": v.strictObject({
     ...base,
     clientId,
-    stateVector: v.optional(b64),
+    stateVector: v.optional(syncBase64),
   }),
   "redo.person": v.strictObject({
     ...base,
     clientId,
-    stateVector: v.optional(b64),
+    stateVector: v.optional(syncBase64),
   }),
   "tool.call": v.strictObject({
     ...base,
@@ -126,16 +120,22 @@ const args = {
     actor,
     runId: v.optional(id),
   }),
-  "media.register": v.strictObject({
-    ...base,
-    hash,
-    ext,
-    mime: text,
-    bytes,
-    width: dimension,
-    height: dimension,
-    source: v.picklist(["imported", "generated"]),
-  }),
+  "media.register": v.pipe(
+    v.strictObject({
+      ...base,
+      hash,
+      ext,
+      mime: text,
+      bytes,
+      width: dimension,
+      height: dimension,
+      source: v.picklist(["imported", "generated"]),
+    }),
+    v.check(
+      (value) => value.width * value.height <= MAX_MEDIA_PIXELS,
+      "Canvas image dimensions are invalid.",
+    ),
+  ),
   "media.place": v.strictObject({
     ...base,
     clientId,
@@ -152,6 +152,13 @@ const args = {
     expectedHash: hash,
     hash,
   }),
+  "media.fill": v.strictObject({
+    ...base,
+    clientId,
+    actor,
+    nodeId: id,
+    hash,
+  }),
   "media.missing": v.strictObject(base),
   "clipboard.copy": v.strictObject({
     ...base,
@@ -161,15 +168,15 @@ const args = {
   "clipboard.prepare": v.strictObject({
     ...base,
     clientId,
-    html: v.pipe(v.string(), v.minLength(1), v.maxLength(134217728)),
+    html: v.pipe(v.string(), v.minLength(1), v.maxLength(CLIPBOARD_BYTES)),
     at: v.optional(point),
   }),
   "clipboard.commit": v.strictObject({
     ...base,
     clientId,
     actor,
-    stateVector: v.optional(b64),
-    update: b64,
+    stateVector: v.optional(syncBase64),
+    update: syncBase64,
     nodeIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(10000)),
   }),
   "generation.begin": v.strictObject({
@@ -241,7 +248,7 @@ const args = {
     ...base,
     nodeIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(1000)),
   }),
-  "import.fig": v.strictObject({ ...base, fig: b64 }),
+  "import.fig": v.strictObject({ ...base, fig: figBase64 }),
   "fonts.set": fontSet,
 } as const;
 export type Op = keyof typeof args;

@@ -6,11 +6,14 @@
  * Harness Host process. The renderer never receives either value.
  */
 
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 
 import { allowlistedEnvironment, type SpawnFn } from './childProcessChannel.js';
 import { attachOpenCodeMcp } from './opencodeMcp.js';
+import { OpenCodeStartup, hasExited, waitForExit } from './opencodeProcess.js';
+import { OpenCodeTransportError, OpenCodeStartupCleanupError } from './opencodeErrors.js';
+export { OpenCodeTransportError, OpenCodeStartupCleanupError } from './opencodeErrors.js';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const DEFAULT_START_TIMEOUT_MS = 5_000;
@@ -132,13 +135,14 @@ export type FetchFn = typeof fetch;
 /**
  * A one-conversation OpenCode server.
  *
- * A fresh random high port is attempted each time. Basic authentication makes a
- * same-machine port race harmless, and bounded retries turn a collision into a
- * controlled start failure instead of an indefinite wait.
+ * The child binds its own available port and acknowledges it on stdout before
+ * any authenticated request. Each attempt owns one child through physical exit;
+ * startup, output buffering and retries are bounded.
  */
 export class OpenCodeServer implements OpenCodeConnection {
   private readonly child: ChildProcess;
-  private readonly client: OpenCodeHttpClient;
+  private client: OpenCodeHttpClient | undefined;
+  private readonly startup: OpenCodeStartup;
   private readonly logSink: (message: string) => void;
   private closed = false;
   private cleanupConfirmed = false;
@@ -148,12 +152,11 @@ export class OpenCodeServer implements OpenCodeConnection {
 
   private constructor(
     private readonly options: OpenCodeServerOptions,
-    port: number,
     password: string,
   ) {
     this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
     const spawnFn = options.spawnFn ?? spawn;
-    this.child = spawnFn(options.command, ['serve', '--hostname', LOOPBACK_HOST, '--port', String(port)], {
+    this.child = spawnFn(options.command, ['serve', '--hostname', LOOPBACK_HOST, '--port', '0'], {
       cwd: options.cwd,
       env: {
         ...allowlistedEnvironment(),
@@ -164,7 +167,7 @@ export class OpenCodeServer implements OpenCodeConnection {
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: false,
     });
-    this.client = new OpenCodeHttpClient(`http://${LOOPBACK_HOST}:${port}`, password);
+    this.startup = new OpenCodeStartup(this.child, options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS);
     this.child.stdout?.on('data', (chunk: Buffer | string) => this.logOutput('stdout', chunk));
     this.child.stderr?.on('data', (chunk: Buffer | string) => this.logOutput('stderr', chunk));
     this.child.on('error', (error) => {
@@ -180,13 +183,10 @@ export class OpenCodeServer implements OpenCodeConnection {
     const attempts = options.portAttempts ?? 3;
     let lastError: unknown;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
-      const server = new OpenCodeServer(
-        options,
-        randomInt(49_152, 65_535),
-        options.password ?? randomBytes(32).toString('base64url'),
-      );
+      const password = options.password ?? randomBytes(32).toString('base64url');
+      const server = new OpenCodeServer(options, password);
       try {
-        await server.waitForHealthy(options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS);
+        await server.waitForHealthy(password);
         server.activate();
         return server;
       } catch (error) {
@@ -209,25 +209,25 @@ export class OpenCodeServer implements OpenCodeConnection {
   }
 
   attachMcp(name: string, config: OpenCodeMcpConfig, kind?: OpenCodeMcpKind): Promise<void> {
-    return this.client.attachMcp(name, config, kind);
+    return this.http.attachMcp(name, config, kind);
   }
-  health(): Promise<{ healthy: boolean; version?: string }> { return this.client.health(); }
-  createSession(): Promise<OpenCodeSession> { return this.client.createSession(); }
-  getSession(sessionId: string): Promise<OpenCodeSession> { return this.client.getSession(sessionId); }
-  deleteSession(sessionId: string): Promise<void> { return this.client.deleteSession(sessionId); }
+  health(): Promise<{ healthy: boolean; version?: string }> { return this.http.health(); }
+  createSession(): Promise<OpenCodeSession> { return this.http.createSession(); }
+  getSession(sessionId: string): Promise<OpenCodeSession> { return this.http.getSession(sessionId); }
+  deleteSession(sessionId: string): Promise<void> { return this.http.deleteSession(sessionId); }
   listMessages(sessionId: string, limit?: number): Promise<OpenCodeMessage[]> {
-    return this.client.listMessages(sessionId, limit);
+    return this.http.listMessages(sessionId, limit);
   }
-  listCommands(): Promise<OpenCodeCommand[]> { return this.client.listCommands(); }
-  listModels(): Promise<OpenCodeModelCatalog> { return this.client.listModels(); }
-  prompt(sessionId: string, body: OpenCodePrompt): Promise<void> { return this.client.prompt(sessionId, body); }
-  command(sessionId: string, body: OpenCodeCommandRequest): Promise<void> { return this.client.command(sessionId, body); }
-  abort(sessionId: string): Promise<void> { return this.client.abort(sessionId); }
+  listCommands(): Promise<OpenCodeCommand[]> { return this.http.listCommands(); }
+  listModels(): Promise<OpenCodeModelCatalog> { return this.http.listModels(); }
+  prompt(sessionId: string, body: OpenCodePrompt): Promise<void> { return this.http.prompt(sessionId, body); }
+  command(sessionId: string, body: OpenCodeCommandRequest): Promise<void> { return this.http.command(sessionId, body); }
+  abort(sessionId: string): Promise<void> { return this.http.abort(sessionId); }
   respondPermission(sessionId: string, permissionId: string, response: OpenCodePermissionResponse): Promise<void> {
-    return this.client.respondPermission(sessionId, permissionId, response);
+    return this.http.respondPermission(sessionId, permissionId, response);
   }
   events(signal: AbortSignal, onEvent: (event: unknown) => void | Promise<void>): Promise<void> {
-    return this.client.events(signal, onEvent);
+    return this.http.events(signal, onEvent);
   }
 
   close(): Promise<void> {
@@ -242,6 +242,7 @@ export class OpenCodeServer implements OpenCodeConnection {
 
   private async closeChild(): Promise<void> {
     this.closed = true;
+    this.startup.dispose();
     if (this.spawnFailed && this.child.pid === undefined) {
       this.cleanupConfirmed = true;
       return;
@@ -258,21 +259,28 @@ export class OpenCodeServer implements OpenCodeConnection {
     this.cleanupConfirmed = true;
   }
 
-  private async waitForHealthy(timeoutMs: number): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
+  private get http(): OpenCodeHttpClient {
+    if (!this.client) throw new OpenCodeTransportError('OpenCode is not ready.');
+    return this.client;
+  }
+
+  private async waitForHealthy(password: string): Promise<void> {
+    const endpoint = await this.startup.endpoint;
+    this.client = new OpenCodeHttpClient(endpoint, password);
     let lastError: unknown;
-    while (Date.now() < deadline) {
+    const signal = this.startup.controller.signal;
+    while (!this.closed && !signal.aborted && Date.now() < this.startup.deadline) {
       try {
-        const health = await this.client.health(400);
-        if (health.healthy) return;
-      } catch (error) {
-        lastError = error;
-      }
+        const health = await this.client.health(400, signal);
+        if (health.healthy && !this.closed && !signal.aborted && !hasExited(this.child)) return;
+      } catch (error) { lastError = error; }
+      if (this.closed || signal.aborted || hasExited(this.child)) break;
       await delay(50);
     }
+    const failure: unknown = signal.aborted ? signal.reason : lastError;
     throw new OpenCodeTransportError(
       this.options.canvasOnly ? 'OpenCode did not become ready.'
-        : lastError instanceof Error ? lastError.message : 'OpenCode did not become ready.',
+        : failure instanceof Error ? failure.message : 'OpenCode did not become ready.',
     );
   }
 
@@ -286,6 +294,8 @@ export class OpenCodeServer implements OpenCodeConnection {
   }
 
   private activate(): void {
+    if (this.closed || hasExited(this.child)) throw new OpenCodeTransportError('OpenCode stopped before becoming ready.');
+    this.startup.dispose();
     this.active = true;
   }
 
@@ -323,8 +333,8 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
     }
   }
 
-  async health(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Promise<{ healthy: boolean; version?: string }> {
-    return this.request('/global/health', { method: 'GET' }, timeoutMs);
+  async health(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal?: AbortSignal): Promise<{ healthy: boolean; version?: string }> {
+    return this.request('/global/health', { method: 'GET' }, timeoutMs, signal);
   }
 
   async createSession(): Promise<OpenCodeSession> {
@@ -417,8 +427,10 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
 
   async close(): Promise<void> {}
 
-  private async request<T>(path: string, init: RequestInit, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Promise<T> {
+  private async request<T>(path: string, init: RequestInit, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal?: AbortSignal): Promise<T> {
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await this.fetchFn(`${this.baseUrl}${path}`, {
@@ -438,6 +450,7 @@ export class OpenCodeHttpClient implements OpenCodeConnection {
       throw new OpenCodeTransportError('OpenCode did not respond to a local request.');
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
     }
   }
 }
@@ -472,45 +485,6 @@ export async function* parseSse(stream: ReadableStream<Uint8Array>, signal?: Abo
   }
 }
 
-/** User-safe transport error. It never contains a local port, URL, or password. */
-export class OpenCodeTransportError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'OpenCodeTransportError';
-  }
-}
-
-/** Internal ownership only; no connection or failed vendor detail is serializable. */
-export class OpenCodeStartupCleanupError extends OpenCodeTransportError {
-  readonly cleanupConnection!: OpenCodeConnection;
-  readonly cleanupAttempt!: Promise<void>;
-
-  constructor(message: string, cleanupConnection: OpenCodeConnection, cleanupAttempt: Promise<void>) {
-    super(message);
-    Object.defineProperties(this, {
-      cleanupConnection: { value: cleanupConnection, enumerable: false },
-      cleanupAttempt: { value: cleanupAttempt, enumerable: false },
-    });
-  }
-}
-
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
-  if (hasExited(child)) return Promise.resolve();
-  return new Promise((resolve) => {
-    const finish = () => {
-      clearTimeout(timer);
-      child.off('exit', finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    child.once('exit', finish);
-  });
-}
-
-function hasExited(child: ChildProcess): boolean {
-  return child.exitCode !== null || child.signalCode !== null;
 }

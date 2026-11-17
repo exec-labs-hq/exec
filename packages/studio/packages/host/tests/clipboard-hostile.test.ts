@@ -50,14 +50,14 @@ it("refuses a Deflate bomb above the decoded-output cap with bounded memory", as
   const peak = () => process.resourceUsage().maxRSS * 1024;
   const before = peak();
   await expect(prepare(fixture, html)).rejects.toMatchObject({ code: "too_large" });
-  // The cap is 128 MiB. Without it the 768 MiB output would be allocated.
+  // The decoded cap is 192 MiB. Without it the 768 MiB output would be allocated.
   expect(peak() - before).toBeLessThan(450 * 1024 * 1024);
   unchanged();
 });
 
 it("refuses HTML above the character cap and wrong argument types before any work", async () => {
   const { fixture, unchanged } = await target();
-  await expect(prepare(fixture, "x".repeat(134_217_729))).rejects.toMatchObject({ code: "invalid_arguments" });
+  await expect(prepare(fixture, "x".repeat(268_435_457))).rejects.toMatchObject({ code: "invalid_arguments" });
   for (const args of [
     { html: 5 }, { html: "" }, { html: "<p>x</p>", at: { x: "1", y: 2 } }, { html: "<p>x</p>", extra: true },
   ])

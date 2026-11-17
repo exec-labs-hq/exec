@@ -6,7 +6,7 @@ use exec_domain::reliability::ServiceError;
 use super::{checked_file::CheckedFile, host::errors};
 
 /// Matches the host's blob exchange ceiling, so no accepted archive could fail to cross it.
-pub(super) const MAX_FIG_BYTES: usize = 128 * 1024 * 1024;
+pub(super) const MAX_FIG_BYTES: usize = 256 * 1024 * 1024;
 
 /// Called only for a path retained from a native chooser. Content is checked before any host work.
 pub(super) fn read_selected(path: &Path) -> Result<Vec<u8>, ServiceError> {

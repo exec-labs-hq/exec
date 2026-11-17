@@ -1,6 +1,7 @@
 import type { Editor } from "@exec-studio/core/editor";
 import type { ImageScaleMode } from "@exec-studio/scene-graph";
 import { fileOperationNotice } from "../../model/export-targets.js";
+import { formatImportToast } from "../../model/import-notice.js";
 import { imageProvenance, provenanceLine } from "../../model/image-provenance.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { selectedNodes } from "../../model/selection.js";
@@ -39,10 +40,14 @@ export function InspectorImage({
     fill.type === "IMAGE" && fill.imageHash ? [{ fill, index, hash: fill.imageHash }] : [],
   );
   if (!node || !images.length) return null;
-  const notice = fileOperationNotice(
-    scope?.action === "replace_image" ? "replace_image" : null,
-    scope?.status ?? null,
-  );
+  const hasRichToast =
+    scope?.action === "replace_image" && formatImportToast(scope.status, null, "replace") !== null;
+  const notice = hasRichToast
+    ? null
+    : fileOperationNotice(
+        scope?.action === "replace_image" ? "replace_image" : null,
+        scope?.status ?? null,
+      );
   const mode = (index: number, next: ImageScaleMode) => {
     if (!getCanEdit()) return;
     editor.undo.runBatch("Change image fit", () =>

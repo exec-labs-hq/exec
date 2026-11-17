@@ -18,6 +18,8 @@ export function useManagedAgentConnections(
   const flights = useRef(new Set<string>());
   const mutations = useRef(new Map<string, number>());
   const enableCommits = useRef(new Map<string, Promise<void>>());
+  const selectedId = useRef<string | null>(null);
+  selectedId.current = selected?.harnessId ?? null;
 
   const invalidate = useCallback((id: string) => {
     generations.current.set(id, (generations.current.get(id) ?? 0) + 1);
@@ -70,6 +72,15 @@ export function useManagedAgentConnections(
         enableCommits.current.set(id, committing);
         try {
           inventory = await setHarnessEnabled(id, true);
+        } catch {
+          if (!isCurrent()) return;
+          // The live check succeeded; a failed save cannot undo that evidence.
+          applyInventory(result.inventory.items);
+          setConnectionChecks(current => ({ ...current, [id]: result.check }));
+          if (selectedId.current === id) {
+            setError(`${displayName} passed the connection test, but Exec could not confirm it was enabled. Try again.`);
+          }
+          return;
         } finally {
           enableCommits.current.delete(id);
           releaseCommit();

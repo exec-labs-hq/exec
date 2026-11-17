@@ -30,8 +30,8 @@ describe("clipboard decoder bounds", () => {
     expect(() => decode("deflate", deflateRawSync(zeros(600)))).toThrow(ClipboardLimitError);
   });
 
-  it("refuses the real 128 MiB ceiling without returning the bomb", () => {
-    const bomb = deflateRawSync(zeros(160 * 1024 * 1024));
+  it("refuses the real 192 MiB decoded ceiling without returning the bomb", () => {
+    const bomb = deflateRawSync(zeros(220 * 1024 * 1024));
     const started = Date.now();
     expect(() => createClipboardDecoder()("deflate", bomb)).toThrow(ClipboardLimitError);
     expect(Date.now() - started).toBeLessThan(10_000);

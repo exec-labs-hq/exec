@@ -13,7 +13,7 @@ use super::{
     state::Project,
 };
 
-pub(super) const MAX_BYTES: usize = 128 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 360 * 1024 * 1024;
 pub(super) const MAX_FRAME: usize = 4 * 1024 * 1024;
 
 #[derive(Deserialize, Serialize)]

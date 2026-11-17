@@ -24,6 +24,7 @@ export const studioMediaImport = (args: {
   source: 'dialog' | 'clipboard' | 'drop';
   drop_token?: string;
   at?: { x: number; y: number };
+  fill_node_id?: string;
 }): Promise<StudioFileOperationStart> => isBrowserPreview
   ? Promise.reject(new Error('Canvases are unavailable in the browser preview.'))
   : invokeFinite<StudioFileOperationStart>('studio_media_import', args);

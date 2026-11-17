@@ -4,4 +4,6 @@ export type {
   StudioFileOperationResult,
   StudioFileOperationStart,
   StudioFileOperationStatus,
+  StudioImportIssue,
+  StudioImportIssueCode,
 } from "../../../platform/tauri/studio/file-operation.js";

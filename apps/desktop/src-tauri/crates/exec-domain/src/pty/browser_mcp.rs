@@ -1,9 +1,9 @@
 //! MCP connection discovery for terminal agents launched by Exec.
 //!
-//! Existing approved entries are preserved. A command-only managed entry uses
-//! the worker's separately injected session proof; a top-level agent requires
-//! an approved connection from Exec Settings. PATH and socket context identify
-//! the installed program and daemon, and never grant tool access themselves.
+//! Native launches receive required per-vendor configuration before reaching this helper.
+//! Workers and arbitrary executables retain the existing best-effort registration path.
+//! PATH and socket context identify the installed relay; native authority is verified
+//! from the OS peer and its immediate parent, separately from external approvals.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ pub(super) enum TerminalAgentKind {
     Hermes,
     PrimeAgent,
     KimiCode,
+    Droid,
 }
 
 pub(super) fn detect_agent(program: &Path) -> Option<TerminalAgentKind> {
@@ -38,6 +39,26 @@ pub(super) fn detect_agent(program: &Path) -> Option<TerminalAgentKind> {
         "hermes" => Some(TerminalAgentKind::Hermes),
         "prime-agent" => Some(TerminalAgentKind::PrimeAgent),
         "kimi" => Some(TerminalAgentKind::KimiCode),
+        "droid" => Some(TerminalAgentKind::Droid),
+        _ => None,
+    }
+}
+
+/// Native admission knows the provider even when an executable override has another basename.
+pub(super) fn agent_for_launch(program: &Path, trusted: Option<&str>) -> Option<TerminalAgentKind> {
+    let Some(id) = trusted else {
+        return detect_agent(program);
+    };
+    match id {
+        "cursor" => Some(TerminalAgentKind::Cursor),
+        "copilot" => Some(TerminalAgentKind::Copilot),
+        "qwen_code" => Some(TerminalAgentKind::QwenCode),
+        "grok_build" => Some(TerminalAgentKind::GrokBuild),
+        "antigravity_cli" => Some(TerminalAgentKind::Antigravity),
+        "hermes" => Some(TerminalAgentKind::Hermes),
+        "prime_agent" => Some(TerminalAgentKind::PrimeAgent),
+        "kimi_code" => Some(TerminalAgentKind::KimiCode),
+        "droid" => Some(TerminalAgentKind::Droid),
         _ => None,
     }
 }
@@ -52,6 +73,7 @@ fn registration_for(agent: TerminalAgentKind) -> Option<Cli> {
         TerminalAgentKind::Cursor
         | TerminalAgentKind::Hermes
         | TerminalAgentKind::PrimeAgent
+        | TerminalAgentKind::Droid
         | TerminalAgentKind::KimiCode => None,
     }
 }
@@ -66,6 +88,7 @@ fn harness_id(agent: TerminalAgentKind) -> &'static str {
         TerminalAgentKind::Hermes => "hermes",
         TerminalAgentKind::PrimeAgent => "prime_agent",
         TerminalAgentKind::KimiCode => "kimi_code",
+        TerminalAgentKind::Droid => "droid",
     }
 }
 
@@ -78,19 +101,25 @@ pub(super) struct TerminalMcp {
 }
 
 impl TerminalMcp {
-    /// Configure `program` to find `exec`, when it is a supported agent and
-    /// Exec installed the stub. A configuration failure costs the agent its
-    /// Exec tools, never its launch.
-    pub(super) fn prepare(program: &Path, cwd: &Path) -> Option<Self> {
-        let agent = detect_agent(program)?;
+    /// Add nonsecret process context and best-effort legacy registration.
+    /// Required native configuration has already succeeded at admission.
+    pub(super) fn prepare(program: &Path, cwd: &Path, trusted: Option<&str>) -> Option<Self> {
+        let agent = agent_for_launch(program, trusted)?;
         let stub = mcp_registration::stub_from_environment()?;
-        if agent == TerminalAgentKind::Cursor {
-            if let Err(error) = super::browser_mcp_config::write_cursor_config(cwd) {
+        if trusted.is_none() && agent == TerminalAgentKind::Cursor {
+            let written = super::browser_mcp_config::write_cursor_config(cwd);
+            if let Err(error) = written {
                 eprintln!("[execd] agent tools: Cursor configuration skipped: {error}");
             }
+        } else if trusted.is_none() && agent == TerminalAgentKind::Droid {
+            if let Err(error) = super::browser_mcp_config::write_droid_config(cwd) {
+                eprintln!("[execd] agent tools: Droid configuration skipped: {error}");
+            }
         } else if let Some(cli) = registration_for(agent) {
-            mcp_registration::preserve_legacy_from_worktree(cli, program, cwd);
-            mcp_registration::ensure(cli, program, &stub);
+            if trusted.is_none() {
+                mcp_registration::preserve_legacy_from_worktree(cli, program, cwd);
+                mcp_registration::ensure(cli, program, &stub);
+            }
         }
         Some(Self {
             stub_directory: stub.parent()?.to_path_buf(),

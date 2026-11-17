@@ -25,6 +25,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "harness_conversation_open"
             | "harness_conversation_rename"
             | "harness_conversation_snapshot"
+            | "harness_install_agent"
             | "harness_inventory"
             | "harness_item_artifacts"
             | "harness_item_content_blocks"
@@ -65,6 +66,7 @@ pub(super) fn dispatch(
         "harness_conversation_snapshot" => conversations::snapshot(services, user_id, payload),
         "harness_item_content_blocks" => conversations::content_blocks(services, user_id, payload),
         "harness_item_artifacts" => conversations::item_artifacts(services, user_id, payload),
+        "harness_install_agent" => settings::install_agent(services, payload),
         "harness_set_api_key" => settings::set_api_key(services, user_id, payload),
         "harness_set_enabled" => settings::set_enabled(services, user_id, payload),
         "harness_set_executable_path" => settings::set_executable_path(services, user_id, payload),

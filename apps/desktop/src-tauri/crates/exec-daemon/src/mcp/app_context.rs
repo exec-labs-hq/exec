@@ -46,6 +46,15 @@ impl TrustedToolCall {
                     },
                     principal: match &call.principal {
                         Principal::LocalUser => WireToolPrincipal::LocalUser,
+                        Principal::Terminal(scope) => WireToolPrincipal::Terminal {
+                            user_id: scope.user_id.clone(),
+                            account_epoch: scope.account_epoch,
+                            thread_id: scope.thread_id.clone(),
+                            terminal_id: scope.terminal_id.clone(),
+                            project_id: scope.project_id.clone(),
+                            workspace_path: scope.workspace_path.clone(),
+                            capability_id: scope.capability_id.clone(),
+                        },
                         Principal::ExternalClient(scope) => WireToolPrincipal::ExternalClient {
                             connection_id: scope.connection_id.clone(),
                             user_id: scope.user_id.clone(),
@@ -82,7 +91,7 @@ impl TrustedToolCall {
             || (call.tool.starts_with("canvas_")
                 || matches!(
                     call.principal,
-                    Principal::Canvas(_) | Principal::ExternalClient(_)
+                    Principal::Canvas(_) | Principal::ExternalClient(_) | Principal::Terminal(_)
                 ))
                 && context.is_none()
         {

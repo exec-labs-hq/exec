@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { MAX_MEDIA_DIMENSION, MAX_MEDIA_FILE_BYTES } from "./media-limits";
 export const text = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
 export const id = v.pipe(v.string(), v.minLength(1), v.maxLength(128));
 export const actor = v.pipe(
@@ -19,13 +20,13 @@ export const bytes = v.pipe(
   v.number(),
   v.integer(),
   v.minValue(0),
-  v.maxValue(128 * 1024 * 1024),
+  v.maxValue(MAX_MEDIA_FILE_BYTES),
 );
 export const dimension = v.pipe(
   v.number(),
   v.integer(),
   v.minValue(1),
-  v.maxValue(16384),
+  v.maxValue(MAX_MEDIA_DIMENSION),
 );
 export const point = v.strictObject({ x: finite, y: finite });
 export const rect = v.pipe(v.strictObject({

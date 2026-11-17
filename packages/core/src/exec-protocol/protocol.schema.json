@@ -595,6 +595,7 @@
         "harness_conversation_open",
         "harness_conversation_rename",
         "harness_conversation_snapshot",
+        "harness_install_agent",
         "harness_inventory",
         "harness_item_artifacts",
         "harness_item_content_blocks",
@@ -875,6 +876,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "eb89b1011855466cf86858fefd0c2f00c613e01ba8d25d7a50c8b172e569173b",
-  "x-protocol-version": 3951669505
+  "x-protocol-hash": "2b69b922ecdcdaa2909ecf8b6214c77bad8abf5dc306011be705b63ccc8ade32",
+  "x-protocol-version": 728348962
 }

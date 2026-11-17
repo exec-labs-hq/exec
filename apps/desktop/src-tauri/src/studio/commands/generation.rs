@@ -11,7 +11,7 @@ use super::admission;
 use crate::studio::{
     authority,
     generation::{
-        begin_and_spawn, catalog_for_picker, device_default, BeginInput, Capability, Start,
+        begin_and_spawn, catalog_for_picker_refresh, device_default, BeginInput, Capability, Start,
     },
     state::StudioState,
 };
@@ -48,10 +48,11 @@ pub(crate) async fn studio_generate_image(
 pub(crate) async fn studio_image_models(
     webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
+    refresh: Option<bool>,
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(&webview, &state).await?;
     let epoch = state.auth.transition_epoch();
-    catalog_for_picker(&state, epoch, deadline).await
+    catalog_for_picker_refresh(&state, epoch, deadline, refresh.unwrap_or(false)).await
 }
 
 /// This device's default image model for new canvases: `{model}`, null when none is chosen.

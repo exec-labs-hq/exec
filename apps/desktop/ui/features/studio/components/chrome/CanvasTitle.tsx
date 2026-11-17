@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, CloudCheck, FileUp, Layers, Save } from "lucide-react";
+import { ChevronDown, CloudCheck, FileUp, ImagePlus, Layers, Save } from "lucide-react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { PopoverMenu, PopoverMenuRow } from "../../../../components/menu/PopoverMenu.js";
 import { CopyGlyph, EditGlyph, FolderGlyph, XGlyph } from "../../../../components/icons/index.js";
@@ -14,7 +14,8 @@ import { CanvasNameHint } from "./CanvasNameHint.js";
 import { CHROME_BAR } from "./chrome-bar.js";
 
 export function CanvasTitle(
-  props: Pick<CanvasChromeProps, "tab" | "view" | "onClose" | "onSettle" | "panels" | "onTogglePanel">,
+  props: Pick<CanvasChromeProps, "tab" | "view" | "onClose" | "onSettle" | "panels" | "onTogglePanel"> &
+    Partial<Pick<CanvasChromeProps, "onImport">>,
 ) {
   const owner = useStudioWorkspace();
   const scope = useExportScope();
@@ -108,6 +109,18 @@ export function CanvasTitle(
               if (getCanEdit()) rename.begin(props.tab.id, props.tab.title);
             }}
           />
+          {props.onImport && (
+            <PopoverMenuRow
+              label="Import image"
+              icon={ImagePlus}
+              density="compact"
+              disabled={!props.view.canEdit}
+              onClick={() => {
+                setTarget(null);
+                if (getCanEdit()) void props.onImport?.().catch(() => undefined);
+              }}
+            />
+          )}
           <PopoverMenuRow label="Import Figma file" icon={FileUp} density="compact" disabled={!scope || !props.view.canEdit}
             onClick={() => { setTarget(null); importFigFile(); }} />
           <PopoverMenuRow label="Duplicate canvas" icon={CopyGlyph} density="compact" disabled={draft || !props.view.canEdit}

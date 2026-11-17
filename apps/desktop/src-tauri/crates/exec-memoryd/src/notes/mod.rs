@@ -56,6 +56,8 @@ pub(crate) fn conflict(reason: &'static str) -> NoteError {
 }
 
 #[cfg(test)]
+mod tests_dir_read;
+#[cfg(test)]
 mod tests_format;
 #[cfg(test)]
 mod tests_publication;

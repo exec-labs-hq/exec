@@ -19,7 +19,7 @@ use crate::studio::{
     deadline::Deadline,
     host::errors,
     manifest::Media,
-    media_files,
+    media_files, raster,
     retained_file_call::{dispatch_owned_call, OwnedHostCall},
 };
 
@@ -123,19 +123,29 @@ impl Effects for LiveEffects {
         refs: Vec<(String, String)>,
     ) -> BoxFuture<'_, Result<Vec<Value>, ServiceError>> {
         Box::pin(async move {
+            let remaining = self
+                .job
+                .deadline
+                .remaining(JOB_DEADLINE)
+                .map_err(|_| image_timeout())?;
+            let _permit = tokio::time::timeout(remaining, raster::TRANSCODE_PERMITS.acquire())
+                .await
+                .map_err(|_| image_timeout())?
+                .map_err(|_| errors::unavailable())?;
             self.job
                 .blocking(move |job| {
                     let mut encoded = Vec::with_capacity(refs.len());
                     for (hash, ext) in &refs {
                         job.check_local()?;
                         let media = job.state.media.resolve(&job.project, hash, ext)?;
-                        if media.size() == 0 || media.size() > MAX_REFERENCE_BYTES {
-                            return Err(errors::too_large());
-                        }
-                        let bytes = media.read(0, media.size() as usize)?;
-                        media.check()?;
+                        let bytes = media.read_all()?;
+                        let (payload, mime) = if (bytes.len() as u64) <= MAX_REFERENCE_BYTES {
+                            (bytes, media.mime)
+                        } else {
+                            raster::downscale_reference(&bytes, MAX_REFERENCE_BYTES as usize)?
+                        };
                         encoded.push(
-                            serde_json::json!({"media_type":media.mime,"b64":STANDARD.encode(&bytes)}),
+                            serde_json::json!({"media_type":mime,"b64":STANDARD.encode(&payload)}),
                         );
                     }
                     Ok(encoded)

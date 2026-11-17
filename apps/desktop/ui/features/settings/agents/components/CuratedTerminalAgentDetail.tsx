@@ -1,7 +1,6 @@
 import { useState } from 'react';
 
 import { setTerminalAgentEnabled, setTerminalAgentExecutable, type TerminalAgentCatalogItem } from '../../../../platform/tauri/terminal/catalog.js';
-import { openExternalUrl } from '../../../../platform/tauri/window.js';
 import { agentStatusCopy } from '../../../agents/public.js';
 import { revalidateTerminalAgents } from '../../../terminal/public.js';
 import {
@@ -12,6 +11,8 @@ import {
   SettingsRow,
 } from '../../primitives/public.js';
 import { TerminalBrowserControlStatus } from './BrowserControlStatus.js';
+import { useTerminalAgentInstall } from '../hooks/useTerminalAgentInstall.js';
+import { AgentInstallCard } from './AgentInstallCard.js';
 
 interface CuratedTerminalAgentDetailProps {
   agent: TerminalAgentCatalogItem;
@@ -25,6 +26,7 @@ export function CuratedTerminalAgentDetail({ agent, onChanged }: CuratedTerminal
   const [path, setPath] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const install = useTerminalAgentInstall(agent, onChanged, setError);
   const savePath = async (clear: boolean): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -50,6 +52,9 @@ export function CuratedTerminalAgentDetail({ agent, onChanged }: CuratedTerminal
   return (
     <>
       {error && <SettingsError message={error} />}
+      {install.installingHarness === agent.id && !agent.terminal.found && (
+        <AgentInstallCard displayName={agent.displayName} recheckInstall={install.recheckInstall} dismissInstall={install.dismissInstall} />
+      )}
       <SettingsGroup labelledBy="terminal-agent-status-heading">
         <SettingsRow
           title="Enabled"
@@ -67,7 +72,9 @@ export function CuratedTerminalAgentDetail({ agent, onChanged }: CuratedTerminal
           <SettingsRow
             title="Installation"
             description={`Official ${agent.displayName} documentation.`}
-            control={<SettingsButton label="Open" onClick={() => { if (agent.installationUrl) void openExternalUrl(agent.installationUrl); }} />}
+            control={agent.terminal.found
+              ? <SettingsButton label="Open guide" onClick={() => void install.openInstallationGuide()} />
+              : <SettingsButton label="Install" busy={install.startingInstall} busyLabel="Opening Terminal" disabled={install.installingHarness === agent.id} onClick={() => void install.installAgent()} />}
           />
         )}
         <SettingsRow

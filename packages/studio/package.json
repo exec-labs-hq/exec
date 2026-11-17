@@ -14,7 +14,8 @@
     "test": "node --expose-gc node_modules/vitest/vitest.mjs run",
     "benchmark:save": "node --import tsx scripts/benchmark-save.mjs",
     "host": "node packages/host/scripts/dev.mjs",
-    "bundle:host": "node packages/host/scripts/bundle.mjs"
+    "bundle:host": "node packages/host/scripts/bundle.mjs",
+    "prehost": "npm run bundle:host"
   },
   "engines": {
     "node": ">=20"

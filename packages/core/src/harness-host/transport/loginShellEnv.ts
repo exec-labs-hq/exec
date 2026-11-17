@@ -205,6 +205,10 @@ export function augmentedCliPath(
     join(home, '.local', 'bin'),
     join(home, '.bun', 'bin'),
     join(home, '.cargo', 'bin'),
+    // Check these on every lookup: an installer may create them after the shell probe was cached.
+    join(home, '.grok', 'bin'),
+    join(home, '.kimi-code', 'bin'),
+    join(home, '.opencode', 'bin'),
     '/opt/homebrew/bin',
     ...(process.execPath ? [dirname(process.execPath)] : []),
   ];

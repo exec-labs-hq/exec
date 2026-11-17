@@ -63,7 +63,6 @@ export class PiMcpLaunch {
       this.toolsAttached = true;
     } catch (error) {
       if (this.scoped) throw piMcpStartupError(error);
-      // Ordinary chat stays usable only after the failed MCP child is confirmed gone.
       await this.client.close();
       this.unavailable = true;
     }
@@ -93,7 +92,9 @@ export class PiMcpLaunch {
         ...(this.toolsAttached && extensionPath ? ['--extension', extensionPath] : []),
       ],
       cwd: request.worktreePath,
-      env: sessionEnvironmentForChild(request.planningEnvironment),
+      env: this.toolsAttached
+        ? { ...sessionEnvironmentForChild(request.planningEnvironment), EXEC_PI_MCP_FD: '3' }
+        : sessionEnvironmentForChild(request.planningEnvironment),
       logTag: 'pi', spawnFn, exitRequired: true,
     });
     return this.channel;

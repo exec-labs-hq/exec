@@ -60,12 +60,22 @@ func (c *Client) fetchImageModels(ctx context.Context) ([]inference.ImageModel, 
 				}
 				normalized := imageModel(model, nil)
 				if endpoints != nil {
+					var rateFallback *inference.ImageModel
 					for _, endpoint := range endpoints.Endpoints {
 						candidate := imageModel(model, &endpoint)
 						if candidate.Price.Estimate != "unavailable" {
 							normalized = candidate
+							rateFallback = nil
 							break
 						}
+						if rateFallback == nil && candidate.Price.RateUSD != "" {
+							candidate.ProviderTag = ""
+							fallback := candidate
+							rateFallback = &fallback
+						}
+					}
+					if rateFallback != nil {
+						normalized = *rateFallback
 					}
 				}
 				models[index] = normalized

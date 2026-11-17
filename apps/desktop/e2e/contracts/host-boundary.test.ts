@@ -3,6 +3,15 @@ import type { BrowserContext } from '@playwright/test';
 import { expect, it, vi } from 'vitest';
 import { ContextHosts } from '../fixtures/context-hosts.js';
 
+it('serves the window scale factor while still refusing unknown plugin commands', async () => {
+  const { PlaywrightTauriHost } = await import('../host/tauri-host.js');
+  const host = new PlaywrightTauriHost();
+  try {
+    await expect(host.invoke('console', 'plugin:window|scale_factor', { label: 'console' })).resolves.toBe(1);
+    await expect(host.invoke('console', 'plugin:window|unknown')).rejects.toThrow('Unknown IPC command');
+  } finally { await host.dispose(); }
+});
+
 it('records contract violations even when the renderer handles the IPC rejection', async () => {
   let invoke!: (...args: unknown[]) => Promise<{ ok: boolean }>;
   const context = Object.assign(new EventEmitter(), {

@@ -216,7 +216,8 @@ test('HarnessHost drives a real child-process ACP server through create, MCP, mo
       filePolicy: 'mutating', mcpToken: 'ValidCapabilityToken_123', customMcpConfig: customMcp,
     });
     assert.equal(created.op, 'session.ready');
-    assert.equal(created.binding.nativeSessionId, 'stdio-session-docs_mcp+exec');
+    const nativeSessionId = created.binding.nativeSessionId;
+    assert.equal(nativeSessionId, 'stdio-session-docs_mcp+exec_349bb229a4642a308e8add94');
     assert.equal(created.models.length, 2);
 
     const listed = await rpc('req-models', {
@@ -252,7 +253,7 @@ test('HarnessHost drives a real child-process ACP server through create, MCP, mo
 
     const resumed = await rpc('req-resume', {
       op: 'session.resume', sessionId: 'sess-real-2', threadId: 'thread-real-1',
-      harnessId: 'antigravity_cli', worktreePath: tempDir, nativeSessionId: 'stdio-session-docs_mcp+exec',
+      harnessId: 'antigravity_cli', worktreePath: tempDir, nativeSessionId,
       filePolicy: 'read_only',
     });
     assert.equal(resumed.op, 'session.ready');

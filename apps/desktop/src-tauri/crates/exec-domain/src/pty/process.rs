@@ -33,24 +33,24 @@ fn signal_group(_process_id: u32, _force: bool) {}
 pub(crate) fn terminate_pty(instance: &mut PtyInstance) -> Result<(), ServiceError> {
     let process_id = instance.child.process_id();
     if matches!(instance.child.try_wait(), Ok(Some(_))) && group_gone(process_id) {
-        return Ok(());
+        return finish_tools(instance);
     }
     if let Some(process_id) = process_id {
         signal_group(process_id, false);
         if reap_within(instance, TERMINATION_GRACE) {
-            return Ok(());
+            return finish_tools(instance);
         }
     }
 
     let killed = instance.child.kill().is_ok();
     if killed && reap_within(instance, TERMINATION_WAIT_BOUND) {
-        return Ok(());
+        return finish_tools(instance);
     }
 
     if let Some(process_id) = process_id {
         signal_group(process_id, true);
         if reap_within(instance, TERMINATION_WAIT_BOUND) {
-            return Ok(());
+            return finish_tools(instance);
         }
     }
 
@@ -59,6 +59,20 @@ pub(crate) fn terminate_pty(instance: &mut PtyInstance) -> Result<(), ServiceErr
         "An active terminal could not be stopped. Try again.",
         true,
     ))
+}
+
+fn finish_tools(instance: &mut PtyInstance) -> Result<(), ServiceError> {
+    instance
+        ._tool_grant
+        .as_mut()
+        .map_or(Ok(()), |grant| grant.close_tools())
+        .map_err(|_| {
+            pty_error(
+                "terminal_still_running",
+                "The terminal's tools are still closing. Try again.",
+                true,
+            )
+        })
 }
 
 fn reap_within(instance: &mut PtyInstance, bound: Duration) -> bool {

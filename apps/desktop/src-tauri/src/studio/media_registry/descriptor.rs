@@ -42,6 +42,18 @@ impl CachedMedia {
         self.check()?;
         Ok(bytes)
     }
+
+    pub(crate) fn read_all(&self) -> Result<Vec<u8>, ServiceError> {
+        self.check()?;
+        let total = self.size();
+        if total == 0 || total > MAX_FILE_BYTES as u64 {
+            return Err(errors::too_large());
+        }
+        let mut bytes = vec![0_u8; total as usize];
+        read_exact_at(&self.file, &mut bytes, 0).map_err(|_| errors::invalid())?;
+        self.check()?;
+        Ok(bytes)
+    }
 }
 
 impl Stamp {

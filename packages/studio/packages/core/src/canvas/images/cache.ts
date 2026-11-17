@@ -2,7 +2,7 @@ import type { Image } from 'canvaskit-wasm'
 
 import { ResourceCache } from '#core/cache/resource'
 
-export const IMAGE_CACHE_BYTES = 128 * 1024 * 1024
+export const IMAGE_CACHE_BYTES = 384 * 1024 * 1024
 
 /** Own decoded images, including an estimate for their mipmaps. Pictures may retain references. */
 export function createImageCache<T extends Pick<Image, 'width' | 'height' | 'delete'> = Image>(

@@ -20,6 +20,7 @@ import { exportCode } from "./ops/export-code";
 import { exportFig } from "./ops/export-fig";
 import { importFig } from "./ops/import-fig";
 import { replaceMedia } from "./ops/media-replace";
+import { fillMedia } from "./ops/media-fill";
 import { duplicateProject } from "./ops/duplicate";
 import { copyClipboard, prepareClipboard, commitClipboard } from "./ops/clipboard";
 import { readSelection } from "./ops/selection";
@@ -254,10 +255,7 @@ export class HostRuntime {
     }
     if (op === "media.register") return registerMedia(session, args);
     if (op === "media.place")
-      return placeMedia(
-        session,
-        args as unknown as Parameters<typeof placeMedia>[1],
-      );
+      return placeMedia(session, args as unknown as Parameters<typeof placeMedia>[1]);
     if (op === "media.missing") return missingMedia(session);
     if (op === "clipboard.copy")
       return copyClipboard(session, args as Parameters<typeof copyClipboard>[1]);
@@ -266,10 +264,9 @@ export class HostRuntime {
     if (op === "clipboard.commit")
       return commitClipboard(session, args as Parameters<typeof commitClipboard>[1]);
     if (op === "media.replace")
-      return replaceMedia(
-        session,
-        args as unknown as Parameters<typeof replaceMedia>[1],
-      );
+      return replaceMedia(session, args as unknown as Parameters<typeof replaceMedia>[1]);
+    if (op === "media.fill")
+      return fillMedia(session, args as unknown as Parameters<typeof fillMedia>[1]);
     if (op.startsWith("generation."))
       return dispatchGeneration(session, op, args);
     if (op === "files.changed") return changed(session, args.paths as string[]);

@@ -62,6 +62,7 @@ fn reader_eof_terminates_a_child_that_closed_its_terminal_handles() {
             .expect("test PTY writer is available"),
     ));
     let instance = PtyInstance {
+        _tool_grant: None,
         writer,
         child,
         master: pair.master,

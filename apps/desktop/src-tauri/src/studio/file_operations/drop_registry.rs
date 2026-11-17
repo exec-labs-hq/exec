@@ -6,23 +6,35 @@ use std::time::{Duration, Instant};
 
 use exec_domain::reliability::ServiceError;
 
-use crate::studio::host::errors;
+use crate::studio::{
+    host::errors,
+    media_registry::{MAX_IMPORT_FILES, MAX_PATH_BYTES},
+};
+
+const MAX_WINDOW_DRAGS: usize = 16;
 
 struct Drop {
     paths: Vec<PathBuf>,
     epoch: u64,
     at: Instant,
 }
+
+struct WindowDrag {
+    last_emit: Option<Instant>,
+}
+
 #[derive(Default)]
 pub(crate) struct DropRegistry {
     entries: Mutex<HashMap<String, Drop>>,
+    drags: Mutex<HashMap<String, WindowDrag>>,
 }
+
 impl DropRegistry {
     pub(crate) fn capture(&self, paths: Vec<PathBuf>, epoch: u64) -> Result<String, ServiceError> {
         if paths.is_empty()
-            || paths.len() > 64
+            || paths.len() > MAX_IMPORT_FILES
             || paths.iter().any(|path| {
-                !path.is_absolute() || path.to_str().is_none_or(|name| name.len() > 4_096)
+                !path.is_absolute() || path.to_str().is_none_or(|name| name.len() > MAX_PATH_BYTES)
             })
         {
             return Err(errors::invalid());
@@ -56,9 +68,64 @@ impl DropRegistry {
             .ok_or_else(errors::invalid)
     }
 
+    /// Non-blocking per-window drag enter from an OS callback (`try_lock` only).
+    pub(crate) fn drag_enter(&self, window_label: &str, valid: bool, now: Instant) -> bool {
+        let Ok(mut drags) = self.drags.try_lock() else {
+            return false;
+        };
+        if !valid {
+            drags.remove(window_label);
+            return false;
+        }
+        if !drags.contains_key(window_label) && drags.len() >= MAX_WINDOW_DRAGS {
+            if let Some(oldest) = drags
+                .iter()
+                .min_by_key(|(_, drag)| drag.last_emit)
+                .map(|(label, _)| label.clone())
+            {
+                drags.remove(&oldest);
+            }
+        }
+        drags.insert(
+            window_label.to_owned(),
+            WindowDrag {
+                last_emit: Some(now),
+            },
+        );
+        true
+    }
+
+    /// Non-blocking per-window drag hover throttle using monotonic `Instant`s.
+    pub(crate) fn drag_over(&self, window_label: &str, now: Instant, throttle: Duration) -> bool {
+        let Ok(mut drags) = self.drags.try_lock() else {
+            return false;
+        };
+        let Some(drag) = drags.get_mut(window_label) else {
+            return false;
+        };
+        if drag
+            .last_emit
+            .is_some_and(|last| now.saturating_duration_since(last) < throttle)
+        {
+            return false;
+        }
+        drag.last_emit = Some(now);
+        true
+    }
+
+    /// Non-blocking per-window drag clear when a drag leaves or drops on `window_label`.
+    pub(crate) fn drag_leave(&self, window_label: &str) {
+        if let Ok(mut drags) = self.drags.try_lock() {
+            drags.remove(window_label);
+        }
+    }
+
     pub(crate) fn fence(&self) {
         if let Ok(mut entries) = self.entries.lock() {
             entries.clear();
+        }
+        if let Ok(mut drags) = self.drags.lock() {
+            drags.clear();
         }
     }
 }

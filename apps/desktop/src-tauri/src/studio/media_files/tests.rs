@@ -138,7 +138,7 @@ fn a_selected_image_uses_its_validated_content_instead_of_its_filename() {
     let fixture = Fixture::new();
     let selected = fixture.project.directory.join("selection.txt");
     fs::write(&selected, png()).unwrap();
-    let bytes = read_selected(&selected).unwrap();
+    let bytes = crate::studio::import_diagnostics::read_selected_for_import(&selected).unwrap();
     let media = install(&fixture.project, &bytes, || Ok(())).unwrap();
     assert_eq!(media.ext, "png");
     assert_eq!(fs::read(fixture.image(&media)).unwrap(), png());
@@ -155,20 +155,21 @@ fn deleted_project_cannot_be_recreated_by_an_import_worker() {
 #[cfg(unix)]
 #[test]
 fn native_selected_symlink_and_oversized_sources_are_refused() {
+    use crate::studio::import_diagnostics::read_selected_for_import;
     use std::os::unix::fs::symlink;
     let fixture = Fixture::new();
     let source = fixture.project.directory.join("source.png");
     fs::write(&source, png()).unwrap();
-    assert_eq!(read_selected(&source).unwrap(), png());
+    assert_eq!(read_selected_for_import(&source).unwrap(), png());
     let link = fixture.project.directory.join("link.png");
     symlink(&source, &link).unwrap();
-    assert!(read_selected(&link).is_err());
+    assert!(read_selected_for_import(&link).is_err());
     let huge = fixture.project.directory.join("huge.png");
     fs::File::create(&huge)
         .unwrap()
         .set_len(MAX_FILE_BYTES as u64 + 1)
         .unwrap();
-    assert!(read_selected(&huge).is_err());
+    assert!(read_selected_for_import(&huge).is_err());
 }
 
 #[cfg(unix)]

@@ -1,42 +1,28 @@
 import type { SceneGraph, SceneNode } from '@exec-studio/scene-graph'
-
 import { ResourceCache } from '#core/cache/resource'
+import { getEncodedImagePixels } from './header-dimensions'
 
 const PREVIEW_EDGES = [128, 256, 512, 1024, 2048] as const
 const MAX_PENDING = 64
-/** Previews decoding at once; the browser decodes off the main thread. */
 const DECODE_CONCURRENCY = 4
-/** Total entry weight: pinned source bytes + preview bytes + 1, so retention is bounded. */
-const PREVIEW_CACHE_WEIGHT = 128 * 1024 * 1024
-/** Encoded source bytes held by jobs from admission until their decode settles. */
-const HELD_SOURCE_BYTES = 128 * 1024 * 1024
-/** Encoded source bytes of decodes running at once (each decode copies them into a Blob). */
-const ACTIVE_SOURCE_BYTES = 100 * 1024 * 1024
-/** Declared decoded pixels of decodes running at once; a single valid image still runs alone. */
+const PREVIEW_CACHE_WEIGHT = 512 * 1024 * 1024
+const HELD_SOURCE_BYTES = 256 * 1024 * 1024
+const ACTIVE_SOURCE_BYTES = 200 * 1024 * 1024
 const ACTIVE_PIXEL_BUDGET = 64_000_000
-/** Documents with more images, or more encoded image bytes, than these draw previews. */
 const PREVIEW_IMAGE_COUNT = 128
 const PREVIEW_IMAGE_BYTES = 32 * 1024 * 1024
+const PREVIEW_SINGLE_IMAGE_PIXELS = 16_000_000
 
-const previewDecisions = new WeakMap<SceneGraph, { count: number; needed: boolean }>()
-
-/**
- * Whether a document has enough image data to draw previews sized to the view instead of whole
- * images. Kept per document and image count, since the renderer asks on every frame.
- */
+/** Whether a document has enough image bytes or pixels to draw viewport-sized previews. */
 export function needsImagePreviews(graph: SceneGraph): boolean {
-  const count = graph.images.size
-  const known = previewDecisions.get(graph)
-  if (known?.count === count) return known.needed
-  let needed = count > PREVIEW_IMAGE_COUNT
+  if (graph.images.size > PREVIEW_IMAGE_COUNT) return true
   let bytes = 0
   for (const data of graph.images.values()) {
-    if (needed) break
     bytes += data.byteLength
-    needed = bytes > PREVIEW_IMAGE_BYTES
+    if (bytes > PREVIEW_IMAGE_BYTES || getEncodedImagePixels(data) > PREVIEW_SINGLE_IMAGE_PIXELS)
+      return true
   }
-  previewDecisions.set(graph, { count, needed })
-  return needed
+  return false
 }
 
 export function previewEdge(node: Pick<SceneNode, 'width' | 'height'>, zoom: number, dpr = 1) {
@@ -132,6 +118,7 @@ export class ImagePreviewCache {
 
   private reset() {
     this.generation++
+    this.deferredAdmission = false
     this.entries.clear()
     this.pending.clear()
     // Queued jobs never started; running jobs keep their source until their decode settles.
@@ -237,16 +224,15 @@ export class ImagePreviewCache {
     )
   }
 
-  private settle(job: PreviewJob) {
+  private settle(job: PreviewJob): boolean {
     this.activeJobs--
     this.activeSourceBytes -= job.source.byteLength
     this.activePixels -= job.pixels
     this.releaseHeld(job)
     this.drain()
-    if (this.deferredAdmission) {
-      this.deferredAdmission = false
-      this.ready()
-    }
+    const notify = this.deferredAdmission && !this.disposed
+    this.deferredAdmission = false
+    return notify
   }
 
   private async work() {
@@ -263,24 +249,24 @@ export class ImagePreviewCache {
         this.activePixels += job.pixels
         const generation = this.generation
         let preview: ImagePreview | undefined
+        let deferredReady = false
         try {
           preview = await decoder.decode(job.source, job.edge)
         } catch (error) {
           if (generation === this.generation && !this.disposed)
             console.warn('Image preview decode failed:', error)
         } finally {
-          this.settle(job)
+          deferredReady = this.settle(job)
         }
-        if (this.disposed || generation !== this.generation || this.pending.get(job.key) !== job)
-          continue
-        this.pending.delete(job.key)
-        const stored = this.entries.set(job.key, { source: job.source, preview })
-        if (stored) this.previewBytes += preview?.bytes.byteLength ?? 0
-        if (!stored) {
-          // Remember oversized results as failures instead of decoding them on every repaint.
-          this.entries.set(job.key, { source: job.source })
+        if (this.disposed) continue
+        const fresh = generation === this.generation && this.pending.get(job.key) === job
+        if (fresh) {
+          this.pending.delete(job.key)
+          const stored = this.entries.set(job.key, { source: job.source, preview })
+          if (stored) this.previewBytes += preview?.bytes.byteLength ?? 0
+          else this.entries.set(job.key, { source: job.source })
         }
-        if (preview) this.ready()
+        if ((fresh && preview) || deferredReady) this.ready()
       }
     } finally {
       this.workers--

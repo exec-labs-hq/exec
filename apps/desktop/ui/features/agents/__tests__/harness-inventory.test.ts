@@ -146,3 +146,36 @@ test('resetting while a surface stays mounted behind Settings re-reads instead o
   assert.equal(view.seen(), 'ready:codex,muse_code');
   view.unmount();
 });
+
+test('returning to the window drops an agent that was uninstalled meanwhile', async () => {
+  resetReadyHarnesses();
+  state.reads = 0;
+  const other = { ...READY_AGENT, harnessId: 'pi', displayName: 'Pi' };
+  state.answers = [[READY_AGENT, other], [other]];
+
+  const view = watch();
+  await settle(-1);
+  assert.equal(view.seen(), 'ready:codex,pi');
+
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  await settle(-1);
+
+  assert.equal(view.seen(), 'ready:pi', 'a stale list must not outlive the uninstall');
+  view.unmount();
+});
+
+test('an unmounted surface no longer re-reads on focus', async () => {
+  resetReadyHarnesses();
+  state.reads = 0;
+  state.answers = [[READY_AGENT]];
+
+  const view = watch();
+  await settle(-1);
+  view.unmount();
+  const reads = state.reads;
+
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  await settle(-1);
+
+  assert.equal(state.reads, reads, 'nobody is looking, so no host requests are spent');
+});

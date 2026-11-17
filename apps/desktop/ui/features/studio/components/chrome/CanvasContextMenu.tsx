@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { PopoverMenu, PopoverMenuRow, MenuDivider } from "../../../../components/menu/PopoverMenu.js";
-import { BringToFront, ClipboardPaste, CopyPlus, FileDown, Frame, Group, ImageDown, LockOpen, Scan, Scissors, SendToBack, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
+import { BringToFront, ClipboardPaste, CopyPlus, FileDown, Frame, Group, ImageDown, ImagePlus, LockOpen, Scan, Scissors, SendToBack, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { exportFig, exportPng } from "../../api/files.js";
 import { useExportScope } from "../../runtime/export-scope.js";
 import { MAX_CODE_NODES } from "../../model/export-targets.js";
@@ -11,7 +11,11 @@ import { CodeGlyph, CopyGlyph, EditGlyph, EyeClosedGlyph, EyeOpenGlyph, ImageFil
 type Props = Pick<
   CanvasChromeProps,
   "view" | "contextMenu" | "onDismissContextMenu" | "onFocusPrompt" | "onCopySelection" | "onPasteAt" | "onSettle"
-> & { getCanEdit: () => boolean; onRenameLayer?: (nodeId: string) => void };
+> &
+  Partial<Pick<CanvasChromeProps, "onImportAt">> & {
+    getCanEdit: () => boolean;
+    onRenameLayer?: (nodeId: string) => void;
+  };
 
 const key = (label: string) => <span className="type-hint text-muted-foreground">{label}</span>;
 /** Copy, Cut and Paste use the same owners as the shortcuts; Export starts the shared native file action, as the inspector does. */
@@ -88,6 +92,7 @@ export function CanvasContextMenu(props: Props) {
         {ids.length === 0 ? (
           <>
             {row("Paste here", ClipboardPaste, () => swallow(props.onPasteAt(event.documentPoint)), "⌘V")}
+            {props.onImportAt && row("Import image here", ImagePlus, () => swallow(props.onImportAt!(event.documentPoint)), "I")}
             {row("Select all", SquareDashedMousePointer, () => editor.selectAll(), "⌘A", true, false)}
             {row("Zoom to fit", Scan, () => editor.zoomToFit(), "⇧1", true, false)}
             {focus && <MenuDivider />}

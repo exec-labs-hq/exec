@@ -34,6 +34,7 @@ mod fonts;
 mod generation;
 mod host;
 mod host_bridge;
+mod import_diagnostics;
 mod import_job;
 mod manifest;
 pub(crate) mod mcp;

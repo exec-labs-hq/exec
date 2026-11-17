@@ -45,7 +45,7 @@ pub(crate) async fn studio_export_png(
 }
 
 fn decode(value: &Value) -> Result<Vec<u8>, ServiceError> {
-    const LIMIT: usize = 50 * 1024 * 1024;
+    const LIMIT: usize = crate::studio::media_registry::MAX_FILE_BYTES;
     if value.as_object().is_none_or(|map| map.len() != 3) {
         return Err(errors::unavailable());
     }

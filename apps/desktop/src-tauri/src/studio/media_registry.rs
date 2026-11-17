@@ -14,7 +14,18 @@ use ring::digest::{Context, SHA1_FOR_LEGACY_USE_ONLY};
 
 use super::{checked_file::DirectoryChain, file_io, host::errors, manifest, state::Project};
 
-pub(crate) const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
+pub(crate) const MAX_FILE_MIB: u64 = 100;
+pub(crate) const MAX_FILE_BYTES: usize = (MAX_FILE_MIB as usize) * 1024 * 1024;
+pub(crate) const MAX_IMAGE_MP: u64 = 64;
+pub(crate) const MAX_IMAGE_PIXELS: u64 = MAX_IMAGE_MP * 1_000_000;
+pub(crate) const MAX_IMAGE_SIDE: u64 = 16_384;
+pub(crate) const MAX_IMPORT_FILES: usize = 64;
+pub(crate) const MAX_PICKER_PATHS: usize = 1_024;
+pub(crate) const MAX_PATH_BYTES: usize = 4_096;
+pub(crate) const MAX_DISPLAY_NAME_CHARS: usize = 80;
+pub(crate) const IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "hif", "avif", "tiff", "tif", "bmp",
+];
 pub(crate) struct MediaRegistry {
     cached: Mutex<HashMap<Key, (Arc<CachedMedia>, Instant)>>,
     revision: Arc<AtomicU64>,
@@ -56,7 +67,13 @@ impl Key {
             .get(hash)
             .cloned()
             .ok_or_else(errors::invalid)?;
-        if media.ext != ext || media.bytes == 0 || media.bytes > MAX_FILE_BYTES as u64 {
+        if media.ext != ext
+            || media.bytes == 0
+            || media.bytes > MAX_FILE_BYTES as u64
+            || media.width == 0
+            || media.height == 0
+            || media.width.saturating_mul(media.height) > MAX_IMAGE_PIXELS
+        {
             return Err(errors::invalid());
         }
         Ok(Self {
@@ -226,6 +243,30 @@ pub(crate) fn mime(ext: &str) -> Option<&'static str> {
         "gif" => Some("image/gif"),
         _ => None,
     }
+}
+
+pub(crate) fn has_supported_image_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            IMAGE_EXTENSIONS
+                .iter()
+                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+        })
+}
+
+pub(crate) fn is_icloud_placeholder(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("icloud"))
+}
+
+pub(crate) fn is_icloud_image_placeholder(path: &Path) -> bool {
+    is_icloud_placeholder(path)
+        && path
+            .file_stem()
+            .map(Path::new)
+            .is_some_and(has_supported_image_extension)
 }
 
 #[cfg(test)]

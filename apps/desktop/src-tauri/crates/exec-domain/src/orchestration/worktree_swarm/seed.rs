@@ -27,7 +27,7 @@ const NEVER_CLONED: &[&str] = &["local"];
 /// Where a run keeps its own working files, which a child never inherits.
 const RUN_FILES: &str = ".exec/runs";
 const MAX_UNTRACKED_FILES: usize = 500;
-const MAX_UNTRACKED_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_UNTRACKED_BYTES: u64 = 100 * 1024 * 1024;
 
 fn io_failure(_: std::io::Error) -> ServiceError {
     error(

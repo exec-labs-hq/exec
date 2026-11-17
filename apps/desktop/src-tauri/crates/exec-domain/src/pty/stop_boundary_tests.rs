@@ -35,6 +35,7 @@ fn failed_supervised_close_retains_native_ownership() {
     manager.ptys.lock().unwrap().insert(
         "unstoppable".into(),
         PtyInstance {
+            _tool_grant: None,
             writer: Arc::new(Mutex::new(pair.master.take_writer().unwrap())),
             child: Box::new(Unstoppable),
             master: pair.master,
@@ -47,5 +48,41 @@ fn failed_supervised_close_retains_native_ownership() {
     assert!(
         manager.is_live("unstoppable"),
         "failed teardown must retain ownership, not claim absence"
+    );
+}
+
+#[test]
+fn failed_interactive_close_and_shutdown_retain_native_ownership() {
+    let manager = PtyManager::new();
+    let pair = native_pty_system()
+        .openpty(initial_size(DEFAULT_COLS, DEFAULT_ROWS))
+        .unwrap();
+    manager.ptys.lock().unwrap().insert(
+        "unstoppable".into(),
+        PtyInstance {
+            _tool_grant: None,
+            writer: Arc::new(Mutex::new(pair.master.take_writer().unwrap())),
+            child: Box::new(Unstoppable),
+            master: pair.master,
+            owner: SubscriberId::from_authorized_host_id("test".into()),
+            user_id: "user-1".into(),
+            thread_id: "thread-1".into(),
+        },
+    );
+    let result = operations::lifecycle::close(
+        &crate::event_sink::NullEventSink,
+        SubscriberId::from_authorized_host_id("test".into()),
+        "unstoppable".into(),
+        &manager,
+    );
+    assert!(result.is_err(), "an unconfirmed close must be reported");
+    assert!(
+        manager.is_live("unstoppable"),
+        "close retains the exact retry owner"
+    );
+    manager.close_all();
+    assert!(
+        manager.is_live("unstoppable"),
+        "shutdown retains an unconfirmed owner"
     );
 }

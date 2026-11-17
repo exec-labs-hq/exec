@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 400,
-  "core_command_count": 235,
+  "command_count": 401,
+  "core_command_count": 236,
   "shell_command_count": 165,
   "commands": [
     {
@@ -834,6 +834,12 @@
     },
     {
       "name": "harness_conversation_snapshot",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_install_agent",
       "scope": "core",
       "lane": "unary",
       "area": "harness"

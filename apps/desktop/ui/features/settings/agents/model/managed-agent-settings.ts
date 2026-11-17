@@ -16,6 +16,8 @@ export interface ManagedAgentSettings {
   savingEnablement: boolean;
   verifying: boolean;
   signingInHarness: string | null;
+  installingHarness: string | null;
+  startingInstall: boolean;
   connectionChecks: Readonly<Record<string, HarnessConnectionCheck>>;
   setFilter: (value: string) => void;
   setExecutablePath: (value: string) => void;
@@ -29,6 +31,9 @@ export interface ManagedAgentSettings {
   saveApiKey: (targetId: string, remove?: boolean) => Promise<void>;
   startSignIn: (targetId: string) => Promise<void>;
   dismissSignIn: () => void;
+  installAgent: () => Promise<void>;
+  recheckInstall: () => void;
+  dismissInstall: () => void;
   toggleExecutable: (targetId: string) => void;
   toggleApiKey: (targetId: string) => void;
 }

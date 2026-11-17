@@ -10,7 +10,9 @@ import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
 import { validateDocument } from "../document-validation";
 import { DuplicateStage } from "../duplicate-stage";
+import { MAX_MEDIA_FILE_BYTES } from "../media-limits";
 import { writePreview } from "../preview";
+import { forEachNodeImageHash } from "./media";
 
 export async function duplicateProject(
   session: ProjectSession,
@@ -67,7 +69,7 @@ export async function duplicateProject(
     for (const [hash, record] of snapshot.media) {
       await stage.check();
       const file = mediaRelativePath(hash, String(record.get("ext")));
-      const bytes = await readBytes(session.dir, file, 50 * 1024 * 1024, true);
+      const bytes = await readBytes(session.dir, file, MAX_MEDIA_FILE_BYTES, true);
       if (
         !bytes ||
         bytes.length !== record.get("bytes") ||
@@ -96,8 +98,7 @@ export async function duplicateProject(
             ?.id !== pageId
         )
           continue;
-        for (const fill of node.fills)
-          if (fill.imageHash) required.add(fill.imageHash);
+        forEachNodeImageHash(node, (hash) => required.add(hash));
       }
       for (const hash of required) {
         const record = snapshot.media.get(hash);
@@ -105,7 +106,7 @@ export async function duplicateProject(
         const bytes = await readBytes(
           stage.dir,
           mediaRelativePath(hash, String(record.get("ext"))),
-          50 * 1024 * 1024,
+          MAX_MEDIA_FILE_BYTES,
         );
         if (bytes) graph.images.set(hash, bytes);
       }

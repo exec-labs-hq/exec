@@ -16,7 +16,7 @@ export function createHeadlessFigma(graph: SceneGraph): FigmaAPI {
       ids,
       options,
     );
-    if (bytes && bytes.byteLength > 50 * 1024 * 1024)
+    if (bytes && bytes.byteLength > 100 * 1024 * 1024)
       throw new Error("Canvas image is too large");
     return bytes;
   };

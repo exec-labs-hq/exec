@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use exec_domain::reliability::ServiceError;
 use serde_json::{json, Value};
 
-use super::picker::{resolve, LastGood, PickerCache, TTL};
+use super::picker::{resolve, resolve_with_refresh, LastGood, PickerCache, TTL};
 
 fn catalog(tag: &str) -> Value {
     json!({"default":tag,"models":[{"ref":tag,"modes":["create"],"max_refs":0,"params":{}}]})
@@ -202,5 +202,47 @@ async fn a_malformed_stored_copy_is_ignored_and_the_failure_is_reported() {
     )
     .await;
     assert_eq!(result.unwrap_err().code, "cloud_unavailable");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[tokio::test]
+async fn force_refresh_bypasses_ten_minute_cache_and_updates_stored_copy() {
+    let (last, directory) = last_good();
+    let cache = PickerCache::default();
+    let calls = AtomicUsize::new(0);
+    let now = Instant::now();
+    let first = resolve(
+        &cache,
+        &last,
+        "u1",
+        now,
+        fetched(&calls, Ok(catalog("old"))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(first, catalog("old"));
+    let fresh = resolve_with_refresh(
+        &cache,
+        &last,
+        "u1",
+        now + Duration::from_secs(10),
+        true,
+        fetched(&calls, Ok(catalog("new"))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(fresh, catalog("new"));
+    assert_eq!(calls.load(Ordering::Acquire), 2);
+    let cached = resolve(
+        &cache,
+        &last,
+        "u1",
+        now + Duration::from_secs(20),
+        fetched(&calls, Ok(catalog("unused"))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cached, catalog("new"));
+    assert_eq!(calls.load(Ordering::Acquire), 2);
     let _ = std::fs::remove_dir_all(directory);
 }

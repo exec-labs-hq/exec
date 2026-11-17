@@ -43,6 +43,12 @@ sidecars: Cargo builds the binaries the tests run, so the runner drops the bundl
 sidecars and staged resources from the Tauri config for those gates only
 (`without_packaging_inputs`).
 All of them share that one configuration so they reuse a single build.
+Native Canvas readiness measures process startup against the same four-second budget
+as the app. Compilation and asset staging happen before that window: the runner prepares
+Studio once before native test gates, and CI prepares it before host tests. For a direct
+`cargo test` of the real Canvas host, first run `npm --prefix packages/studio run bundle:host`
+from the repository root. Tauri development refreshes the bundle before each native reload;
+`npm --prefix packages/studio run host` prepares it through `prehost`.
 CI's `desktop-rust` workflow splits verification into four parallel jobs (`rust-lint`, `rust-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), so lint and test jobs never wait on sidecar packaging.
 Each self-hosted runner slot isolates persistent Cargo target directories under `EXEC_CI_CACHE_ROOT` (`CARGO_TARGET_DIR`, `EXEC_SIDECAR_CARGO_TARGET_DIR`, and `EXEC_ENGINE_CARGO_TARGET_DIR`) via `scripts/ci/prepare-rust-cache.sh`; sharing cached build outputs across same-repository pull requests is an accepted trade-off bounded by the fork admission guard (`github.event.pull_request.head.repo.full_name == github.repository`).
 In `crates/exec-memoryd`, integration tests compile into one `integration` target (`tests/mod.rs` with `autotests = false`), and `every_integration_test_file_is_wired_into_mod_rs` fails if a new `tests/*.rs` file is omitted from `tests/mod.rs`.

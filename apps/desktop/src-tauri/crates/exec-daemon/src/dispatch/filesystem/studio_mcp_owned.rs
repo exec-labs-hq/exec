@@ -136,7 +136,8 @@ pub(super) fn owned(
         .registered_roots(user)
         .map_err(|_| ServiceError::internal())?;
     let granted_checkout = match &call.context.principal {
-        WireToolPrincipal::ExternalClient { workspace_path, .. } => Some(Path::new(workspace_path)),
+        WireToolPrincipal::ExternalClient { workspace_path, .. }
+        | WireToolPrincipal::Terminal { workspace_path, .. } => Some(Path::new(workspace_path)),
         _ => None,
     };
     let mut owned: Vec<Owned> = threads
@@ -171,7 +172,7 @@ pub(super) fn personal_folder(
 ) -> Result<Option<PersonalFolder>, ServiceError> {
     if matches!(
         call.context.principal,
-        WireToolPrincipal::ExternalClient { .. }
+        WireToolPrincipal::ExternalClient { .. } | WireToolPrincipal::Terminal { .. }
     ) {
         return Ok(None);
     }
@@ -204,6 +205,7 @@ pub(super) fn narrowed_thread(principal: &WireToolPrincipal) -> Option<&str> {
         WireToolPrincipal::LocalUser => None,
         WireToolPrincipal::Conversation { thread_id, .. }
         | WireToolPrincipal::Canvas { thread_id, .. }
+        | WireToolPrincipal::Terminal { thread_id, .. }
         | WireToolPrincipal::ExternalClient { thread_id, .. } => Some(thread_id),
     }
 }

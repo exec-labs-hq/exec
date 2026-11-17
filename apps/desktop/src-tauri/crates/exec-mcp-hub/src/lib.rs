@@ -22,6 +22,8 @@ mod registry;
 mod session;
 mod session_hello;
 mod session_initialize;
+mod terminal;
+pub use terminal::TerminalScope;
 
 #[cfg(test)]
 mod tests;
@@ -80,6 +82,15 @@ impl Hub {
         dispatch_policy::authorized(principal, self.authority().as_deref())
     }
 
+    /// A native listener has verified that the relay's immediate parent owns this process id.
+    pub fn terminal_for_process(&self, process_id: u32) -> Option<Principal> {
+        let owner = self.authority()?;
+        let scope = owner.terminal_for_process(process_id)?;
+        owner
+            .still_valid_terminal(&scope)
+            .then_some(Principal::Terminal(scope))
+    }
+
     /// Retained native work rechecks the original tool, including inherited ceilings.
     pub fn authorizes_tool(&self, principal: &Principal, name: &str) -> bool {
         self.registry.resolve(name).is_some_and(|(_, tool)| {
@@ -96,7 +107,7 @@ impl Hub {
             Principal::Conversation(scope) => self
                 .authority()
                 .and_then(|owner| owner.external_policy_for_conversation(scope)),
-            Principal::LocalUser | Principal::Canvas(_) => None,
+            Principal::LocalUser | Principal::Canvas(_) | Principal::Terminal(_) => None,
         }
     }
 
@@ -129,7 +140,39 @@ impl Hub {
         W: Write + Send + 'static,
         C: Fn() + Send + Sync + 'static,
     {
-        session::serve(self, reader, writer, Box::new(close), principal, stopping)
+        session::serve(
+            self,
+            reader,
+            writer,
+            Box::new(close),
+            principal,
+            stopping,
+            None,
+        )
+    }
+
+    /// Native OS discovery is lazy: authenticated hellos never wait for terminal admission.
+    pub fn serve_with_native<
+        R: Read,
+        W: Write + Send + 'static,
+        C: Fn() + Send + Sync + 'static,
+    >(
+        &self,
+        reader: R,
+        writer: W,
+        close: C,
+        stopping: &dyn Fn() -> bool,
+        native: &dyn Fn() -> Option<Principal>,
+    ) -> io::Result<()> {
+        session::serve(
+            self,
+            reader,
+            writer,
+            Box::new(close),
+            Principal::LocalUser,
+            stopping,
+            Some(native),
+        )
     }
 
     fn take_seat(&self) -> Option<Seat> {

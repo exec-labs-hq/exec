@@ -1,5 +1,24 @@
+export type StudioImportIssueCode =
+  | "file_too_large"
+  | "converted_too_large"
+  | "dimensions_too_large"
+  | "unsupported_format"
+  | "cloud_not_downloaded"
+  | "too_many_files"
+  | "unreadable_file"
+  | "busy"
+  | (string & {});
+
+export interface StudioImportIssue {
+  code: StudioImportIssueCode;
+  fileName?: string;
+  bytes?: number;
+  width?: number;
+  height?: number;
+  failedCount?: number;
+}
 export type StudioFileOperationResult =
-  | { kind: "import"; hashes: string[]; nodeIds: string[] }
+  | { kind: "import"; hashes: string[]; nodeIds: string[]; skipped?: StudioImportIssue[] }
   | { kind: "export_png"; savedPathLabel: string }
   | { kind: "export_fig"; savedPathLabel: string }
   | {
@@ -17,5 +36,10 @@ export type StudioFileOperationStatus =
   | { state: "cancelled" }
   | {
       state: "failed";
-      error: { code: string; message: string; retryable: boolean };
+      error: {
+        code: StudioImportIssueCode;
+        message: string;
+        retryable: boolean;
+        details?: StudioImportIssue;
+      };
     };

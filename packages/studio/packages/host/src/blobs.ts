@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { Projects } from "./projects";
 import { HostError } from "./errors";
 import { consumeExchange } from "./checked-exchange";
+import { MAX_EXCHANGE_BYTES } from "./media-limits";
 import { publishExchange } from "./publish-exchange";
 const marker = v.strictObject({
   file: v.pipe(
@@ -17,7 +18,7 @@ const marker = v.strictObject({
     v.number(),
     v.integer(),
     v.minValue(1),
-    v.maxValue(128 * 1024 * 1024),
+    v.maxValue(MAX_EXCHANGE_BYTES),
   ),
   sha256: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
 });
@@ -98,7 +99,7 @@ export class BlobExchange {
     try {
       const session = this.projects.get(projectId);
       const bytes = Buffer.from(JSON.stringify(value));
-      if (bytes.length > 128 * 1024 * 1024)
+      if (bytes.length > MAX_EXCHANGE_BYTES)
         throw new HostError("too_large", "Canvas response is too large.");
       const file = randomUUID();
       const target = await publishExchange(session.blobDir, file, bytes);
