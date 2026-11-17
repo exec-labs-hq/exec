@@ -22,11 +22,70 @@ agent ──stdio──▶ exec-mcp ──<data_root>/mcp.sock──▶ execd MC
 | :--- | :--- | :--- |
 | Codex | `-c mcp_servers.exec.{command,args,env_vars}` per launch | `packages/core/src/harness-host/mcp/execMcpServer.ts` |
 | Claude Code | SDK `mcpServers.exec` (`type: stdio`) | same |
-| ACP agents (Copilot, Grok, Kimi, Antigravity via `agy acp`) | session-scoped stdio server descriptor on `newSession` and `resumeSession`; no global registration | same |
+| ACP agents (Grok, Kimi, Antigravity via `agy acp`, Cursor, Muse, Hermes, OMP) | session-scoped stdio server descriptor on `newSession` and `resumeSession`; no global registration | same |
+| Copilot managed chat | authenticated loopback HTTP descriptor over the private ACP channel; Core owns the stdio child and native credential because Copilot rejects ACP stdio servers | `packages/core/src/harness-host/packs/acp/httpMcp.ts` |
 | OpenCode | Authenticated private API `POST /mcp` named `exec` (`type: local`); its environment, including any capability, goes only to that child | `packages/core/src/harness-host/packs/opencode/execMcp.ts` |
 | Pi | Core owns the SDK MCP client and `exec-mcp` child; a bundled extension forwards tools over a private inherited control channel | `packages/core/src/harness-host/packs/pi/` |
-| CLI agents (Copilot, Qwen, Grok) | user-wide `mcp add exec <path>`, once per execd process | `exec-domain/src/mcp_registration.rs` |
-| Cursor (terminal) | `.cursor/mcp.json` `exec` -> `exec-mcp` on the terminal's PATH | `exec-domain/src/pty/browser_mcp_config.rs` |
+| Native terminal agents, including legacy managed-session resume | Vendor-specific per-launch arguments, environment or additive configuration, plus native process admission | `exec-domain/src/pty/native_mcp_launch.rs` |
+
+Ordinary managed Copilot and Antigravity sessions use a reserved per-conversation
+`exec_<hash>` name. Their vendors otherwise prefer an agent-configured `exec`
+server. The identity is stable on resume; its descriptor and credentials are
+fresh. Canvas-scoped names and tool-free sessions keep their separate contracts.
+
+Native terminal startup is admitted by the native account and owned thread,
+including a managed session reopened in its vendor terminal. The terminal
+launcher supplies each reviewed vendor's configuration and keeps existing user
+servers. Pi loads Exec's extension in explicit native mode; managed Pi keeps
+its existing private control channel. Unknown custom programs have no inferred
+vendor arguments or automatic MCP configuration.
+
+The new-terminal catalog contains Prime Agent, Droid and Mistral Vibe. The
+twelve managed vendors also have terminal resume profiles. Native delivery
+uses these supported vendor routes:
+
+| Vendor | Native configuration |
+| :--- | :--- |
+| Codex, Claude Code, Copilot, Muse Code | Per-launch server arguments; Copilot and Muse use a reserved server name. |
+| Pi | Bundled extension with explicit native mode and no managed control descriptor. |
+| Droid, Cursor, OMP | Additive workspace MCP file with a separate native server entry. |
+| Antigravity, Kimi Code, Grok Build | Additive vendor workspace configuration; Grok uses its embedded process mode. |
+| OpenCode | A free supported `.opencode/opencode.json` or `.jsonc` layer. Existing configuration text, JSONC, environment macros and config overrides stay untouched. Both occupied files or disabled project configuration produce a startup error. |
+| Hermes | Vendor-resolved active profile, vendor YAML setter and an atomic guarded update of only Exec's server setting. |
+| Prime Agent | Guarded public JSON server registration, including null or absent settings, with filtered environment references and an owned private daemon. |
+| Mistral Vibe | Per-launch `VIBE_MCP_SERVERS` union preserving existing server names. |
+
+Normal vendor trust and tool approvals still apply. Supported configuration
+does not bypass an unavailable subscription, sign-in or vendor startup failure.
+
+### Native terminal authority
+
+A native terminal has its own `Terminal` principal, never a synthetic managed
+conversation or an approved external connection. Its ephemeral grant binds the
+account epoch, native principal, thread, exact canonical checkout and retained
+process. The listener verifies the installed relay's OS identity and immediate
+parent against that process. Droid's interactive launcher additionally admits
+its first same-executable direct worker with the exact JSON-RPC execution role;
+both captured process births must remain live. A replacement worker requires a
+new terminal. The native process carries no tool credential.
+Prime's private daemon uses its separately qualified filtered environment and
+an exact process-owned credential instead; unrelated MCP children must not
+receive it.
+
+The same grant is checked for discovery, tool calls and native effects. It has
+no Loop or orchestration authority. Canvas and artifact access stay within the
+admitted checkout. Failed launch, process exit, terminal close, account/principal
+change, thread/worktree invalidation or twelve-hour expiry removes access.
+Expiry requires opening a new terminal. Unpaired external processes still see
+no tools; a public path or environment hint never grants authority.
+
+Copilot's HTTP adapter sends its random bearer only through the private ACP
+descriptor, never argv, disk or the vendor environment. It bounds messages,
+connections, HTTP sessions and concurrent calls; reconnects may retire idle
+sessions but do not cancel a running tool action. The connection retains both
+vendor and MCP child ownership until physical cleanup succeeds. A downstream
+MCP exit fails the owning ACP connection rather than leaving a healthy-looking
+session with unavailable tools.
 
 execd receives `EXEC_MCP_COMMAND` (stub path) and `EXEC_MCP_SOCKET` from the app and passes them to every agent it launches.
 OpenCode starts every MCP server with its own environment, so no Exec value is placed there.

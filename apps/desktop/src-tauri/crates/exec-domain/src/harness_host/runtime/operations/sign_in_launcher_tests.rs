@@ -2,6 +2,46 @@ use super::super::sign_in_terminal_macos::{is_valid_tty_name, select_tty_child_p
 use super::*;
 
 #[test]
+#[cfg(unix)]
+fn vendor_install_locations_are_available_to_sign_in_without_shell_refresh() {
+    const CHILD_FLAG: &str = "EXEC_SIGN_IN_PATH_TEST_CHILD";
+    let vendors = [
+        (".grok/bin", "grok"),
+        (".kimi-code/bin", "kimi"),
+        (".opencode/bin", "opencode"),
+    ];
+    if std::env::var_os(CHILD_FLAG).is_some() {
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        for (relative, binary) in vendors {
+            assert_eq!(
+                resolve_sign_in_executable(None, binary),
+                home.join(relative).join(binary)
+            );
+        }
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    for (relative, binary) in vendors {
+        let dir = home.path().join(relative);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(binary);
+        std::fs::write(&path, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "harness_host::runtime::operations::sign_in_launcher::tests::vendor_install_locations_are_available_to_sign_in_without_shell_refresh", "--nocapture"])
+        .env(CHILD_FLAG, "1").env("HOME", home.path()).env("PATH", "")
+        .output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn all_twelve_managed_agents_have_audited_sign_in_specs() {
     for id in [
         "claude_code",

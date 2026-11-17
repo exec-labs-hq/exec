@@ -47,9 +47,11 @@ impl ArtifactTools {
         let _authority =
             crate::mcp_effect::enter(&self.app, context, crate::mcp_effect::capture())?;
         let state = self.state()?;
-        let grant = resolve_grant(&state, context).map_err(to_tool_error)?;
+        let mut grant = resolve_grant(&state, context).map_err(to_tool_error)?;
         if let Some(WireToolContext {
-            principal: WireToolPrincipal::ExternalClient { workspace_path, .. },
+            principal:
+                WireToolPrincipal::ExternalClient { workspace_path, .. }
+                | WireToolPrincipal::Terminal { workspace_path, .. },
             ..
         }) = context
         {
@@ -59,6 +61,13 @@ impl ArtifactTools {
                     "This session's access is not valid.",
                 ));
             }
+        }
+        if let Some(WireToolContext {
+            principal: WireToolPrincipal::Terminal { workspace_path, .. },
+            ..
+        }) = context
+        {
+            grant.roots = vec![workspace_path.clone()];
         }
         let result = execute(&self.app, &grant, tool, args);
         crate::mcp_effect::check().map_err(to_tool_error)?;
@@ -86,6 +95,7 @@ pub(crate) fn resolve_grant(
     let thread_id = context.and_then(|ctx| match &ctx.principal {
         WireToolPrincipal::Conversation { thread_id, .. } => Some(thread_id.as_str()),
         WireToolPrincipal::Canvas { thread_id, .. }
+        | WireToolPrincipal::Terminal { thread_id, .. }
         | WireToolPrincipal::ExternalClient { thread_id, .. } => Some(thread_id.as_str()),
         WireToolPrincipal::LocalUser => None,
     });

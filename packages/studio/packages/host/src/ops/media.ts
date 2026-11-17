@@ -6,6 +6,50 @@ import { createOrigin, transact } from "@exec-studio/sync";
 import { HostError } from "../errors";
 import type { ProjectSession } from "../session";
 import { assertPageEditable } from "../admission";
+import {
+  MAX_HOST_IMAGE_CACHE_BYTES,
+  MAX_MEDIA_FILE_BYTES,
+  MAX_MEDIA_PIXELS,
+} from "../media-limits";
+
+export function forEachNodeImageHash(
+  node: SceneNode,
+  visit: (hash: string) => void,
+) {
+  for (const fill of node.fills) if (fill.imageHash) visit(fill.imageHash);
+  for (const stroke of node.strokes)
+    if (stroke.imageHash) visit(stroke.imageHash);
+  for (const fill of node.textDecorationFills ?? [])
+    if (fill.imageHash) visit(fill.imageHash);
+  for (const path of node.fillGeometry ?? [])
+    for (const fill of path.fills ?? [])
+      if (fill.imageHash) visit(fill.imageHash);
+  for (const path of node.strokeGeometry ?? [])
+    for (const fill of path.fills ?? [])
+      if (fill.imageHash) visit(fill.imageHash);
+}
+
+/** Evicts unreferenced image buffers once the host's in-memory cache passes its byte budget. */
+export function pruneHostImageCache(
+  session: ProjectSession,
+  keepHash?: string,
+) {
+  const images = session.editor.graph.images;
+  let total = 0;
+  for (const bytes of images.values()) total += bytes.byteLength;
+  if (total <= MAX_HOST_IMAGE_CACHE_BYTES) return;
+  const referenced = new Set<string>();
+  if (keepHash) referenced.add(keepHash);
+  for (const node of session.editor.graph.nodes.values())
+    forEachNodeImageHash(node, (hash) => referenced.add(hash));
+  for (const [hash, bytes] of images) {
+    if (total <= MAX_HOST_IMAGE_CACHE_BYTES) break;
+    if (referenced.has(hash)) continue;
+    images.delete(hash);
+    total -= bytes.byteLength;
+  }
+}
+
 export async function registerMedia(
   session: ProjectSession,
   args: Record<string, unknown>,
@@ -15,7 +59,7 @@ export async function registerMedia(
   const bytes = await readBytes(
     session.dir,
     mediaRelativePath(hash, ext),
-    50 * 1024 * 1024,
+    MAX_MEDIA_FILE_BYTES,
   );
   if (!bytes || bytes.length !== args.bytes || computeImageHash(bytes) !== hash)
     throw new HostError(
@@ -39,13 +83,13 @@ export async function registerMedia(
       () => session.project.media.set(hash, new Y.Map(Object.entries(record))),
     );
   session.editor.graph.images.set(hash, bytes);
+  pruneHostImageCache(session, hash);
   return {};
 }
 export async function loadMedia(session: ProjectSession) {
   const required = new Set<string>();
   for (const node of session.editor.graph.nodes.values())
-    for (const fill of node.fills)
-      if (fill.imageHash) required.add(fill.imageHash);
+    forEachNodeImageHash(node, (hash) => required.add(hash));
   for (const hash of required) {
     if (session.editor.graph.images.has(hash)) continue;
     const record = session.project.media.get(hash);
@@ -53,12 +97,13 @@ export async function loadMedia(session: ProjectSession) {
     const bytes = await readBytes(
       session.dir,
       mediaRelativePath(hash, String(record.get("ext"))),
-      50 * 1024 * 1024,
+      MAX_MEDIA_FILE_BYTES,
       true,
     );
     if (bytes && computeImageHash(bytes) === hash)
       session.editor.graph.images.set(hash, bytes);
   }
+  pruneHostImageCache(session);
 }
 export async function missingMedia(session: ProjectSession) {
   const hashes: string[] = [];
@@ -66,7 +111,7 @@ export async function missingMedia(session: ProjectSession) {
     const bytes = await readBytes(
       session.dir,
       mediaRelativePath(hash, String(record.get("ext"))),
-      50 * 1024 * 1024,
+      MAX_MEDIA_FILE_BYTES,
       true,
     );
     if (!bytes || computeImageHash(bytes) !== hash) hashes.push(hash);
@@ -104,7 +149,8 @@ export function placeMedia(
       !Number.isFinite(nativeWidth) ||
       !Number.isFinite(nativeHeight) ||
       nativeWidth <= 0 ||
-      nativeHeight <= 0
+      nativeHeight <= 0 ||
+      nativeWidth * nativeHeight > MAX_MEDIA_PIXELS
     )
       throw new HostError(
         "invalid_arguments",

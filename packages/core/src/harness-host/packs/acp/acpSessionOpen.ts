@@ -1,6 +1,4 @@
-/**
- * ACP pack session creation/resumption and Canvas startup cleanup ownership.
- */
+/** ACP session creation/resumption and Canvas startup cleanup ownership. */
 
 import {
   AdapterError,
@@ -31,10 +29,9 @@ import {
   type AcpConnectionCallbacks,
 } from './acpSessionSetup.js';
 import type { AcpDetectionLike, AcpPackDescriptor } from './acpPackAdapter.js';
-import { closeCanvasOwner, isCanvasSession } from './canvasClosure.js';
+import { AcpHistoryCleanupError, closeCanvasOwner, isCanvasSession, takeAcpHistoryCleanupError } from './canvasClosure.js';
 import { installAcpSessionEffort } from './acpSessionEffort.js';
 import { createAcpTranscriptState } from './transcriptMapper.js';
-
 export async function openAcpPackSession<TDetection extends AcpDetectionLike>(params: {
   readonly descriptor: AcpPackDescriptor<TDetection>;
   readonly eventCtx: AcpEventRuntimeContext;
@@ -87,8 +84,8 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
     throw new AdapterError('invalid_request', 'This coding conversation is already connecting.', true);
   }
   if (canvas) sessions.set(session.sessionId, session);
-
   try {
+    const mcpServers = [...acpMcpServers(session.execMcp), ...customAcpMcp(request, descriptor.harnessId)];
     const openWithEffort = async (options: {
       readonly effort: string | null | undefined;
       readonly resumeId: string | null;
@@ -128,6 +125,7 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
         exitRequired: canvas || session.toolFree,
         dialect,
         initialEffort: options.effort ?? null,
+        mcpServers,
         connectionFactory: params.connectionFactory,
       });
       return { connection, launchArgs };
@@ -137,11 +135,14 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
     const connection = opened.connection;
     session.connection = connection;
     session.launchArgs = opened.launchArgs;
-    const mcpServers = [...acpMcpServers(session.execMcp), ...customAcpMcp(request, descriptor.harnessId)];
+    const advertisedMcp = connection.client.initializeResult?.agentCapabilities?.mcpCapabilities;
+    if (mcpServers.some(server => 'type' in server && server.type === 'http') && advertisedMcp?.http !== true) {
+      throw new AdapterError('unsupported_capability', `${descriptor.displayName} does not support these connected tools.`);
+    }
     const started = await setupAcpSession({
       client: connection.client,
       cwd: request.worktreePath,
-      mcpServers,
+      mcpServers: connection.mcpServers ?? mcpServers,
       nativeSessionId,
       displayName: descriptor.displayName,
       historyReplayState: session,
@@ -149,6 +150,11 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
       ...(connection.env ? { env: connection.env } : {}),
     });
     session.nativeSessionId = started.nativeSessionId;
+    const beforeCloseSession = dialect.beforeCloseSession;
+    if (beforeCloseSession) {
+      let cleanup: Promise<void> | undefined;
+      connection.beforeClose = () => cleanup ??= beforeCloseSession(connection.client, started.nativeSessionId);
+    }
     const initResult = connection.client.initializeResult ?? null;
     const rawCatalog = extractAcpCatalog({
       configOptions: started.response.configOptions ?? [],
@@ -230,7 +236,11 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
       : closeCanvasOwner(session, descriptor.displayName);
     try {
       await cleanup;
-    } catch {
+    } catch (cleanupError) {
+      if (cleanupError instanceof AcpHistoryCleanupError) {
+        takeAcpHistoryCleanupError(session);
+        throw cleanupError;
+      }
       sessions.set(session.sessionId, session);
       throw new AdapterStartupCleanupError(
         `Exec could not finish closing this ${descriptor.displayName} conversation.`, session, cleanup,
@@ -244,7 +254,6 @@ export async function openAcpPackSession<TDetection extends AcpDetectionLike>(pa
     );
   }
 }
-
 export async function closeUnregisteredAcpSession(session: AcpPackSession): Promise<void> {
   const connection = session.connection;
   connection?.client.close();

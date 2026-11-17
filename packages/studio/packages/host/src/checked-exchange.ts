@@ -9,10 +9,11 @@ import {
   sameFile,
   type Directory,
 } from "./exchange-identity";
+import { MAX_EXCHANGE_BYTES } from "./media-limits";
 
 const UUID_FILE =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const MAX_BYTES = 128 * 1024 * 1024;
+const MAX_BYTES = MAX_EXCHANGE_BYTES;
 
 export async function consumeExchange<T>(
   dir: string,

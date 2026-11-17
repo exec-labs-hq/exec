@@ -45,7 +45,8 @@ async function replaceAcpSessionConnection(params: {
   session.connection = opened.connection;
   session.launchArgs = opened.launchArgs;
   const reopened = await setupAcpSession({
-    client: opened.connection.client, cwd: request.worktreePath, mcpServers,
+    client: opened.connection.client, cwd: request.worktreePath,
+    mcpServers: opened.connection.mcpServers ?? mcpServers,
     nativeSessionId: session.nativeSessionId, displayName, dialect,
     historyReplayState: session, env: opened.connection.env,
   });

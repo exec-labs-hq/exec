@@ -27,6 +27,8 @@ use crate::wire_sink::DaemonEventSink;
 pub struct Services {
     pub store: Arc<Store>,
     pub ptys: Arc<PtyManager>,
+    /// Installed relay captured at daemon startup; native launches require this exact runtime.
+    pub mcp_command: Option<std::path::PathBuf>,
     pub harness: Arc<HarnessHostRuntime>,
     pub tasks: Arc<TaskService>,
     /// Local integration discovery and the ephemeral continuation tickets it

@@ -12,7 +12,7 @@ import { InspectorStrokeOptions } from "./InspectorStrokeOptions.js";
 import { InspectorImage } from "./InspectorImage.js";
 import { CanvasExport } from "./CanvasExport.js";
 type InspectorProps = Pick<CanvasChromeProps, "view" | "tab" | "onSettle"> &
-  Partial<Pick<CanvasChromeProps, "onFocusPrompt">>;
+  Partial<Pick<CanvasChromeProps, "onFocusPrompt" | "onAddImageFill">>;
 /**
  * The design inspector. The card clips its own rounded corners and only the body scrolls, so a long
  * selection never scrolls the border or the corners away. Export is the pinned footer: always in reach.
@@ -46,7 +46,7 @@ export function CanvasInspector(props: InspectorProps) {
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto">
               <InspectorGeometry editor={editor} getCanEdit={getCanEdit} />
-              <InspectorPaints editor={editor} getCanEdit={getCanEdit} field="fills" />
+              <InspectorPaints editor={editor} getCanEdit={getCanEdit} field="fills" onAddImageFill={props.onAddImageFill} />
               <InspectorPaints editor={editor} getCanEdit={getCanEdit} field="strokes" />
               <InspectorStrokeOptions editor={editor} getCanEdit={getCanEdit} />
               <InspectorEffects editor={editor} getCanEdit={getCanEdit} />

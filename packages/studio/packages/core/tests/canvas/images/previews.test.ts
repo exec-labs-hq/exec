@@ -3,6 +3,7 @@ import { test, expect } from 'bun:test'
 import { SceneGraph } from '@exec-studio/scene-graph'
 
 import { createImageCache } from '#core/canvas/images/cache'
+import { getEncodedImagePixels } from '#core/canvas/images/header-dimensions'
 import {
   ImagePreviewCache,
   previewEdge,
@@ -182,6 +183,40 @@ test('adding images after first render enables the large-document policy', () =>
   expect(needsImagePreviews(graph)).toBe(false)
   graph.images.set('large', new Uint8Array(33 * 1024 * 1024))
   expect(needsImagePreviews(graph)).toBe(true)
+})
+
+test('a single high-megapixel compressed image enables viewport previews', () => {
+  // Minimal 24-byte PNG header declaring 6000 x 4000 (24 MP > 16 MP threshold)
+  const pngHeader = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x17, 0x70, // width = 6000
+    0x00, 0x00, 0x0f, 0xa0 // height = 4000
+  ])
+  expect(getEncodedImagePixels(pngHeader)).toBe(24_000_000)
+  // Minimal JPEG SOF0 header declaring 8000 x 6000 (48 MP)
+  const jpegHeader = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08,
+    0x17, 0x70, // height = 6000
+    0x1f, 0x40, // width = 8000
+    0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01
+  ])
+  expect(getEncodedImagePixels(jpegHeader)).toBe(48_000_000)
+  const graph = new SceneGraph()
+  graph.images.set('thumb', new Uint8Array([1, 2, 3]))
+  expect(needsImagePreviews(graph)).toBe(false)
+  // Same map size after eviction must re-evaluate rather than returning stale false.
+  graph.images.delete('thumb')
+  graph.images.set('hero', pngHeader)
+  expect(needsImagePreviews(graph)).toBe(true)
+  // Minimal 25-byte VP8L WebP declaring 5000 x 4000 (20 MP): w-1=4999 (0x1387), h-1=3999 (0x0f9f)
+  const vp8lHeader = new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0x14, 0x00, 0x00, 0x00,
+    0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c,
+    0x05, 0x00, 0x00, 0x00, 0x2f,
+    0x87, 0xd3, 0xe7, 0x03
+  ])
+  expect(getEncodedImagePixels(vp8lHeader)).toBe(20_000_000)
 })
 
 test('at most four previews decode at once', () => {

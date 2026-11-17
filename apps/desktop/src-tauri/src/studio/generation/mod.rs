@@ -58,7 +58,7 @@ mod test_server;
 #[cfg(test)]
 pub(in crate::studio) use begin::send_begin;
 pub(crate) use begin::{begin_and_spawn, BeginInput, Start};
-pub(crate) use picker::{canvas_default, catalog_for_picker};
+pub(crate) use picker::{canvas_default, catalog_for_picker, catalog_for_picker_refresh};
 pub(crate) use settings::saved as saved_settings;
 // The failure-only settlement entry is exercised through the real Host fixture that lives in
 // `retained_file_call` (contracts 13.6); visible to `studio` only, and only for tests.

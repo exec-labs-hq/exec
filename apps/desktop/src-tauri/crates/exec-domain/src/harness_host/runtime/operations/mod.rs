@@ -9,6 +9,11 @@ pub mod credentials;
 pub mod diagnostics;
 pub mod discovery;
 pub mod document;
+pub mod install;
+#[cfg(any(target_os = "macos", test))]
+mod install_script;
+#[cfg(target_os = "macos")]
+mod install_terminal_macos;
 pub mod session_interaction;
 pub mod session_lifecycle;
 mod session_prepare;

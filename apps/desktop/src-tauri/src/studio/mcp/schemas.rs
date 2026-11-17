@@ -21,8 +21,7 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         entry(
             "canvas_open",
             "Open a canvas, or create one in an authorized worktree.",
-            json!({"type":"object","oneOf":[object(json!({"canvas":id()}), &["canvas"]),
-                object(json!({"create":object(json!({"title":name(),"worktree":string(4096,true)}), &["title"])}), &["create"])]}),
+            open_schema(),
             Effect::Write,
         ),
         canvas(
@@ -186,6 +185,17 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             Effect::Write,
         ),
     ]
+}
+
+fn open_schema() -> Value {
+    // Keep argument types at the root for clients that only inspect properties.
+    let mut schema = object(
+        json!({"canvas":id(),
+            "create":object(json!({"title":name(),"worktree":string(4096,true)}), &["title"])}),
+        &[],
+    );
+    schema["oneOf"] = json!([{"required":["canvas"]},{"required":["create"]}]);
+    schema
 }
 
 fn canvas(

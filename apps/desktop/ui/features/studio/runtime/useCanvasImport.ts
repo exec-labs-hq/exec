@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { studioMediaImport } from '../../../platform/tauri/studio/media.js';
-import type { StudioProjectView } from '../model/project-view.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
+import { formatImportToast, IMPORT_FAILED } from '../model/import-notice.js';
+import type { StudioProjectView } from '../model/project-view.js';
 import { useCanvasFileOperation } from './useCanvasFileOperation.js';
 
-export const IMPORT_FAILED = "This image can't be added. Use PNG, JPG, WEBP, or GIF under 50 MB.";
+export { IMPORT_FAILED };
 
 export type ImportRequest =
-  | { source: 'dialog' }
+  | { source: 'dialog'; at?: { x: number; y: number }; fillNodeId?: string }
   | { source: 'clipboard'; at: { x: number; y: number } }
   | { source: 'drop'; dropToken: string; at: { x: number; y: number } };
 
@@ -18,10 +19,16 @@ interface ImportSession {
   isCurrent: () => boolean;
 }
 
+interface LocalImportNotice {
+  projectId: string;
+  refusedId: number | null;
+  dismissedId: unknown;
+}
+
 /**
  * Native image import for one canvas. The dialog, clipboard and file reads are native;
  * this owner settles completed edits first, then starts the finite file operation and
- * reports a terminal failure as fixed copy.
+ * formats terminal failures or partial-batch skips into safe structured toast copy.
  */
 export function useCanvasImport(
   tab: CanvasWorkspaceTab,
@@ -29,26 +36,71 @@ export function useCanvasImport(
   getSession: () => ImportSession | null,
 ) {
   const files = useCanvasFileOperation(tab.projectId);
-  const [refused, setRefused] = useState(false);
+  const inFlightRef = useRef(false);
+  const [notice, setNotice] = useState<LocalImportNotice>({
+    projectId: tab.projectId,
+    refusedId: null,
+    dismissedId: null,
+  });
+
+  const currentNotice =
+    notice.projectId === tab.projectId
+      ? notice
+      : { projectId: tab.projectId, refusedId: null, dismissedId: null };
+
   const importMedia = async (request: ImportRequest = { source: 'dialog' }) => {
-    setRefused(false);
+    // Synchronous ref lock coalesces same-tick Cmd+V triggers (window keydown + WebKit DOM paste).
+    if (request.source === 'clipboard' && (inFlightRef.current || files.status?.state === 'pending')) {
+      return;
+    }
+    inFlightRef.current = true;
+    setNotice({ projectId: tab.projectId, refusedId: null, dismissedId: null });
     try {
       const session = getSession();
       if (!session || !session.getCanEdit()) throw new Error('This canvas cannot be edited right now.');
       await session.settle();
       if (!session.isCurrent() || !session.getCanEdit()) throw new Error('This canvas changed. Try again.');
-      await files.start(() => studioMediaImport({
-        project_id: tab.projectId,
-        client_id: view.clientId,
-        source: request.source,
-        ...('at' in request ? { at: request.at } : {}),
-        ...(request.source === 'drop' ? { drop_token: request.dropToken } : {}),
-      }));
+      await files.start(() =>
+        studioMediaImport({
+          project_id: tab.projectId,
+          client_id: view.clientId,
+          source: request.source,
+          ...(request.at !== undefined ? { at: request.at } : {}),
+          ...(request.source === 'dialog' && request.fillNodeId !== undefined
+            ? { fill_node_id: request.fillNodeId }
+            : {}),
+          ...(request.source === 'drop' ? { drop_token: request.dropToken } : {}),
+        }),
+      );
     } catch (error) {
-      setRefused(true);
+      setNotice((prev) => ({
+        projectId: tab.projectId,
+        refusedId: ((prev.projectId === tab.projectId ? prev.refusedId : null) ?? 0) + 1,
+        dismissedId: null,
+      }));
       throw error;
+    } finally {
+      inFlightRef.current = false;
     }
   };
+
+  const refusedToken =
+    files.status && files.status.state !== 'pending' ? null : currentNotice.refusedId;
+  const rawToast = formatImportToast(files.status, refusedToken);
+  const importToast = rawToast && rawToast.id !== currentNotice.dismissedId ? rawToast : null;
   const failed = files.status?.state === 'failed';
-  return { importMedia, importError: failed || refused ? IMPORT_FAILED : null };
+  return {
+    importMedia,
+    importError: failed || refusedToken !== null ? (rawToast?.description ?? IMPORT_FAILED) : null,
+    importToast,
+    dismissImportToast: () => {
+      if (rawToast) {
+        setNotice((prev) => ({
+          projectId: tab.projectId,
+          refusedId: prev.projectId === tab.projectId ? prev.refusedId : null,
+          dismissedId: rawToast.id,
+        }));
+      }
+    },
+  };
 }

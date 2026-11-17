@@ -1,6 +1,7 @@
 package openrouter
 
 import (
+	"math/big"
 	"slices"
 	"strings"
 
@@ -11,7 +12,16 @@ import (
 func imageModel(model components.ImageModelListItem, endpoint *components.ImageEndpoint) inference.ImageModel {
 	out := inference.ImageModel{Ref: model.ID, Name: model.Name, Blurb: model.Description, Modes: []string{"create"},
 		Params: map[string]inference.ImageParameter{}, Price: inference.ImagePrice{Unit: "image", ByResolution: map[string]string{}, Estimate: "unavailable"}}
-	out.Maker, _, _ = strings.Cut(model.Name, ":")
+	if maker, cleanName, ok := strings.Cut(model.Name, ":"); ok {
+		out.Maker = strings.TrimSpace(maker)
+		if trimmed := strings.TrimSpace(cleanName); trimmed != "" {
+			out.Name = trimmed
+		}
+	} else if author, _, ok := strings.Cut(model.ID, "/"); ok && strings.TrimSpace(author) != "" {
+		out.Maker = strings.TrimSpace(author)
+	} else {
+		out.Maker = strings.TrimSpace(model.Name)
+	}
 	descriptors := model.SupportedParameters
 	if endpoint != nil {
 		descriptors = endpoint.SupportedParameters
@@ -48,7 +58,8 @@ func imageModel(model components.ImageModelListItem, endpoint *components.ImageE
 	if endpoint == nil || strings.TrimSpace(endpoint.ProviderSlug) == "" {
 		return out
 	}
-	if model.ID == "openai/gpt-image-2.5-sunburst" && sunburstPrice(&out, endpoint) {
+	out.Price.RateUSD, out.Price.RateUnit = endpointOutputRate(endpoint)
+	if openAIImagePrice(&out, model.ID, endpoint) {
 		return out
 	}
 	// Native token-billed models use only documented image token quantities.
@@ -67,4 +78,30 @@ func imageModel(model components.ImageModelListItem, endpoint *components.ImageE
 	}
 	out.Price.ByResolution, out.ReferencePriceUSD, out.Price.Estimate = prices, reference, estimate
 	return out
+}
+
+func endpointOutputRate(endpoint *components.ImageEndpoint) (string, string) {
+	if endpoint == nil {
+		return "", ""
+	}
+	var bestRate, bestUnit string
+	var bestRat *big.Rat
+	bestPrimary := false
+	for _, line := range endpoint.Pricing {
+		if line.Billable != components.BillableOutputImage || strings.TrimSpace(string(line.Unit)) == "" {
+			continue
+		}
+		amount, ok := parseMoney(&line.CostUsd)
+		if !ok {
+			continue
+		}
+		primary := line.Unit == components.UnitImage || line.Unit == components.UnitMegapixel || line.Unit == components.UnitToken
+		if bestPrimary && !primary {
+			continue
+		}
+		if (primary && !bestPrimary) || bestRat == nil || amount.Cmp(bestRat) < 0 {
+			bestRate, bestUnit, bestRat, bestPrimary = formatRat(amount), string(line.Unit), amount, primary
+		}
+	}
+	return bestRate, bestUnit
 }

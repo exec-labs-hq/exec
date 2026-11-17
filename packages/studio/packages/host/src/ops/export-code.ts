@@ -2,6 +2,7 @@ import { jsxFormat, tailwindJSXFormat } from "@exec-studio/core/io";
 import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
 import { resolveExportTarget } from "./export-target";
+import { loadMedia } from "./media";
 import { mediaPathsFor } from "./media-path";
 
 export async function exportCode(
@@ -14,6 +15,10 @@ export async function exportCode(
   },
 ) {
   const target = resolveExportTarget(session, args);
+  if (args.assets !== "files") {
+    await loadMedia(session);
+    session.assertLive();
+  }
   const graph = session.editor.graph;
   const adapter = args.format === "jsx" ? jsxFormat : tailwindJSXFormat;
   // Resolve only paths actually used by the exporter, then verify their backing files before returning.

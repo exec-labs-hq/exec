@@ -34,6 +34,7 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
     close: Closer,
     principal: Principal,
     stopping: &dyn Fn() -> bool,
+    native: Option<&dyn Fn() -> Option<Principal>>,
 ) -> io::Result<()> {
     let mut input = BufReader::new(reader);
     let mut lines = LineReader::default();
@@ -42,6 +43,15 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         Err(rejection) => return reject(&mut writer, rejection),
     };
     let authority = hub.authority();
+    let principal = match &hello {
+        exec_mcp_protocol::hello::HelloFrame::Hello {
+            token: None,
+            external: None,
+            required_principal: None,
+            ..
+        } => native.and_then(|discover| discover()).unwrap_or(principal),
+        _ => principal,
+    };
     let principal = match identify(&hello, authority.as_deref(), principal) {
         Ok(principal) => principal,
         Err(rejection) => return reject(&mut writer, rejection),
@@ -66,6 +76,11 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
         _ => format!("session-{}", NEXT_SESSION.fetch_add(1, Ordering::Relaxed)),
     };
     let metadata = match &principal {
+        Principal::Terminal(scope) => (
+            Some(scope.project_id.clone()),
+            Some(scope.workspace_path.clone()),
+            Some(scope.harness_id.clone()),
+        ),
         Principal::ExternalClient(scope) => (
             Some(scope.project_id.clone()),
             Some(scope.workspace_path.clone()),
@@ -131,7 +146,11 @@ fn run(
     stopping: &dyn Fn() -> bool,
 ) -> io::Result<()> {
     while !stopping() && !calls.outbox.is_closed() {
-        if matches!(calls.principal, Principal::ExternalClient(_)) && !calls.still_authorized() {
+        if matches!(
+            calls.principal,
+            Principal::ExternalClient(_) | Principal::Terminal(_)
+        ) && !calls.still_authorized()
+        {
             return Ok(());
         }
         match lines.read(input) {

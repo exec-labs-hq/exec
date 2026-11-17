@@ -14,6 +14,7 @@ fn reaped_leader_does_not_prove_its_process_group_stopped() {
     child.wait().unwrap();
     let pid: i32 = std::fs::read_to_string(pid_file).unwrap().parse().unwrap();
     let mut instance = PtyInstance {
+        _tool_grant: None,
         writer: Arc::new(Mutex::new(pair.master.take_writer().unwrap())),
         child,
         master: pair.master,

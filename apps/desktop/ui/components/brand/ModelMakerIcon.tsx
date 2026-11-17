@@ -21,6 +21,10 @@ const ALIASES: Readonly<Record<string, string>> = {
   lumaai: 'luma',
   runwayml: 'runway',
   recraftai: 'recraft',
+  spacexai: 'xai',
+  ideogramai: 'ideogram',
+  googledeepmind: 'google',
+  googleaistudio: 'google',
 };
 
 const normalize = (maker: string): string => maker.toLowerCase().replace(/[^a-z0-9]/g, '');

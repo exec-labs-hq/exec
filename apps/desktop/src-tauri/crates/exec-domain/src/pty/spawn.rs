@@ -16,7 +16,7 @@ pub fn spawn_pty(
     cwd: PathBuf,
     cols: u16,
     rows: u16,
-    launch: PtyLaunch,
+    mut launch: PtyLaunch,
     manager: &Arc<PtyManager>,
     mut observer: Option<Box<dyn PtyObserver>>,
 ) -> Result<(), ServiceError> {
@@ -41,6 +41,7 @@ pub fn spawn_pty(
     })?;
 
     let spawn_failure = launch.spawn_failure();
+    let tool_grant = launch.take_tool_grant();
     let cmd = launch.into_command(cwd)?;
     let writer = Arc::new(Mutex::new(pair.master.take_writer().map_err(|_| {
         pty_error(
@@ -72,6 +73,7 @@ pub fn spawn_pty(
         ptys.insert(
             id.clone(),
             PtyInstance {
+                _tool_grant: tool_grant,
                 writer: writer.clone(),
                 child,
                 master: pair.master,
@@ -82,6 +84,14 @@ pub fn spawn_pty(
         );
     }
 
+    {
+        let ptys = ptys(manager)?;
+        if let Some(instance) = ptys.get(&id) {
+            if let Some(grant) = &instance._tool_grant {
+                grant.bind_process(instance.child.process_id());
+            }
+        }
+    }
     let (sender, receiver) = sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
     let read_id = id.clone();
     let read_events = context.events();
@@ -108,7 +118,7 @@ pub fn spawn_pty(
                     Err(_) => break,
                 }
             }
-            let (code, quiescent) = {
+            let (code, quiescent, retired) = {
                 let mut instances = read_manager.ptys.lock().unwrap_or_else(|p| p.into_inner());
                 match instances.get_mut(&read_id) {
                     Some(instance) => {
@@ -129,27 +139,29 @@ pub fn spawn_pty(
                                     }
                                 })
                             });
-                            instances.remove(&read_id);
-                            (code, true)
+                            (code, true, instances.remove(&read_id))
                         } else {
-                            (None, false)
+                            (None, false, None)
                         }
                     }
-                    None => (None, true),
+                    None => (None, true, None),
                 }
             };
+            drop(retired); // Release the retired owner after leaving the shared map.
             if quiescent {
                 if let Some(observer) = observer.as_mut() {
                     observer.on_exit(code, read_clock.now_millis());
                 }
             }
-            emit_exit(
-                read_events.as_ref(),
-                &read_owner,
-                &read_id,
-                &read_thread_id,
-                "eof",
-            );
+            if quiescent {
+                emit_exit(
+                    read_events.as_ref(),
+                    &read_owner,
+                    &read_id,
+                    &read_thread_id,
+                    "eof",
+                );
+            }
         });
 
     let emit_id = id.clone();

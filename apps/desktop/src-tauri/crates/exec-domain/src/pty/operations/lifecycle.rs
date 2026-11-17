@@ -40,11 +40,13 @@ pub fn close(
     if let Some(instance) = ptys.get(&id) {
         ensure_owner(instance, &subscriber)?;
     }
-    if let Some(mut instance) = ptys.remove(&id) {
+    if let Some(instance) = ptys.get_mut(&id) {
+        terminate_pty(instance)?;
+    }
+    let retired = ptys.remove(&id);
+    drop(ptys);
+    if let Some(instance) = retired {
         emit_exit(events, &instance.owner, &id, &instance.thread_id, "closed");
-        if let Err(error) = terminate_pty(&mut instance) {
-            eprintln!("[pty] close did not confirm termination: {}", error.code);
-        }
     }
     Ok(())
 }

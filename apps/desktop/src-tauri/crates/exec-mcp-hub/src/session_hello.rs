@@ -95,6 +95,12 @@ pub(crate) fn identify(
     if let Some(scope) = authority.verify_canvas(token) {
         return live_canvas(scope, authority);
     }
+    if let Some(scope) = authority.verify_terminal(token) {
+        return authority
+            .still_valid_terminal(&scope)
+            .then_some(Principal::Terminal(scope))
+            .ok_or(REFUSED);
+    }
     authority
         .verify(token)
         .map(Principal::Conversation)
@@ -150,6 +156,12 @@ pub(crate) fn welcome(
                 return Err(REFUSED);
             }
             Some(PrincipalRestriction::External)
+        }
+        Principal::Terminal(scope) => {
+            if !authority.is_some_and(|owner| owner.still_valid_terminal(scope)) {
+                return Err(REFUSED);
+            }
+            None
         }
         _ => None,
     };

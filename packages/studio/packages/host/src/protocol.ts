@@ -16,16 +16,15 @@ import {
 } from "./schema";
 import { HostError } from "./errors";
 import { fontSet } from "./font-schema";
+import { MAX_EXCHANGE_BYTES, MAX_MEDIA_PIXELS } from "./media-limits";
+import { CLIPBOARD_BYTES } from "./ops/clipboard-limits";
 const object = v.record(v.string(), v.unknown());
 const path = v.pipe(v.string(), v.minLength(1), v.maxLength(4096));
-const projectId = id,
-  clientId = id,
-  runId = id,
-  generationId = id;
+const [projectId, clientId, runId, generationId] = [id, id, id, id];
 const base = { projectId };
 const b64 = v.pipe(
   v.string(),
-  v.maxLength(180 * 1024 * 1024),
+  v.maxLength(MAX_EXCHANGE_BYTES),
   v.check((value) => value.length % 4 === 0),
   v.regex(/^[A-Za-z0-9+/]*={0,2}$/),
 );
@@ -126,16 +125,22 @@ const args = {
     actor,
     runId: v.optional(id),
   }),
-  "media.register": v.strictObject({
-    ...base,
-    hash,
-    ext,
-    mime: text,
-    bytes,
-    width: dimension,
-    height: dimension,
-    source: v.picklist(["imported", "generated"]),
-  }),
+  "media.register": v.pipe(
+    v.strictObject({
+      ...base,
+      hash,
+      ext,
+      mime: text,
+      bytes,
+      width: dimension,
+      height: dimension,
+      source: v.picklist(["imported", "generated"]),
+    }),
+    v.check(
+      (value) => value.width * value.height <= MAX_MEDIA_PIXELS,
+      "Canvas image dimensions are invalid.",
+    ),
+  ),
   "media.place": v.strictObject({
     ...base,
     clientId,
@@ -152,6 +157,13 @@ const args = {
     expectedHash: hash,
     hash,
   }),
+  "media.fill": v.strictObject({
+    ...base,
+    clientId,
+    actor,
+    nodeId: id,
+    hash,
+  }),
   "media.missing": v.strictObject(base),
   "clipboard.copy": v.strictObject({
     ...base,
@@ -161,7 +173,7 @@ const args = {
   "clipboard.prepare": v.strictObject({
     ...base,
     clientId,
-    html: v.pipe(v.string(), v.minLength(1), v.maxLength(134217728)),
+    html: v.pipe(v.string(), v.minLength(1), v.maxLength(CLIPBOARD_BYTES)),
     at: v.optional(point),
   }),
   "clipboard.commit": v.strictObject({

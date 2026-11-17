@@ -2,6 +2,7 @@ import { mediaRelativePath } from "@exec-studio/project";
 import { readBytes } from "@exec-studio/project/files";
 import { computeImageHash } from "@exec-studio/scene-graph";
 import { HostError } from "../errors";
+import { MAX_MEDIA_FILE_BYTES } from "../media-limits";
 import type { ProjectSession } from "../session";
 
 /**
@@ -28,7 +29,7 @@ export function mediaPathsFor(session: ProjectSession, requireRegistered = false
       // One bounded read per unique hash, without retaining bytes or caching availability across calls.
       for (const [hash, { path, bytes: expectedBytes }] of requested) {
         session.assertLive();
-        const bytes = await readBytes(session.dir, path, 50 * 1024 * 1024, true)
+        const bytes = await readBytes(session.dir, path, MAX_MEDIA_FILE_BYTES, true)
           .catch(() => undefined);
         session.assertLive();
         if (!bytes || bytes.length !== expectedBytes || computeImageHash(bytes) !== hash)

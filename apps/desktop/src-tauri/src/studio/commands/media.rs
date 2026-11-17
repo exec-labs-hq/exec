@@ -9,8 +9,14 @@ use tauri::State;
 
 use super::admission;
 use crate::studio::{
-    authority, deadline::Deadline, file_job::FileJob, file_operations::Kind, host::errors,
-    import_job, state::StudioState,
+    authority,
+    deadline::Deadline,
+    file_dialogs::ImageDialog,
+    file_job::FileJob,
+    file_operations::Kind,
+    host::errors,
+    import_job::{self, Target},
+    state::StudioState,
 };
 
 #[tauri::command(rename_all = "snake_case")]
@@ -26,12 +32,14 @@ pub(crate) async fn studio_media_import(
         drop_token,
         at,
         replace,
+        fill_node_id,
     } = super::media_input::decode(request.body())?;
-    import_job::validate(
+    let target = import_job::validate(
         &source,
         drop_token.as_deref(),
         at.as_ref(),
         replace.as_ref(),
+        fill_node_id.as_deref(),
     )?;
     let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, grant) =
@@ -66,10 +74,15 @@ pub(crate) async fn studio_media_import(
         None
     };
     let selected = if source == "dialog" {
+        let dialog_mode = match &target {
+            Target::Replace(_) => ImageDialog::Replace,
+            Target::Fill { .. } => ImageDialog::Fill,
+            Target::Place { .. } => ImageDialog::Import,
+        };
         Some(crate::studio::file_dialogs::pick_images(
             &state.app,
             operation.clone(),
-            replace.is_some(),
+            dialog_mode,
         ))
     } else {
         None
@@ -90,10 +103,10 @@ pub(crate) async fn studio_media_import(
                 connection,
                 deadline: Deadline::command(),
             });
-            import_job::import(job, paths, at, replace).await
+            import_job::import(job, paths, target).await
         }
         .await;
-        operation.finish(result);
+        operation.finish_with_details(result.map_err(Into::into));
     });
     Ok(json!({"state":"pending","operationToken":token}))
 }

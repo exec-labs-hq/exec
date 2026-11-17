@@ -8,7 +8,9 @@ mod fig_import_tests;
 mod paste;
 #[cfg(test)]
 mod paste_tests;
-mod pasteboard;
+pub(in crate::studio) mod pasteboard;
+#[cfg(all(test, target_os = "macos"))]
+mod pasteboard_route_tests;
 mod port;
 mod replies;
 mod run;
@@ -26,11 +28,11 @@ pub(crate) use fig_import::run_import_fig;
 pub(crate) use run::{run_copy, run_paste};
 
 pub(super) const MAX_NODE_IDS: usize = 1_000;
-pub(super) const MAX_HTML: usize = 134_217_728;
+pub(super) const MAX_HTML: usize = 268_435_456;
 pub(super) const MAX_PLAIN: usize = 8 * 1024 * 1024;
-pub(super) const MAX_IMAGES: usize = 64;
+pub(super) const MAX_IMAGES: usize = super::media_registry::MAX_IMPORT_FILES;
 pub(super) const MAX_IMAGE_BYTES: usize = super::media_registry::MAX_FILE_BYTES;
-pub(super) const MAX_TOTAL_BYTES: usize = 134_217_728;
+pub(super) const MAX_TOTAL_BYTES: usize = 268_435_456;
 pub(super) const MAX_PASTED_NODES: usize = 10_000;
 
 /// Every step is bounded by the original command deadline, whatever the owner under it does.

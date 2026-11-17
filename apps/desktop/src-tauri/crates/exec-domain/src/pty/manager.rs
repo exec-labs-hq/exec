@@ -4,6 +4,7 @@ use super::*;
 use crate::memory_hint::{noop_completion_sink, MemoryCompletionSink};
 
 pub(in crate::pty) struct PtyInstance {
+    pub(in crate::pty) _tool_grant: Option<TerminalToolGrant>,
     pub(in crate::pty) writer: Arc<Mutex<Box<dyn Write + Send>>>,
     pub(in crate::pty) child: Box<dyn portable_pty::Child + Send + Sync>,
     pub(in crate::pty) master: Box<dyn portable_pty::MasterPty + Send>,
@@ -14,6 +15,7 @@ pub(in crate::pty) struct PtyInstance {
 
 /// App-owned PTY instances.
 pub struct PtyManager {
+    tool_grants: Arc<TerminalToolGrants>,
     pub(in crate::pty) ptys: Mutex<HashMap<String, PtyInstance>>,
     memory_completion_sink: Mutex<Arc<dyn MemoryCompletionSink>>,
 }
@@ -21,9 +23,14 @@ pub struct PtyManager {
 impl PtyManager {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
+            tool_grants: Arc::new(TerminalToolGrants::default()),
             ptys: Mutex::new(HashMap::new()),
             memory_completion_sink: Mutex::new(noop_completion_sink()),
         })
+    }
+
+    pub fn tool_grants(&self) -> Arc<TerminalToolGrants> {
+        self.tool_grants.clone()
     }
 
     pub fn set_memory_completion_sink(&self, sink: Arc<dyn MemoryCompletionSink>) {
@@ -54,23 +61,23 @@ impl PtyManager {
     }
 
     pub fn close_all(&self) {
-        let instances = match self.ptys.lock() {
-            Ok(mut ptys) => ptys
-                .drain()
-                .map(|(_, instance)| instance)
-                .collect::<Vec<_>>(),
-            Err(error) => error
-                .into_inner()
-                .drain()
-                .map(|(_, instance)| instance)
-                .collect::<Vec<_>>(),
+        let retired = {
+            let mut instances = self.ptys.lock().unwrap_or_else(|error| error.into_inner());
+            let mut retired = Vec::new();
+            let ids = instances.keys().cloned().collect::<Vec<_>>();
+            for id in ids {
+                if instances
+                    .get_mut(&id)
+                    .is_some_and(|instance| terminate_pty(instance).is_ok())
+                {
+                    retired.extend(instances.remove(&id));
+                } else {
+                    eprintln!("[pty] shutdown retained an unconfirmed terminal owner");
+                }
+            }
+            retired
         };
-        for mut instance in instances {
-            // Exit uses the same escalation as every other close. A coding agent
-            // holds a worktree, so "probably dead" is not good enough at the one
-            // moment nobody is left to notice a survivor.
-            let _ = terminate_pty(&mut instance);
-        }
+        drop(retired);
     }
 
     /// Terminates an internally supervised PTY whose lifecycle is owned by a
@@ -80,11 +87,14 @@ impl PtyManager {
     /// terminal state from the durable supervisor, not from a renderer event.
     /// Blocking: retains native ownership until process-group termination succeeds.
     pub fn close_supervised_confirmed(&self, id: &str) -> Result<(), ServiceError> {
-        let mut instances = self.ptys.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(instance) = instances.get_mut(id) {
-            terminate_pty(instance)?;
-            instances.remove(id);
-        }
+        let retired = {
+            let mut instances = self.ptys.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some(instance) = instances.get_mut(id) {
+                terminate_pty(instance)?;
+            }
+            instances.remove(id)
+        };
+        drop(retired); // Final resource release follows confirmed process and tool shutdown.
         Ok(())
     }
 

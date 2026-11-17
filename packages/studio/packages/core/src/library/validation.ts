@@ -3,7 +3,7 @@ import { serializeLibraryRevision } from './serialization'
 import { describeSnapshotAssets } from './snapshot'
 import type { ComponentLibraryRevision } from './types'
 
-export const MAX_LIBRARY_REVISION_BYTES = 50 * 1024 * 1024
+export const MAX_LIBRARY_REVISION_BYTES = 100 * 1024 * 1024
 export const MAX_LIBRARY_NODES = 50_000
 export const MAX_LIBRARY_IMAGES = 500
 export const MAX_LIBRARY_IMAGE_BYTES = MAX_LIBRARY_REVISION_BYTES

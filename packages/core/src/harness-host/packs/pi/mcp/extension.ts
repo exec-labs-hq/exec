@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { openPiMcpExtensionWire } from './extensionWire.js';
+import { openPiMcpRuntimeWire } from './runtimeWire.js';
 import { piMcpToolResult } from './extensionResult.js';
 import { isRecord, parsePiMcpCatalog } from './wire.js';
 import { projectBranchProperties } from './schemaProjection.js';
@@ -10,7 +10,11 @@ import type { PiExtensionAPI, PiExtensionContext } from './extensionTypes.js';
 import type { PiMcpExtensionWire } from './extensionWire.js';
 
 interface SharedRuntime {
-  wire: Pick<PiMcpExtensionWire, 'request'> & { readonly failed?: boolean };
+  wire: Pick<PiMcpExtensionWire, 'request'> & {
+    readonly failed?: boolean;
+    readonly required?: boolean;
+    close?: () => Promise<void>;
+  };
   generation: number;
   binding?: Pick<PiMcpCatalog, 'scoped' | 'resumeSessionFile'>;
   resumeConsumed?: boolean;
@@ -32,10 +36,10 @@ function assertSupportedApi(pi: PiExtensionAPI, ctx: PiExtensionContext): void {
   }
 }
 
-/** The inherited channel is process-owned, so /reload must not open a second reader. */
+/** The process runtime survives /reload without opening another pipe reader or MCP client. */
 function processRuntime(): SharedRuntime {
   const globals = globalThis as unknown as Record<symbol, SharedRuntime | undefined>;
-  return (globals[runtimeKey] ??= { wire: openPiMcpExtensionWire(), generation: 0 });
+  return (globals[runtimeKey] ??= { wire: openPiMcpRuntimeWire(), generation: 0 });
 }
 
 export default function extension(pi: PiExtensionAPI): void {
@@ -50,7 +54,7 @@ export function installPiMcpExtension(pi: PiExtensionAPI, runtime: SharedRuntime
   let refreshPromise: Promise<void> | undefined;
   const isCurrent = () => runtime.generation === generation;
   const isScopedUnavailable = () =>
-    Boolean(runtime.binding?.scoped && (runtime.scopedFailed || !catalog || runtime.wire.failed));
+    Boolean((runtime.binding?.scoped || runtime.wire.required) && (runtime.scopedFailed || !catalog || runtime.wire.failed));
 
   const reportReadyError = async (ctx: PiExtensionContext | undefined) => {
     if (!isCurrent()) return;
@@ -173,8 +177,16 @@ export function installPiMcpExtension(pi: PiExtensionAPI, runtime: SharedRuntime
     if (sections) delete sections.exec_tools;
     try {
       await refresh(ctx);
+      // Native startup may recover after session_start; acknowledge the active catalog before a turn.
+      if (runtime.wire.required) {
+        await runtime.wire.request({
+          type: 'ready', revision: catalog!.revision,
+          sessionFile: ctx.sessionManager.getSessionFile() ?? null,
+          toolNames: catalog!.tools.map((tool) => tool.name),
+        });
+      }
     } catch (error) {
-      if (runtime.binding?.scoped) {
+      if (runtime.binding?.scoped || runtime.wire.required) {
         runtime.scopedFailed = true;
         ctx?.abort?.();
         await reportReadyError(ctx);
@@ -227,5 +239,8 @@ export function installPiMcpExtension(pi: PiExtensionAPI, runtime: SharedRuntime
   });
   pi.on('session_before_fork', () => {
     if (isCurrent() && runtime.binding?.scoped) return { cancel: true };
+  });
+  pi.on('session_shutdown', async event => {
+    if (isCurrent() && (!event.reason || event.reason === 'quit')) await runtime.wire.close?.();
   });
 }

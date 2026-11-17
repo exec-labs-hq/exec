@@ -257,6 +257,7 @@ export interface EventPayloadMap {
   'studio://save-failed': { projectId: string; message: string };
   'studio://project-state': { projectId: string; state: 'missing' };
   'studio://host': { state: 'starting' | 'ready' | 'restarting' | 'failed' };
+  'studio://drag': { kind: 'over'; x: number; y: number } | { kind: 'leave' };
   'studio://generation': import('./studio/activity.js').StudioGenerationEvent;
   'studio://run-activity': import('./studio/activity.js').StudioRunActivityEvent;
   'studio://run': { projectId: string; runId: string; phase: string };

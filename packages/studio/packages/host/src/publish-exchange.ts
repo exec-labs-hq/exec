@@ -7,6 +7,7 @@ import {
   removeAdmitted,
   type Directory,
 } from "./exchange-identity";
+import { MAX_EXCHANGE_BYTES } from "./media-limits";
 
 const UUID_FILE =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -19,7 +20,7 @@ export async function publishExchange(
   if (
     !UUID_FILE.test(file) ||
     bytes.length < 1 ||
-    bytes.length > 128 * 1024 * 1024
+    bytes.length > MAX_EXCHANGE_BYTES
   )
     throw invalidExchange();
   const target = join(dir, file);

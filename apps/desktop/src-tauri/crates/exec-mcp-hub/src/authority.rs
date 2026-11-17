@@ -42,6 +42,16 @@ pub struct CanvasScope {
 }
 
 pub trait CapabilityAuthority: Send + Sync {
+    fn verify_terminal(&self, _token: &str) -> Option<crate::TerminalScope> {
+        None
+    }
+    fn terminal_for_process(&self, _process_id: u32) -> Option<crate::TerminalScope> {
+        None
+    }
+    fn still_valid_terminal(&self, _scope: &crate::TerminalScope) -> bool {
+        false
+    }
+
     /// Production authorities require explicit registration for local callers.
     fn permits_local_user(&self) -> bool {
         false

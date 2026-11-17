@@ -7,6 +7,7 @@
  */
 
 import type * as acp from '@agentclientprotocol/sdk';
+import type { AcpClientLike } from './acpConnectionTypes.js';
 
 import type { PlanningEnvironment } from '../../adapter.js';
 import type { HarnessCommand, HarnessModel } from '../../protocol.js';
@@ -55,6 +56,10 @@ export interface AcpModelEnrichmentContext {
 }
 
 export interface AcpDialect {
+  /** Optional native-session cleanup before the ACP client and physical child close. */
+  readonly beforeCloseSession?: (client: AcpClientLike, nativeSessionId: string) => Promise<void>;
+  /** Installed Copilot accepts only HTTP/SSE descriptors over ACP. Core owns its stdio tools. */
+  readonly requiresHttpMcp?: true;
   /** Set only for a verified launch configuration that prevents native file mutations. */
   readonly readOnlyLaunchEnforced?: true;
   readonly toolFreeLaunchEnforcesReadOnly?: true;

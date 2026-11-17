@@ -8,7 +8,11 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 
-use super::{file_operations::Operation, host::errors};
+use super::{
+    file_operations::Operation,
+    host::errors,
+    media_registry::{IMAGE_EXTENSIONS, MAX_PICKER_PATHS},
+};
 
 pub(super) type Selection = oneshot::Receiver<Result<Vec<PathBuf>, ServiceError>>;
 
@@ -42,18 +46,30 @@ pub(super) const SAVE_FIG: Save = Save {
     extension: "fig",
 };
 
-pub(super) fn pick_images(app: &AppHandle, operation: Arc<Operation>, single: bool) -> Selection {
+#[derive(Clone, Copy)]
+pub(crate) enum ImageDialog {
+    Import,
+    Replace,
+    Fill,
+}
+
+pub(super) fn pick_images(
+    app: &AppHandle,
+    operation: Arc<Operation>,
+    mode: ImageDialog,
+) -> Selection {
+    let (title, single) = match mode {
+        ImageDialog::Import => ("Import images", false),
+        ImageDialog::Replace => ("Replace image", true),
+        ImageDialog::Fill => ("Choose image fill", true),
+    };
     pick(
         app,
         operation,
         Pick {
-            title: if single {
-                "Replace image"
-            } else {
-                "Import images"
-            },
+            title,
             filter: "Images",
-            extensions: &["png", "jpg", "jpeg", "webp", "gif"],
+            extensions: IMAGE_EXTENSIONS,
             single,
         },
     )
@@ -87,7 +103,8 @@ fn pick(app: &AppHandle, operation: Arc<Operation>, pick: Pick) -> Selection {
                 let Some(paths) = paths else {
                     return Ok(Vec::new());
                 };
-                if paths.is_empty() || paths.len() > 64 || (single && paths.len() != 1) {
+                let cap = if single { 1 } else { MAX_PICKER_PATHS };
+                if paths.is_empty() || paths.len() > cap {
                     return Err(errors::invalid());
                 }
                 paths

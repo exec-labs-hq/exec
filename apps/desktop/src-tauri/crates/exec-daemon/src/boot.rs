@@ -238,6 +238,7 @@ fn boot_configured(
         clock.clone(),
         accounts.clone(),
         session.clone(),
+        ptys.tool_grants(),
     ));
     let swarm = crate::mcp::register_orchestration(
         mcp.registry(),
@@ -261,6 +262,7 @@ fn boot_configured(
     let services = Services {
         store: store.clone(),
         ptys,
+        mcp_command: exec_domain::mcp_registration::stub_from_environment(),
         harness: harness.clone(),
         tasks,
         terminal_agents,

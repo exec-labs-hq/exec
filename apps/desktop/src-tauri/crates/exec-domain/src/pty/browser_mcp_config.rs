@@ -1,4 +1,4 @@
-//! Race-aware, command-only Cursor MCP configuration for Exec's MCP server.
+//! Race-aware, command-only project MCP configuration for Exec's MCP server.
 
 use std::fs::{File, Permissions};
 use std::io::Write;
@@ -25,10 +25,36 @@ struct ConfigSnapshot {
 
 pub(super) fn write_cursor_config(worktree: &Path) -> Result<(), String> {
     let directory = Directory::open_cursor(worktree).map_err(|_| unavailable())?;
-    lock_directory(&directory)?;
-    let (mut config, snapshot) = read_config(&directory)?;
-    if merge_cursor_server(&mut config)? || snapshot.raw.is_none() {
-        write_atomic(&directory, &config, &snapshot)?;
+    write_config(&directory, merge_cursor_server)
+}
+
+pub(super) fn write_native_cursor_config(worktree: &Path) -> Result<(), String> {
+    let directory = Directory::open_cursor(worktree).map_err(|_| unavailable())?;
+    write_config(&directory, merge_native_cursor_server)
+}
+
+pub(super) fn write_droid_config(worktree: &Path) -> Result<(), String> {
+    Directory::open_droid(worktree)
+        .map_err(|_| unavailable())
+        .and_then(|directory| write_config(&directory, merge_droid_server))
+        .map_err(|_| "The Droid MCP configuration could not be updated.".to_owned())
+}
+
+pub(super) fn write_omp_config(worktree: &Path) -> Result<(), String> {
+    Directory::open_worktree(worktree)
+        .map_err(|_| unavailable())
+        .and_then(|directory| write_config(&directory, merge_droid_server))
+        .map_err(|_| "The OMP MCP configuration could not be updated.".to_owned())
+}
+
+fn write_config(
+    directory: &Directory,
+    merge: fn(&mut Value) -> Result<bool, String>,
+) -> Result<(), String> {
+    lock_directory(directory)?;
+    let (mut config, snapshot) = read_config(directory)?;
+    if merge(&mut config)? || snapshot.raw.is_none() {
+        write_atomic(directory, &config, &snapshot)?;
     }
     Ok(())
 }
@@ -114,6 +140,35 @@ fn merge_cursor_server(config: &mut Value) -> Result<bool, String> {
     }
 }
 
+fn merge_droid_server(config: &mut Value) -> Result<bool, String> {
+    merge_native_server(
+        config,
+        json!({"type":"stdio","command":STUB_NAME,"args":[]}),
+    )
+}
+
+fn merge_native_cursor_server(config: &mut Value) -> Result<bool, String> {
+    merge_native_server(config, json!({"command":STUB_NAME}))
+}
+
+fn merge_native_server(config: &mut Value, expected: Value) -> Result<bool, String> {
+    let servers = config
+        .as_object_mut()
+        .ok_or_else(unavailable)?
+        .entry("mcpServers")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(unavailable)?;
+    match servers.get("exec-native") {
+        Some(existing) if existing == &expected => Ok(false),
+        Some(_) => Err(unavailable()),
+        None => {
+            servers.insert("exec-native".to_owned(), expected);
+            Ok(true)
+        }
+    }
+}
+
 fn write_atomic(
     directory: &Directory,
     value: &Value,
@@ -121,6 +176,9 @@ fn write_atomic(
 ) -> Result<(), String> {
     let mut encoded = serde_json::to_vec_pretty(value).map_err(|_| unavailable())?;
     encoded.push(b'\n');
+    if encoded.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(unavailable());
+    }
     let mut temporary = directory
         .create_temporary(&format!(".exec-mcp-{}", Uuid::new_v4()))
         .map_err(|_| unavailable())?;

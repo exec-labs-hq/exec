@@ -5,6 +5,7 @@ import { resetReadyHarnesses } from '../../../agents/public.js';
 import type { ManagedAgentSettings } from '../model/managed-agent-settings.js';
 import { useManagedAgentConnections } from './useManagedAgentConnections.js';
 import { useManagedAgentConfiguration } from './useManagedAgentConfiguration.js';
+import { useManagedAgentInstall } from './useManagedAgentInstall.js';
 
 export type { ManagedAgentSettings } from '../model/managed-agent-settings.js';
 
@@ -47,6 +48,15 @@ export function useManagedAgentSettings(): ManagedAgentSettings {
   const connections = useManagedAgentConnections(selected, applyInventory, setError);
   const configuration = useManagedAgentConfiguration(selected, applyInventory, setError,
     connections.beginConfigurationChange, connections.setSigningInHarness);
+  const install = useManagedAgentInstall(selected, applyInventory, setError);
+  const { updateEnablement } = connections;
+  const waitingId = install.installingHarness;
+  const selectedHarnessId = selected?.harnessId;
+  // An explicit post-install check has the same live-verification gate as Enable.
+  // The installation hook's passive focus refresh remains discovery-only.
+  const recheckInstall = useCallback((): void => {
+    if (waitingId && waitingId === selectedHarnessId) void updateEnablement(true);
+  }, [selectedHarnessId, updateEnablement, waitingId]);
   const { signingInHarness } = connections;
   useEffect(() => {
     if (!signingInHarness) return undefined;
@@ -72,7 +82,7 @@ export function useManagedAgentSettings(): ManagedAgentSettings {
 
   return {
     inventory, selected, visibleInventory, loading, error, filter,
-    ...configuration, ...connections,
+    ...configuration, ...connections, ...install, recheckInstall,
     setFilter, refresh, selectAgent,
     dismissSignIn: () => connections.setSigningInHarness(null),
   };

@@ -45,6 +45,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'harness_conversation_open', area: 'harness', lane: 'unary' },
   { name: 'harness_conversation_rename', area: 'harness', lane: 'unary' },
   { name: 'harness_conversation_snapshot', area: 'harness', lane: 'unary' },
+  { name: 'harness_install_agent', area: 'harness', lane: 'unary' },
   { name: 'harness_inventory', area: 'harness', lane: 'unary' },
   { name: 'harness_item_artifacts', area: 'harness', lane: 'unary' },
   { name: 'harness_item_content_blocks', area: 'harness', lane: 'unary' },

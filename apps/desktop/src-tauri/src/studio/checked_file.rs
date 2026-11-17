@@ -164,6 +164,40 @@ impl CheckedFile {
         Ok(bytes)
     }
 
+    pub(crate) fn read_prefix(&self, max_bytes: usize) -> Result<Vec<u8>, ServiceError> {
+        self.verify()?;
+        let target = self.stamp.bytes.min(max_bytes as u64) as usize;
+        let mut buf = vec![0_u8; target];
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            let mut offset = 0;
+            let mut interrupted = 0_u8;
+            while offset < target {
+                match self.handle.read_at(&mut buf[offset..], offset as u64) {
+                    Ok(0) => return Err(errors::invalid()),
+                    Ok(count) => {
+                        interrupted = 0;
+                        offset += count;
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {
+                        interrupted += 1;
+                        if interrupted >= 8 {
+                            return Err(errors::invalid());
+                        }
+                    }
+                    Err(_) => return Err(errors::invalid()),
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            return Err(errors::unavailable());
+        }
+        self.verify()?;
+        Ok(buf)
+    }
+
     /// Called only after confirmed consumption/completion or captured process exit.
     pub(crate) fn remove_owned(&self) -> Result<(), ServiceError> {
         self.parents.verify()?;

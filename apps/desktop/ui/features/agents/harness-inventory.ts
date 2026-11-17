@@ -18,7 +18,9 @@
  *   switching tabs cannot flash "Connect an agent" at someone who has agents.
  * - Revalidation. Every mount re-reads, from a fresh budget and without waiting
  *   out a backoff already in progress, so a surface that opens the moment the
- *   host comes up sees it come up.
+ *   host comes up sees it come up. Returning to the window re-reads too, so an
+ *   agent installed or uninstalled while Exec was in the background appears or
+ *   disappears without a restart.
  *
  * A failed read never clears a good answer. Unknown is not empty.
  */
@@ -138,12 +140,16 @@ export function resetReadyHarnesses(): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
+  if (listeners.size === 1) window.addEventListener('focus', revalidateReadyHarnesses);
   revalidateReadyHarnesses();
   return () => {
     listeners.delete(listener);
     // Nobody is looking, so stop spending host requests. The next mount
     // revalidates from whatever is cached.
-    if (listeners.size === 0) cancelRetry();
+    if (listeners.size === 0) {
+      cancelRetry();
+      window.removeEventListener('focus', revalidateReadyHarnesses);
+    }
   };
 }
 

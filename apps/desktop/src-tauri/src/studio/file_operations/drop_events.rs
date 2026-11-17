@@ -1,29 +1,83 @@
 //! The OS callback admits only bounded metadata; authenticated publication runs off-callback.
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::{DragDropEvent, Emitter, Manager, Window, WindowEvent};
 
-use crate::studio::{deadline::Deadline, state::StudioState};
+use crate::studio::{
+    deadline::Deadline,
+    media_registry::{MAX_IMPORT_FILES, MAX_PATH_BYTES},
+    state::StudioState,
+};
+
+const DRAG_THROTTLE: Duration = Duration::from_millis(32);
 
 pub(crate) fn handle_drop(window: &Window, event: &WindowEvent) {
-    if !crate::studio::popout::is_studio_window(window.label()) {
+    let label = window.label();
+    if !crate::studio::popout::is_studio_window(label) {
         return;
     }
-    let WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) = event else {
+    let WindowEvent::DragDrop(drag) = event else {
         return;
     };
-    if !valid_metadata(paths, position.x, position.y) {
+    let Some(state) = window.try_state::<Arc<StudioState>>() else {
+        return;
+    };
+    match drag {
+        DragDropEvent::Enter { paths, position } => {
+            let valid = valid_metadata(paths, position.x, position.y);
+            if state.drops.drag_enter(label, valid, Instant::now()) {
+                emit_drag_over(window, (position.x, position.y));
+            }
+        }
+        DragDropEvent::Over { position } => {
+            if state.drops.drag_over(label, Instant::now(), DRAG_THROTTLE) {
+                emit_drag_over(window, (position.x, position.y));
+            }
+        }
+        DragDropEvent::Leave => {
+            state.drops.drag_leave(label);
+            let _ = window.emit_to(label, "studio://drag", json!({"kind": "leave"}));
+        }
+        DragDropEvent::Drop { paths, position } => {
+            state.drops.drag_leave(label);
+            let _ = window.emit_to(label, "studio://drag", json!({"kind": "leave"}));
+            handle_drop_commit(
+                window,
+                state.inner().clone(),
+                paths,
+                (position.x, position.y),
+            );
+        }
+        _ => {}
+    }
+}
+
+fn emit_drag_over(window: &Window, physical: (f64, f64)) {
+    let Ok(scale) = window.scale_factor() else {
+        return;
+    };
+    let Some((x, y)) = css_coordinates(physical, scale) else {
+        return;
+    };
+    let _ = window.emit_to(
+        window.label(),
+        "studio://drag",
+        json!({"kind": "over", "x": x, "y": y}),
+    );
+}
+
+fn handle_drop_commit(
+    window: &Window,
+    state: Arc<StudioState>,
+    paths: &[PathBuf],
+    physical: (f64, f64),
+) {
+    if !valid_metadata(paths, physical.0, physical.1) {
         return;
     }
-    let Some(state) = window
-        .try_state::<Arc<StudioState>>()
-        .map(|state| state.inner().clone())
-    else {
-        return;
-    };
     let epoch = state.auth.transition_epoch();
     if state.require_epoch(epoch).is_err() {
         return;
@@ -32,8 +86,7 @@ pub(crate) fn handle_drop(window: &Window, event: &WindowEvent) {
         return;
     };
     let window = window.clone();
-    let paths = paths.clone();
-    let physical = (position.x, position.y);
+    let paths = paths.to_vec();
     let deadline = Deadline::command();
     tauri::async_runtime::spawn(async move {
         let _permit = permit;
@@ -46,7 +99,11 @@ pub(crate) fn handle_drop(window: &Window, event: &WindowEvent) {
             let token = state.drops.capture(paths, epoch).map_err(|_| ())?;
             let result = state.require_epoch(epoch).map_err(|_| ()).and_then(|()| {
                 window
-                    .emit("studio://drop", json!({"dropToken":token,"x":x,"y":y}))
+                    .emit_to(
+                        window.label(),
+                        "studio://drop",
+                        json!({"dropToken": token, "x": x, "y": y}),
+                    )
                     .map_err(|_| ())
             });
             if result.is_err() {
@@ -64,10 +121,13 @@ fn valid_metadata(paths: &[PathBuf], x: f64, y: f64) -> bool {
     x.is_finite()
         && y.is_finite()
         && !paths.is_empty()
-        && paths.len() <= 64
-        && paths
-            .iter()
-            .all(|path| path.is_absolute() && path.to_str().is_some_and(|path| path.len() <= 4096))
+        && paths.len() <= MAX_IMPORT_FILES
+        && paths.iter().all(|path| {
+            path.is_absolute()
+                && path
+                    .to_str()
+                    .is_some_and(|path| path.len() <= MAX_PATH_BYTES)
+        })
 }
 
 fn css_coordinates((x, y): (f64, f64), scale: f64) -> Option<(f64, f64)> {

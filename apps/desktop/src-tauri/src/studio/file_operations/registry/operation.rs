@@ -67,11 +67,15 @@ impl Operation {
     }
 
     pub(crate) fn finish(&self, result: Result<Value, ServiceError>) {
+        self.finish_with_details(result.map_err(|error| (error, None)));
+    }
+
+    pub(crate) fn finish_with_details(&self, result: Result<Value, (ServiceError, Option<Value>)>) {
         if !self.cancelled.load(Ordering::Acquire) {
             self.publish(match result {
                 Ok(result) => Status::Completed { result },
-                Err(error) => Status::Failed {
-                    error: error.into(),
+                Err((error, details)) => Status::Failed {
+                    error: Failure::with_details(error, details),
                 },
             });
         }

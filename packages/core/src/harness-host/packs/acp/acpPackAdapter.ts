@@ -35,7 +35,7 @@ import {
   type AcpConnection,
   type AcpConnectionCallbacks,
 } from './acpSessionSetup.js';
-import { closeCanvasOwner, isCanvasSession } from './canvasClosure.js';
+import { closeCanvasOwner, isCanvasSession, takeAcpHistoryCleanupError } from './canvasClosure.js';
 import {
   AcpTranscriptMapper,
   type AcpTranscriptDescriptor,
@@ -213,16 +213,32 @@ implements HarnessAdapter {
   async close(session: AdapterSession): Promise<void> {
     const bound = this.sessions.get(session.sessionId);
     if (!bound || bound !== session) return;
+    const historyFailure = takeAcpHistoryCleanupError(bound);
+    if (historyFailure) {
+      this.sessions.delete(bound.sessionId);
+      throw historyFailure;
+    }
     const canvas = isCanvasSession(bound);
-    if (bound.closed && !canvas && !bound.connection && !bound.retainedClose) return;
+    if (bound.closed && !canvas && !bound.connection && !bound.retainedClose) {
+      this.sessions.delete(bound.sessionId);
+      return;
+    }
     bound.closed = true;
     bound.prompting = false;
     bound.activeTurnId = null;
     bound.activeExecTurnId = null;
     for (const pending of bound.pendingPermissions.values()) pending.resolve({ outcome: { outcome: 'cancelled' } });
     bound.pendingPermissions.clear();
-    await closeCanvasOwner(bound, this.descriptor.displayName);
-    if (this.sessions.get(bound.sessionId) === bound) this.sessions.delete(bound.sessionId);
+    try {
+      await closeCanvasOwner(bound, this.descriptor.displayName);
+    } catch (error) {
+      takeAcpHistoryCleanupError(bound);
+      throw error;
+    } finally {
+      if (!bound.connection && !bound.retainedClose && this.sessions.get(bound.sessionId) === bound) {
+        this.sessions.delete(bound.sessionId);
+      }
+    }
   }
 
   async probeConfiguration(targetId: string): Promise<HarnessConfigurationTarget> {

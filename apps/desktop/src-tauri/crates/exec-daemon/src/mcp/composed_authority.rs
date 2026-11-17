@@ -11,6 +11,7 @@ pub(crate) struct ComposedAuthority {
     store: Arc<dyn CapabilityAuthority>,
     canvas: Arc<CanvasGrants>,
     external: Option<Arc<super::external::ExternalAuthority>>,
+    terminal: Option<super::terminal::TerminalAuthority>,
 }
 
 impl ComposedAuthority {
@@ -21,10 +22,15 @@ impl ComposedAuthority {
         clock: Arc<exec_domain::SystemClock>,
         accounts: Arc<crate::accounts::AccountAuthority>,
         native: Arc<crate::capabilities::SessionAuthority>,
+        terminals: Arc<exec_domain::pty::TerminalToolGrants>,
     ) -> Arc<Self> {
         Arc::new(Self {
             store,
             canvas,
+            terminal: Some(super::terminal::TerminalAuthority {
+                grants: terminals,
+                store: domain.clone(),
+            }),
             external: Some(super::external::ExternalAuthority::new(
                 domain, clock, accounts, native,
             )),
@@ -37,11 +43,25 @@ impl ComposedAuthority {
             store,
             canvas,
             external: None,
+            terminal: None,
         })
     }
 }
 
 impl CapabilityAuthority for ComposedAuthority {
+    fn terminal_for_process(&self, process_id: u32) -> Option<exec_mcp_hub::TerminalScope> {
+        self.terminal.as_ref()?.for_process(process_id)
+    }
+    fn verify_terminal(&self, token: &str) -> Option<exec_mcp_hub::TerminalScope> {
+        self.terminal.as_ref()?.verify(token)
+    }
+
+    fn still_valid_terminal(&self, scope: &exec_mcp_hub::TerminalScope) -> bool {
+        self.terminal
+            .as_ref()
+            .is_some_and(|authority| authority.valid(scope))
+    }
+
     fn external_session_for_conversation(&self, scope: &ConversationScope) -> Option<String> {
         self.store.external_session_for_conversation(scope)
     }

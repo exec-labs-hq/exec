@@ -3,7 +3,6 @@ import type {
   HarnessConnectionCheck,
   HarnessConnectionStatus,
 } from '../../../../platform/tauri/harness/configuration.js';
-import { openExternalUrl } from '../../../../platform/tauri/window.js';
 import {
   SettingsButton,
   SettingsStatus,
@@ -154,6 +153,11 @@ export function ManagedAgentConnectionCard({
         </div>
       </div>
       <p className="mt-1 max-w-[560px] text-[12.5px] text-muted-foreground">{check.message}</p>
+      {!check.ok && agent.enabled && (
+        <p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground">
+          This agent is still enabled in your preferences. Fix the connection and test again, or disable it above.
+        </p>
+      )}
       {!check.ok && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {showSignInAction && signInTarget && (
@@ -172,13 +176,14 @@ export function ManagedAgentConnectionCard({
               onClick={() => state.toggleApiKey(apiKeyTarget.id)}
             />
           )}
-          {showInstallAction && agent.installationUrl && (
+          {showInstallAction && (
             <SettingsButton
               label="Install"
               variant="primary"
-              onClick={() => {
-                if (agent.installationUrl) void openExternalUrl(agent.installationUrl);
-              }}
+              busy={state.startingInstall}
+              busyLabel="Opening Terminal"
+              disabled={state.installingHarness === agent.harnessId}
+              onClick={() => void state.installAgent()}
             />
           )}
           <SettingsButton

@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import childProcess, { spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -119,6 +119,32 @@ test('REV-011: a minimal GUI PATH is augmented with the recovered login-shell PA
     assert.ok(!isolated.includes('/nvm/bin'), 'an isolated sourceEnv never sees the login PATH');
     assert.ok(isolated.includes('/only/this'));
   });
+});
+
+test('new vendor install directories are discovered while the login-shell PATH stays cached', async () => {
+  const { shell, dir } = fakeShell(() => ENV_OUT);
+  const previousHome = process.env.HOME;
+  try {
+    process.env.HOME = dir;
+    await withFakeShell(shell, async () => {
+      await warm(shell);
+      const vendorDirs = ['.grok/bin', '.kimi-code/bin', '.opencode/bin'].map(path => join(dir, path));
+      const before = (augmentedCliPath() ?? '').split(':');
+      for (const path of vendorDirs) {
+        assert.ok(!before.includes(path), `precondition: ${path} does not exist`);
+        mkdirSync(path, { recursive: true });
+      }
+      await warm(shell);
+      assert.equal(callCount(dir), 1, 'the cached login-shell PATH is still in use');
+      const after = (augmentedCliPath() ?? '').split(':');
+      for (const path of vendorDirs) assert.ok(after.includes(path), `new installation missing: ${path}`);
+      assert.equal(new Set(after).size, after.length, 'vendor directories are not duplicated');
+    });
+  } finally {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('REV-010: concurrent warmups share one probe and a hung probe is reaped with its children', async (t) => {

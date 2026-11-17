@@ -111,7 +111,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     harnessId: KIMI_CODE_HARNESS_ID,
     stage: 'stable',
     browserControl: 'supported',
-    installationUrl: 'https://www.kimi.com/help/kimi-code/cli-getting-started',
+    installationUrl: 'https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html',
     create: (emit, options, emitV2, content) => new KimiCodeAdapter({
       emit,
       emitV2,
@@ -123,7 +123,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     harnessId: GROK_BUILD_HARNESS_ID,
     stage: 'stable',
     browserControl: 'supported',
-    installationUrl: 'https://x.ai/news/grok-build-cli',
+    installationUrl: 'https://docs.x.ai/build/overview',
     create: (emit, options, emitV2, content) => new GrokBuildAdapter({
       emit,
       emitV2,
@@ -135,7 +135,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     harnessId: ANTIGRAVITY_CLI_HARNESS_ID,
     stage: 'stable',
     browserControl: 'supported',
-    installationUrl: 'https://antigravity.google/docs/cli-getting-started',
+    installationUrl: 'https://antigravity.google/docs/getting-started?tab=cli',
     create: (emit, options, emitV2, content) => new AntigravityCliAdapter({
       emit,
       emitV2,
@@ -159,7 +159,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
     harnessId: MUSE_CODE_HARNESS_ID,
     stage: 'stable',
     browserControl: 'supported',
-    installationUrl: 'https://muse.ai',
+    installationUrl: 'https://dev.meta.ai/docs/muse-code',
     create: (emit, options, emitV2, content) => new MuseCodeAdapter({
       emit,
       emitV2,

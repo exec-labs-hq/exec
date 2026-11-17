@@ -1,4 +1,5 @@
-import type { ReactNode, RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { registerComposerDropZone } from '../../../platform/tauri/drop-zones.js';
 
 export interface WorkspaceComposerDockProps {
   active: boolean;
@@ -32,6 +33,12 @@ export function WorkspaceComposerDock({
   renderConversationSurface,
   presentation,
 }: WorkspaceComposerDockProps): React.JSX.Element | null {
+  const zoneRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!active || !zoneRef.current) return;
+    return registerComposerDropZone(zoneRef.current);
+  }, [active]);
+
   if (!active) return null;
 
   const surface = taskOrNoThread
@@ -50,6 +57,7 @@ export function WorkspaceComposerDock({
       className="pointer-events-none absolute bottom-0 z-20 flex min-w-0 flex-col items-center px-4 sm:px-6"
     >
       <div
+        ref={zoneRef}
         className={
           'pointer-events-auto mx-auto flex w-full min-w-0 min-w-[min(100%,480px)] flex-col items-center ' +
           // Keep the prompt at a comfortable typing width instead of

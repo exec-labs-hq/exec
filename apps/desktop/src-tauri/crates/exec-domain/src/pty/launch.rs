@@ -65,6 +65,8 @@ pub enum PtyLaunch {
         program: PathBuf,
         args: Vec<String>,
         extra_env: Vec<(String, String)>,
+        tool_grant: Option<TerminalToolGrant>,
+        trusted_harness: Option<String>,
     },
 }
 
@@ -76,6 +78,43 @@ impl PtyLaunch {
             program,
             args,
             extra_env: Vec::new(),
+            tool_grant: None,
+            trusted_harness: None,
+        }
+    }
+
+    pub(super) fn with_tool_grant(
+        mut self,
+        token: Option<String>,
+        grant: TerminalToolGrant,
+    ) -> Self {
+        if let Self::Agent {
+            extra_env,
+            tool_grant,
+            trusted_harness,
+            ..
+        } = &mut self
+        {
+            *trusted_harness = Some(grant.harness_id().to_owned());
+            #[cfg(unix)]
+            if let Some(socket) = grant.prime_socket() {
+                extra_env.push((
+                    "PRIME_AGENT_DAEMON_SOCKET".into(),
+                    socket.to_string_lossy().into_owned(),
+                ));
+            }
+            if let Some(token) = token {
+                extra_env.push(("EXEC_MCP_TOKEN".into(), token));
+            }
+            *tool_grant = Some(grant);
+        }
+        self
+    }
+
+    pub(super) fn take_tool_grant(&mut self) -> Option<TerminalToolGrant> {
+        match self {
+            Self::Agent { tool_grant, .. } => tool_grant.take(),
+            Self::Shell => None,
         }
     }
 
@@ -140,6 +179,8 @@ impl PtyLaunch {
                 program,
                 args,
                 extra_env,
+                trusted_harness,
+                ..
             } => {
                 let mut cmd = CommandBuilder::new(&program);
                 for arg in args {
@@ -150,10 +191,20 @@ impl PtyLaunch {
                     cmd.env(name, value);
                 }
                 let child_path = environment.child_path();
-                match super::browser_mcp::TerminalMcp::prepare(&program, &cwd) {
+                match super::browser_mcp::TerminalMcp::prepare(
+                    &program,
+                    &cwd,
+                    trusted_harness.as_deref(),
+                ) {
                     Some(exec_mcp) => exec_mcp.apply(&mut cmd, child_path),
                     None => cmd.env("PATH", child_path),
                 }
+                // A login profile or the daemon's own launcher is never tool authority.
+                // Explicit worker/Prime proof, when admitted, is applied below.
+                cmd.env_remove("EXEC_MCP_TOKEN");
+                cmd.env_remove("EXEC_MCP_CANVAS_ONLY");
+                cmd.env_remove("EXEC_PI_MCP_FD");
+                cmd.env_remove("EXEC_PI_NATIVE_MCP");
                 for (name, value) in extra_env {
                     cmd.env(name, value);
                 }

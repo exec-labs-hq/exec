@@ -15,16 +15,6 @@ use super::{
     state::Project,
 };
 
-/// Called only for a path retained from a native chooser or one-use drop token.
-pub(crate) fn read_selected(path: &Path) -> Result<Vec<u8>, ServiceError> {
-    if !path.is_absolute() || path.to_str().is_none_or(|path| path.len() > 4096) {
-        return Err(errors::invalid());
-    }
-    let parent = path.parent().ok_or_else(errors::invalid)?;
-    let name = path.file_name().ok_or_else(errors::invalid)?;
-    CheckedFile::open(parent, Path::new(name), MAX_FILE_BYTES, None)?.read(MAX_FILE_BYTES)
-}
-
 /// The caller repeats account/client/path authority immediately before this worker.
 /// Cancellation checks are repeated before its atomic publication.
 pub(crate) fn install(

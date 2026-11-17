@@ -18,6 +18,7 @@ mod listener;
 mod loops;
 mod orchestration;
 mod peer;
+mod terminal;
 
 #[cfg(test)]
 mod canvas_tests;
@@ -38,6 +39,8 @@ pub(crate) use composed_authority::ComposedAuthority;
 pub(crate) use exec_ui::ExecUiProvider;
 pub(crate) use external::credential_hash as external_hash;
 pub(crate) use listener::spawn;
+#[cfg(test)]
+pub(crate) use listener::spawn_with_relay;
 pub(crate) use loops::LoopsProvider;
 pub(crate) use orchestration::register as register_orchestration;
 #[cfg(test)]

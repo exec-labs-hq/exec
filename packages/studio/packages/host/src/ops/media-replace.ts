@@ -4,6 +4,16 @@ import { readBytes } from "@exec-studio/project/files";
 import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
 import { assertPageEditable } from "../admission";
+import { MAX_MEDIA_FILE_BYTES } from "../media-limits";
+import { isOpen, placeholdersOf } from "./generation-state";
+import { pruneHostImageCache } from "./media";
+
+function claimedByGeneration(session: ProjectSession, nodeId: string) {
+  return [...session.project.generations.values()].some(
+    (record) =>
+      isOpen(record.get("state")) && placeholdersOf(record).includes(nodeId),
+  );
+}
 
 export async function replaceMedia(
   session: ProjectSession,
@@ -22,7 +32,7 @@ export async function replaceMedia(
   const bytes = await readBytes(
     session.dir,
     mediaRelativePath(args.hash, String(record.get("ext"))),
-    50 * 1024 * 1024,
+    MAX_MEDIA_FILE_BYTES,
   );
   if (
     !bytes ||
@@ -42,6 +52,8 @@ export async function replaceMedia(
       "busy",
       "Unlock this layer before replacing its image.",
     );
+  if (claimedByGeneration(session, node.id))
+    throw new HostError("busy", "This layer is already generating an image.");
   const fill = node.fills[args.fillIndex];
   if (!fill || fill.type !== "IMAGE" || fill.imageHash !== args.expectedHash)
     throw new HostError(
@@ -53,15 +65,16 @@ export async function replaceMedia(
     throw new HostError("invalid_arguments", "Canvas image target is invalid.");
   assertPageEditable(session, page.id);
   session.reservations.check(origin.actor, { page: page.id });
+  graph.images.set(args.hash, bytes);
   session.personHistory.boundary(args.clientId, () =>
     session.binding.transact({ ...origin, label: "Replace image" }, () =>
-      graph.updateNode(node.id, {
+      session.editor.updateNode(node.id, {
         fills: node.fills.map((item, index) =>
           index === args.fillIndex ? { ...item, imageHash: args.hash } : item,
         ),
       }),
     ),
   );
-  graph.images.set(args.hash, bytes);
+  pruneHostImageCache(session, args.hash);
   return { nodeIds: [node.id] };
 }

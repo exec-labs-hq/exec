@@ -44,4 +44,5 @@ interface PiExtensionEvents {
   tool_result: { toolName: string; details?: unknown };
   session_before_switch: { targetSessionFile?: string };
   session_before_fork: unknown;
+  session_shutdown: { reason?: 'quit' | 'reload' | 'new' | 'resume' | 'fork' };
 }

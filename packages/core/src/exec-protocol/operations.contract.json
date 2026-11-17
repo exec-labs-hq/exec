@@ -837,6 +837,12 @@
       "area": "harness"
     },
     {
+      "name": "harness_install_agent",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
       "name": "harness_inventory",
       "scope": "core",
       "lane": "unary",

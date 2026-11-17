@@ -28,6 +28,20 @@ export interface HarnessVerifyConnectionResult {
   inventory: HarnessInventory;
 }
 
+/** The code Native answers when it has no reviewed installer for an agent. */
+export const HARNESS_INSTALL_UNAVAILABLE = 'harness_install_unavailable';
+
+/**
+ * Open the person's Terminal and install the agent's latest release.
+ *
+ * Resolves once the install has been started, not finished. It never enables
+ * the agent: enablement stays a separate, verified step.
+ */
+export const installHarness = (harnessId: string): Promise<void> =>
+  isBrowserPreview
+    ? mockCommand('harness_install_agent', { harnessId })
+    : invokeHarness('harness_install_agent', { harness_id: harnessId });
+
 export const setHarnessEnabled = (harnessId: string, enabled: boolean): Promise<HarnessInventory> =>
   isBrowserPreview
     ? Promise.resolve({ op: 'inventory.refresh', items: [] })

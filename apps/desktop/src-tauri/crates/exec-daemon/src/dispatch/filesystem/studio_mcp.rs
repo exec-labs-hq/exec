@@ -92,8 +92,10 @@ pub(super) fn authorize_mcp(
             run.map(str::to_owned)
         }
         // An unscoped LocalUser cannot claim a caller-named run.
-        WireToolPrincipal::LocalUser if run.is_some() => return Err(refused()),
-        WireToolPrincipal::LocalUser => None,
+        WireToolPrincipal::LocalUser | WireToolPrincipal::Terminal { .. } if run.is_some() => {
+            return Err(refused())
+        }
+        WireToolPrincipal::LocalUser | WireToolPrincipal::Terminal { .. } => None,
     };
     // The worktree: explicit create target, else the hello workspace, else the
     // discovered one the native side passes back; always an OWNED canonical path.

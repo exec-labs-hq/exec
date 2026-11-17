@@ -2,6 +2,7 @@ package openrouter
 
 import (
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -26,4 +27,41 @@ func money(value *float64) string {
 	}
 	text := strconv.FormatFloat(*value, 'f', moneyScale, 64)
 	return strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+}
+
+func parseMoney(value *float64) (*big.Rat, bool) {
+	text := money(value)
+	if text == "" {
+		return nil, false
+	}
+	amount, ok := new(big.Rat).SetString(text)
+	if !ok || amount.Sign() < 0 {
+		return nil, false
+	}
+	return amount, true
+}
+
+func formatRat(value *big.Rat) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimRight(value.FloatString(moneyScale), "0"), ".")
+}
+
+func maxMoney(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	ra, okA := new(big.Rat).SetString(a)
+	rb, okB := new(big.Rat).SetString(b)
+	if !okA || !okB {
+		return ""
+	}
+	if rb.Cmp(ra) > 0 {
+		return b
+	}
+	return a
 }

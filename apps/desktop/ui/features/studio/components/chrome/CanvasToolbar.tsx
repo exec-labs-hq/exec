@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import type { Tool } from "@exec-studio/core/editor/types";
 import type { CanvasChromeProps } from "../../model/chrome.js";
+import { IMPORT_FAILED } from "../../model/import-notice.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
 import { ChromeButton } from "./ChromeButton.js";
 const tools = [
@@ -33,7 +34,7 @@ const shapes = [
   ["STAR", "Star", Star, "Star"],
 ] as const;
 export function CanvasToolbar(
-  props: Pick<CanvasChromeProps, "view" | "onImport" | "importError" | "onFocusPrompt"> & {
+  props: Pick<CanvasChromeProps, "view" | "onImport" | "importError" | "onDismissImportToast" | "onFocusPrompt"> & {
     getCanEdit: () => boolean;
   },
 ) {
@@ -118,9 +119,9 @@ export function CanvasToolbar(
           setError(null);
           void props
             .onImport()
-            .catch(() =>
-              setError("This image can't be added. Use PNG, JPG, WEBP, or GIF under 50 MB."),
-            );
+            .catch(() => {
+              if (!props.onDismissImportToast) setError(IMPORT_FAILED);
+            });
         }}
       >
         <ImagePlus size={18} />

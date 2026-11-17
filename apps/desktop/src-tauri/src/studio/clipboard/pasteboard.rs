@@ -11,6 +11,8 @@ pub(super) fn is_scene(html: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+pub(in crate::studio) use mac::GENERAL_PASTEBOARD;
+#[cfg(target_os = "macos")]
 pub(super) use mac::{read, write};
 #[cfg(not(target_os = "macos"))]
 pub(super) fn read() -> Result<Snapshot, exec_domain::reliability::ServiceError> {
@@ -36,18 +38,21 @@ pub(super) mod mac {
     use objc2_foundation::NSString;
 
     use super::Snapshot;
-    use crate::studio::{clipboard::MAX_HTML, host::errors};
+    use crate::studio::{
+        clipboard::MAX_HTML, host::errors,
+        raster::image_io::pasteboard_files::pasteboard_has_image_file,
+    };
 
-    // One pasteboard transaction at a time; a second caller is refused instead of queued.
-    static PASTEBOARD: Mutex<()> = Mutex::new(());
+    // One pasteboard transaction at a time across copy, paste, and image/file reads.
+    pub(in crate::studio) static GENERAL_PASTEBOARD: Mutex<()> = Mutex::new(());
 
     pub(in crate::studio::clipboard) fn read() -> Result<Snapshot, ServiceError> {
-        let _guard = PASTEBOARD.try_lock().map_err(|_| errors::busy())?;
+        let _guard = GENERAL_PASTEBOARD.try_lock().map_err(|_| errors::busy())?;
         objc2::rc::autoreleasepool(|_| read_from(&NSPasteboard::generalPasteboard()))
     }
 
     pub(in crate::studio::clipboard) fn write(html: &str, text: &str) -> Result<(), ServiceError> {
-        let _guard = PASTEBOARD.try_lock().map_err(|_| errors::busy())?;
+        let _guard = GENERAL_PASTEBOARD.try_lock().map_err(|_| errors::busy())?;
         objc2::rc::autoreleasepool(|_| write_to(&NSPasteboard::generalPasteboard(), html, text))
     }
 
@@ -68,7 +73,13 @@ pub(super) mod mac {
                 NSPasteboardTypeTIFF,
             )
         };
-        let image = has(png) || has(tiff);
+        // Finder places a decoy file-icon TIFF alongside `public.file-url` for every copied file
+        // (including PDFs/folders). When file URLs are present, route to image import only if at
+        // least one URL is a supported image extension; never fall back to Finder's icon TIFF.
+        let image = match pasteboard_has_image_file(pasteboard)? {
+            Some(has_image) => has_image,
+            None => has(png) || has(tiff),
+        };
         let html = if has(html_type) {
             let data = pasteboard
                 .dataForType(html_type)

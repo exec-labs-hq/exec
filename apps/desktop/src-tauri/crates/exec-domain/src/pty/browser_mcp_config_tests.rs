@@ -6,6 +6,9 @@ use serde_json::json;
 use super::browser_mcp_config::write_cursor_config;
 use super::browser_mcp_fs::Directory;
 
+#[path = "droid_mcp_config_tests.rs"]
+mod droid_mcp_config_tests;
+
 fn scratch(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("exec-cursor-mcp-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -159,4 +162,21 @@ fn approved_cursor_external_profile_is_preserved_byte_for_byte() {
     fs::write(&path, approved).unwrap();
     assert!(write_cursor_config(root.path()).is_err());
     assert_eq!(fs::read(path).unwrap(), approved);
+}
+
+#[test]
+fn native_cursor_keeps_an_existing_approved_exec_connection() {
+    let root = scratch("native-approved");
+    fs::create_dir(root.join(".cursor")).unwrap();
+    let path = root.join(".cursor/mcp.json");
+    let existing = json!({"mcpServers":{"exec":{"command":"approved-relay","args":["--connection","public-id"]}}});
+    fs::write(&path, existing.to_string()).unwrap();
+    super::browser_mcp_config::write_native_cursor_config(&root).unwrap();
+    let result: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(result["mcpServers"]["exec"], existing["mcpServers"]["exec"]);
+    assert_eq!(
+        result["mcpServers"]["exec-native"],
+        json!({"command":"exec-mcp"})
+    );
+    fs::remove_dir_all(root).unwrap();
 }

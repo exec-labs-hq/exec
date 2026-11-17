@@ -1,5 +1,4 @@
 import type { HarnessInventoryItem } from '../../../../../../../packages/core/src/harness-host/protocol.js';
-import { openExternalUrl } from '../../../../platform/tauri/window.js';
 import { HarnessIcon } from '../../../agents/public.js';
 import { BackGlyph } from '../../../../components/icons/index.js';
 import {
@@ -14,6 +13,7 @@ import { readinessLabel, readinessTone, versionLine } from '../model/catalog.js'
 import type { ManagedAgentSettings } from '../hooks/useManagedAgentSettings.js';
 import { ManagedAgentConfiguration } from './ManagedAgentConfiguration.js';
 import { ManagedAgentConnectionCard } from './ManagedAgentConnectionCard.js';
+import { ManagedAgentInstallCard } from './ManagedAgentInstallCard.js';
 import { ManagedBrowserControlStatus } from './BrowserControlStatus.js';
 
 interface ManagedAgentSettingsDetailProps {
@@ -61,9 +61,10 @@ export function ManagedAgentSettingsDetail({
               {!agent.detected && agent.installationUrl && (
                 <SettingsButton
                   label="Install"
-                  onClick={() => {
-                    if (agent.installationUrl) void openExternalUrl(agent.installationUrl);
-                  }}
+                  busy={state.startingInstall}
+                  busyLabel="Opening Terminal"
+                  disabled={state.installingHarness === agent.harnessId}
+                  onClick={() => void state.installAgent()}
                 />
               )}
               {agent.detected && (
@@ -92,6 +93,7 @@ export function ManagedAgentSettingsDetail({
         />
       </div>
       {state.error && <SettingsError message={state.error} />}
+      <ManagedAgentInstallCard agent={agent} state={state} />
       <ManagedAgentConnectionCard agent={agent} state={state} />
       {!latestCheck && agent.readinessDetail && (
         <p className="mt-3 type-hint normal-case tracking-normal text-muted-foreground">

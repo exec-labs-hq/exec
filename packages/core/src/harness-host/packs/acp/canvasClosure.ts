@@ -15,9 +15,24 @@ export function isCanvasSession(session: { readonly execMcp: ExecMcpServer | nul
 }
 
 export interface RetainedAcpOwner {
-  connection: { readonly client: { close(): void }; close(): Promise<void> } | null;
+  connection: { readonly client: { close(): void }; beforeClose?: () => Promise<void>; close(): Promise<void> } | null;
   /** Set only when startup lost its client but still owns an unconfirmed physical child. */
   retainedClose?: () => Promise<void>;
+}
+
+/** Physical ownership ended, but the caller must still report the privacy failure. */
+export class AcpHistoryCleanupError extends AdapterError {
+  constructor(vendor: string) {
+    super('native_protocol_error', `Exec could not remove this private ${vendor} session.`, false);
+  }
+}
+const pendingHistoryFailures = new WeakMap<RetainedAcpOwner, AcpHistoryCleanupError>();
+
+/** Background EOF cleanup cannot acknowledge a privacy failure on the caller's behalf. */
+export function takeAcpHistoryCleanupError(owner: RetainedAcpOwner): AcpHistoryCleanupError | undefined {
+  const error = pendingHistoryFailures.get(owner);
+  pendingHistoryFailures.delete(owner);
+  return error;
 }
 
 /**
@@ -27,6 +42,9 @@ export interface RetainedAcpOwner {
  */
 export async function closeCanvasOwner(session: RetainedAcpOwner, vendor: string): Promise<void> {
   const { connection, retainedClose } = session;
+  let nativeCleanupFailed = false;
+  try { await connection?.beforeClose?.(); }
+  catch { nativeCleanupFailed = true; }
   try {
     if (connection) {
       connection.client.close();
@@ -41,6 +59,11 @@ export async function closeCanvasOwner(session: RetainedAcpOwner, vendor: string
   }
   session.connection = null;
   delete session.retainedClose;
+  if (nativeCleanupFailed) {
+    const error = new AcpHistoryCleanupError(vendor);
+    pendingHistoryFailures.set(session, error);
+    throw error;
+  }
 }
 
 /**

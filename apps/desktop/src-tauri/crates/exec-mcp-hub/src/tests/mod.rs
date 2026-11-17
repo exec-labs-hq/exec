@@ -11,6 +11,7 @@ mod decorator;
 mod early_cancel;
 mod external;
 mod identity;
+mod native_admission;
 mod orchestration_parked;
 mod orchestration_scopes;
 mod orchestration_support;

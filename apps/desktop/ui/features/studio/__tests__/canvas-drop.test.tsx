@@ -68,3 +68,50 @@ test("a refused import never throws into the event path", async () => {
   expect(() => deliver({ dropToken: "capability", x: 150, y: 90 })).not.toThrow();
   await act(async () => {});
 });
+
+test("drag hover tracks pane bounds and clears on leave, drop, or blur", async () => {
+  const listeners = new Map<string, (payload: unknown) => void>();
+  const unlistenDrop = vi.fn();
+  const unlistenDrag = vi.fn();
+  events.listen.mockImplementation(async (name: string, callback: (payload: unknown) => void) => {
+    listeners.set(name, callback);
+    return name === "studio://drop" ? unlistenDrop : unlistenDrag;
+  });
+  const onDragOverChange = vi.fn();
+  function DragProbe() {
+    useCanvasDrop({
+      pane,
+      getEditor: () => (hasEditor ? ({ screenToCanvas } as never) : null),
+      importMedia,
+      onDragOverChange,
+    });
+    return <section ref={pane} />;
+  }
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root.render(<DragProbe />));
+  pane.current!.getBoundingClientRect = () => ({
+    left: 100, top: 50, right: 500, bottom: 350, width: 400, height: 300, x: 100, y: 50, toJSON: () => ({}),
+  });
+
+  listeners.get("studio://drag")!({ kind: "over", x: 200, y: 120 });
+  expect(onDragOverChange).toHaveBeenLastCalledWith(true);
+
+  listeners.get("studio://drag")!({ kind: "over", x: 40, y: 120 });
+  expect(onDragOverChange).toHaveBeenLastCalledWith(false);
+
+  listeners.get("studio://drag")!({ kind: "over", x: 250, y: 200 });
+  expect(onDragOverChange).toHaveBeenLastCalledWith(true);
+
+  listeners.get("studio://drag")!({ kind: "leave" });
+  expect(onDragOverChange).toHaveBeenLastCalledWith(false);
+
+  listeners.get("studio://drag")!({ kind: "over", x: 250, y: 200 });
+  listeners.get("studio://drop")!({ dropToken: "cap", x: 250, y: 200 });
+  expect(onDragOverChange).toHaveBeenLastCalledWith(false);
+
+  await act(async () => root.unmount());
+  expect(unlistenDrop).toHaveBeenCalledTimes(1);
+  expect(unlistenDrag).toHaveBeenCalledTimes(1);
+});

@@ -91,6 +91,8 @@ pub(super) fn resolve_sign_in_executable(
         search_dirs.push(home.join(".cargo/bin"));
         search_dirs.push(home.join(".npm-global/bin"));
         search_dirs.push(home.join(".opencode/bin"));
+        search_dirs.push(home.join(".grok/bin"));
+        search_dirs.push(home.join(".kimi-code/bin"));
         search_dirs.push(home.join(".kimi/bin"));
     }
     search_dirs.push(PathBuf::from("/opt/homebrew/bin"));

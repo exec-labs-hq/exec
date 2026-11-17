@@ -24,6 +24,7 @@ test('browser preview preserves configuration results and mock action labels', a
   await expect(api.setHarnessApiKey('codex', 'default')).resolves.toEqual({ op: 'inventory.refresh', items: [] });
   await api.openHarnessConfiguration('codex', 'default');
   await api.startHarnessSignIn('codex', 'default');
+  await api.installHarness('codex');
   const previewVerify = await api.verifyHarnessConnection('codex', true);
   expect(previewVerify.check.ok).toBe(true);
   expect(previewVerify.check.status).toBe('ready');
@@ -31,6 +32,7 @@ test('browser preview preserves configuration results and mock action labels', a
   expect(debug.mock.calls).toEqual([
     ['[ui-dev] harness_open_configuration', { harnessId: 'codex', targetId: 'default' }],
     ['[ui-dev] harness_start_sign_in', { harnessId: 'codex', targetId: 'default' }],
+    ['[ui-dev] harness_install_agent', { harnessId: 'codex' }],
   ]);
   expect(mocks.invokeHarness).not.toHaveBeenCalled();
   expect(mocks.invoke).not.toHaveBeenCalled();
@@ -47,6 +49,7 @@ test('native configuration and finite sign-in launch use harness deadlines', asy
   await api.openHarnessConfiguration('codex', 'default');
   await api.setHarnessApiKey('codex', 'default');
   await api.startHarnessSignIn('codex', 'default');
+  await api.installHarness('codex');
   await api.verifyHarnessConnection('codex', true);
 
   expect(mocks.invokeHarness.mock.calls).toEqual([
@@ -57,6 +60,7 @@ test('native configuration and finite sign-in launch use harness deadlines', asy
     ['harness_open_configuration', { harness_id: 'codex', target_id: 'default' }],
     ['harness_set_api_key', { harness_id: 'codex', target_id: 'default', api_key: null }],
     ['harness_start_sign_in', { harness_id: 'codex', target_id: 'default' }],
+    ['harness_install_agent', { harness_id: 'codex' }],
     ['harness_verify_connection', { harness_id: 'codex', enable_on_success: true }],
   ]);
   expect(mocks.invoke).not.toHaveBeenCalled();

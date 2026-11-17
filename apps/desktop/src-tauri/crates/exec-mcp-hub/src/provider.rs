@@ -19,6 +19,8 @@ pub enum Principal {
     LocalUser,
     /// One conversation, proven by the capability its process was started with.
     Conversation(ConversationScope),
+    /// One coding terminal admitted by Exec's native launch path.
+    Terminal(crate::TerminalScope),
     /// One fixed Canvas turn; it can use only the curated Canvas tools.
     Canvas(CanvasScope),
     /// One human-approved local connection, bound to an exact checkout.

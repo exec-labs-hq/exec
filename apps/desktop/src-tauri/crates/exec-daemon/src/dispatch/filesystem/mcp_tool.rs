@@ -41,6 +41,7 @@ pub(super) fn authorize(
         })
         .map_err(|_| refused())?;
     let expires_at_ms = match &record.principal {
+        exec_mcp_hub::Principal::Terminal(scope) => Some(scope.expires_at_ms),
         exec_mcp_hub::Principal::ExternalClient(scope) => Some(scope.expires_at_ms),
         exec_mcp_hub::Principal::Conversation(scope) => services
             .store

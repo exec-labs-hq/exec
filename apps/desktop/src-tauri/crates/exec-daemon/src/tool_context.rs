@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WireToolPrincipal {
     LocalUser,
+    Terminal {
+        user_id: String,
+        account_epoch: u64,
+        thread_id: String,
+        terminal_id: String,
+        project_id: String,
+        workspace_path: String,
+        capability_id: String,
+    },
     ExternalClient {
         connection_id: String,
         user_id: String,
@@ -71,6 +80,22 @@ impl WireToolContext {
         }
         match &self.principal {
             WireToolPrincipal::LocalUser => true,
+            WireToolPrincipal::Terminal {
+                user_id,
+                account_epoch,
+                thread_id,
+                terminal_id,
+                project_id,
+                workspace_path,
+                capability_id,
+            } => {
+                user_id == &self.account.user_id
+                    && *account_epoch == self.account.epoch
+                    && [user_id, thread_id, terminal_id, project_id, capability_id]
+                        .into_iter()
+                        .all(|value| identity(value))
+                    && self.workspace_path.as_deref() == Some(workspace_path.as_str())
+            }
             WireToolPrincipal::ExternalClient {
                 connection_id,
                 user_id,

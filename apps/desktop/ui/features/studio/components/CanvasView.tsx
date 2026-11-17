@@ -57,14 +57,27 @@ export function CanvasView(props: CanvasViewProps) {
   const workspace = useContext(StudioWorkspaceContext);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
-  const { importMedia, importError } = useCanvasImport(props.tab, view, () => latest.current.session);
+  const editable = () => latest.current.props.isVisible !== false
+    && !failed.current && (latest.current.session?.getCanEdit() ?? false);
+  const { importMedia, importToast, dismissImportToast } = useCanvasImport(
+    props.tab,
+    view,
+    () => (latest.current.props.isVisible !== false && !failed.current ? latest.current.session : null),
+  );
   const importRef = useRef(importMedia);
   importRef.current = importMedia;
   const clipboard = useCanvasClipboard(props.tab, () => latest.current.view, () => latest.current.session, request => importRef.current(request));
   const clipboardRef = useRef(clipboard);
   clipboardRef.current = clipboard;
   const pane = useRef<HTMLElement>(null);
-  useCanvasDrop({ pane, getEditor: () => latest.current.view.editor, importMedia });
+  const [dragOver, setDragOver] = useState(false);
+  useCanvasDrop({
+    pane,
+    getEditor: () => latest.current.view.editor,
+    canEdit: editable,
+    importMedia,
+    onDragOverChange: setDragOver,
+  });
   // First open fits the content; a remount shows each page where the person left it (UI memory, this session).
   useViewportMemory({ tabId: props.tab.id, editor: view.state === 'ready' && input ? view.editor : null, ready: input !== null });
   // Reports start once a surface is attached and measured, and restart after
@@ -79,8 +92,6 @@ export function CanvasView(props: CanvasViewProps) {
     isCurrent: () => session?.isCurrent() ?? false,
     onError: () => {},
   });
-  const editable = () => latest.current.props.isVisible !== false
-    && !failed.current && (latest.current.session?.getCanEdit() ?? false);
   const fail = () => { failed.current = true; setFailure(true); };
   // The one presentation-theme observer lives here (always mounted), not in the conditional surface pane.
   const theme = usePresentationThemeOwner(fail, attempt);
@@ -150,7 +161,12 @@ export function CanvasView(props: CanvasViewProps) {
       onToggleRulers={() => setShowRulers(value => !value)}
       onOpenPresets={() => setPresetsOpen(true)} onDismissPresets={() => setPresetsOpen(false)}
       onCreatePreset={createPreset}
-      onImport={() => importMedia()} importError={importError ?? clipboard.clipboardNotice}
+      onImport={() => importMedia()}
+      onImportAt={at => importMedia({ source: 'dialog', at })}
+      onAddImageFill={nodeId => importMedia({ source: 'dialog', fillNodeId: nodeId })}
+      importError={clipboard.clipboardNotice}
+      importToast={importToast}
+      onDismissImportToast={dismissImportToast}
       onCopySelection={clipboard.copySelection} onPasteAt={clipboard.pasteAt}
       onSettle={async () => { await latest.current.session?.settle(); }}
       onFocusPrompt={props.onFocusPrompt}
@@ -159,6 +175,13 @@ export function CanvasView(props: CanvasViewProps) {
       onOpenWindow={props.onOpenWindow}
       onClose={() => props.onClose(props.tab.id)}
       onObstaclesChange={setObstacles} />}
+    {dragOver && editable() && (
+      <div aria-hidden className="pointer-events-none absolute inset-2 z-20 flex items-start justify-center rounded-card border border-dashed border-primary/40 bg-primary/[0.04] pt-14 transition-opacity duration-(--duration-fast)">
+        <span className="rounded-card border border-border bg-floating-panel px-3 py-1.5 type-caption text-foreground shadow-floating">
+          Drop images to import - up to 100 MB
+        </span>
+      </div>
+    )}
     <CanvasViewStatus view={view} title={props.tab.title} refusal={refusal}
       opening={view.state === 'ready' && !input} failure={failure} retry={retry}
       onClose={() => props.onClose(props.tab.id)} />

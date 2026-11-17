@@ -51,7 +51,7 @@ test("ensure replaces foreign bytes with its own verified array", async () => {
 
 test("a set that cannot be simultaneously resident is refused before any fetch", async () => {
   const fetchImpl = serve();
-  const MIB = 50 * 1024 * 1024;
+  const MIB = 100 * 1024 * 1024;
   open = replica(fetchImpl, [1, 2, 3, 4, 5].map((n) => [code(n), MIB] as [string, number]));
   const error = await reason(open.attachment.ensure([1, 2, 3, 4, 5].map(code)));
   expect(error?.reason).toBe("capacity");

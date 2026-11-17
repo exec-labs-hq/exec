@@ -1,11 +1,12 @@
 import { figFormat } from "@exec-studio/core/io";
 import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
+import { MAX_FIG_BYTES } from "../media-limits";
 import { resolveExportTarget } from "./export-target";
 import { loadMedia } from "./media";
 
-/** The blob exchange carries at most this many bytes, so a larger archive could never reach native. */
-export const FIG_MAX_BYTES = 128 * 1024 * 1024;
+/** Matches native `MAX_FIG_BYTES`; `MAX_EXCHANGE_BYTES` holds its Base64 envelope. */
+export const FIG_MAX_BYTES = MAX_FIG_BYTES;
 
 /**
  * A Figma `.fig` archive of the selected layers and everything they reference (images, styles,

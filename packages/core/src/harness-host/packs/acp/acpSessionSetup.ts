@@ -11,7 +11,6 @@ import {
   AcpStartupCleanupError,
   AcpTransportError,
 } from '../../transport/acp.js';
-import type { AcpSessionModelsState } from './acpConfigCatalog.js';
 import {
   buildAcpChildEnvironment,
   isTerminalAuthMethod,
@@ -19,43 +18,9 @@ import {
 } from './acpDialect.js';
 import { prepareLoginShellEnvironment } from '../../transport/loginShellEnv.js';
 import { classifyVendorFailure } from '../../vendorErrorMessage.js';
-
-export type AcpSessionResponseWithModels = (
-  | acp.NewSessionResponse
-  | acp.ResumeSessionResponse
-  | acp.LoadSessionResponse
-) & {
-  readonly models?: AcpSessionModelsState | null;
-};
-
-export interface AcpClientLike {
-  readonly initializeResult?: acp.InitializeResponse | null;
-  newSession(request: acp.NewSessionRequest): Promise<acp.NewSessionResponse>;
-  resumeSession(request: acp.ResumeSessionRequest): Promise<acp.ResumeSessionResponse>;
-  loadSession?(request: acp.LoadSessionRequest): Promise<acp.LoadSessionResponse>;
-  authenticate?(methodId: string): Promise<acp.AuthenticateResponse>;
-  setConfigOption?(request: acp.SetSessionConfigOptionRequest): Promise<acp.SetSessionConfigOptionResponse>;
-  setSessionModel?(sessionId: string, modelId: string): Promise<unknown>;
-  setSessionMode?(sessionId: string, modeId: string): Promise<acp.SetSessionModeResponse>;
-  prompt(request: acp.PromptRequest): Promise<acp.PromptResponse>;
-  cancel(sessionId: string): Promise<void>;
-  close(error?: unknown): void;
-}
-
-export interface AcpConnection {
-  readonly client: AcpClientLike;
-  readonly env?: Readonly<Record<string, string>>;
-  readonly setEffort?: (effort: string) => void;
-  close(): Promise<void>;
-}
-
-export interface AcpConnectionCallbacks {
-  readonly onSessionUpdate: (update: acp.SessionNotification) => void | Promise<void>;
-  readonly onPermissionRequest: (
-    request: acp.RequestPermissionRequest,
-  ) => Promise<acp.RequestPermissionResponse>;
-  readonly onClosed: () => void;
-}
+import { openAcpHttpMcp, type AcpHttpMcp } from './httpMcp.js';
+import type { AcpClientLike, AcpConnection, AcpConnectionCallbacks, AcpSessionResponseWithModels } from './acpConnectionTypes.js';
+export type { AcpClientLike, AcpConnection, AcpConnectionCallbacks, AcpSessionResponseWithModels } from './acpConnectionTypes.js';
 
 export async function openAcpConnection(params: {
   readonly command: string;
@@ -66,6 +31,7 @@ export async function openAcpConnection(params: {
   readonly exitRequired: boolean;
   readonly dialect?: AcpDialect;
   readonly initialEffort?: string | null;
+  readonly mcpServers?: readonly acp.McpServer[];
   readonly connectionFactory?: (
     request: CreateSessionRequest,
     callbacks: AcpConnectionCallbacks,
@@ -81,20 +47,40 @@ export async function openAcpConnection(params: {
     undefined,
     params.initialEffort,
   );
+  let tools: AcpHttpMcp | undefined;
+  try {
+    tools = params.dialect?.requiresHttpMcp && params.mcpServers?.length
+      ? await openAcpHttpMcp(params.mcpServers, params.request.worktreePath) : undefined;
+  } catch (error) { childEnv.cleanup?.(); throw error; }
   let child: AcpChildProcess;
   try {
     child = new AcpChildProcess({
       command: params.command, args: params.args, cwd: params.request.worktreePath,
       env: childEnv.env,
-      onExit: childEnv.cleanup,
+      onExit: () => {
+        childEnv.cleanup?.();
+        void tools?.close().catch(() => undefined);
+      },
       ...(childEnv.scrubEnvKeys ? { scrubEnvKeys: childEnv.scrubEnvKeys } : {}),
       logTag: params.logTag,
       exitRequired: true,
     });
   } catch (error) {
     childEnv.cleanup?.();
+    const attempt = tools?.close() ?? Promise.resolve();
+    try { await attempt; } catch {
+      throw new AcpStartupCleanupError('Exec could not close the connected tools.', () => tools!.close(), attempt);
+    }
     throw error;
   }
+  const close = async () => {
+    const results = await Promise.allSettled([child.close(), tools?.close()]);
+    if (results.some(result => result.status === 'rejected')) throw new Error('The coding conversation did not stop.');
+  };
+  tools?.onDisconnected(() => {
+    params.callbacks.onClosed();
+    void close().catch(() => { /* The connection retains physical cleanup ownership. */ });
+  });
   // The child owns its config files until physical exit, including SDK EOF/error paths.
 
   try {
@@ -105,27 +91,28 @@ export async function openAcpConnection(params: {
       onClosed: () => {
         params.callbacks.onClosed();
         // SDK EOF does not prove exit. Reap the captured child even before session binding.
-        void child.close().catch(() => { /* The connection retains this owner for explicit close. */ });
+        void close().catch(() => { /* The connection retains this owner for explicit close. */ });
       },
       outputFlowControl: child,
     });
     return {
       client,
+      ...(tools ? { mcpServers: tools.servers } : {}),
       ...(childEnv.env ? { env: childEnv.env } : {}),
       ...(childEnv.setEffort ? { setEffort: childEnv.setEffort } : {}),
       close: async () => {
         client.close();
-        await child.close();
+        await close();
       },
     };
   } catch (error) {
-    const attempt = child.close();
+    const attempt = close();
     try {
       await attempt;
     } catch {
       throw new AcpStartupCleanupError(
         'Exec could not finish closing this coding conversation.',
-        () => child.close(),
+        close,
         attempt,
       );
     }

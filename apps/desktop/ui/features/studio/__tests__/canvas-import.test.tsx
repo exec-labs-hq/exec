@@ -68,6 +68,18 @@ test("a clipboard import passes the scene point", async () => {
   expect(native.start).toHaveBeenCalledWith({ project_id: "cp_project", client_id: "client-one", source: "clipboard", at: { x: 4, y: 8 } });
 });
 
+test("coalesces two synchronous Cmd+V clipboard triggers in the same tick into one native import", async () => {
+  await mount();
+  native.start.mockResolvedValue({ state: "pending", operationToken: "token-paste" });
+  native.query.mockResolvedValue({ state: "pending" });
+  await act(async () => {
+    const first = owner.importMedia({ source: "clipboard", at: { x: 10, y: 20 } });
+    const second = owner.importMedia({ source: "clipboard", at: { x: 10, y: 20 } });
+    await Promise.all([first, second]);
+  });
+  expect(native.start).toHaveBeenCalledTimes(1);
+});
+
 test("a Finder drop passes only its native capability and the scene point", async () => {
   await mount();
   native.start.mockResolvedValue({ state: "completed", result: { kind: "import", hashes: [], nodeIds: [] } });
@@ -108,4 +120,66 @@ test("a terminal native failure shows only fixed copy", async () => {
     status: { state: "failed", error: { code: "x", message: "/private/raw path", retryable: true } },
   }));
   expect(container.textContent).toBe(IMPORT_FAILED);
+});
+
+test("dialog imports support scene point placement and targeted node fill", async () => {
+  await mount();
+  native.start.mockResolvedValue({ state: "completed", result: { kind: "import", hashes: ["a".repeat(40)], nodeIds: ["node-1"] } });
+  await act(async () => owner.importMedia({ source: "dialog", at: { x: 24, y: 48 } }));
+  expect(native.start).toHaveBeenLastCalledWith({
+    project_id: "cp_project", client_id: "client-one", source: "dialog", at: { x: 24, y: 48 },
+  });
+  await act(async () => owner.importMedia({ source: "dialog", fillNodeId: "node-1" }));
+  expect(native.start).toHaveBeenLastCalledWith({
+    project_id: "cp_project", client_id: "client-one", source: "dialog", fill_node_id: "node-1",
+  });
+});
+
+test("an oversized file failure exposes structured 100 MB toast data and can be dismissed", async () => {
+  await mount();
+  native.start.mockResolvedValue({ state: "pending", operationToken: "token-oversize" });
+  native.query.mockResolvedValue({ state: "pending" });
+  await act(async () => owner.importMedia());
+  await act(async () => deliver({
+    projectId: "cp_project",
+    operationToken: "token-oversize",
+    status: {
+      state: "failed",
+      error: {
+        code: "file_too_large",
+        message: "/Users/alice/Desktop/hero-shot.png raw",
+        retryable: false,
+        details: { code: "file_too_large", fileName: "hero-shot.png", bytes: 142 * 1024 * 1024 },
+      },
+    },
+  }));
+  expect(owner.importToast).toMatchObject({
+    tone: "error",
+    title: "Can't import image",
+    badge: "Max 100 MB",
+    description: '"hero-shot.png" is 142 MB, which exceeds the 100 MB maximum limit.',
+  });
+  expect(owner.importToast?.description).not.toContain("/Users/alice");
+  await act(async () => owner.dismissImportToast());
+  expect(owner.importToast).toBeNull();
+});
+
+test("a partial batch import surfaces a warning toast for skipped files", async () => {
+  await mount();
+  native.start.mockResolvedValue({
+    state: "completed",
+    result: {
+      kind: "import",
+      hashes: ["a".repeat(40), "b".repeat(40)],
+      nodeIds: ["n1", "n2"],
+      skipped: [{ code: "file_too_large", fileName: "giant.heic", bytes: 120 * 1024 * 1024 }],
+    },
+  });
+  await act(async () => owner.importMedia());
+  expect(owner.importToast).toMatchObject({
+    tone: "warning",
+    title: "Imported 2 images - 1 skipped",
+    badge: "Max 100 MB",
+    description: '"giant.heic" is 120 MB, which exceeds the 100 MB maximum limit.',
+  });
 });
