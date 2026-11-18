@@ -172,9 +172,10 @@ func TestReadOnlyMediaBlobsReplaysManifestsAndRecordsNewPurchasesInline(t *testi
 		t.Fatalf("read-only blob store must not write new blobs, got puts=%d", blobs.Puts())
 	}
 	recorded := idem.Responses()
-	if len(recorded) != 2 || !bytes.Contains(recorded[1], []byte(inferencetest.PNG)) {
-		t.Fatalf("read-only mode must record new purchases inline: %d records", len(recorded))
+	if len(recorded) != 2 || bytes.Contains(recorded[0], []byte(inferencetest.PNG)) || !bytes.Contains(recorded[1], []byte(inferencetest.PNG)) {
+		t.Fatalf("read-only mode must keep manifest first and record new purchases inline: %d records", len(recorded))
 	}
+	blobs.Forget()
 	again, replayed, err := rollback.GenerateImageOnce(context.Background(), blobOwner, rollbackKey, imageRequest())
 	if err != nil || !replayed || again.ID != fresh.ID || len(again.Images) != 2 || calls.Load() != 4 {
 		t.Fatalf("inline replay=%v err=%v calls=%d", replayed, err, calls.Load())
