@@ -1,9 +1,15 @@
 /** A terminal as a center Workspace surface, with agent recovery controls. */
+import { useLayoutEffect } from 'react';
 import { agentStatusCopy } from '../../agents/public.js';
+import { LazySurfaceBoundary, lazyWithRetry } from '../../../components/LazySurface.js';
 import type { AgentReason } from '../../../platform/tauri/terminal/catalog.js';
 import type { TerminalArtifactsPort } from '../model/artifacts.js';
 import { TerminalArtifactsBadge } from './TerminalArtifactsBadge.js';
-import { TerminalPane } from './TerminalPane.js';
+import {
+  hasTauriTerminalRuntime,
+  terminalOwner,
+  writeOrBufferTerminalOutput,
+} from '../runtime/terminalRuntime.js';
 import { resetTerminalArtifactsSlot, useTerminalArtifacts } from '../runtime/useTerminalArtifacts.js';
 import { restartTerminalSession, useTerminalSessionState } from '../runtime/useTerminalSessionState.js';
 import type { TerminalLaunch } from '../runtime/session-owner/contracts.js';
@@ -11,6 +17,10 @@ import type { TerminalWorkerOutcome } from '../../../entities/workspace-tab/mode
 import { useThreadRun } from '../../orchestration/public.js';
 import { WorkerSettledCard } from './WorkerSettledCard.js';
 import { ArchivedTerminalView } from './ArchivedTerminalView.js';
+
+const LazyTerminalPane = lazyWithRetry(async () => ({
+  default: (await import('./TerminalPane.js')).TerminalPane,
+}));
 
 export interface TerminalViewProps {
   readonly slotId: string;
@@ -89,6 +99,24 @@ export function TerminalView({
   const failureCopy = failure && isAgent ? agentStatusCopy(displayName, 'error', failure as AgentReason) : null;
   const canRestart = isAgent && stopped && failure !== 'definition_unavailable' && failure !== 'disabled';
   const hasOutput = (session?.outputBytes ?? 0) > 0;
+  const shouldMountPane = !pausedByArchive && !isQueuedWorker && !(isWorker && stopped && !hasOutput);
+  const workerPtyId = launch.kind === 'worker' ? launch.ptyId : null;
+
+  useLayoutEffect(() => {
+    if (!shouldMountPane || !hasTauriTerminalRuntime()) return;
+    terminalOwner.retain(threadId, slotId, cwd, launch);
+    terminalOwner.setDataHandler(
+      threadId,
+      slotId,
+      cwd,
+      (data) => writeOrBufferTerminalOutput(threadId, slotId, data),
+      launch,
+    );
+    void terminalOwner.reveal(threadId, slotId, cwd, launch);
+    return () => {
+      terminalOwner.release(threadId, slotId);
+    };
+  }, [cwd, shouldMountPane, slotId, threadId, workerPtyId]);
 
   if (pausedByArchive) return <ArchivedTerminalView title={title} onClose={onClose} />;
 
@@ -138,7 +166,9 @@ export function TerminalView({
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background">
       <div className="min-h-0 flex-1">
-        <TerminalPane slotId={slotId} threadId={threadId} cwd={cwd} launch={launch} active bottomGutter="0px" onOpenBrowserUrl={onOpenBrowserUrl} />
+        <LazySurfaceBoundary resetKeys={[threadId, slotId]} fallback={<div className="h-full w-full bg-background" aria-hidden="true" />}>
+          <LazyTerminalPane slotId={slotId} threadId={threadId} cwd={cwd} launch={launch} active bottomGutter="0px" onOpenBrowserUrl={onOpenBrowserUrl} />
+        </LazySurfaceBoundary>
       </div>
       {showFloatingPill ? (
         <div

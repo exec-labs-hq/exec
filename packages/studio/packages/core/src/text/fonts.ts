@@ -53,6 +53,7 @@ export class FontManager {
   private blockedNodeIds = new Set<string>()
   private fontProvider: TypefaceFontProvider | null = null
   private fontProviders = new Set<TypefaceFontProvider>()
+  private scopedProviders = new Set<TypefaceFontProvider>()
   private providerCanvasKits = new WeakMap<TypefaceFontProvider, CanvasKit>()
   private registrationGeneration = 0
   private providerRegistrations = new WeakMap<TypefaceFontProvider, Map<string, Set<ArrayBuffer>>>()
@@ -71,14 +72,23 @@ export class FontManager {
     this.fontProviders.add(provider)
     this.providerCanvasKits.set(provider, canvasKit)
     this.fontProvider = provider
-    this.providerRegistrations.set(provider, new Map())
     this.registrationGeneration++
-    for (const [cacheKey, data] of this.loadedFamilies) {
-      const separator = cacheKey.indexOf('|')
-      const family = cacheKey.slice(0, separator)
-      this.registerFontInProvider(provider, family, data)
-      for (const supplemental of this.supplementalFamilyData.get(cacheKey) ?? []) {
-        this.registerFontInProvider(provider, family, supplemental)
+    this.populateProvider(provider)
+  }
+
+  createScopedProvider(canvasKit: CanvasKit): { provider: TypefaceFontProvider; dispose: () => void } {
+    const provider = canvasKit.TypefaceFontProvider.Make()
+    this.scopedProviders.add(provider)
+    this.populateProvider(provider)
+    let disposed = false
+    return {
+      provider,
+      dispose: () => {
+        if (disposed) return
+        disposed = true
+        this.scopedProviders.delete(provider)
+        this.providerRegistrations.delete(provider)
+        provider.delete()
       }
     }
   }
@@ -103,11 +113,7 @@ export class FontManager {
 
   /** The latest attached provider made by `canvasKit`; another build's provider cannot shape with it. */
   providerFor(canvasKit: CanvasKit): TypefaceFontProvider | null {
-    return (
-      Array.from(this.fontProviders)
-        .reverse()
-        .find((provider) => this.providerCanvasKits.get(provider) === canvasKit) ?? null
-    )
+    return Array.from(this.fontProviders).reverse().find((p) => this.providerCanvasKits.get(p) === canvasKit) ?? null
   }
 
   generation(): number {
@@ -158,11 +164,7 @@ export class FontManager {
     return this.webFonts.enabledProviders()
   }
 
-  async loadCachedFont(
-    family: string,
-    style = 'Regular',
-    characters = ''
-  ): Promise<ArrayBuffer | null> {
+  async loadCachedFont(family: string, style = 'Regular', characters = ''): Promise<ArrayBuffer | null> {
     const cached = await this.readDownloadedFont(family, style, characters)
     if (!cached) return null
     const key = `${family}|${style}`
@@ -186,12 +188,7 @@ export class FontManager {
         const key = `${f.family}|${f.style}`
         if (seen.has(key)) continue
         seen.add(key)
-        result.push({
-          family: f.family,
-          fullName: f.fullName,
-          style: f.style,
-          postscriptName: f.postscriptName
-        })
+        result.push({ family: f.family, fullName: f.fullName, style: f.style, postscriptName: f.postscriptName })
       }
       this.localFonts = result
       this.localFontAccessState = 'granted'
@@ -419,9 +416,7 @@ export class FontManager {
   }
 
   setCJKFallbackFamily(family: string): void {
-    if (!this.cjkFallbackFamilies.includes(family)) {
-      this.cjkFallbackFamilies.push(family)
-    }
+    if (!this.cjkFallbackFamilies.includes(family)) this.cjkFallbackFamilies.push(family)
   }
 
   async ensureArabicFallback(): Promise<string[]> {
@@ -469,9 +464,7 @@ export class FontManager {
   }
 
   setArabicFallbackFamily(family: string): void {
-    if (!this.arabicFallbackFamilies.includes(family)) {
-      this.arabicFallbackFamilies.push(family)
-    }
+    if (!this.arabicFallbackFamilies.includes(family)) this.arabicFallbackFamilies.push(family)
   }
 
   private async ensureFallbackFamilies(
@@ -620,19 +613,26 @@ export class FontManager {
     return buffer
   }
 
+  private populateProvider(provider: TypefaceFontProvider): void {
+    this.providerRegistrations.set(provider, new Map())
+    for (const [cacheKey, data] of this.loadedFamilies) {
+      const family = cacheKey.slice(0, cacheKey.indexOf('|'))
+      this.registerFontInProvider(provider, family, data)
+      for (const supplemental of this.supplementalFamilyData.get(cacheKey) ?? []) {
+        this.registerFontInProvider(provider, family, supplemental)
+      }
+    }
+  }
+
   private registerFontInCanvasKit(family: string, data: ArrayBuffer): boolean {
     let registered = false
-    for (const provider of this.fontProviders) {
+    for (const provider of [...this.fontProviders, ...this.scopedProviders]) {
       registered = this.registerFontInProvider(provider, family, data) || registered
     }
     return registered
   }
 
-  private registerFontInProvider(
-    provider: TypefaceFontProvider,
-    family: string,
-    data: ArrayBuffer
-  ): boolean {
+  private registerFontInProvider(provider: TypefaceFontProvider, family: string, data: ArrayBuffer): boolean {
     if (data.byteLength < 4) return false
     const registrations = this.providerRegistrations.get(provider) ?? new Map()
     const registeredData = registrations.get(family)
@@ -655,20 +655,11 @@ export class FontManager {
     if (!IS_BROWSER) return Promise.resolve(null)
     const weight = styleToWeight(style)
     const italic = style.toLowerCase().includes('italic') ? 'italic' : 'normal'
-    const face = new FontFace(family, data, {
-      weight: String(weight),
-      style: italic
+    const face = new FontFace(family, data, { weight: String(weight), style: italic })
+    return face.load().then(() => (document.fonts.add(face), face)).catch(() => {
+      console.warn(`Failed to load font "${family}" (${style})`)
+      return null
     })
-    return face
-      .load()
-      .then(() => {
-        document.fonts.add(face)
-        return face
-      })
-      .catch(() => {
-        console.warn(`Failed to load font "${family}" (${style})`)
-        return null
-      })
   }
 }
 

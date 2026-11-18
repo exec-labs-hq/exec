@@ -1,12 +1,20 @@
 import '../../styles/index.css';
 import { ThemeProvider } from '../../components/AppTheme.js';
+import { LazySurfaceBoundary, PaneLoadingFallback, lazyWithRetry } from '../../components/LazySurface.js';
 import { ConsoleFallback } from './shell/ConsoleFallback.js';
 import { NavigationGuardProvider } from './navigation/public.js';
 
 import { ExecConsoleApp } from './composition/ConsoleApp.js';
 import { ConsoleAuthRoot } from './providers/ConsoleAuthRoot.js';
-import { StandaloneCanvasApp, parsePopoutPayload } from '../../features/studio/public.js';
-import { StandaloneBrowserApp } from '../../features/workspace/browser/public.js';
+import { parsePopoutPayload } from '../../features/studio/popout-public.js';
+
+const StandaloneCanvasApp = lazyWithRetry(async () => ({
+  default: (await import('../../features/studio/standalone-canvas-public.js')).StandaloneCanvasApp,
+}));
+
+const StandaloneBrowserApp = lazyWithRetry(async () => ({
+  default: (await import('../../features/workspace/browser/standalone-public.js')).StandaloneBrowserApp,
+}));
 
 /** Final provider boundary for the Console grid. Provider order is intentional. */
 export function ConsoleEntry(): React.JSX.Element {
@@ -19,7 +27,9 @@ export function ConsoleEntry(): React.JSX.Element {
   if (standaloneCanvas) {
     return (
       <ThemeProvider>
-        <StandaloneCanvasApp payload={standaloneCanvas} />
+        <LazySurfaceBoundary fallback={<PaneLoadingFallback label="Loading canvas" />}>
+          <StandaloneCanvasApp payload={standaloneCanvas} />
+        </LazySurfaceBoundary>
       </ThemeProvider>
     );
   }
@@ -27,7 +37,9 @@ export function ConsoleEntry(): React.JSX.Element {
   if (standaloneBrowserUrl !== null && standaloneBrowserLabel) {
     return (
       <ThemeProvider>
-        <StandaloneBrowserApp webviewLabel={standaloneBrowserLabel} initialUrl={standaloneBrowserUrl} />
+        <LazySurfaceBoundary fallback={<PaneLoadingFallback label="Loading browser" />}>
+          <StandaloneBrowserApp webviewLabel={standaloneBrowserLabel} initialUrl={standaloneBrowserUrl} />
+        </LazySurfaceBoundary>
       </ThemeProvider>
     );
   }

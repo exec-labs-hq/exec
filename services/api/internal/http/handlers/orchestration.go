@@ -140,18 +140,44 @@ func (h *Orchestration) DeleteRole(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ListSkills returns the organization's authored skills.
+// ListSkills returns the organization's authored skills. By default each skill
+// carries its body, as every installed client expects. `?projection=summary`
+// omits bodies; a skill's body is then read with GetSkill when it is needed.
 func (h *Orchestration) ListSkills(w http.ResponseWriter, r *http.Request) {
 	orgID, ok := scopedOrg(w, r)
 	if !ok {
 		return
 	}
-	skills, err := h.Service.ListSkills(r.Context(), orgID)
+	var skills any
+	var err error
+	switch r.URL.Query().Get("projection") {
+	case "":
+		skills, err = h.Service.ListSkills(r.Context(), orgID)
+	case "summary":
+		skills, err = h.Service.ListSkillSummaries(r.Context(), orgID)
+	default:
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "That skill view is not available.")
+		return
+	}
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"skills": skills})
+}
+
+// GetSkill returns one authored skill with its body.
+func (h *Orchestration) GetSkill(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := scopedOrg(w, r)
+	if !ok {
+		return
+	}
+	skill, err := h.Service.GetSkill(r.Context(), orgID, chi.URLParam(r, "skill_id"))
+	if err != nil {
+		writeOrchestrationError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, skill)
 }
 
 // SaveSkill creates or replaces one authored skill.

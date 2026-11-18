@@ -3,7 +3,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { stageHarnessRuntime, targetForArchitecture } from './stage-execd-harness-runtime.mjs';
+import {
+  REQUIRED_CORE_BUNDLED_ENTRYPOINTS,
+  stageHarnessRuntime,
+  targetForArchitecture,
+} from './stage-execd-harness-runtime.mjs';
 import { stageStudioRuntime } from './stage-studio-runtime.mjs';
 
 const assets = [
@@ -13,8 +17,6 @@ const assets = [
   'fonts/Inter-ExtraBold.ttf', 'fonts/NotoNaskhArabic-Regular.ttf',
   'node_modules/canvaskit-wasm/package.json',
   'node_modules/canvaskit-wasm/LICENSE',
-  'node_modules/canvaskit-wasm/bin/canvaskit.js',
-  'node_modules/canvaskit-wasm/bin/canvaskit.wasm',
   'node_modules/canvaskit-wasm/bin/full/canvaskit.js',
   'node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
 ];
@@ -31,15 +33,21 @@ async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), 'exec-studio-stage-'));
   const target = targetForArchitecture();
   await file(root, 'packages/core/package.json', '{"name":"stage-fixture","version":"1.0.0","private":true}');
-  await file(root, 'packages/core/package-lock.json', '{"name":"stage-fixture","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"stage-fixture","version":"1.0.0"}}}');
-  await file(root, 'packages/core/dist/main.js', 'export {};');
+  for (const entry of REQUIRED_CORE_BUNDLED_ENTRYPOINTS) {
+    await file(root, `packages/core/dist/${entry}`, 'export {};');
+  }
   await file(root, 'packages/engine/target/' + target + '/release/exec-audiod', 'fixture engine', true);
   const runtimePath = await file(root, 'fixture-node', 'fixture runtime', true);
   for (const asset of assets) await file(root, 'packages/studio/dist/' + asset, asset);
+  await file(root, 'packages/studio/dist/node_modules/canvaskit-wasm/bin/canvaskit.wasm', 'unshipped browser wasm');
   await file(root, 'packages/studio/dist/unshipped-debug.txt', 'development data');
   const commands = [];
+  const architecture = target === 'aarch64-apple-darwin' ? 'arm64' : 'x86_64';
   return { root, target, runtimePath, commands, runCommand: async (command, args, cwd) => {
     commands.push({ command, args, cwd });
+    // The fixture runtime is not a real Mach-O, so answer the architecture probe for the packaged target.
+    return command === '/usr/bin/lipo' ? { stdout: `${architecture}
+` } : { stdout: '' };
   } };
 }
 
@@ -50,6 +58,10 @@ test('target-matched runtime staging includes the complete Studio runtime', asyn
     for (const asset of assets) {
       assert.equal(await readFile(path.join(destination, 'studio', asset), 'utf8'), asset);
     }
+    await assert.rejects(
+      readFile(path.join(destination, 'studio/node_modules/canvaskit-wasm/bin/canvaskit.wasm')),
+      { code: 'ENOENT' },
+    );
     await assert.rejects(readFile(path.join(destination, 'studio/unshipped-debug.txt')), { code: 'ENOENT' });
     assert.ok(f.commands.some(({ command, args }) => command === 'npm'
       && args.join('|') === ['--prefix', path.join(f.root, 'packages/studio'), 'run', 'bundle:host'].join('|')));

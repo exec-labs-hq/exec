@@ -32,6 +32,11 @@ impl AuthService {
         })
     }
 
+    /// Advisory only: a stored restoration record makes a returning session likely at launch.
+    pub(crate) fn has_cached_client_record(&self) -> bool {
+        self.client_tokens.has_record()
+    }
+
     pub fn current_user_id(&self) -> Option<String> {
         self.session
             .read()

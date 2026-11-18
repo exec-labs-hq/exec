@@ -72,6 +72,7 @@ mod ndjson;
 mod operation;
 // macOS privacy-grant deep links + screen-grant detection.
 mod keep_awake;
+use exec_domain::lifecycle_switch;
 mod permissions;
 mod qa;
 pub mod reliability;
@@ -382,12 +383,10 @@ fn main() {
     composition::run();
 }
 
-/// Local packaged-build proof hook.
-///
-/// This is intentionally reachable only through the inherited process
-/// environment, never through renderer input or a network request. It creates
-/// a controlled local abort so release validation can prove that the signed
-/// application's panic hook persists evidence before `panic_cannot_unwind`.
+/// Local packaged-build proof hook reachable only via inherited process env
+/// (never renderer input or network). Triggers a controlled abort so release
+/// validation proves the panic hook persists evidence before `panic_cannot_unwind`.
+#[inline(never)]
 fn maybe_trigger_fatal_test() {
     match std::env::var("EXEC_FATAL_TEST_TRIGGER").as_deref() {
         Ok("nounwind") => panic_across_nounwind_boundary(),
@@ -400,6 +399,7 @@ fn maybe_trigger_fatal_test() {
     }
 }
 
+#[inline(never)]
 extern "C" fn panic_across_nounwind_boundary() {
     panic!("EXEC_FATAL_TEST_TRIGGER=nounwind");
 }
@@ -523,8 +523,9 @@ fn finish_application_setup(
     app: &AppHandle,
     slot: Arc<BridgeSlot>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for label in ["console", "auth"] {
-        create_configured_window(app, label)?;
+    create_configured_window(app, "console")?;
+    if !auth::window::defer_at_boot(auth::window::lazy(), auth::window::returning_hint(app)) {
+        create_configured_window(app, auth::window::LABEL)?;
     }
     if qa::enabled() {
         slot.boot_finished();
@@ -779,24 +780,8 @@ fn boot_failed(app: &AppHandle, cause: &str) {
 #[tauri::command]
 fn reveal_auth_window(app: AppHandle) {
     if !qa::isolated() {
-        show_auth_window(&app);
+        auth::window::show(&app);
     }
-}
-
-fn show_auth_window(app: &AppHandle) -> bool {
-    let Some(win) = app.get_window("auth") else {
-        eprintln!("[auth] returning-user window missing");
-        return false;
-    };
-    if !qa::windows_ready() {
-        return true;
-    }
-    foreground_app_for_window(app);
-    let _ = win.show();
-    if !qa::isolated() {
-        let _ = win.set_focus();
-    }
-    true
 }
 
 // --- tray (report §5.2) ----------------------------------------------------------

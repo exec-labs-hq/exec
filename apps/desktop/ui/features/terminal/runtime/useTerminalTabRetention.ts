@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
 import type { TerminalLaunch } from './session-owner/contracts.js';
-import { terminalOwner, terminalViewRecord } from './terminalRuntime.js';
+import { terminalOwner, writeOrBufferTerminalOutput } from './terminalRuntime.js';
 
 export interface RetainedTerminalTab {
   threadId: string;
@@ -24,9 +24,21 @@ export function useTerminalTabRetention(tabs: readonly RetainedTerminalTab[]): v
       terminalOwner.retain(tab.threadId, tab.slotId, tab.cwd, tab.launch);
       held.set(key, tab);
       if (tab.startOnRetain) {
-        const record = terminalViewRecord(tab.threadId, tab.slotId);
-        terminalOwner.setDataHandler(tab.threadId, tab.slotId, tab.cwd, data => record.term.write(data), tab.launch);
+        terminalOwner.setDataHandler(
+          tab.threadId,
+          tab.slotId,
+          tab.cwd,
+          (data) => writeOrBufferTerminalOutput(tab.threadId, tab.slotId, data),
+          tab.launch,
+        );
         void terminalOwner.reveal(tab.threadId, tab.slotId, tab.cwd, tab.launch);
+        void import('./terminalXterm.js')
+          .then(({ terminalViewRecord }) => {
+            if (held.has(key)) terminalViewRecord(tab.threadId, tab.slotId);
+          })
+          .catch(() => {
+            /* Chunk failure is surfaced by LazyTerminalPane when opened; pre-xterm output stays bounded in pendingOutput. */
+          });
       }
     }
     for (const [key, tab] of [...held]) {

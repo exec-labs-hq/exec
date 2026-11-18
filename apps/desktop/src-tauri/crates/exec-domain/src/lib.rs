@@ -14,6 +14,7 @@ pub mod execution_context;
 pub mod fs;
 pub mod git;
 pub mod harness_host;
+pub mod lifecycle_switch;
 pub mod loops;
 pub mod manifests;
 pub mod mcp_registration;

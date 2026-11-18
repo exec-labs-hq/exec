@@ -52,6 +52,14 @@ async function loadFromDisk(session: ProjectSession) {
     session.mergeConflicts = loaded.conflicts;
     session.autosave.dirty = false;
     session.autosave.paused = false;
+    const reloadedRevision = Math.max(
+      session.docRevision,
+      session.committedPreviewRevision + 1,
+    );
+    session.docRevision = reloadedRevision;
+    session.committedPreviewRevision = reloadedRevision;
+    session.preview.cancel();
+    session.preview.schedule(reloadedRevision);
     session.history.clear();
     for (const client of session.clients.values()) {
       client.selection = client.selection.filter((id) =>

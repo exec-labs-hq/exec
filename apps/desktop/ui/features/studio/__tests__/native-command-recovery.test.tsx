@@ -9,6 +9,7 @@ import { useStudioProject } from '../runtime/useStudioProject.js';
 import { useCanvasTabCommands } from '../runtime/useCanvasTabCommands.js';
 import type { CanvasTabCommands } from '../model/contracts.js';
 import type { StudioProjectView } from '../model/project-view.js';
+import './support/warm-session-replica.js';
 
 const native = vi.hoisted(() => ({
   open: vi.fn(), close: vi.fn(), edit: vi.fn(), create: vi.fn(), list: vi.fn(),

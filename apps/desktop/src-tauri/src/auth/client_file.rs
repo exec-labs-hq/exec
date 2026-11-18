@@ -7,6 +7,8 @@ use std::time::Duration;
 
 const RECORD: &str = "clerk-client.json";
 const MAX_BYTES: usize = 72 * 1024;
+/// More than this many Clerk instance directories is never a real install; the hint stops looking.
+const MAX_INSTANCES: usize = 16;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -99,6 +101,22 @@ impl ClientFile {
             .reset_delete(RECORD)
             .map_err(|_| "auth_storage_delete".to_string())
     }
+}
+
+/// Advisory returning-user hint: some Clerk instance directory holds a restoration record.
+/// It reads no content, follows no links and grants nothing; the Console still reconciles with Clerk.
+pub(super) fn has_record(root: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return false;
+    };
+    entries
+        .take(MAX_INSTANCES)
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .any(|entry| {
+            std::fs::symlink_metadata(entry.path().join(RECORD))
+                .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        })
 }
 
 fn read_error(error: PrivateFileError) -> String {

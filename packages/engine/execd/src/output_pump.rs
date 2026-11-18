@@ -95,7 +95,7 @@ pub(crate) fn run_output_pump(
         // speaker progress, so do it even when the device ring is stalled.
         for play in ring.take_retired() {
             if terminal_lifecycle_tx.try_send(play).is_err() {
-                counters.run.store(false, Ordering::Release);
+                counters.stop();
             }
         }
 
@@ -182,7 +182,7 @@ pub(crate) fn run_output_pump(
                 .is_ok()
                 && terminal_lifecycle_tx.try_send(play).is_err()
             {
-                counters.run.store(false, Ordering::Release);
+                counters.stop();
             }
         }
         #[cfg(test)]

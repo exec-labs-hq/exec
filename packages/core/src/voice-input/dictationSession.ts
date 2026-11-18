@@ -13,6 +13,8 @@ import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
 import { resolveTranscriptionLanguage, type NoiseReduction } from '../voice/realtime/sessionConfig.js';
 import type { VoiceInputToHost } from './protocol.js';
 import { buildVoiceTaskInputPrompt } from './prompt.js';
+import { LAZY_DICTATION, lifecycleSwitchEnabled } from '../lifecycleSwitch.js';
+import { LazyDictationSession, type DictationSession } from './lazyDictationBuffer.js';
 import { VoiceInputSession } from './session.js';
 
 export interface DictationArgs {
@@ -29,9 +31,24 @@ export interface DictationArgs {
   publishUnavailable(): void;
   newId(): string;
   socketFactory?: RealtimeSocketFactory;
+  muted?: boolean;
+  /** Overrides `EXEC_OPT_LAZY_DICTATION`; tests only. */
+  lazy?: boolean;
 }
 
-export function createDictationSession(args: DictationArgs): VoiceInputSession {
+/** Eager by default; `EXEC_OPT_LAZY_DICTATION=1` dials only when the person first dictates. */
+export function createDictationSession(args: DictationArgs): DictationSession {
+  const makeSession = () => createEagerSession(args);
+  if (!(args.lazy ?? lifecycleSwitchEnabled(LAZY_DICTATION))) return makeSession();
+  return new LazyDictationSession({
+    substrate: args.substrate,
+    makeSession,
+    onUnavailable: args.publishUnavailable,
+    ...(args.muted === undefined ? {} : { muted: args.muted }),
+  });
+}
+
+function createEagerSession(args: DictationArgs): VoiceInputSession {
   const { send, target } = args;
   return new VoiceInputSession({
     substrate: args.substrate,
@@ -88,5 +105,6 @@ export function createDictationSession(args: DictationArgs): VoiceInputSession {
     onUnavailable: args.publishUnavailable,
     newId: args.newId,
     ...(args.socketFactory ? { socketFactory: args.socketFactory } : {}),
+    ...(args.muted === undefined ? {} : { muted: args.muted }),
   });
 }

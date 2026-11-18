@@ -4,8 +4,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { openExternalUrl } from '../../../../../platform/tauri/window.js';
 import type { CanvasStructure } from '../../canvas/public.js';
 import { MARKS, markdownTree, safeMarkdownHref } from '../model/markdown.js';
-import '../../canvas/blocks/katex.js';
-import { modalityFor } from '../../canvas/blocks/registry.js';
+import { builtinFenceModalityId } from '../../canvas/blocks/registry.js';
 import { MarkdownCodeBlock } from './MarkdownCodeBlock.js';
 import { MarkdownDiagram } from './MarkdownDiagram.js';
 import {
@@ -161,15 +160,15 @@ class MarkdownRenderer {
         }
         const infoNode = node.getChild('CodeInfo');
         const info = infoNode ? this.text(infoNode.from, infoNode.to) : '';
-        const modality = modalityFor(info);
-        if (firstBodyFrom !== null && lastBodyTo !== null && modality) {
-          if (modality.id === 'math' || modality.id === 'chem') {
+        const modalityId = builtinFenceModalityId(info);
+        if (firstBodyFrom !== null && lastBodyTo !== null && modalityId) {
+          if (modalityId === 'math' || modalityId === 'chem') {
             return (
               <MarkdownMath
                 key={key}
                 value={source}
                 display="block"
-                chemical={modality.id === 'chem'}
+                chemical={modalityId === 'chem'}
               />
             );
           }

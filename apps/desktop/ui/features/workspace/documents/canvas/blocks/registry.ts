@@ -38,3 +38,18 @@ export function modalityFor(info: string): BlockModality | null {
   const language = languageOf(info);
   return language ? modalities.get(language) ?? null : null;
 }
+
+const BUILTIN_FENCE_MODALITIES: Readonly<Record<string, 'math' | 'chem' | 'mermaid'>> = {
+  math: 'math', latex: 'math', tex: 'math', katex: 'math',
+  chem: 'chem', chemistry: 'chem', mhchem: 'chem', ce: 'chem',
+  mermaid: 'mermaid',
+};
+
+/** Resolve built-in fence modalities before lazy block renderers register themselves. */
+export function builtinFenceModalityId(info: string): 'math' | 'chem' | 'mermaid' | null {
+  const language = languageOf(info);
+  if (!language) return null;
+  return BUILTIN_FENCE_MODALITIES[language]
+    ?? (modalityFor(info)?.id as 'math' | 'chem' | 'mermaid' | undefined)
+    ?? null;
+}

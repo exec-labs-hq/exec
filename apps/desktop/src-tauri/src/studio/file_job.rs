@@ -19,6 +19,7 @@ pub(super) struct FileJob {
     pub(super) operation: Arc<Operation>,
     pub(super) connection: Arc<Connection>,
     pub(super) deadline: Deadline,
+    pub(super) _lease: super::host_bridge::OwnedLease,
 }
 
 impl FileJob {
@@ -66,7 +67,14 @@ impl FileJob {
             deadline: self.deadline,
             request_id: self.state.host.next_request_id()?,
         };
-        super::retained_file_call::dispatch_file_call(retained, op, args, || self.check()).await
+        super::retained_file_call::dispatch_file_call_with_owner(
+            retained,
+            self.state.host.owned_lease(),
+            op,
+            args,
+            || self.check(),
+        )
+        .await
     }
 
     pub(super) async fn blocking<T, F>(self: &Arc<Self>, work: F) -> Result<T, ServiceError>

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use super::containment::{Containment, Drain};
 use super::open::{
     identity, open_database, open_pinned_reader, validate_identity, DatabaseIdentity,
 };
@@ -18,6 +19,10 @@ pub struct DbHandle {
     ownership: Option<Arc<crate::ownership::MemoryOwnership>>,
     writer: Arc<Mutex<Connection>>,
     cancellation: Arc<crate::queue::cancellation::CancellationRegistry>,
+    /// Signalled after every committed write, so the idle queue worker never has to poll.
+    queue_wake: Arc<tokio::sync::Notify>,
+    /// Admits work, interrupts it and drains it when the host stops (RFC-B4).
+    containment: Arc<Containment>,
 }
 
 impl DbHandle {
@@ -25,6 +30,8 @@ impl DbHandle {
         let db_path = db_path.into();
         let file_database = conn.path().is_some();
         let identity = identity(&db_path).ok();
+        let containment = Containment::new();
+        containment.install_fence(&conn);
         Self {
             db_path,
             identity,
@@ -32,12 +39,39 @@ impl DbHandle {
             ownership: None,
             writer: Arc::new(Mutex::new(conn)),
             cancellation: Arc::new(crate::queue::cancellation::CancellationRegistry::new()),
+            queue_wake: Arc::new(tokio::sync::Notify::new()),
+            containment,
         }
+    }
+
+    /// Stops new database work, interrupts what is running and waits up to `within` for it to end.
+    /// Work admitted before the stop but still queued never runs.
+    pub fn quiesce(&self, within: std::time::Duration) -> Drain {
+        self.containment.quiesce(within)
+    }
+
+    /// Shutdown form of `quiesce`: statements get `grace` to finish before they are interrupted.
+    pub fn quiesce_gracefully(
+        &self,
+        grace: std::time::Duration,
+        within: std::time::Duration,
+    ) -> Drain {
+        self.containment.quiesce_gracefully(grace, within)
+    }
+
+    pub fn containment(&self) -> &Arc<Containment> {
+        &self.containment
     }
 
     pub fn with_ownership(mut self, lease: Arc<crate::ownership::MemoryOwnership>) -> Self {
         self.ownership = Some(lease);
         self
+    }
+
+    /// Wakes the queue worker. `notify_one` keeps a permit when nobody waits, so a write that
+    /// commits between the worker's last check and its wait is never lost.
+    pub fn queue_wake(&self) -> &Arc<tokio::sync::Notify> {
+        &self.queue_wake
     }
 
     pub fn cancellation(&self) -> &Arc<crate::queue::cancellation::CancellationRegistry> {
@@ -70,19 +104,51 @@ impl DbHandle {
         F: FnOnce(&mut Connection) -> Result<R, MemoryProtocolError> + Send + 'static,
         R: Send + 'static,
     {
+        self.execute_write(true, f).await
+    }
+
+    /// Internal write execution that does not signal `queue_wake`.
+    ///
+    /// Used by queue-worker lease/progress/completion housekeeping and background
+    /// index maintenance so internal bookkeeping never self-wakes the worker or
+    /// defeats retry backoff.
+    pub async fn with_write_quiet<F, R>(&self, f: F) -> Result<R, MemoryProtocolError>
+    where
+        F: FnOnce(&mut Connection) -> Result<R, MemoryProtocolError> + Send + 'static,
+        R: Send + 'static,
+    {
+        self.execute_write(false, f).await
+    }
+
+    async fn execute_write<F, R>(&self, notify_queue: bool, f: F) -> Result<R, MemoryProtocolError>
+    where
+        F: FnOnce(&mut Connection) -> Result<R, MemoryProtocolError> + Send + 'static,
+        R: Send + 'static,
+    {
         let writer = self.writer.clone();
         let ownership = self.ownership.clone();
         let db_path = self.db_path.clone();
         let identity = self.identity;
         let file_database = self.file_database;
+        let wake = self.queue_wake.clone();
+        let mut admission = self.containment.admit()?;
         tokio::task::spawn_blocking(move || {
             let _ownership = ownership;
             if let Some(ownership) = &_ownership {
                 ownership.revalidate()?;
             }
-            let mut guard = writer
-                .lock()
-                .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+            // A closure that panicked inside its transaction has already rolled it back, so the
+            // connection is sound. Refusing the lock for ever would wedge every later write.
+            let mut guard = writer.lock().unwrap_or_else(|poisoned| {
+                let connection = poisoned.into_inner();
+                if !connection.is_autocommit() {
+                    let _ = connection.execute_batch("ROLLBACK");
+                }
+                connection
+            });
+            // Work that queued behind a stalled writer must not mutate after the stop.
+            admission.still_allowed()?;
+            admission.register(guard.get_interrupt_handle());
             if let Some(ownership) = &_ownership {
                 ownership.revalidate()?;
             }
@@ -90,7 +156,12 @@ impl DbHandle {
                 validate_identity(&db_path, identity)
                     .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
             }
-            f(&mut guard)
+            let result = admission.classify(f(&mut guard));
+            drop(guard);
+            if notify_queue && result.is_ok() {
+                wake.notify_one();
+            }
+            result
         })
         .await
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?
@@ -134,14 +205,17 @@ impl DbHandle {
         let db_path = self.db_path.clone();
         let identity = self.identity;
         let ownership = self.ownership.clone();
+        let mut admission = self.containment.admit()?;
         tokio::task::spawn_blocking(move || {
             let _ownership = ownership;
             if let Some(ownership) = &_ownership {
                 ownership.revalidate()?;
             }
+            admission.still_allowed()?;
             let conn = open_pinned_reader(&db_path, identity)
                 .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
-            f(&conn)
+            admission.register(conn.get_interrupt_handle());
+            admission.classify(f(&conn))
         })
         .await
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?

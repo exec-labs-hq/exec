@@ -127,6 +127,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'orchestration_delete_role', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_delete_skill', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_get_settings', area: 'orchestration', lane: 'unary' },
+  { name: 'orchestration_get_skill', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_get_swarm', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_get_thread', area: 'orchestration', lane: 'unary' },
   { name: 'orchestration_install_skills', area: 'orchestration', lane: 'unary' },

@@ -7,6 +7,11 @@ import { createCaretBlink, createTextCompositionHandlers, createTextEditActions 
 import { createTextFormattingActions } from './formatting'
 import { createTextKeyDownHandler } from './keyboard'
 import { createTextEditingSession } from './textarea'
+import {
+  animationFrameTargetOf,
+  documentOf,
+  type AnimationFrameTarget
+} from '../surface/owner-realm'
 
 /**
  * Bridges DOM text input and the editor's canvas text-editing model.
@@ -75,13 +80,21 @@ export function attachTextEdit(
   })
 
   let focusFrame = 0
-  scope.add(() => {
-    if (focusFrame) cancelAnimationFrame(focusFrame)
-  })
+  let focusTarget: AnimationFrameTarget | null = null
+  const cancelFocusFrame = () => {
+    if (!focusFrame) return
+    focusTarget?.cancelAnimationFrame(focusFrame)
+    focusFrame = 0
+    focusTarget = null
+  }
+  scope.add(cancelFocusFrame)
   scope.listen(canvasRef.value, 'mousedown', () => {
-    if (focusFrame) cancelAnimationFrame(focusFrame)
-    focusFrame = requestAnimationFrame(() => {
+    cancelFocusFrame()
+    const target = animationFrameTargetOf(canvasRef.value)
+    focusTarget = target
+    focusFrame = target.requestAnimationFrame(() => {
       focusFrame = 0
+      focusTarget = null
       if (store.state.editingTextId) textareaRef.value?.focus()
     })
   })
@@ -94,6 +107,7 @@ export function attachTextEdit(
       stopBlink,
       resetComposition,
       isEnabled: options?.isEnabled,
+      ownerDocument: () => documentOf(canvasRef.value),
       bindTextArea(el) {
         const listeners = createListenerScope()
         listeners.listen(el, 'input', onInput)

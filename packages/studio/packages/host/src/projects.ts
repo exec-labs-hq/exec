@@ -1,14 +1,68 @@
+import { disposeHeadlessRendererIfIdle } from "@exec-studio/core/io/formats/raster";
 import { loadSession, type HostEvent, type ProjectSession } from "./session";
 import { HostError } from "./errors";
+import { holdsUnsettledState } from "./eviction";
+
+interface ClosingSession {
+  session: ProjectSession;
+  dir: string;
+  finish: Promise<void>;
+}
+
 export class Projects {
   readonly sessions = new Map<string, ProjectSession>();
+  private readonly closingById = new Map<string, ClosingSession>();
+  private readonly closingByDir = new Map<string, Promise<void>>();
   constructor(readonly emit: (event: HostEvent) => void) {}
+
+  private isBusy(session: ProjectSession): boolean {
+    return (
+      session.clients.size > 0 ||
+      session.activeOperations > 0 ||
+      [...session.runs.values()].some((run) => run.phase === "running") ||
+      [...session.project.generations.values()].some((record) =>
+        ["pending", "running"].includes(String(record.get("state"))),
+      )
+    );
+  }
+
+  private trackClosing(
+    session: ProjectSession,
+    finish: Promise<void>,
+  ): Promise<void> {
+    const previous = this.closingByDir.get(session.dir);
+    const chained = previous
+      ? previous.catch(() => undefined).then(() => finish)
+      : finish;
+    const settled = chained.finally(async () => {
+      if (this.closingById.get(session.id)?.finish === settled) {
+        this.closingById.delete(session.id);
+      }
+      if (this.closingByDir.get(session.dir) === settled) {
+        this.closingByDir.delete(session.dir);
+      }
+      if (this.sessions.size === 0 && this.closingByDir.size === 0) {
+        await disposeHeadlessRendererIfIdle();
+      }
+    });
+    void settled.catch(() => undefined);
+    this.closingById.set(session.id, {
+      session,
+      dir: session.dir,
+      finish: settled,
+    });
+    this.closingByDir.set(session.dir, settled);
+    return settled;
+  }
+
   get(id: string) {
     const session = this.sessions.get(id);
-    if (!session) throw new HostError("not_found", "This canvas is not open.");
+    if (!session || session.isClosing)
+      throw new HostError("not_found", "This canvas is not open.");
     session.lastAccess = Date.now();
     return session;
   }
+
   async open(
     dir: string,
     wiringDir: string,
@@ -19,31 +73,34 @@ export class Projects {
   ) {
     if (!actor.startsWith("person:"))
       throw new HostError("invalid_arguments", "Canvas actor is invalid.");
+    const closingDir = this.closingByDir.get(dir);
+    if (closingDir) await closingDir.catch(() => undefined);
+
     let session = [...this.sessions.values()].find((item) => item.dir === dir);
-    if (session && session.readOnly !== readOnly) {
-      if (session.clients.size || [...session.runs.values()].some((run) => run.phase === 'running'))
-        throw new HostError('busy', 'Close this canvas before opening it again.');
-      await session.dispose(session.readOnly);
+    if (session && (session.isClosing || session.readOnly !== readOnly)) {
+      if (!session.isClosing && this.isBusy(session))
+        throw new HostError("busy", "Close this canvas before opening it again.");
+      await session.dispose(session.isClosing || session.readOnly).catch(() => undefined);
       this.sessions.delete(session.id);
       session = undefined;
     }
     if (!session) {
       if (this.sessions.size >= 12) {
         const idle = [...this.sessions.values()]
-          .filter(
-            (item) =>
-              !item.clients.size &&
-              ![...item.runs.values()].some((run) => run.phase === "running") &&
-              ![...item.project.generations.values()].some((record) =>
-                ["pending", "running"].includes(String(record.get("state"))),
-              ),
-          )
+          .filter((item) => !item.isClosing && !this.isBusy(item) && !holdsUnsettledState(item))
           .sort((a, b) => a.lastAccess - b.lastAccess)[0];
         if (!idle) throw new HostError("busy", "Too many canvases are open.");
-        await idle.dispose();
+        const { failed, finish } = await idle.beginDispose(idle.readOnly);
+        if (failed) {
+          await this.trackClosing(idle, finish);
+          return session as never;
+        }
         this.sessions.delete(idle.id);
+        this.trackClosing(idle, finish);
       }
       session = await loadSession(dir, wiringDir, blobDir, this.emit, readOnly);
+      const closingSameId = this.closingById.get(session.id);
+      if (closingSameId) await closingSameId.finish.catch(() => undefined);
       if (this.sessions.has(session.id)) {
         await session.dispose();
         throw new HostError(
@@ -67,45 +124,125 @@ export class Projects {
     session.personHistory.state(clientId);
     return session;
   }
+
   /**
-   * Forgets one idle project, flushing unless explicitly discarded. A project nobody has loaded is already
-   * unloaded; one with a client, a running agent run or a pending image is busy and stays loaded.
+   * Settles durable state on the caller's turn and returns an off-tail `{ future }` for final
+   * preview encoding and teardown. Absent projects resolve immediately; busy ones stay loaded.
    */
-  async unload(id: string, discard = false, projectDir?: string) {
+  async beginUnload(
+    id: string,
+    discard = false,
+    projectDir?: string,
+  ): Promise<{ future: Promise<void> }> {
     const session = this.sessions.get(id);
-    if (!session) return;
+    if (!session) {
+      const closing = this.closingById.get(id);
+      if (!closing) return { future: Promise.resolve() };
+      if (discard) {
+        if (closing.dir !== projectDir) {
+          throw new HostError(
+            "invalid_arguments",
+            "Canvas directories do not match.",
+          );
+        }
+        closing.session.preview.cancel();
+        return { future: closing.finish.catch(() => undefined) };
+      }
+      return { future: closing.finish };
+    }
     if (discard && session.dir !== projectDir)
       throw new HostError("invalid_arguments", "Canvas directories do not match.");
-    if (
-      session.clients.size ||
-      [...session.runs.values()].some((run) => run.phase === "running") ||
-      [...session.project.generations.values()].some((record) =>
-        ["pending", "running"].includes(String(record.get("state"))),
-      )
-    )
+    if (this.isBusy(session))
       throw new HostError("busy", "This canvas is still in use.");
-    await session.dispose(discard);
+    if (
+      !discard &&
+      !session.isClosing &&
+      (session.conflicts.length > 0 || session.mergeConflicts.length > 0)
+    ) {
+      throw new HostError(
+        "conflict",
+        "Canvas has unsaved changes waiting on a file conflict.",
+      );
+    }
+    const { failed, finish } = await session.beginDispose(discard);
+    if (failed) return { future: this.trackClosing(session, finish) };
     this.sessions.delete(id);
+    return { future: this.trackClosing(session, finish) };
   }
+
+  /**
+   * Releases a session only when it has no clients, running agents, paid generations, operations,
+   * unsaved edits or conflicts. Never discards: the normal save-then-close path runs, so an
+   * unexpected failure still leaves the saved files authoritative. Returns the settling work when it was released.
+   */
+  private async evictIfClean(session: ProjectSession): Promise<Promise<void> | undefined> {
+    if (session.isClosing || this.isBusy(session) || holdsUnsettledState(session)) return undefined;
+    const { failed, finish } = await session.beginDispose(session.readOnly);
+    if (failed) {
+      this.trackClosing(session, finish);
+      return undefined;
+    }
+    this.sessions.delete(session.id);
+    return this.trackClosing(session, finish);
+  }
+
+  /**
+   * Runs on the dispatch tail, so no new work is admitted while it decides. Resolves true once no
+   * session is loaded or closing, which is the only state in which the host may be stopped.
+   */
+  async evictAllClean(): Promise<boolean> {
+    const settling: Promise<void>[] = [];
+    for (const session of [...this.sessions.values()]) {
+      const closing = await this.evictIfClean(session);
+      if (closing) settling.push(closing);
+    }
+    await Promise.allSettled(settling);
+    return this.sessions.size === 0 && this.closingByDir.size === 0;
+  }
+
+  async unload(id: string, discard = false, projectDir?: string) {
+    const { future } = await this.beginUnload(id, discard, projectDir);
+    await future;
+  }
+
   async shutdown() {
-    await Promise.all(
-      [...this.sessions.values()].map((session) => session.dispose()),
-    );
+    let failure: unknown;
+    await Promise.all([
+      ...[...this.sessions.values()].map(async (session) => {
+        try {
+          await session.dispose();
+        } catch (error) {
+          failure ??= error;
+          await session.dispose(true).catch(() => undefined);
+        }
+      }),
+      ...[...this.closingById.values()].map((item) =>
+        item.finish.catch(() => undefined),
+      ),
+    ]);
     this.sessions.clear();
+    if (failure !== undefined) throw failure;
   }
-  async unloadIdle(now = Date.now()) {
-    for (const [id, session] of this.sessions)
+
+  async beginUnloadIdle(now = Date.now()): Promise<Promise<void>[]> {
+    const settling: Promise<void>[] = [];
+    for (const session of [...this.sessions.values()]) {
       if (
-        !session.clients.size &&
-        ![...session.runs.values()].some((run) => run.phase === "running") &&
-        ![...session.project.generations.values()].some((record) =>
-          ["pending", "running"].includes(String(record.get("state"))),
-        ) &&
-        !session.autosave.dirty &&
+        !this.isBusy(session) &&
+        !holdsUnsettledState(session) &&
         now - session.lastAccess > 10 * 60 * 1000
       ) {
-        await session.dispose();
-        this.sessions.delete(id);
+        const closing = await this.evictIfClean(session);
+        if (closing) settling.push(closing);
       }
+    }
+    if (settling.length === 0 && this.sessions.size === 0 && this.closingByDir.size === 0) {
+      await disposeHeadlessRendererIfIdle();
+    }
+    return settling;
+  }
+
+  async unloadIdle(now = Date.now()) {
+    await Promise.allSettled(await this.beginUnloadIdle(now));
   }
 }

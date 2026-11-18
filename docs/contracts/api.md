@@ -155,6 +155,23 @@ A provider backoff hint is forwarded as `Retry-After` on retryable failures.
 
 A provider 401 or 403 concerns Exec's server credentials, so it is never returned as 401 or 403, which would sign the user out.
 
+## Organization skills
+
+Skills are shared team state under `/v1/organizations/{organization_id}/orchestration/skills`.
+Reads need `orchestration.read` and writes need `orchestration.write`.
+
+| Route | Answer |
+|---|---|
+| `GET /skills` | `{skills: [{id, name, slug, body, createdAt, updatedAt}]}`, the default every installed client reads |
+| `GET /skills?projection=summary` | The same list with `preview` in place of `body` |
+| `GET /skills/{skill_id}` | One skill with its `body` |
+
+- `preview` is the start of the body with leading blank space removed, at most 512 characters.
+- Any other `projection` value is `400 invalid_request`.
+- A skill that does not exist, or belongs to another organization, is `404 not_found`.
+- The desktop reads summaries and fetches one body when a skill is opened, edited, published or given to a worker.
+- `EXEC_OPT_SKILLS_SUMMARY` ships on. `=0` restores full lists on the desktop, and a gateway without these routes keeps working through the same fallback.
+
 ## Contract Integrity
 API contracts are versioned. Any breaking change must increment version (`v1` $\to$ `v2`) or maintain backward compatibility.
 Run verification:
@@ -201,6 +218,19 @@ Copy for the UI is chosen by Rust and the UI, never forwarded raw.
 If some calls fail but at least one valid image succeeds, HTTP 200 returns the successful images with `status: "partial"`, `requested: <original n>` and `failure_code: <normalized inference error kind>`. This is an incomplete batch, not an exact-count success. The partial response is recorded and replayed under the original key; failed calls are never purchased again automatically. A response without `status` (including older cached responses) or with `status: "complete"` must contain exactly the requested image count. A failure without usable images retains the existing error envelope and unknown-outcome protection when a purchase is possible.
 
 Keyed requests also return `idempotency_in_progress` (409, retryable), `idempotency_key_reuse` (422), or `idempotency_outcome_unknown` (409). A possibly purchased attempt keeps its key; a retry never buys again automatically. Keys are 16 to 128 letters, digits, `_`, `-`, `.`, or `:` and are scoped to the verified user and operation. Replay retention is 24 hours; the pending lease is 3 minutes, exceeding the 150-second image call budget. Successful responses set `Idempotency-Replayed: true` on replay.
+
+Binary answer (opt-in, RFC-B5):
+- A request whose `Accept` header names `application/vnd.exec.images+bin` gets the images as bytes instead of base64 JSON. A missing header, `*/*`, `application/json` or any wildcard keeps the JSON answer above, unchanged. Both forms carry `Vary: Accept`.
+- Layout: the 8 bytes `EXIMG1\r\n`, a big-endian `uint32` length N (at most 64 KiB), N bytes of JSON manifest, then every image's bytes back to back in manifest order. The manifest is the ordinary answer (`id`, `cost_usd`, `model`, `status`, `requested`, `failure_code`) with each image described as `{media_type, bytes}` and no data. The magic can never start a JSON document, so a reader tells the forms apart from the first bytes.
+- A client reads either form whatever it asked for. It refuses a manifest over its bound, more than 4 images, an empty image, an image over 50 MiB, and any total that does not match the body exactly, and it validates each image the same way as base64 output. An answer that cannot be read after a purchase is an unknown outcome, never a retry.
+- If an image cannot be encoded the server answers JSON instead, so the new form can never turn a paid answer into an error.
+- The desktop asks for the binary form only when `EXEC_OPT_MEDIA_STREAM=1`. It is off by default.
+
+Durable image bytes (RFC-B5, `EXEC_MEDIA_BLOB_STORE=1` on the API, off by default):
+- Migration `000031_media_blobs` adds `media_blobs`, one immutable row per image, bound to the claim that wrote it and removed with its idempotency record by a foreign key. That cascade is the 24 hour retention, and a released claim leaves nothing behind. Reads join the record, so an expired answer never serves bytes before pruning.
+- With the store on, the gateway writes every image first and then commits a small manifest (`claim`, and per image `ordinal`, `media_type`, `sha256`, `bytes`) as the replayable answer. Only the live holder of a claim can write, and each read is checked against its digest.
+- If any write fails, the full answer is recorded inline exactly as before, so a store that is down can never lose a paid result. A replay never buys again: bytes that cannot be read answer `500 internal`.
+- Deploy in two steps. Every instance reads both forms from the first deploy. Turn the store on only after that, so a rollback never meets a record it cannot read. Rolling back the migration drops only bytes inside their 24 hour window.
 
 Internal Go capability contracts:
 - `ImageGenerator.GenerateImage(ctx, ImageRequest) -> ImageResult`: request fields mirror 5.1; provider receives its unprefixed model id. Result contains images, provider request id when supplied, model, and `Usage` (provider-reported cost only).

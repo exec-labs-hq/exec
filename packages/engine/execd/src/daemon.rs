@@ -13,8 +13,11 @@
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::sync::Arc;
+use std::time::Instant;
 
+use crate::capture_park::{CapturePark, InputGate, NoDevice, Quiet};
 use crate::cli::Mode;
+use crate::control_in::InEvent;
 use crate::decode::PlayJob;
 use crate::duplex::Counters;
 use crate::protocol::{
@@ -68,15 +71,6 @@ pub fn run(mode: Result<Mode, String>) -> i32 {
 
 // --- engine wiring ----------------------------------------------------------
 
-/// Everything that arrives from stdin, pre-parsed by the reader thread.
-enum InEvent {
-    Msg(WireIn),
-    /// Malformed message — reported to the core, engine keeps running.
-    Bad(String),
-    /// stdin closed (core died or finished) — treated as shutdown.
-    Eof,
-}
-
 /// Run the full duplex engine until shutdown/EOF. Returns the process exit
 /// code. This function owns thread startup order and teardown order — the
 /// comments below are the authoritative description of both.
@@ -85,72 +79,14 @@ fn run_engine(loopback: bool) -> i32 {
 
     let (out_tx, writer) = crate::output::spawn_writer(Arc::clone(&counters));
 
-    // Reader thread: sole owner of stdin. Parses frames and forwards typed
-    // events; never blocks the control loop on partial reads.
-    let (in_tx, in_rx) = mpsc::sync_channel::<InEvent>(128);
-    std::thread::spawn(move || {
-        let stdin = std::io::stdin();
-        let mut r = stdin.lock();
-        loop {
-            match crate::protocol::read_msg(&mut r) {
-                Ok(Some((t, payload))) => {
-                    let ev = match crate::protocol::parse_wire_in(t, &payload) {
-                        Ok(msg) => InEvent::Msg(msg),
-                        Err(e) => InEvent::Bad(e),
-                    };
-                    if in_tx.send(ev).is_err() {
-                        break;
-                    }
-                }
-                Ok(None) => {
-                    let _ = in_tx.send(InEvent::Eof);
-                    break;
-                }
-                Err(e) => {
-                    // A torn stream cannot be resynchronized — bail out.
-                    let _ = in_tx.send(InEvent::Bad(format!("protocol stream broken: {e}")));
-                    let _ = in_tx.send(InEvent::Eof);
-                    break;
-                }
-            }
-        }
-    });
+    // Reader thread: sole owner of stdin (see `control_in`).
+    let in_rx = crate::control_in::spawn_reader();
 
     // Handshake: nothing is opened until the core proves it speaks v3.
-    loop {
-        match in_rx.recv() {
-            Ok(InEvent::Msg(WireIn::Control(ControlIn::Hello { v }))) => {
-                if v != PROTOCOL_VERSION {
-                    let _ = out_tx.send(encode_control_out(&ControlOut::Error {
-                        message: format!(
-                            "protocol version mismatch: core speaks v{v}, engine speaks v{PROTOCOL_VERSION}"
-                        ),
-                        play: None,
-                    }));
-                    drop(out_tx);
-                    let _ = writer.join();
-                    return 2;
-                }
-                break;
-            }
-            Ok(InEvent::Msg(_)) => {
-                let _ = out_tx.send(encode_control_out(&ControlOut::Error {
-                    message: "expected hello as first message".into(),
-                    play: None,
-                }));
-            }
-            Ok(InEvent::Bad(e)) => {
-                let _ = out_tx.send(encode_control_out(&ControlOut::Error {
-                    message: e,
-                    play: None,
-                }));
-            }
-            Ok(InEvent::Eof) | Err(_) => {
-                drop(out_tx);
-                let _ = writer.join();
-                return 0;
-            }
-        }
+    if let Err(code) = crate::control_in::await_hello(&in_rx, &out_tx) {
+        drop(out_tx);
+        let _ = writer.join();
+        return code;
     }
 
     // Devices: real hardware or the loopback fake, decided by the CLI.
@@ -187,11 +123,15 @@ fn run_engine(loopback: bool) -> i32 {
     // cpal streams stay on this thread (they are not sendable to others);
     // holding them in this variable is what keeps audio flowing.
     let _streams;
+    let mut input_gate: Box<dyn InputGate> = Box::new(NoDevice);
     let mut loopback_thread = None;
     match &real {
         Some(d) => {
             match d.start_streams(Arc::clone(&counters), in_prod, dev_cons, out_tx.clone()) {
-                Ok(s) => _streams = Some(s),
+                Ok((input, output)) => {
+                    input_gate = Box::new(input);
+                    _streams = Some(output);
+                }
                 Err(e) => {
                     let _ = out_tx.send(encode_control_out(&ControlOut::Error {
                         message: format!("failed to open audio streams: {e}"),
@@ -288,11 +228,20 @@ fn run_engine(loopback: bool) -> i32 {
     // Effective config accumulates here for bookkeeping; the detector
     // thread is what acts on the perception keys (each patch is forwarded).
     let mut config = crate::protocol::ConfigPatch::default();
+    let mut park = CapturePark::from_env(input_gate);
 
     while counters.run.load(Ordering::Relaxed) {
+        let now = Instant::now();
         while let Ok(play) = terminal_lifecycle_rx.try_recv() {
             active_plays.complete(play);
+            park.note_activity(now);
         }
+        let quiet = Quiet {
+            config: &config,
+            no_active_plays: active_plays.is_empty(),
+            ring: &ring,
+        };
+        park.tick(&quiet, &counters, &out_tx, now);
         let ev = match in_rx.recv_timeout(std::time::Duration::from_millis(5)) {
             Ok(ev) => ev,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -308,6 +257,7 @@ fn run_engine(loopback: bool) -> i32 {
                 }
                 ControlIn::Config(patch) => {
                     config.apply(&patch);
+                    park.on_config(&patch, &counters, &out_tx, now);
                     // The detector owns acting on perception keys (models,
                     // thresholds, ship gating); forward the raw patch.
                     let _ = det_cfg_tx.try_send(patch);
@@ -318,8 +268,10 @@ fn run_engine(loopback: bool) -> i32 {
                     // the chunk pipes so a blocked decoder unblocks.
                     crate::duplex::flush_output(&counters, &ring);
                     active_plays.clear();
+                    park.note_activity(now);
                 }
                 ControlIn::PlayBegin { play, format } => {
+                    park.before_playback(&counters, &out_tx, now);
                     match crate::playback::admit(
                         play,
                         format,
@@ -369,8 +321,8 @@ fn run_engine(loopback: bool) -> i32 {
     }
 
     // --- teardown (order is load-bearing) -----------------------------------
-    // 1. Stop flag: pumps + loopback exit at their next 5–10 ms tick.
-    counters.run.store(false, Ordering::Relaxed);
+    // 1. Stop flag: pumps + loopback exit at their next 5-10 ms tick (or immediately if parked).
+    counters.stop();
     // 2. Close job/chunk channels so the decoder finishes its queue and exits.
     drop(job_tx);
     active_plays.clear();
@@ -386,6 +338,7 @@ fn run_engine(loopback: bool) -> i32 {
         let _ = lb.join();
     }
     // 3. Streams drop here (audio hardware released)…
+    drop(park);
     drop(_streams);
     // 4. …then the last out_tx drops, the writer drains its queue and exits.
     drop(out_tx);

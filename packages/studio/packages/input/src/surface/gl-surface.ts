@@ -4,6 +4,7 @@ import { IS_BROWSER } from '@exec-studio/core/constants'
 import type { Editor } from '@exec-studio/core/editor'
 import type { DocumentColorSpace } from '@exec-studio/scene-graph'
 
+import { devicePixelRatioOf, documentOf } from '#input/surface/owner-realm'
 import type { UseCanvasOptions } from '#input/surface/types'
 
 import {
@@ -21,11 +22,12 @@ export type CanvasGLHandle = GLHandle
 const parkingHandles = new WeakMap<CanvasKit, GLHandle>()
 
 /** A 1×1 offscreen WebGL context that stays registered, so another context can become current. */
-function parkingHandle(ck: CanvasKit): GLHandle | null {
+function parkingHandle(ck: CanvasKit, sourceCanvas?: HTMLCanvasElement | null): GLHandle | null {
   const existing = parkingHandles.get(ck)
   if (existing !== undefined) return existing
-  if (typeof document === 'undefined') return null
-  const canvas = document.createElement('canvas')
+  const doc = documentOf(sourceCanvas)
+  if (!doc || typeof doc.createElement !== 'function') return null
+  const canvas = doc.createElement('canvas')
   canvas.width = 1
   canvas.height = 1
   const handle = ck.GetWebGLContext(canvas)
@@ -48,7 +50,7 @@ export function releaseWebGLContext(
   const wasCurrent = context !== null && Reflect.get(ck, 'ctx') === context
   ck.deleteContext(handle)
   if (!wasCurrent) return
-  const parking = parkingHandle(ck)
+  const parking = parkingHandle(ck, canvas)
   if (parking) ck.MakeGrContext(parking)?.delete()
 }
 
@@ -57,7 +59,7 @@ export function sizeCanvas(
   editor: Editor,
   onViewportResize?: (width: number, height: number) => void
 ) {
-  const dpr = IS_BROWSER ? window.devicePixelRatio || 1 : 1
+  const dpr = devicePixelRatioOf(canvas)
   const width = canvas.clientWidth
   const height = canvas.clientHeight
   canvas.width = width * dpr

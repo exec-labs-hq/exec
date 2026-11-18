@@ -24,7 +24,7 @@ test('voice audio integration runs on PRs and manual dispatch without provider c
 
 test('the local voice gate runs the real engine integration file and is part of full verification', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../packages/core/package.json', import.meta.url), 'utf8'));
-  assert.equal(pkg.scripts['test:voice-integration'], 'tsx --test test/integration/voicePlayback.native.ts');
+  assert.equal(pkg.scripts['test:voice-integration'], 'tsx --test test/integration/voicePlayback.native.ts test/integration/capturePark.native.ts');
   const runner = readFileSync(new URL('./agent-verify', import.meta.url), 'utf8');
   assert.match(runner, /^gate voice-tools\s+node --test scripts\/qa\/voice-physical.test.mjs$/mu);
   assert.match(runner, /^gate voice-recording\s+heavy without_packaging_inputs in_dir apps\/desktop\/src-tauri 'cargo test --locked -p app-native --bin app-native voice_input::call_record'$/mu);

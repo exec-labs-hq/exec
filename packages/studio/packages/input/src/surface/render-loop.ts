@@ -1,11 +1,13 @@
 import type { Editor, EditorState } from '@exec-studio/core/editor'
 
+import { animationFrameTargetOf, type AnimationFrameTarget } from './owner-realm'
 import type { CanvasRenderLayer } from './types'
 
 type RenderLoopOptions = {
   layer?: CanvasRenderLayer
   getRenderState?: () => EditorState
   shouldSuspendRender?: () => boolean
+  getWindow?: () => AnimationFrameTarget | null | undefined
 }
 
 type EditorRenderScheduler = {
@@ -13,10 +15,15 @@ type EditorRenderScheduler = {
   cancel: (callback: () => void) => void
 }
 
-const renderSchedulers = new WeakMap<Editor, EditorRenderScheduler>()
+const renderSchedulers = new WeakMap<Editor, WeakMap<object, EditorRenderScheduler>>()
 
-function getRenderScheduler(editor: Editor): EditorRenderScheduler {
-  const existing = renderSchedulers.get(editor)
+function getRenderScheduler(editor: Editor, host: AnimationFrameTarget): EditorRenderScheduler {
+  let byHost = renderSchedulers.get(editor)
+  if (!byHost) {
+    byHost = new WeakMap()
+    renderSchedulers.set(editor, byHost)
+  }
+  const existing = byHost.get(host)
   if (existing) return existing
 
   let frameId: number | null = null
@@ -29,22 +36,22 @@ function getRenderScheduler(editor: Editor): EditorRenderScheduler {
     for (const callback of pending) callback()
   }
 
-  const scheduler = {
+  const scheduler: EditorRenderScheduler = {
     schedule(callback: () => void) {
       callbacks.add(callback)
       if (frameId !== null) return
-      frameId = requestAnimationFrame(flush)
+      frameId = host.requestAnimationFrame(flush)
     },
     cancel(callback: () => void) {
       callbacks.delete(callback)
       if (callbacks.size === 0 && frameId !== null) {
-        cancelAnimationFrame(frameId)
+        host.cancelAnimationFrame(frameId)
         frameId = null
       }
     }
   }
 
-  renderSchedulers.set(editor, scheduler)
+  byHost.set(host, scheduler)
   return scheduler
 }
 
@@ -58,7 +65,7 @@ export function createCanvasRenderLoop(
   options: RenderLoopOptions = {}
 ) {
   const getRenderState = options.getRenderState ?? (() => editor.state)
-  const scheduler = getRenderScheduler(editor)
+  let activeScheduler: EditorRenderScheduler | null = null
   let dirty = true
   let frameScheduled = false
   let lastRenderVersion = -1
@@ -67,12 +74,12 @@ export function createCanvasRenderLoop(
 
   function renderFrame() {
     frameScheduled = false
-    const state = getRenderState()
+    activeScheduler = null
     if (options.shouldSuspendRender?.() === true) {
       dirty = true
-      scheduleFrame()
       return
     }
+    const state = getRenderState()
 
     const versionChanged = state.renderVersion !== lastRenderVersion
     const sceneChanged = state.canvasVersion !== lastCanvasVersion
@@ -84,8 +91,15 @@ export function createCanvasRenderLoop(
   }
 
   const scheduleFrame = () => {
+    if (options.shouldSuspendRender?.() === true) {
+      dirty = true
+      return
+    }
     if (frameScheduled) return
+    const host = options.getWindow?.() ?? animationFrameTargetOf(null)
+    const scheduler = getRenderScheduler(editor, host)
     frameScheduled = true
+    activeScheduler = scheduler
     scheduler.schedule(renderFrame)
   }
 
@@ -111,16 +125,22 @@ export function createCanvasRenderLoop(
     lastSelectedIds = state.selectedIds
   }
 
+  function cancelFrame() {
+    if (!frameScheduled) return
+    activeScheduler?.cancel(renderFrame)
+    activeScheduler = null
+    frameScheduled = false
+    dirty = true
+  }
+
   function pause() {
     for (const off of unsubscribe) off()
-    if (frameScheduled) {
-      scheduler.cancel(renderFrame)
-      frameScheduled = false
-    }
+    cancelFrame()
   }
 
   return {
     pause,
+    cancelFrame,
     markRendered,
     markDirty() {
       dirty = true

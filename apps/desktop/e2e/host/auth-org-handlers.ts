@@ -184,6 +184,7 @@ export function registerAuthAndOrgHandlers(host: PlaywrightTauriHost): void {
     return response;
   });
   host.registerHandler('reveal_auth_window', async () => undefined);
+  host.registerHandler('ensure_and_reveal_auth_window', async () => undefined);
   host.registerHandler('organization_bootstrap', async () => ({
     state: organizations.state,
     active_organization: organizations.state === 'ready' ? organizations.activeOrganization : null,

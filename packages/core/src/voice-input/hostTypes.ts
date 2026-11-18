@@ -4,7 +4,7 @@ import type { EngineClient } from '../audio/engineClient.js';
 import type { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
 import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
 import type { NoiseReduction } from '../voice/realtime/sessionConfig.js';
-import type { VoiceInputSession } from './session.js';
+import type { DictationSession } from './lazyDictationBuffer.js';
 import type { LiveVoiceInput } from '../voice/live/LiveVoiceInput.js';
 
 export interface VoiceBinding {
@@ -27,7 +27,7 @@ export interface Runtime {
 }
 
 export interface VoiceHostState {
-  voiceSession: VoiceInputSession | null;
+  voiceSession: DictationSession | null;
   liveInput: LiveVoiceInput | null;
   liveSpeaking: boolean;
   liveThinking: boolean;

@@ -31,6 +31,8 @@ mod diagnostics;
 mod document_decisions;
 mod durable_stop;
 mod events;
+mod health_supervisor;
+mod host_retirement;
 mod idle_reaper;
 mod inventory;
 mod lifecycle;

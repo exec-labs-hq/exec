@@ -15,7 +15,7 @@ impl HarnessHostRuntime {
             .lock()
             .map(|state| match &*state {
                 RuntimeState::Running { bridge, .. } => bridge.has_active_turns(),
-                RuntimeState::Vacant | RuntimeState::Starting => false,
+                RuntimeState::Vacant | RuntimeState::Starting | RuntimeState::Retiring(_) => false,
             })
             .unwrap_or(true)
     }

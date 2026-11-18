@@ -100,3 +100,16 @@ func (s *IdempotencyStore) MarkUnknown(_ context.Context, owner inference.Owner,
 	}
 	return nil
 }
+
+// Responses returns every recorded answer, so a test can see what was kept for replay.
+func (s *IdempotencyStore) Responses() [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out [][]byte
+	for _, current := range s.records {
+		if current.completed {
+			out = append(out, append([]byte(nil), current.response...))
+		}
+	}
+	return out
+}

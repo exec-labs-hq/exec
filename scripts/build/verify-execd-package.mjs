@@ -4,23 +4,50 @@ import { once } from 'node:events';
 import { access, lstat, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import {
-  verifyStagedCoreEngineHandshake,
+  verifyStagedCheckExecUiCli,
+  verifyStagedCoreRuntime,
+  verifyStagedHarnessHostRuntime,
+  verifyStagedPiExtension,
   verifyStagedVoiceInputRuntime,
 } from './verify-staged-voice-runtime.mjs';
+import {
+  parseCodesignDisplay,
+  REQUIRED_NODE_ENTITLEMENTS,
+  validateExecutableSigningPolicy,
+  validateNodeEntitlements,
+  verifyBundleSigningPolicy,
+  verifyPackagedNodeWasm,
+  verifyStagedStudioRuntime,
+} from './verify-staged-studio-runtime.mjs';
 
-export { verifyStagedCoreEngineHandshake, verifyStagedVoiceInputRuntime };
+export {
+  parseCodesignDisplay,
+  REQUIRED_NODE_ENTITLEMENTS,
+  validateExecutableSigningPolicy,
+  validateNodeEntitlements,
+  verifyBundleSigningPolicy,
+  verifyPackagedNodeWasm,
+  verifyStagedCheckExecUiCli,
+  verifyStagedCoreRuntime,
+  verifyStagedHarnessHostRuntime,
+  verifyStagedPiExtension,
+  verifyStagedStudioRuntime,
+  verifyStagedVoiceInputRuntime,
+};
 
 const execFile = promisify(execFileCallback);
 const START_TIMEOUT_MS = 15_000;
 const EXIT_TIMEOUT_MS = 5_000;
 
-export function parseArguments(args) {
+export function parseArguments(args, environment = process.env) {
   let app;
   let architecture;
   let requireSignature = false;
+  let explicitSigningMode = null;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -28,11 +55,12 @@ export function parseArguments(args) {
       requireSignature = true;
       continue;
     }
-    if (argument === '--app' || argument === '--architecture') {
+    if (argument === '--app' || argument === '--architecture' || argument === '--signing-mode') {
       const value = args[index + 1];
       if (!value || value.startsWith('--')) throw new Error(`${argument} requires a value.`);
       if (argument === '--app') app = value;
-      else architecture = value;
+      else if (argument === '--architecture') architecture = value;
+      else explicitSigningMode = value;
       index += 1;
       continue;
     }
@@ -45,7 +73,19 @@ export function parseArguments(args) {
   if (!['arm64', 'x86_64'].includes(architecture)) {
     throw new Error(`Unsupported macOS architecture: ${architecture}`);
   }
-  return { app: path.resolve(app), architecture, requireSignature };
+  if (explicitSigningMode !== null && !['none', 'local', 'release'].includes(explicitSigningMode)) {
+    throw new Error(`Unsupported --signing-mode value: ${explicitSigningMode}`);
+  }
+  const signingMode = explicitSigningMode
+    ?? (requireSignature
+      ? (environment.EXEC_REQUIRE_SIGNING === '1' ? 'release' : 'local')
+      : 'none');
+  return {
+    app: path.resolve(app),
+    architecture,
+    requireSignature: requireSignature || signingMode !== 'none',
+    signingMode,
+  };
 }
 
 export function packagePaths(app, mainExecutable) {
@@ -59,23 +99,26 @@ export function packagePaths(app, mainExecutable) {
   const engine = path.join(harness, 'engine', 'target', 'release', 'exec-audiod');
   return {
     daemon: path.join(macos, 'execd'),
+    notifyApp: path.join(contents, 'Resources', 'exec-notify.app'),
     harnessCore,
     node: path.join(harness, 'node'),
     engine,
+    studioHostEntrypoint: path.join(harness, 'studio', 'host.mjs'),
     executables: [
       path.join(macos, mainExecutable),
       path.join(macos, 'execd'),
       path.join(macos, 'exec-mcp'),
       path.join(macos, 'exec-memoryd'),
       path.join(macos, 'exec-memory-ingest'),
+      path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'MacOS', 'exec-notify'),
       path.join(harness, 'node'),
       engine,
     ],
+    harnessPackageManifest: path.join(harnessCore, 'package.json'),
     harnessEntrypoint: path.join(harnessCore, 'dist', 'harness-host', 'main.js'),
     voiceInputEntrypoint: path.join(harnessCore, 'dist', 'voice-input', 'main.js'),
-    voiceInputProtocol: path.join(harnessCore, 'dist', 'voice-input', 'protocol.generated.js'),
-    engineClient: path.join(harnessCore, 'dist', 'audio', 'engineClient.js'),
-    engineProtocol: path.join(harnessCore, 'dist', 'protocol', 'engine.js'),
+    checkExecUiEntrypoint: path.join(harnessCore, 'dist', 'harness-host', 'mcp', 'checkExecUiCli.js'),
+    piExtensionEntrypoint: path.join(harnessCore, 'dist', 'harness-host', 'packs', 'pi', 'mcp', 'extension.js'),
     harnessDependencies: path.join(harnessCore, 'node_modules'),
   };
 }
@@ -108,11 +151,14 @@ async function assertRegularFile(pathname) {
   }
 }
 
-async function assertDirectory(pathname) {
-  const metadata = await lstat(pathname);
-  if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
-    throw new Error(`Expected a directory at ${pathname}`);
+export async function assertPathAbsent(pathname, label = pathname) {
+  try {
+    await lstat(pathname);
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
   }
+  throw new Error(`Unexpected packaged directory or file present: ${label}`);
 }
 
 async function verifyArchitecture(executable, architecture) {
@@ -144,14 +190,19 @@ async function waitForSocket(socketPath, child) {
   throw new Error('Packaged execd did not create its local socket before the startup deadline.');
 }
 
-async function waitForExit(child) {
+async function waitForExit(child, timeoutMs = EXIT_TIMEOUT_MS) {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  await Promise.race([
-    once(child, 'exit'),
-    delay(EXIT_TIMEOUT_MS).then(() => {
-      throw new Error('Packaged execd did not stop after SIGTERM.');
-    }),
-  ]);
+  let timer;
+  try {
+    await Promise.race([
+      once(child, 'exit'),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Packaged execd did not stop after SIGTERM.')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function verifyDaemonLifecycle(daemon, { waitForReady = waitForSocket } = {}) {
@@ -160,6 +211,7 @@ export async function verifyDaemonLifecycle(daemon, { waitForReady = waitForSock
   const child = spawn(daemon, ['--data-root', dataRoot, '--home-root', homeRoot], {
     env: { HOME: homeRoot, PATH: process.env.PATH ?? '' },
     stdio: 'ignore',
+    detached: process.platform !== 'win32',
   });
   try {
     await waitForReady(path.join(dataRoot, 'execd.sock'), child);
@@ -167,28 +219,41 @@ export async function verifyDaemonLifecycle(daemon, { waitForReady = waitForSock
     await waitForExit(child);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGKILL');
-      await Promise.race([once(child, 'exit'), delay(EXIT_TIMEOUT_MS)]);
+      try {
+        if (process.platform !== 'win32' && child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch { /* child already exited */ }
+      await waitForExit(child).catch(() => {});
     }
     await rm(dataRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 }
 
-export async function verifyPackage({ app, architecture, requireSignature }) {
+export async function verifyPackage({
+  app,
+  architecture,
+  requireSignature,
+  signingMode = requireSignature ? 'local' : 'none',
+}) {
   const paths = packagePaths(app, await bundleMainExecutable(app));
   for (const executable of paths.executables) {
     await assertRegularExecutable(executable);
     await verifyArchitecture(executable, architecture);
-    if (requireSignature) await verifySignature(executable);
+    if (requireSignature || signingMode !== 'none') await verifySignature(executable);
   }
+  if (signingMode !== 'none') {
+    await verifyBundleSigningPolicy(app, paths, signingMode);
+  }
+  await assertRegularFile(paths.harnessPackageManifest);
   await assertRegularFile(paths.harnessEntrypoint);
   await assertRegularFile(paths.voiceInputEntrypoint);
-  await assertRegularFile(paths.voiceInputProtocol);
-  await assertRegularFile(paths.engineClient);
-  await assertRegularFile(paths.engineProtocol);
-  await assertDirectory(paths.harnessDependencies);
-  await verifyStagedVoiceInputRuntime(paths, START_TIMEOUT_MS);
-  await verifyStagedCoreEngineHandshake(paths, START_TIMEOUT_MS, EXIT_TIMEOUT_MS);
+  await assertRegularFile(paths.checkExecUiEntrypoint);
+  await assertRegularFile(paths.piExtensionEntrypoint);
+  await assertRegularFile(paths.studioHostEntrypoint);
+  await assertPathAbsent(paths.harnessDependencies, 'Contents/Resources/exec-harness/core/node_modules');
+  await verifyPackagedNodeWasm(paths, START_TIMEOUT_MS);
+  await verifyStagedStudioRuntime(paths, START_TIMEOUT_MS, EXIT_TIMEOUT_MS);
+  await verifyStagedCoreRuntime(paths, START_TIMEOUT_MS, EXIT_TIMEOUT_MS);
   await verifyDaemonLifecycle(paths.daemon);
 }
 
@@ -197,7 +262,7 @@ async function main() {
   console.log('Verified packaged sidecars, staged Core and exec-audiod pairing, and daemon lifecycle.');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;

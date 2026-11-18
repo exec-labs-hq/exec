@@ -61,6 +61,7 @@ pub(crate) fn start(state: Weak<StudioState>, mut queue: mpsc::Receiver<QueuedEv
             {
                 continue;
             }
+            let _lease = state.host.lease();
             let Some(connection) = state
                 .host
                 .current_connection(project.grant.local_epoch, generation)

@@ -669,6 +669,12 @@
       "area": "shell"
     },
     {
+      "name": "ensure_and_reveal_auth_window",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "exec_dismiss_notification",
       "scope": "core",
       "lane": "unary",
@@ -1348,6 +1354,12 @@
     },
     {
       "name": "orchestration_get_settings",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_get_skill",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"

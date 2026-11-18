@@ -24,6 +24,7 @@ where
     if let Some(vector) = state_vector {
         crate::studio::validation::validate_update(vector)?;
     }
+    let _lease = state.host.lease();
     let grant = owner.clone();
     let _opening = tokio::time::timeout(
         deadline.remaining(Duration::from_secs(42))?,

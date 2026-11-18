@@ -54,6 +54,7 @@ const args = {
   }),
   "project.close": v.strictObject({ ...base, clientId }),
   "project.unload": v.strictObject({ ...base, discard: v.optional(v.boolean(), false), projectDir: v.optional(path) }),
+  "host.evict": v.strictObject({}),
   "project.list": v.strictObject({
     dirs: v.pipe(v.array(path), v.maxLength(1000)),
   }),

@@ -30,6 +30,7 @@ pub(crate) async fn studio_project_duplicate(
     if grant.thread_id != thread_id {
         return Err(errors::invalid());
     }
+    let host_lease = state.host.owned_lease();
     let generation = project
         .generation
         .load(std::sync::atomic::Ordering::Acquire);
@@ -51,6 +52,7 @@ pub(crate) async fn studio_project_duplicate(
         operation: operation.clone(),
         connection,
         deadline,
+        _lease: host_lease,
     });
     tauri::async_runtime::spawn(async move {
         operation.finish(duplicate(job, title).await);
@@ -59,6 +61,7 @@ pub(crate) async fn studio_project_duplicate(
 }
 
 async fn duplicate(job: Arc<FileJob>, title: String) -> Result<Value, ServiceError> {
+    let _lease = job.state.host.owned_lease();
     job.check().await?;
     let owner = job.operation.retain_work()?;
     let permit = job

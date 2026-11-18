@@ -39,6 +39,7 @@ pub(super) async fn start(
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(webview, state).await?;
     let (project, grant) = authority::project_readable(state, &project_id, None, deadline).await?;
+    let host_lease = state.host.owned_lease();
     let generation = project
         .generation
         .load(std::sync::atomic::Ordering::Acquire);
@@ -64,6 +65,7 @@ pub(super) async fn start(
                 operation: operation.clone(),
                 connection,
                 deadline: Deadline::command(),
+                _lease: host_lease,
             });
             let mut args = args;
             args.insert("projectId".into(), json!(job.project.id));

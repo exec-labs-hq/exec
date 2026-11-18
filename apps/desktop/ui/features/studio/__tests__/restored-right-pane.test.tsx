@@ -13,6 +13,7 @@ import { useCanvasTabCommands } from "../runtime/useCanvasTabCommands.js";
 import { useStudioProject } from "../runtime/useStudioProject.js";
 import { createNativeHostFixture } from "./support/native-host-port.js";
 import { prepareProjects, type RestoreProjects } from "./support/restore-projects.js";
+import "./support/warm-session-replica.js";
 
 const native = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn(), push: vi.fn(), create: vi.fn(), list: vi.fn() }));
 const events = vi.hoisted(() => new Map<string, Set<(payload: unknown) => void>>());

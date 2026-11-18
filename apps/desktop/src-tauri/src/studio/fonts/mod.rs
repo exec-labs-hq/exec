@@ -7,7 +7,9 @@ mod scan_source;
 mod source_cache;
 #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
 pub(crate) use scan_job::FontScan;
+#[cfg(test)]
 use scan_job::ScanJob;
+use scan_job::ScanJobSlot;
 #[cfg(test)]
 use scan_job::ScanResult;
 #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
@@ -17,9 +19,9 @@ mod sfnt;
 mod sha_compatibility_tests;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex;
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
@@ -50,7 +52,7 @@ pub(crate) struct ScannedFonts {
 }
 pub(crate) struct FontCatalog {
     cache_dir: PathBuf,
-    scan_job: OnceLock<Arc<ScanJob>>,
+    scan_job: Arc<ScanJobSlot>,
     installed: tokio::sync::Mutex<Option<u64>>,
 }
 
@@ -58,7 +60,7 @@ impl FontCatalog {
     pub(crate) fn new(cache_dir: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             cache_dir,
-            scan_job: OnceLock::new(),
+            scan_job: Arc::new(ScanJobSlot::new()),
             installed: tokio::sync::Mutex::new(None),
         })
     }
@@ -88,7 +90,13 @@ impl FontCatalog {
             .file
             .clone();
         let directory = scanned.directory.clone();
-        let permit = io.try_acquire_owned().map_err(|_| errors::busy())?;
+        let permit = tokio::time::timeout(
+            deadline.remaining(Duration::from_secs(42))?,
+            io.acquire_owned(),
+        )
+        .await
+        .map_err(|_| errors::timeout())?
+        .map_err(|_| errors::unavailable())?;
         let bytes = tokio::time::timeout(
             deadline.remaining(Duration::from_secs(42))?,
             tauri::async_runtime::spawn_blocking(move || {
@@ -118,6 +126,7 @@ impl FontCatalog {
         io: Arc<tokio::sync::Semaphore>,
         observation: &mut FontObservation,
     ) -> Result<(Arc<Connection>, Arc<ScannedFonts>), ServiceError> {
+        let _lease = host.lease();
         let host_timer = observation.timer();
         let font_timer = observation.timer();
         let ((connection, host_ms), (scanned, font_ms)) = tokio::try_join!(
@@ -152,6 +161,7 @@ impl FontCatalog {
         deadline: Deadline,
         observation: &mut FontObservation,
     ) -> Result<(), ServiceError> {
+        let _lease = state.host.lease();
         let mut installed = tokio::time::timeout(
             deadline.remaining(Duration::from_secs(42))?,
             self.installed.lock(),

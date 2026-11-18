@@ -169,7 +169,7 @@ async fn successful_preparation_reuses_actual_connection_and_existing_scan_owner
     assert!(Arc::ptr_eq(&first_scan, &scanned));
     assert!(Arc::ptr_eq(&first_scan, &second_scan));
     assert!(Arc::ptr_eq(
-        fixture.catalog.scan_job.get().unwrap(),
+        &fixture.catalog.scan_job.get().unwrap(),
         &fixture.job
     ));
     assert_eq!(*fixture.catalog.installed.lock().await, None);
@@ -191,7 +191,7 @@ async fn caller_abort_and_account_fence_do_not_retire_actual_startup_ownership()
     assert!(spawned && canceled && retained && pending_scan);
     assert!(captured.is_some_and(|child| child.has_exited()));
     assert!(Arc::ptr_eq(
-        fixture.catalog.scan_job.get().unwrap(),
+        &fixture.catalog.scan_job.get().unwrap(),
         &fixture.job
     ));
     assert!(!fixture

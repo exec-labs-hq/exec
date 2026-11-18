@@ -35,6 +35,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "orchestration_delete_role"
             | "orchestration_delete_skill"
             | "orchestration_get_settings"
+            | "orchestration_get_skill"
             | "orchestration_get_swarm"
             | "orchestration_get_thread"
             | "orchestration_install_skills"
@@ -97,6 +98,7 @@ pub(super) fn dispatch(
         | "orchestration_list_skill_files"
         | "orchestration_read_skill_file"
         | "orchestration_list_skills"
+        | "orchestration_get_skill"
         | "orchestration_save_skill"
         | "orchestration_delete_skill"
         | "orchestration_publish_skill"
@@ -132,6 +134,7 @@ mod tests {
             "orchestration_delete_role",
             "orchestration_delete_skill",
             "orchestration_get_settings",
+            "orchestration_get_skill",
             "orchestration_get_swarm",
             "orchestration_get_thread",
             "orchestration_install_skills",

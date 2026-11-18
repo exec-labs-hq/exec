@@ -43,7 +43,7 @@ where
         // A job queued before the agent was retired: retire the source instead
         // of failing it again on every sync.
         let sid = source_id.to_string();
-        db.with_write(move |conn| crate::queue::job::retire_adapterless_source(conn, &sid))
+        db.with_write_quiet(move |conn| crate::queue::job::retire_adapterless_source(conn, &sid))
             .await?;
         return Ok(0);
     };
@@ -53,7 +53,7 @@ where
         None => {
             let now = Utc::now().timestamp();
             let sid_c = source_id.to_string();
-            db.with_write(move |conn| {
+            db.with_write_quiet(move |conn| {
                 update_source_status(
                     conn,
                     &sid_c,
@@ -148,7 +148,7 @@ where
             })
             .map(|path| path.to_string_lossy().into_owned());
         if let (Some(project_id), Some(root)) = (proj_hint.clone(), workspace_root.clone()) {
-            db.with_write(move |conn| {
+            db.with_write_quiet(move |conn| {
                 crate::projects::upsert_project(
                     conn,
                     &project_id,
@@ -179,7 +179,7 @@ where
 
             let canc = cancelled.clone();
             let imported_in_chunk = db
-                .with_write(move |conn| {
+                .with_write_quiet(move |conn| {
                     if canc.load(Ordering::SeqCst) {
                         return Ok(0);
                     }
@@ -256,7 +256,7 @@ where
     let harness_id = source.harness_id.clone();
     let now = Utc::now().timestamp();
 
-    db.with_write(move |conn| {
+    db.with_write_quiet(move |conn| {
         if let Some(ref cur) = new_cursor {
             save_source_cursor(conn, &sid_c, cur)?;
         }

@@ -11,6 +11,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createNativeHostFixture } from "./support/native-host-port.js";
+import "./support/warm-session-replica.js";
 import { useDestructiveWorkspaceActions } from "../../projects/public.js";
 import type { CanvasWorkspaceTab } from "../../../entities/workspace-tab/model/types.js";
 import { StudioWorkspaceProvider } from "../components/StudioWorkspaceProvider.js";

@@ -37,6 +37,7 @@ const requiredDocs = [
   'docs/architecture/system.md',
   'docs/architecture/ipc.md',
   'docs/architecture/modularity.md',
+  'docs/architecture/footprint.md',
   'docs/architecture/security.md',
   'docs/contracts/ipc.md',
   'docs/contracts/api.md',

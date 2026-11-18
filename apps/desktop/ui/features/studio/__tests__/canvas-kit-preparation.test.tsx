@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { createNativeHostFixture, type NativeHostFixture } from './support/native-host-port.js';
 import { prepareProjects, type RestoreProjects } from './support/restore-projects.js';
+import './support/warm-session-replica.js';
 
 const native = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn(), push: vi.fn() }));
 const kit = vi.hoisted(() => ({ initialize: vi.fn() }));
@@ -131,8 +132,12 @@ test('an early rejected preparation reaches existing failure UI once and only ex
   expect(gpu.create).not.toHaveBeenCalled();
   preparing = deferred<object>();
   await act(async () => opening.resolve());
-  await quiet();
-  expect(retryButton()).toBeDefined();
+  // The failure UI arrives through a lazy chunk. Each attempt flushes React inside its own act, so
+  // the wait follows the render instead of assuming it lands within a fixed number of turns.
+  await vi.waitFor(async () => {
+    await quiet();
+    expect(retryButton()).toBeDefined();
+  }, { timeout: 4000 });
   expect(gpu.mount).not.toHaveBeenCalled();
   expect(kit.initialize).toHaveBeenCalledOnce();
   await act(async () => retryButton()?.click());

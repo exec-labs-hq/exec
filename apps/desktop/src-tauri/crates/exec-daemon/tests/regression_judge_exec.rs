@@ -144,7 +144,11 @@ async fn alias_rotation_uses_the_new_target_for_cache_identity_and_dispatch() {
         Ok(br#"{"aliases":{"decide":"provider:decide-v2"}}"#.to_vec()),
         Ok(br#"{"model":"provider:decide-v2","answers":{"sensitive":{"noul":0.1}}}"#.to_vec()),
     ]));
-    let executor = JudgeExecutor::new(gateway.clone());
+    let executor = JudgeExecutor::with_timing(
+        gateway.clone(),
+        std::time::Duration::from_secs(12),
+        std::time::Duration::ZERO,
+    );
 
     assert_eq!(
         executor.resolved_model().await.unwrap(),
@@ -165,4 +169,30 @@ async fn alias_rotation_uses_the_new_target_for_cache_identity_and_dispatch() {
         requests[2].body.as_ref().unwrap()["model"],
         "provider:decide-v2"
     );
+}
+
+#[tokio::test]
+async fn a_backlog_of_passes_asks_the_gateway_once_per_ttl_and_never_remembers_a_failure() {
+    let gateway = Arc::new(FakeGateway::new(vec![
+        Err(ServiceError::new("unavailable", "safe", true)),
+        Ok(br#"{"aliases":{"decide":"provider:decide-v1"}}"#.to_vec()),
+    ]));
+    let executor = JudgeExecutor::new(gateway.clone());
+
+    assert!(executor.resolved_model().await.is_err());
+    for _ in 0..40 {
+        assert_eq!(
+            executor.resolved_model().await.unwrap(),
+            "provider:decide-v1"
+        );
+    }
+    let requests = gateway.requests();
+    assert_eq!(
+        requests.len(),
+        2,
+        "one failed attempt, then one fetch for 40 passes"
+    );
+    assert!(requests
+        .iter()
+        .all(|r| r.segments == ["v1", "inference", "models"]));
 }

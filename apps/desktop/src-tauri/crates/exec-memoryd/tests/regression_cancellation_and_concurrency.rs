@@ -1,8 +1,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tempfile::tempdir;
-use tokio::time::sleep;
 
 use exec_memory_protocol::requests::MemoryOp;
 use exec_memory_protocol::types::MemoryScopeKind;
@@ -91,40 +90,43 @@ async fn test_concurrent_read_while_write_transaction_is_held() {
         .await
         .unwrap();
 
-    // Spawn a write transaction that holds the writer lock for 250ms
+    // The writer holds its lock until the read has finished. A reader that queued behind the
+    // writer would then wait for a release that only comes after it, so the order is observed
+    // directly instead of timed, and the test cannot flake under load.
+    let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let released_by_reader = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let db_write = db.clone();
+    let writer_flag = released_by_reader.clone();
     let write_task = tokio::spawn(async move {
         db_write
-            .with_write(|_conn| {
-                // Hold write transaction open
-                std::thread::sleep(Duration::from_millis(250));
+            .with_write(move |_conn| {
+                held_tx.send(()).unwrap();
+                let released = release_rx.recv_timeout(Duration::from_secs(10)).is_ok();
+                writer_flag.store(released, std::sync::atomic::Ordering::SeqCst);
                 Ok(())
             })
             .await
     });
+    tokio::task::spawn_blocking(move || held_rx.recv_timeout(Duration::from_secs(10)))
+        .await
+        .unwrap()
+        .expect("the writer took its lock");
 
-    // Small delay to ensure writer task has acquired the writer lock
-    sleep(Duration::from_millis(30)).await;
-
-    // While writer is still sleeping in the write transaction, execute concurrent read
-    let start_read = Instant::now();
     let read_result = db
         .with_read(move |conn| list_memories(conn, None, None, Some(&project_id), 10, None))
         .await
         .unwrap();
+    release_tx.send(()).unwrap();
 
-    let read_duration = start_read.elapsed();
-
-    // Read must complete rapidly and NOT wait for the 250ms writer sleep
-    assert!(
-        read_duration < Duration::from_millis(150),
-        "Read took {:?}, which is too slow! Readers must not block behind writer mutex",
-        read_duration
-    );
     assert_eq!(read_result.memories.len(), 1);
     assert_eq!(read_result.memories[0].title, "Build script guideline");
 
     write_task.await.unwrap().unwrap();
+    assert!(
+        released_by_reader.load(std::sync::atomic::Ordering::SeqCst),
+        "the read had to finish while the writer still held its lock"
+    );
 }
 
 use crate::support::memory_v2::{self, configure_persisted as run_migrations};

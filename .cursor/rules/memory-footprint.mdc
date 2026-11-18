@@ -1,0 +1,15 @@
+---
+description: Always-on memory footprint, bundle isolation, handle lifetime, and bounded cache rules for every code edit
+globs: "**/*"
+alwaysApply: true
+---
+
+# Memory, Lifecycle & Footprint Discipline (Every Edit)
+
+Check these invariants on **every code edit** across TypeScript, React, Rust, and Go:
+
+1. **Ownership vs. Cache:** Never attach arbitrary count/LRU eviction to authoritative live state (tabs, dirty buffers, active PTY/Studio sessions, paid media outputs). Every pure cache must enforce an explicit byte cap (subtracting old bytes on key overwrite) and guard async writes with a mount/session epoch so late completions after unmount do not repopulate evicted state.
+2. **Cold-Boot Isolation:** Never eagerly import heavy UI or SDK engines (`monaco-editor`, `canvaskit-wasm`, `yoga-layout`, `mermaid`, `pdfjs-dist`, `@xterm/*`, `katex`, Clerk account UI, ACP/Claude/Pi SDKs) into cold-boot entrypoints. Load dynamically on demand and clear rejected singleton promises so retries work.
+3. **Deterministic Handle Teardown:** Pair every WASM/Skia object (`MakeDash`, `Paragraph`, `Paint`, `Surface`), WebGL backing, `AudioContext`, DOM/window listener (`ownerDocument`/`defaultView`), timer, child process, and SQLite statement with deterministic cleanup (`try/finally`, `AbortController`, or `Drop`). Keep `0` hidden `rAF` loops and `0` idle polling loops (`Notify` + `sleep_until`).
+4. **Race-Free Scale-to-Zero & Bounded Payloads:** Serialize idle zero-lease retirement under the same lock as lease admission (clearing `desired` before stop so health supervisors do not respawn). Validate wire frame sizes before allocating, project summaries on list endpoints (gating UI save until detail hydrates), and never lock, allocate, or panic inside OS/CoreAudio/FFI callbacks.
+5. **Deep Playbook:** Whenever your edit touches caches, lifecycles, bundles, WebViews, Studio WASM/GPU, daemons, audio, or DB projections, read `.agents/skills/memory-optimization/SKILL.md` and `docs/architecture/footprint.md`.

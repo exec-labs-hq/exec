@@ -162,7 +162,7 @@ async function bindConversation(
     isTarget: () => state.voiceBinding?.conversationId === dictationTarget,
     send,
     publishUnavailable: () => publishSnapshot('Microphone input is temporarily unavailable.'),
-    newId: randomUUID,
+    newId: randomUUID, muted: state.voiceMuted,
   });
   state.voiceSession = next;
   try {

@@ -8,30 +8,31 @@
  * paths → EngineClient.config({silero_model})`.
  *
  * Sources (checked in this order, per model):
- * 1. Already cached in the models directory → reuse as-is.
- * 2. Download. Silero v5 comes from the snakers4/silero-vad GitHub repo
- *    (raw file, the same one pipecat bundles).
+ * 1. Already cached in the models directory and matching the pinned SHA-256 → reuse as-is.
+ * 2. Download from the pinned commit of the snakers4/silero-vad GitHub repo. The bytes must match
+ *    the pinned SHA-256 before they replace anything, so a moved branch, a truncated download or a
+ *    saved error page can never become the detector the engine loads.
  *
  * Node stdlib only (fs/path/os + global fetch) — this must run before any
  * dependency has a reason to exist.
  */
 
-import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, rename, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** Where the Silero VAD v5 ONNX model is downloaded from (~2.2 MB). */
+/**
+ * Where the Silero VAD ONNX model is downloaded from (~2.2 MB). The URL names a commit, not a
+ * branch: `master` moved from v5 to v6 under installed apps once already.
+ */
 export const SILERO_VAD_URL =
-  'https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx';
+  'https://raw.githubusercontent.com/snakers4/silero-vad/bfdc0193023f121ea5b3cc7b176dbed570a68a59/src/silero_vad/data/silero_vad.onnx';
+
+/** SHA-256 of the exact model file the detector was qualified against (Silero VAD v6.2). */
+export const SILERO_VAD_SHA256 = '1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3';
 
 /** File name inside the models directory (exec-audiod looks it up by name too). */
 export const SILERO_FILENAME = 'silero_vad.onnx';
-
-/**
- * Sanity floor for a "real" model file, in bytes. Catches truncated
- * downloads and HTML error pages saved as .onnx (the smallest real file,
- * Silero, is ~2.2 MB).
- */
-const MIN_MODEL_BYTES = 1_000_000;
 
 /** Absolute paths to the provisioned model files, for the engine config. */
 export interface ModelPaths {
@@ -45,6 +46,8 @@ export interface EnsureModelsOptions {
   modelsDir?: string;
   /** HTTP fetch. Default: the global fetch (Node ≥ 18 builtin). */
   fetchFn?: typeof fetch;
+  /** Digest the model must have. Default: the pinned Silero digest; tests pass their own. */
+  expectedSha256?: string;
 }
 
 /**
@@ -59,44 +62,66 @@ export async function ensureModels(opts: EnsureModelsOptions = {}): Promise<Mode
   const dir = opts.modelsDir ?? (privateRoot ? join(privateRoot, 'models') : null);
   if (!dir) throw new Error('the Exec private storage root is unavailable');
   const fetchFn = opts.fetchFn ?? fetch;
+  const expected = opts.expectedSha256 ?? SILERO_VAD_SHA256;
   await mkdir(dir, { recursive: true });
 
   const sileroModel = join(dir, SILERO_FILENAME);
-  if (!(await isPlausibleModel(sileroModel))) {
-    await download(fetchFn, SILERO_VAD_URL, sileroModel);
+  if (!(await hasDigest(sileroModel, expected))) {
+    await download(fetchFn, SILERO_VAD_URL, sileroModel, expected);
   }
 
   return { sileroModel };
 }
 
-/** True when `path` exists and is large enough to be a real model file. */
-async function isPlausibleModel(path: string): Promise<boolean> {
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
+/** True when `path` exists and is exactly the pinned model. */
+async function hasDigest(path: string, expected: string): Promise<boolean> {
   try {
-    return (await stat(path)).size >= MIN_MODEL_BYTES;
+    return sha256(await readFile(path)) === expected;
   } catch {
-    return false; // missing (or unreadable — either way, re-provision)
+    return false; // missing (or unreadable - either way, re-provision)
   }
 }
 
-/** Fetch `url` to `dest` atomically (temp file + rename), with size check. */
-async function download(fetchFn: typeof fetch, url: string, dest: string): Promise<void> {
+/**
+ * Every provisioning failure is retryable: nothing is cached on failure, so the next voice start
+ * simply tries again. The suffix tells the person (and the log reader) exactly that.
+ */
+const RETRY_NOTE = 'The voice detector model is missing or damaged; it will be downloaded again the next time voice starts.';
+
+/** Fetch `url` to `dest` atomically (temp file + rename), only if it is the pinned model. */
+async function download(fetchFn: typeof fetch, url: string, dest: string, expected: string): Promise<void> {
   let res: Response;
   try {
     res = await fetchFn(url);
   } catch (err) {
-    throw new Error(`downloading ${url}: ${err instanceof Error ? err.message : String(err)}`, {
+    throw new Error(`downloading ${url}: ${err instanceof Error ? err.message : String(err)}. ${RETRY_NOTE}`, {
       cause: err,
     });
   }
   if (!res.ok) {
-    throw new Error(`downloading ${url}: HTTP ${res.status} ${res.statusText}`);
+    throw new Error(`downloading ${url}: HTTP ${res.status} ${res.statusText}. ${RETRY_NOTE}`);
   }
   const bytes = Buffer.from(await res.arrayBuffer());
-  if (bytes.length < MIN_MODEL_BYTES) {
+  const actual = sha256(bytes);
+  if (actual !== expected) {
     throw new Error(
-      `downloading ${url}: got ${bytes.length} bytes, expected a model of ≥ ${MIN_MODEL_BYTES}`,
+      `downloading ${url}: got ${bytes.length} bytes with SHA-256 ${actual}, expected ${expected}. ${RETRY_NOTE}`,
     );
   }
-  await writeFile(`${dest}.tmp`, bytes);
-  await rename(`${dest}.tmp`, dest);
+  const tempPath = `${dest}.${process.pid}.${randomUUID()}.tmp`;
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(tempPath, 'wx');
+    await handle.writeFile(bytes);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await rename(tempPath, dest);
+  } catch (err) {
+    await handle?.close().catch(() => undefined);
+    await unlink(tempPath).catch(() => undefined);
+    throw err;
+  }
 }

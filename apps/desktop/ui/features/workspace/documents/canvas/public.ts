@@ -2,9 +2,8 @@
 export {
   APPEND_HIGHLIGHT_MS,
   HEADING_SCROLL_OFFSET,
-  useCanvas,
-} from './useCanvas.js';
-export { BLOCK_LANE_WIDTH, PROSE_WIDTH } from './theme/public.js';
+} from './model/constants.js';
+export { BLOCK_LANE_WIDTH, PROSE_WIDTH } from './theme/metrics.js';
 export { withoutTaskMarkers } from './decorations/concealMarkers.js';
 export type {
   CanvasApi,
@@ -12,7 +11,7 @@ export type {
   CanvasDisplay,
   EditorRange,
   UseCanvasOptions,
-} from './useCanvas.js';
+} from './model/contracts.js';
 export type {
   CanvasBlock,
   CanvasBlockKind,

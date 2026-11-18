@@ -9,6 +9,17 @@ import { MarkdownDocumentView } from '../MarkdownDocumentView.js';
 let host: HTMLDivElement;
 let root: Root;
 
+async function flushLazy(): Promise<void> {
+  await act(async () => {
+    await Promise.all([
+      import('../components/MarkdownSourceCanvas.js'),
+      import('../components/MarkdownDiagramImpl.js'),
+      import('../components/MarkdownMathImpl.js'),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div');
@@ -121,6 +132,8 @@ test('renders interactive Pele diagram canvas controls and respects agentOwned r
       />,
     );
   });
+  expect(host.querySelector('figure[aria-busy="true"]')).not.toBeNull();
+  await flushLazy();
 
   const canvas = host.querySelector<HTMLElement>('.cm-mermaid-canvas');
   expect(canvas).not.toBeNull();
@@ -176,6 +189,7 @@ test('publishes inline diagram edits synchronously before mode switch and preser
       />,
     );
   });
+  await flushLazy();
 
   const canvas = host.querySelector<HTMLElement>('.cm-mermaid-canvas')!;
   await act(async () => {
@@ -244,10 +258,8 @@ test('renders mathematical formulas, chemical equations, and Monaco code preview
     );
   });
 
-  // Flush the dynamic Monaco worker import so MarkdownCodeBlock upgrades to the Monaco preview card.
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
+  // Flush lazy math/codeblock boundaries so MarkdownDocumentView upgrades to KaTeX and preview cards.
+  await flushLazy();
 
   const inlineMaths = host.querySelectorAll('.exec-doc-math-inline .katex');
   expect(inlineMaths.length).toBe(2);

@@ -3,6 +3,7 @@ import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
 
 export interface VoiceInputRuntimeDeps {
   substrate: AudioSubstrate;
+  muted?: boolean;
 }
 
 /**
@@ -15,14 +16,27 @@ export interface VoiceInputRuntimeDeps {
 export class VoiceInputRuntime {
   private currentHost: RealtimeHost | null = null;
   private started = false;
+  private muted: boolean;
   private readonly unsubscribers: Array<() => void> = [];
 
-  constructor(private readonly deps: VoiceInputRuntimeDeps) {}
+  constructor(private readonly deps: VoiceInputRuntimeDeps) {
+    this.muted = deps.muted ?? false;
+  }
 
   handlers(): RealtimeHostHandlers {
     return {
       onAudio: (pcm) => this.deps.substrate.play(pcm),
     };
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+  }
+
+  /** Delivers one frame to the connected host, if any. */
+  sendAudio(pcm: Buffer): void {
+    if (this.muted) return;
+    this.currentHost?.sendAudio(pcm);
   }
 
   setHost(host: RealtimeHost): void {
@@ -33,8 +47,10 @@ export class VoiceInputRuntime {
     if (this.started) return;
     this.started = true;
     this.unsubscribers.push(
-      this.deps.substrate.onFrame((pcm) => this.currentHost?.sendAudio(pcm)),
-      this.deps.substrate.onSpeechStart(() => this.bargeIn()),
+      this.deps.substrate.onFrame((pcm) => this.sendAudio(pcm)),
+      this.deps.substrate.onSpeechStart(() => {
+        if (!this.muted) this.bargeIn();
+      }),
     );
   }
 

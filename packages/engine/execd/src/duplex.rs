@@ -28,24 +28,18 @@
 //! Buffers are pre-allocated and moved into the callbacks; communication
 //! is lock-free rings + atomic counters only.
 
-use crate::aec::{AecBackend, AEC_BLOCK};
-use crate::detect::CaptureFrame;
 use crate::output::Outbox;
-use crate::protocol::{
-    encode_control_out, encode_mic_frame, ControlOut, EchoMetrics, Metrics, FRAME_SAMPLES,
-    SAMPLE_RATE,
-};
-use crate::resample::{downmix_to_mono, StreamResampler, UplinkResampler};
+use crate::protocol::{encode_control_out, ControlOut, SAMPLE_RATE};
 use crate::ring::OutputRing;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+pub use crate::capture_pump::run_capture_pump;
 pub(crate) use crate::output_pump::run_output_pump;
 
 // --- shared engine state ---------------------------------------------------
@@ -102,6 +96,13 @@ pub struct Counters {
     /// thread must return without joining a potentially blocked stdout writer
     /// so the child closes its pipe and Core rejects live plays immediately.
     pub terminal_delivery_failed: AtomicBool,
+    /// Input capture is parked (`capture_park`): the pump discards input and processes nothing.
+    pub capture_parked: AtomicBool,
+    /// Bumped on every wake so the capture pump drops history from before the park.
+    pub capture_epoch: AtomicU64,
+    pub(crate) park_sync: crate::capture_pump::ParkSync,
+    #[cfg(test)]
+    pub(crate) park_check_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Default for Counters {
@@ -166,6 +167,37 @@ impl Counters {
             outbound_drops: AtomicU64::new(0),
             run: AtomicBool::new(true),
             terminal_delivery_failed: AtomicBool::new(false),
+            capture_parked: AtomicBool::new(false),
+            capture_epoch: AtomicU64::new(0),
+            park_sync: crate::capture_pump::ParkSync::default(),
+            #[cfg(test)]
+            park_check_hook: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn park_capture(&self) {
+        self.park_sync.park(&self.capture_parked);
+    }
+
+    pub(crate) fn wake_capture(&self) {
+        self.park_sync
+            .wake(&self.capture_parked, &self.capture_epoch, &self.run);
+    }
+
+    pub fn stop(&self) {
+        self.run.store(false, Ordering::Release);
+        self.park_sync.notify_shutdown();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hit_park_check_hook(&self) {
+        let hook = self
+            .park_check_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(run) = hook {
+            run();
         }
     }
 }
@@ -206,163 +238,6 @@ pub fn make_rings(
         (dev_prod, dev_cons),
         (far_prod, far_cons),
     )
-}
-
-// --- capture pump ----------------------------------------------------------
-
-/// Mic side worker. Every 5 ms: drain the input ring, fold to mono,
-/// resample to 16 kHz, run each 10 ms block through the echo canceller
-/// (render reference first, capture second), and hand every full 20 ms
-/// frame onward. With `detect_tx` attached (live mode) frames go to the
-/// perception thread, which owns shipping them (gated or not) plus the
-/// speech/turn events; with `None` (unit tests) frames ship directly.
-/// Owns the input-ring consumer, the far-ring consumer and the AEC backend
-/// exclusively.
-// One argument per moving part it owns; bundling them into a struct would
-// only rename the same eight things.
-#[allow(clippy::too_many_arguments)]
-pub fn run_capture_pump(
-    in_spec: SideSpec,
-    ring: Arc<OutputRing>,
-    counters: Arc<Counters>,
-    mut in_cons: HeapCons<f32>,
-    mut far_cons: HeapCons<i16>,
-    mut aec: Box<dyn AecBackend>,
-    detect_tx: Option<SyncSender<CaptureFrame>>,
-    out_tx: Outbox,
-) {
-    let channels = in_spec.channels;
-    let mut resampler = StreamResampler::new(in_spec.rate, SAMPLE_RATE);
-    let mut last_epoch = counters.flush_epoch.load(Ordering::Relaxed);
-    let mut popped = vec![0f32; 4800];
-    let mut mono: Vec<f32> = Vec::with_capacity(4800);
-    let mut at16: Vec<f32> = Vec::with_capacity(4800);
-    // 16 kHz samples waiting to fill complete 10 ms AEC blocks.
-    let mut pend16: Vec<f32> = Vec::with_capacity(4800);
-    let mut far_block = [0i16; AEC_BLOCK];
-    let mut cap_block = [0i16; AEC_BLOCK];
-    let mut raw_block = [0i16; AEC_BLOCK];
-    // Half a frame (one AEC block) may be pending between cycles.
-    let mut frame_acc: Vec<i16> = Vec::with_capacity(FRAME_SAMPLES);
-    let mut uplink_resampler = UplinkResampler::new();
-    let mut echo_acc = EchoAccumulator::default();
-    // Metrics every 250 frames = every 5 s of capture.
-    const METRICS_EVERY: u64 = 250;
-
-    while counters.run.load(Ordering::Relaxed) {
-        let epoch = counters.flush_epoch.load(Ordering::Relaxed);
-        if epoch != last_epoch {
-            last_epoch = epoch;
-            // Far reference for flushed audio would poison the echo model
-            // with sound that never actually played.
-            far_cons.clear();
-        }
-
-        // Drain whatever the mic callback delivered since last cycle.
-        loop {
-            let want = popped.len() - popped.len() % channels;
-            let n = in_cons.pop_slice(&mut popped[..want]);
-            if n == 0 {
-                break;
-            }
-            mono.clear();
-            downmix_to_mono(&popped[..n], channels, &mut mono);
-            at16.clear();
-            resampler.process(&mono, &mut at16);
-            pend16.extend_from_slice(&at16);
-            if n < want {
-                break;
-            }
-        }
-
-        // Echo-cancel in fixed 10 ms blocks; ship every completed 20 ms frame.
-        let mut off = 0;
-        while pend16.len() - off >= AEC_BLOCK {
-            for (dst, src) in cap_block.iter_mut().zip(&pend16[off..off + AEC_BLOCK]) {
-                *dst = (src.clamp(-1.0, 1.0) * 32767.0) as i16;
-            }
-            raw_block.copy_from_slice(&cap_block);
-            let got = far_cons.pop_slice(&mut far_block);
-            far_block[got..].fill(0); // nothing playing → silent far end
-            aec.process_render(&far_block);
-            aec.process_capture(&mut cap_block);
-            echo_acc.push_block(&raw_block, &far_block, &cap_block);
-            frame_acc.extend_from_slice(&cap_block);
-            if frame_acc.len() == FRAME_SAMPLES {
-                // Perception (VAD + turn detection + gated shipping) lives
-                // on its own thread so a ~50 ms turn-model inference can
-                // never stall this real-time pump.
-                match &detect_tx {
-                    Some(tx) => {
-                        let _ = tx.try_send(CaptureFrame {
-                            pcm: frame_acc.clone(),
-                            echo: Some(echo_acc.finish()),
-                        });
-                    }
-                    None => {
-                        if let Some(frame) = uplink_resampler.process_frame(&frame_acc) {
-                            let _ = out_tx.send(encode_mic_frame(&frame));
-                        }
-                    }
-                }
-                frame_acc.clear();
-                echo_acc = EchoAccumulator::default();
-                let frames = counters.frames_captured.fetch_add(1, Ordering::Relaxed) + 1;
-                if frames.is_multiple_of(METRICS_EVERY) {
-                    let _ = out_tx.send(encode_control_out(&ControlOut::Metrics(Metrics {
-                        frames_captured: frames,
-                        ring_ms: (ring.depth_samples() as u64 * 1000) / SAMPLE_RATE as u64,
-                        input_overruns: counters.input_overruns.load(Ordering::Relaxed),
-                        output_underruns: counters.output_underruns.load(Ordering::Relaxed),
-                        outbound_drops: counters.outbound_drops.load(Ordering::Relaxed),
-                    })));
-                }
-            }
-            off += AEC_BLOCK;
-        }
-        pend16.drain(..off);
-
-        std::thread::sleep(PUMP_TICK);
-    }
-}
-
-#[derive(Default)]
-struct EchoAccumulator {
-    mic_sq: f64,
-    far_sq: f64,
-    aec_sq: f64,
-    dot: f64,
-    samples: u32,
-}
-
-impl EchoAccumulator {
-    fn push_block(&mut self, mic: &[i16], far: &[i16], aec: &[i16]) {
-        for ((m, f), a) in mic.iter().zip(far.iter()).zip(aec.iter()) {
-            let m = *m as f64 / 32768.0;
-            let f = *f as f64 / 32768.0;
-            let a = *a as f64 / 32768.0;
-            self.mic_sq += m * m;
-            self.far_sq += f * f;
-            self.aec_sq += a * a;
-            self.dot += m * f;
-            self.samples += 1;
-        }
-    }
-
-    fn finish(&self) -> EchoMetrics {
-        let n = self.samples.max(1) as f64;
-        let denom = (self.mic_sq * self.far_sq).sqrt();
-        EchoMetrics {
-            mic_rms: (self.mic_sq / n).sqrt(),
-            far_rms: (self.far_sq / n).sqrt(),
-            aec_rms: (self.aec_sq / n).sqrt(),
-            echo_correlation: if denom > 1e-9 {
-                (self.dot / denom).abs().clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
-        }
-    }
 }
 
 // --- real cpal devices -------------------------------------------------------

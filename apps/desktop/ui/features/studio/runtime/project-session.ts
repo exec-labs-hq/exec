@@ -10,7 +10,7 @@ import { canvasDiskConflict } from "../model/disk-conflict.js";
 import { applyAuthoritativeUpdate } from "./authoritative-update.js";
 import { createPersonHistory, createSessionPush } from "./session-push.js";
 import { createClipboardPaste } from "./session-clipboard.js";
-import { createSessionReplica } from "./session-replica.js";
+import type { createSessionReplica as CreateSessionReplica } from "./session-replica.js";
 import { createSessionMedia, type ProjectSessionMediaOptions } from "./session-media.js";
 import { createProjectHistory, EMPTY_HISTORY } from "./project-history.js";
 import { createProjectQueue } from "./project-queue.js";
@@ -29,7 +29,7 @@ import { createSessionRetirement } from "./session-retirement.js";
 export function createProjectSession(
   tab: CanvasWorkspaceTab,
   onTabChange: (change: CanvasTabChange) => void,
-  options?: { readonly media?: ProjectSessionMediaOptions },
+  options?: { readonly media?: ProjectSessionMediaOptions; readonly beforeReplica?: () => Promise<void> },
 ) {
   const clientId = crypto.randomUUID();
   const listeners = new Set<() => void>();
@@ -42,7 +42,7 @@ export function createProjectSession(
   let stale = true; // until an authoritative open succeeds, and after a lost host
   let started: Promise<void> | null = null;
   let project = projectDocFrom(new Y.Doc());
-  let replica: ReturnType<typeof createSessionReplica> | null = null;
+  let replica: ReturnType<typeof CreateSessionReplica> | null = null;
   let subscriptions: ReturnType<typeof subscribeProjectEvents> | null = null;
   let view: StudioProjectView = {
     state: "loading",
@@ -72,13 +72,7 @@ export function createProjectSession(
   // Native granted view-only access: no person edit, import, paste or undo is ever admitted.
   const readOnly = tab.readOnly === true;
   const getCanEdit = () =>
-    !readOnly &&
-    live() &&
-    !cleanup &&
-    view.state === "ready" &&
-    !native.pending &&
-    !queue.paused &&
-    !unsafe;
+    !readOnly && live() && !cleanup && view.state === "ready" && !native.pending && !queue.paused && !unsafe;
   function publish() {
     view = {
       ...view,
@@ -188,6 +182,8 @@ export function createProjectSession(
       apply(result.update);
       observation?.mark();
       if (!replica) {
+        const [{ createSessionReplica }] = await Promise.all([import("./session-replica.js"), options?.beforeReplica?.()]);
+        if (!current()) return;
         replica = createSessionReplica(project, {
           clientId,
           pageId: tab.pageId,

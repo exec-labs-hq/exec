@@ -9,6 +9,9 @@ mod fences;
 mod job;
 mod memory;
 mod outputs;
+mod outputs_binary;
+#[cfg(test)]
+mod outputs_binary_tests;
 mod picker;
 mod reads;
 mod registry;

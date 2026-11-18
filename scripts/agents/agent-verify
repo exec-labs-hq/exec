@@ -9,7 +9,7 @@ set -m # every gate gets its own process group so cleanup can reap the whole tre
 # no temp files, no stale lock.
 #
 # Usage: agent-verify [--only g1,g2] [--skip g1,g2] [--with-build] [--keep-logs]
-#   --with-build also runs the opt-in packaging gates: native-inputs and desktop-build
+#   --with-build also runs the single isolated fresh-package producer: package-smoke
 # Env:   AGENT_VERIFY_TIMEOUT=1800 (seconds per run), AGENT_VERIFY_NICE=10 (CPU niceness),
 #        AGENT_VERIFY_HEAVY=<slots> (concurrent heavy gates; default max(2, cores/4))
 
@@ -199,7 +199,7 @@ gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
 gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs
 gate qa-window-labels   env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/qa/test_window_labels.py
-gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/qa/start-release-qa.test.mjs
+gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/build/verify-desktop-fatal-evidence.test.mjs scripts/build/verify-execd-package.test.mjs scripts/build/verify-exec-notify-package.test.mjs scripts/build/verify-fresh-package.test.mjs scripts/qa/start-release-qa.test.mjs scripts/build/slice2-symbol-stripping.test.mjs
 gate studio-lint        npm --prefix packages/studio run lint
 gate studio-typecheck   npm --prefix packages/studio run typecheck
 gate studio-test        heavy npm --prefix packages/studio test
@@ -215,12 +215,14 @@ gate desktop-e2e-lint   npm --prefix apps/desktop run lint:e2e
 gate desktop-e2e-types  npm --prefix apps/desktop run typecheck:e2e
 gate reliability-faults heavy without_packaging_inputs node scripts/ci/reliability-faults.mjs
 gate go                 in_dir services/api 'go vet ./... && go test ./...'
-# Opt-in packaging checks. CI's desktop-rust job also builds and stages the release sidecars.
-if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",native-inputs,"* ]]; then
-  gate native-inputs    node scripts/build/build-execd-sidecars.mjs --host
+# Single isolated fresh-package producer under --with-build (no competing shared-staging producers).
+if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",package-smoke,"* ]]; then
+  gate package-smoke    heavy node scripts/ci/verify-fresh-package.mjs --work-dir "$LOG_DIR/package-smoke" --manifest-out "$LOG_DIR/package-smoke.manifest.json"
 fi
-# Release bundling check (~35s): writes to the log dir, never to apps/desktop/dist which Tauri compiles against.
-if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",desktop-build,"* ]]; then
+if [[ "$ONLY" == *",native-inputs,"* ]]; then
+  gate native-inputs    node scripts/build/build-execd-sidecars.mjs --host --output-dir "$LOG_DIR/native-inputs"
+fi
+if [[ "$ONLY" == *",desktop-build,"* ]]; then
   gate desktop-build    in_dir apps/desktop 'npx vite build --outDir "$LOG_DIR/desktop-dist" --emptyOutDir'
 fi
 

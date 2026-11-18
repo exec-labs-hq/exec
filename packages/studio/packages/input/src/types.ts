@@ -56,21 +56,21 @@ export interface CanvasPresentationTheme {
   floor: Color;
   rulers: RulerTheme;
 }
+export interface CanvasSurfaceMountOptions {
+  ck: CanvasKit;
+  editor: Editor;
+  colorSpace: "srgb" | "display-p3";
+  visible?: boolean;
+  getShowRulers?: () => boolean;
+  getOverlayObstacles?: () => readonly Rect[];
+  getPresentationTheme?: () => CanvasPresentationTheme | null;
+  getGenerationOverlay?: () => GenerationOverlay | null;
+  onViewportResize?: (width: number, height: number) => void;
+  onPresented?: (versions: { renderVersion: number; sceneVersion: number }) => void;
+}
 export interface CanvasSurfaceHandle {
-  mount(
-    canvas: HTMLCanvasElement,
-    options: {
-      ck: CanvasKit;
-      editor: Editor;
-      colorSpace: "srgb" | "display-p3";
-      getShowRulers?: () => boolean;
-      getOverlayObstacles?: () => readonly Rect[];
-      getPresentationTheme?: () => CanvasPresentationTheme | null;
-      getGenerationOverlay?: () => GenerationOverlay | null;
-      onViewportResize?: (width: number, height: number) => void;
-      onPresented?: (versions: { renderVersion: number; sceneVersion: number }) => void;
-    },
-  ): void;
+  mount(canvas: HTMLCanvasElement, options: CanvasSurfaceMountOptions): void;
   unmount(): void;
   requestRender(): void;
+  setVisible?: (visible: boolean) => void;
 }

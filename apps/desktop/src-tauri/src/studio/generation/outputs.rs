@@ -15,6 +15,9 @@ const MAX_DIMENSION: u64 = 16384;
 pub(crate) struct Image {
     pub(crate) media_type: String,
     pub(crate) b64: String,
+    /// The image bytes when the answer came as a binary container, so no base64 exists at all.
+    #[serde(skip)]
+    pub(crate) raw: Option<Vec<u8>>,
 }
 
 #[derive(Deserialize)]
@@ -94,13 +97,19 @@ pub(crate) fn decode_all(response: Response, count: usize) -> Result<Vec<Output>
     let encoded_cap = MAX_OUTPUT_BYTES.div_ceil(3) * 4;
     let mut outputs = Vec::with_capacity(count);
     for image in response.images {
-        if image.b64.len() > encoded_cap {
-            return Err(errors::too_large());
-        }
-        let bytes = STANDARD
-            .decode(image.b64.as_bytes())
-            .map_err(|_| errors::unavailable())?;
-        drop(image.b64);
+        let bytes = match image.raw {
+            Some(raw) => raw,
+            None => {
+                if image.b64.len() > encoded_cap {
+                    return Err(errors::too_large());
+                }
+                let bytes = STANDARD
+                    .decode(image.b64.as_bytes())
+                    .map_err(|_| errors::unavailable())?;
+                drop(image.b64);
+                bytes
+            }
+        };
         outputs.push(check(bytes, &image.media_type)?);
     }
     Ok(outputs)

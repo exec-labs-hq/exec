@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { BackGlyph } from '../../../../components/icons/index.js';
+import { LazySurfaceBoundary, lazyWithRetry, PaneLoadingFallback } from '../../../../components/LazySurface.js';
 import { SettingsError, SettingsSegmented } from '../../primitives/public.js';
 import {
   buildSkillTree,
@@ -11,9 +12,12 @@ import {
 } from '../model/skill-files.js';
 import type { SkillViewerTarget } from '../model/skills.js';
 import { useSkillFiles } from '../runtime/useSkillFiles.js';
-import { ReadOnlyCodeView } from '../../../workspace/documents/code/public.js';
 import { SkillMarkdown } from './SkillFileContent.js';
 import { SkillFileTree } from './SkillFileTree.js';
+
+const LazyReadOnlyCodeView = lazyWithRetry(async () => ({
+  default: (await import('../../../workspace/documents/code/public.js')).ReadOnlyCodeView,
+}));
 
 interface SkillViewerProps {
   target: SkillViewerTarget;
@@ -73,7 +77,7 @@ function FilePane({ skill, path, size, body, error }: { skill: string; path: str
         {error ? <div className="p-4"><SettingsError message={error} /></div>
           : body === null ? <p className="p-5 type-caption text-muted-foreground">Loading…</p>
           : markdown && mode === 'preview' ? <SkillMarkdown body={body} />
-          : <div className="h-full"><ReadOnlyCodeView path={`skill-viewer/${skill}/${path}`} value={body} /></div>}
+          : <div className="h-full"><LazySurfaceBoundary resetKeys={[path]} fallback={<PaneLoadingFallback label="Loading file" />}><LazyReadOnlyCodeView path={`skill-viewer/${skill}/${path}`} value={body} /></LazySurfaceBoundary></div>}
       </div>
     </section>
   );
@@ -116,6 +120,9 @@ function SkillFolder({ target, onBack }: SkillViewerProps & { target: Extract<Sk
 
 /** Read-only viewer for every file in a built-in, discovered, or authored skill. */
 export function SkillViewer({ target, onBack }: SkillViewerProps): React.JSX.Element {
-  if ('body' in target && target.body) return <SingleDocument target={target} body={target.body} onBack={onBack} />;
-  return <SkillFolder target={target as Extract<SkillViewerTarget, { name: string }>} onBack={onBack} />;
+  if (target.kind === 'user') return <SingleDocument target={target} body={target.body} onBack={onBack} />;
+  if ('body' in target && typeof target.body === 'string') {
+    return <SingleDocument target={target} body={target.body} onBack={onBack} />;
+  }
+  return <SkillFolder target={target} onBack={onBack} />;
 }
