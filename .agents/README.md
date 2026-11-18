@@ -19,6 +19,7 @@ All AI coding agents (Claude, Codex, Antigravity, Cursor, Copilot) discover reus
 │   ├── refactoring-giant-files/
 │   ├── node-repl-testing/
 │   ├── isolated-desktop-qa/
+│   ├── memory-optimization/
 │   └── workspace-ui-preview/
 ├── rules/            # Symlink to docs/architecture/ (backward compatibility)
 └── README.md

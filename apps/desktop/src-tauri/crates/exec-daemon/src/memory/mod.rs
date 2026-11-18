@@ -1,5 +1,6 @@
 //! Memory subsystem integration in exec-daemon.
 
+mod alias_cache;
 pub mod client;
 pub mod curation_driver;
 pub mod golden;
@@ -10,6 +11,10 @@ pub mod judge_exec;
 pub mod outbox;
 pub mod process;
 mod process_binary;
+mod process_host;
+mod process_inproc;
+#[cfg(test)]
+mod process_inproc_tests;
 mod process_monitor;
 #[cfg(test)]
 mod process_tests;

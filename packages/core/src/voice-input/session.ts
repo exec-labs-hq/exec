@@ -5,6 +5,7 @@ import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
 import type { RealtimeHost, RealtimeUsage } from '../voice/realtimeHost.js';
 import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
 import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
+import type { DialedDictation } from './lazyDictationBuffer.js';
 import { VoiceInputRuntime } from './runtime.js';
 
 export interface VoiceInputTranscript {
@@ -39,6 +40,7 @@ export interface VoiceInputSessionDeps {
   makeHost?(): RealtimeHost;
   /** Injected in tests; the real websocket in production. */
   socketFactory?: RealtimeSocketFactory;
+  muted?: boolean;
 }
 
 /**
@@ -48,7 +50,7 @@ export interface VoiceInputSessionDeps {
  * presentation detail of the realtime provider and never becomes an Exec
  * coding response or a durable legacy message.
  */
-export class VoiceInputSession {
+export class VoiceInputSession implements DialedDictation {
   private readonly runtime: VoiceInputRuntime;
   private readonly manager: RealtimeSessionManager;
   private stopped = false;
@@ -62,7 +64,7 @@ export class VoiceInputSession {
   private resolved: { model: string; voice: string } | null = null;
 
   constructor(private readonly deps: VoiceInputSessionDeps) {
-    this.runtime = new VoiceInputRuntime({ substrate: deps.substrate });
+    this.runtime = new VoiceInputRuntime({ substrate: deps.substrate, muted: deps.muted });
     this.manager = new RealtimeSessionManager({
       makeHost: () => this.makeHost(),
       loadState: () => ({ tasks: [], transcript: [] }),
@@ -108,6 +110,17 @@ export class VoiceInputSession {
 
   bargeIn(): void {
     this.runtime.bargeIn();
+  }
+
+  sendAudio(pcm: Buffer): void {
+    this.runtime.sendAudio(pcm);
+  }
+
+  /** The eager session holds no undelivered audio. */
+  discardPending(): void {}
+
+  setMuted(muted: boolean): void {
+    this.runtime.setMuted(muted);
   }
 
   private handleTranscript(role: 'user' | 'assistant', text: string, final: boolean): void {

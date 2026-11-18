@@ -45,8 +45,44 @@ export function assertNativeRuntimeTarget(target, architecture = process.arch) {
   }
 }
 
-export function harnessRuntimePaths(root = repositoryRoot) {
-  const resources = path.join(root, 'apps', 'desktop', 'src-tauri', 'resources');
+export function parseRuntimeCliArguments(args, architecture = process.arch) {
+  const targetArgs = [];
+  let outputDirectory;
+  let coreDistDirectory;
+  let studioDistDirectory;
+  let runtimePath;
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--output-dir' || arg === '--core-dist-dir' || arg === '--studio-dist-dir' || arg === '--runtime') {
+      const value = args[index + 1];
+      if (!value || value.startsWith('--') || !path.isAbsolute(value)) {
+        throw new Error(`${arg} requires an absolute path.`);
+      }
+      if (arg === '--output-dir') outputDirectory = value;
+      else if (arg === '--core-dist-dir') coreDistDirectory = value;
+      else if (arg === '--studio-dist-dir') studioDistDirectory = value;
+      else runtimePath = value;
+      index += 1;
+      continue;
+    }
+    targetArgs.push(arg);
+  }
+
+  return {
+    target: parseTarget(targetArgs, architecture),
+    ...(outputDirectory !== undefined ? { outputDirectory } : {}),
+    ...(coreDistDirectory !== undefined ? { coreDistDirectory } : {}),
+    ...(studioDistDirectory !== undefined ? { studioDistDirectory } : {}),
+    ...(runtimePath !== undefined ? { runtimePath } : {}),
+  };
+}
+
+export function harnessRuntimePaths(root = repositoryRoot, outputDirectory = undefined) {
+  if (outputDirectory !== undefined && !path.isAbsolute(outputDirectory)) {
+    throw new Error('Harness runtime output directory must be absolute.');
+  }
+  const resources = outputDirectory ?? path.join(root, 'apps', 'desktop', 'src-tauri', 'resources');
   return {
     core: path.join(root, 'packages', 'core'),
     destination: path.join(resources, 'exec-harness'),
@@ -55,15 +91,11 @@ export function harnessRuntimePaths(root = repositoryRoot) {
   };
 }
 
-/**
- * The engine lives beside Core in the staged resource because both the Node
- * client and the desktop Voice Input bridge resolve it relative to Core.
- */
+// Engine lives beside Core in staged resources so Node and Voice Input resolve it relative to Core.
 export function bundledAudioEnginePath(runtimeRoot) {
   return path.join(runtimeRoot, 'engine', 'target', 'release', 'exec-audiod');
 }
 
-/** Build the matching native engine before publishing the Core runtime. */
 export function audioEngineBuildPlan(root, target, environment = {}) {
   const configured = environment.EXEC_ENGINE_CARGO_TARGET_DIR;
   const targetDir = typeof configured === 'string' && configured.trim().length > 0
@@ -72,20 +104,11 @@ export function audioEngineBuildPlan(root, target, environment = {}) {
   return {
     command: 'cargo',
     args: [
-      'build',
-      '--manifest-path', path.join(root, 'packages', 'engine', 'Cargo.toml'),
+      'build', '--manifest-path', path.join(root, 'packages', 'engine', 'Cargo.toml'),
       ...(targetDir ? ['--target-dir', targetDir] : []),
-      '--locked',
-      '--release',
-      '--target', target,
-      '--bin', 'exec-audiod',
+      '--locked', '--release', '--target', target, '--bin', 'exec-audiod',
     ],
-    source: path.join(
-      targetDir ?? path.join(root, 'packages', 'engine', 'target'),
-      target,
-      'release',
-      'exec-audiod',
-    ),
+    source: path.join(targetDir ?? path.join(root, 'packages', 'engine', 'target'), target, 'release', 'exec-audiod'),
   };
 }
 
@@ -109,26 +132,47 @@ async function assertExecutable(pathname) {
   }
 }
 
+export const REQUIRED_CORE_BUNDLED_ENTRYPOINTS = Object.freeze([
+  'harness-host/main.js',
+  'voice-input/main.js',
+  'harness-host/mcp/checkExecUiCli.js',
+  'harness-host/packs/pi/mcp/extension.js',
+]);
+
+async function assertRegularFile(pathname) {
+  const metadata = await lstat(pathname);
+  if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error(`Expected a regular file at ${pathname}`);
+}
+
+async function assertPathAbsent(pathname) {
+  const exists = await lstat(pathname).then(() => true, (e) => { if (e.code === 'ENOENT') return false; throw e; });
+  if (exists) throw new Error(`Unexpected path in staged runtime: ${pathname}`);
+}
+
 export async function ensureHostBuildDependencies(root = repositoryRoot, runCommand = run) {
-  for (const pkg of [path.join(root, 'packages', 'core'), path.join(root, 'packages', 'studio')]) {
-    const tscBin = path.join(pkg, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
-    const installed = await lstat(tscBin).then(() => true, () => false);
-    if (!installed) {
-      await runCommand('npm', ['--prefix', pkg, 'ci', '--include=dev'], root);
-    }
+  const ext = process.platform === 'win32' ? '.cmd' : '';
+  const checks = [
+    [path.join(root, 'packages', 'core'), [`tsc${ext}`, `esbuild${ext}`]],
+    [path.join(root, 'packages', 'studio'), [`tsc${ext}`]],
+  ];
+  for (const [pkg, bins] of checks) {
+    const present = await Promise.all(bins.map((b) => lstat(path.join(pkg, 'node_modules', '.bin', b)).then(() => true, () => false)));
+    if (present.includes(false)) await runCommand('npm', ['--prefix', pkg, 'ci', '--include=dev'], root);
   }
 }
 
-async function copyRuntimeFiles(paths, runtimePath, audioEngine) {
+export async function copyRuntimeFiles(paths, runtimePath, audioEngine, coreDistSource = path.join(paths.core, 'dist')) {
   const coreDestination = path.join(paths.temporary, 'core');
+  const distDestination = path.join(coreDestination, 'dist');
   const engineDestination = bundledAudioEnginePath(paths.temporary);
   await mkdir(coreDestination, { recursive: true });
   await Promise.all([
     cp(path.join(paths.core, 'package.json'), path.join(coreDestination, 'package.json')),
-    cp(path.join(paths.core, 'package-lock.json'), path.join(coreDestination, 'package-lock.json')),
-    cp(path.join(paths.core, 'dist'), path.join(coreDestination, 'dist'), { recursive: true }),
+    cp(coreDistSource, distDestination, { recursive: true }),
   ]);
-  await run('npm', ['ci', '--omit=dev', '--ignore-scripts'], coreDestination);
+  await Promise.all(REQUIRED_CORE_BUNDLED_ENTRYPOINTS.map((rel) => assertRegularFile(path.join(distDestination, rel))));
+  await assertPathAbsent(path.join(coreDestination, 'node_modules'));
+  await assertPathAbsent(path.join(coreDestination, 'package-lock.json'));
   await cp(runtimePath, path.join(paths.temporary, 'node'));
   await assertExecutable(path.join(paths.temporary, 'node'));
   await assertExecutable(audioEngine);
@@ -191,31 +235,37 @@ async function replaceRuntimeDirectory(paths) {
 }
 
 export async function stageHarnessRuntime(target, {
-  root = repositoryRoot,
-  runtimePath = process.execPath,
-  runCommand = run,
-  environment = process.env,
+  root = repositoryRoot, runtimePath = process.execPath, runCommand = run,
+  environment = process.env, outputDirectory = undefined,
+  coreDistDirectory = undefined, studioDistDirectory = undefined,
 } = {}) {
-  assertNativeRuntimeTarget(target);
-  const paths = harnessRuntimePaths(root);
+  const crossRuntime = runtimePath !== process.execPath && process.platform === 'darwin' && target in MACOS_TARGETS;
+  if (!crossRuntime) assertNativeRuntimeTarget(target);
+  if (coreDistDirectory !== undefined && !path.isAbsolute(coreDistDirectory)) {
+    throw new Error('Core dist directory must be absolute.');
+  }
+  const paths = harnessRuntimePaths(root, outputDirectory);
   const audioEngine = audioEngineBuildPlan(root, target, environment);
-  const studio = studioRuntimeBuildPlan(root);
+  const studio = studioRuntimeBuildPlan(root, studioDistDirectory);
   const resolvedRuntime = await realpath(runtimePath);
   await assertExecutable(resolvedRuntime);
+  if (crossRuntime) {
+    const expectedArch = target === 'aarch64-apple-darwin' ? 'arm64' : 'x86_64';
+    const { stdout = '' } = await runCommand('/usr/bin/lipo', ['-archs', resolvedRuntime], root, environment) ?? {};
+    if (!stdout.trim().split(/\s+/).includes(expectedArch)) {
+      throw new Error(`A ${target} bundle requires an ${expectedArch} Mach-O Node runtime (${resolvedRuntime}).`);
+    }
+  }
   await acquireStageLock(paths);
   try {
     await ensureHostBuildDependencies(root, runCommand);
-    await runCommand(
-      audioEngine.command,
-      audioEngine.args,
-      root,
-      audioEngineEnvironment(environment),
-    );
-    await runCommand('npm', ['--prefix', paths.core, 'run', 'build'], root);
+    await runCommand(audioEngine.command, audioEngine.args, root, audioEngineEnvironment(environment));
+    const coreBuildArgs = ['--prefix', paths.core, 'run', 'build', ...(coreDistDirectory ? ['--', '--outDir', coreDistDirectory] : [])];
+    await runCommand('npm', coreBuildArgs, root);
     await runCommand(studio.command, studio.args, root);
     await rm(paths.temporary, REMOVE_OPTIONS);
-    await copyRuntimeFiles(paths, resolvedRuntime, audioEngine.source);
-    await stageStudioRuntime(root, paths.temporary);
+    await copyRuntimeFiles(paths, resolvedRuntime, audioEngine.source, coreDistDirectory ?? path.join(paths.core, 'dist'));
+    await stageStudioRuntime(root, paths.temporary, studioDistDirectory);
     await replaceRuntimeDirectory(paths);
   } catch (error) {
     await rm(paths.temporary, REMOVE_OPTIONS);
@@ -227,8 +277,8 @@ export async function stageHarnessRuntime(target, {
 }
 
 async function main() {
-  const target = parseTarget(process.argv.slice(2));
-  const destination = await stageHarnessRuntime(target);
+  const { target, ...options } = parseRuntimeCliArguments(process.argv.slice(2));
+  const destination = await stageHarnessRuntime(target, options);
   console.log(`Staged Core, Studio and exec-audiod runtime for ${target}: ${destination}`);
 }
 

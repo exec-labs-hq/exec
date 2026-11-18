@@ -153,7 +153,12 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
   });
 
   host.registerHandler('orchestration_list_all_skills', async () => discoveredSkills);
-  host.registerHandler('orchestration_list_skills', async () => customSkills);
+  host.registerHandler('orchestration_list_skills', async () => customSkills.map(({ body, ...summary }) => ({ ...summary, preview: body.trimStart().slice(0, 512) })));
+  host.registerHandler('orchestration_get_skill', async (args) => {
+    const found = customSkills.find((skill) => skill.id === args.skill_id);
+    if (!found) throw { code: 'skill_unavailable', message: 'That skill is unavailable.', retryable: false };
+    return found;
+  });
   host.registerHandler('orchestration_save_skill', async (args) => {
     const input = (args.skill ?? {}) as Record<string, any>;
     const saved = {

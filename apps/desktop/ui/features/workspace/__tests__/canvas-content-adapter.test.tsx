@@ -5,7 +5,7 @@ import { WorkspaceTabContentAdapter, type WorkspaceTabContentAdapterProps } from
 import type { CanvasViewProps } from '../../studio/public.js';
 
 const calls = vi.hoisted(() => ({ canvas: vi.fn(), terminal: vi.fn() }));
-vi.mock('../../studio/public.js', () => ({ CanvasView: (props: unknown) => { calls.canvas(props); return null; } }));
+vi.mock('../../studio/canvas-view-public.js', () => ({ CanvasView: (props: unknown) => { calls.canvas(props); return null; } }));
 vi.mock('../../terminal/public.js', () => ({ TerminalView: (props: unknown) => { calls.terminal(props); return null; } }));
 vi.mock('../../conversations/transcript/public.js', () => ({ HarnessThreadView: () => null }));
 vi.mock('../documents/large-file/public.js', () => ({ LargeFileView: () => null }));

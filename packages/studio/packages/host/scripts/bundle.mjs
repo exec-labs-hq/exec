@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, isAbsolute, join } from "node:path";
 import { createRequire } from "node:module";
@@ -15,9 +15,15 @@ if (
 const output = args.length === 0 ? join(root, "dist") : args[1];
 const tsconfig = join(root, "tsconfig.base.json");
 await mkdir(output, { recursive: true });
+await Promise.all(
+  ["host.mjs", "realm.js", "package.json", "fonts", "node_modules"].map((entry) =>
+    rm(join(output, entry), { recursive: true, force: true }),
+  ),
+);
 const worker = await build({
   entryPoints: [join(root, "packages/tools/src/realm-worker.ts")],
   bundle: true,
+  minify: true,
   write: false,
   platform: "node",
   format: "cjs",
@@ -28,6 +34,7 @@ await build({
   entryPoints: [join(root, "packages/host/src/main.ts")],
   outfile: join(output, "host.mjs"),
   bundle: true,
+  minify: true,
   platform: "node",
   format: "esm",
   target: "node20",
@@ -56,6 +63,7 @@ await build({
   entryPoints: [join(root, "packages/tools/src/realm-entry.ts")],
   outfile: join(output, "realm.js"),
   bundle: true,
+  minify: true,
   platform: "browser",
   format: "iife",
   globalName: "StudioRealm",
@@ -67,9 +75,16 @@ await build({
 const canvasKitDir = dirname(
   fileURLToPath(import.meta.resolve("canvaskit-wasm/package.json")),
 );
-await cp(canvasKitDir, join(output, "node_modules/canvaskit-wasm"), {
-  recursive: true,
-});
+const canvasKitOut = join(output, "node_modules/canvaskit-wasm");
+await mkdir(join(canvasKitOut, "bin/full"), { recursive: true });
+for (const relative of [
+  "package.json",
+  "LICENSE",
+  "bin/full/canvaskit.js",
+  "bin/full/canvaskit.wasm",
+]) {
+  await cp(join(canvasKitDir, relative), join(canvasKitOut, relative));
+}
 await cp(join(root, "packages/core/assets"), join(output, "fonts"), {
   recursive: true,
 });

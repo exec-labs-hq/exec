@@ -153,6 +153,17 @@ impl MemoryService {
             tokio::spawn(async move { run_replay_worker(db_c, spool, home_str, sig).await })
         };
 
+        // The external trajectory index builds in the background and only when switched on.
+        let search_task = {
+            let db_c = db.clone();
+            let build = crate::switch::enabled(crate::switch::TRAJECTORY_SEARCH);
+            let cutover = build && crate::switch::enabled(crate::switch::TRAJECTORY_SEARCH_CUTOVER);
+            let sig = self.shutdown.subscribe();
+            tokio::spawn(async move {
+                crate::db::trajectory_search::run_build_task(db_c, build, cutover, sig).await;
+            })
+        };
+
         // 6. Spawn Background Queue Worker
         let mut worker_task = {
             let db_c = db.clone();
@@ -182,6 +193,16 @@ impl MemoryService {
         }
 
         self.shutdown.shutdown();
+        // Refuse new database work now, let a commit that is about to land finish, then interrupt
+        // anything still running, so a stalled query cannot hold the process open.
+        let draining = db.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            draining.quiesce_gracefully(
+                std::time::Duration::from_millis(600),
+                std::time::Duration::from_millis(1500),
+            )
+        })
+        .await;
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
         for mut task in [
             q_task,
@@ -190,13 +211,16 @@ impl MemoryService {
             curation_task,
             spool_task,
             worker_task,
+            search_task,
         ] {
             if !task.is_finished() && tokio::time::timeout_at(deadline, &mut task).await.is_err() {
                 task.abort();
+                let _ = task.await;
             }
         }
         if let Some(task) = parent_task {
             task.abort();
+            let _ = task.await;
         }
         Ok(())
     }

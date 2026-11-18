@@ -178,11 +178,11 @@ fn boot_configured(
     let visible = VisibleRoots::from_home(home);
     let background = build_background_runtime();
     let mcp = exec_mcp_hub::Hub::new();
-
     let memory = Arc::new(
         crate::memory::MemorySupervisor::new(&private.root).map_err(|e| boxed(e.message))?,
     );
     if start_background_services {
+        harness.spawn_idle_retirement(background.handle());
         if let Err(error) = background.block_on(memory.start()) {
             eprintln!("[execd] memory service startup deferred: {}", error.message);
         }

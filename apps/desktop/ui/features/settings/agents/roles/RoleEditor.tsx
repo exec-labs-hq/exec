@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { Role, RoleCandidate, RoleInput, Skill } from '../../../orchestration/public.js';
+import type { Role, RoleCandidate, RoleInput, SkillSummary } from '../../../orchestration/public.js';
 import { SettingsButton, SettingsSegmented } from '../../primitives/public.js';
 import { CandidateList } from './CandidateList.js';
 import { RoleDetails } from './RoleDetails.js';
@@ -32,7 +32,7 @@ export function RoleEditor({
 }: {
   role: Role;
   agents: AvailableAgent[];
-  skills: Skill[];
+  skills: SkillSummary[];
   isDraft: boolean;
   onSave: (input: RoleInput) => Promise<void>;
   onDelete: (roleId: string) => Promise<void>;

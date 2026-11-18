@@ -1,7 +1,7 @@
 import type { Autosave } from "./autosave";
 import type { PreviewJob } from "./preview-job";
 
-interface ClosePorts {
+export interface ClosePorts {
   autosave: Autosave;
   preview: PreviewJob;
   settleText: () => Promise<void>;
@@ -10,10 +10,22 @@ interface ClosePorts {
   destroy: () => void;
 }
 
-/** Folder deletion waits for existing writers; explicit discard never starts a save. */
-export async function closeSession(ports: ClosePorts, discard: boolean) {
+export interface CloseSettlement {
+  failed: boolean;
+  finish: Promise<void>;
+}
+
+/**
+ * Settles durable text and recovery state first, then returns `finish` so derived preview
+ * encoding can complete off the host dispatch tail before tearing down session resources.
+ */
+export async function beginCloseSession(
+  ports: ClosePorts,
+  discard: boolean,
+): Promise<CloseSettlement> {
   let failure: unknown;
-  const preview = ports.preview.close();
+  const discardedPreview = discard ? ports.preview.close(true) : undefined;
+  void discardedPreview?.catch(() => undefined);
   try {
     if (discard) {
       await Promise.allSettled([ports.autosave.settle(), ports.settleText()]);
@@ -32,12 +44,25 @@ export async function closeSession(ports: ClosePorts, discard: boolean) {
       }
     }
   } finally {
+    ports.autosave.stop();
+  }
+  const finish = (async () => {
     try {
-      await preview;
+      await (discardedPreview ?? ports.preview.close(false));
     } finally {
-      ports.autosave.stop();
       ports.destroy();
     }
-  }
-  if (failure) throw failure;
+    if (failure !== undefined) throw failure;
+  })();
+  void finish.catch(() => undefined);
+  return { failed: failure !== undefined, finish };
+}
+
+/** Folder deletion waits for existing writers; explicit discard never starts a save. */
+export async function closeSession(
+  ports: ClosePorts,
+  discard: boolean,
+): Promise<void> {
+  const { finish } = await beginCloseSession(ports, discard);
+  await finish;
 }

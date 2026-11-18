@@ -45,6 +45,9 @@ type Gateway struct {
 	DailyBudgetUSD string
 	// MaxOutputTokens caps max_tokens on every chat call.
 	MaxOutputTokens int64
+	// MediaBlobStore keeps generated image bytes outside the idempotency record
+	// (EXEC_MEDIA_BLOB_STORE=1). Off until every instance can read the manifest form.
+	MediaBlobStore bool
 	// aliasErrors and limitErrors hold malformed entries for Validate to report.
 	aliasErrors, limitErrors []string
 }
@@ -133,6 +136,7 @@ func loadGateway() Gateway {
 		MaxRequestsPerMinute: int(number("EXEC_INFERENCE_MAX_REQUESTS_PER_MINUTE", 30)),
 		DailyBudgetUSD:       budget,
 		MaxOutputTokens:      number("EXEC_INFERENCE_MAX_OUTPUT_TOKENS", 8192),
+		MediaBlobStore:       number("EXEC_MEDIA_BLOB_STORE", 0) == 1,
 		limitErrors:          limitErrors,
 		OpenRouter: OpenRouter{
 			APIKey:   os.Getenv("OPENROUTER_API_KEY"),

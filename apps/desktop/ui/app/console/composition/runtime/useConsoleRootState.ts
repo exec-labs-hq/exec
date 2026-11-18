@@ -1,7 +1,8 @@
-import { useClerk, useUser } from '@clerk/react';
+import { useUser } from '@clerk/react';
 import { useRef, useState } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
+import { useClerkAccountProfile } from '../../../../platform/clerk/clerk-account-ui.js';
 import type { createHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
 import { spokenRepliesEnabled } from '../../../../platform/tauri/voice-settings.js';
 import { useVoiceRuntime } from '../../../../features/voice/public.js';
@@ -17,7 +18,7 @@ import { selectConsoleRoute } from '../../model/route.js';
 
 /** Root-only state is kept as small assembly ports; feature hooks remain owners. */
 export function useConsoleRootState() {
-  const { openUserProfile } = useClerk();
+  const { openUserProfile } = useClerkAccountProfile();
   const { user: currentUser } = useUser();
   const { mode: themeMode, toggle: toggleTheme } = useThemeMode();
   const [route, setRouteDirect] = useState('home');

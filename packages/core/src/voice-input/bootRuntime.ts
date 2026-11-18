@@ -29,7 +29,9 @@ const errorMessage = (error: unknown): string => error instanceof Error ? error.
 export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
   loadRepoDotenv();
   const cfg = applyEnv(loadConfig());
-  const engine = new EngineClient();
+  const engine = new EngineClient(
+    process.env.EXEC_AUDIO_ENGINE_LOOPBACK === '1' ? { args: ['--loopback'] } : undefined,
+  );
   let noiseReduction: NoiseReduction = 'near_field';
   const engineUnsubscribers: Array<() => void> = [];
   engineUnsubscribers.push(engine.onDevices(({ output }) => {

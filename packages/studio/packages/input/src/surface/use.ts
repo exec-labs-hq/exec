@@ -7,10 +7,16 @@ import { observeCanvasResize } from "./resize-observer";
 import { createPresentationState } from "./presentation-theme";
 
 export function createCanvasSurface(): CanvasSurfaceHandle {
-  let mounted: { unmount: () => void; requestRender: () => void } | null = null;
+  let mounted: {
+    unmount: () => void;
+    requestRender: () => void;
+    setVisible: (visible: boolean) => void;
+  } | null = null;
+  let pendingVisible: boolean | undefined;
   function unmount() {
     const previous = mounted;
     mounted = null;
+    pendingVisible = undefined;
     previous?.unmount();
   }
   return {
@@ -20,6 +26,7 @@ export function createCanvasSurface(): CanvasSurfaceHandle {
         ck,
         editor,
         colorSpace,
+        visible,
         getShowRulers,
         getOverlayObstacles,
         getPresentationTheme,
@@ -28,6 +35,7 @@ export function createCanvasSurface(): CanvasSurfaceHandle {
         onPresented,
       },
     ) {
+      const initialVisible = visible ?? pendingVisible ?? true;
       unmount();
       let destroyed = false;
       const canvasRef = cell<HTMLCanvasElement | null>(canvas);
@@ -36,6 +44,7 @@ export function createCanvasSurface(): CanvasSurfaceHandle {
         editor,
         options: {
           colorSpace,
+          visible: initialVisible,
           getOverlayObstacles,
           getGenerationOverlay,
           onViewportResize,
@@ -53,6 +62,7 @@ export function createCanvasSurface(): CanvasSurfaceHandle {
       });
       mounted = {
         requestRender: surface.markDirty,
+        setVisible: surface.setVisible,
         unmount() {
           destroyed = true;
           cancelResize();
@@ -65,6 +75,10 @@ export function createCanvasSurface(): CanvasSurfaceHandle {
     unmount,
     requestRender() {
       mounted?.requestRender();
+    },
+    setVisible(visible: boolean) {
+      if (mounted) mounted.setVisible(visible);
+      else pendingVisible = visible;
     },
   };
 }

@@ -154,8 +154,10 @@ printf '%s\\n' "\${TAURI_CONFIG:-unset}"
   assert.equal(outside, 'unset', 'the override must not leak into later commands');
 });
 
-test('packaging gates are opt-in and no gate waits on them', () => {
-  assert.match(runner, /if \[ "\$WITH_BUILD" = 1 \] \|\| \[\[ "\$ONLY" == \*",native-inputs,"\* \]\]; then\n  gate native-inputs /u);
+test('packaging gates are opt-in with package-smoke as the single --with-build producer', () => {
+  assert.match(runner, /if \[ "\$WITH_BUILD" = 1 \] \|\| \[\[ "\$ONLY" == \*",package-smoke,"\* \]\]; then\n  gate package-smoke\s+heavy node scripts\/ci\/verify-fresh-package\.mjs --work-dir "\$LOG_DIR\/package-smoke"/u);
+  assert.doesNotMatch(runner, /WITH_BUILD.*native-inputs/u);
+  assert.doesNotMatch(runner, /WITH_BUILD.*desktop-build/u);
   assert.doesNotMatch(runner, /with_native_inputs/u);
 });
 

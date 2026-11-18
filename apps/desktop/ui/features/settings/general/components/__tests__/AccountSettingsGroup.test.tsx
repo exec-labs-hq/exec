@@ -1,11 +1,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ClerkAccountUiContext } from '../../../../../platform/clerk/clerk-account-ui.js';
 import { AccountSettingsGroup } from '../AccountSettingsGroup.js';
 
-const mocks = vi.hoisted(() => ({ nativeSignOut: vi.fn(), signOut: vi.fn(), finish: vi.fn() }));
+const mocks = vi.hoisted(() => ({ nativeSignOut: vi.fn(), signOut: vi.fn(), finish: vi.fn(), openUserProfile: vi.fn() }));
 vi.mock('@clerk/react', () => ({
-  useClerk: () => ({ openUserProfile: vi.fn(), signOut: mocks.signOut }),
+  useClerk: () => ({ openUserProfile: mocks.openUserProfile, signOut: mocks.signOut }),
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: { fullName: 'Ada', primaryEmailAddress: null } }),
 }));
 vi.mock('../../../../../platform/tauri/auth.js', () => ({
@@ -51,4 +52,31 @@ test('failed native cleanup is visible and preserves provider state for retry', 
   expect(mocks.signOut).not.toHaveBeenCalled();
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't remove your saved sign-in");
   expect(host.textContent).not.toContain('private diagnostic');
+});
+
+test('Manage account triggers account profile open and shows Opening... while loading', async () => {
+  const openAccountProfile = vi.fn(async () => undefined);
+  await act(async () =>
+    root.render(
+      <ClerkAccountUiContext.Provider value={{ opening: false, openUserProfile: openAccountProfile }}>
+        <AccountSettingsGroup />
+      </ClerkAccountUiContext.Provider>,
+    ),
+  );
+  const manageButton = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === 'Manage account');
+  expect(manageButton).toBeDefined();
+  expect(manageButton?.disabled).toBe(false);
+  await act(async () => manageButton?.click());
+  expect(openAccountProfile).toHaveBeenCalledOnce();
+
+  await act(async () =>
+    root.render(
+      <ClerkAccountUiContext.Provider value={{ opening: true, openUserProfile: openAccountProfile }}>
+        <AccountSettingsGroup />
+      </ClerkAccountUiContext.Provider>,
+    ),
+  );
+  const openingButton = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('Opening...'));
+  expect(openingButton).toBeDefined();
+  expect(openingButton?.disabled).toBe(true);
 });

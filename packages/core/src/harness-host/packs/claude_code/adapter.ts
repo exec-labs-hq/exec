@@ -17,7 +17,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  query as sdkQuery,
   type CanUseTool,
   type EffortLevel,
   type ModelInfo,
@@ -273,7 +272,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     }
     try {
       const initialize = async (): Promise<AdapterSessionReady> => {
-        const query = (this.options.queryFactory ?? sdkQuery)({
+        // The Claude SDK loads with the first Claude session, never during detection.
+        const query = (this.options.queryFactory ?? (await import('@anthropic-ai/claude-agent-sdk')).query)({
           prompt: input,
           options: this.sdkOptions(request, resumeSessionId, nativeSessionId, executablePath, canUseTool, execMcp, processOwner),
         });

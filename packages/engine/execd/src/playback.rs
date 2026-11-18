@@ -43,6 +43,10 @@ impl ActivePlays {
         self.plays.clear();
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.plays.is_empty()
+    }
+
     pub(crate) fn complete(&mut self, play: PlayIdentity) {
         self.plays.remove(&play);
     }

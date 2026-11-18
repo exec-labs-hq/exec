@@ -669,6 +669,7 @@
         "orchestration_delete_role",
         "orchestration_delete_skill",
         "orchestration_get_settings",
+        "orchestration_get_skill",
         "orchestration_get_swarm",
         "orchestration_get_thread",
         "orchestration_install_skills",
@@ -876,6 +877,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "2b69b922ecdcdaa2909ecf8b6214c77bad8abf5dc306011be705b63ccc8ade32",
-  "x-protocol-version": 728348962
+  "x-protocol-hash": "dd272ed87910d26316df755f220c2a89bdd219ff554fcd521f874ad7c336c496",
+  "x-protocol-version": 3710332632
 }

@@ -4,7 +4,7 @@
 //! If this test fails, add a migration instead of updating a pin.
 use sha2::{Digest, Sha256};
 
-const PINNED: [(&str, &str, &str); 5] = [
+const PINNED: [(&str, &str, &str); 6] = [
     (
         "0001_exec_db_baseline",
         include_str!("../migrations/0001_exec_db_baseline.sql"),
@@ -29,6 +29,11 @@ const PINNED: [(&str, &str, &str); 5] = [
         "0005_remove_droid",
         include_str!("../migrations/0005_remove_droid.sql"),
         "6c173fa5df6c62ee241ef00bbb5960903125d15215f3e138a839ed63efcdd073",
+    ),
+    (
+        "0006_trajectory_search_projection",
+        include_str!("../migrations/0006_trajectory_search_projection.sql"),
+        "699d9e1b39dbe9c78ed402c4b689a1e100dda8c45ae3d3cfde930f0823279ae7",
     ),
 ];
 

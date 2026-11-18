@@ -84,10 +84,18 @@ pub async fn run_query_server_with_runtime_gates(
                         let health_clone = health.clone();
                         let gates_clone = gates.clone();
                         let curation_gates_clone = curation_gates.clone();
+                        let mut conn_shutdown = shutdown.subscribe();
                         tokio::spawn(async move {
                             let _slot = slot;
                             let (mut reader, mut writer) = stream.into_split();
-                            while let Ok(Ok(frame)) = timeout(SOCKET_IO_TIMEOUT, read_frame(&mut reader)).await {
+                            loop {
+                                let frame = tokio::select! {
+                                    _ = conn_shutdown.recv() => break,
+                                    read = timeout(SOCKET_IO_TIMEOUT, read_frame(&mut reader)) => match read {
+                                        Ok(Ok(frame)) => frame,
+                                        _ => break,
+                                    },
+                                };
                                 let req: MemoryRequest = match serde_json::from_slice(&frame) {
                                     Ok(r) => r,
                                     Err(e) => {

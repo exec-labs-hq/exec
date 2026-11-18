@@ -1,32 +1,29 @@
 import type { CanvasKit } from 'canvaskit-wasm'
 
-import { needsFrame, SkiaRenderer } from '@exec-studio/core/canvas'
+import { needsFrame } from '@exec-studio/core/canvas'
 import type { Editor } from '@exec-studio/core/editor'
-import { IS_BROWSER } from '@exec-studio/core/constants'
 
+import { supportsWideGamutPresentation } from '#input/surface/color-space'
 import {
-  supportsWideGamutPresentation,
-  type PresentationColorSpace
-} from '#input/surface/color-space'
-import {
-  makeGLSurface,
-  releaseWebGLContext,
-  sizeCanvas,
-  type CanvasGLContext,
-  type CanvasGLHandle
-} from '#input/surface/gl-surface'
-import { createImagePreviewDecoder } from '#input/surface/image-preview'
+  animationFrameTargetOf,
+  devicePixelRatioOf,
+  documentOf
+} from '#input/surface/owner-realm'
 import { createCanvasRenderLoop } from '#input/surface/render-loop'
+import {
+  allocateManagedGLSurface,
+  attachSurfaceRenderer,
+  createSurfaceVisibilityController,
+  INACTIVE_BACKING_RELEASE_MS,
+  measureCanvasSize,
+  releaseGLContextState,
+  suspendSurfaceState,
+  type CanvasMeasuredSize,
+  type SurfaceManagerState
+} from '#input/surface/suspension'
 import type { UseCanvasOptions } from '#input/surface/types'
 
-type SurfaceManagerState = {
-  renderer: SkiaRenderer | null
-  glContext: CanvasGLContext | null
-  glHandle: CanvasGLHandle | null
-  /** The canvas the WebGL context belongs to, kept until the context is released. */
-  glCanvas: HTMLCanvasElement | null
-  presentation: PresentationColorSpace | null
-}
+export { INACTIVE_BACKING_RELEASE_MS }
 
 export function createCanvasSurfaceManager({
   editor,
@@ -50,14 +47,14 @@ export function createCanvasSurfaceManager({
     glCanvas: null,
     presentation: null
   }
-  // Last actual sizing by this manager; CSS and DPR may change at equal backing size.
+  let attachedCanvas: HTMLCanvasElement | null = canvasRef.value
   let lastSizedCanvas: HTMLCanvasElement | null = null
-  let lastCanvasSize: ReturnType<typeof canvasSize> | null = null
-  function canvasSize(canvas: HTMLCanvasElement) {
-    return [canvas.clientWidth, canvas.clientHeight,
-      IS_BROWSER ? window.devicePixelRatio || 1 : 1, canvas.width, canvas.height] as const
-  }
+  let lastCanvasSize: CanvasMeasuredSize | null = null
   let sceneBackingRenderTimer: ReturnType<typeof setTimeout> | null = null
+  let suspended = false
+  let pendingReloadFonts = false
+  let pendingResize = false
+  let pendingPresentationRefresh = false
 
   function clearSceneBackingRenderTimer() {
     if (sceneBackingRenderTimer === null) return
@@ -65,87 +62,93 @@ export function createCanvasSurfaceManager({
     sceneBackingRenderTimer = null
   }
 
-  /** Releases the Skia context and the WebGL context CanvasKit registered for this canvas. */
-  function releaseGLContext() {
-    state.glContext?.delete()
-    state.glContext = null
-    const ck = getCanvasKit()
-    if (ck && state.glHandle !== null) releaseWebGLContext(ck, state.glHandle, state.glCanvas)
-    state.glHandle = null
-    state.glCanvas = null
+  const visibility = createSurfaceVisibilityController({
+    initialVisible: options?.visible !== false,
+    getDocument: () => documentOf(canvasRef.value),
+    isDestroyed,
+    isSuspended: () => suspended,
+    onHide() {
+      clearSceneBackingRenderTimer()
+      renderLoop.cancelFrame()
+    },
+    onUnhide() {
+      if (suspended) {
+        resume()
+        return
+      }
+      if (pendingPresentationRefresh) {
+        pendingPresentationRefresh = false
+        refreshPresentation()
+      }
+      if (pendingResize && canvasRef.value) {
+        pendingResize = false
+        resizeCanvas(canvasRef.value)
+      }
+      renderLoop.markDirty()
+    },
+    onInactiveTimeout: suspend
+  })
+  suspended = !visibility.isVisible()
+
+  function attachCanvas(canvas: HTMLCanvasElement): boolean {
+    canvasRef.value = canvas
+    if (attachedCanvas === canvas) return false
+    attachedCanvas = canvas
+    if (!state.renderer && documentOf(canvas)?.visibilityState === 'hidden') suspended = true
+    const wasSuspended = suspended
+    visibility.syncVisibility()
+    return wasSuspended && !suspended
   }
 
   function createSurface(
     canvas: HTMLCanvasElement,
     { reloadFonts = false }: { reloadFonts?: boolean } = {}
   ) {
+    if (isDestroyed() || attachCanvas(canvas)) return
+    if (suspended) {
+      if (reloadFonts || !state.renderer) pendingReloadFonts = true
+      return
+    }
     const ck = getCanvasKit()
     if (!ck) return
 
-    if (state.renderer) editor.removeCanvasRenderer(state.renderer)
-    state.renderer?.destroy()
-    state.renderer = null
-    releaseGLContext()
+    const reuseRenderer =
+      state.renderer !== null && state.renderer.surfaceReleased && !reloadFonts
+    if (!reuseRenderer) {
+      if (state.renderer) editor.removeCanvasRenderer(state.renderer)
+      state.renderer?.destroy()
+      state.renderer = null
+    }
+    releaseGLContextState(state, getCanvasKit)
 
-    sizeCanvas(canvas, editor, options?.onViewportResize)
-    lastSizedCanvas = canvas
-    lastCanvasSize = canvasSize(canvas)
-
-    const result = makeGLSurface(
-      ck,
-      canvas,
-      options,
-      state.glContext,
-      options?.colorSpace ?? editor.graph.documentColorSpace
-    )
-    state.glContext = result.glContext
-    state.glHandle = result.glHandle
-    state.glCanvas = result.glHandle === null ? null : canvas
-    state.presentation = result.presentation
-    options?.onPresentation?.(result.presentation)
-    const surface = result.surface
+    const surface = allocateManagedGLSurface(ck, canvas, editor, options, state, false)
     if (!surface) {
+      lastSizedCanvas = null
+      lastCanvasSize = null
+      if (canvas.dataset) delete canvas.dataset.ready
       canvas.dataset.surfaceError = 'webgl'
       return
     }
-
-    const glCtx = canvas.getContext('webgl2') ?? null
-    state.renderer = new SkiaRenderer(ck, surface, glCtx)
-    state.renderer.onImagePreviewReady = () => renderLoop.markDirty()
-    state.renderer.imagePreviews.setDecoder(createImagePreviewDecoder())
-    state.renderer.presentationColorSpace = result.presentation ?? 'srgb'
-    state.renderer.tracksSceneSettlement = options?.layer !== 'overlays'
-    state.renderer.tiledSceneEnabled = options?.sceneRenderer === 'tiled'
-    editor.setCanvasKit(ck, state.renderer)
-    canvas.dataset.ready = '1'
-
-    // When the surface is recreated after a resize fallback, destroyRenderer
-    // has cleared the module-level fontProvider — the new renderer must reload.
-    // On initial mount, kit-loader.init() handles loadFonts, so skip here.
-    if (reloadFonts && !isDestroyed()) {
-      void state.renderer.loadFonts(renderNow).then(() => {
-        if (!isDestroyed()) renderNow()
-        return undefined
-      })
-    }
-  }
-
-  function acknowledgePresentation() {
-    const renderedState = options?.getRenderState?.() ?? editor.state
-    options?.onPresented?.({
-      renderVersion: renderedState.renderVersion,
-      sceneVersion: renderedState.sceneVersion
+    lastSizedCanvas = canvas
+    lastCanvasSize = measureCanvasSize(canvas)
+    delete canvas.dataset.surfaceError
+    attachSurfaceRenderer({
+      ck, canvas, surface, editor, options, state, reuseRenderer, reloadFonts,
+      isDestroyed, markDirty: () => renderLoop.markDirty()
     })
   }
 
-  /** UI floating over the canvas this frame, which edge-pinned overlays avoid. */
-  function overlayObstacles() {
-    return options?.getOverlayObstacles?.() ?? []
-  }
-
   function renderNow() {
-    if (!state.renderer || isDestroyed()) return
-    state.renderer.overlayObstacles = overlayObstacles()
+    if (
+      !state.renderer ||
+      state.renderer.surfaceReleased ||
+      isDestroyed() ||
+      suspended ||
+      !visibility.isVisible()
+    ) {
+      return
+    }
+    state.renderer.overlayObstacles = options?.getOverlayObstacles?.() ?? []
     const generation = options?.getGenerationOverlay?.() ?? null
     state.renderer.generationOverlay = generation
     const view = options?.getRenderState?.() ?? editor.state
@@ -157,15 +160,15 @@ export function createCanvasSurfaceManager({
       canvasRef.value?.clientHeight ?? 0,
       shouldShowRulers(),
       options?.layer ?? 'full',
-      editor.isInteractiveEditing()
+      editor.isInteractiveEditing(),
+      devicePixelRatioOf(canvasRef.value)
     )
     renderLoop.markRendered()
-    // Motion only: frames are scheduled while a sweep runs or a completion fade is unfinished.
     if (generation && needsFrame(generation.items, generation.theme, performance.now())) {
       renderLoop.markDirty()
     }
     options?.onFrame?.({ panX: view.panX, panY: view.panY, zoom: view.zoom })
-    acknowledgePresentation()
+    options?.onPresented?.({ renderVersion: view.renderVersion, sceneVersion: view.sceneVersion })
     clearSceneBackingRenderTimer()
     if (options?.layer === 'scene' && state.renderer.tiledScenePending) {
       renderLoop.markDirty()
@@ -179,55 +182,60 @@ export function createCanvasSurfaceManager({
   const renderLoop = createCanvasRenderLoop(editor, renderNow, {
     layer: options?.layer,
     getRenderState: options?.getRenderState,
-    shouldSuspendRender: options?.shouldSuspendRender
+    getWindow: () => animationFrameTargetOf(canvasRef.value),
+    shouldSuspendRender: () =>
+      suspended || !visibility.isVisible() || options?.shouldSuspendRender?.() === true
   })
 
   function resizeCanvas(canvas: HTMLCanvasElement) {
+    if (isDestroyed() || attachCanvas(canvas)) return
+    if (suspended || !visibility.isVisible()) {
+      pendingResize = true
+      return
+    }
     const ck = getCanvasKit()
-    if (!ck || !state.renderer) {
-      createSurface(canvas)
+    if (!ck || !state.renderer || state.renderer.surfaceReleased) {
+      createSurface(canvas, { reloadFonts: !state.renderer })
+      renderNow()
+      return
+    }
+    const measured = measureCanvasSize(canvas)
+    if (
+      lastSizedCanvas === canvas &&
+      lastCanvasSize?.every((value, index) => value === measured[index]) &&
+      wantsWideGamut() === (state.presentation === 'display-p3')
+    ) {
       return
     }
 
-    const measured = canvasSize(canvas)
-    if (lastSizedCanvas === canvas &&
-      lastCanvasSize?.every((value, index) => value === measured[index]) &&
-      wantsWideGamut() === (state.presentation === 'display-p3')) return
-
-    sizeCanvas(canvas, editor, options?.onViewportResize)
-    lastSizedCanvas = canvas
-    lastCanvasSize = canvasSize(canvas)
-
-    const result = makeGLSurface(
-      ck,
-      canvas,
-      options,
-      state.glContext,
-      options?.colorSpace ?? editor.graph.documentColorSpace
-    )
-    state.glContext = result.glContext
-    state.presentation = result.presentation
-    options?.onPresentation?.(result.presentation)
-    const surface = result.surface
+    const surface = allocateManagedGLSurface(ck, canvas, editor, options, state, true)
     if (!surface) {
       console.warn('Falling back to full surface recreation after resize')
-      createSurface(canvas, { reloadFonts: true })
+      state.renderer.releaseSurfaceBacking()
+      releaseGLContextState(state, getCanvasKit)
+      createSurface(canvas)
+      renderNow()
       return
     }
-    state.renderer.presentationColorSpace = result.presentation ?? 'srgb'
-    state.renderer.replaceSurface(surface)
+    lastSizedCanvas = canvas
+    lastCanvasSize = measureCanvasSize(canvas)
+    state.renderer.presentationColorSpace = state.presentation ?? 'srgb'
+    state.renderer.replaceSurface(surface, canvas.getContext('webgl2') ?? null)
     renderNow()
   }
 
   const wantsWideGamut = () =>
-    (options?.colorSpace ?? editor.graph.documentColorSpace) === 'display-p3' && supportsWideGamutPresentation()
+    (options?.colorSpace ?? editor.graph.documentColorSpace) === 'display-p3' &&
+    supportsWideGamutPresentation()
 
-  /** A P3 document needs the P3 surface, and vice versa; documents arrive after mount. */
   function refreshPresentation() {
     if (isDestroyed()) return
+    if (suspended || !visibility.isVisible()) {
+      pendingPresentationRefresh = true
+      return
+    }
     const canvas = canvasRef.value
-    if (!canvas) return
-    if (wantsWideGamut() === (state.presentation === 'display-p3')) return
+    if (!canvas || wantsWideGamut() === (state.presentation === 'display-p3')) return
     createSurface(canvas, { reloadFonts: true })
   }
 
@@ -237,26 +245,48 @@ export function createCanvasSurfaceManager({
     refreshPresentation
   )
 
-  function destroy() {
+  function suspend() {
+    if (suspended || isDestroyed()) return
+    suspended = true
+    visibility.clearTimer()
+    clearSceneBackingRenderTimer()
+    renderLoop.cancelFrame()
+    suspendSurfaceState(state, canvasRef.value, getCanvasKit)
     lastSizedCanvas = null
     lastCanvasSize = null
+  }
+
+  function resume() {
+    if (!suspended || isDestroyed()) return
+    suspended = false
+    visibility.clearTimer()
+    const reloadFonts = !state.renderer || pendingReloadFonts
+    pendingReloadFonts = false
+    pendingResize = false
+    pendingPresentationRefresh = false
+    if (canvasRef.value) createSurface(canvasRef.value, { reloadFonts })
+    renderLoop.markDirty()
+  }
+
+  function destroy() {
+    attachedCanvas = null
+    lastSizedCanvas = null
+    lastCanvasSize = null
+    visibility.destroy()
     stopPresentationRefresh()
     stopColorSpaceRefresh()
     clearSceneBackingRenderTimer()
     renderLoop.pause()
     if (state.renderer) editor.removeCanvasRenderer(state.renderer)
     state.renderer?.destroy()
-    releaseGLContext()
+    state.renderer = null
+    releaseGLContextState(state, getCanvasKit)
   }
 
   return {
-    createSurface,
-    resizeCanvas,
-    renderNow,
-    destroy,
-    markDirty: () => renderLoop.markDirty(),
-    getRenderer: () => state.renderer,
-    getPresentation: () => state.presentation
+    createSurface, resizeCanvas, renderNow, suspend, resume,
+    setVisible: visibility.setVisible, syncVisibility: visibility.syncVisibility,
+    destroy, markDirty: () => renderLoop.markDirty(),
+    getRenderer: () => state.renderer, getPresentation: () => state.presentation
   }
 }
-

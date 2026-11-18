@@ -8,13 +8,21 @@
 //! tao creates every window as an `NSWindow` subclass. `NSPanel` has the same instance size as
 //! `NSWindow` (checked at runtime below), so the window's class can be switched to a small
 //! `NSPanel` subclass in place, which is what the community panel plugins do too.
+//!
+//! The web view observes its window with key-value observing, and changing the class under a live
+//! observation makes AppKit raise when the view later detaches ("Cannot remove an observer ...
+//! because it is not registered"). Destroying the window, as `evict` does, then aborts the app.
+//! So the content views leave the window before the class changes and rejoin after it, which
+//! registers their observations against the final class. Keyboard focus is handed back to the same view,
+//! and `tests/companion_panel_kvo.rs` proves both.
 
 #[cfg(target_os = "macos")]
-mod mac {
+pub(crate) mod mac {
     use objc2::ffi::object_setClass;
+    use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
     use objc2::{msg_send, sel};
-    use objc2_foundation::NSRect;
+    use objc2_foundation::{NSArray, NSRect};
     use std::ffi::c_void;
     use std::sync::OnceLock;
 
@@ -50,7 +58,7 @@ mod mac {
     }
 
     /// The panel class, made once. `None` if the layout assumption does not hold on this system.
-    fn panel_class() -> Option<&'static AnyClass> {
+    pub fn panel_class() -> Option<&'static AnyClass> {
         static CLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
         *CLASS.get_or_init(|| {
             let panel = AnyClass::get(c"NSPanel")?;
@@ -78,6 +86,49 @@ mod mac {
         })
     }
 
+    /// Change the window's class without leaving any view observing it under the old class.
+    ///
+    /// # Safety
+    /// `object` is a live `NSWindow` and this runs on the main thread.
+    pub unsafe fn swap_class(object: *mut AnyObject, class: &AnyClass) {
+        // SAFETY: the caller guarantees a live window on the main thread. Views are retained in
+        // `held` while detached and re-added in their original order.
+        unsafe {
+            let content: Option<Retained<AnyObject>> = msg_send![&*object, contentView];
+            let held: Vec<Retained<AnyObject>> = match &content {
+                Some(content) => {
+                    let views: Retained<NSArray<AnyObject>> = msg_send![&**content, subviews];
+                    views.to_vec()
+                }
+                None => Vec::new(),
+            };
+            // Detaching a first responder hands focus back to the window; remember who had it,
+            // including nested WKWebView subviews inside a detached container view.
+            let focus: Option<Retained<AnyObject>> = msg_send![&*object, firstResponder];
+            let focus = focus.filter(|responder| {
+                let can_check: Bool =
+                    msg_send![&**responder, respondsToSelector: sel!(isDescendantOf:)];
+                can_check.as_bool()
+                    && held.iter().any(|view| {
+                        let is_descendant: Bool = msg_send![&**responder, isDescendantOf: &**view];
+                        is_descendant.as_bool()
+                    })
+            });
+            for view in &held {
+                let _: () = msg_send![&**view, removeFromSuperview];
+            }
+            object_setClass(object, class);
+            if let Some(content) = &content {
+                for view in &held {
+                    let _: () = msg_send![&**content, addSubview: &**view];
+                }
+            }
+            if let Some(focus) = &focus {
+                let _: Bool = msg_send![&*object, makeFirstResponder: &**focus];
+            }
+        }
+    }
+
     /// Switch `window` into the panel. Main thread only. Returns false if it was left as it was.
     ///
     /// # Safety
@@ -93,7 +144,7 @@ mod mac {
         // SAFETY: the caller guarantees a live window; the new class has no more instance state
         // than the old one (see the module comment), and all the messages below exist on NSPanel.
         unsafe {
-            object_setClass(object, class);
+            swap_class(object, class);
             let mask: usize = msg_send![&*object, styleMask];
             let _: () = msg_send![&*object, setStyleMask: mask | NONACTIVATING_PANEL];
             let _: () = msg_send![&*object, setFloatingPanel: Bool::YES];
@@ -126,18 +177,26 @@ pub(super) fn set_corner_tab_level(window: &tauri::WebviewWindow, tab: bool) {
 
 /// Turn the window into a non-activating panel where the platform has one. Safe to call from any
 /// thread: the work is handed to the main thread and its result is only logged.
+///
+/// Never call `window.set_focusable(...)` on `"companion"` after `swap_class`: `ExecCompanionPanel`
+/// subclasses `NSPanel` rather than tao's `TaoWindow`, so `TaoWindow`-specific selectors and ivars
+/// do not exist on the swapped class and focusability is already governed by `canBecomeKeyWindow`.
 pub fn make_non_activating(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     {
-        let Ok(pointer) = window.ns_window() else {
-            return;
-        };
-        // A raw pointer is not Send; carry it as an address and rebuild it on the main thread.
-        let address = pointer as usize;
+        let window = window.clone();
         let apply = move || {
-            // SAFETY: the window outlives this call (the shell keeps it for the app's lifetime) and
-            // this runs on the main thread.
-            if !unsafe { mac::apply(address as *mut std::ffi::c_void) } {
+            // Resolve `ns_window()` on the main thread right before use so an idle eviction that
+            // destroyed `"companion"` before this closure ran safely no-ops instead of UAF.
+            let Ok(pointer) = window.ns_window() else {
+                return;
+            };
+            if pointer.is_null() {
+                return;
+            }
+            // SAFETY: `window.ns_window()` succeeded on the main thread, so `pointer` is live for
+            // this main-thread turn.
+            if !unsafe { mac::apply(pointer) } {
                 eprintln!(
                     "[companion] panel behavior unavailable; the pill may need a first click"
                 );

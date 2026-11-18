@@ -9,6 +9,7 @@ fn response(images: &[(&str, String)], cost: Option<&str>) -> Response {
             .map(|(media_type, b64)| Image {
                 media_type: (*media_type).into(),
                 b64: b64.clone(),
+                raw: None,
             })
             .collect(),
         cost_usd: cost.map(str::to_owned),

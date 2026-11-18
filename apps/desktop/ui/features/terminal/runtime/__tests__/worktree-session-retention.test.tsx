@@ -10,6 +10,7 @@ import { useRetainedTerminalTabs } from '../useRetainedTerminalTabs.js';
 
 const ownerRef = vi.hoisted(() => ({ current: null as TerminalSessionOwner | null }));
 vi.mock('../terminalRuntime.js', () => ({
+  writeOrBufferTerminalOutput: vi.fn(),
   terminalOwner: {
     retain: (...args: Parameters<TerminalSessionOwner['retain']>) => ownerRef.current!.retain(...args),
     release: (...args: Parameters<TerminalSessionOwner['release']>) => ownerRef.current!.release(...args),

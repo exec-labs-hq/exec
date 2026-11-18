@@ -137,5 +137,108 @@ async fn warm_without_a_free_permit_starts_no_scan_and_never_replaces_an_owner()
     assert!(catalog.scan_job.set(owner.clone()).is_ok());
     catalog.warm(Arc::new(tokio::sync::Semaphore::new(1)));
     tokio::task::yield_now().await;
-    assert!(Arc::ptr_eq(catalog.scan_job.get().unwrap(), &owner));
+    assert!(Arc::ptr_eq(&catalog.scan_job.get().unwrap(), &owner));
+}
+
+#[tokio::test]
+async fn cold_boot_catalog_remains_uninitialized_until_first_studio_demand() {
+    let temporary = Temporary::new();
+    let cache = temporary.0.join("fonts");
+    let catalog = FontCatalog::new(cache.clone());
+    tokio::task::yield_now().await;
+    assert!(!catalog.is_initialized());
+    assert!(!cache.exists());
+}
+
+#[tokio::test]
+async fn saturated_io_waits_for_permit_and_joins_single_flight_scan_across_ui_and_host() {
+    let temporary = Temporary::new();
+    let catalog = FontCatalog::new(temporary.0.join("fonts"));
+    let io = Arc::new(tokio::sync::Semaphore::new(1));
+    let held = io.clone().acquire_owned().await.unwrap();
+    let (ui_cat, ui_io) = (catalog.clone(), io.clone());
+    let ui = tokio::spawn(async move { ui_cat.list(Deadline::command(), ui_io).await });
+    let (host_cat, host_io) = (catalog.clone(), io.clone());
+    let host = tokio::spawn(async move {
+        host_cat
+            .get(
+                Deadline::command(),
+                host_io,
+                &mut FontObservation::observed(),
+            )
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    assert!(!catalog.is_initialized() && !ui.is_finished() && !host.is_finished());
+    drop(held);
+    let ui_list = ui.await.unwrap().unwrap();
+    let host_fonts = host.await.unwrap().unwrap();
+    assert!(catalog.is_initialized());
+    assert_eq!(ui_list["families"], host_fonts.families);
+}
+
+#[tokio::test]
+async fn saturated_io_permit_waits_in_bytes_and_enforces_deadline_timeout() {
+    let temporary = Temporary::new();
+    let timeout_catalog = FontCatalog::new(temporary.0.join("timeout-fonts"));
+    let empty_io = Arc::new(tokio::sync::Semaphore::new(0));
+    let short = Deadline(Instant::now() + Duration::from_millis(35));
+    assert_eq!(
+        timeout_catalog
+            .list(short, empty_io.clone())
+            .await
+            .unwrap_err()
+            .code,
+        "timeout"
+    );
+    assert!(!timeout_catalog.is_initialized());
+    let source = temporary.0.join("inter.ttf");
+    std::fs::write(&source, FONT).unwrap();
+    let cache = temporary.0.join("seeded-cache");
+    let scanned = Arc::new(scan::scan_paths(&cache, BTreeSet::from([source])).unwrap());
+    let font_id = scanned.files[0].id.clone();
+    let catalog = FontCatalog::new(cache);
+    assert!(catalog
+        .scan_job
+        .set(Arc::new(ScanJob {
+            result: Mutex::new(Some(Ok(ScanResult::unobserved(scanned)))),
+            finished: Notify::new(),
+        }))
+        .is_ok());
+    let short = Deadline(Instant::now() + Duration::from_millis(35));
+    assert_eq!(
+        catalog
+            .bytes(&font_id, short, empty_io)
+            .await
+            .unwrap_err()
+            .code,
+        "timeout"
+    );
+    let io = Arc::new(tokio::sync::Semaphore::new(1));
+    let held = io.clone().acquire_owned().await.unwrap();
+    let releaser = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        drop(held);
+    });
+    let payload = catalog
+        .bytes(&font_id, Deadline::command(), io)
+        .await
+        .unwrap();
+    releaser.await.unwrap();
+    assert!(payload["bytes"].as_str().is_some_and(|b| !b.is_empty()));
+}
+
+#[tokio::test]
+async fn transient_scan_failure_does_not_poison_catalog_and_succeeds_on_retry() {
+    let temporary = Temporary::new();
+    let cache = temporary.0.join("fonts-cache");
+    std::fs::write(&cache, b"blocking-file").unwrap();
+    let catalog = FontCatalog::new(cache.clone());
+    let io = Arc::new(tokio::sync::Semaphore::new(1));
+    assert!(catalog.list(Deadline::command(), io.clone()).await.is_err());
+    assert!(!catalog.is_initialized());
+    std::fs::remove_file(&cache).unwrap();
+    let recovered = catalog.list(Deadline::command(), io).await.unwrap();
+    assert!(catalog.is_initialized());
+    assert!(recovered["families"].is_array());
 }

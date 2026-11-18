@@ -5,10 +5,10 @@ import {
   useCanvas,
   type CanvasApi,
   type CanvasDisplay,
-} from '../../canvas/public.js';
+} from '../../canvas/editor-public.js';
 import { MarkdownSelectionPopover } from './MarkdownSelectionPopover.js';
 
-interface MarkdownSourceCanvasProps {
+export interface MarkdownSourceCanvasProps {
   value: string;
   onChange: (value: string) => void;
   readOnly: boolean;

@@ -2,12 +2,16 @@ import { useRef, useState } from 'react';
 import type { Monaco } from '@monaco-editor/react';
 import type { editor as MonacoEditor } from 'monaco-editor';
 
+import { LazySurfaceBoundary, lazyWithRetry, PaneLoadingFallback } from '../../../../components/LazySurface.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import type { DiffWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
-import { DiffEditorSurface } from './DiffEditorSurface.js';
 import { DiffToolbar } from './DiffToolbar.js';
 import { useDiffEditorLifecycle } from '../hooks/useDiffEditorLifecycle.js';
 import { diffBreadcrumb, diffModelUris } from '../model/diff-contracts.js';
+
+const LazyDiffEditorSurface = lazyWithRetry(async () => ({
+  default: (await import('./DiffEditorSurface.js')).DiffEditorSurface,
+}));
 
 export interface DiffViewProps {
   tab: DiffWorkspaceTab;
@@ -38,7 +42,9 @@ export function DiffView({ tab, bottomInset, onModeChange, onChange, onSave }: D
     <div className="flex h-full min-h-0 flex-col bg-background">
       <DiffToolbar breadcrumb={breadcrumb} content={tab.content} mode={tab.mode} onModeChange={onModeChange} split={split} onSplitChange={setSplit} />
       {saveError && <div className="border-b border-danger/30 px-3 py-1 text-[11px] text-danger" role="alert">{saveError}</div>}
-      <DiffEditorSurface bottomInset={bottomInset} modelUris={modelUris} mountDiffEditor={mountDiffEditor} mountEditor={mountEditor} onChange={onChange} split={split} tab={tab} />
+      <LazySurfaceBoundary resetKeys={[tab.id, tab.mode]} fallback={<PaneLoadingFallback label="Loading diff" />}>
+        <LazyDiffEditorSurface bottomInset={bottomInset} modelUris={modelUris} mountDiffEditor={mountDiffEditor} mountEditor={mountEditor} onChange={onChange} split={split} tab={tab} />
+      </LazySurfaceBoundary>
     </div>
   );
 }

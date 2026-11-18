@@ -23,6 +23,7 @@ pub(super) async fn run(
                 retain_until_exit(&connection).await;
             } else {
                 owner.started.store(true, Ordering::Release);
+                owner.idle.touch();
                 (owner.events)(
                     generation,
                     json!({"t":"evt","name":"native.host","data":{"state":"ready"}}),

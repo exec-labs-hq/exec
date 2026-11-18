@@ -6,11 +6,14 @@
  * HOME, so it neither reads nor mutates a developer's real diagnostics.
  */
 import { constants } from 'node:fs';
-import { access, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { access, lstat, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import { execFile as execFileCallback, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFile = promisify(execFileCallback);
 
 const APP_FLAG = '--app';
 const ALL_FLAG = '--all';
@@ -33,11 +36,26 @@ export async function verifyDesktopFatalEvidence(app) {
       throw new Error('fatal proof trigger exited successfully instead of aborting');
     }
 
-    const record = await readPrimaryRecord(temporaryHome);
-    assertRecord(record, outcome.pid);
+    const records = await readPrimaryRecords(temporaryHome);
+    const rootCause = records[0];
+    for (const record of records) {
+      assertRecord(record, outcome.pid);
+      assert(record.process.epoch === rootCause.process.epoch, 'all panic records must share process epoch');
+    }
+    assert(
+      rootCause.panic_payload === 'EXEC_FATAL_TEST_TRIGGER=nounwind',
+      `expected root-cause nounwind panic payload, got ${String(rootCause.panic_payload)}`,
+    );
+    if (records.length === 2) {
+      assert(records[1].sequence === rootCause.sequence + 1, 'nounwind abort record must follow root-cause sequence');
+      assert(
+        String(records[1].panic_payload ?? '').includes('cannot unwind'),
+        'second panic record must be the extern C cannot-unwind boundary abort',
+      );
+    }
     await assertOwnerOnlyPermissions(temporaryHome);
     process.stdout.write(
-      `fatal evidence proof passed: pid=${record.process.pid} epoch=${record.process.epoch}\n`,
+      `fatal evidence proof passed: pid=${rootCause.process.pid} epoch=${rootCause.process.epoch}\n`,
     );
   });
 }
@@ -49,6 +67,59 @@ export async function verifyDesktopFatalEvidenceSuite(app) {
   await verifySignalClassification(executable, 'sigint', 'SIGINT');
 }
 
+export async function verifyDesktopFatalSymbolication(app, dsymPath, architecture, { run = execFile } = {}) {
+  assert(['arm64', 'x86_64'].includes(architecture), `unsupported architecture: ${String(architecture)}`);
+  const dsymMetadata = await lstat(dsymPath);
+  assert(dsymMetadata.isDirectory() && !dsymMetadata.isSymbolicLink(), `expected a regular dSYM directory at ${dsymPath}`);
+  const executable = await bundleExecutable(app);
+  const { stdout: nmStdout } = await run('/usr/bin/nm', [executable], {
+    timeout: 15_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assert(
+    !nmStdout.includes('panic_across_nounwind_boundary'),
+    'packaged executable still exposes local symbol panic_across_nounwind_boundary',
+  );
+
+  return withTemporaryHome(async (temporaryHome) => {
+    const outcome = await runFatalTrigger(executable, temporaryHome, 'nounwind', '1');
+    if (outcome.code === 0 && outcome.signal === null) {
+      throw new Error('fatal symbolication trigger exited successfully instead of aborting');
+    }
+    const records = await readPrimaryRecords(temporaryHome);
+    const rootCause = records[0];
+    assertRecord(rootCause, outcome.pid);
+    assert(
+      rootCause.panic_payload === 'EXEC_FATAL_TEST_TRIGGER=nounwind',
+      `expected root-cause nounwind panic payload, got ${String(rootCause.panic_payload)}`,
+    );
+    const loadAddress = rootCause.executable_load_address;
+    assert(
+      typeof loadAddress === 'string' && /^0x[0-9a-fA-F]+$/.test(loadAddress),
+      `expected hex executable_load_address, got ${String(loadAddress)}`,
+    );
+    assert(
+      typeof rootCause.backtrace === 'string' && rootCause.backtrace.length > 0,
+      'expected non-empty fatal backtrace when EXEC_FATAL_BACKTRACE=1',
+    );
+    assert(
+      !rootCause.backtrace.includes('panic_across_nounwind_boundary'),
+      'stripped backtrace must not contain local symbol panic_across_nounwind_boundary',
+    );
+    const addrs = [...new Set(rootCause.backtrace.match(/0x[0-9a-fA-F]+/g) ?? [])];
+    assert(addrs.length > 0, 'expected hex frame addresses in fatal backtrace');
+    const { stdout: symbolicated } = await run(
+      '/usr/bin/atos',
+      ['-o', dsymPath, '-arch', architecture, '-l', loadAddress, ...addrs],
+      { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 },
+    );
+    assert(symbolicated.includes('panic_across_nounwind_boundary'), 'atos did not resolve panic_across_nounwind_boundary');
+    assert(symbolicated.includes('main.rs:'), 'atos did not resolve main.rs line table');
+    process.stdout.write(`fatal symbolication proof passed: load=${loadAddress} frames=${addrs.length}\n`);
+    return symbolicated;
+  });
+}
+
 function readArguments(arguments_) {
   const all = arguments_.at(-1) === ALL_FLAG;
   const values = all ? arguments_.slice(0, -1) : arguments_;
@@ -58,25 +129,38 @@ function readArguments(arguments_) {
   return { app: values[1], all };
 }
 
-async function bundleExecutable(app) {
-  const macosDirectory = join(app, 'Contents', 'MacOS');
-  const candidates = await readdir(macosDirectory);
-  if (candidates.length !== 1) {
-    throw new Error(`expected exactly one executable in ${macosDirectory}, found ${candidates.length}`);
+export async function bundleExecutable(app) {
+  const infoPlist = join(app, 'Contents', 'Info.plist');
+  const plistMetadata = await lstat(infoPlist);
+  if (!plistMetadata.isFile() || plistMetadata.isSymbolicLink()) {
+    throw new Error(`expected a regular Info.plist at ${infoPlist}`);
   }
-  const executable = join(macosDirectory, candidates[0]);
+  const { stdout } = await execFile(
+    '/usr/bin/plutil',
+    ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', infoPlist],
+    { timeout: 5_000, maxBuffer: 64 * 1024 },
+  );
+  const mainExecutable = stdout.trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(mainExecutable)) {
+    throw new Error(`Invalid CFBundleExecutable value: ${mainExecutable}`);
+  }
+  const executable = join(app, 'Contents', 'MacOS', mainExecutable);
+  const executableMetadata = await lstat(executable);
+  if (!executableMetadata.isFile() || executableMetadata.isSymbolicLink()) {
+    throw new Error(`expected a regular executable at ${executable}`);
+  }
   await access(executable, constants.X_OK);
   return executable;
 }
 
-function runFatalTrigger(executable, temporaryHome, trigger = 'nounwind') {
+function runFatalTrigger(executable, temporaryHome, trigger = 'nounwind', backtrace = '0') {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, [], {
       detached: false,
       env: {
         ...process.env,
         HOME: temporaryHome,
-        EXEC_FATAL_BACKTRACE: '0',
+        EXEC_FATAL_BACKTRACE: backtrace,
         EXEC_FATAL_TEST_TRIGGER: trigger,
       },
       stdio: 'ignore',
@@ -122,35 +206,27 @@ async function withTemporaryHome(work) {
   }
 }
 
-async function readPrimaryRecord(temporaryHome) {
-  const root = join(
-    temporaryHome,
-    'Library',
-    'Application Support',
-    'com.exec.app',
-    'diagnostics',
-    'packaged',
-  );
+function packagedDiagnosticsRoot(temporaryHome) {
+  return join(temporaryHome, 'Library', 'Application Support', 'com.exec.app', 'diagnostics', 'packaged');
+}
+
+async function readPrimaryRecords(temporaryHome) {
+  const root = packagedDiagnosticsRoot(temporaryHome);
   const crashes = join(root, 'crashes');
   const names = await readdir(crashes);
   const primary = names.filter((name) => name.startsWith('panic-') && name.endsWith('.json') && !name.endsWith('.backtrace.json'));
-  if (primary.length !== 1) {
-    throw new Error(`expected one primary fatal record, found ${primary.length}`);
+  if (primary.length < 1 || primary.length > 2) {
+    throw new Error(`expected 1 or 2 primary fatal records, found ${primary.length}`);
   }
-  const record = JSON.parse(await readFile(join(crashes, primary[0]), 'utf8'));
-  return { root, crashes, path: join(crashes, primary[0]), ...record };
+  const records = await Promise.all(primary.map(async (name) => {
+    const parsed = JSON.parse(await readFile(join(crashes, name), 'utf8'));
+    return { root, crashes, path: join(crashes, name), ...parsed };
+  }));
+  return records.sort((left, right) => Number(left.sequence ?? 0) - Number(right.sequence ?? 0));
 }
 
 async function readPriorRun(temporaryHome) {
-  const runtime = join(
-    temporaryHome,
-    'Library',
-    'Application Support',
-    'com.exec.app',
-    'diagnostics',
-    'packaged',
-    'runtime',
-  );
+  const runtime = join(packagedDiagnosticsRoot(temporaryHome), 'runtime');
   const names = await readdir(runtime);
   const priorRuns = names.filter((name) => name.startsWith('previous-run-') && name.endsWith('.json'));
   if (priorRuns.length !== 1) {
@@ -177,23 +253,19 @@ function assertRecord(record, childPid) {
 }
 
 async function assertOwnerOnlyPermissions(temporaryHome) {
-  const root = join(
-    temporaryHome,
-    'Library',
-    'Application Support',
-    'com.exec.app',
-    'diagnostics',
-    'packaged',
-  );
+  const root = packagedDiagnosticsRoot(temporaryHome);
   for (const path of [root, join(root, 'crashes'), join(root, 'runtime')]) {
     const mode = (await stat(path)).mode & 0o777;
     assert(mode === 0o700, `expected owner-only directory permissions at ${path}`);
   }
-  const primary = (await readdir(join(root, 'crashes'))).find(
+  const primaries = (await readdir(join(root, 'crashes'))).filter(
     (name) => name.startsWith('panic-') && name.endsWith('.json') && !name.endsWith('.backtrace.json'),
   );
-  const mode = (await stat(join(root, 'crashes', primary))).mode & 0o777;
-  assert(mode === 0o600, 'expected owner-only crash record permissions');
+  assert(primaries.length >= 1, 'expected at least one crash record file');
+  for (const primary of primaries) {
+    const mode = (await stat(join(root, 'crashes', primary))).mode & 0o777;
+    assert(mode === 0o600, `expected owner-only crash record permissions at ${primary}`);
+  }
 }
 
 function assert(condition, message) {

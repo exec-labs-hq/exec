@@ -87,22 +87,31 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
 
                 let session_payload: Vec<u8>;
                 let (status, content_type, body): (&str, &str, &[u8]) = match request {
-                    Some(LoopbackRequest::Callback(url)) => match receive_callback(&app, &url) {
-                        Ok(()) => (
-                            "200 OK",
-                            "text/html; charset=utf-8",
-                            CONTINUATION_HTML.as_bytes(),
-                        ),
-                        Err(error) => {
-                            // Never log the callback URL. Its query can contain Clerk nonces.
-                            eprintln!("[auth] browser callback rejected: {error}");
-                            (
-                                "400 Bad Request",
+                    Some(LoopbackRequest::Callback(url)) => {
+                        let callback_app = app.clone();
+                        let result = tauri::async_runtime::spawn_blocking(move || {
+                            receive_callback(&callback_app, &url)
+                        })
+                        .await
+                        .map_err(|_| "auth_unavailable".to_string())
+                        .and_then(|result| result);
+                        match result {
+                            Ok(()) => (
+                                "200 OK",
                                 "text/html; charset=utf-8",
-                                FAILURE_HTML.as_bytes(),
-                            )
+                                CONTINUATION_HTML.as_bytes(),
+                            ),
+                            Err(error) => {
+                                // Never log the callback URL. Its query can contain Clerk nonces.
+                                eprintln!("[auth] browser callback rejected: {error}");
+                                (
+                                    "400 Bad Request",
+                                    "text/html; charset=utf-8",
+                                    FAILURE_HTML.as_bytes(),
+                                )
+                            }
                         }
-                    },
+                    }
                     Some(LoopbackRequest::Continue) => {
                         let is_session = raw_text.contains("X-Exec-Action: session")
                             || raw_text.contains("x-exec-action: session");
@@ -123,7 +132,11 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
                                 session_payload.as_slice(),
                             )
                         } else if is_action {
-                            foreground_active_window(&app);
+                            let foreground_app = app.clone();
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                foreground_active_window(&foreground_app);
+                            })
+                            .await;
                             ("204 No Content", "text/plain; charset=utf-8", b"")
                         } else {
                             (
@@ -191,13 +204,7 @@ fn loopback_request(target: &str) -> Option<LoopbackRequest> {
 }
 
 fn foreground_auth_window(app: &AppHandle) {
-    if crate::qa::isolated() {
-        return;
-    }
-    if let Some(auth) = app.get_window("auth") {
-        let _ = auth.show();
-        let _ = auth.set_focus();
-    }
+    super::window::foreground(app);
 }
 
 fn current_user_email(app: &AppHandle) -> Option<String> {
@@ -218,8 +225,11 @@ pub(super) fn foreground_active_window(app: &AppHandle) {
     let signed_in = app
         .try_state::<Arc<AuthService>>()
         .is_some_and(|service| service.current_user_id().is_some());
-    let target = if signed_in { "console" } else { "auth" };
-    if let Some(window) = app.get_window(target) {
+    if !signed_in {
+        super::window::foreground(app);
+        return;
+    }
+    if let Some(window) = app.get_window("console") {
         let _ = window.show();
         let _ = window.set_focus();
     }

@@ -16,7 +16,7 @@ export function setupSafariGestureZoom(canvasRef: Cell<HTMLCanvasElement | null>
     editor.setZoomAroundPoint(gestureStartZoom * scale, sx, sy)
   }
 
-  const gestureScheduler = createRafScheduler(flushGesture)
+  const gestureScheduler = createRafScheduler(flushGesture, () => canvasRef.value)
   scope.add(gestureScheduler.cancel)
 
   scope.listen(

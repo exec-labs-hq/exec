@@ -2,6 +2,8 @@
 
 use rusqlite::ToSql;
 
+use crate::db::trajectory_search::SearchIndex;
+
 /// Longest search text read; the rest is ignored rather than refused.
 const MAX_QUERY_CHARS: usize = 200;
 /// Most words searched. Each narrows the match, so more adds cost, not meaning.
@@ -20,7 +22,12 @@ pub struct TrajectoryFilter<'a> {
 
 impl TrajectoryFilter<'_> {
     /// Appends one `AND ...` condition per set field, binding values in order.
-    pub(super) fn push_conditions(&self, sql: &mut String, params: &mut Vec<Box<dyn ToSql>>) {
+    pub(super) fn push_conditions(
+        &self,
+        sql: &mut String,
+        params: &mut Vec<Box<dyn ToSql>>,
+        index: SearchIndex,
+    ) {
         if let Some(project_id) = self.project_id {
             let canonical = crate::scope::resolve_memory_scope(project_id)
                 .unwrap_or_else(|| project_id.to_string());
@@ -49,11 +56,19 @@ impl TrajectoryFilter<'_> {
             if let Some(expression) = fts_expression(&text) {
                 // Revision history remains indexed, but only the current event
                 // can match. This also makes results stable across reindexing.
-                any.push(
-                    "t.id IN (SELECT e.trajectory_id FROM trajectory_fts
-                    JOIN trajectory_events e ON e.id = trajectory_fts.event_id
-                    WHERE e.is_active = 1 AND trajectory_fts MATCH ?)",
-                );
+                any.push(match index {
+                    SearchIndex::Standalone => {
+                        "t.id IN (SELECT e.trajectory_id FROM trajectory_fts
+                        JOIN trajectory_events e ON e.id = trajectory_fts.event_id
+                        WHERE e.is_active = 1 AND trajectory_fts MATCH ?)"
+                    }
+                    SearchIndex::External => {
+                        "t.id IN (SELECT e.trajectory_id FROM trajectory_search
+                        JOIN trajectory_search_map m ON m.seq = trajectory_search.rowid
+                        JOIN trajectory_events e ON e.id = m.event_id
+                        WHERE e.is_active = 1 AND trajectory_search MATCH ?)"
+                    }
+                });
                 params.push(Box::new(expression));
             }
             sql.push_str(&format!(" AND ({})", any.join(" OR ")));

@@ -11,8 +11,13 @@ use super::{send, CloudGateway, Request};
 
 use crate::reliability::ServiceError;
 
+#[path = "orchestration/skills.rs"]
+mod skills;
 #[path = "orchestration/types.rs"]
 mod types;
+pub use skills::{
+    get_skill, list_skill_summaries, preview_of, skill_bodies, SkillReads, SkillSummary,
+};
 
 #[allow(unused_imports)]
 pub use types::{

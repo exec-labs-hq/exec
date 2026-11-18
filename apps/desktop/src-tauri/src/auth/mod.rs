@@ -29,6 +29,7 @@ pub mod session_sync;
 mod session_tests;
 mod transitions;
 mod voice_publication;
+pub mod window;
 mod workspace_session;
 
 pub use callback_dispatch::enqueue_browser_callback;

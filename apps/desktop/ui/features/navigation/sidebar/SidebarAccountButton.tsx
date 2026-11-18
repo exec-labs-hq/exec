@@ -1,14 +1,14 @@
 import { Icon } from '@astryxdesign/core/Icon';
-import { useClerk, useUser } from '@clerk/react';
+import { useUser } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { execClerkAppearance } from '../../../platform/clerk/clerk-appearance.js';
+import { useClerkAccountProfile } from '../../../platform/clerk/clerk-account-ui.js';
 import { useOrganization } from '../../../organization/OrganizationProvider.js';
 import { CheckGlyph, ChevronDownGlyph, ProfileGlyph, SettingsGlyph } from '../../../components/icons/index.js';
 
 /** Account and workspace identity control, with its keyboard-operable menu. */
 export function SidebarAccountButton({ onOpenSettings }: { onOpenSettings?: () => void }): React.JSX.Element {
   const { user } = useUser();
-  const { openUserProfile } = useClerk();
+  const { openUserProfile } = useClerkAccountProfile();
   const { active, memberships, activate } = useOrganization();
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(0);
@@ -57,7 +57,7 @@ export function SidebarAccountButton({ onOpenSettings }: { onOpenSettings?: () =
       if (onOpenSettings) onOpenSettings();
       return;
     }
-    openUserProfile(execClerkAppearance());
+    void openUserProfile();
   };
 
   const onKeyDown = (event: React.KeyboardEvent): void => {

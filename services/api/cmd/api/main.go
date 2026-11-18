@@ -235,7 +235,9 @@ func newInference(cfg config.Gateway, shared *http.Transport, repo *usage.Reposi
 			MaxConcurrent: cfg.MaxConcurrentPerUser, MaxPerMinute: cfg.MaxRequestsPerMinute,
 			DailyBudgetUSD: cfg.DailyBudgetUSD,
 		},
-		Ledger: repo, Idempotency: repo,
+		// Readers always wire the blob store so rollbacks and rolling deploys replay manifests;
+		// writers turn on only when EXEC_MEDIA_BLOB_STORE=1.
+		Ledger: repo, Idempotency: repo, MediaBlobs: repo, ReadOnlyMediaBlobs: !cfg.MediaBlobStore,
 		Logger: logger,
 	})
 	if err != nil {

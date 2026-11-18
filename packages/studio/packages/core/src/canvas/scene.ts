@@ -644,12 +644,8 @@ function vectorStrokePaths(r: SkiaRenderer, node: SceneNode): Path[] | null {
       path.lineTo(end.x, end.y)
     } else {
       path.cubicTo(
-        start.x + segment.tangentStart.x,
-        start.y + segment.tangentStart.y,
-        end.x + segment.tangentEnd.x,
-        end.y + segment.tangentEnd.y,
-        end.x,
-        end.y
+        start.x + segment.tangentStart.x, start.y + segment.tangentStart.y,
+        end.x + segment.tangentEnd.x, end.y + segment.tangentEnd.y, end.x, end.y
       )
     }
     paths.push(path.detachAndDelete())
@@ -661,13 +657,8 @@ function vectorStrokePaths(r: SkiaRenderer, node: SceneNode): Path[] | null {
 }
 
 function drawVectorPathStrokes(
-  r: SkiaRenderer,
-  canvas: Canvas,
-  vectorPaths: Path[],
-  stroke: SceneNode['strokes'][0],
-  sc: Color,
-  miterLimit: number,
-  outlineCacheKey?: string
+  r: SkiaRenderer, canvas: Canvas, vectorPaths: Path[], stroke: SceneNode['strokes'][0],
+  sc: Color, miterLimit: number, outlineCacheKey?: string
 ): void {
   const dash = normalizeDashPattern(stroke.dashPattern)
   if (dash.length > 0) {
@@ -678,15 +669,20 @@ function drawVectorPathStrokes(
     r.strokePaint.setStrokeJoin(getStrokeJoinEntity(r, stroke.join ?? 'MITER'))
     r.strokePaint.setStrokeMiter(miterLimit)
     const effect = r.ck.PathEffect.MakeDash(dash, 0)
-    r.strokePaint.setPathEffect(effect)
-    for (const vp of vectorPaths) canvas.drawPath(vp, r.strokePaint)
-    r.strokePaint.setPathEffect(null)
-    effect.delete()
+    try {
+      r.strokePaint.setPathEffect(effect)
+    } finally {
+      effect?.delete()
+    }
+    try {
+      for (const vp of vectorPaths) canvas.drawPath(vp, r.strokePaint)
+    } finally {
+      r.strokePaint.setPathEffect(null)
+    }
     return
   }
   const strokeOpts = {
-    width: stroke.weight,
-    miter_limit: miterLimit,
+    width: stroke.weight, miter_limit: miterLimit,
     cap: getStrokeCapEntity(r, stroke.cap ?? 'NONE'),
     join: getStrokeJoinEntity(r, stroke.join ?? 'MITER')
   }
@@ -706,25 +702,29 @@ function drawVectorPathStrokes(
 }
 
 function drawRegularStroke(
-  r: SkiaRenderer,
-  canvas: Canvas,
-  node: SceneNode,
-  rect: Float32Array,
-  hasRadius: boolean,
-  stroke: SceneNode['strokes'][0],
-  sc: Color
+  r: SkiaRenderer, canvas: Canvas, node: SceneNode, rect: Float32Array,
+  hasRadius: boolean, stroke: SceneNode['strokes'][0], sc: Color
 ): void {
   configureStrokePaint(r, node, stroke, sc)
-  if (stroke.dashPattern && stroke.dashPattern.length > 0) {
-    r.strokePaint.setPathEffect(r.ck.PathEffect.MakeDash(stroke.dashPattern, 0))
+  const dash = normalizeDashPattern(stroke.dashPattern)
+  if (dash.length > 0) {
+    const effect = r.ck.PathEffect.MakeDash(dash, 0)
+    try {
+      r.strokePaint.setPathEffect(effect)
+    } finally {
+      effect?.delete()
+    }
   } else {
     r.strokePaint.setPathEffect(null)
   }
-
-  if (node.independentStrokeWeights && r.isRectangularType(node.type)) {
-    r.drawIndividualSideStrokes(canvas, node, stroke.align)
-  } else {
-    r.drawStrokeWithAlign(canvas, node, rect, hasRadius, stroke.align)
+  try {
+    if (node.independentStrokeWeights && r.isRectangularType(node.type)) {
+      r.drawIndividualSideStrokes(canvas, node, stroke.align)
+    } else {
+      r.drawStrokeWithAlign(canvas, node, rect, hasRadius, stroke.align)
+    }
+  } finally {
+    r.strokePaint.setPathEffect(null)
   }
 }
 

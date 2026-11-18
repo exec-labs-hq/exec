@@ -1,4 +1,4 @@
-import { Show } from '@clerk/react';
+import { ClerkFailed, Show } from '@clerk/react';
 import { useEffect, type ReactNode } from 'react';
 
 import { OrchestrationProvider } from '../../../features/orchestration/public.js';
@@ -9,6 +9,7 @@ import { ClerkSessionBridge } from '../../providers/ClerkSessionBridge.js';
 import { TauriClerkProvider } from '../../providers/TauriClerkProvider.js';
 import { ReloadOnAuthSessionChange } from './ReloadOnAuthSessionChange.js';
 import { ConsoleSignOutBoundary } from './ConsoleSignOutBoundary.js';
+import { RevealAuthWindow } from './RevealAuthWindow.js';
 import { companionSync } from '../../../platform/tauri/companion.js';
 
 function SignedOutConsoleNotice(): React.JSX.Element {
@@ -60,8 +61,13 @@ export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JS
             </OrganizationProvider>
           </Show>
           <Show when="signed-out">
+            <RevealAuthWindow />
             <SignedOutConsoleNotice />
           </Show>
+          <ClerkFailed>
+            <RevealAuthWindow />
+            <SignedOutConsoleNotice />
+          </ClerkFailed>
         </ConsoleSignOutBoundary>
       </TauriClerkProvider>
     </>

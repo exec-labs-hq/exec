@@ -2,7 +2,7 @@ import { useClerk, useUser } from '@clerk/react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { useState } from 'react';
 
-import { execClerkAppearance } from '../../../../platform/clerk/clerk-appearance.js';
+import { useClerkAccountProfile } from '../../../../platform/clerk/clerk-account-ui.js';
 import { ProfileGlyph } from '../../../../components/icons/index.js';
 import { SettingsButton, SettingsEmpty, SettingsGroup, SettingsRow, SettingsStatus } from '../../primitives/public.js';
 import { SettingsRowSkeleton } from '../../../../components/skeletons/index.js';
@@ -22,7 +22,8 @@ function AccountAvatar({ url, name }: { url: string | undefined; name: string })
 /** Clerk account surface retained as the first General settings group. */
 export function AccountSettingsGroup(): React.JSX.Element {
   const { isLoaded, isSignedIn, user } = useUser();
-  const { openUserProfile, signOut } = useClerk();
+  const { signOut } = useClerk();
+  const { opening: openingProfile, openUserProfile } = useClerkAccountProfile();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const signOutDevice = async (): Promise<void> => {
@@ -61,7 +62,7 @@ export function AccountSettingsGroup(): React.JSX.Element {
         control={(
           <>
             {email && <SettingsStatus label={verified ? 'Verified' : 'Unverified'} tone={verified ? 'success' : 'attention'} />}
-            <SettingsButton label="Manage account" onClick={() => openUserProfile(execClerkAppearance())} />
+            <SettingsButton label="Manage account" busy={openingProfile} busyLabel="Opening..." onClick={() => void openUserProfile()} />
           </>
         )}
       />

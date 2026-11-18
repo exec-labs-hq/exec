@@ -1,0 +1,145 @@
+{
+ "//": "Shared by exec-domain, exec-audiod and packages/core tests so every EXEC_OPT_* parser keeps one contract: unset or empty means the shipped default, 0 is always off, 1 is always on, anything else is off plus one diagnostic.",
+ "cases": [
+  {
+   "raw": null,
+   "defaultOn": false,
+   "expect": "off"
+  },
+  {
+   "raw": "",
+   "defaultOn": false,
+   "expect": "off"
+  },
+  {
+   "raw": "  ",
+   "defaultOn": false,
+   "expect": "off"
+  },
+  {
+   "raw": "0",
+   "defaultOn": false,
+   "expect": "off"
+  },
+  {
+   "raw": " 0 ",
+   "defaultOn": false,
+   "expect": "off"
+  },
+  {
+   "raw": "1",
+   "defaultOn": false,
+   "expect": "on"
+  },
+  {
+   "raw": " 1 ",
+   "defaultOn": false,
+   "expect": "on"
+  },
+  {
+   "raw": "true",
+   "defaultOn": false,
+   "expect": "invalid"
+  },
+  {
+   "raw": "yes",
+   "defaultOn": false,
+   "expect": "invalid"
+  },
+  {
+   "raw": "2",
+   "defaultOn": false,
+   "expect": "invalid"
+  },
+  {
+   "raw": "-1",
+   "defaultOn": false,
+   "expect": "invalid"
+  },
+  {
+   "raw": "on",
+   "defaultOn": false,
+   "expect": "invalid"
+  },
+  {
+   "raw": "01",
+   "defaultOn": false,
+   "expect": "invalid"
+  },
+  {
+   "raw": "1 0",
+   "defaultOn": false,
+   "expect": "invalid"
+  },
+  {
+   "raw": null,
+   "defaultOn": true,
+   "expect": "on"
+  },
+  {
+   "raw": "",
+   "defaultOn": true,
+   "expect": "on"
+  },
+  {
+   "raw": "  ",
+   "defaultOn": true,
+   "expect": "on"
+  },
+  {
+   "raw": "0",
+   "defaultOn": true,
+   "expect": "off"
+  },
+  {
+   "raw": " 0 ",
+   "defaultOn": true,
+   "expect": "off"
+  },
+  {
+   "raw": "1",
+   "defaultOn": true,
+   "expect": "on"
+  },
+  {
+   "raw": " 1 ",
+   "defaultOn": true,
+   "expect": "on"
+  },
+  {
+   "raw": "true",
+   "defaultOn": true,
+   "expect": "invalid"
+  },
+  {
+   "raw": "yes",
+   "defaultOn": true,
+   "expect": "invalid"
+  },
+  {
+   "raw": "2",
+   "defaultOn": true,
+   "expect": "invalid"
+  },
+  {
+   "raw": "-1",
+   "defaultOn": true,
+   "expect": "invalid"
+  },
+  {
+   "raw": "on",
+   "defaultOn": true,
+   "expect": "invalid"
+  },
+  {
+   "raw": "01",
+   "defaultOn": true,
+   "expect": "invalid"
+  },
+  {
+   "raw": "1 0",
+   "defaultOn": true,
+   "expect": "invalid"
+  }
+ ]
+}

@@ -5,14 +5,17 @@ import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { TerminalLaunch } from '../runtime/session-owner/contracts.js';
 import {
   clearTerminalLinkHandler,
-  dockTerminalView,
-  fitTerminalView,
-  isTauriTerminalRuntime,
+  hasTauriTerminalRuntime,
   setTerminalLinkHandler,
   terminalOwner,
+  writeOrBufferTerminalOutput,
+} from '../runtime/terminalRuntime.js';
+import {
+  dockTerminalView,
+  fitTerminalView,
   terminalTheme,
   terminalViewRecord,
-} from '../runtime/terminalRuntime.js';
+} from '../runtime/terminalXterm.js';
 
 export interface TerminalPaneProps {
   slotId: string;
@@ -42,11 +45,11 @@ export function TerminalPane({
   const shellStyle = { '--exec-terminal-bottom-gutter': bottomGutter } as CSSProperties;
 
   useLayoutEffect(() => {
-    if (!isTauriTerminalRuntime || !containerRef.current) return;
+    if (!hasTauriTerminalRuntime() || !containerRef.current) return;
     const container = containerRef.current;
     const record = terminalViewRecord(threadId, slotId);
     terminalOwner.retain(threadId, slotId, cwd, launch);
-    terminalOwner.setDataHandler(threadId, slotId, cwd, (data) => record.term.write(data), launch);
+    terminalOwner.setDataHandler(threadId, slotId, cwd, (data) => writeOrBufferTerminalOutput(threadId, slotId, data), launch);
     record.term.options.theme = terminalTheme();
     dockTerminalView(record, container);
     record.term.attachCustomKeyEventHandler((event) => {
@@ -70,7 +73,7 @@ export function TerminalPane({
   }, [slotId, threadId]);
 
   useLayoutEffect(() => {
-    if (!active || !isTauriTerminalRuntime || !containerRef.current) return;
+    if (!active || !hasTauriTerminalRuntime() || !containerRef.current) return;
     const record = terminalViewRecord(threadId, slotId);
     requestAnimationFrame(() => {
       if (!containerRef.current) return;
@@ -81,7 +84,7 @@ export function TerminalPane({
   }, [active, slotId, threadId]);
 
   useLayoutEffect(() => {
-    if (!isTauriTerminalRuntime) return;
+    if (!hasTauriTerminalRuntime()) return;
     if (onOpenBrowserUrl) {
       setTerminalLinkHandler(threadId, slotId, onOpenBrowserUrl);
     } else {
@@ -92,7 +95,7 @@ export function TerminalPane({
     };
   }, [onOpenBrowserUrl, slotId, threadId]);
 
-  if (!isTauriTerminalRuntime) {
+  if (!hasTauriTerminalRuntime()) {
     return <div data-terminal-pane={slotId} className="flex h-full items-start bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed">Terminal</div>;
   }
   return <div data-terminal-pane={slotId} className="exec-terminal-shell h-full w-full overflow-hidden" style={shellStyle}><div ref={containerRef} className="h-full w-full overflow-hidden" /></div>;

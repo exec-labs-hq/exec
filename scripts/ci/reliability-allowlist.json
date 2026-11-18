@@ -143,8 +143,8 @@
     {
       "rule": "node-child-process-boundary",
       "file": "scripts/build/verify-desktop-fatal-evidence.mjs",
-      "fingerprint": "import { spawn } from 'node:child_process';",
-      "reason": "Credentialed release-proof harness launches only the single executable resolved from the supplied signed .app bundle. It owns an isolated temporary HOME, discards child output by design, enforces a 20-second deadline with SIGKILL, and waits for close before inspecting the bounded local artifact. Covered by verify-desktop-fatal-evidence.test.mjs."
+      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
+      "reason": "Credentialed release-proof harness resolves CFBundleExecutable via bounded 5s plutil (64 KiB cap) on a regular Info.plist and launches only that single regular executable from the supplied .app bundle. It owns an isolated temporary HOME, discards child output by design, enforces a 20-second deadline with SIGKILL, and waits for close before inspecting the bounded local artifact. Covered by verify-desktop-fatal-evidence.test.mjs."
     },
     {
       "rule": "node-child-process-boundary",
@@ -194,6 +194,36 @@
       "file": "scripts/build/verify-execd-package.mjs",
       "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
       "reason": "Release verification harness executes smoke tests on signed packaged app binaries with bounded process lifetimes and strict exit handling."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-staged-studio-runtime.mjs",
+      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
+      "reason": "Packaged Studio and Node WASM verification helper executes fixed-argv codesign, plutil, and sterile-cwd packaged node processes with hard process-group timeouts and finally-block directory cleanup."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/sign-app-bundle.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Inside-out macOS bundle signing and rollback helper invokes only fixed-argv codesign, dwarfdump, security, and ditto commands with bounded timeouts and output buffers."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/package-manifest.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Build manifest helper runs only fixed-argv git rev-parse/status and dwarfdump queries with bounded timeouts and buffers."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/ci/verify-fresh-package.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Isolated fresh-package producer runs fixed-argv git, vite, tauri, and ditto steps in isolated work and target directories with bounded timeouts."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/slice2-symbol-stripping.test.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Hermetic symbol-stripping and atos round-trip regression runs fixed-argv rustc, dsymutil, strip -x, and codesign commands inside an isolated mkdtemp directory with explicit timeouts, 4 MiB output caps, and after-hook cleanup."
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 
 import type { TerminalSessionSnapshot } from './session-owner/contracts.js';
-import { isTauriTerminalRuntime, terminalOwner } from './terminalRuntime.js';
+import { hasTauriTerminalRuntime, terminalOwner } from './terminalRuntime.js';
 
 /** Reads one terminal's lifecycle snapshot with stable identity between transitions. */
 export function useTerminalSessionState(
@@ -10,11 +10,11 @@ export function useTerminalSessionState(
 ): TerminalSessionSnapshot | null {
   const cached = useRef<TerminalSessionSnapshot | null>(null);
   const subscribe = useCallback(
-    (onChange: () => void) => (isTauriTerminalRuntime ? terminalOwner.subscribe(onChange) : () => {}),
+    (onChange: () => void) => (hasTauriTerminalRuntime() ? terminalOwner.subscribe(onChange) : () => {}),
     [],
   );
   const read = useCallback((): TerminalSessionSnapshot | null => {
-    const next = isTauriTerminalRuntime ? terminalOwner.snapshot(threadId, slotId) : null;
+    const next = hasTauriTerminalRuntime() ? terminalOwner.snapshot(threadId, slotId) : null;
     const previous = cached.current;
     if (previous === null && next === null) return null;
     if (

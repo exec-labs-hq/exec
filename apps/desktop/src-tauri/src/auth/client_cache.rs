@@ -22,6 +22,12 @@ impl ClientTokenCache {
         }
     }
 
+    pub(super) fn has_record(&self) -> bool {
+        self.root
+            .as_deref()
+            .is_some_and(super::client_file::has_record)
+    }
+
     pub(super) fn get(&self, host: &str) -> Result<Option<String>, String> {
         self.load_with(|| match &self.root {
             Some(root) => ClientFile::new(root, host).read(),

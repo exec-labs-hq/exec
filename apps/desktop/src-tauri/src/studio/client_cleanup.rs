@@ -20,6 +20,7 @@ struct Flight {
     owner: u64,
     host: Arc<Connection>,
     ticket: RequestTicket,
+    _lease: super::host_bridge::OwnedLease,
 }
 
 pub(crate) fn start(state: Weak<StudioState>, wake: Arc<Notify>) {
@@ -91,6 +92,7 @@ fn dispatch(state: &StudioState, flights: &mut Vec<Flight>) {
             let Ok(id) = state.host.next_request_id() else {
                 return;
             };
+            let lease = state.host.owned_lease();
             let Ok(ticket) = host.request(
                 id,
                 "project.close",
@@ -107,6 +109,7 @@ fn dispatch(state: &StudioState, flights: &mut Vec<Flight>) {
                 owner: *owner,
                 host: host.clone(),
                 ticket,
+                _lease: lease,
             });
         }
     }

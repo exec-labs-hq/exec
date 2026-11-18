@@ -187,16 +187,23 @@ function canonicalPath(path: string): string {
   try { return realpathSync.native(path); } catch { return resolve(path); }
 }
 
-const EXTENSION_CANDIDATES = ['extension.js', 'extension.ts'].map((file) =>
-  fileURLToPath(new URL(`./${file}`, import.meta.url)),
+const EXTENSION_CANDIDATES = ['./packs/pi/mcp/extension.js', './extension.js', './extension.ts'].map(
+  (rel) => fileURLToPath(new URL(rel, import.meta.url)),
 );
 
-function isExecPiMcpExtensionPath(candidate: string): boolean {
+const KNOWN_EXTENSION_PATHS = [
+  ...EXTENSION_CANDIDATES,
+  ...(import.meta.url.endsWith('.ts')
+    ? [fileURLToPath(new URL('../../../../../dist/harness-host/packs/pi/mcp/extension.js', import.meta.url))]
+    : []),
+];
+
+export function isExecPiMcpExtensionPath(candidate: string): boolean {
   const normalized = canonicalPath(candidate);
-  return EXTENSION_CANDIDATES.some((entry) => normalized === canonicalPath(entry));
+  return KNOWN_EXTENSION_PATHS.some((entry) => normalized === canonicalPath(entry));
 }
 
-/** Compiled production file and source-mode development share the same relative path. */
+/** Bundled production host and source-mode development resolve the Pi extension deterministically. */
 export function piMcpExtensionPath(): string {
   const found = EXTENSION_CANDIDATES.find((entry) => existsSync(entry));
   if (found) return found;

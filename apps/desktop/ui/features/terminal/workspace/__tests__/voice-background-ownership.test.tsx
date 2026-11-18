@@ -16,8 +16,10 @@ const native = vi.hoisted(() => ({ owner: null as TerminalSessionOwner | null, w
 vi.mock('../../../orchestration/public.js', () => ({ orchestrationThreadSessionSeen: vi.fn() }));
 vi.mock('../../runtime/terminalRuntime.js', () => ({
   createTerminalSessionId: () => `slot-${++native.index}`,
-  terminalViewRecord: () => ({ term: { write: native.write } }),
   terminalScreenText: () => '',
+  writeOrBufferTerminalOutput: (_threadId: string, _slotId: string, data: Uint8Array) => {
+    native.write(data);
+  },
   terminalOwner: {
     retain: (...args: Parameters<TerminalSessionOwner['retain']>) => native.owner!.retain(...args),
     release: (...args: Parameters<TerminalSessionOwner['release']>) => native.owner!.release(...args),
@@ -27,6 +29,9 @@ vi.mock('../../runtime/terminalRuntime.js', () => ({
     snapshot: (...args: Parameters<TerminalSessionOwner['snapshot']>) => native.owner!.snapshot(...args),
     subscribe: (...args: Parameters<TerminalSessionOwner['subscribe']>) => native.owner!.subscribe(...args),
   },
+}));
+vi.mock('../../runtime/terminalXterm.js', () => ({
+  terminalViewRecord: () => ({ term: { write: native.write } }),
 }));
 vi.mock('../../../../platform/tauri/terminal/pty.js', () => ({ ptyWrite: native.ptyWrite, ptyWriteAgentPrompt: vi.fn() }));
 

@@ -10,8 +10,6 @@ export const STUDIO_RUNTIME_FILES = Object.freeze([
   'fonts/Inter-ExtraBold.ttf', 'fonts/NotoNaskhArabic-Regular.ttf',
   'node_modules/canvaskit-wasm/package.json',
   'node_modules/canvaskit-wasm/LICENSE',
-  'node_modules/canvaskit-wasm/bin/canvaskit.js',
-  'node_modules/canvaskit-wasm/bin/canvaskit.wasm',
   'node_modules/canvaskit-wasm/bin/full/canvaskit.js',
   'node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
 ]);

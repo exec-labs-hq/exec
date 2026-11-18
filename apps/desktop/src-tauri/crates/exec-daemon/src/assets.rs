@@ -9,6 +9,14 @@ use std::path::{Path, PathBuf};
 #[cfg(any(not(debug_assertions), test))]
 const HARNESS_RESOURCE_DIRECTORY: &str = "exec-harness";
 
+#[cfg(any(not(debug_assertions), test))]
+const PACKAGED_CORE_ENTRYPOINTS: [&str; 4] = [
+    "dist/harness-host/main.js",
+    "dist/voice-input/main.js",
+    "dist/harness-host/mcp/checkExecUiCli.js",
+    "dist/harness-host/packs/pi/mcp/extension.js",
+];
+
 pub fn configure_packaged_harness_assets() {
     #[cfg(not(debug_assertions))]
     {
@@ -28,13 +36,20 @@ fn packaged_harness_assets() -> Option<(PathBuf, PathBuf)> {
 }
 
 #[cfg(any(not(debug_assertions), test))]
+fn verify_packaged_core_assets(core_root: &Path) -> bool {
+    is_regular_directory(core_root)
+        && PACKAGED_CORE_ENTRYPOINTS
+            .iter()
+            .all(|entrypoint| is_regular_file(&core_root.join(entrypoint)))
+}
+
+#[cfg(any(not(debug_assertions), test))]
 fn packaged_harness_assets_from(executable: &Path) -> Option<(PathBuf, PathBuf)> {
     let resource_root = bundle_resource_root(executable)?;
     let core_root = resource_root.join("core");
     let node_binary = resource_root.join("node");
     (is_regular_directory(&resource_root)
-        && is_regular_directory(&core_root)
-        && is_regular_file(&core_root.join("dist/harness-host/main.js"))
+        && verify_packaged_core_assets(&core_root)
         && is_executable_file(&node_binary))
     .then_some((core_root, node_binary))
 }
@@ -89,7 +104,7 @@ fn is_regular_directory(path: &Path) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{bundle_resource_root, packaged_harness_assets_from};
+    use super::{bundle_resource_root, packaged_harness_assets_from, PACKAGED_CORE_ENTRYPOINTS};
 
     #[test]
     fn packaged_assets_live_only_under_the_app_bundle_resources_directory() {
@@ -111,8 +126,11 @@ mod tests {
         let resource = root.join("Exec.app/Contents/Resources/exec-harness");
         let core = resource.join("core");
         let node = resource.join("node");
-        std::fs::create_dir_all(core.join("dist/harness-host")).unwrap();
-        std::fs::File::create(core.join("dist/harness-host/main.js")).unwrap();
+        for entrypoint in PACKAGED_CORE_ENTRYPOINTS {
+            let file = core.join(entrypoint);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::File::create(file).unwrap();
+        }
         std::fs::File::create(&node).unwrap();
         #[cfg(unix)]
         {
@@ -125,6 +143,16 @@ mod tests {
             packaged_harness_assets_from(&executable),
             Some((core.clone(), node.clone()))
         );
+        for entrypoint in PACKAGED_CORE_ENTRYPOINTS {
+            let file = core.join(entrypoint);
+            std::fs::remove_file(&file).unwrap();
+            assert_eq!(
+                packaged_harness_assets_from(&executable),
+                None,
+                "missing {entrypoint} must fail packaged asset verification"
+            );
+            std::fs::File::create(&file).unwrap();
+        }
         std::fs::remove_file(&node).unwrap();
         std::fs::create_dir(&node).unwrap();
         assert_eq!(packaged_harness_assets_from(&executable), None);

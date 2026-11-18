@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { newCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import { StandaloneCanvasApp } from '../components/StandaloneCanvasApp.js';
+import './support/warm-session-replica.js';
 
 const m = vi.hoisted(() => ({
   closeTab: vi.fn(), ret: vi.fn(), report: vi.fn(), handlers: new Map<string, () => void>(),

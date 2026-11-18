@@ -10,8 +10,23 @@ const NOTE_SEARCH: &str = include_str!("../../migrations/0002_note_search.sql");
 const RECOVERY_INDEX: &str = include_str!("../../migrations/0003_recovery_state_index.sql");
 const CHAT_PROCESSING_HOLD: &str = include_str!("../../migrations/0004_chat_processing_hold.sql");
 const REMOVE_DROID: &str = include_str!("../../migrations/0005_remove_droid.sql");
+const TRAJECTORY_SEARCH: &str =
+    include_str!("../../migrations/0006_trajectory_search_projection.sql");
 
+/// Applies migrations 1-5 always, and 6 only when the optimization is switched on. A database that
+/// never enabled it stays at version 5, so an earlier build can still open it. Once 6 is applied it
+/// is part of the ledger, and a build that predates it refuses the database.
 pub fn run_runtime_migrations(conn: &mut Connection) -> Result<(), MigrationError> {
+    run_runtime_migrations_with(
+        conn,
+        crate::switch::enabled(crate::switch::TRAJECTORY_SEARCH),
+    )
+}
+
+pub fn run_runtime_migrations_with(
+    conn: &mut Connection,
+    projection: bool,
+) -> Result<(), MigrationError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS memory_schema_migrations(
@@ -22,16 +37,20 @@ pub fn run_runtime_migrations(conn: &mut Connection) -> Result<(), MigrationErro
         [],
         |r| r.get(0),
     )?;
-    if version > 5 {
-        return Err(MigrationError::NewerSchema(version, 5));
+    if version > 6 {
+        return Err(MigrationError::NewerSchema(version, 6));
     }
-    for (number, sql) in [
+    let mut ledger = vec![
         (1, BASELINE),
         (2, NOTE_SEARCH),
         (3, RECOVERY_INDEX),
         (4, CHAT_PROCESSING_HOLD),
         (5, REMOVE_DROID),
-    ] {
+    ];
+    if projection || version >= 6 {
+        ledger.push((6, TRAJECTORY_SEARCH));
+    }
+    for (number, sql) in ledger {
         let checksum = format!("{:x}", Sha256::digest(sql.as_bytes()));
         let applied: Option<String> = tx
             .query_row(

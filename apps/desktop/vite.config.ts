@@ -24,8 +24,12 @@ import { studioAliases, studioAssets } from './config/vite/studio.js';
 function materialIcons(outputRoot: string): Plugin {
   const iconsDir = fileURLToPath(new URL('node_modules/material-icon-theme/icons', import.meta.url));
   const prefix = '/material-icons/';
+  let resolvedRoot = outputRoot;
   return {
     name: 'material-icons-assets',
+    configResolved(resolved) {
+      resolvedRoot = path.resolve(resolved.root, resolved.build.outDir);
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (!req.url || !req.url.startsWith(prefix)) return next();
@@ -40,7 +44,7 @@ function materialIcons(outputRoot: string): Plugin {
       });
     },
     closeBundle() {
-      const out = path.join(outputRoot, 'material-icons');
+      const out = path.join(resolvedRoot, 'material-icons');
       fs.cpSync(iconsDir, out, { recursive: true });
     },
   };
@@ -62,8 +66,12 @@ function pdfjsAssets(outputRoot: string): Plugin {
   const packageDir = fileURLToPath(new URL('node_modules/pdfjs-dist', import.meta.url));
   const directories = ['cmaps', 'standard_fonts'] as const;
   const prefix = '/pdfjs/';
+  let resolvedRoot = outputRoot;
   return {
     name: 'pdfjs-assets',
+    configResolved(resolved) {
+      resolvedRoot = path.resolve(resolved.root, resolved.build.outDir);
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (!req.url || !req.url.startsWith(prefix)) return next();
@@ -83,7 +91,7 @@ function pdfjsAssets(outputRoot: string): Plugin {
       for (const directory of directories) {
         fs.cpSync(
           path.join(packageDir, directory),
-          path.join(outputRoot, 'pdfjs', directory),
+          path.join(resolvedRoot, 'pdfjs', directory),
           { recursive: true },
         );
       }
@@ -95,8 +103,12 @@ function pdfjsAssets(outputRoot: string): Plugin {
 function harnessAssets(outputRoot: string): Plugin {
   const assetsDir = path.join(repoRoot, 'assets', 'harnesses');
   const prefix = '/harness-assets/';
+  let resolvedRoot = outputRoot;
   return {
     name: 'harness-assets',
+    configResolved(resolved) {
+      resolvedRoot = path.resolve(resolved.root, resolved.build.outDir);
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (!req.url || !req.url.startsWith(prefix)) return next();
@@ -116,7 +128,7 @@ function harnessAssets(outputRoot: string): Plugin {
       });
     },
     closeBundle() {
-      const output = path.join(outputRoot, 'harness-assets');
+      const output = path.join(resolvedRoot, 'harness-assets');
       fs.cpSync(assetsDir, output, { recursive: true });
     },
   };
@@ -183,13 +195,44 @@ export default defineConfig(({ command }) => {
         companion: page('companion'),
       },
       output: {
-        // Three pages would otherwise each bundle their own React copy (~45 kB gzip ×3).
-        // One shared vendor chunk keeps it a single cached download.
-        manualChunks: {
-          'studio-engine': ['@exec-studio/input', '@exec-studio/sync'],
-          // react-dom/client listed explicitly so the client-renderer internals land in
-          // this chunk (not an unintuitively-named sibling split off a hook module).
-          'react-vendor': ['react', 'react-dom', 'react-dom/client'],
+        // Three pages would otherwise each bundle their own React copy (~45 kB gzip x3).
+        // Heavy feature engines stay in dedicated async chunks so cold Console boot never preloads them.
+        manualChunks(id) {
+          const normalizedId = id.replaceAll('\\', '/');
+          if (
+            normalizedId === '\0commonjsHelpers.js' ||
+            normalizedId.startsWith('\0vite/') ||
+            normalizedId.includes('/node_modules/react/') ||
+            normalizedId.includes('/node_modules/react-dom/') ||
+            normalizedId.includes('/node_modules/scheduler/')
+          ) {
+            return 'react-vendor';
+          }
+          if (
+            normalizedId.includes('/node_modules/monaco-editor/') ||
+            normalizedId.includes('/node_modules/@monaco-editor/')
+          ) {
+            return 'vendor-monaco';
+          }
+          if (normalizedId.includes('/node_modules/@xterm/')) {
+            return 'vendor-xterm';
+          }
+          if (normalizedId.includes('/node_modules/pdfjs-dist/')) {
+            return 'vendor-pdfjs';
+          }
+          if (normalizedId.includes('/node_modules/katex/')) {
+            return 'vendor-katex';
+          }
+          if (normalizedId.includes('/node_modules/pele/')) {
+            return 'vendor-mermaid';
+          }
+          if (
+            normalizedId.includes('/node_modules/canvaskit-wasm/') ||
+            normalizedId.includes('/node_modules/yoga-layout/')
+          ) {
+            return 'studio-engine';
+          }
+          return undefined;
         },
       },
     },

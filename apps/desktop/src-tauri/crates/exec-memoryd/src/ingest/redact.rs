@@ -1,6 +1,6 @@
 //! Secret scrubbing, path relativization, and size bounding for ingest events.
 
-use regex::Regex;
+use regex::{Regex, RegexSet};
 use std::sync::OnceLock;
 
 pub const MAX_EVENT_BYTES: usize = 1_048_576; // 1 MB
@@ -11,35 +11,40 @@ pub struct RedactionResult {
     pub was_truncated: bool,
 }
 
-static SECRET_PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+/// The fixed secret patterns, in replacement order. Order is part of the redaction contract.
+const SECRET_PATTERN_SOURCES: [&str; 10] = [
+    // Private keys (PEM)
+    r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+    // Authorization headers (Bearer / Basic)
+    r"(?i)bearer\s+[A-Za-z0-9._~\+\/-]+=*",
+    r"(?i)basic\s+[A-Za-z0-9\+\/=]{10,}",
+    // Common API key prefixes
+    r"sk-[A-Za-z0-9_-]{20,}",
+    r"ghp_[A-Za-z0-9]{36,}",
+    r"gho_[A-Za-z0-9]{36,}",
+    r"xoxb-[0-9]{10,}-[0-9]{10,}-[A-Za-z0-9]+",
+    r"AKIA[0-9A-Z]{16}",
+    // Key-value secret assignments in configs/env/json
+    r#"(?i)("?(?:api[_-]?key|secret|password|access[_-]?token)"?\s*[:=]\s*)"[^"]{8,}""#,
+    r#"(?i)('?(?:api[_-]?key|secret|password|access[_-]?token)'?\s*[:=]\s*)'[^']{8,}'"#,
+];
 
-fn get_secret_patterns() -> &'static [Regex] {
-    SECRET_PATTERNS.get_or_init(|| {
-        vec![
-            // Private keys (PEM)
-            Regex::new(
-                r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
-            )
-            .unwrap(),
-            // Authorization headers (Bearer / Basic)
-            Regex::new(r"(?i)bearer\s+[A-Za-z0-9._~\+\/-]+=*").unwrap(),
-            Regex::new(r"(?i)basic\s+[A-Za-z0-9\+\/=]{10,}").unwrap(),
-            // Common API key prefixes
-            Regex::new(r"sk-[A-Za-z0-9_-]{20,}").unwrap(),
-            Regex::new(r"ghp_[A-Za-z0-9]{36,}").unwrap(),
-            Regex::new(r"gho_[A-Za-z0-9]{36,}").unwrap(),
-            Regex::new(r"xoxb-[0-9]{10,}-[0-9]{10,}-[A-Za-z0-9]+").unwrap(),
-            Regex::new(r"AKIA[0-9A-Z]{16}").unwrap(),
-            // Key-value secret assignments in configs/env/json
-            Regex::new(
-                r#"(?i)("?(?:api[_-]?key|secret|password|access[_-]?token)"?\s*[:=]\s*)"[^"]{8,}""#,
-            )
-            .unwrap(),
-            Regex::new(
-                r#"(?i)('?(?:api[_-]?key|secret|password|access[_-]?token)'?\s*[:=]\s*)'[^']{8,}'"#,
-            )
-            .unwrap(),
-        ]
+struct SecretPatterns {
+    /// Applied one after another, in order.
+    each: Vec<Regex>,
+    /// One pass over the text that says whether any pattern in `each` could change it.
+    any: RegexSet,
+}
+
+static SECRET_PATTERNS: OnceLock<SecretPatterns> = OnceLock::new();
+
+fn get_secret_patterns() -> &'static SecretPatterns {
+    SECRET_PATTERNS.get_or_init(|| SecretPatterns {
+        each: SECRET_PATTERN_SOURCES
+            .iter()
+            .map(|source| Regex::new(source).unwrap())
+            .collect(),
+        any: RegexSet::new(SECRET_PATTERN_SOURCES).unwrap(),
     })
 }
 
@@ -99,8 +104,13 @@ pub fn scrub_secrets(
         .filter(|v| v.len() >= MIN_SWEPT_VALUE_LEN && v != REDACTED)
         .collect();
 
-    for pattern in get_secret_patterns() {
-        content = pattern.replace_all(&content, REDACTED).to_string();
+    // When nothing matches, every sequential replacement below would be a no-op, so skipping the
+    // loop is identical. When anything matches, the full ordered loop runs unchanged.
+    let patterns = get_secret_patterns();
+    if patterns.any.is_match(&content) {
+        for pattern in &patterns.each {
+            content = pattern.replace_all(&content, REDACTED).to_string();
+        }
     }
 
     content = assigned_secret()
@@ -132,6 +142,10 @@ pub fn scrub_secrets(
         was_truncated,
     }
 }
+
+#[cfg(test)]
+#[path = "redact_parity_tests.rs"]
+mod parity_tests;
 
 #[cfg(test)]
 mod tests {

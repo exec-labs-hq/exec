@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { orchestrationBuiltinRoles, orchestrationDeleteRole, orchestrationListRoles, orchestrationListSkills, orchestrationSaveRole, type Role, type RoleInput, type Skill } from '../../../orchestration/public.js';
+import { orchestrationBuiltinRoles, orchestrationDeleteRole, orchestrationListRoles, orchestrationListSkills, orchestrationSaveRole, type Role, type RoleInput, type SkillSummary } from '../../../orchestration/public.js';
 import { getHarnessInventory } from '../../../../platform/tauri/harness/catalog.js';
 import { getTerminalAgentCatalog } from '../../../../platform/tauri/terminal/catalog.js';
 import { SettingsButton, SettingsError, SettingsGroup } from '../../primitives/public.js';
@@ -10,7 +10,7 @@ import { DRAFT_ROLE_ID, availableWorkerAgents, roleErrorMessage, sortRoles, type
 /** Agent Settings group for product-default and organization-authored worker roles. */
 export function WorkerRolesSettingsGroup(): React.JSX.Element {
   const [roles, setRoles] = useState<Role[]>([]);
-  const [skills, setSkills] = useState<Skill[]>([]);
+  const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [agents, setAgents] = useState<AvailableAgent[]>(() => availableWorkerAgents());
   const [expandedRoleId, setExpandedRoleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

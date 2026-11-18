@@ -4,6 +4,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 
 import { logPaneFault } from './pane-fault-log.js';
 import { RecoveryGlyph } from '../../../components/icons/index.js';
+import { bumpLazyRetryEpoch } from '../../../components/LazySurface.js';
 
 interface Props {
   children: ReactNode;
@@ -22,12 +23,24 @@ export class ExecErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error): void { logPaneFault(this.props.scope, error); }
 
+  componentDidMount(): void {
+    if (this.state.error) this.fallbackRef.current?.focus();
+  }
+
   componentDidUpdate(previous: Props, previousState: State): void {
-    if (this.state.error && previous.resetKeys.some((key, index) => key !== this.props.resetKeys[index])) {
+    const keysChanged =
+      previous.resetKeys.length !== this.props.resetKeys.length ||
+      previous.resetKeys.some((key, index) => !Object.is(key, this.props.resetKeys[index]));
+    if (this.state.error && keysChanged) {
+      bumpLazyRetryEpoch();
       this.setState({ error: null });
       return;
     }
     if (!previousState.error && this.state.error) this.fallbackRef.current?.focus();
+  }
+
+  componentWillUnmount(): void {
+    if (this.state.error) bumpLazyRetryEpoch();
   }
 
   render(): ReactNode {
@@ -37,11 +50,11 @@ export class ExecErrorBoundary extends Component<Props, State> {
       { ref: this.fallbackRef, tabIndex: -1, role: 'alert', className: 'flex h-full min-h-0 items-center justify-center p-4 text-center outline-none' },
       createElement(
         'div',
-        { className: 'flex max-w-[20rem] flex-col items-center rounded-card border border-border bg-card px-4 py-3 shadow-panel' },
+        { className: 'flex max-w-xs flex-col items-center rounded-card border border-border bg-card px-4 py-3 shadow-panel' },
         createElement('span', { className: 'mb-2 flex h-7 w-7 items-center justify-center text-muted-foreground', 'aria-hidden': true }, createElement(Icon, { icon: RecoveryGlyph, size: 'sm', color: 'inherit' })),
         createElement('p', { className: 'type-body font-medium text-foreground' }, 'This panel ran into a problem'),
         createElement('p', { className: 'type-caption mt-1 text-muted-foreground' }, 'Your work and other panels are safe.'),
-        createElement(Button, { label: 'Reload panel', size: 'sm', variant: 'secondary', onClick: () => this.setState((state) => ({ error: null, nonce: state.nonce + 1 })) }),
+        createElement(Button, { label: 'Reload panel', size: 'sm', variant: 'secondary', onClick: () => { bumpLazyRetryEpoch(); this.setState((state) => ({ error: null, nonce: state.nonce + 1 })); } }),
       ),
     );
   }

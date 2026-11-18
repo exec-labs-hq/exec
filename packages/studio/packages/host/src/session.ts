@@ -25,7 +25,7 @@ import { renderPreview } from "./preview-render";
 import { ValidatedSessionDocument } from "./validated-session-document";
 import { fitStaleGroups } from "./fit-stale-groups";
 import type { Run } from "./session-types";
-import { closeSession } from "./session-close";
+import { beginCloseSession, type CloseSettlement } from "./session-close";
 export type { Run } from "./session-types";
 export { loadSession } from "./session-load";
 export interface HostEvent {
@@ -56,13 +56,16 @@ export class ProjectSession {
   readonly viewports = new ViewportMemory();
   requestDeadline = Infinity;
   lastAccess = Date.now();
+  activeOperations = 0;
+  docRevision = 0;
+  committedPreviewRevision = 0;
   fileHashes: Record<string, string>;
   conflicts: string[] = [];
   mergeConflicts: { pageId: string; file: string }[] = [];
   private readonly updated: (update: Uint8Array, origin: unknown) => void;
   private readonly cacheWriter: CoalescedWriter;
   private textWrites: Promise<void> = Promise.resolve();
-  private disposing?: Promise<void>;
+  private disposing?: Promise<CloseSettlement>;
   private disposed = false;
   private syncEcho?: Origin;
   constructor(
@@ -121,7 +124,9 @@ export class ProjectSession {
         }),
     });
     this.reservations = new RunReservations(this);
-    this.preview = new PreviewJob(async () => { if (!this.readOnly) await renderPreview(this); });
+    this.preview = new PreviewJob(async (shouldWrite) =>
+      this.readOnly ? null : renderPreview(this, shouldWrite),
+    );
     this.autosave = new Autosave(
       () => this.save(),
       () =>
@@ -135,7 +140,9 @@ export class ProjectSession {
         rawOrigin && typeof rawOrigin === "object" && "actor" in rawOrigin
           ? (rawOrigin as Origin)
           : createOrigin({ actor: "system:history", label: "Update history" });
+      this.docRevision += 1;
       this.autosave.changed();
+      this.preview.deferIdle();
       this.lastAccess = Date.now();
       this.event("sync.update", {
         update: Buffer.from(update).toString("base64"),
@@ -235,25 +242,39 @@ export class ProjectSession {
         : [],
     });
     this.fileHashes = result.fileHashes;
+    const savedRevision = Math.max(this.docRevision, this.committedPreviewRevision + 1);
+    this.docRevision = savedRevision;
+    this.committedPreviewRevision = savedRevision;
     // After the content, which is the canvas itself; a failure here still reports the save as failed.
     await writeGenerations(this.wiringDir, this.project);
     await this.cache();
-    this.event("project.saved", {
-      at: new Date().toISOString(),
-      fileHashes: this.fileHashes,
-    });
-    this.preview.schedule();
+    this.event("project.saved", { at: new Date().toISOString(), fileHashes: this.fileHashes });
+    this.preview.schedule(savedRevision);
+    if (!this.disposing && this.clients.size === 0 && !this.hasActiveRuns())
+      this.preview.flushBackground();
   }
-  dispose(discard = false): Promise<void> {
+  private hasActiveRuns(): boolean {
+    return [...this.runs.values()].some((run) => run.phase === "running");
+  }
+  onClientDetached(): void {
+    if (!this.readOnly && this.clients.size === 0 && !this.autosave.dirty && !this.hasActiveRuns())
+      this.preview.flushBackground();
+  }
+  get isClosing(): boolean {
+    return this.disposing !== undefined;
+  }
+  beginDispose(discard = false): Promise<CloseSettlement> {
+    const effective = discard || this.readOnly;
     if (this.disposing) {
-      // A save failure still completes teardown. Explicit discard may release that closed session.
-      return discard ? this.disposing.catch((error) => { if (!this.disposed) throw error; }) : this.disposing;
+      return this.disposing.then((current) => {
+        if (!effective) return current;
+        this.preview.cancel();
+        return { failed: false, finish: current.finish.catch((e) => { if (!this.disposed) throw e; }) };
+      });
     }
-    return (this.disposing = closeSession({
-      autosave: this.autosave,
-      preview: this.preview,
-      settleText: () => this.textWrites,
-      settleCache: () => this.cacheWriter.settle(),
+    return (this.disposing = beginCloseSession({
+      autosave: this.autosave, preview: this.preview,
+      settleText: () => this.textWrites, settleCache: () => this.cacheWriter.settle(),
       cache: () => this.cache(),
       destroy: () => {
         this.reservations.stop();
@@ -265,6 +286,10 @@ export class ProjectSession {
         this.project.doc.destroy();
         this.disposed = true;
       },
-    }, discard || this.readOnly));
+    }, effective));
+  }
+  async dispose(discard = false): Promise<void> {
+    const { finish } = await this.beginDispose(discard);
+    await finish;
   }
 }

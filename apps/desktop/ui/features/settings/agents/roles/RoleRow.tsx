@@ -1,7 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { HarnessIcon } from '../../../agents/public.js';
-import type { Role, RoleInput, Skill } from '../../../orchestration/public.js';
+import type { Role, RoleInput, SkillSummary } from '../../../orchestration/public.js';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
 import { BuiltinRoleRouteEditor } from './BuiltinRoleRouteEditor.js';
 import { RoleEditor } from './RoleEditor.js';
@@ -10,7 +10,7 @@ import { DRAFT_ROLE_ID, normalizeRoleCandidate, type AvailableAgent } from './mo
 interface RoleRowProps {
   role: Role;
   agents: AvailableAgent[];
-  skills: Skill[];
+  skills: SkillSummary[];
   expanded: boolean;
   onToggle: () => void;
   onSave: (input: RoleInput) => Promise<void>;

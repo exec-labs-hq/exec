@@ -64,6 +64,7 @@ import {
 import { deliveryClassForEvent } from '../../rateTrace.js';
 import { reasoningUpsert } from '../../reasoning.js';
 import { piReasoningDelta, piReasoningParts } from './reasoning.js';
+import { piUsageEvent } from './usage.js';
 import { openPiChannel, type PiMcpLaunch, type PiMcpLaunchOptions } from './mcp/launch.js';
 import { preparePiToolOutput } from './mcp/toolOutput.js';
 import { classifyVendorFailure } from '../../vendorErrorMessage.js';
@@ -831,6 +832,9 @@ export class PiAdapter implements HarnessAdapter {
         status: completed ? (event.isError === true ? 'failed' : 'succeeded') : 'started',
       });
     }
+    // Only after the durable item and its artifacts settled: a failed emit above keeps the input
+    // for the retry, while a finished call must not pin its arguments for the whole session.
+    if (completed) session.toolSnapshots.delete(itemId);
   }
 
   private async notifyToolsUnavailable(session: PiSession): Promise<void> {
@@ -1138,70 +1142,4 @@ function fingerprintCommands(commands: HarnessCommand[]): string {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * Pi attaches usage to each completed assistant response, including responses
- * before and after tool calls. Each is therefore a turn-scoped delta, never a
- * session snapshot. Pi documents `cost` as a calculation from model pricing,
- * so it is retained as a harness estimate, not presented as billed USD.
- */
-function piUsageEvent(message: PiAssistantMessage): Extract<HarnessEvent, { kind: 'usage' }> | null {
-  const usage = asObject(message.usage);
-  if (!usage) return null;
-  const inputTokens = nonNegativeInteger(usage.input);
-  const outputTokens = nonNegativeInteger(usage.output);
-  const cachedReadTokens = nonNegativeInteger(usage.cacheRead);
-  const cachedWriteTokens = nonNegativeInteger(usage.cacheWrite);
-  const reasoningOutputTokens = nonNegativeInteger(usage.reasoning);
-  const totalTokens = nonNegativeInteger(usage.totalTokens);
-  const cost = asObject(usage.cost);
-  const inputCostUsdMicros = usdMicros(cost?.input);
-  const outputCostUsdMicros = usdMicros(cost?.output);
-  const cachedReadCostUsdMicros = usdMicros(cost?.cacheRead);
-  const cachedWriteCostUsdMicros = usdMicros(cost?.cacheWrite);
-  const totalCostUsdMicros = usdMicros(cost?.total);
-  const hasTokens = inputTokens !== undefined
-    || outputTokens !== undefined
-    || cachedReadTokens !== undefined
-    || cachedWriteTokens !== undefined
-    || reasoningOutputTokens !== undefined
-    || totalTokens !== undefined;
-  const hasCost = inputCostUsdMicros !== undefined
-    || outputCostUsdMicros !== undefined
-    || cachedReadCostUsdMicros !== undefined
-    || cachedWriteCostUsdMicros !== undefined
-    || totalCostUsdMicros !== undefined;
-  if (!hasTokens && !hasCost) return null;
-  return {
-    kind: 'usage',
-    scope: 'turn',
-    aggregation: 'incremental',
-    ...(inputTokens !== undefined ? { inputTokens } : {}),
-    ...(outputTokens !== undefined ? { outputTokens } : {}),
-    ...(cachedReadTokens !== undefined ? { cachedReadTokens } : {}),
-    ...(cachedWriteTokens !== undefined ? { cachedWriteTokens } : {}),
-    ...(reasoningOutputTokens !== undefined ? { reasoningOutputTokens } : {}),
-    ...(totalTokens !== undefined ? { totalTokens } : {}),
-    ...(hasCost ? {
-      costSource: 'harness_estimated' as const,
-      ...(inputCostUsdMicros !== undefined ? { inputCostUsdMicros } : {}),
-      ...(outputCostUsdMicros !== undefined ? { outputCostUsdMicros } : {}),
-      ...(cachedReadCostUsdMicros !== undefined ? { cachedReadCostUsdMicros } : {}),
-      ...(cachedWriteCostUsdMicros !== undefined ? { cachedWriteCostUsdMicros } : {}),
-      ...(totalCostUsdMicros !== undefined ? { totalCostUsdMicros } : {}),
-    } : {}),
-  };
-}
-
-function nonNegativeInteger(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-    ? value
-    : undefined;
-}
-
-function usdMicros(value: unknown): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
-  const micros = Math.round(value * 1_000_000);
-  return Number.isSafeInteger(micros) ? micros : undefined;
 }

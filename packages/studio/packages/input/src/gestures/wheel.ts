@@ -107,7 +107,7 @@ export function setupWheelPanZoom(canvasRef: Cell<HTMLCanvasElement | null>, edi
     scheduleSettle()
   }
 
-  const wheelScheduler = createRafScheduler(flushWheel)
+  const wheelScheduler = createRafScheduler(flushWheel, () => canvasRef.value)
 
   function onWheel(event: WheelEvent) {
     const canvas = canvasRef.value

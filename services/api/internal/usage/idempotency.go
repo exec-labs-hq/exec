@@ -79,13 +79,16 @@ func (r *Repository) claimOnce(ctx context.Context, userID, key, digest string) 
 	}
 	switch {
 	case expired:
-		// Only an expired record is taken over. A pending claim whose server
-		// died is not free: the provider may have charged it (see below).
+		// Only an expired record is taken over. Delete and re-insert under the row lock
+		// so ON DELETE CASCADE purges any media_blobs rows belonging to the expired claim.
 		if _, err := tx.Exec(ctx, `
-			UPDATE inference_idempotency SET request_digest = $3, claim_id = $4, state = 'pending',
-				response = NULL, claimed_at = now(), completed_at = NULL,
-				expires_at = now() + $5::bigint * interval '1 millisecond'
-			WHERE user_id = $1 AND idempotency_key = $2`,
+			DELETE FROM inference_idempotency WHERE user_id = $1 AND idempotency_key = $2`,
+			userID, key); err != nil {
+			return inference.Claim{}, false, err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO inference_idempotency(user_id, idempotency_key, request_digest, claim_id, state, claimed_at, expires_at)
+			VALUES ($1, $2, $3, $4, 'pending', now(), now() + $5::bigint * interval '1 millisecond')`,
 			userID, key, digest, token, inference.IdempotencyRetention.Milliseconds()); err != nil {
 			return inference.Claim{}, false, err
 		}

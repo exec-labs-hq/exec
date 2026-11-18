@@ -97,6 +97,7 @@ async fn execute(
 ) -> Result<ToolOutput, Failure> {
     sign_in(state, epoch).await?;
     let plan = route(tool, args)?; // pure: refuses before any effect
+    let _lease = state.host.lease();
     if !args.contains_key("canvas") && matches!(tool, "canvas_tools" | "canvas_tool_schema") {
         let super::route::Call::Tool {
             tool: host_tool,

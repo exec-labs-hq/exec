@@ -1,4 +1,4 @@
-import { ResourceCache } from "@exec-studio/core/cache/resource";
+import { BoundedByteCache } from "./bounded-byte-cache.js";
 import type {
   MediaHydrationAttachment,
   MediaHydrationOwner,
@@ -38,7 +38,7 @@ export function createMediaHydration(options: { fetch?: typeof fetch } = {}): Me
   let serial = 0;
   let flushScheduled = false;
 
-  const cache = new ResourceCache<string, Entry>({
+  const cache = new BoundedByteCache<string, Entry>({
     maxEntries: RAW_CACHE_MAX_ENTRIES,
     maxWeight: RAW_CACHE_MAX_BYTES,
     weight: (value) => (value.kind === "raw" ? value.bytes.byteLength : 1),

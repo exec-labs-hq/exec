@@ -91,6 +91,19 @@ func (s *Service) ListSkills(ctx context.Context, orgID string) ([]Skill, error)
 	return s.repo.ListSkills(ctx, orgID)
 }
 
+func (s *Service) ListSkillSummaries(ctx context.Context, orgID string) ([]SkillSummary, error) {
+	return s.repo.ListSkillSummaries(ctx, orgID)
+}
+
+// GetSkill answers ErrNotFound for a skill that is missing or belongs to another organization.
+func (s *Service) GetSkill(ctx context.Context, orgID, skillID string) (Skill, error) {
+	skill, err := s.repo.GetSkill(ctx, orgID, skillID)
+	if errors.Is(err, errSkillNotFound) {
+		return Skill{}, ErrNotFound
+	}
+	return skill, err
+}
+
 func (s *Service) SaveSkill(ctx context.Context, orgID string, in SkillInput) (Skill, error) {
 	if err := validateSkillInput(in); err != nil {
 		return Skill{}, err

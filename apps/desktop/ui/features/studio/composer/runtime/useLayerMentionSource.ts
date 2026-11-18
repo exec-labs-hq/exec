@@ -1,8 +1,11 @@
 import { useMemo, useRef } from 'react';
-import { buildLayerTreeModel, type LayerTreeModel } from '@exec-studio/input/layers/model';
 import type { ComposerMentionSource } from '../../../conversations/composer/context/public.js';
 import type { CanvasWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
-import { searchLayerModel } from '../model/layer-mentions.js';
+import {
+  buildLayerMentionTreeModel,
+  searchLayerModel,
+  type LayerMentionTreeModel,
+} from '../model/layer-mentions.js';
 import { useCanvasComposerSession } from './useCanvasComposerSession.js';
 import type { CanvasComposerContext } from './useCanvasComposerContext.js';
 
@@ -19,10 +22,10 @@ export function useLayerMentionSource(tab: CanvasWorkspaceTab | null, context: C
   add.current = context.addMention; // the latest closure, without rebuilding the source on every render
   return useMemo(() => {
     if (!editor || revision < 0) return null;
-    let model: LayerTreeModel | null = null;
+    let model: LayerMentionTreeModel | null = null;
     return {
       search: (query, limit) => {
-        if (!model || query === '') model = buildLayerTreeModel(editor.graph, editor.state.currentPageId);
+        if (!model || query === '') model = buildLayerMentionTreeModel(editor.graph, editor.state.currentPageId);
         return searchLayerModel(model, query, limit);
       },
       onSelect: (id) => editor.graph.getNode(id) !== undefined && add.current(id),

@@ -82,7 +82,9 @@ impl HarnessHostRuntime {
                     user_id: running_user_id,
                     bridge,
                 } if running_user_id == user_id && !bridge.is_terminal() => Some(bridge.clone()),
-                RuntimeState::Vacant | RuntimeState::Running { .. } => None,
+                RuntimeState::Vacant | RuntimeState::Retiring(_) | RuntimeState::Running { .. } => {
+                    None
+                }
                 // `Starting` is not known-absent. Archive must leave the
                 // workspace intact until that bounded lifecycle settles.
                 RuntimeState::Starting => {
@@ -109,7 +111,8 @@ impl HarnessHostRuntime {
     }
 
     /// Known ready attachments for this user, including quarantined bindings.
-    /// `Vacant` is authoritative absence; `Starting` is unknown and reads as an error.
+    /// `Vacant` and `Retiring` (proven zero-session) are authoritative absence;
+    /// `Starting` is unknown and reads as an error.
     pub fn physical_session_ids(&self, user_id: &str) -> Result<Vec<String>, ServiceError> {
         match self.state.lock() {
             Ok(state) => match &*state {
@@ -117,7 +120,9 @@ impl HarnessHostRuntime {
                     user_id: running_user_id,
                     bridge,
                 } if running_user_id == user_id => Ok(bridge.physical_session_ids()),
-                RuntimeState::Vacant | RuntimeState::Running { .. } => Ok(Vec::new()),
+                RuntimeState::Vacant | RuntimeState::Retiring(_) | RuntimeState::Running { .. } => {
+                    Ok(Vec::new())
+                }
                 RuntimeState::Starting => Err(ServiceError::new(
                     "harness_starting",
                     "Coding agents are still starting. Try again shortly.",
@@ -134,9 +139,10 @@ impl HarnessHostRuntime {
 
     /// Session identities admitted by the current Host process for this user.
     ///
-    /// `Vacant` is authoritative absence. `Starting` is not: publishing an empty
-    /// result while the next epoch is still attaching would make a live agent
-    /// flicker to stopped, so readers retry instead and keep their last value.
+    /// `Vacant` and `Retiring` (proven zero-session) are authoritative absence.
+    /// `Starting` is not: publishing an empty result while the next epoch is still
+    /// attaching would make a live agent flicker to stopped, so readers retry instead
+    /// and keep their last value.
     pub fn current_session_ids(&self, user_id: &str) -> Result<Vec<String>, ServiceError> {
         match self.state.lock() {
             Ok(state) => match &*state {
@@ -144,7 +150,9 @@ impl HarnessHostRuntime {
                     user_id: running_user_id,
                     bridge,
                 } if running_user_id == user_id => Ok(bridge.current_session_ids()),
-                RuntimeState::Vacant | RuntimeState::Running { .. } => Ok(Vec::new()),
+                RuntimeState::Vacant | RuntimeState::Retiring(_) | RuntimeState::Running { .. } => {
+                    Ok(Vec::new())
+                }
                 RuntimeState::Starting => Err(ServiceError::new(
                     "harness_starting",
                     "Coding agents are still starting. Try again shortly.",

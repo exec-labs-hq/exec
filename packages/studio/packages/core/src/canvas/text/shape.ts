@@ -9,7 +9,7 @@ import {
 import type { SceneGraph, SceneNode } from '@exec-studio/scene-graph'
 
 import { buildParagraph, textVerticalOffset } from '#core/canvas/text'
-import { getCanvasKit } from '#core/canvaskit'
+import { acquireHeadlessExportLease, getCanvasKit } from '#core/canvaskit'
 import { transformTextCase } from '#core/text/case'
 import { fontManager, weightToStyle } from '#core/text/fonts'
 import { glyphOutlineSourceSync, type GlyphOutlineSource } from '#core/text/opentype'
@@ -163,8 +163,8 @@ function needsShaping(graph: SceneGraph): boolean {
 }
 
 /**
- * Run a `.fig` or Figma clipboard write with text shaping. Unless the attached font provider
- * belongs to this CanvasKit, the loaded fonts are registered in one that lives for this write only.
+ * Run a `.fig` or Figma clipboard write with text shaping using an isolated font provider
+ * scoped to this write so concurrent exports and active renderers never share lifetime state.
  */
 export async function withFigExportRuntime<T>(
   graph: SceneGraph,
@@ -172,16 +172,16 @@ export async function withFigExportRuntime<T>(
   write: (runtime: FigNodeChangeExportRuntime) => Promise<T>
 ): Promise<T> {
   if (!needsShaping(graph)) return write(EMPTY_EXPORT_RUNTIME)
-  const canvasKit = ck ?? (await getCanvasKit())
-  const reusable = fontManager.providerFor(canvasKit)
-  const provider = reusable ?? canvasKit.TypefaceFontProvider.Make()
-  if (!reusable) fontManager.attachProvider(canvasKit, provider)
+  const releaseExportLease = acquireHeadlessExportLease()
   try {
-    return await write({ shapeText: (node) => shapeText(canvasKit, provider, node) })
-  } finally {
-    if (!reusable) {
-      fontManager.detachProvider(provider)
-      provider.delete()
+    const canvasKit = ck ?? (await getCanvasKit())
+    const scoped = fontManager.createScopedProvider(canvasKit)
+    try {
+      return await write({ shapeText: (node) => shapeText(canvasKit, scoped.provider, node) })
+    } finally {
+      scoped.dispose()
     }
+  } finally {
+    releaseExportLease()
   }
 }

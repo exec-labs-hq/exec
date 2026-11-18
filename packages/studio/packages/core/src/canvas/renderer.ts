@@ -80,6 +80,7 @@ import type { PresenceCursor, RenderOverlays, RulerTheme } from './renderer/type
 export class SkiaRenderer {
   ck: CanvasKit
   surface: Surface
+  glCanvas: HTMLCanvasElement | OffscreenCanvas | null = null
   declare fillPaint: Paint
   diamondGradientEffect: RuntimeEffect | null = null
   pixelGridEffect: RuntimeEffect | null = null
@@ -488,6 +489,7 @@ export class SkiaRenderer {
   constructor(ck: CanvasKit, surface: Surface, gl?: WebGL2RenderingContext | null) {
     this.ck = ck
     this.surface = surface
+    this.glCanvas = gl?.canvas ?? null
     this.profiler = new RenderProfiler(ck, gl ?? null)
     initializeRendererPaints(this)
   }
@@ -520,10 +522,12 @@ export class SkiaRenderer {
     return RendererFonts.prepareForExport(this, graph, pageId, nodeIds)
   }
 
-  replaceSurface(surface: Surface): void {
+  replaceSurface(surface: Surface, gl?: WebGL2RenderingContext | null): void {
     this.tiledScene.destroy()
-    this.surface.delete()
+    if (!this.surfaceReleased) this.surface.delete()
     this.surface = surface
+    this.glCanvas = gl?.canvas ?? null
+    this.surfaceReleased = false
     this.sceneBackingAllocationFailed = false
     this.invalidateScenePicture()
   }
@@ -534,6 +538,14 @@ export class SkiaRenderer {
 
   invalidateAllPictures(): void {
     RendererState.invalidateAllPictures(this)
+  }
+
+  releaseInactiveBacking(): void {
+    RendererState.releaseInactiveBacking(this)
+  }
+
+  releaseSurfaceBacking(): void {
+    RendererState.releaseSurfaceBacking(this)
   }
 
   /** Drops `nodeId`'s cached drawing; `changedKeys`, when known, lets text keep its glyph coverage. */
@@ -635,20 +647,18 @@ export class SkiaRenderer {
     viewportHeight: number,
     showRulers = true,
     layer: RenderPipeline.RenderLayer = 'full',
-    interactive = false
+    interactive = false,
+    dpr?: number
   ): void {
-    const dpr = IS_BROWSER ? window.devicePixelRatio || 1 : 1
+    if (this.destroyed || this.surfaceReleased) return
+    const ownerView =
+      this.glCanvas && 'ownerDocument' in this.glCanvas
+        ? this.glCanvas.ownerDocument?.defaultView
+        : null
+    const resolvedDpr =
+      dpr ?? (ownerView ? ownerView.devicePixelRatio || 1 : IS_BROWSER ? window.devicePixelRatio || 1 : 1)
     RenderPipeline.renderFromEditorState(
-      this,
-      state,
-      graph,
-      textEditor,
-      viewportWidth,
-      viewportHeight,
-      showRulers,
-      dpr,
-      layer,
-      interactive
+      this, state, graph, textEditor, viewportWidth, viewportHeight, showRulers, resolvedDpr, layer, interactive
     )
   }
 
@@ -659,6 +669,7 @@ export class SkiaRenderer {
     sceneVersion = -1,
     layer: RenderPipeline.RenderLayer = 'full'
   ): void {
+    if (this.destroyed || this.surfaceReleased) return
     RenderPipeline.render(this, graph, selectedIds, overlays, sceneVersion, layer)
   }
 
@@ -707,60 +718,24 @@ export class SkiaRenderer {
     return RenderText.buildParagraph(this, node, color, opts)
   }
 
-  resolveFillColorInfo(
-    fill: Fill,
-    fillIndex: number,
-    node: SceneNode,
-    graph: SceneGraph
-  ): ResolvedRenderColor {
-    return RenderColors.resolveFillColorInfo(
-      fill,
-      fillIndex,
-      node,
-      graph,
-      this.presentationColorSpace
-    )
+  resolveFillColorInfo(fill: Fill, fillIndex: number, node: SceneNode, graph: SceneGraph): ResolvedRenderColor {
+    return RenderColors.resolveFillColorInfo(fill, fillIndex, node, graph, this.presentationColorSpace)
   }
 
   resolveFillColor(fill: Fill, fillIndex: number, node: SceneNode, graph: SceneGraph): Color {
     return RenderColors.resolveFillColor(fill, fillIndex, node, graph, this.presentationColorSpace)
   }
 
-  resolveStrokeColorInfo(
-    stroke: Stroke,
-    strokeIndex: number,
-    node: SceneNode,
-    graph: SceneGraph
-  ): ResolvedRenderColor {
-    return RenderColors.resolveStrokeColorInfo(
-      stroke,
-      strokeIndex,
-      node,
-      graph,
-      this.presentationColorSpace
-    )
+  resolveStrokeColorInfo(stroke: Stroke, strokeIndex: number, node: SceneNode, graph: SceneGraph): ResolvedRenderColor {
+    return RenderColors.resolveStrokeColorInfo(stroke, strokeIndex, node, graph, this.presentationColorSpace)
   }
 
-  resolveStrokeColor(
-    stroke: Stroke,
-    strokeIndex: number,
-    node: SceneNode,
-    graph: SceneGraph
-  ): Color {
-    return RenderColors.resolveStrokeColor(
-      stroke,
-      strokeIndex,
-      node,
-      graph,
-      this.presentationColorSpace
-    )
+  resolveStrokeColor(stroke: Stroke, strokeIndex: number, node: SceneNode, graph: SceneGraph): Color {
+    return RenderColors.resolveStrokeColor(stroke, strokeIndex, node, graph, this.presentationColorSpace)
   }
 
   screenToCanvas(sx: number, sy: number): Vector {
-    return {
-      x: (sx - this.panX) / this.zoom,
-      y: (sy - this.panY) / this.zoom
-    }
+    return { x: (sx - this.panX) / this.zoom, y: (sy - this.panY) / this.zoom }
   }
 
   /**
@@ -800,6 +775,7 @@ export class SkiaRenderer {
     }
   }
 
+  surfaceReleased = false
   destroyed: boolean = false
 
   destroy(): void {

@@ -17,6 +17,35 @@ import { MarkdownPreview } from '../MarkdownPreview.js';
 const render = (content: string): string =>
   renderToStaticMarkup(createElement(MarkdownPreview, { content }));
 
+async function primeLazyBlocks(): Promise<void> {
+  render('```mermaid\nflowchart LR\n  A --> B\n```\n\n$x$\n');
+  await Promise.all([
+    import('../components/MarkdownDiagramImpl.js'),
+    import('../components/MarkdownMathImpl.js'),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+test('cold Mermaid and math blocks render geometry-stable fallbacks before lazy chunks prime', () => {
+  const html = render([
+    'Inline $x_1$ and $\\ce{H2O}$.',
+    '',
+    '$$E = mc^2$$',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A --> B',
+    '```',
+    '',
+  ].join('\n'));
+
+  assert.match(html, /class="exec-doc-math-inline" data-math-kind="math"[^>]*aria-label="x_1"><code>x_1<\/code><\/span>/);
+  assert.match(html, /class="exec-doc-math-inline" data-math-kind="chem"[^>]*><code>\\ce\{H2O\}<\/code><\/span>/);
+  assert.match(html, /class="exec-doc-math-block" data-math-kind="math"[^>]*><code>E = mc\^2<\/code><\/div>/);
+  assert.match(html, /<figure class="exec-doc-diagram cm-mermaid-widget[^"]*" aria-label="Diagram" aria-busy="true">/);
+  assert.match(html, /Loading diagram/);
+});
+
 test('a GFM table renders as a table, with the delimiter row read and dropped', () => {
   const html = render([
     '| Position | Model | Resolved |',
@@ -163,7 +192,8 @@ test('a headless outline includes headings beyond the editor initial parse viewp
     ['s1', 's1/s1', 's1/s2', 's1/s2/s1']);
 });
 
-test('a fenced mermaid block renders synchronously through Pele without a placeholder', () => {
+test('a fenced mermaid block renders synchronously through Pele without a placeholder', async () => {
+  await primeLazyBlocks();
   const html = render([
     '# Architecture',
     '',
@@ -180,7 +210,8 @@ test('a fenced mermaid block renders synchronously through Pele without a placeh
   assert.ok(!html.includes('Drawing…'), 'synchronous Pele rendering never flashes a placeholder');
 });
 
-test('an invalid mermaid block renders its parse error as escaped text, never markup', () => {
+test('an invalid mermaid block renders its parse error as escaped text, never markup', async () => {
+  await primeLazyBlocks();
   const html = render([
     '```mermaid',
     'flowchart TD',
@@ -196,7 +227,8 @@ test('an invalid mermaid block renders its parse error as escaped text, never ma
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });
 
-test('inline and block mathematical formulas render via KaTeX without corrupting subscripts', () => {
+test('inline and block mathematical formulas render via KaTeX without corrupting subscripts', async () => {
+  await primeLazyBlocks();
   const html = render([
     'Inline $x_1 + x_2 = y_n$ and \\(a^2 + b^2 = c^2\\) while prices $100 and $200 stay text.',
     '',
@@ -217,7 +249,8 @@ test('inline and block mathematical formulas render via KaTeX without corrupting
   assert.match(html, /\$100 and \$200 stay text/, 'currency values are never misparsed as math');
 });
 
-test('chemical formulas and equations render via mhchem across inline, block, and fenced syntax', () => {
+test('chemical formulas and equations render via mhchem across inline, block, and fenced syntax', async () => {
+  await primeLazyBlocks();
   const html = render([
     'Combustion of methane: $\\ce{CH4 + 2O2 -> CO2 + 2H2O}$ and standalone \\ce{H2SO4} with \\pu{123 kJ/mol}.',
     '',

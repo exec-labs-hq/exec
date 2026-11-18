@@ -93,6 +93,7 @@ impl Effects for Fake {
                 images: vec![Image {
                     media_type: "image/png".into(),
                     b64: String::new(),
+                    raw: None,
                 }],
                 cost_usd: cost,
                 status: None,

@@ -4,7 +4,6 @@ import {
   type NavigationGuardValue,
 } from "../../../components/navigation-guard/public.js";
 import type { StudioWorkspaceProviderProps } from "../model/contracts.js";
-import { installStudioFontLoader } from "../runtime/font-loader.js";
 import { createMediaHydration } from "../runtime/media-hydration.js";
 import { createProjectSession } from "../runtime/project-session.js";
 import { StudioAccountContext } from "../runtime/account-context.js";
@@ -12,6 +11,40 @@ import { StudioWorkspaceContext } from "../runtime/workspace-context.js";
 import { createWorkspaceOwner } from "../runtime/workspace-owner.js";
 import { CanvasDraftCloseDialog } from "./CanvasDiscardDialog.js";
 import { CanvasRecoveryNotice } from "./CanvasRecoveryNotice.js";
+
+function createLazyFontInstaller() {
+  let activeIsCurrent: (() => boolean) | null = null;
+  let uninstallLoaded: (() => void) | null = null;
+  let loading: Promise<void> | null = null;
+  let token = 0;
+
+  return {
+    install(isCurrent: () => boolean): () => void {
+      const mine = ++token;
+      activeIsCurrent = isCurrent;
+      return () => {
+        if (mine !== token) return;
+        token += 1;
+        activeIsCurrent = null;
+        uninstallLoaded?.();
+        uninstallLoaded = null;
+      };
+    },
+    async activate(): Promise<void> {
+      if (!activeIsCurrent || uninstallLoaded) return;
+      loading ??= import("../runtime/font-loader.js")
+        .then((mod) => {
+          if (activeIsCurrent && !uninstallLoaded) {
+            uninstallLoaded = mod.installStudioFontLoader(activeIsCurrent);
+          }
+        })
+        .finally(() => {
+          loading = null;
+        });
+      await loading;
+    },
+  };
+}
 
 /**
  * Mounted above switched pane content. The owner is keyed by account only:
@@ -24,13 +57,17 @@ export function StudioWorkspaceProvider(props: StudioWorkspaceProviderProps) {
   const { owner, media } = useMemo(() => {
     const accountKey = props.accountKey;
     const media = createMediaHydration();
+    const fonts = createLazyFontInstaller();
     const owner = createWorkspaceOwner({
       lifetimeKey: latest.current.lifetimeKey,
       createSession: (tab, onTabChange) =>
-        createProjectSession(tab, onTabChange, { media: { media, accountKey } }),
+        createProjectSession(tab, onTabChange, {
+          media: { media, accountKey },
+          beforeReplica: fonts.activate,
+        }),
       getTabs: () => latest.current.tabs,
       onTabChange: (change) => latest.current.onTabChange(change),
-      installFonts: installStudioFontLoader,
+      installFonts: fonts.install,
     });
     return { owner, media };
   }, [props.accountKey]);

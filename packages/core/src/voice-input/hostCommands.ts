@@ -20,7 +20,10 @@ export interface CommandPorts {
  * microphone shut with no call, and so no pill, left to unmute it.
  */
 function startUnmutedWhenIdle(state: VoiceHostState): void {
-  if (!state.pttHeld && !state.handsfreeLocked && state.liveCallUp === false) state.voiceMuted = false;
+  if (!state.pttHeld && !state.handsfreeLocked && state.liveCallUp === false) {
+    state.voiceMuted = false;
+    state.voiceSession?.setMuted?.(false);
+  }
 }
 
 export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, message: HostToVoiceInput, ops: CommandPorts): void {
@@ -127,7 +130,9 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
     case 'set_voice_muted':
       ops.talkKeys.reset();
       state.voiceMuted = message.muted;
+      state.voiceSession?.setMuted?.(state.voiceMuted);
       if (state.voiceMuted) {
+        state.voiceSession?.discardPending();
         state.voiceSession?.bargeIn();
         state.liveInput?.bargeIn();
       }

@@ -9,11 +9,15 @@
 //! connects the worker threads exactly as before.
 
 mod aec;
+mod capture_park;
+mod capture_pump;
 pub mod cli;
+mod control_in;
 pub mod daemon;
 mod decode;
 mod detect;
 mod duplex;
+mod echo_accumulator;
 mod loopback_clock;
 mod output;
 mod output_pump;

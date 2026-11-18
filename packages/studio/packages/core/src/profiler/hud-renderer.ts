@@ -74,7 +74,12 @@ export class HudRenderer {
     this.budgetLinePaint.setStrokeWidth(1)
     this.budgetLinePaint.setColor(ck.Color4f(1, 1, 1, 0.3))
     this.budgetLinePaint.setAntiAlias(true)
-    this.budgetLinePaint.setPathEffect(ck.PathEffect.MakeDash([3, 3], 0))
+    const budgetDash = ck.PathEffect.MakeDash([3, 3], 0)
+    try {
+      this.budgetLinePaint.setPathEffect(budgetDash)
+    } finally {
+      budgetDash?.delete()
+    }
 
     this.graphBgPaint = new ck.Paint()
     this.graphBgPaint.setStyle(ck.PaintStyle.Fill)

@@ -13,24 +13,28 @@ type GatewayConfig struct {
 	Registry *Registry
 	Policy   Policy
 	Ledger   Ledger
-	// Idempotency records keyed decisions for replay. Optional: without it,
-	// DecideOnce refuses rather than silently buying twice.
+	// Idempotency records keyed decisions for replay; without it DecideOnce refuses.
 	Idempotency IdempotencyStore
+	// MediaBlobs stores generated image bytes outside the idempotency record; ReadOnlyMediaBlobs
+	// replays stored manifests while recording new purchases inline during rollouts or rollbacks.
+	MediaBlobs         MediaBlobStore
+	ReadOnlyMediaBlobs bool
 	// Limits bound each user's calls; the zero value is unlimited.
 	Limits Limits
 	Logger *slog.Logger
 }
 
-// Gateway is the single entry point for inference, for HTTP handlers and
-// in-process callers alike. It is safe for concurrent use.
+// Gateway is the single concurrent-safe entry point for inference across HTTP and in-process callers.
 type Gateway struct {
-	registry *Registry
-	policy   Policy
-	ledger   Ledger
-	idem     IdempotencyStore
-	limits   Limits
-	logger   *slog.Logger
-	now      func() time.Time
+	registry      *Registry
+	policy        Policy
+	ledger        Ledger
+	idem          IdempotencyStore
+	blobs         MediaBlobStore
+	readOnlyBlobs bool
+	limits        Limits
+	logger        *slog.Logger
+	now           func() time.Time
 	// stopping is canceled by Stop; every call's context follows it.
 	stopping context.Context
 	stop     context.CancelFunc
@@ -53,14 +57,14 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 	}
 	stopping, stop := context.WithCancel(context.Background())
 	return &Gateway{
-		registry: config.Registry, policy: config.Policy, ledger: config.Ledger, idem: config.Idempotency, limits: config.Limits,
+		registry: config.Registry, policy: config.Policy, ledger: config.Ledger, idem: config.Idempotency,
+		blobs: config.MediaBlobs, readOnlyBlobs: config.ReadOnlyMediaBlobs, limits: config.Limits,
 		logger: logger, now: time.Now, stopping: stopping, stop: stop,
 	}, nil
 }
 
-// Stop cancels every call in flight and refuses new ones, for shutdown. Each
-// canceled call still settles its ledger entry, as canceled with an unknown
-// cost, so a restart never leaves usage pending.
+// Stop cancels every call in flight and refuses new ones, for shutdown. Canceled calls still
+// settle their ledger entry with unknown cost so a restart never leaves usage pending.
 func (g *Gateway) Stop() { g.stop() }
 
 // Aliases returns the alias table so clients can offer stable model names.

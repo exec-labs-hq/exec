@@ -35,9 +35,24 @@ where
     F: Fn() -> Fut,
     Fut: Future<Output = Result<(), ServiceError>>,
 {
+    dispatch_file_call_with_owner(retained, (), op, args, before_effect).await
+}
+
+pub(super) async fn dispatch_file_call_with_owner<O, F, Fut>(
+    retained: RetainedFileCall,
+    extra_owner: O,
+    op: &str,
+    args: Value,
+    before_effect: F,
+) -> Result<Value, ServiceError>
+where
+    O: Send + 'static,
+    F: Fn() -> Fut,
+    Fut: Future<Output = Result<(), ServiceError>>,
+{
     before_effect().await?;
     retained.operation.check()?;
-    let owner = retained.operation.retain_work()?;
+    let owner = (retained.operation.retain_work()?, extra_owner);
     let operation = retained.operation.clone();
     let call = OwnedHostCall {
         project: retained.project,
