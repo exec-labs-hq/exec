@@ -587,8 +587,21 @@
         "get_repository_defaults",
         "git_file_base",
         "git_file_head",
+        "git_pr_action",
+        "git_pr_advanced_action",
+        "git_pr_check_log",
+        "git_pr_file_patch",
+        "git_pr_list",
+        "git_pr_page",
+        "git_pr_snapshot",
         "git_review_status",
         "git_status",
+        "git_workspace_action",
+        "git_workspace_commit_diff",
+        "git_workspace_compare",
+        "git_workspace_diff",
+        "git_workspace_history",
+        "git_workspace_snapshot",
         "harness_artifact_open_local",
         "harness_artifact_read_range",
         "harness_artifact_save_copy",
@@ -877,6 +890,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "dd272ed87910d26316df755f220c2a89bdd219ff554fcd521f874ad7c336c496",
-  "x-protocol-version": 3710332632
+  "x-protocol-hash": "71bc3b8a2ccdefe64c4e25172a5e30b9d19c176c0d0cc16ed8be8c91130151df",
+  "x-protocol-version": 1908161418
 }

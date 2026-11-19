@@ -23,7 +23,6 @@ export type {
   DocumentWriteRuntimeActionsPort,
   DocumentWriteRuntimeTabsPort,
 } from './documents/hooks/useDocumentWriteRuntime.js';
-export { useWorkspaceGitChanges } from './changes/useWorkspaceGitChanges.js';
 export { useOpenWorkspaceDiff } from './diffs/useOpenWorkspaceDiff.js';
 export { useOpenUnsavedWorkspaceChange } from './diffs/useOpenUnsavedWorkspaceChange.js';
 export { useWorkspaceDiffTabHydration } from './diffs/useWorkspaceDiffTabHydration.js';

@@ -1,79 +1,122 @@
-import type { ReactNode } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-
-import { FolderGlyph } from '../../../components/icons/index.js';
-import { visibleGitStatus } from '../changes/model/visible-git-status.js';
-import {
-  fileIconName,
-  folderIconName,
-  iconUrl,
-  type IconManifest,
-} from '../files/model/material-icons.js';
+import { useState } from 'react';
+import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
+import { RepoGlyph } from '../../../components/icons/index.js';
 import { WorkspaceReviewSection } from '../../../features/reviews/public.js';
-import type { WorkspaceFileMenuTarget } from '../files/components/WorkspaceFileContextMenu.js';
-import { WorkspaceChangesActionBar } from '../changes/components/WorkspaceChangesActionBar.js';
-import { WorkspaceChangesFileList } from '../changes/components/WorkspaceChangesFileList.js';
-import {
-  buildWorkspaceChangesTree,
-  visibleWorkspaceChanges,
-  type VisibleWorkspaceChange,
-} from '../changes/model/visible-changes.js';
-import { WorkspaceFileBadge } from '../files/components/WorkspaceFileBadge.js';
-import type { WorkspaceEntryActions } from '../files/useWorkspaceEntryActions.js';
-import type { WorkspaceFileTree } from '../files/useWorkspaceFileTree.js';
-import type { WorkspaceGitChanges } from '../changes/useWorkspaceGitChanges.js';
+import { SourceControlPanel } from '../source-control/public.js';
 import type { RightPanelProps } from './model.js';
 
-interface WorkspaceRightPanelChangesProps extends Pick<RightPanelProps,
-  'onOpenChange' | 'onOpenUnsavedChange' | 'onOpenWorkspacePath' | 'onRequestReview' | 'repository' | 'rootPath'
-  | 'thread' | 'unsavedChanges'
-> {
-  collapsedChangeFolders: Record<string, boolean>;
-  entryActions: WorkspaceEntryActions;
-  fileTree: WorkspaceFileTree<IconManifest>;
-  gitChanges: WorkspaceGitChanges;
-  rootLabel: string;
-  sectionCollapsed: boolean;
-  tabIsChanges: boolean;
-  toggleChangeFolder: (folder: string) => void;
-  toggleSection: () => void;
-}
+type WorkspaceRightPanelChangesProps = Pick<
+  RightPanelProps,
+  | 'onOpenChange'
+  | 'onOpenUnsavedChange'
+  | 'onOpenWorkspacePath'
+  | 'onRequestReview'
+  | 'onWorkspaceFilesChanged'
+  | 'changesVersion'
+  | 'repository'
+  | 'rootPath'
+  | 'thread'
+  | 'unsavedChanges'
+>;
 
-/** The changed files, the newest review of them, and the Review and pull request actions. */
+/** Editor buffers stay visible and protected beside the native Git workspace. */
 export function WorkspaceRightPanelChanges({
-  collapsedChangeFolders, entryActions, fileTree, gitChanges, onOpenChange,
-  onOpenUnsavedChange, onOpenWorkspacePath, onRequestReview, repository, rootLabel, rootPath,
-  sectionCollapsed, tabIsChanges, thread, toggleChangeFolder, toggleSection, unsavedChanges,
+  onOpenChange,
+  onOpenUnsavedChange,
+  onOpenWorkspacePath,
+  onRequestReview,
+  onWorkspaceFilesChanged,
+  changesVersion,
+  repository,
+  rootPath,
+  thread,
+  unsavedChanges,
 }: WorkspaceRightPanelChangesProps): React.JSX.Element {
-  const { changes, changesError, changesLoading, refreshGitChanges } = gitChanges;
-
-  const visibleChanges = tabIsChanges ? visibleWorkspaceChanges(unsavedChanges, changes) : [];
-  const openVisibleChange = (change: VisibleWorkspaceChange): void => {
-    if (change.source === 'unsaved') { onOpenUnsavedChange(change.change); return; }
-    onOpenChange(change.change);
+  const [navigationError, setNavigationError] = useState<string | null>(null);
+  const openPath = (path: string): void => {
+    setNavigationError(null);
+    void onOpenWorkspacePath(path)
+      .then((opened) => {
+        if (!opened)
+          setNavigationError(
+            'This file is not available in the current worktree.',
+          );
+      })
+      .catch(() =>
+        setNavigationError(
+          "Couldn't open this file. Try opening it from All files.",
+        ),
+      );
   };
-  const rootMenuTarget: WorkspaceFileMenuTarget | null = rootPath
-    ? { name: rootLabel, path: rootPath, kind: 'folder', isRoot: true, x: 0, y: 0 } : null;
-  const renderFolderIcon = (name: string, expanded: boolean): ReactNode => fileTree.icons ? (
-    <img src={iconUrl(folderIconName(fileTree.icons, name, expanded))} alt="" className="h-4 w-4 shrink-0" loading="lazy" decoding="async" />
-  ) : <Icon icon={FolderGlyph} size="xsm" color="inherit" />;
-  const renderFileIcon = (name: string): ReactNode => fileTree.icons ? (
-    <img src={iconUrl(fileIconName(fileTree.icons, name))} alt="" className="h-4 w-4" loading="lazy" decoding="async" />
-  ) : <WorkspaceFileBadge />;
-
-  return <div className="flex min-h-0 flex-1 flex-col">
-    <WorkspaceChangesFileList rootPath={rootPath} rootLabel={rootLabel}
-      tree={buildWorkspaceChangesTree(visibleChanges)} loading={changesLoading} error={changesError}
-      sectionCollapsed={sectionCollapsed}
-      onToggleSection={toggleSection}
-      onRootContextMenu={rootMenuTarget ? (event) => entryActions.openFileMenu(event, rootMenuTarget) : undefined}
-      onRootKeyDown={rootMenuTarget ? (event) => entryActions.openFileMenuFromKeyboard(event, rootMenuTarget) : undefined} onRefresh={refreshGitChanges}
-      isFolderCollapsed={(folder) => collapsedChangeFolders[folder] ?? false}
-      onToggleFolder={toggleChangeFolder}
-      onOpenChange={openVisibleChange}
-      renderFolderIcon={renderFolderIcon} renderFileIcon={renderFileIcon} visibleStatus={visibleGitStatus} />
-    <WorkspaceReviewSection repositoryId={repository?.id ?? null} threadId={thread?.id ?? null}
-      onOpenPath={onOpenWorkspacePath} />
-    <WorkspaceChangesActionBar onReview={onRequestReview} />
-  </div>;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-sidebar text-foreground">
+      {navigationError && (
+        <div className="shrink-0 px-3 pt-2">
+          <ErrorNotice
+            title="Couldn't open file"
+            description={navigationError}
+            onDismiss={() => setNavigationError(null)}
+          />
+        </div>
+      )}
+      {unsavedChanges.length > 0 && (
+        <section
+          aria-label="Unsaved editor changes"
+          className="shrink-0 border-b border-border/60 px-3 py-2"
+        >
+          <div className="flex items-center gap-1.5 text-xs text-warning">
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+            <h3 className="font-medium">Unsaved in editor</h3>
+            <span className="tabular-nums text-muted-foreground">· {unsavedChanges.length}</span>
+          </div>
+          <p className="mt-0.5 type-micro text-muted-foreground">
+            Save these files before staging or updating files on disk.
+          </p>
+          <div className="quiet-scrollbar mt-1 flex max-h-20 flex-col overflow-y-auto">
+            {unsavedChanges.map((change) => {
+              const name = change.path.split('/').at(-1) ?? change.path;
+              return (
+                <button
+                  key={change.tabId}
+                  type="button"
+                  className="flex h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-1.5 text-left text-xs text-foreground/90 outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:underline"
+                  title={change.path}
+                  onClick={() => onOpenUnsavedChange(change)}
+                >
+                  <span className="min-w-0 truncate">{name}</span>
+                  <span className="min-w-0 truncate type-micro text-muted-foreground">{change.path}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {rootPath ? (
+        <SourceControlPanel
+          rootPath={rootPath}
+          onOpenChange={onOpenChange}
+          onReview={onRequestReview}
+          onChanged={() => onWorkspaceFilesChanged?.()}
+          onOpenPath={openPath}
+          unsavedPaths={unsavedChanges.map((change) => change.path)}
+          refreshSignal={changesVersion}
+        />
+      ) : (
+        <div className="flex flex-1 flex-col justify-center px-3 py-6">
+          <EmptyStateCard
+            variant="compact"
+            icon={RepoGlyph}
+            title="No project open"
+            description="Open a project to use source control."
+          />
+        </div>
+      )}
+      <WorkspaceReviewSection
+        repositoryId={repository?.id ?? null}
+        threadId={thread?.id ?? null}
+        onOpenPath={onOpenWorkspacePath}
+      />
+    </div>
+  );
 }

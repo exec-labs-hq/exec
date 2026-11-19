@@ -39,6 +39,16 @@ pub const FINITE_GIT: OperationPolicy = OperationPolicy {
     cleanup_timeout: Duration::from_secs(5),
 };
 
+/// Local Git mutations and remote sync (`push`, `pull`, `fetch`, `commit` with
+/// hooks) emit no output while Git or a hook works, so inactivity matches the
+/// 30s command ceiling inside the 32s workspace deadline and 45s IPC watchdog.
+pub const FINITE_GIT_MUTATION: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(30),
+    hard_timeout: Duration::from_secs(30),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
 pub const WORKTREE: OperationPolicy = OperationPolicy {
     inactivity_timeout: Duration::from_secs(60),
     hard_timeout: Duration::from_secs(5 * 60),

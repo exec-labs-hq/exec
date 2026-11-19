@@ -1,0 +1,33 @@
+import type { PullRequestCapabilities } from '../../../../platform/tauri/git/pull-request-types.js';
+export const noProviderCapabilities: PullRequestCapabilities = {
+  comments: false,
+  threads: false,
+  reviews: false,
+  checks: false,
+  files: false,
+  edit: false,
+  lifecycle: false,
+  merge: false,
+  draft: false,
+  advanced: false,
+  approve: false,
+  requestChanges: false,
+  inlineComment: false,
+  resolveThread: false,
+};
+export const githubCapabilities: PullRequestCapabilities = {
+  comments: true,
+  threads: true,
+  reviews: true,
+  checks: true,
+  files: true,
+  edit: true,
+  lifecycle: true,
+  merge: true,
+  draft: true,
+  advanced: true,
+  approve: true,
+  requestChanges: true,
+  inlineComment: true,
+  resolveThread: true,
+};
