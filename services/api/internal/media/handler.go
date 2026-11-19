@@ -22,13 +22,27 @@ func (h *Handler) Models(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, r, http.StatusUnauthorized, "unauthorized", "Authentication is required.", false)
 		return
 	}
-	if kind := r.URL.Query().Get("kind"); kind != "" && kind != "image" {
-		fail(w, r, &inference.Error{Kind: inference.KindInvalidRequest})
-		return
+	rawKind := strings.TrimSpace(r.URL.Query().Get("kind"))
+	kind := inference.MediaKindImage
+	if rawKind != "" {
+		kind = inference.MediaKind(rawKind)
+		if !kind.Valid() {
+			fail(w, r, &inference.Error{Kind: inference.KindInvalidRequest})
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	result, err := h.Service.Models(ctx)
+	if kind == inference.MediaKindImage {
+		result, err := h.Service.Models(ctx)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	result, err := h.Service.MediaModels(ctx, kind)
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -70,10 +84,14 @@ func (h *Handler) Images(w http.ResponseWriter, r *http.Request) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeWithLimit(w, r, dst, requestBytes)
+}
+
+func decodeWithLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		return &inference.Error{Kind: inference.KindInvalidRequest}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, requestBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {

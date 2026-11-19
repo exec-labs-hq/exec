@@ -91,6 +91,8 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 	if d.Media != nil {
 		r.With(d.Authenticate).Get("/v1/media/models", d.Media.Models)
 		r.With(d.Authenticate).Post("/v1/media/images", d.Media.Images)
+		r.With(d.Authenticate).Post("/v1/media/audio", d.Media.Audio)
+		r.With(d.Authenticate).Post("/v1/media/transcribe", d.Media.Transcribe)
 	}
 	return r
 }

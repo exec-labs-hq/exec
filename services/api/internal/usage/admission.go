@@ -50,7 +50,7 @@ func admit(ctx context.Context, tx pgx.Tx, entry inference.LedgerEntry) error {
 			min(created_at) FILTER (WHERE created_at > $2::timestamptz - interval '1 minute'),
 			COALESCE(sum(CASE WHEN status = 'pending' THEN COALESCE(reserved_cost_usd, 0) ELSE COALESCE(cost_usd, 0) END), 0)::text
 		FROM inference_requests
-		WHERE user_id = $1 AND capability IN ('completion', 'decision', 'image')
+		WHERE user_id = $1 AND capability IN ('completion', 'decision', 'image', 'music', 'voice', 'sfx', 'transcribe')
 			AND created_at > $2::timestamptz - interval '24 hours'`,
 		entry.Owner.UserID, now).Scan(&inFlight, &lastMinute, &oldestInMinute, &exposure); err != nil {
 		return err
