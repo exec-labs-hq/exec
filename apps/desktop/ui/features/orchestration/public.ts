@@ -52,6 +52,7 @@ export { orchestrationThreadSessions, orchestrationThreadSessionSeen } from './a
 export type { SessionCounts, SessionRow, SessionStatus, ThreadSessions } from './model/sessions.js';
 export {
   orchestrationDeleteSkill,
+  orchestrationGetSkill,
   orchestrationInstallSkills,
   orchestrationListAllSkills,
   orchestrationListSkillFiles,
@@ -81,6 +82,7 @@ export type {
   SkillInput,
   SkillInstallation,
 } from './model/contracts.js';
+export type { SkillSummary } from './model/skillSummary.js';
 export {
   orchestrationRunTree,
   orchestrationTreeContext,

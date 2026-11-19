@@ -89,6 +89,8 @@ pub struct HarnessThreadRestore {
 pub enum RuntimeState {
     Vacant,
     Starting,
+    /// Idle teardown of a host proven to own zero work or sessions.
+    Retiring(Arc<HarnessHostBridge>),
     Running {
         user_id: String,
         bridge: Arc<HarnessHostBridge>,
@@ -177,6 +179,8 @@ pub struct HarnessHostRuntime {
     /// a close.
     pub retired_scoped_sessions: Arc<Mutex<VecDeque<String>>>,
     pub(crate) background_liveness: Arc<BackgroundLiveness>,
+    /// When a caller last obtained the host. Idle retirement requires this to be old.
+    pub(crate) last_admitted: Mutex<std::time::Instant>,
     pub(crate) canvas_mcp: Arc<dyn super::canvas_types::CanvasMcpCapabilityPort>,
 }
 

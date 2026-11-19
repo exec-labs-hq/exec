@@ -100,6 +100,9 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
     // Tauri's show() makes a key window on macOS even without set_focus().
     // Auth refreshes may show either window after isolated startup finishes.
     for label in ["console", "auth"] {
+        if label == crate::auth::window::LABEL {
+            crate::auth::window::ensure_on_main_thread(app)?;
+        }
         let window = app.get_window(label).ok_or("QA window missing")?;
         window
             .set_focusable(false)

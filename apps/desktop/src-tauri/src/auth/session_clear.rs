@@ -1,5 +1,6 @@
 //! Explicit signout revokes the persisted account even before Console restored its session.
 use super::AuthService;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -86,7 +87,11 @@ async fn run_clear(
     bridge_slot: Arc<crate::BridgeSlot>,
     request: ClearRequest,
 ) -> Result<u64, crate::reliability::ServiceError> {
-    super::client_commands::blocking_auth(move || {
+    // The sign-in window is built and shown after the transition lock is released, gated by epoch.
+    let reveal_epoch = Arc::new(AtomicU64::new(0));
+    let reveal_after = reveal_epoch.clone();
+    let reveal_app = app.clone();
+    let result = super::client_commands::blocking_auth(move || {
         let _guard = service
             .transition_lock
             .lock()
@@ -132,23 +137,27 @@ async fn run_clear(
                 let notify = complete_clear(&service, &request, was_signed_in, successful);
                 if notify {
                     let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
-                    if let Some(console) = app.get_window("console") {
-                        let _ = console.hide();
-                    }
-                    if crate::qa::windows_ready() {
-                        if let Some(auth) = app.get_window("auth") {
-                            let _ = auth.show();
-                            if !crate::qa::isolated() {
-                                let _ = auth.set_focus();
-                            }
-                        }
-                    }
+                    reveal_after.store(service.transition_epoch(), Ordering::Release);
                 }
             },
         )?;
         Ok(service.transition_epoch())
     })
-    .await
+    .await;
+    let expected_epoch = reveal_epoch.load(Ordering::Acquire);
+    if expected_epoch != 0 {
+        show_signed_out_window(reveal_app, expected_epoch).await;
+    }
+    result
+}
+
+/// Builds the sign-in window hidden, shows it, and only then hides the Console under `LIFETIME`
+/// if `expected_epoch` still owns the signed-out state.
+async fn show_signed_out_window(app: AppHandle, expected_epoch: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        super::window::reveal_signed_out_for_epoch(&app, expected_epoch, true);
+    })
+    .await;
 }
 #[cfg(test)]
 mod tests {

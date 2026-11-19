@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use exec_domain::cloud_api::{ImageProfile, Request};
+use exec_domain::lifecycle_switch;
 use exec_domain::reliability::ServiceError;
 use serde_json::Value;
 
@@ -15,6 +16,7 @@ use super::errors::post_failure;
 use super::fences::BoxFuture;
 use super::job::{GenerationJob, JOB_DEADLINE};
 use super::outputs::{self, Output, Response};
+use super::outputs_binary;
 use crate::studio::{
     deadline::Deadline,
     host::errors,
@@ -101,7 +103,8 @@ impl Effects for LiveEffects {
                 request_id: job.state.host.next_request_id()?,
             };
             let fences = job.fences.clone();
-            let value = dispatch_owned_call(call, op, args, job.hold.clone(), || {
+            let owner = (job.hold.clone(), job.state.host.owned_lease());
+            let value = dispatch_owned_call(call, op, args, owner, || {
                 let fences = fences.clone();
                 async move { fences.check_at(deadline).await }
             })
@@ -161,7 +164,10 @@ impl Effects for LiveEffects {
         profile: ImageProfile,
     ) -> BoxFuture<'_, Result<Response, ServiceError>> {
         Box::pin(async move {
-            let headers = [("Idempotency-Key", idempotency_key)];
+            let mut headers = vec![("Idempotency-Key", idempotency_key)];
+            if lifecycle_switch::enabled(lifecycle_switch::MEDIA_STREAM) {
+                headers.push(("Accept", outputs_binary::MEDIA_TYPE.to_owned()));
+            }
             let request = Request::post(&["v1", "media", "images"], &body)?
                 .with_headers(&headers)
                 .with_image_profile(profile)?;
@@ -186,7 +192,7 @@ impl Effects for LiveEffects {
             };
             let result = post_under_deadline(
                 deadline,
-                crate::cloud_api::send_scoped_gated(
+                crate::cloud_api::send_scoped_gated_bytes(
                     &self.job.state.app,
                     self.job.grant.local_epoch,
                     gate,
@@ -195,7 +201,9 @@ impl Effects for LiveEffects {
                 ),
             )
             .await;
-            result.map_err(|error| post_failure(error, dispatched.load(Ordering::Acquire)))
+            result
+                .and_then(outputs_binary::parse_reply)
+                .map_err(|error| post_failure(error, dispatched.load(Ordering::Acquire)))
         })
     }
 

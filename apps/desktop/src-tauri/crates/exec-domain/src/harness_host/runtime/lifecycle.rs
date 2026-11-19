@@ -48,6 +48,7 @@ impl HarnessHostRuntime {
             scoped_session_failures: Arc::new(Mutex::new(HashMap::new())),
             retired_scoped_sessions: Arc::new(Mutex::new(VecDeque::new())),
             background_liveness: Arc::new(BackgroundLiveness::default()),
+            last_admitted: Mutex::new(std::time::Instant::now()),
             canvas_mcp: capabilities.canvas_mcp,
         }
     }
@@ -64,6 +65,7 @@ impl HarnessHostRuntime {
                     user_id: running_user_id,
                     bridge,
                 } if running_user_id == user_id && !bridge.is_terminal() => {
+                    self.note_admission();
                     return Ok(bridge.clone());
                 }
                 RuntimeState::Running { .. } => {
@@ -77,17 +79,25 @@ impl HarnessHostRuntime {
                     };
                     break;
                 }
-                RuntimeState::Starting => {
+                RuntimeState::Starting | RuntimeState::Retiring(_) => {
                     // Bounded: an unbounded wait here makes this caller's fate
-                    // depend entirely on another caller's spawn, with no bound of
-                    // its own. The start it waits on is itself bounded by the
-                    // handshake, so exceeding this means that start is wedged.
+                    // depend entirely on another caller's spawn or retirement,
+                    // with no bound of its own.
                     let (next, outcome) = self
                         .started
                         .wait_timeout(state, deadlines::HARNESS_START_WAIT_BOUND)
                         .map_err(|_| "Harness Host is unavailable.".to_string())?;
-                    if outcome.timed_out() && matches!(&*next, RuntimeState::Starting) {
-                        return Err("Coding agents are still starting.".to_string());
+                    if outcome.timed_out() {
+                        match &*next {
+                            RuntimeState::Starting => {
+                                return Err("Coding agents are still starting.".to_string());
+                            }
+                            RuntimeState::Retiring(_) => {
+                                return Err("Coding agents are still stopping. Try again shortly."
+                                    .to_string());
+                            }
+                            _ => {}
+                        }
                     }
                     state = next;
                 }
@@ -178,73 +188,8 @@ impl HarnessHostRuntime {
             Err(_) => RuntimeState::Vacant,
         };
         self.started.notify_all();
+        self.note_admission();
         result
-    }
-
-    pub(crate) fn start_health_supervisor(&self, user_id: String, bridge: Arc<HarnessHostBridge>) {
-        let supervisors = self.health_supervisor_generation.clone();
-        let generation = supervisors.fetch_add(1, Ordering::AcqRel) + 1;
-        let health = self.commit_health.clone();
-        let health_bridge = bridge.clone();
-        let artifact_supervisors = supervisors.clone();
-        let artifact_store = self.store.clone();
-        let artifacts = self.artifacts.clone();
-        let artifact_recovery_gate = self.artifact_recovery_gate.clone();
-        let storage_events = self.events.clone();
-        let artifact_events = self.events.clone();
-        tokio::spawn(async move {
-            let mut published = StorageHealth::Healthy;
-            loop {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                if supervisors.load(Ordering::Acquire) != generation {
-                    return;
-                }
-                let current = health.health();
-                if current == published {
-                    continue;
-                }
-                emit_storage_health(storage_events.as_ref(), current);
-                if current == StorageHealth::Stalled {
-                    health_bridge.interrupt_active_sessions().await;
-                }
-                published = current;
-            }
-        });
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_secs(30)).await;
-                if artifact_supervisors.load(Ordering::Acquire) != generation {
-                    return;
-                }
-                let store = artifact_store.clone();
-                let artifacts = artifacts.clone();
-                let recovery_gate = artifact_recovery_gate.clone();
-                let events = artifact_events.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    let _guard = recovery_gate
-                        .lock()
-                        .map_err(|_| "local output recovery lock is unavailable".to_string())?;
-                    artifacts.recover_interrupted(&store, true, chrono::Utc::now().timestamp())
-                })
-                .await;
-                match result {
-                    Ok(Ok(recovered)) => {
-                        for conversation_id in recovered {
-                            crate::event_sink::emit(
-                                events.as_ref(),
-                                EventScope::Everyone,
-                                HARNESS_RESYNCHRONISE,
-                                conversation_id,
-                            );
-                        }
-                    }
-                    Ok(Err(_)) | Err(_) => {
-                        eprintln!("[harness-host] local output recovery is waiting for storage");
-                    }
-                }
-            }
-        });
-        self.start_idle_reaper(user_id, bridge, generation);
     }
 
     pub(crate) fn ensure_artifact_recovery(&self) -> Result<(), String> {
@@ -284,10 +229,23 @@ impl HarnessHostRuntime {
         self.health_supervisor_generation
             .fetch_add(1, Ordering::AcqRel);
         let bridge = match self.state.lock() {
-            Ok(mut state) => match std::mem::replace(&mut *state, RuntimeState::Vacant) {
-                RuntimeState::Running { bridge, .. } => Some(bridge),
-                RuntimeState::Vacant | RuntimeState::Starting => None,
-            },
+            Ok(mut state) => {
+                if matches!(&*state, RuntimeState::Retiring(_)) {
+                    state = self
+                        .started
+                        .wait_timeout_while(state, deadlines::HARNESS_START_WAIT_BOUND, |current| {
+                            matches!(current, RuntimeState::Retiring(_))
+                        })
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .0;
+                }
+                match std::mem::replace(&mut *state, RuntimeState::Vacant) {
+                    RuntimeState::Running { bridge, .. } => Some(bridge),
+                    RuntimeState::Vacant | RuntimeState::Starting | RuntimeState::Retiring(_) => {
+                        None
+                    }
+                }
+            }
             Err(_) => None,
         };
         self.started.notify_all();

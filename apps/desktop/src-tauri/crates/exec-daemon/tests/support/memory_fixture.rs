@@ -128,13 +128,10 @@ impl MemoryTestFixture {
             )
             .await;
         });
-        for _ in 0..50 {
-            if socket.exists() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        assert!(socket.exists());
+        assert!(
+            super::socket_ready::wait_until_listening(&socket, 200).await,
+            "memory test server did not start listening"
+        );
         let provider =
             MemoryProvider::new(manager.clone(), tokio::runtime::Handle::current(), None);
         provider.session_started("session_a", Some(&project_a), Some(&root_a), Some("codex"));

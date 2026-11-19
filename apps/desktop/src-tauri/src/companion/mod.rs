@@ -19,6 +19,7 @@ mod corner_window;
 mod dismiss;
 mod drag;
 mod drop_targets;
+mod evict;
 mod frame;
 mod menu;
 #[cfg(target_os = "macos")]

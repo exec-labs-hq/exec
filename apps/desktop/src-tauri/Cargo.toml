@@ -33,6 +33,9 @@ resolver = "2"
 # the separately retained dSYM. Do not ship full debug info in the application.
 debug = "line-tables-only"
 split-debuginfo = "packed"
+strip = "none"
+lto = "thin"
+codegen-units = 1
 
 [profile.dev]
 # Keep line numbers for panic and error backtraces without variable dumps
@@ -133,6 +136,11 @@ exec-domain = { path = "crates/exec-domain" }
 exec-protocol = { path = "crates/exec-protocol" }
 chrono-tz = "0.10.4"
 gethostname = "1.1"
+
+[[test]]
+name = "companion_panel_kvo"
+path = "tests/companion_panel_kvo.rs"
+harness = false
 
 [dev-dependencies]
 exec-domain = { path = "crates/exec-domain", features = ["test-support"] }

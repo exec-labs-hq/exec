@@ -14,6 +14,7 @@ where
     Fut: Future<Output = Result<(), ServiceError>> + Send,
 {
     require_owner(state, owner)?;
+    let _lease = state.host.lease();
     let grant = owner.clone();
     let title = files::title(title)?.to_owned();
     state

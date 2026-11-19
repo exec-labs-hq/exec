@@ -11,6 +11,7 @@ import { createNativeHostFixture, type NativeHostFixture } from './support/nativ
 import { prepareProjects, type RestoreProjects } from './support/restore-projects.js';
 import { renderSeed } from './support/native-render-seed.js';
 import { gpu, installVmCloneBoundary, installComputedTokens, installFrameQueue, currentEditor } from './support/route-hidden-gpu.js';
+import './support/warm-session-replica.js';
 
 const native = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn(), push: vi.fn(), undo: vi.fn(), redo: vi.fn() }));
 const events = vi.hoisted(() => new Map<string, Set<(event: unknown) => void>>());

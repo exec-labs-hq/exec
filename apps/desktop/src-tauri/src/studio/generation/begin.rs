@@ -63,6 +63,7 @@ pub(crate) async fn begin_and_spawn(
     // One 150-second deadline starts here and includes the memory and auth waits.
     let job_deadline = Deadline(Instant::now() + JOB_DEADLINE);
     let slot = state.generations.admit(&user, &project)?;
+    let host_lease = state.host.owned_lease();
     let live = LiveReads {
         state: state.clone(),
         project: project.clone(),
@@ -100,6 +101,7 @@ pub(crate) async fn begin_and_spawn(
         hold,
         id: id.clone(),
         deadline: job_deadline,
+        _lease: host_lease,
         fences,
     });
     job.fences.check_at(deadline).await?;

@@ -6,7 +6,7 @@
 //! since delegating when a person may have switched it off is the wrong error to
 //! make. Built-in roles survive a failed read, which keeps delegation usable offline.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use exec_domain::cloud_api::orchestration as cloud;
@@ -139,14 +139,19 @@ impl DelegationSources for DaemonSources {
             .block_on(cloud::list_roles(self.cloud.as_ref(), organization))
             .map_err(unavailable)?;
         normalize_terminal_candidates(&mut roles);
-        let mut skill_bodies = BTreeMap::new();
-        if roles.iter().any(|role| role.skill_id.is_some()) {
-            let skills = self
-                .runtime
-                .block_on(cloud::list_skills(self.cloud.as_ref(), organization))
-                .map_err(unavailable)?;
-            skill_bodies.extend(skills.into_iter().map(|skill| (skill.id, skill.body)));
-        }
+        let referenced: BTreeSet<&str> = roles
+            .iter()
+            .filter_map(|role| role.skill_id.as_deref())
+            .collect();
+        let skill_bodies = self
+            .runtime
+            .block_on(cloud::skill_bodies(
+                self.cloud.as_ref(),
+                organization,
+                &referenced,
+                cloud::SkillReads::from_switch(),
+            ))
+            .map_err(unavailable)?;
         Ok(RoleDirectory {
             builtin,
             organization: roles,

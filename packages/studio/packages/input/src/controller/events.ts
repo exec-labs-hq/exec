@@ -3,6 +3,7 @@ import type { Cell, ListenerScope } from '../runtime'
 import type { DragState } from '../gestures/types'
 import type { createGuideInput } from '../guides/input'
 import { setupPanZoom } from '../gestures/pan-zoom'
+import { windowOf } from '../surface/owner-realm'
 
 export function bindControllerEvents({
   canvasRef,
@@ -38,6 +39,7 @@ export function bindControllerEvents({
   cancelPointerInteraction: () => void
 }) {
   const captures = new Set<number>()
+  const view = windowOf(canvasRef.value)
   function releasePointerCaptures() {
     for (const id of captures)
       if (canvasRef.value?.hasPointerCapture(id)) canvasRef.value.releasePointerCapture(id)
@@ -76,7 +78,7 @@ export function bindControllerEvents({
   scope.listen(canvasRef.value, 'mousedown', onMouseDown)
   scope.listen(canvasRef.value, 'mousemove', onMouseMove)
   scope.listen(canvasRef.value, 'mouseup', onMouseUp)
-  scope.listen(window, 'keydown', (event) => {
+  scope.listen(view, 'keydown', (event) => {
     const target = event.target as HTMLElement | null
     if (
       !isEnabled() ||
@@ -87,9 +89,9 @@ export function bindControllerEvents({
       return
     if (!guideInput.deleteSelected(event)) updateModifier(event.code, true)
   })
-  scope.listen(window, 'keyup', (event) => updateModifier(event.code, false))
+  scope.listen(view, 'keyup', (event) => updateModifier(event.code, false))
   scope.listen(
-    window,
+    view,
     'keydown',
     (event) => {
       if (event.code !== 'Escape' || event.isComposing || !isEnabled()) return
@@ -109,13 +111,13 @@ export function bindControllerEvents({
     drag.value.keepParents = held
     if (held) editor.setDropTarget(null)
   }
-  scope.listen(window, 'keydown', (event) => holdParentsDuringMove(event, true), {
+  scope.listen(view, 'keydown', (event) => holdParentsDuringMove(event, true), {
     capture: true
   })
-  scope.listen(window, 'keyup', (event) => holdParentsDuringMove(event, false), {
+  scope.listen(view, 'keyup', (event) => holdParentsDuringMove(event, false), {
     capture: true
   })
-  scope.listen(window, 'blur', () => {
+  scope.listen(view, 'blur', () => {
     resetMeasurementModifiers()
     cancelPointerInteraction()
   })
@@ -129,7 +131,7 @@ export function bindControllerEvents({
     }
   })
   scope.listen(
-    window,
+    view,
     'mouseup',
     () => {
       if (drag.value) onMouseUp()

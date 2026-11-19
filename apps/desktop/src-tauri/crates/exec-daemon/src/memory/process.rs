@@ -1,7 +1,6 @@
 //! Process supervisor for the exec-memoryd child service.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,11 +9,12 @@ use exec_domain::reliability::ServiceError;
 
 use super::client::MemoryManager;
 use super::process_binary::resolve_binary;
+use super::process_host::{self, Host, State};
 
 pub struct MemorySupervisor {
     binary_path: PathBuf,
     data_dir: PathBuf,
-    child: Mutex<Option<Child>>,
+    child: Mutex<Option<Host>>,
     owner_token: Mutex<Option<String>>,
     manager: MemoryManager,
     readiness_timeout: Duration,
@@ -64,48 +64,37 @@ impl MemorySupervisor {
         &self.manager
     }
 
-    /// Returns true if the child process is currently running.
+    /// Returns true if the service (child process or in-process thread) is currently running.
     pub fn is_child_running(&self) -> bool {
-        let mut guard = self.child.lock().unwrap();
-        if let Some(child) = guard.as_mut() {
-            match child.try_wait() {
-                Ok(None) => true,
-                _ => {
-                    let _ = child.wait();
-                    *guard = None;
-                    false
-                }
+        self.poll_ended().is_none()
+            && self
+                .child
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+    }
+
+    /// Clears an ended host and says how it ended. `None` while it runs, or when there is none.
+    fn poll_ended(&self) -> Option<String> {
+        let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_mut().map(Host::poll) {
+            Some(State::Ended(how)) => {
+                *guard = None;
+                Some(how)
             }
-        } else {
-            false
+            _ => None,
         }
     }
 
     fn check_premature_exit(&self) -> Result<(), ServiceError> {
-        let mut guard = self.child.lock().unwrap();
-        if let Some(child) = guard.as_mut() {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    let _ = child.wait();
-                    *guard = None;
-                    return Err(ServiceError::new(
-                        "unavailable",
-                        format!("exec-memoryd exited prematurely with status: {status}"),
-                        true,
-                    ));
-                }
-                Err(err) => {
-                    *guard = None;
-                    return Err(ServiceError::new(
-                        "unavailable",
-                        format!("exec-memoryd exited prematurely: {err}"),
-                        true,
-                    ));
-                }
-                Ok(None) => {}
-            }
+        match self.poll_ended() {
+            Some(how) => Err(ServiceError::new(
+                "unavailable",
+                format!("exec-memoryd exited prematurely{how}"),
+                true,
+            )),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// Starts the child now and keeps it supervised for this `Arc` lifetime.
@@ -139,23 +128,7 @@ impl MemorySupervisor {
             ));
         }
         // Step 1: Verify liveness if a child is already recorded
-        let is_running = {
-            let mut guard = self.child.lock().unwrap();
-            if let Some(child) = guard.as_mut() {
-                match child.try_wait() {
-                    Ok(None) => true,
-                    _ => {
-                        let _ = child.wait();
-                        *guard = None;
-                        false
-                    }
-                }
-            } else {
-                false
-            }
-        };
-
-        if is_running {
+        if self.is_child_running() {
             if self.check_owned_health(Duration::from_millis(500)).await {
                 return Ok(());
             }
@@ -164,7 +137,7 @@ impl MemorySupervisor {
 
         // Step 2: Spawn new child if not running
         {
-            let mut guard = self.child.lock().unwrap();
+            let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
             if self.stop_requested.load(Ordering::Acquire) {
                 return Err(ServiceError::new(
                     "unavailable",
@@ -174,33 +147,13 @@ impl MemorySupervisor {
             }
             if guard.is_none() {
                 let owner_token = uuid::Uuid::new_v4().to_string();
-                *self.owner_token.lock().unwrap() = Some(owner_token.clone());
-                // Discrete argument array: never execute unsanitized shell strings
-                let mut cmd = Command::new(&self.binary_path);
-                cmd.arg("--data-dir")
-                    .arg(&self.data_dir)
-                    .arg("--owner-token")
-                    .arg(owner_token)
-                    .arg("--parent-lifetime-stdin")
-                    .stdin(Stdio::piped());
-                #[cfg(test)]
-                {
-                    // Unit runtimes start real children under temporary roots.
-                    // Keep note storage and source scanning inside that fixture.
-                    cmd.arg("--notes-root")
-                        .arg(self.data_dir.join("notes"))
-                        .arg("--home-dir")
-                        .arg(self.data_dir.join("home"));
-                }
-
-                let child = cmd.spawn().map_err(|err| {
-                    ServiceError::new(
-                        "unavailable",
-                        format!("Failed to spawn exec-memoryd: {err}"),
-                        true,
-                    )
-                })?;
-                *guard = Some(child);
+                *self.owner_token.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(owner_token.clone());
+                *guard = Some(process_host::spawn(
+                    &self.binary_path,
+                    &self.data_dir,
+                    &owner_token,
+                )?);
             }
         }
 
@@ -267,7 +220,11 @@ impl MemorySupervisor {
     }
 
     async fn check_owned_health(&self, timeout: Duration) -> bool {
-        let token = self.owner_token.lock().unwrap().clone();
+        let token = self
+            .owner_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         if let Some(token) = token {
             self.manager.check_health_for_owner(timeout, token).await
         } else {
@@ -286,27 +243,9 @@ impl MemorySupervisor {
     }
 
     fn stop_child(&self) {
-        let mut guard = self.child.lock().unwrap();
-        if let Some(mut child) = guard.take() {
-            #[cfg(unix)]
-            {
-                unsafe {
-                    libc::kill(child.id() as i32, libc::SIGTERM);
-                }
-            }
-            // Allow bounded grace period of 2 seconds before kill
-            let mut waited = 0;
-            while waited < 20 {
-                match child.try_wait() {
-                    Ok(Some(_)) => return,
-                    _ => {
-                        std::thread::sleep(Duration::from_millis(100));
-                        waited += 1;
-                    }
-                }
-            }
-            let _ = child.kill();
-            let _ = child.wait();
+        let host = self.child.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(host) = host {
+            host.stop();
         }
     }
 }

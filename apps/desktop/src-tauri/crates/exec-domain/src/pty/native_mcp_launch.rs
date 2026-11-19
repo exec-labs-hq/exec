@@ -3,11 +3,32 @@ use super::*;
 use serde_json::json;
 
 pub(super) fn configure(
-    mut launch: PtyLaunch,
+    launch: PtyLaunch,
     harness: &str,
     workspace: &Path,
     stub: &Path,
 ) -> Result<PtyLaunch, ServiceError> {
+    configure_with_runtime(
+        launch,
+        harness,
+        workspace,
+        stub,
+        crate::harness_host::bridge::resolve_core_root,
+        std::env::var_os("EXEC_HARNESS_NODE_BINARY").is_some(),
+    )
+}
+
+pub(super) fn configure_with_runtime<F>(
+    mut launch: PtyLaunch,
+    harness: &str,
+    workspace: &Path,
+    stub: &Path,
+    resolve_root: F,
+    has_bundled_node: bool,
+) -> Result<PtyLaunch, ServiceError>
+where
+    F: FnOnce() -> Result<PathBuf, String>,
+{
     let PtyLaunch::Agent {
         program,
         args,
@@ -82,13 +103,13 @@ pub(super) fn configure(
             args.splice(0..0, ["--mcp-config".into(), json!({"mcpServers":{name:{"type":"stdio","command":stub,"args":[],"env":socket.as_ref().map(|path|json!({"EXEC_MCP_SOCKET":path})).unwrap_or(json!({}))}}}).to_string()]);
         }
         "pi" => {
-            let root = crate::harness_host::bridge::resolve_core_root()
-                .map_err(|_| super::user_mcp::unavailable())?;
+            let root = resolve_root().map_err(|_| super::user_mcp::unavailable())?;
+            let bundled = root.join("dist/harness-host/packs/pi/mcp/extension.js");
             let source = root.join("src/harness-host/packs/pi/mcp/extension.ts");
-            let extension = if source.is_file() {
-                source
+            let extension = if has_bundled_node || !source.is_file() {
+                bundled
             } else {
-                root.join("dist/harness-host/packs/pi/mcp/extension.js")
+                source
             };
             if !extension.is_file() {
                 return Err(super::user_mcp::unavailable());

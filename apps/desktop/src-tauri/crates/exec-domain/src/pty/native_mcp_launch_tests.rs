@@ -111,3 +111,144 @@ fn grok_native_resume_selects_the_qualified_in_process_owner() {
     assert_eq!(&args[..], ["--no-leader", "resume", "session-id"]);
     assert!(root.path().join(".grok/config.toml").is_file());
 }
+
+#[test]
+fn native_pi_resolves_bundled_extension_in_dist_only_core_root_with_and_without_bundled_node() {
+    let core = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let bundled = core
+        .path()
+        .join("dist/harness-host/packs/pi/mcp/extension.js");
+    std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+    std::fs::write(&bundled, "export default function () {}\n").unwrap();
+    assert!(!core.path().join("src").exists());
+
+    for has_bundled_node in [false, true] {
+        let configured = configure_with_runtime(
+            launch(),
+            "pi",
+            workspace.path(),
+            Path::new("/Exec/exec-mcp"),
+            || Ok(core.path().to_path_buf()),
+            has_bundled_node,
+        )
+        .unwrap();
+        let PtyLaunch::Agent {
+            args, extra_env, ..
+        } = configured
+        else {
+            panic!("agent");
+        };
+        assert_eq!(
+            &args[..],
+            [
+                "resume",
+                "session-id",
+                "--extension",
+                bundled.to_str().unwrap()
+            ]
+        );
+        assert!(extra_env
+            .iter()
+            .any(|(k, v)| k == "EXEC_PI_NATIVE_MCP" && v == "1"));
+        assert!(extra_env
+            .iter()
+            .any(|(k, v)| k == "EXEC_MCP_COMMAND" && v == "/Exec/exec-mcp"));
+        assert!(extra_env
+            .iter()
+            .any(|(k, v)| k == "EXEC_WORKSPACE_PATH" && v == workspace.path().to_str().unwrap()));
+    }
+}
+
+#[test]
+fn native_pi_bundled_node_never_masks_missing_bundle_with_source_tree_and_dev_falls_back() {
+    let core = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let source = core
+        .path()
+        .join("src/harness-host/packs/pi/mcp/extension.ts");
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    std::fs::write(&source, "export default function () {}\n").unwrap();
+
+    assert!(configure_with_runtime(
+        launch(),
+        "pi",
+        workspace.path(),
+        Path::new("/Exec/exec-mcp"),
+        || Ok(core.path().to_path_buf()),
+        true,
+    )
+    .is_err());
+
+    let dev_configured = configure_with_runtime(
+        launch(),
+        "pi",
+        workspace.path(),
+        Path::new("/Exec/exec-mcp"),
+        || Ok(core.path().to_path_buf()),
+        false,
+    )
+    .unwrap();
+    let PtyLaunch::Agent { args, .. } = dev_configured else {
+        panic!("agent");
+    };
+    assert_eq!(
+        &args[..],
+        [
+            "resume",
+            "session-id",
+            "--extension",
+            source.to_str().unwrap()
+        ]
+    );
+
+    let bundled = core
+        .path()
+        .join("dist/harness-host/packs/pi/mcp/extension.js");
+    std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+    std::fs::write(&bundled, "export default function () {}\n").unwrap();
+
+    let packaged = configure_with_runtime(
+        launch(),
+        "pi",
+        workspace.path(),
+        Path::new("/Exec/exec-mcp"),
+        || Ok(core.path().to_path_buf()),
+        true,
+    )
+    .unwrap();
+    let PtyLaunch::Agent { args: pkg_args, .. } = packaged else {
+        panic!("agent");
+    };
+    assert_eq!(
+        &pkg_args[..],
+        [
+            "resume",
+            "session-id",
+            "--extension",
+            bundled.to_str().unwrap()
+        ]
+    );
+
+    let dev_both = configure_with_runtime(
+        launch(),
+        "pi",
+        workspace.path(),
+        Path::new("/Exec/exec-mcp"),
+        || Ok(core.path().to_path_buf()),
+        false,
+    )
+    .unwrap();
+    let PtyLaunch::Agent { args: dev_args, .. } = dev_both else {
+        panic!("agent");
+    };
+    assert_eq!(
+        &dev_args[..],
+        [
+            "resume",
+            "session-id",
+            "--extension",
+            source.to_str().unwrap()
+        ]
+    );
+}

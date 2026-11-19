@@ -13,6 +13,7 @@ import {
   type StudioWorkspaceOwner,
 } from "../runtime/workspace-context.js";
 import type { StudioProjectView } from "../model/project-view.js";
+import "./support/warm-session-replica.js";
 
 const native = vi.hoisted(() => ({
   open: vi.fn(),

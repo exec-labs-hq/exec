@@ -38,6 +38,7 @@ impl HostBridge {
                                 connection.fail(errors::unavailable());
                             }
                         }
+                        host.maybe_retire_idle();
                         let stable = host.current.lock().ok().is_some_and(|current| {
                             current.as_ref().is_some_and(|(_, since)| {
                                 since.elapsed() >= Duration::from_secs(30)

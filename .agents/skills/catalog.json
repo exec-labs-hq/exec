@@ -68,6 +68,11 @@
       "name": "fast-test-case-verify",
       "path": ".agents/skills/fast-test-case-verify/SKILL.md",
       "description": "Parallel, related-first full verification with no skipped tests"
+    },
+    {
+      "name": "memory-optimization",
+      "path": ".agents/skills/memory-optimization/SKILL.md",
+      "description": "Enforce memory footprint, bundle isolation, WASM/GPU handle lifetime, scale-to-zero, and bounded cache discipline"
     }
   ]
 }

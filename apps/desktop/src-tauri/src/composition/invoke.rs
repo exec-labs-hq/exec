@@ -46,6 +46,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::cancel_console_close,
             crate::reveal_auth_window,
             crate::auth::sync_clerk_session,
+            crate::auth::window::ensure_and_reveal_auth_window,
             crate::auth::session_clear::clear_clerk_session,
             crate::notification_activation::take_notification_activation,
             crate::auth::get_clerk_client_token,

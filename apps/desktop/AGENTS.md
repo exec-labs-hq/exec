@@ -85,14 +85,15 @@ ui/
 | **`ui/auth/`** | Standalone OAuth secondary sign-in window | `< 200 lines` | Separate HTML entry (`auth.html`). Never mix into main console tree. |
 | **`ui/components/`** | Shared dumb presentational widgets, icons, skeletons | `< 150 lines` | PURE presentation. Zero domain models, zero feature imports. |
 | **`ui/entities/`** | Cross-feature business models, schemas, and reducers | `< 100 lines` | PURE domain logic. Never import React or UI components here. |
-| **`ui/features/`** | 20 domain-scoped user features (see 2.2) | `< 200 lines` | Must use `public.ts` barrel. Never deep-import another feature's internals. |
+| **`ui/features/`** | 20 domain-scoped user features (see 2.2) | `< 200 lines` | Must use `public.ts` (or narrow `*-public.ts` lazy barrels). Never deep-import another feature's internals. |
 | **`ui/platform/`** | Host abstraction (Tauri typed IPC & Clerk auth) | `< 200 lines` | All Tauri IPC must use `invokeFinite` (45s watchdog). Never call raw `invoke()`. |
 | **`ui/styles/`** | Astryx design tokens and window geometry CSS | N/A | Single source of truth. Never hardcode hex, raw `rgba()`, or arbitrary radii. |
 
 ### 2.2 Feature Modules (`apps/desktop/ui/features/`)
 
 All 20 feature folders adhere to a strict internal structure:
-- `public.ts`: Mandatory external barrel export (public API boundary). External modules MUST ONLY import through `public.ts`.
+- `public.ts`: Mandatory external barrel export (public API boundary). External modules MUST ONLY import through `public.ts` (or a narrow `*-public.ts` lazy barrel).
+- `<slice>-public.ts`: Narrow lazy-entry barrel (for example `canvas-view-public.ts`, `editor-public.ts`, `model-picker-public.ts`) reserved for `React.lazy` and dynamic `import()` boundaries when `public.ts` is imported on cold boot and re-exporting heavy surfaces there would pull heavy vendor or WASM chunks into the eager module graph.
 - `model/`: Pure domain logic, types, contracts, state reducers (NO UI/React imports).
 - `api/` (or `api.ts`): Typed calls using `platform/tauri` clients.
 - `runtime/` or `hooks/`: Custom React hooks (`use<Feature>State.ts`, `use<Feature>Runtime.ts`).

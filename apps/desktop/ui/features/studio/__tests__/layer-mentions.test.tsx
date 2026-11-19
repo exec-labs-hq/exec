@@ -5,10 +5,10 @@ import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/t
 import type { ComposerMentionSource } from '../../conversations/composer/context/public.js';
 
 const build = vi.hoisted(() => ({ spy: vi.fn() }));
-vi.mock('@exec-studio/input/layers/model', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@exec-studio/input/layers/model')>();
-  build.spy.mockImplementation(original.buildLayerTreeModel);
-  return { ...original, buildLayerTreeModel: build.spy };
+vi.mock('../composer/model/layer-mentions.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../composer/model/layer-mentions.js')>();
+  build.spy.mockImplementation(original.buildLayerMentionTreeModel);
+  return { ...original, buildLayerMentionTreeModel: build.spy };
 });
 import { MENTION_VISIT_BOUND, searchLayerModel } from '../composer/model/layer-mentions.js';
 import { StudioWorkspaceContext, type StudioWorkspaceOwner } from '../runtime/workspace-context.js';

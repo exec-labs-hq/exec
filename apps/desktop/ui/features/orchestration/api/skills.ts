@@ -1,13 +1,18 @@
 import type { DiscoveredSkill, Skill, SkillFileEntry, SkillInput, SkillInstallation } from '../model/contracts.js';
+import type { SkillSummary } from '../model/skillSummary.js';
 import { invokeFinite } from '../../../platform/tauri/client.js';
 
 /** Discovers all skills found across .agents and .claude folders. */
 export const orchestrationListAllSkills = (): Promise<DiscoveredSkill[]> =>
   invokeFinite('orchestration_list_all_skills');
 
-/** The organization-authored skills available to delegated workers. */
-export const orchestrationListSkills = (): Promise<Skill[]> =>
+/** The organization-authored skills available to delegated workers, without their bodies. */
+export const orchestrationListSkills = (): Promise<SkillSummary[]> =>
   invokeFinite('orchestration_list_skills');
+
+/** One authored skill with its body, read when it is opened, edited or published. */
+export const orchestrationGetSkill = (skillId: string): Promise<Skill> =>
+  invokeFinite('orchestration_get_skill', { skill_id: skillId });
 
 export const orchestrationSaveSkill = (skill: SkillInput): Promise<Skill> =>
   invokeFinite('orchestration_save_skill', { skill });

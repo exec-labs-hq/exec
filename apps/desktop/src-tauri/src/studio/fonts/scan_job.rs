@@ -1,4 +1,4 @@
-//! The existing once-only scan job retains its permit, result and private numeric observation.
+//! Single-flight font scan job: coalesces concurrent callers, memoizes success, and clears transient failures.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
@@ -13,6 +13,51 @@ use crate::studio::{deadline::Deadline, host::errors, project_access::FontObserv
 pub(super) struct ScanJob {
     pub(super) result: Mutex<Option<Result<ScanResult, ServiceError>>>,
     pub(super) finished: Notify,
+}
+
+pub(super) struct ScanJobSlot(Mutex<Option<Arc<ScanJob>>>);
+
+impl ScanJobSlot {
+    pub(super) fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    pub(super) fn get(&self) -> Option<Arc<ScanJob>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn set(&self, job: Arc<ScanJob>) -> Result<(), Arc<ScanJob>> {
+        let mut guard = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if guard.is_some() {
+            return Err(job);
+        }
+        *guard = Some(job);
+        Ok(())
+    }
+
+    fn get_or_insert_with(&self, init: impl FnOnce() -> Arc<ScanJob>) -> Arc<ScanJob> {
+        let mut guard = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(existing) = guard.as_ref() {
+            return existing.clone();
+        }
+        let created = init();
+        *guard = Some(created.clone());
+        created
+    }
+
+    fn clear_if(&self, expected: &Arc<ScanJob>) {
+        let mut guard = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if guard
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, expected))
+        {
+            *guard = None;
+        }
+    }
 }
 #[derive(Clone)]
 pub(super) struct ScanResult {
@@ -31,10 +76,18 @@ impl ScanResult {
 }
 
 impl FontCatalog {
-    /// Starts the once-per-process scan without waiting, so the first project open finds it done.
-    /// Uses `get`, so the permit, single owner and cached result rules are unchanged; if no I/O
-    /// permit is free nothing starts and the first open scans as before.
+    #[cfg(test)]
+    pub(crate) fn is_initialized(&self) -> bool {
+        self.scan_job.get().is_some()
+    }
+
+    /// Test-only helper that starts the once-per-process scan without waiting when an I/O permit
+    /// is free; if no permit is free or an owner exists, nothing starts.
+    #[cfg(test)]
     pub(crate) fn warm(self: &Arc<Self>, io: Arc<tokio::sync::Semaphore>) {
+        if self.scan_job.get().is_some() || io.available_permits() == 0 {
+            return;
+        }
         let catalog = self.clone();
         tauri::async_runtime::spawn(async move {
             let _ = catalog
@@ -51,46 +104,61 @@ impl FontCatalog {
     ) -> Result<Arc<ScannedFonts>, ServiceError> {
         #[cfg(not(all(target_os = "macos", any(test, feature = "isolated-release-qa"))))]
         let _ = observation;
-        let permit = if self.scan_job.get().is_none() {
-            Some(io.try_acquire_owned().map_err(|_| errors::busy())?)
-        } else {
-            None
-        };
         #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
         let mut job_reuse = true;
-        let job = self.scan_job.get_or_init(|| {
-            #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
-            {
-                job_reuse = false;
-            }
-            #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
-            let queued = observation.scan_enabled().then(Instant::now);
-            let job = Arc::new(ScanJob {
-                result: Mutex::new(None),
-                finished: Notify::new(),
-            });
-            let owner = job.clone();
-            let directory = self.cache_dir.clone();
-            tauri::async_runtime::spawn(async move {
-                let result = tauri::async_runtime::spawn_blocking(move || {
-                    let _permit = permit;
-                    #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
-                    if let Some(queued) = queued {
-                        return scan_observed(queued, || scan::scan(&directory));
-                    }
-                    scan::scan(&directory).map(|fonts| ScanResult::unobserved(Arc::new(fonts)))
-                })
+        let job = match self.scan_job.get() {
+            Some(job) => job,
+            None => {
+                let permit = tokio::time::timeout(
+                    deadline.remaining(Duration::from_secs(30))?,
+                    io.acquire_owned(),
+                )
                 .await
-                .map_err(|_| errors::unavailable())
-                .and_then(|result| result);
-                *owner
-                    .result
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = Some(result);
-                owner.finished.notify_waiters();
-            });
-            job
-        });
+                .map_err(|_| errors::timeout())?
+                .map_err(|_| errors::unavailable())?;
+                self.scan_job.get_or_insert_with(|| {
+                    #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
+                    {
+                        job_reuse = false;
+                    }
+                    #[cfg(all(target_os = "macos", any(test, feature = "isolated-release-qa")))]
+                    let queued = observation.scan_enabled().then(Instant::now);
+                    let job = Arc::new(ScanJob {
+                        result: Mutex::new(None),
+                        finished: Notify::new(),
+                    });
+                    let owner = job.clone();
+                    let slot = self.scan_job.clone();
+                    let directory = self.cache_dir.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let result = tauri::async_runtime::spawn_blocking(move || {
+                            let _permit = permit;
+                            #[cfg(all(
+                                target_os = "macos",
+                                any(test, feature = "isolated-release-qa")
+                            ))]
+                            if let Some(queued) = queued {
+                                return scan_observed(queued, || scan::scan(&directory));
+                            }
+                            scan::scan(&directory)
+                                .map(|fonts| ScanResult::unobserved(Arc::new(fonts)))
+                        })
+                        .await
+                        .map_err(|_| errors::unavailable())
+                        .and_then(|result| result);
+                        if result.is_err() {
+                            slot.clear_if(&owner);
+                        }
+                        *owner
+                            .result
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner()) = Some(result);
+                        owner.finished.notify_waiters();
+                    });
+                    job
+                })
+            }
+        };
         let wait = async {
             loop {
                 let notified = job.finished.notified();

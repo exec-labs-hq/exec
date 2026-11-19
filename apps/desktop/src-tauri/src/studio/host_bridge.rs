@@ -1,7 +1,9 @@
 //! One lazy host per Console account epoch. Failed mutations are never replayed.
 mod cleanup;
 mod health;
+mod idle;
 mod startup;
+pub(crate) use idle::OwnedLease;
 #[cfg(test)]
 mod startup_fixture;
 #[cfg(test)]
@@ -34,6 +36,7 @@ pub(crate) struct HostBridge {
     generation: AtomicU64,
     request: AtomicU64,
     desired: AtomicBool,
+    idle: idle::Tracker,
     started: AtomicBool,
     closed: AtomicBool,
     monitored: AtomicBool,
@@ -61,6 +64,7 @@ impl HostBridge {
             generation: AtomicU64::new(0),
             request: AtomicU64::new(0),
             desired: AtomicBool::new(false),
+            idle: idle::Tracker::new(),
             started: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             monitored: AtomicBool::new(false),
@@ -92,6 +96,7 @@ impl HostBridge {
         args: Value,
         deadline: Deadline,
     ) -> Result<Value, ServiceError> {
+        let _lease = self.lease();
         let connection = self.ensure(epoch, deadline).await?;
         self.require(epoch)?;
         let id = self.next_request_id()?;
@@ -114,6 +119,7 @@ impl HostBridge {
     ) -> Result<Arc<Connection>, ServiceError> {
         self.require(epoch)?;
         let launch = self.launch.clone()?;
+        self.idle.touch();
         self.desired.store(true, Ordering::Release);
         self.monitor();
         if let Some(connection) = self.live() {

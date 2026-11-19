@@ -114,6 +114,7 @@ where
     Fut: Future<Output = Result<(), ServiceError>>,
 {
     state.require_epoch(project.grant.local_epoch)?;
+    let _lease = state.host.lease();
     let grant = project.grant.clone();
     let slug = project.slug.clone();
     let root = project.root;

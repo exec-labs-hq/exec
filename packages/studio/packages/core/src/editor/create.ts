@@ -274,11 +274,11 @@ export function createEditor(options?: EditorOptions) {
     // A new renderer starts without a provider; only an editor that supplies one installs it.
     if (options?.imagePixels) renderer.imagePreviews.setPixelProvider(options.imagePixels)
     _textEditor ??= new TextEditor(ck)
+    _textEditor.setRenderer(renderer)
     uninstallTextMeasurer?.()
-    uninstallTextMeasurer =
-      typeof renderer.measureTextNode === 'function'
-        ? installTextMeasurer((node, maxWidth) => renderer.measureTextNode(node, maxWidth))
-        : null
+    uninstallTextMeasurer = typeof renderer.measureTextNode === 'function'
+      ? installTextMeasurer((node, maxWidth) => _renderer?.measureTextNode(node, maxWidth) ?? null)
+      : null
   }
 
   function releaseTextMeasurer() {
@@ -288,9 +288,8 @@ export function createEditor(options?: EditorOptions) {
 
   function removeCanvasRenderer(renderer: SkiaRenderer) {
     _renderers.delete(renderer)
-    if (_renderer === renderer) {
-      _renderer = _renderers.values().next().value ?? null
-    }
+    if (_renderer === renderer) _renderer = _renderers.values().next().value ?? null
+    _textEditor?.setRenderer(_renderer)
     if (_renderers.size === 0) releaseTextMeasurer()
   }
 
@@ -320,6 +319,7 @@ export function createEditor(options?: EditorOptions) {
 
   function dispose() {
     releaseTextMeasurer()
+    _textEditor?.setRenderer(null)
     nodes.cancelNodePreviews()
     interactiveEdits.clear()
     stopFontResolutionEvents()

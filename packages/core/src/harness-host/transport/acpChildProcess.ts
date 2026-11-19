@@ -3,7 +3,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 
-import * as acp from '@agentclientprotocol/sdk';
+import type * as acp from '@agentclientprotocol/sdk';
+
+import { loadAcpSdk } from './acpSdk.js';
 
 import { processDiagnostics, redactDiagnosticText, StderrTail } from '../../diagnostics/recorder.js';
 import { AcpTransportError } from './acpErrors.js';
@@ -36,6 +38,8 @@ export class AcpChildProcess {
   private readonly stderrTail: StderrTail;
   private readonly diagnostics = processDiagnostics();
   private readonly exitOwner: ChildExitOwner | undefined;
+  private memoizedStream: acp.Stream | undefined;
+  private innerStreamPromise: Promise<acp.Stream> | undefined;
 
   constructor(options: AcpChildProcessOptions) {
     this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
@@ -92,14 +96,66 @@ export class AcpChildProcess {
     });
   }
 
+  openStream(): Promise<acp.Stream> {
+    const { stdin, stdout } = this.child;
+    if (!stdin || !stdout) {
+      return Promise.reject(new AcpTransportError('The coding agent did not provide a protocol connection.'));
+    }
+    this.innerStreamPromise ??= loadAcpSdk()
+      .then((sdk) =>
+        sdk.ndJsonStream(
+          Writable.toWeb(stdin) as WritableStream<Uint8Array>,
+          Readable.toWeb(stdout) as ReadableStream<Uint8Array>,
+        ),
+      )
+      .catch((error: unknown) => {
+        this.innerStreamPromise = undefined;
+        throw error;
+      });
+    return this.innerStreamPromise;
+  }
+
   get stream(): acp.Stream {
     if (!this.child.stdin || !this.child.stdout) {
       throw new AcpTransportError('The coding agent did not provide a protocol connection.');
     }
-    return acp.ndJsonStream(
-      Writable.toWeb(this.child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(this.child.stdout) as ReadableStream<Uint8Array>,
-    );
+    if (this.memoizedStream) return this.memoizedStream;
+    let reader: ReadableStreamDefaultReader<acp.AnyMessage> | undefined;
+    let writer: WritableStreamDefaultWriter<acp.AnyMessage> | undefined;
+    let cancelled = false;
+    const getReader = async () => (reader ??= (await this.openStream()).readable.getReader());
+    const getWriter = async () => (writer ??= (await this.openStream()).writable.getWriter());
+    this.memoizedStream = {
+      readable: new ReadableStream<acp.AnyMessage>(
+        {
+          async pull(controller) {
+            const result = await (await getReader()).read();
+            if (cancelled) return;
+            if (result.done) controller.close();
+            else controller.enqueue(result.value);
+          },
+          async cancel(reason) {
+            cancelled = true;
+            await reader?.cancel(reason).catch(() => undefined);
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+      writable: new WritableStream<acp.AnyMessage>({
+        async write(chunk) {
+          const active = await getWriter();
+          await active.ready;
+          await active.write(chunk);
+        },
+        async close() {
+          await writer?.close().catch(() => undefined);
+        },
+        async abort(reason) {
+          await writer?.abort(reason).catch(() => undefined);
+        },
+      }),
+    };
+    return this.memoizedStream;
   }
 
   get closed(): Promise<void> {

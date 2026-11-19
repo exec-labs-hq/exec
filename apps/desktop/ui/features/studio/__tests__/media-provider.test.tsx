@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { CanvasWorkspaceTab } from "../../../entities/workspace-tab/model/types.js";
 import { StudioWorkspaceProvider } from "../components/StudioWorkspaceProvider.js";
+import "./support/warm-session-replica.js";
 
 const mocks = vi.hoisted(() => ({
   owners: [] as Array<{ dispose: ReturnType<typeof vi.fn> }>,

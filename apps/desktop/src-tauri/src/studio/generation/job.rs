@@ -47,6 +47,7 @@ pub(crate) struct GenerationJob {
     pub(crate) hold: WorkHold,
     pub(crate) id: String,
     pub(crate) deadline: Deadline,
+    pub(crate) _lease: crate::studio::host_bridge::OwnedLease,
     /// The one retained set of checks (contracts 13.6); the optional S9 `Recheck` lives inside.
     pub(super) fences: Arc<Fences>,
 }
@@ -117,7 +118,7 @@ impl GenerationJob {
             call,
             "generation.fail",
             args,
-            self.hold.clone(),
+            (self.hold.clone(), self.state.host.owned_lease()),
             connected,
             authority,
         )

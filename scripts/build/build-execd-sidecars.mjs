@@ -37,6 +37,7 @@ function uniqueTargets(targets) {
 export function parseStageArguments(args) {
   const targets = [];
   let useHost = false;
+  let outputDirectory;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -57,6 +58,15 @@ export function parseStageArguments(args) {
       index += 1;
       continue;
     }
+    if (argument === '--output-dir') {
+      const directory = args[index + 1];
+      if (!directory || directory.startsWith('--') || !path.isAbsolute(directory)) {
+        throw new Error('--output-dir requires an absolute directory path.');
+      }
+      outputDirectory = directory;
+      index += 1;
+      continue;
+    }
     throw new Error(`Unknown argument: ${argument}`);
   }
 
@@ -66,7 +76,11 @@ export function parseStageArguments(args) {
   if (!useHost && targets.length === 0) {
     throw new Error('Specify --host, --target <triple>, or --all-macos.');
   }
-  return { targets: uniqueTargets(targets), useHost };
+  return {
+    targets: uniqueTargets(targets),
+    useHost,
+    ...(outputDirectory !== undefined ? { outputDirectory } : {}),
+  };
 }
 
 export async function hostTarget(run = runCommand) {
@@ -87,14 +101,29 @@ export function resolveTargetDir(root = repositoryRoot, isolatedQa = false, envi
   return path.join(root, 'apps', 'desktop', 'src-tauri', 'target');
 }
 
-export function stagePlan(targets, root = repositoryRoot, isolatedQa = false, environment = {}) {
+export function stagePlan(
+  targets,
+  root = repositoryRoot,
+  isolatedQa = false,
+  environment = {},
+  outputDirectory = undefined,
+) {
+  if (outputDirectory !== undefined) {
+    if (!path.isAbsolute(outputDirectory)) {
+      throw new Error('Sidecar output directory must be absolute.');
+    }
+    if (isolatedQa) {
+      throw new Error('Cannot combine isolated QA staging with an explicit output directory.');
+    }
+  }
   const targetDir = resolveTargetDir(root, isolatedQa, environment);
+  const binariesDir = outputDirectory
+    ?? path.join(root, 'apps', 'desktop', 'src-tauri', 'binaries', ...(isolatedQa ? ['qa'] : []));
   return uniqueTargets(targets).flatMap((target) => SIDECAR_NAMES.map((name) => ({
     name,
     target,
     source: path.join(targetDir, target, 'release', name),
-    destination: path.join(root, 'apps', 'desktop', 'src-tauri', 'binaries',
-      ...(isolatedQa ? ['qa'] : []), `${name}-${target}`),
+    destination: path.join(binariesDir, `${name}-${target}`),
   })));
 }
 
@@ -146,6 +175,7 @@ export async function buildAndStage(targets, {
   root = repositoryRoot,
   run = runCommand,
   environment = process.env,
+  outputDirectory = undefined,
 } = {}) {
   const localIdentity = environment.EXEC_REQUIRE_SIGNING === '1' ? null :
     environment.EXEC_LOCAL_SIGNING_IDENTITY;
@@ -170,7 +200,7 @@ export async function buildAndStage(targets, {
       '--bin', 'exec-memory-ingest',
     ], { cwd: root });
   }
-  const plan = stagePlan(selectedTargets, root, isolatedQa, environment);
+  const plan = stagePlan(selectedTargets, root, isolatedQa, environment, outputDirectory);
   for (const entry of plan) {
     if (localIdentity && entry.name === 'execd') {
       const signed = await run('/usr/bin/codesign', ['--display', '--verbose=4', entry.source],
@@ -194,7 +224,7 @@ export async function buildAndStage(targets, {
 async function main() {
   const options = parseStageArguments(process.argv.slice(2));
   const targets = options.useHost ? [await hostTarget()] : options.targets;
-  const plan = await buildAndStage(targets);
+  const plan = await buildAndStage(targets, { outputDirectory: options.outputDirectory });
   for (const entry of plan) console.log(`Staged ${entry.name} for ${entry.target}: ${entry.destination}`);
 }
 

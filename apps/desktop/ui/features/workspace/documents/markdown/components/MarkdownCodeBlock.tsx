@@ -1,14 +1,27 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import Editor, { type Monaco } from '@monaco-editor/react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
-import { defineExecMonacoTheme, EXEC_MONACO_THEME } from '../../monaco/theme.js';
+import { LazySurfaceBoundary, lazyWithRetry } from '../../../../../components/LazySurface.js';
 import { monacoLanguage } from '../../monaco/typescript-defaults.js';
 
 const LINE_HEIGHT_PX = 21;
 const VERTICAL_PADDING_PX = 24;
 const MIN_EDITOR_HEIGHT_PX = 45;
 const MAX_EDITOR_HEIGHT_PX = 420;
-const MAX_UNSCROLLED_LINES = 18;
+
+function isRealBrowserDom(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    !('happyDOM' in window) &&
+    !navigator.userAgent.includes('jsdom')
+  );
+}
+
+const LazyMarkdownMonacoSnippet = lazyWithRetry(async () => {
+  if (isRealBrowserDom()) {
+    await import('../../monaco/workers.js');
+  }
+  return import('./MarkdownMonacoSnippet.js');
+});
 
 const LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
   ts: 'typescript',
@@ -109,16 +122,6 @@ export function resolveCodeBlockLanguage(info: string): {
   return { monacoId, label, extension };
 }
 
-function isRealBrowserDom(): boolean {
-  return typeof window !== 'undefined' && !('happyDOM' in window);
-}
-
-let workersPromise: Promise<unknown> | null = null;
-function ensureMonacoWorkers(): Promise<unknown> {
-  workersPromise ??= import('../../monaco/workers.js');
-  return workersPromise;
-}
-
 export interface MarkdownCodeBlockProps {
   info: string;
   source: string;
@@ -133,19 +136,17 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
   const sectionRef = useRef<HTMLElement | null>(null);
   const [mounted, setMounted] = useState(false);
   const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined');
-  const [workerReady, setWorkerReady] = useState(false);
-  const [monaco, setMonaco] = useState<Monaco | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const displayCode = source.endsWith('\n') ? source.slice(0, -1) : source;
-  const lineCount = Math.max(1, displayCode.split('\n').length);
+  const code = source.endsWith('\n') ? source.slice(0, -1) : source;
+  const lineCount = Math.max(1, code.split('\n').length);
   const initialHeight = Math.min(
     MAX_EDITOR_HEIGHT_PX,
     Math.max(MIN_EDITOR_HEIGHT_PX, lineCount * LINE_HEIGHT_PX + VERTICAL_PADDING_PX),
   );
   const [editorHeight, setEditorHeight] = useState(initialHeight);
-  const { monacoId, label, extension } = resolveCodeBlockLanguage(info);
+  const { monacoId: language, label, extension } = resolveCodeBlockLanguage(info);
 
   useEffect(() => {
     setEditorHeight(
@@ -158,25 +159,18 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
 
   useEffect(() => {
     setMounted(true);
-    let active = true;
-    if (isRealBrowserDom() && inView) {
-      void ensureMonacoWorkers().then(() => {
-        if (active) setWorkerReady(true);
-      });
-    }
     return () => {
-      active = false;
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
-  }, [inView]);
+  }, []);
 
   useEffect(() => {
     if (inView || !mounted || typeof IntersectionObserver === 'undefined') return;
     const node = sectionRef.current;
     if (!node) return;
     const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
           setInView(true);
           observer.disconnect();
         }
@@ -187,17 +181,9 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
     return () => observer.disconnect();
   }, [inView, mounted]);
 
-  useEffect(() => {
-    if (!monaco) return;
-    const refresh = (): void => {
-      defineExecMonacoTheme(monaco);
-      monaco.editor.setTheme(EXEC_MONACO_THEME);
-    };
-    refresh();
-    const observer = new MutationObserver(refresh);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, [monaco]);
+  const handleContentHeightChange = useCallback((contentHeight: number): void => {
+    setEditorHeight(Math.min(MAX_EDITOR_HEIGHT_PX, Math.max(MIN_EDITOR_HEIGHT_PX, Math.ceil(contentHeight))));
+  }, []);
 
   if (!mounted) {
     return <pre><code>{source}</code></pre>;
@@ -205,7 +191,7 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
 
   const copyCode = async (): Promise<void> => {
     try {
-      await navigator.clipboard?.writeText(displayCode);
+      await navigator.clipboard?.writeText(code);
       setCopied(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => {
@@ -217,11 +203,13 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
     }
   };
 
+  const plainCodeView = <pre className="exec-doc-codeblock-pre"><code>{source}</code></pre>;
+
   return (
     <section
       ref={sectionRef}
       className="exec-doc-codeblock"
-      data-language={monacoId}
+      data-language={language}
       aria-label={`${label} code preview`}
     >
       <header className="exec-doc-codeblock-header">
@@ -236,57 +224,19 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
         </button>
       </header>
       <div className="exec-doc-codeblock-body" style={{ height: `${editorHeight}px` }}>
-        {inView && workerReady ? (
-          <Editor
-            path={`inmemory://markdown-preview/${instanceId}.${extension}`}
-            language={monacoId}
-            value={displayCode}
-            theme={EXEC_MONACO_THEME}
-            beforeMount={defineExecMonacoTheme}
-            onMount={(editor, instance) => {
-              setMonaco(instance);
-              defineExecMonacoTheme(instance);
-              instance.editor.setTheme(EXEC_MONACO_THEME);
-              editor.onDidContentSizeChange((event) => {
-                if (event.contentHeightChanged && event.contentHeight > 0) {
-                  setEditorHeight(
-                    Math.min(MAX_EDITOR_HEIGHT_PX, Math.max(MIN_EDITOR_HEIGHT_PX, Math.ceil(event.contentHeight))),
-                  );
-                }
-              });
-            }}
-            loading={<pre className="exec-doc-codeblock-pre"><code>{source}</code></pre>}
-            options={{
-              automaticLayout: true,
-              readOnly: true,
-              domReadOnly: true,
-              fontFamily: 'var(--font-mono-family)',
-              fontSize: 13,
-              lineHeight: LINE_HEIGHT_PX,
-              lineNumbers: 'on',
-              lineNumbersMinChars: 3,
-              glyphMargin: false,
-              folding: false,
-              minimap: { enabled: false },
-              padding: { top: 12, bottom: 12 },
-              renderLineHighlight: 'none',
-              scrollBeyondLastLine: false,
-              overviewRulerLanes: 0,
-              hideCursorInOverviewRuler: true,
-              overviewRulerBorder: false,
-              contextmenu: false,
-              tabSize: 2,
-              wordWrap: 'on',
-              wrappingStrategy: 'advanced',
-              scrollbar: {
-                vertical: lineCount > MAX_UNSCROLLED_LINES ? 'auto' : 'hidden',
-                horizontal: 'auto',
-                alwaysConsumeMouseWheel: false,
-              },
-            }}
-          />
+        {inView && isRealBrowserDom() ? (
+          <LazySurfaceBoundary inline resetKeys={[language, code]} fallback={plainCodeView}>
+            <LazyMarkdownMonacoSnippet
+              modelPath={`inmemory://markdown-preview/${instanceId}.${extension}`}
+              language={language}
+              code={code}
+              lineCount={lineCount}
+              fallback={plainCodeView}
+              onContentHeightChange={handleContentHeightChange}
+            />
+          </LazySurfaceBoundary>
         ) : (
-          <pre className="exec-doc-codeblock-pre"><code>{source}</code></pre>
+          plainCodeView
         )}
       </div>
     </section>

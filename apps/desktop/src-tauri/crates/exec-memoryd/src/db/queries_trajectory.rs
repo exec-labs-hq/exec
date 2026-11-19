@@ -11,6 +11,8 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use exec_memory_protocol::errors::MemoryProtocolError;
 use exec_memory_protocol::types::*;
 
+use super::trajectory_search;
+
 pub use events::{get_trajectory_events, get_trajectory_page};
 pub use filter::TrajectoryFilter;
 use mapper::{map_trajectory_row, normalize_ts_ms};
@@ -114,7 +116,11 @@ pub fn list_trajectories(
             FROM trajectories t WHERE 1=1".to_string();
     let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
 
-    filter.push_conditions(&mut sql, &mut params_vec);
+    filter.push_conditions(
+        &mut sql,
+        &mut params_vec,
+        trajectory_search::index_in_use(conn)?,
+    );
 
     if let Some(c_str) = cursor {
         if let Some((ts_str, id_str)) = c_str.split_once(':') {
@@ -207,7 +213,10 @@ pub fn insert_trajectory_event(
     )
     .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
 
-    if let Some(content) = content_redacted {
+    if let (Some(content), true) = (
+        content_redacted,
+        trajectory_search::standalone_present(&tx)?,
+    ) {
         let title = tool_name.unwrap_or(event_kind);
         tx.execute(
             "INSERT INTO trajectory_fts (trajectory_id, event_id, title, content_text) VALUES (?1, ?2, ?3, ?4)",

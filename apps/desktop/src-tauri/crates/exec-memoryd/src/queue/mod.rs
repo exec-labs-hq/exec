@@ -1,6 +1,7 @@
 //! Durable coalescing work queue for background ingestion and historical synchronization.
 
 pub mod cancellation;
+pub mod idle;
 pub mod job;
 pub mod lease;
 pub mod lifecycle;

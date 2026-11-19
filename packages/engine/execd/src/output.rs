@@ -73,7 +73,7 @@ impl Outbox {
             self.counters
                 .terminal_delivery_failed
                 .store(true, Ordering::Release);
-            self.counters.run.store(false, Ordering::Release);
+            self.counters.stop();
         })
     }
 }
@@ -126,7 +126,7 @@ pub(crate) fn spawn_writer(counters: Arc<Counters>) -> (Outbox, std::thread::Joi
             };
             let Some(message) = message else { continue };
             if w.write_all(&message).and_then(|_| w.flush()).is_err() {
-                counters.run.store(false, Ordering::Relaxed);
+                counters.stop();
                 break;
             }
         }

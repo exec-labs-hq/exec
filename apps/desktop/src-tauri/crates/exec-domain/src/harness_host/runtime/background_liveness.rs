@@ -60,6 +60,11 @@ impl BackgroundLiveness {
             .unwrap_or(true)
     }
 
+    /// No committed `Working`/`Waiting` child task exists for any user. Poison counts as busy.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tasks.lock().is_ok_and(|tasks| tasks.is_empty())
+    }
+
     pub(crate) fn clear(&self) {
         if let Ok(mut tasks) = self.tasks.lock() {
             tasks.clear();

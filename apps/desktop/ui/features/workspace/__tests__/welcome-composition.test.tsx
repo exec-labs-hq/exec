@@ -7,7 +7,7 @@ import { useWorkspaceTabContentRenderer } from '../../../app/console/composition
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 
 const children = vi.hoisted(() => ({ canvas: vi.fn(), terminal: vi.fn() }));
-vi.mock('../../studio/public.js', () => ({ CanvasView: (props: unknown) => { children.canvas(props); return null; } }));
+vi.mock('../../studio/canvas-view-public.js', () => ({ CanvasView: (props: unknown) => { children.canvas(props); return null; } }));
 vi.mock('../../terminal/public.js', () => ({ TerminalView: (props: unknown) => { children.terminal(props); return null; } }));
 vi.mock('../../conversations/public.js', async () => ({
   TurnArtifactsProvider: (await import('../../conversations/transcript/runtime/turn-artifacts-context.js')).TurnArtifactsProvider,

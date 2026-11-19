@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   orchestrationInstallSkills,
@@ -6,7 +6,7 @@ import {
   orchestrationListSkills,
   orchestrationSkillStatus,
   type DiscoveredSkill,
-  type Skill,
+  type SkillSummary,
   type SkillInstallation,
 } from '../../orchestration/public.js';
 import { ToolGlyph } from '../../../components/icons/index.js';
@@ -35,12 +35,37 @@ type SkillsViewMode = 'exec' | 'all';
 /** Settings screen for bundled, repository, and person-authored worker Skills. */
 export function SkillsSettingsPage(): React.JSX.Element {
   const [viewMode, setViewMode] = useState<SkillsViewMode>('exec');
-  const [userSkills, setUserSkills] = useState<Skill[]>([]);
+  const [userSkills, setUserSkills] = useState<SkillSummary[]>([]);
   const [builtInStatus, setBuiltInStatus] = useState<SkillInstallation[]>([]);
   const [allSkills, setAllSkills] = useState<DiscoveredSkill[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [viewer, setViewer] = useState<SkillViewerTarget | null>(null);
+  const viewModeRef = useRef<SkillsViewMode>('exec');
+  const viewerOpenRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const changeViewMode = (next: SkillsViewMode): void => {
+    viewModeRef.current = next;
+    setViewMode(next);
+  };
+
+  const openViewer = (target: SkillViewerTarget): void => {
+    viewerOpenRef.current = true;
+    setViewer(target);
+  };
+
+  const closeViewer = (): void => {
+    viewerOpenRef.current = false;
+    setViewer(null);
+  };
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -83,7 +108,7 @@ export function SkillsSettingsPage(): React.JSX.Element {
 
   const statusByName = useMemo(() => groupSkillStatus(builtInStatus), [builtInStatus]);
 
-  if (viewer) return <SkillViewer target={viewer} onBack={() => setViewer(null)} />;
+  if (viewer) return <SkillViewer target={viewer} onBack={closeViewer} />;
 
   return (
     <>
@@ -100,7 +125,7 @@ export function SkillsSettingsPage(): React.JSX.Element {
                 { value: 'exec', label: 'Exec skills' },
                 { value: 'all', label: 'All skills' },
               ]}
-              onChange={setViewMode}
+              onChange={changeViewMode}
               ariaLabel="Skills view mode"
             />
             <SettingsButton
@@ -124,14 +149,17 @@ export function SkillsSettingsPage(): React.JSX.Element {
                 title={skill.label}
                 description={skill.description}
                 status={<SkillInstallationStatus installs={statusByName.get(skill.name) ?? []} />}
-                onOpen={() => setViewer({ kind: 'builtin', label: skill.label, name: skill.name })}
+                onOpen={() => openViewer({ kind: 'builtin', label: skill.label, name: skill.name })}
               />
             ))}
           </SettingsGroup>
           <UserSkills
             skills={userSkills}
             onChanged={load}
-            onView={(skill) => setViewer({ kind: 'user', label: skill.name, body: skill.body })}
+            onView={(skill) => {
+              if (!mountedRef.current || viewModeRef.current !== 'exec' || viewerOpenRef.current) return;
+              openViewer({ kind: 'user', label: skill.name, body: skill.body });
+            }}
             onError={setError}
           />
         </>
@@ -158,7 +186,7 @@ export function SkillsSettingsPage(): React.JSX.Element {
                     tone={skill.sources.length > 1 ? 'success' : 'neutral'}
                   />
                 }
-                onOpen={() => setViewer({ kind: 'discovered', label: skill.label, name: skill.name })}
+                onOpen={() => openViewer({ kind: 'discovered', label: skill.label, name: skill.name })}
               />
             ))
           )}

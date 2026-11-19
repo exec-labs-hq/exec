@@ -1,13 +1,15 @@
 import { cell, type ListenerScope } from '#input/runtime'
+import { windowOf } from '../surface/owner-realm'
 
-export function useSpaceHeld(scope: ListenerScope) {
+export function useSpaceHeld(scope: ListenerScope, canvas?: HTMLCanvasElement | null) {
   const spaceHeld = cell(false)
-  scope.listen(window, 'keydown', (event: KeyboardEvent) => {
+  const view = windowOf(canvas)
+  scope.listen(view, 'keydown', (event: KeyboardEvent) => {
     if (event.code === 'Space') spaceHeld.value = true
   })
-  scope.listen(window, 'keyup', (event: KeyboardEvent) => {
+  scope.listen(view, 'keyup', (event: KeyboardEvent) => {
     if (event.code === 'Space') spaceHeld.value = false
   })
-  scope.listen(window, 'blur', () => { spaceHeld.value = false })
+  scope.listen(view, 'blur', () => { spaceHeld.value = false })
   return spaceHeld
 }

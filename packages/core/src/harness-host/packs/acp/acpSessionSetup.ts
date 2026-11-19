@@ -2,9 +2,10 @@
  * ACP connection opening, session setup negotiation, and non-interactive auth retry.
  */
 
-import * as acp from '@agentclientprotocol/sdk';
+import type * as acp from '@agentclientprotocol/sdk';
 
 import { AdapterError, type CreateSessionRequest } from '../../adapter.js';
+import { loadAcpSdk } from '../../transport/acpSdk.js';
 import {
   AcpChildProcess,
   AcpClient,
@@ -52,6 +53,8 @@ export async function openAcpConnection(params: {
     tools = params.dialect?.requiresHttpMcp && params.mcpServers?.length
       ? await openAcpHttpMcp(params.mcpServers, params.request.worktreePath) : undefined;
   } catch (error) { childEnv.cleanup?.(); throw error; }
+  // The child's NDJSON stream is built by the SDK, so it must be loaded before the child exists.
+  await loadAcpSdk();
   let child: AcpChildProcess;
   try {
     child = new AcpChildProcess({
@@ -208,7 +211,6 @@ export async function setupAcpSession(params: {
 }
 
 export function isAcpAuthRequiredError(error: unknown): boolean {
-  if (error instanceof acp.RequestError && error.code === -32000) return true;
   return Boolean(error && typeof error === 'object' && 'code' in error && error.code === -32000);
 }
 

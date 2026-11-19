@@ -11,6 +11,8 @@ import (
 
 const ImageCallBudget = 150 * time.Second
 
+var imageCallBudget = ImageCallBudget
+
 func (g *Gateway) ImageModels(ctx context.Context) ([]ImageModel, error) {
 	models := []ImageModel{}
 	for _, name := range g.registry.Names() {
@@ -70,8 +72,10 @@ func (g *Gateway) GenerateImageOnce(ctx context.Context, owner Owner, key string
 	}
 	switch claim.State {
 	case ClaimReplay:
-		var response ImageResponse
-		if err := json.Unmarshal(claim.Response, &response); err != nil {
+		response, err := g.replayImages(ctx, owner, imageKey, claim.Response)
+		if err != nil {
+			// The key is paid and complete: say so loudly instead of buying again.
+			g.logger.ErrorContext(ctx, "paid images could not be replayed", "user_id", owner.UserID, "error", err)
 			return ImageResponse{}, false, &Error{Kind: KindInternal, Err: err}
 		}
 		return response, true, nil
@@ -85,7 +89,7 @@ func (g *Gateway) GenerateImageOnce(ctx context.Context, owner Owner, key string
 	default:
 		return ImageResponse{}, false, &Error{Kind: KindInternal, Err: errors.New("invalid claim state")}
 	}
-	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ImageCallBudget)
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), imageCallBudget)
 	unregister := context.AfterFunc(g.stopping, cancel)
 	defer unregister()
 	defer cancel()
@@ -102,6 +106,13 @@ func (g *Gateway) GenerateImageOnce(ctx context.Context, owner Owner, key string
 	if err != nil && purchased {
 		claimErr = &Error{Kind: KindBadResponse}
 	}
-	g.settleClaim(callCtx, owner, imageKey, claim.Token, response, claimErr)
+	// Bytes first, record second: the record may only name images that are already stored.
+	var recorded any = response
+	if claimErr == nil && g.blobs != nil && !g.readOnlyBlobs && len(response.Images) > 0 {
+		if manifest, ok := g.persistImages(callCtx, owner, imageKey, claim.Token, response); ok {
+			recorded = manifest
+		}
+	}
+	g.settleClaim(callCtx, owner, imageKey, claim.Token, recorded, claimErr)
 	return response, false, err
 }

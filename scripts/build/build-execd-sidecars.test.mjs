@@ -24,9 +24,41 @@ test('the sidecar staging CLI accepts only explicit macOS build selections', () 
     targets: [...MACOS_TARGETS],
     useHost: false,
   });
+  assert.deepEqual(parseStageArguments(['--host', '--output-dir', '/isolated/binaries']), {
+    targets: [],
+    useHost: true,
+    outputDirectory: '/isolated/binaries',
+  });
   assert.throws(() => parseStageArguments([]), /Specify --host/);
   assert.throws(() => parseStageArguments(['--target', 'linux']), /Unsupported macOS target/);
   assert.throws(() => parseStageArguments(['--host', '--target', MACOS_TARGETS[0]]), /not both/);
+  assert.throws(() => parseStageArguments(['--host', '--output-dir', 'relative/dir']), /absolute/);
+});
+
+test('isolated outputDirectory stages sidecars outside workspace binaries', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'exec-sidecar-isolated-'));
+  const outputDirectory = path.join(root, 'isolated-binaries');
+  try {
+    const plan = stagePlan([MACOS_TARGETS[0]], root, false, {}, outputDirectory);
+    for (const entry of plan) {
+      assert.equal(path.dirname(entry.destination), outputDirectory);
+      await mkdir(path.dirname(entry.source), { recursive: true });
+      await writeFile(entry.source, `isolated ${entry.name}`);
+      await chmod(entry.source, 0o755);
+    }
+    await buildAndStage([MACOS_TARGETS[0]], {
+      root,
+      outputDirectory,
+      environment: {},
+      run: async () => ({ stdout: '', stderr: '' }),
+    });
+    for (const entry of plan) {
+      assert.equal(await readFile(entry.destination, 'utf8'), `isolated ${entry.name}`);
+    }
+    await assert.rejects(stat(path.join(root, 'apps/desktop/src-tauri/binaries')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('every staged input has Tauri target-suffixed external-binary name', () => {

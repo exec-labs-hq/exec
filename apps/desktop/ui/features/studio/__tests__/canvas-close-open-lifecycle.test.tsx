@@ -13,6 +13,7 @@ import { useStudioSession } from '../runtime/useStudioSession.js';
 import { useStudioWorkspace, type StudioWorkspaceOwner } from '../runtime/workspace-context.js';
 import { createNativeHostFixture } from './support/native-host-port.js';
 import { prepareProjects } from './support/restore-projects.js';
+import './support/warm-session-replica.js';
 
 const native = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn(), push: vi.fn(), list: vi.fn() }));
 const events = vi.hoisted(() => new Map<string, Set<(payload: unknown) => void>>());

@@ -19,6 +19,7 @@ async fn job(
 ) -> Result<Arc<FileJob>, ServiceError> {
     let (project, grant) =
         authority::project(state, &project_id, Some(&client_id), deadline).await?;
+    let host_lease = state.host.owned_lease();
     let generation = project
         .generation
         .load(std::sync::atomic::Ordering::Acquire);
@@ -36,6 +37,7 @@ async fn job(
         operation,
         connection,
         deadline,
+        _lease: host_lease,
     }))
 }
 

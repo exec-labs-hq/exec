@@ -12,6 +12,7 @@ import { CanvasView } from "../components/CanvasView.js";
 import { StudioWorkspaceProvider } from "../components/StudioWorkspaceProvider.js";
 import { createNativeHostFixture, type NativeHostFixture } from "./support/native-host-port.js";
 import { prepareProjects, type RestoreProjects } from "./support/restore-projects.js";
+import "./support/warm-session-replica.js";
 
 const native = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn(), push: vi.fn() }));
 const events = vi.hoisted(() => new Map<string, Set<(payload: unknown) => void>>());

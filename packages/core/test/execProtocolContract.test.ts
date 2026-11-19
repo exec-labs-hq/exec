@@ -29,11 +29,11 @@ test('the derived command inventory matches the authored operations contract', a
     }>;
   };
 
-  assert.equal(inventory.command_count, 401);
-  assert.equal(inventory.core_command_count, 236);
-  assert.equal(inventory.shell_command_count, 165);
+  assert.equal(inventory.command_count, 416);
+  assert.equal(inventory.core_command_count, 250);
+  assert.equal(inventory.shell_command_count, 166);
   assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 236);
+  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 250);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'harness_install_agent'), {
     name: 'harness_install_agent', scope: 'core', lane: 'unary', area: 'harness',
   });

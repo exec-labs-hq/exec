@@ -6,12 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { PiAdapter } from '../src/harness-host/packs/pi/adapter.js';
 
 const binary = process.env.EXEC_PI_SMOKE_BINARY;
-const distAdapterUrl = new URL('../dist/harness-host/packs/pi/adapter.js', import.meta.url).href;
-const Adapter: typeof PiAdapter = process.env.EXEC_PI_SMOKE_COMPILED === '1'
-  ? ((await import(distAdapterUrl)) as { PiAdapter: typeof PiAdapter }).PiAdapter : PiAdapter;
+const useBundledExtension = process.env.EXEC_PI_SMOKE_COMPILED === '1';
+const bundledExtensionPath = fileURLToPath(
+  new URL('../dist/harness-host/packs/pi/mcp/extension.js', import.meta.url),
+);
 
 /** Extension commands bypass the model and do not produce agent settlement events. */
 async function extensionCommand(child: ReturnType<typeof spawn>, message: string): Promise<void> {
@@ -142,7 +145,14 @@ export default function(pi){
 `);
   process.env.EXEC_MCP_COMMAND = server;
   delete process.env.EXEC_MCP_SOCKET;
-  const adapter = new Adapter({
+  if (useBundledExtension) {
+    assert.equal(
+      existsSync(bundledExtensionPath),
+      true,
+      'Expected bundled dist/harness-host/packs/pi/mcp/extension.js',
+    );
+  }
+  const adapter = new PiAdapter({
     emit: (_session, event) => events.push(event),
     emitV2: {
       emitDurable: async (_session, event) => { events.push(event); },
@@ -151,7 +161,10 @@ export default function(pi){
     },
     executablePath: binary,
     spawnFn: (command, args, options) => {
-      const child = spawn(command, [...args, '--extension', probe], {
+      const normalizedArgs = useBundledExtension
+        ? args.map((arg, index) => (index > 0 && args[index - 1] === '--extension' ? bundledExtensionPath : arg))
+        : args;
+      const child = spawn(command, [...normalizedArgs, '--extension', probe], {
         ...options, env: { ...options.env, PI_CODING_AGENT_DIR: join(directory, 'pi') },
       });
       children.push(child);

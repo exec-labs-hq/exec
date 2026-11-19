@@ -281,12 +281,7 @@ pub fn delete_source_data(
             params![hid],
         )
         .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
-        tx.execute(
-            "DELETE FROM trajectory_fts
-             WHERE trajectory_id IN (SELECT id FROM trajectories WHERE harness_id = ?1)",
-            params![hid],
-        )
-        .map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
+        super::trajectory_search::delete_standalone_rows(&tx, &hid)?;
         tx.execute(
             "DELETE FROM trajectories WHERE harness_id = ?1",
             params![hid],

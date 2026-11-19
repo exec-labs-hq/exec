@@ -54,6 +54,7 @@ mod events;
 mod ingress;
 mod lifecycle;
 mod request;
+mod retirement;
 #[cfg(any(test, feature = "test-support"))]
 mod scripted_test_support;
 mod shared;

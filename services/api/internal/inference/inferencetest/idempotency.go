@@ -1,8 +1,10 @@
 package inferencetest
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -25,6 +27,7 @@ type IdempotencyStore struct {
 }
 
 type record struct {
+	seq           int
 	digest, token string
 	completed     bool
 	unknown       bool
@@ -58,7 +61,7 @@ func (s *IdempotencyStore) Claim(_ context.Context, owner inference.Owner, key, 
 	case !exists || expired:
 		s.next++
 		token := "claim-" + strconv.Itoa(s.next)
-		s.records[id] = &record{digest: digest, token: token, claimedAt: now}
+		s.records[id] = &record{seq: s.next, digest: digest, token: token, claimedAt: now}
 		return inference.Claim{State: inference.ClaimAcquired, Token: token}, nil
 	case current.digest != digest:
 		return inference.Claim{State: inference.ClaimMismatch}, nil
@@ -99,4 +102,24 @@ func (s *IdempotencyStore) MarkUnknown(_ context.Context, owner inference.Owner,
 		current.unknown = true
 	}
 	return nil
+}
+
+// Responses returns every completed answer in claim acquisition order.
+func (s *IdempotencyStore) Responses() [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var completed []*record
+	for _, current := range s.records {
+		if current.completed {
+			completed = append(completed, current)
+		}
+	}
+	slices.SortFunc(completed, func(a, b *record) int {
+		return cmp.Compare(a.seq, b.seq)
+	})
+	out := make([][]byte, 0, len(completed))
+	for _, current := range completed {
+		out = append(out, append([]byte(nil), current.response...))
+	}
+	return out
 }

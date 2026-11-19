@@ -1,5 +1,6 @@
 import type { CanvasKit } from 'canvaskit-wasm'
 import type { Cell } from '#input/runtime'
+import { animationFrameTargetOf, type AnimationFrameTarget } from '#input/surface/owner-realm'
 
 type ResizeObserverOptions = {
   canvasRef: Cell<HTMLCanvasElement | null>
@@ -13,12 +14,23 @@ export function observeCanvasResize({
   resizeCanvas
 }: ResizeObserverOptions) {
   let resizeRaf = 0
+  let rafTarget: AnimationFrameTarget | null = null
 
-  const observer = new ResizeObserver(() => {
+  const Observer =
+    (
+      canvasRef.value?.ownerDocument?.defaultView as
+        | (Window & { ResizeObserver?: typeof ResizeObserver })
+        | undefined
+    )?.ResizeObserver ?? ResizeObserver
+
+  const observer = new Observer(() => {
     const canvas = canvasRef.value
     if (!canvas || !getCanvasKitValue() || resizeRaf) return
-    resizeRaf = requestAnimationFrame(() => {
+    const target = animationFrameTargetOf(canvas)
+    rafTarget = target
+    resizeRaf = target.requestAnimationFrame(() => {
       resizeRaf = 0
+      rafTarget = null
       resizeCanvas(canvas)
     })
   })
@@ -26,7 +38,8 @@ export function observeCanvasResize({
   if (canvasRef.value) observer.observe(canvasRef.value)
   return () => {
     observer.disconnect()
-    if (resizeRaf) cancelAnimationFrame(resizeRaf)
+    if (resizeRaf) rafTarget?.cancelAnimationFrame(resizeRaf)
     resizeRaf = 0
+    rafTarget = null
   }
 }

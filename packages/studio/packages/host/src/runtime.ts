@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { disposeHeadlessRenderer } from "@exec-studio/core/io/formats/raster";
 import { screenshot } from "@exec-studio/tools";
 import { Projects } from "./projects";
 import { parseArgs } from "./protocol";
@@ -24,7 +25,8 @@ import { fillMedia } from "./ops/media-fill";
 import { duplicateProject } from "./ops/duplicate";
 import { copyClipboard, prepareClipboard, commitClipboard } from "./ops/clipboard";
 import { readSelection } from "./ops/selection";
-import { requireSessionAccess } from './read-only';
+import { requireSessionAccess } from "./read-only";
+
 export class HostRuntime {
   readonly projects: Projects;
   private tail: Promise<unknown> = Promise.resolve();
@@ -38,10 +40,8 @@ export class HostRuntime {
     if (this.stopping)
       return Promise.reject(new HostError("unavailable", "Canvas is closing."));
     if (this.queued >= 128)
-      return Promise.reject(
-        new HostError("busy", "Canvas has too many pending operations."),
-      );
-    let args;
+      return Promise.reject(new HostError("busy", "Canvas has too many pending operations."));
+    let args: Record<string, unknown>;
     try {
       args = parseArgs(op, input);
     } catch (error) {
@@ -49,40 +49,83 @@ export class HostRuntime {
     }
     this.queued++;
     const deadline = Date.now() + deadlineMs;
-    const next = this.tail.then(async () => {
-      if (Date.now() > deadline)
-        throw new HostError("timeout", "Canvas operation timed out.");
-      // `project.unload` finds, and then disposes, its own session; nothing may touch it afterwards.
-      const session =
-        typeof args.projectId === "string" && op !== "project.unload"
-          ? this.projects.get(args.projectId)
-          : undefined;
-      if (session) session.requestDeadline = deadline;
-      try {
-        return await this.perform(op, args, deadline);
-      } finally {
-        if (session) {
-          session.requestDeadline = Infinity;
-          // Every Doc change (project edit, sync, undo, tools, reload) is serialized through
-          // here, so this is the one place a deleted page releases its remembered viewport.
-          if (session.viewports.size)
-            session.viewports.prune(
-              (id) => session.editor.graph.getNode(id)?.type === "CANVAS",
-            );
+    if (op === "preview.render" || op === "project.unload") {
+      const admitted = this.tail.then(async () => {
+        if (Date.now() > deadline)
+          throw new HostError("timeout", "Canvas operation timed out.");
+        if (op === "preview.render") {
+          const target = this.projects.get(args.projectId as string);
+          requireSessionAccess(target, op);
+          return { future: target.preview.flush() };
         }
+        return this.projects.beginUnload(
+          args.projectId as string,
+          args.discard === true,
+          args.projectDir as string | undefined,
+        );
+      });
+      this.tail = admitted.then(
+        () => undefined,
+        () => undefined,
+      );
+      return admitted
+        .then(({ future }) => future.then(() => ({})))
+        .finally(() => {
+          this.queued--;
+        });
+    }
+    const next = this.tail.then(async () => {
+      try {
+        if (Date.now() > deadline)
+          throw new HostError("timeout", "Canvas operation timed out.");
+        const session =
+          typeof args.projectId === "string"
+            ? this.projects.get(args.projectId)
+            : undefined;
+        if (session) {
+          session.requestDeadline = deadline;
+          session.activeOperations += 1;
+        }
+        try {
+          return await this.perform(op, args, deadline);
+        } finally {
+          if (session) {
+            session.activeOperations = Math.max(0, session.activeOperations - 1);
+            session.requestDeadline = Infinity;
+            // Every Doc change is serialized through here, so deleted pages release viewports in one place.
+            if (session.viewports.size)
+              session.viewports.prune((id) => session.editor.graph.getNode(id)?.type === "CANVAS");
+          }
+        }
+      } finally {
+        this.queued--;
       }
     });
-    this.tail = next
-      .catch(() => undefined)
-      .finally(() => {
-        this.queued--;
-      });
+    this.tail = next.then(() => undefined, () => undefined);
     return next;
+  }
+  unloadIdle(now = Date.now()): Promise<void> {
+    if (this.stopping) return Promise.resolve();
+    const admitted = this.tail.then(async () => {
+      if (this.stopping) return [] as Promise<void>[];
+      return this.projects.beginUnloadIdle(now);
+    });
+    this.tail = admitted.then(
+      () => undefined,
+      () => undefined,
+    );
+    return admitted.then(async (settling) => {
+      await Promise.allSettled(settling);
+    });
   }
   async shutdown() {
     this.stopping = true;
     await this.tail;
-    await this.projects.shutdown();
+    try {
+      await this.projects.shutdown();
+    } finally {
+      await disposeHeadlessRenderer();
+    }
   }
   private async perform(
     op: string,
@@ -97,17 +140,11 @@ export class HostRuntime {
       return {};
     }
     if (op === "project.create")
-      return createProject(
-        args.projectDir as string,
-        args.title as string,
-        args.imageModel as string | undefined,
-      );
+      return createProject(args.projectDir as string, args.title as string, args.imageModel as string | undefined);
     if (op === "project.list") return listProjects(args.dirs as string[]);
+    if (op === "host.evict") return { idle: await this.projects.evictAllClean() };
     if (op === "tool.discover")
-      return executeDiscovery(
-        args.tool as "tool_catalog" | "tool_schema",
-        args.args as Record<string, unknown>,
-      );
+      return executeDiscovery(args.tool as "tool_catalog" | "tool_schema", args.args as Record<string, unknown>);
     if (op === "project.open") {
       const session = await this.projects.open(
         args.projectDir as string,
@@ -117,9 +154,8 @@ export class HostRuntime {
         args.actor as string,
         args.readOnly === true,
       );
-      let vector: Uint8Array | undefined;
       try {
-        vector = args.stateVector
+        const vector = args.stateVector
           ? new Uint8Array(Buffer.from(args.stateVector as string, "base64"))
           : undefined;
         return {
@@ -127,34 +163,23 @@ export class HostRuntime {
           title: session.project.meta.get("title"),
           history: session.personHistory.state(args.clientId as string),
           conflict: conflictState(session),
-          update: Buffer.from(
-            Y.encodeStateAsUpdate(session.project.doc, vector),
-          ).toString("base64"),
+          update: Buffer.from(Y.encodeStateAsUpdate(session.project.doc, vector)).toString("base64"),
         };
       } catch {
-        throw new HostError(
-          "invalid_arguments",
-          "Canvas state vector is invalid.",
-        );
+        throw new HostError("invalid_arguments", "Canvas state vector is invalid.");
       }
-    }
-    if (op === "project.unload") {
-      await this.projects.unload(args.projectId as string, args.discard === true, args.projectDir as string | undefined);
-      return {};
     }
     const session = this.projects.get(args.projectId as string);
     requireSessionAccess(session, op);
     if (op === "project.duplicate")
-      return duplicateProject(
-        session,
-        args as unknown as Parameters<typeof duplicateProject>[1],
-      );
+      return duplicateProject(session, args as unknown as Parameters<typeof duplicateProject>[1]);
     if (op === "project.close") {
       const clientId = args.clientId as string;
       const actor = session.person(clientId).actor;
       session.personHistory.detach(clientId);
       session.clients.delete(clientId);
       session.history.releaseClient(actor, clientId);
+      session.onClientDetached();
       return {};
     }
     if (op === "project.edit")
@@ -164,29 +189,19 @@ export class HostRuntime {
         args.edit as Record<string, unknown>,
         args.stateVector as string | undefined,
       );
-    if (op === "sync.push") {
+    if (op === "sync.push")
       return pushSync(
         session,
         args.clientId as string,
         args.update as string,
         args.origin as { actor: string; runId?: string; label: string },
       );
-    }
     if (op === "sync.stateVector")
-      return {
-        stateVector: Buffer.from(
-          Y.encodeStateVector(session.project.doc),
-        ).toString("base64"),
-      };
+      return { stateVector: Buffer.from(Y.encodeStateVector(session.project.doc)).toString("base64") };
     if (op === "viewport.report") {
       if (!session.project.pages.toArray().includes(args.pageId as string))
         throw new HostError("not_found", "Canvas page does not exist.");
-      const rect = args.rect as {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-      };
+      const rect = args.rect as { x: number; y: number; width: number; height: number };
       const obstacles = args.obstacles as typeof rect[];
       session.client(args.clientId as string).viewport = {
         pageId: args.pageId as string,
@@ -210,14 +225,8 @@ export class HostRuntime {
     }
     if (op === "selection.read") return readSelection(session);
     if (op === "run.begin")
-      return beginRun(
-        session,
-        args.runId as string,
-        args.actor as string,
-        args.pageId as string | undefined,
-      );
-    if (op === "run.end")
-      return endRun(session, args.runId as string, args.outcome as string);
+      return beginRun(session, args.runId as string, args.actor as string, args.pageId as string | undefined);
+    if (op === "run.end") return endRun(session, args.runId as string, args.outcome as string);
     if (op === "run.undo") return undoRun(session, args.runId as string);
     if (op === "undo.person" || op === "redo.person")
       return personUndo(
@@ -238,20 +247,9 @@ export class HostRuntime {
       );
     }
     if (op === "tool.batch") {
-      const calls = args.calls as {
-        tool: string;
-        args: Record<string, unknown>;
-      }[];
-      if (calls.some((call) => call.tool === "export_image"))
-        await loadMedia(session);
-      return {
-        results: await executeTools(
-          session,
-          calls,
-          args.actor as string,
-          args.runId as string | undefined,
-        ),
-      };
+      const calls = args.calls as { tool: string; args: Record<string, unknown> }[];
+      if (calls.some((call) => call.tool === "export_image")) await loadMedia(session);
+      return { results: await executeTools(session, calls, args.actor as string, args.runId as string | undefined) };
     }
     if (op === "media.register") return registerMedia(session, args);
     if (op === "media.place")
@@ -267,30 +265,19 @@ export class HostRuntime {
       return replaceMedia(session, args as unknown as Parameters<typeof replaceMedia>[1]);
     if (op === "media.fill")
       return fillMedia(session, args as unknown as Parameters<typeof fillMedia>[1]);
-    if (op.startsWith("generation."))
-      return dispatchGeneration(session, op, args);
+    if (op.startsWith("generation.")) return dispatchGeneration(session, op, args);
     if (op === "files.changed") return changed(session, args.paths as string[]);
     if (op === "files.resolve") return resolveConflict(session, args.choice as string);
     if (op === "screenshot" || op === "export.png") {
       await loadMedia(session);
-      return screenshot(
-        session.editor.graph,
-        args as Parameters<typeof screenshot>[1],
-      );
+      return screenshot(session.editor.graph, args as Parameters<typeof screenshot>[1]);
     }
     if (op === "export.code")
-      return exportCode(
-        session,
-        args as unknown as Parameters<typeof exportCode>[1],
-      );
+      return exportCode(session, args as unknown as Parameters<typeof exportCode>[1]);
     if (op === "export.fig")
       return exportFig(session, args as unknown as Parameters<typeof exportFig>[1]);
     if (op === "import.fig")
       return importFig(session, args as unknown as Parameters<typeof importFig>[1]);
-    if (op === "preview.render") {
-      await session.preview.flush();
-      return {};
-    }
     throw new HostError("invalid_arguments", "Unknown canvas operation.");
   }
 }

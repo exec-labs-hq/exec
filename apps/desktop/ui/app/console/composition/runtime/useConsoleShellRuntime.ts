@@ -4,7 +4,6 @@ import { useLoopWorkspaceRefresh } from '../../../../features/loops/public.js';
 import { onArchiveRestored } from '../../../../platform/tauri/projects/archive-events.js';
 import { useRepositoryFlow, useRepositoryOperation, useRepositoryUserNavigation } from '../../../../features/projects/public.js';
 import { parseConsoleRoute } from '../../model/route.js';
-import { execClerkAppearance } from '../../../../platform/clerk/clerk-appearance.js';
 import { useConfirmLeave } from '../../navigation/public.js';
 import { useConsoleNavigation } from '../../navigation/useConsoleNavigation.js';
 import { useQuitConfirmation } from '../../shell/useQuitConfirmation.js';
@@ -20,7 +19,7 @@ interface ConsoleShellRuntimeInput {
 /** Assembles navigation, repository flow, and quit controls without owning feature state. */
 export function useConsoleShellRuntime({ root, workspace }: ConsoleShellRuntimeInput) {
   const confirmLeave = useConfirmLeave();
-  const openProfile = useCallback(() => root.openUserProfile(execClerkAppearance()), [root.openUserProfile]);
+  const openProfile = useCallback(() => { void root.openUserProfile(); }, [root.openUserProfile]);
   const navigation = useConsoleNavigation({
     activeThreadId: workspace.activeThreadId,
     activeThreadIdRef: workspace.activeThreadIdRef,

@@ -44,6 +44,19 @@ function strokeInset(stroke: Stroke): number {
   return 0
 }
 
+function applyDashEffect(r: SkiaRenderer, dash: number[], phase: number): void {
+  if (dash.length === 0) {
+    r.strokePaint.setPathEffect(null)
+    return
+  }
+  const effect = r.ck.PathEffect.MakeDash(dash, phase)
+  try {
+    r.strokePaint.setPathEffect(effect)
+  } finally {
+    effect?.delete()
+  }
+}
+
 export function drawDashedRRectWithSolidCorners(
   r: SkiaRenderer,
   canvas: Canvas,
@@ -69,41 +82,20 @@ export function drawDashedRRectWithSolidCorners(
   r.strokePaint.setStrokeMiter(node.strokeMiterLimit)
   r.strokePaint.setPathEffect(null)
 
-  canvas.drawArc(
-    r.ck.LTRBRect(left, top, left + radius * 2, top + radius * 2),
-    180,
-    90,
-    false,
-    r.strokePaint
-  )
-  canvas.drawArc(
-    r.ck.LTRBRect(right - radius * 2, top, right, top + radius * 2),
-    270,
-    90,
-    false,
-    r.strokePaint
-  )
-  canvas.drawArc(
-    r.ck.LTRBRect(right - radius * 2, bottom - radius * 2, right, bottom),
-    0,
-    90,
-    false,
-    r.strokePaint
-  )
-  canvas.drawArc(
-    r.ck.LTRBRect(left, bottom - radius * 2, left + radius * 2, bottom),
-    90,
-    90,
-    false,
-    r.strokePaint
-  )
+  canvas.drawArc(r.ck.LTRBRect(left, top, left + radius * 2, top + radius * 2), 180, 90, false, r.strokePaint)
+  canvas.drawArc(r.ck.LTRBRect(right - radius * 2, top, right, top + radius * 2), 270, 90, false, r.strokePaint)
+  canvas.drawArc(r.ck.LTRBRect(right - radius * 2, bottom - radius * 2, right, bottom), 0, 90, false, r.strokePaint)
+  canvas.drawArc(r.ck.LTRBRect(left, bottom - radius * 2, left + radius * 2, bottom), 90, 90, false, r.strokePaint)
 
-  r.strokePaint.setPathEffect(dash.length > 0 ? r.ck.PathEffect.MakeDash(dash, dashPhase) : null)
-  canvas.drawLine(left + radius, top, right - radius, top, r.strokePaint)
-  canvas.drawLine(right, top + radius, right, bottom - radius, r.strokePaint)
-  canvas.drawLine(right - radius, bottom, left + radius, bottom, r.strokePaint)
-  canvas.drawLine(left, bottom - radius, left, top + radius, r.strokePaint)
-  r.strokePaint.setPathEffect(null)
+  applyDashEffect(r, dash, dashPhase)
+  try {
+    canvas.drawLine(left + radius, top, right - radius, top, r.strokePaint)
+    canvas.drawLine(right, top + radius, right, bottom - radius, r.strokePaint)
+    canvas.drawLine(right - radius, bottom, left + radius, bottom, r.strokePaint)
+    canvas.drawLine(left, bottom - radius, left, top + radius, r.strokePaint)
+  } finally {
+    r.strokePaint.setPathEffect(null)
+  }
 }
 
 /**
@@ -220,9 +212,12 @@ export function drawStyledRRectStroke(
 ): void {
   const dash = normalizeDashPattern(stroke.dashPattern)
   configureStrokePaint(r, node, stroke, color)
-  r.strokePaint.setPathEffect(dash.length > 0 ? r.ck.PathEffect.MakeDash(dash, dashPhase) : null)
-  r.drawRRectStrokeWithAlign(canvas, rrect, node, stroke)
-  r.strokePaint.setPathEffect(null)
+  applyDashEffect(r, dash, dashPhase)
+  try {
+    r.drawRRectStrokeWithAlign(canvas, rrect, node, stroke)
+  } finally {
+    r.strokePaint.setPathEffect(null)
+  }
 }
 
 export function drawNodeStroke(

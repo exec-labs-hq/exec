@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::alias_cache::{self, AliasCache};
 use exec_domain::cloud_api::{send, CloudGateway, Request};
 use exec_domain::reliability::ServiceError;
 use exec_memory_protocol::{Answer, JudgeAnswers, JudgeError, JudgeRequest, QuestionSpec};
@@ -26,6 +27,7 @@ const IDEMPOTENCY_PREFIX: &str = "exec-decide-v1-";
 pub struct JudgeExecutor {
     gateway: Arc<dyn CloudGateway>,
     deadline: Duration,
+    alias: AliasCache,
 }
 
 impl JudgeExecutor {
@@ -36,21 +38,39 @@ impl JudgeExecutor {
     /// The deadline is how long this side waits, not how long the gateway
     /// works: a call that outlives it still completes and is replayed later.
     pub fn with_deadline(gateway: Arc<dyn CloudGateway>, deadline: Duration) -> Arc<Self> {
-        Arc::new(Self { gateway, deadline })
+        Self::with_timing(gateway, deadline, alias_cache::DEFAULT_TTL)
     }
 
-    /// Revalidates the alias before cache lookup so a server-side model change
-    /// cannot reuse an answer from the previous target.
+    /// A zero `alias_ttl` revalidates on every call.
+    pub fn with_timing(
+        gateway: Arc<dyn CloudGateway>,
+        deadline: Duration,
+        alias_ttl: Duration,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            gateway,
+            deadline,
+            alias: AliasCache::new(alias_ttl),
+        })
+    }
+
+    /// Revalidates the alias before cache lookup, at most once per `alias_ttl`, so a server-side
+    /// model change is adopted within that window. Failures are never remembered.
     pub async fn resolved_model(&self) -> Result<String, JudgeError> {
+        if let Some(model) = self.alias.fresh() {
+            return Ok(model);
+        }
         let request = Request::get(&["v1", "inference", "models"]);
         let response =
             within_deadline(self.deadline, send::<WireModels>(&*self.gateway, request)).await?;
-        response
+        let model = response
             .aliases
             .get(DECIDE_ALIAS)
             .filter(|model| !model.is_empty())
             .cloned()
-            .ok_or_else(|| JudgeError::Invalid("missing decide alias".into()))
+            .ok_or_else(|| JudgeError::Invalid("missing decide alias".into()))?;
+        self.alias.remember(&model);
+        Ok(model)
     }
 
     pub async fn run(&self, request: JudgeRequest) -> Result<JudgeAnswers, JudgeError> {

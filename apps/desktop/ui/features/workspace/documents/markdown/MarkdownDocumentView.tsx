@@ -7,14 +7,24 @@
  * replaced by whatever the agent leaves on disk.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CanvasApi } from '../canvas/public.js';
-import { BLOCK_LANE_WIDTH, PROSE_WIDTH } from '../canvas/theme/public.js';
-import { MarkdownPreview } from './MarkdownPreview.js';
-import { MarkdownSourceCanvas } from './components/MarkdownSourceCanvas.js';
+import {
+  LazySurfaceBoundary,
+  lazyWithRetry,
+  PaneLoadingFallback,
+} from '../../../../components/LazySurface.js';
 import type { MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
+import { BLOCK_LANE_WIDTH, PROSE_WIDTH, type CanvasApi } from '../canvas/public.js';
+import { MarkdownPreview } from './MarkdownPreview.js';
 import { EmptyMarkdownDocument } from './components/EmptyMarkdownDocument.js';
+import type { MarkdownSourceCanvasProps } from './components/MarkdownSourceCanvas.js';
 import { DocumentToolbar, type DocumentMode } from '../toolbar/public.js';
 import type { DocumentAgentResult } from '../agent/model/contracts.js';
+
+const LazyMarkdownSourceCanvas = lazyWithRetry<MarkdownSourceCanvasProps>(() =>
+  import('./components/MarkdownSourceCanvas.js').then((m) => ({
+    default: m.MarkdownSourceCanvas,
+  })),
+);
 
 export interface MarkdownDocumentViewProps {
   tab: MarkdownWorkspaceTab;
@@ -151,16 +161,21 @@ export function MarkdownDocumentView({
           </div>
         ) : (
           <div className="mx-auto flex min-h-full w-full flex-col pt-4" style={{ maxWidth: BLOCK_LANE_WIDTH }}>
-            <MarkdownSourceCanvas
-              value={tab.content}
-              onChange={onChange}
-              display="source"
-              readOnly={agentOwned}
-              placeholder="Start writing in Markdown…"
-              apiRef={canvasRef}
-              protectChecklist={false}
-              onSaveRequest={() => save(tab.title)}
-            />
+            <LazySurfaceBoundary
+              resetKeys={[tab.id]}
+              fallback={<PaneLoadingFallback label="Loading editor" />}
+            >
+              <LazyMarkdownSourceCanvas
+                value={tab.content}
+                onChange={onChange}
+                display="source"
+                readOnly={agentOwned}
+                placeholder="Start writing in Markdown…"
+                apiRef={canvasRef}
+                protectChecklist={false}
+                onSaveRequest={() => save(tab.title)}
+              />
+            </LazySurfaceBoundary>
             <div
               aria-hidden="true"
               className={'min-h-24 flex-1 ' + (agentOwned ? '' : 'cursor-text')}

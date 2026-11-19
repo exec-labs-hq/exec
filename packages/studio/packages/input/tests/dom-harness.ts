@@ -7,6 +7,8 @@ class CanvasTarget extends EventTarget {
   clientWidth = 1200
   clientHeight = 800
   captures = new Set<number>()
+  /** A canvas hosted in another realm reports that realm's document, as a real element does. */
+  ownerDocument?: { defaultView: EventTarget }
   focus() {}
   getBoundingClientRect() { return {left: 0, top: 0, width: 1200, height: 800} }
   setPointerCapture(id: number) { this.captures.add(id) }
@@ -14,7 +16,7 @@ class CanvasTarget extends EventTarget {
   releasePointerCapture(id: number) { this.captures.delete(id) }
 }
 
-export function createDomHarness(hooks: CanvasInputHooks = {}) {
+export function createDomHarness(hooks: CanvasInputHooks = {}, owner?: { defaultView: EventTarget }) {
   const windowTarget = new EventTarget()
   const frames = new Map<number, FrameRequestCallback>()
   let frameId = 0
@@ -25,6 +27,7 @@ export function createDomHarness(hooks: CanvasInputHooks = {}) {
   })
   vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
   const target = new CanvasTarget()
+  target.ownerDocument = owner
   const canvas = target as unknown as HTMLCanvasElement
   const editor = createEditor()
   const input = createCanvasInput(editor, hooks)

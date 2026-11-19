@@ -1,9 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearTerminalLinkHandler,
+  disposeTerminalView,
   setTerminalLinkHandler,
-  terminalViewRecord,
+  terminalScreenText,
+  writeOrBufferTerminalOutput,
 } from '../terminalRuntime.js';
+import { terminalViewRecord } from '../terminalXterm.js';
 
 vi.mock('../../../../platform/tauri/terminal/pty.js', () => ({
   onPtyData: vi.fn(),
@@ -23,6 +26,24 @@ vi.mock('../../../../platform/tauri/window.js', () => ({
 }));
 
 describe('terminal link provider', () => {
+  afterEach(() => {
+    disposeTerminalView('test-thread-links', 'test-slot-1');
+    disposeTerminalView('test-thread-links', 'test-slot-drain');
+  });
+
+  it('drains pre-xterm buffered chunks into real xterm Terminal in FIFO order on terminalViewRecord creation', async () => {
+    const encoder = new TextEncoder();
+    writeOrBufferTerminalOutput('test-thread-links', 'test-slot-drain', encoder.encode('first line\r\n'));
+    writeOrBufferTerminalOutput('test-thread-links', 'test-slot-drain', encoder.encode('second line\r\n'));
+
+    const record = terminalViewRecord('test-thread-links', 'test-slot-drain');
+    await new Promise<void>((resolve) => {
+      record.term.write('third line\r\n', resolve);
+    });
+
+    expect(terminalScreenText('test-thread-links', 'test-slot-drain')).toBe('first line\nsecond line\nthird line');
+  });
+
   it('detects links and triggers the terminal link handler on activation', async () => {
     const threadId = 'test-thread-links';
     const slotId = 'test-slot-1';

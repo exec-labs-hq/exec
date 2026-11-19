@@ -23,6 +23,7 @@ pub mod service;
 pub mod shutdown;
 pub mod socket_ownership;
 pub mod sources;
+pub mod switch;
 
 pub use config::MemoryConfig;
 pub use scope::resolve_memory_scope;

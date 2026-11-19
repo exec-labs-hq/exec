@@ -6,21 +6,30 @@
  * through this component, so a viewer cannot drift between hosts.
  */
 import type { WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
+import { LazySurfaceBoundary, lazyWithRetry, PaneLoadingFallback } from '../../../components/LazySurface.js';
 import { LargeFileView } from '../documents/large-file/public.js';
 import { MarkdownDocumentView } from '../documents/markdown/public.js';
-import { CodeEditor } from '../documents/code/public.js';
 import { OutputView } from '../documents/output/public.js';
 import { DocumentView } from '../documents/reader/public.js';
-import { DiffView } from '../diffs/public.js';
 import { BrowserView } from '../browser/public.js';
 import { ComputerView } from '../computer/public.js';
 import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
-import { CanvasView, type CanvasViewProps } from '../../studio/public.js';
+import type { CanvasViewProps } from '../../studio/public.js';
 import { ArtifactView } from '../../artifacts/public.js';
 import type {
   ArtifactWorkspaceTab, BrowserWorkspaceTab, CanvasWorkspaceTab, ComputerWorkspaceTab, DiffWorkspaceTab,
   EditWorkspaceTab, MarkdownWorkspaceTab, OutputWorkspaceTab,
 } from '../../../entities/workspace-tab/model/types.js';
+
+const LazyCodeEditor = lazyWithRetry(async () => ({
+  default: (await import('../documents/code/public.js')).CodeEditor,
+}));
+const LazyDiffView = lazyWithRetry(async () => ({
+  default: (await import('../diffs/public.js')).DiffView,
+}));
+const LazyCanvasView = lazyWithRetry(async () => ({
+  default: (await import('../../studio/canvas-view-public.js')).CanvasView,
+}));
 
 export type WorkspaceResourceTab =
   | EditWorkspaceTab | DiffWorkspaceTab | MarkdownWorkspaceTab | OutputWorkspaceTab
@@ -102,7 +111,11 @@ export function WorkspaceResourceContentAdapter({
       : <DocumentView key={tab.metadata.path} path={tab.metadata.path} oversizeText={tab.metadata.mode === 'metadata-only'} />;
   }
   if (tab.kind === 'edit') {
-    return <CodeEditor tab={tab} worktreePath={worktreePath} bottomInset={bottomInset} onDiagnosticsChange={(hasErrors) => onEditDiagnosticsChange(tab, hasErrors)} onChange={(content) => onEditChange(tab, content)} onSave={() => onEditSave(tab)} />;
+    return (
+      <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading editor" />}>
+        <LazyCodeEditor tab={tab} worktreePath={worktreePath} bottomInset={bottomInset} onDiagnosticsChange={(hasErrors) => onEditDiagnosticsChange(tab, hasErrors)} onChange={(content) => onEditChange(tab, content)} onSave={() => onEditSave(tab)} />
+      </LazySurfaceBoundary>
+    );
   }
   if (tab.kind === 'output') return <OutputView tab={tab} bottomInset={bottomInset} />;
   if (tab.kind === 'browser') {
@@ -125,7 +138,11 @@ export function WorkspaceResourceContentAdapter({
     if (tab.detached) {
       return <DetachedWindowPane detail={tab.title} onReturn={() => onReturnCanvas?.(tab.id)} />;
     }
-    return <CanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onCompose={onCompose} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />;
+    return (
+      <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading canvas" />}>
+        <LazyCanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onCompose={onCompose} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />
+      </LazySurfaceBoundary>
+    );
   }
   if (tab.kind === 'computer') return <ComputerView key={tab.id} tab={tab} />;
   if (tab.kind === 'artifact') {
@@ -145,5 +162,9 @@ export function WorkspaceResourceContentAdapter({
     );
   }
   if (!onDiffModeChange || !onDiffChange || !onDiffSave) return <ResourceUnsupported />;
-  return <DiffView tab={tab} bottomInset={bottomInset} onModeChange={(mode) => onDiffModeChange(tab, mode)} onChange={(content) => onDiffChange(tab, content)} onSave={() => onDiffSave(tab)} />;
+  return (
+    <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading diff" />}>
+      <LazyDiffView tab={tab} bottomInset={bottomInset} onModeChange={(mode) => onDiffModeChange(tab, mode)} onChange={(content) => onDiffChange(tab, content)} onSave={() => onDiffSave(tab)} />
+    </LazySurfaceBoundary>
+  );
 }

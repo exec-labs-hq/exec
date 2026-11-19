@@ -18,7 +18,6 @@ export {
   createTerminalSessionId,
 } from './runtime/terminalRuntime.js';
 export { sendTerminalContinuation, sendTerminalPrompt } from './runtime/terminalPromptDelivery.js';
-export { TerminalPane } from './components/TerminalPane.js';
 export type { TerminalPaneProps } from './components/TerminalPane.js';
 export { TerminalView } from './components/TerminalView.js';
 export type { TerminalViewProps } from './components/TerminalView.js';

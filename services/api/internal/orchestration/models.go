@@ -98,6 +98,19 @@ type Skill struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// SkillSummary is a skill without its body. Lists and polls use it so a team's
+// multi-kilobyte instruction text is only read when a skill is opened or run.
+// Preview is the start of the body with leading blank space removed, enough for
+// a one-line description.
+type SkillSummary struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+	Preview   string    `json:"preview"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 // SkillInput is a create-or-replace request. A nil ID means create.
 type SkillInput struct {
 	ID   *string `json:"id"`

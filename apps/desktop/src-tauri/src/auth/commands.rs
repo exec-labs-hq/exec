@@ -57,7 +57,11 @@ pub async fn sync_clerk_session(
     let service = service.inner().clone();
     let bridge_slot = bridge_slot.inner().clone();
     let initiator = webview.label().to_string();
-    client_commands::blocking_auth(move || {
+    // The sign-in window retires after the transition lock is released and the Console is visible.
+    let retire_auth = Arc::new(AtomicBool::new(false));
+    let retire_flag = retire_auth.clone();
+    let retire_app = app.clone();
+    let result = client_commands::blocking_auth(move || {
         let app_handle = app.clone();
         session_sync::sync_session_with(
             &service,
@@ -99,14 +103,25 @@ pub async fn sync_clerk_session(
                 }
                 if notification.opens_console() {
                     crate::show_exec_console_window(&app, None, true);
-                    if let Some(auth) = app.get_window("auth") {
-                        let _ = auth.hide();
-                    }
+                    retire_flag.store(true, Ordering::Release);
                 }
             },
         )
     })
-    .await
+    .await;
+    if let Ok(receipt) = &result {
+        let auth_visible = retire_app
+            .get_window(window::LABEL)
+            .is_some_and(|win| win.is_visible().unwrap_or(false));
+        if retire_auth.load(Ordering::Acquire) || auth_visible {
+            let expected_epoch = receipt.auth_epoch;
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                window::retire_for_epoch(&retire_app, expected_epoch);
+            })
+            .await;
+        }
+    }
+    result
 }
 
 #[derive(Debug, PartialEq)]

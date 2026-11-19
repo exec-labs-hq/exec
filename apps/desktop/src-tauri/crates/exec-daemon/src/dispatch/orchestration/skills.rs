@@ -1,6 +1,6 @@
 //! Built-in skill viewing and safe, machine-local skill publication.
 
-use exec_domain::cloud_api::orchestration::{self as cloud, SkillInput};
+use exec_domain::cloud_api::orchestration::{self as cloud, SkillInput, SkillReads};
 use exec_domain::orchestration::skills;
 use exec_domain::reliability::ServiceError;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ pub(super) fn dispatch(
     match name {
         "orchestration_list_all_skills" => list_all_skills(services, context),
         "orchestration_list_skills" => list_skills(services, context),
+        "orchestration_get_skill" => get_skill(services, context, decode(payload)?),
         "orchestration_save_skill" => save_skill(services, context, decode(payload)?),
         "orchestration_delete_skill" => delete_skill(services, context, decode(payload)?),
         "orchestration_publish_skill" => publish_skill(services, context, decode(payload)?),
@@ -38,12 +39,29 @@ fn list_skills(
     context: &RequestContext,
 ) -> Result<serde_json::Value, ServiceError> {
     let skills = match viewer_org(&context.principal) {
-        Some(organization_id) => services
-            .runtime
-            .block_on(cloud::list_skills(services.cloud.as_ref(), organization_id))?,
+        Some(organization_id) => services.runtime.block_on(cloud::list_skill_summaries(
+            services.cloud.as_ref(),
+            organization_id,
+            SkillReads::from_switch(),
+        ))?,
         None => Vec::new(),
     };
     to_json(&skills)
+}
+
+/// One skill with its body, read when a person opens, edits or publishes it.
+fn get_skill(
+    services: &Services,
+    context: &RequestContext,
+    args: SkillArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    let organization_id = viewer_org(&context.principal).ok_or_else(skill_unavailable)?;
+    to_json(&services.runtime.block_on(cloud::get_skill(
+        services.cloud.as_ref(),
+        organization_id,
+        &args.skill_id,
+        SkillReads::from_switch(),
+    ))?)
 }
 
 fn save_skill(
@@ -86,14 +104,12 @@ fn publish_skill(
     args: SkillArgs,
 ) -> Result<serde_json::Value, ServiceError> {
     let organization_id = active_org(&context.principal)?;
-    let skill = services
-        .runtime
-        .block_on(cloud::list_skills(services.cloud.as_ref(), organization_id))?
-        .into_iter()
-        .find(|skill| skill.id == args.skill_id)
-        .ok_or_else(|| {
-            ServiceError::new("skill_unavailable", "That skill is unavailable.", false)
-        })?;
+    let skill = services.runtime.block_on(cloud::get_skill(
+        services.cloud.as_ref(),
+        organization_id,
+        &args.skill_id,
+        SkillReads::from_switch(),
+    ))?;
     let home = home_root(services, PUBLISH_HOME_UNAVAILABLE)?;
     skills::publish_user_skill(
         &services.store,

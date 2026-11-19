@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 414,
-  "core_command_count": 249,
-  "shell_command_count": 165,
+  "command_count": 416,
+  "core_command_count": 250,
+  "shell_command_count": 166,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -666,6 +666,12 @@
     },
     {
       "name": "end_session",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ensure_and_reveal_auth_window",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
@@ -1428,6 +1434,12 @@
     },
     {
       "name": "orchestration_get_settings",
+      "scope": "core",
+      "lane": "unary",
+      "area": "orchestration"
+    },
+    {
+      "name": "orchestration_get_skill",
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"

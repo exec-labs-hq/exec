@@ -1,5 +1,4 @@
-import { lazy, Suspense } from 'react';
-
+import { LazySurfaceBoundary, lazyWithRetry } from '../../../../../components/LazySurface.js';
 import type { DocumentFormat } from '../../../../../entities/workspace/model/documents.js';
 import { LOADING_COPY, noticeCopy, sizeLabel } from '../../model/messages.js';
 import { DocumentMessage } from '../../pdf/components/DocumentMessage.js';
@@ -9,7 +8,7 @@ import { EDITOR_TEXT_LIMIT_BYTES, glyphFor } from '../model/format.js';
 import { ImageDocumentView } from './ImageDocumentView.js';
 
 /** Defers the PDF parser until a PDF is actually opened. */
-const PdfDocumentView = lazy(async () => ({
+const PdfDocumentView = lazyWithRetry(async () => ({
   default: (await import('../../pdf/PdfDocumentView.js')).PdfDocumentView,
 }));
 
@@ -62,7 +61,10 @@ export function DocumentBody({
   if (!url) return <DocumentMessage copy={LOADING_COPY} glyph={glyph} busy />;
   if (opened.viewerKind === 'pdf') {
     return (
-      <Suspense fallback={<DocumentMessage copy={LOADING_COPY} glyph={glyph} busy />}>
+      <LazySurfaceBoundary
+        resetKeys={[opened.capabilityId]}
+        fallback={<DocumentMessage copy={LOADING_COPY} glyph={glyph} busy />}
+      >
         <PdfDocumentView
           key={opened.capabilityId}
           source={opened}
@@ -76,7 +78,7 @@ export function DocumentBody({
           onFindOpenChange={onFindOpenChange}
           showThumbnails={showThumbnails}
         />
-      </Suspense>
+      </LazySurfaceBoundary>
     );
   }
   if (opened.viewerKind === 'image') {

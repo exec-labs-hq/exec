@@ -161,6 +161,12 @@ fn present(
 }
 
 pub(super) fn sync(app: &AppHandle) -> Result<(), String> {
+    let result = sync_now(app);
+    super::evict::arm(app);
+    result
+}
+
+fn sync_now(app: &AppHandle) -> Result<(), String> {
     let target = app.clone();
     present(app, move || {
         let store = target.state::<CompanionStore>();
@@ -203,6 +209,7 @@ pub(super) fn hide(app: &AppHandle) {
         }
         Ok(())
     });
+    super::evict::arm(app);
 }
 
 fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool, String> {

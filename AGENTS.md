@@ -37,6 +37,11 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
   - Never block an OS callback, and never allow a Rust panic to cross an FFI callback boundary.
   - Bound all queues, retries, and cancellation grace periods.
   - See [`docs/architecture/reliability.md`](docs/architecture/reliability.md).
+- **Memory, Lifecycle & Footprint by Construction (Every Edit):**
+  - Never apply arbitrary count/LRU eviction to live ownership state (tabs, dirty buffers, active PTY/Studio sessions, paid media); byte-cap every pure cache (subtracting overwritten keys) and guard async writes with mount/session epochs.
+  - Never eagerly import heavy UI or SDK engines (`monaco-editor`, `canvaskit-wasm`, `yoga-layout`, `mermaid`, `pdfjs-dist`, `@xterm/*`, `katex`, Clerk account UI, ACP/Claude/Pi SDKs) into cold-boot entrypoints; clear rejected singleton promises so retries work.
+  - Deterministically release WASM/Skia handles (`try/finally`), inactive WebGL/GPU backings, `ownerDocument`/`defaultView` listeners, timers, and SQLite/process resources (`0` hidden `rAF`s, `0` idle polling loops).
+  - Serialize zero-lease child-host retirement under the same lock as lease admission, bound wire/SQL payload sizes before allocation, and load [`.agents/skills/memory-optimization/SKILL.md`](.agents/skills/memory-optimization/SKILL.md) plus [`docs/architecture/footprint.md`](docs/architecture/footprint.md) whenever touching caches, bundles, lifecycles, WebViews, WASM/GPU, daemons, audio, or DB queries.
 - **Verification Is Parallel And Mandatory (`fast-test-case-verify`):**
   - Full verification is ONLY `bash scripts/agents/agent-verify`. Never run subsystem test suites one after another, and never loop the full suite while coding.
   - While coding, run only the single test file you touch. Run `agent-verify` once before `Done`.
@@ -90,6 +95,7 @@ Do not dump entire folders into your prompt. Read only the document relevant to 
 | **Desktop architecture & folders** | [`docs/architecture/desktop.md`](docs/architecture/desktop.md) and [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) |
 | **System boundaries & IPC** | [`docs/architecture/system.md`](docs/architecture/system.md) and [`docs/contracts/ipc.md`](docs/contracts/ipc.md) |
 | **Code sizing & decomposition** | [`docs/architecture/modularity.md`](docs/architecture/modularity.md) |
+| **Memory, bundles, & footprint** | [`docs/architecture/footprint.md`](docs/architecture/footprint.md) and [`.agents/skills/memory-optimization/SKILL.md`](.agents/skills/memory-optimization/SKILL.md) |
 | **Process lifecycle & cancellation** | [`docs/architecture/reliability.md`](docs/architecture/reliability.md) |
 | **Auth, Keychain, & Secrets** | [`docs/architecture/security.md`](docs/architecture/security.md) |
 | **Desktop React UI & Astryx** | [`docs/architecture/design-system.md`](docs/architecture/design-system.md) |
@@ -108,6 +114,7 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Planned Feature Protocol:** [`.agents/skills/feature-development/SKILL.md`](.agents/skills/feature-development/SKILL.md)
 - **Monolith Refactoring:** [`.agents/skills/refactoring-giant-files/SKILL.md`](.agents/skills/refactoring-giant-files/SKILL.md)
 - **Fast Test Case Verify (parallel, nothing skipped):** [`.agents/skills/fast-test-case-verify/SKILL.md`](.agents/skills/fast-test-case-verify/SKILL.md)
+- **Memory & Footprint Optimization:** [`.agents/skills/memory-optimization/SKILL.md`](.agents/skills/memory-optimization/SKILL.md)
 - **Interactive Probing:** [`.agents/skills/node-repl-testing/SKILL.md`](.agents/skills/node-repl-testing/SKILL.md)
 - **Isolated Desktop QA and WebKit Debugging:** [`.agents/skills/isolated-desktop-qa/SKILL.md`](.agents/skills/isolated-desktop-qa/SKILL.md)
 - **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)

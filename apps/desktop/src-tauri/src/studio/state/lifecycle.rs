@@ -67,7 +67,6 @@ impl StudioState {
         events::start(Arc::downgrade(&state), receiver);
         crate::studio::client_cleanup::start(Arc::downgrade(&state), state.retirements.clone());
         state.watch_account();
-        state.fonts.warm(state.io.clone());
         Ok(state)
     }
 

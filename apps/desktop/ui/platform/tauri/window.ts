@@ -14,6 +14,10 @@ export const openExternalUrl = (url: string): Promise<void> =>
 export const revealAuthWindow = (): Promise<void> =>
   isBrowserPreview ? Promise.resolve() : invokeFinite<void>('reveal_auth_window');
 
+/** Ask the shell to build the sign-in window if this launch skipped it, then show it. Console only. */
+export const ensureAndRevealAuthWindow = (): Promise<void> =>
+  isBrowserPreview ? Promise.resolve() : invokeFinite<void>('ensure_and_reveal_auth_window');
+
 /** Whether the current native window is in fullscreen. */
 export const isWindowFullscreen = (): Promise<boolean> =>
   isBrowserPreview ? Promise.resolve(false) : getCurrentWindow().isFullscreen();

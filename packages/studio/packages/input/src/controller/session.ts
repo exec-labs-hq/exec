@@ -49,7 +49,7 @@ export function createControllerSession(
   const selectedIdsBeforeClickSequence = cell<ReadonlySet<string>>(new Set())
   const lastPointer = cell<{ cx: number; cy: number } | null>(null)
   const pointerInside = cell(false)
-  const spaceHeld = useSpaceHeld(scope)
+  const spaceHeld = useSpaceHeld(scope, canvasRef.value)
   const { recordClick, getClickCount } = createClickCounter()
 
   const { getCoords, canvasToLocal, hitTestInScope, hitFns } = createCanvasPointer(

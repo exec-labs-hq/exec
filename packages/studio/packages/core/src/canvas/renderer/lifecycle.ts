@@ -4,13 +4,14 @@ import { fontManager } from '#core/text/fonts'
 
 function clearRetainedSceneState(r: SkiaRenderer): void {
   r.scenePicture?.delete()
+  r.scenePicture = null
   r.sceneBacking?.image.delete()
   r.sceneBacking = null
   r.sceneBackingBuild?.surface.delete()
   r.sceneBackingBuild = null
 }
 
-function disposePathCaches(r: SkiaRenderer): void {
+export function disposePathCaches(r: SkiaRenderer): void {
   for (const cache of [
     r.vectorPathCache,
     r.vectorStrokePathCache,
@@ -87,5 +88,8 @@ export function destroyRenderer(r: SkiaRenderer): void {
   clearRetainedSceneState(r)
   r._flashPaint?.delete()
   r.profiler.destroy()
-  r.surface.delete()
+  if (!r.surfaceReleased) {
+    r.surface.delete()
+    r.surfaceReleased = true
+  }
 }

@@ -1,6 +1,7 @@
 import type { SceneNode } from '@exec-studio/scene-graph'
 
 import type { SkiaRenderer } from '#core/canvas/renderer'
+import { disposePathCaches } from '#core/canvas/renderer/lifecycle'
 import { changesShaping } from '#core/canvas/text/paragraph-inputs'
 
 export function invalidateScenePicture(r: SkiaRenderer): void {
@@ -8,10 +9,40 @@ export function invalidateScenePicture(r: SkiaRenderer): void {
   r.scenePicture = null
   r.scenePictureVersion = -1
   r.scenePictureFontGeneration = -1
+  r.scenePicturePositionPreviewVersion = -1
+  r.scenePicturePageId = null
   r.sceneBacking?.image.delete()
   r.sceneBacking = null
+  r.sceneBackingNeedsCrispRender = false
+  r.sceneBackingPreviewUntil = 0
   r.sceneBackingBuild?.surface.delete()
   r.sceneBackingBuild = null
+}
+
+export function releaseInactiveBacking(r: SkiaRenderer): void {
+  if (r.destroyed) return
+  invalidateAllPictures(r)
+  r.tiledScene.destroy()
+  r.transientPreviews.clear()
+  r.imagePreviews.release()
+  r.imageCache.clear()
+  r.labelParagraphCache.clear()
+  disposePathCaches(r)
+  r.fillPaint.setShader(null)
+  r.strokePaint.setShader(null)
+  r.imageMemoryGraph = null
+  r.imageMemoryPage = null
+  r.sceneBackingAllocationFailed = false
+}
+
+export function releaseSurfaceBacking(r: SkiaRenderer): void {
+  if (r.destroyed) return
+  releaseInactiveBacking(r)
+  r.glCanvas = null
+  if (r.surfaceReleased) return
+  if (typeof r.surface.flush === 'function') r.surface.flush()
+  r.surface.delete()
+  r.surfaceReleased = true
 }
 
 export function clearSubtreePictureCache(r: SkiaRenderer): void {

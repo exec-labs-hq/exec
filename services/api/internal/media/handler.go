@@ -66,7 +66,7 @@ func (h *Handler) Images(w http.ResponseWriter, r *http.Request) {
 	if err := controller.SetWriteDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeImages(w, r, response)
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) error {

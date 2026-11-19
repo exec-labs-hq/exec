@@ -22,6 +22,7 @@ pub(crate) async fn studio_import_fig(
     let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, grant) =
         authority::project(&state, &project_id, Some(&client_id), deadline).await?;
+    let host_lease = state.host.owned_lease();
     let generation = project
         .generation
         .load(std::sync::atomic::Ordering::Acquire);
@@ -49,6 +50,7 @@ pub(crate) async fn studio_import_fig(
                 operation: operation.clone(),
                 connection,
                 deadline: Deadline::command(),
+                _lease: host_lease,
             });
             clipboard::run_import_fig(job, path).await
         }

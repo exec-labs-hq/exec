@@ -4,6 +4,7 @@ import type { HostEvent } from "./session";
 export function monitorMemory(
   runtime: HostRuntime,
   emit: (event: HostEvent) => void,
+  intervalMs = 30000,
 ) {
   const timer = setInterval(() => {
     const memory = process.memoryUsage();
@@ -17,9 +18,9 @@ export function monitorMemory(
         externalMb: Math.ceil(memory.external / 1024 / 1024),
       },
     });
-    void runtime.projects
+    void runtime
       .unloadIdle(usedMb > 2048 ? Date.now() + 10 * 60 * 1000 : Date.now())
       .catch(() => undefined);
-  }, 30000);
+  }, intervalMs);
   return () => clearInterval(timer);
 }
