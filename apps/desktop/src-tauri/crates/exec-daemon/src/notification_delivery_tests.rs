@@ -1,54 +1,92 @@
 use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex,
+};
 use std::thread;
 
-fn permission_helper(
-    connections: usize,
+/// Accepts helper connections on demand when `NativeNotificationClient` connects, matching
+/// `exec-notify`'s `UnixListener` lifecycle so idle wait intervals never age an open socket.
+struct PermissionHelper {
     status: Arc<AtomicUsize>,
+    probes: Arc<AtomicUsize>,
     submissions: Arc<AtomicUsize>,
-) -> (Vec<UnixStream>, Vec<thread::JoinHandle<()>>) {
-    let mut clients = Vec::new();
-    let mut workers = Vec::new();
-    for _ in 0..connections {
-        let (client, server) = UnixStream::pair().unwrap();
-        clients.push(client);
-        let submissions = submissions.clone();
-        let status = status.clone();
-        workers.push(thread::spawn(move || {
-            // macOS rejects this with EINVAL when the client already hung up. That is not a
-            // failure: the read below then reports EOF and the worker ends.
-            let _ = server.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-            let mut reader = BufReader::new(server);
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap() == 0 {
-                return;
-            }
-            let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
-            let reply = if frame["request"] == "readiness" {
-                assert_eq!(
-                    frame,
-                    serde_json::json!({"version":1,"request":"readiness"})
-                );
-                match status.load(Ordering::SeqCst) {
-                    0 => b"{\"status\":\"pending\"}\n".as_slice(),
-                    1 => b"{\"status\":\"ready\"}\n".as_slice(),
-                    2 => b"{\"status\":\"denied\"}\n".as_slice(),
-                    _ => b"{\"status\":true}\n".as_slice(),
-                }
-            } else {
-                submissions.fetch_add(1, Ordering::SeqCst);
-                if status.load(Ordering::SeqCst) == 1 {
-                    b"{\"status\":\"submitted\"}\n".as_slice()
-                } else {
-                    b"{\"status\":\"unavailable\"}\n".as_slice()
-                }
-            };
-            reader.get_mut().write_all(reply).unwrap();
-        }));
+    workers: Arc<Mutex<Vec<thread::JoinHandle<()>>>>,
+}
+
+impl PermissionHelper {
+    fn new(status: Arc<AtomicUsize>) -> Self {
+        Self {
+            status,
+            probes: Arc::new(AtomicUsize::new(0)),
+            submissions: Arc::new(AtomicUsize::new(0)),
+            workers: Arc::new(Mutex::new(Vec::new())),
+        }
     }
-    (clients, workers)
+
+    fn client(&self) -> Arc<NativeNotificationClient> {
+        let status = self.status.clone();
+        let probes = self.probes.clone();
+        let submissions = self.submissions.clone();
+        let workers = self.workers.clone();
+        Arc::new(NativeNotificationClient::with_test_connector(move || {
+            let (client, server) = UnixStream::pair().unwrap();
+            let status = status.clone();
+            let probes = probes.clone();
+            let submissions = submissions.clone();
+            let handle = thread::spawn(move || {
+                // macOS rejects this with EINVAL when the client already hung up (`ensure_running`).
+                // That is not a failure: the read below then reports EOF and the worker ends.
+                let _ = server.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut reader = BufReader::new(server);
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    return;
+                }
+                let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let reply = if frame["request"] == "readiness" {
+                    probes.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(
+                        frame,
+                        serde_json::json!({"version":1,"request":"readiness"})
+                    );
+                    match status.load(Ordering::SeqCst) {
+                        0 => b"{\"status\":\"pending\"}\n".as_slice(),
+                        1 => b"{\"status\":\"ready\"}\n".as_slice(),
+                        2 => b"{\"status\":\"denied\"}\n".as_slice(),
+                        _ => b"{\"status\":true}\n".as_slice(),
+                    }
+                } else {
+                    submissions.fetch_add(1, Ordering::SeqCst);
+                    if status.load(Ordering::SeqCst) == 1 {
+                        b"{\"status\":\"submitted\"}\n".as_slice()
+                    } else {
+                        b"{\"status\":\"unavailable\"}\n".as_slice()
+                    }
+                };
+                reader.get_mut().write_all(reply).unwrap();
+            });
+            workers.lock().unwrap().push(handle);
+            Ok(client)
+        }))
+    }
+
+    fn probes(&self) -> usize {
+        self.probes.load(Ordering::SeqCst)
+    }
+
+    fn submissions(&self) -> usize {
+        self.submissions.load(Ordering::SeqCst)
+    }
+
+    fn join(&self) {
+        let handles: Vec<_> = self.workers.lock().unwrap().drain(..).collect();
+        for worker in handles {
+            worker.join().unwrap();
+        }
+    }
 }
 
 fn saved_notice() -> Arc<Store> {
@@ -87,38 +125,16 @@ fn save_notice(store: &Store, key: &str) {
 
 #[tokio::test]
 async fn fresh_install_pending_authorization_does_not_consume_the_saved_banner() {
-    let store = saved_notice();
-    let accounts = AccountAuthority::fixture(store.clone());
-    accounts.attest_fixture(Some("notice-user"));
-    let submissions = Arc::new(AtomicUsize::new(0));
-    let (connections, workers) =
-        permission_helper(2, Arc::new(AtomicUsize::new(0)), submissions.clone());
-    let delivery = DaemonNotificationDelivery {
-        client: Some(Arc::new(NativeNotificationClient::with_test_connections(
-            connections,
-        ))),
-        available: Arc::new(HelperReadiness::default()),
-        accounts,
-    };
+    let (store, delivery, helper) = fixture(Arc::new(AtomicUsize::new(0)));
     let result = delivery.deliver(&store, "notice-user").await;
-    for worker in workers {
-        worker.join().unwrap();
-    }
-    let consumed: i64 = store
-        .lock_connection()
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM notifications WHERE delivered_at_ms IS NOT NULL",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    helper.join();
     assert_eq!(
-        consumed, 0,
+        consumed(&store),
+        0,
         "pending macOS permission must not consume the durable banner"
     );
     assert_eq!(
-        submissions.load(Ordering::SeqCst),
+        helper.submissions(),
         0,
         "pending is not an OS submission attempt"
     );
@@ -129,28 +145,17 @@ async fn fresh_install_pending_authorization_does_not_consume_the_saved_banner()
     );
 }
 
-fn fixture(
-    status: Arc<AtomicUsize>,
-    connections: usize,
-) -> (
-    Arc<Store>,
-    DaemonNotificationDelivery,
-    Arc<AtomicUsize>,
-    Vec<thread::JoinHandle<()>>,
-) {
+fn fixture(status: Arc<AtomicUsize>) -> (Arc<Store>, DaemonNotificationDelivery, PermissionHelper) {
     let store = saved_notice();
     let accounts = AccountAuthority::fixture(store.clone());
     accounts.attest_fixture(Some("notice-user"));
-    let submissions = Arc::new(AtomicUsize::new(0));
-    let (connections, workers) = permission_helper(connections, status, submissions.clone());
+    let helper = PermissionHelper::new(status);
     let delivery = DaemonNotificationDelivery {
-        client: Some(Arc::new(NativeNotificationClient::with_test_connections(
-            connections,
-        ))),
+        client: Some(helper.client()),
         available: Arc::new(HelperReadiness::default()),
         accounts,
     };
-    (store, delivery, submissions, workers)
+    (store, delivery, helper)
 }
 
 fn consumed(store: &Store) -> i64 {
@@ -169,27 +174,33 @@ fn consumed(store: &Store) -> i64 {
 async fn pending_and_denied_observations_can_later_deliver_once_after_settings_change() {
     for initial in [0, 2] {
         let status = Arc::new(AtomicUsize::new(initial));
-        let (store, delivery, submissions, workers) = fixture(status.clone(), 4);
+        let (store, delivery, helper) = fixture(status.clone());
         for _ in 0..10 {
             assert_eq!(delivery.deliver(&store, "notice-user").await, Ok(()));
             assert_eq!(consumed(&store), 0);
-            assert_eq!(submissions.load(Ordering::SeqCst), 0);
+            assert_eq!(helper.submissions(), 0);
         }
+        assert!(
+            helper.probes() < 10,
+            "deferred permission checks must stay spaced under bursty calls"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(1050)).await;
+        assert_eq!(delivery.deliver(&store, "notice-user").await, Ok(()));
+        assert_eq!(consumed(&store), 0);
         status.store(1, Ordering::SeqCst);
         tokio::time::sleep(std::time::Duration::from_millis(1050)).await;
         assert_eq!(delivery.deliver(&store, "notice-user").await, Ok(()));
         assert_eq!(consumed(&store), 1);
-        assert_eq!(submissions.load(Ordering::SeqCst), 1);
-        for worker in workers {
-            worker.join().unwrap();
-        }
+        assert_eq!(helper.submissions(), 1);
+        assert!(helper.probes() >= 3);
+        helper.join();
     }
 }
 
 #[tokio::test]
 async fn a_previously_ready_helper_is_checked_again_before_the_next_banner_claim() {
     let status = Arc::new(AtomicUsize::new(1));
-    let (store, delivery, submissions, workers) = fixture(status.clone(), 4);
+    let (store, delivery, helper) = fixture(status.clone());
     assert_eq!(delivery.deliver(&store, "notice-user").await, Ok(()));
     assert_eq!(consumed(&store), 1);
     status.store(2, Ordering::SeqCst);
@@ -200,22 +211,18 @@ async fn a_previously_ready_helper_is_checked_again_before_the_next_banner_claim
         1,
         "denied permission leaves the second fact unclaimed"
     );
-    assert_eq!(submissions.load(Ordering::SeqCst), 1);
-    for worker in workers {
-        worker.join().unwrap();
-    }
+    assert_eq!(helper.submissions(), 1);
+    helper.join();
 }
 
 #[tokio::test]
 async fn malformed_permission_readiness_fails_closed_before_claim() {
-    let (store, delivery, submissions, workers) = fixture(Arc::new(AtomicUsize::new(3)), 2);
+    let (store, delivery, helper) = fixture(Arc::new(AtomicUsize::new(3)));
     assert_eq!(
         delivery.deliver(&store, "notice-user").await,
         Err("notification_helper_unavailable")
     );
     assert_eq!(consumed(&store), 0);
-    assert_eq!(submissions.load(Ordering::SeqCst), 0);
-    for worker in workers {
-        worker.join().unwrap();
-    }
+    assert_eq!(helper.submissions(), 0);
+    helper.join();
 }
