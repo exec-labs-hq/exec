@@ -1,5 +1,6 @@
 import type { PlaywrightTauriHost } from './tauri-host.js';
 import { registerBotEngineHandler, type FixtureBotIdentity } from './harness-bot-engine-handler.js';
+import { registerEmptyPersonalChat } from './personal-resource-handlers.js';
 import { registerAgentSessionHandlers } from './workspace-agent-sessions.js';
 import { scheduleAssistantStream } from './workspace-assistant-stream.js';
 import {
@@ -82,7 +83,10 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
   };
 
   host.registerHandler('harness_inventory', async () => inventory);
-  host.registerHandler('harness_models', async (args) => ({ op: 'models.list', harnessId: String(args.harness_id ?? 'codex'), models: HARNESS_MODELS }));
+  host.registerHandler('harness_models', async (args) => {
+    const harnessId = String(args.harness_id ?? 'codex');
+    return { op: 'models.list', harnessId, models: inventory.items.find(item => item.harnessId === harnessId)?.models ?? [] };
+  });
   host.registerHandler('harness_set_enabled', async (args) => {
     const item = inventory.items.find((i) => i.harnessId === args.harness_id);
     if (item) item.enabled = Boolean(args.enabled);
@@ -219,8 +223,9 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
   host.registerHandler('harness_personal_bot_create', async (args) => {
     const convId = String(args.conversation_id ?? `bot-${Date.now()}`);
     const preset = typeof args.appearance === 'string' && args.appearance ? args.appearance : 'teal';
-    const identity = personalBots.get(convId) ?? {
-      conversationId: convId, scopeId: String(args.source_thread_id ?? 'e2e-task-scope'),
+    const existing = personalBots.get(convId);
+    const identity = existing ?? {
+      conversationId: convId, scopeId: convId,
       title: String(args.title ?? 'Untitled bot').trim() || 'Untitled bot',
       description: String(args.description ?? ''),
       appearance: { preset, isDefault: false },
@@ -236,7 +241,12 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
         ...({ purpose: 'personal', appearance: identity.appearance } as object),
       });
     }
-    ensureConversation(convId, identity.scopeId, identity.title);
+    const { binding } = ensureConversation(convId, identity.scopeId, identity.title, false);
+    if (!existing) {
+      binding.harnessId = identity.harnessId;
+      binding.selectedModelId = identity.modelId;
+    }
+    registerEmptyPersonalChat(host, identity.scopeId);
     return { ok: true, identity };
   });
   host.registerHandler('harness_personal_identity_get', async (args) => {

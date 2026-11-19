@@ -247,6 +247,10 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await page.getByRole('button', { name: /^Loops/i }).click();
     await expect(page.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
 
+    const titleBar = page.getByRole('banner').filter({ has: page.getByRole('button', { name: 'Back', exact: true }) });
+    await titleBar.getByRole('button', { name: 'Start voice', exact: true }).click();
+    await expect(titleBar.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
+
     await tauriHost.emit('voice:tool_call', {
       callId: 'voice-loop-call-1',
       name: 'create_loop',
@@ -268,6 +272,8 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
       startedNow: false,
     });
     await expect(page.getByRole('button', { name: /^Voice Security Sweep/i })).toBeVisible();
+    await titleBar.getByRole('button', { name: 'End call', exact: true }).click();
+    await expect(titleBar.getByRole('button', { name: 'Start voice', exact: true })).toBeVisible();
   });
 });
 

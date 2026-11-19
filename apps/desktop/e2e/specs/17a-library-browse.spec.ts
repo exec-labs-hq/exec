@@ -82,7 +82,7 @@ test.describe('Library navigation, overview and catalogue filters', () => {
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     const palette = page.getByRole('dialog', { name: 'Search', exact: true });
-    await palette.getByPlaceholder('Search tasks, worktrees, projects, and pages').fill('Library');
+    await palette.getByRole('combobox').fill('Library');
     await palette.getByRole('option', { name: /Library/ }).click();
     await expect(palette).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();

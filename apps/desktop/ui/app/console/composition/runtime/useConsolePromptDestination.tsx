@@ -64,8 +64,9 @@ export function useConsolePromptDestination({ root, shell, workspace, openTask }
   const onHandled = useCallback((ack: { id: number }) => {
     setPending(current => current?.id === ack.id && current.account === account.current ? null : current);
   }, []);
-  const handoff: Pick<HarnessComposerProps, 'draftRequest' | 'draftContextId' | 'onDraftRequestHandled'> | undefined = visible && pending
+  const handoff: Pick<HarnessComposerProps, 'draftRequest' | 'draftContextId' | 'onDraftRequestHandled' | 'focusRequest'> | undefined = visible && pending
     ? { draftContextId: target?.kind === 'bot' ? target.id : 'home',
+      focusRequest: pending.draft.text.trim() || pending.draft.attachments.length > 0 ? pending.id : undefined,
       draftRequest: { id: pending.id, targetTabId: target?.kind === 'bot' ? target.id : 'home',
         ...pending.draft, replace: true }, onDraftRequestHandled: onHandled }
     : undefined;

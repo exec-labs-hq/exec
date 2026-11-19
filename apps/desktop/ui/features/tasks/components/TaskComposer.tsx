@@ -42,7 +42,7 @@ export interface TaskComposerRuntimeProps {
   onEngineChange?: HarnessComposerProps['onEngineChange'];
   voice?: HarnessComposerProps['voice'];
   workspaceSelector?: HarnessComposerProps['workspaceSelector'];
-  promptHandoff?: Pick<HarnessComposerProps, 'draftRequest' | 'draftContextId' | 'onDraftRequestHandled'> | undefined;
+  promptHandoff?: Pick<HarnessComposerProps, 'draftRequest' | 'draftContextId' | 'onDraftRequestHandled' | 'focusRequest'> | undefined;
   /** The agent a fork chose for the next new task. The person can still change it in the composer. */
   preferredHarnessId?: string | null;
   /** Removable chips the person attached (for example Ask about this). They send only with the person's own Send. */
@@ -151,7 +151,7 @@ export function TaskComposer({
       onInterrupt={onInterrupt}
       repositoryOptions={homeEntry?.options}
       selectedRepositoryId={homeEntry?.selectedRepositoryId ?? null}
-      focusRequest={homeEntry?.focusRequest ?? focusRequest}
+      focusRequest={promptHandoff?.focusRequest ?? homeEntry?.focusRequest ?? focusRequest}
       draftContextId={promptHandoff?.draftContextId ?? (layout === 'home' ? 'home' : draftContextId)}
       draftRequest={promptHandoff?.draftRequest ?? draftRequest}
       onDraftRequestHandled={promptHandoff?.onDraftRequestHandled ?? onDraftRequestHandled}

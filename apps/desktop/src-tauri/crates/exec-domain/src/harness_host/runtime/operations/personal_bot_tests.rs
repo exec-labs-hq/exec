@@ -47,6 +47,18 @@ async fn setup_without_a_project_persists_one_idle_bot_and_never_boots_a_coding_
     let identity = first.identity.unwrap();
     assert_eq!(identity.title, "Research");
     assert_eq!(identity.description, "Cite primary sources.");
+    assert_eq!(identity.scope_id, id);
+    let resources = f
+        .tasks
+        .list_personal_resources(&f.runtime.store, "u", &identity.scope_id, 0, None, 10)
+        .unwrap();
+    assert_eq!(resources.thread_id, id);
+    assert!(resources.resources.is_empty());
+    assert!(resources.next_cursor.is_none());
+    let foreign =
+        f.tasks
+            .list_personal_resources(&f.runtime.store, "other", &identity.scope_id, 0, None, 10);
+    assert!(foreign.is_err());
     let binding = f
         .runtime
         .store

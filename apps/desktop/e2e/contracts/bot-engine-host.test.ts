@@ -7,6 +7,11 @@ test('an engine change updates the existing bot fixture and retains its identity
   try {
     await host.invoke('console', 'harness_personal_bot_create', { conversation_id: id, source_thread_id: 'e2e-task-scope',
       harness_id: 'codex', model_id: 'gpt-5.2-codex', title: 'Research', description: 'Use evidence.', appearance: 'teal' });
+    await expect(host.invoke('console', 'personal_resource_list', { thread_id: id }))
+      .resolves.toMatchObject({ threadId: id, access: 'edit', resources: [] });
+    await host.invoke('console', 'harness_session_send', { conversation_id: id, text: 'Find evidence.' });
+    await expect.poll(() => host.invoke('console', 'harness_conversation_open', { conversation_id: id }))
+      .toMatchObject({ binding: { state: 'idle' }, items: [{ textContent: 'Find evidence.' }, { textContent: 'Processed: Find evidence.' }] });
     const before = await host.invoke('console', 'harness_conversation_open', { conversation_id: id });
     const changed = await host.invoke('console', 'harness_personal_engine_update', {
       conversation_id: id, harness_id: 'claude_code', model_id: 'claude-opus-4-5',
