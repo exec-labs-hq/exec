@@ -1,6 +1,12 @@
 import type { SceneGraph, SceneNode } from '@exec-studio/scene-graph'
 import { ResourceCache } from '#core/cache/resource'
+import { DeclaredImageDemand, type DeclaredImageSize } from './declared-demand'
 import { getEncodedImagePixels } from './header-dimensions'
+import {
+  PREVIEW_IMAGE_BYTES,
+  PREVIEW_IMAGE_COUNT,
+  PREVIEW_SINGLE_IMAGE_PIXELS
+} from './preview-thresholds'
 
 const PREVIEW_EDGES = [128, 256, 512, 1024, 2048] as const
 const MAX_PENDING = 64
@@ -9,13 +15,13 @@ const PREVIEW_CACHE_WEIGHT = 512 * 1024 * 1024
 const HELD_SOURCE_BYTES = 256 * 1024 * 1024
 const ACTIVE_SOURCE_BYTES = 200 * 1024 * 1024
 const ACTIVE_PIXEL_BUDGET = 64_000_000
-const PREVIEW_IMAGE_COUNT = 128
-const PREVIEW_IMAGE_BYTES = 32 * 1024 * 1024
-const PREVIEW_SINGLE_IMAGE_PIXELS = 16_000_000
 
-/** Whether a document has enough image bytes or pixels to draw viewport-sized previews. */
-export function needsImagePreviews(graph: SceneGraph): boolean {
-  if (graph.images.size > PREVIEW_IMAGE_COUNT) return true
+export { noteImageDemand } from './declared-demand'
+
+/** Whether a document has, or declares it will load, enough image bytes or pixels for previews. */
+export function needsImagePreviews(graph: SceneGraph, declared?: DeclaredImageDemand): boolean {
+  declared?.syncGraph(graph)
+  if (declared?.needsPreviews || graph.images.size > PREVIEW_IMAGE_COUNT) return true
   let bytes = 0
   for (const data of graph.images.values()) {
     bytes += data.byteLength
@@ -76,6 +82,8 @@ export class ImagePreviewCache {
   private activeJobs = 0
   private deferredAdmission = false
   private pixelsFor: ((hash: string) => number | undefined) | null = null
+  /** What the document declares it will load; lets previews start before its bytes arrive. */
+  readonly declaredDemand = new DeclaredImageDemand()
 
   constructor(
     private readonly ready: () => void,
@@ -111,9 +119,16 @@ export class ImagePreviewCache {
     this.decoder = decoder
   }
 
-  /** Declared decoded pixels per hash (verified metadata); null restores the ungated default. */
-  setPixelProvider(provider: ((hash: string) => number | undefined) | null) {
-    this.pixelsFor = provider
+  /**
+   * Verified metadata per hash: declared decoded pixels, and optionally declared bytes with pixels so
+   * previews start before the bytes load. Null restores the ungated default.
+   */
+  setPixelProvider(
+    provider: ((hash: string) => number | undefined) | null,
+    declared: ((hash: string) => DeclaredImageSize | undefined) | null = null
+  ) {
+    this.pixelsFor = provider ?? (declared ? (hash) => declared(hash)?.pixels : null)
+    this.declaredDemand.setProvider(declared)
   }
 
   private reset() {
@@ -279,5 +294,6 @@ export class ImagePreviewCache {
     this.decoder?.destroy()
     this.decoder = null
     this.graph = null
+    this.declaredDemand.setProvider(null)
   }
 }

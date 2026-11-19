@@ -272,7 +272,7 @@ export function createEditor(options?: EditorOptions) {
     renderer.onImageDemand = options?.onImageDemand ?? null
     renderer.imageDemandActive = options?.imageDemandActive ?? null
     // A new renderer starts without a provider; only an editor that supplies one installs it.
-    if (options?.imagePixels) renderer.imagePreviews.setPixelProvider(options.imagePixels)
+    if (options?.imagePixels || options?.imageSize) renderer.imagePreviews.setPixelProvider(options.imagePixels ?? null, options.imageSize ?? null)
     _textEditor ??= new TextEditor(ck)
     _textEditor.setRenderer(renderer)
     uninstallTextMeasurer?.()

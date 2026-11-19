@@ -184,6 +184,8 @@ export interface EditorOptions {
   imageDemandActive?: () => boolean
   /** Declared decoded pixels for a hash, used to bound concurrent preview decodes. */
   imagePixels?: (hash: string) => number | undefined
+  /** Declared encoded bytes and decoded pixels for a hash, so previews can start before bytes load. */
+  imageSize?: (hash: string) => { bytes: number; pixels: number } | undefined
   resolveFigmaClipboardImages?: FigmaClipboardImageResolver
   getViewportSize?: () => { width: number; height: number }
   /** Where icons are searched and fetched; defaults to Iconify. */

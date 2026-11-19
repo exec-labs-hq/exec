@@ -220,15 +220,16 @@ Changed copied files (each edit is optional-callback or accounting only; default
 
 - `core/src/canvas/renderer.ts`: adds `onImageDemand`, `imageDemandActive` and `imageDemandMode` fields.
 - `core/src/canvas/renderer/lifecycle.ts`: `destroyRenderer` clears the three fields.
-- `core/src/canvas/renderer/pipeline.ts`: `render()` sets `imageDemandMode` for non-overlay layers, `getSceneRenderPolicy` draws uncached in demand mode, `renderSceneToCanvas` saves and restores the mode.
+- `core/src/canvas/renderer/pipeline.ts`: `render()` sets `imageDemandMode` for non-overlay layers, `getSceneRenderPolicy` draws uncached in demand mode, `renderSceneToCanvas` saves and restores the mode, and `renderFromEditorState` releases stale document previews before evaluating declared preview demand.
 - `core/src/canvas/scene.ts`: `renderShape` takes the uncached path in demand mode.
-- `core/src/canvas/fills.ts`: `applyImageFill` reports the hash in demand mode.
-- `core/src/canvas/images/previews.ts`: one total-weight cache, held and active source bytes, active pixel budget, pixel provider. The admission loop in `drain()` also stops when the queue head does not fit, so a non-fitting head waits for a running decode instead of spinning.
-- `core/src/editor/types.ts`, `core/src/editor/create.ts`: optional `onImageDemand`, `imageDemandActive`, `imagePixels` passed to each canvas renderer.
+- `core/src/canvas/fills.ts`: `applyImageFill` reports demanded hashes with their graph, notifies once on threshold crossing, and switches to previews mid-frame once declared demand crosses the threshold in demand mode.
+- `core/src/canvas/images/previews.ts`: one total-weight cache, held and active source bytes, active pixel budget, pixel and declared-size providers, shared preview thresholds, and graph-scoped `DeclaredImageDemand`. The admission loop in `drain()` also stops when the queue head does not fit, so a non-fitting head waits for a running decode instead of spinning.
+- `core/src/canvas/images/cache.ts`, `core/src/io/formats/raster/headless.ts`: export renderers bound `imageCache` to `ONE_SHOT_IMAGE_CACHE_BYTES` (`64 MiB`).
+- `core/src/editor/types.ts`, `core/src/editor/create.ts`: optional `onImageDemand`, `imageDemandActive`, `imagePixels`, and standalone-capable `imageSize` passed to each canvas renderer.
 - `core/src/io/formats/raster/render.ts`: one-word `export` of `nodeNeedsSceneBackdrop`.
 - `core/tests/canvas/images/previews.test.ts`: the single recorded constructor argument of the first preview test is 11 (total weight) instead of 10.
 
-New Exec-authored files: `core/src/io/rendered-image-hashes.ts`, `core/tests/canvas/images/preview-retention.test.ts`, `core/tests/canvas/images/rendered-image-hashes.test.ts`.
+New Exec-authored files: `core/src/canvas/images/declared-demand.ts`, `core/src/canvas/images/preview-thresholds.ts`, `core/src/io/rendered-image-hashes.ts`, `core/tests/canvas/images/declared-demand.test.ts`, `core/tests/canvas/images/preview-retention.test.ts`, `core/tests/canvas/images/rendered-image-hashes.test.ts`, `core/tests/headless-image-cache.test.ts`.
 
 ## Applied S8 bounded clipboard decoder injection
 

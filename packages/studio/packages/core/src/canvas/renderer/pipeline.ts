@@ -54,7 +54,9 @@ export function renderFromEditorState(
   layer: RenderLayer = 'full',
   interactive = false
 ): void {
-  const previewMode = r.imagePreviews.enabled && needsImagePreviews(graph)
+  // Previews of another document hold its encoded images; release them and sync the ledger first.
+  if (r.imageMemoryGraph !== graph) r.imagePreviews.release()
+  const previewMode = r.imagePreviews.enabled && needsImagePreviews(graph, r.imagePreviews.declaredDemand)
   if (
     r.imageMemoryGraph !== graph ||
     r.viewportImageRendering !== previewMode ||
@@ -62,9 +64,6 @@ export function renderFromEditorState(
   ) {
     r.invalidateAllPictures()
     r.imageCache.clear()
-    // Previews of another document hold its encoded images, which a document without
-    // previews would otherwise keep alive.
-    if (r.imageMemoryGraph !== graph) r.imagePreviews.release()
     r.imageMemoryGraph = graph
     r.imageMemoryPage = state.currentPageId
   }
