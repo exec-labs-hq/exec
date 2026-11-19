@@ -193,10 +193,9 @@ test.describe('Right Panel Files Tree, Monaco Code Editor, Diffs, Markdown Docum
   test('opens the modified file from Changes in a rendered DiffView', async ({ page, tauriHost }) => {
     await openFilesPanel(page);
     await page.getByRole('button', { name: 'Changes', exact: true }).click();
-    await expect.poll(() => tauriHost.getInvocations('git_status').length).toBeGreaterThan(0);
+    await expect.poll(() => tauriHost.getInvocations('git_workspace_snapshot').length).toBeGreaterThan(0);
 
-    await expandTreeFolder(page, 'src');
-    await page.getByRole('button', { name: 'index.ts', exact: true }).click();
+    await page.getByLabel('Source control', { exact: true }).getByRole('button', { name: 'index.ts', exact: true }).click();
     await expect.poll(() => tauriHost.getInvocations('git_file_head').length).toBeGreaterThan(0);
     await expect(page.getByRole('navigation', { name: 'File path' })).toContainText('index.ts');
     await expect(page.getByRole('button', { name: 'Diff', exact: true })).toBeVisible();

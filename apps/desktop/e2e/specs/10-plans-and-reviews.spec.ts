@@ -87,7 +87,7 @@ test.describe('Plans Kanban Board, PlanModal Reader, Open in Editor/Chat & Works
     await page.goto('/console.html');
     await openSeededWorkspace(page, 'Playwright Integration');
     await openChangesPanel(page);
-    await page.locator('button[aria-label="Review"]').click();
+    await page.getByLabel('Source control', { exact: true }).getByRole('button', { name: 'Review', exact: true }).click();
     const request = page.getByRole('dialog', { name: 'Review changes' });
     await expect(request).toBeVisible();
     const start = request.getByRole('button', { name: 'Start review', exact: true });
