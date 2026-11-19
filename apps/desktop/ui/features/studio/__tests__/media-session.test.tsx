@@ -76,6 +76,8 @@ test("demand is active only while the document has media and pixels come from th
   expect(s.media.replicaOptions.imageDemandActive?.()).toBe(true);
   expect(s.media.replicaOptions.imagePixels?.(HASH)).toBe(1);
   expect(s.media.replicaOptions.imagePixels?.("b".repeat(40))).toBeUndefined();
+  expect(s.media.replicaOptions.imageSize?.(HASH)).toEqual({ bytes: PNG.byteLength, pixels: 1 });
+  expect(s.media.replicaOptions.imageSize?.("b".repeat(40))).toBeUndefined();
   s.project.media.delete(HASH);
   expect(s.media.replicaOptions.imageDemandActive?.()).toBe(false);
 });
@@ -111,5 +113,6 @@ test("the replica passes the optional callbacks only when present", () => {
   expect("onImageDemand" in (plainArgs ?? {})).toBe(false);
   expect("imageDemandActive" in (plainArgs ?? {})).toBe(false);
   expect("imagePixels" in (plainArgs ?? {})).toBe(false);
+  expect("imageSize" in (plainArgs ?? {})).toBe(false);
   expect(wiredArgs?.onImageDemand).toBe(demand);
 });

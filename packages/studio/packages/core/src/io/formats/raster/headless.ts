@@ -3,6 +3,7 @@ import type { CanvasKit } from 'canvaskit-wasm'
 import type { SceneGraph } from '@exec-studio/scene-graph'
 
 import { SkiaRenderer } from '#core/canvas'
+import { createImageCache, ONE_SHOT_IMAGE_CACHE_BYTES } from '#core/canvas/images/cache'
 import {
   acquireHeadlessExportLease,
   activeHeadlessExportLeaseCount,
@@ -88,6 +89,7 @@ async function createRenderer(): Promise<HeadlessRendererBundle> {
   const surface = ck.MakeSurface(1, 1)
   if (!surface) throw new Error('Failed to create CanvasKit surface')
   const renderer = new SkiaRenderer(ck, surface)
+  renderer.imageCache = createImageCache(ONE_SHOT_IMAGE_CACHE_BYTES)
   try {
     renderer.viewportWidth = 1
     renderer.viewportHeight = 1

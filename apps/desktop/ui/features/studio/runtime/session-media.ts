@@ -25,7 +25,7 @@ export interface SessionMediaPorts {
 
 export interface SessionMedia {
   /** Deferred optional editor callbacks for the replica; empty when media is disabled. */
-  readonly replicaOptions: Pick<EditorOptions, "onImageDemand" | "imageDemandActive" | "imagePixels">;
+  readonly replicaOptions: Pick<EditorOptions, "onImageDemand" | "imageDemandActive" | "imagePixels" | "imageSize">;
   /** Attach with the REAL replica identities, after the replica exists and before `ready`. Idempotent. */
   attach(): void;
   /** Synchronous fence: `void attachment.detach()` (never rejects), then forget it. Idempotent. */
@@ -48,6 +48,10 @@ export function createSessionMedia(
       imagePixels: (hash) => {
         const record = snapshot(hash);
         return record ? record.width * record.height : undefined;
+      },
+      imageSize: (hash) => {
+        const record = snapshot(hash);
+        return record ? { bytes: record.bytes, pixels: record.width * record.height } : undefined;
       },
     },
     attach() {

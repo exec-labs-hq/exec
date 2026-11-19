@@ -20,6 +20,7 @@ interface Options {
   onImageDemand?: EditorOptions['onImageDemand'];
   imageDemandActive?: EditorOptions['imageDemandActive'];
   imagePixels?: EditorOptions['imagePixels'];
+  imageSize?: EditorOptions['imageSize'];
 }
 
 function firstPageId(graph: ReturnType<typeof createProjectGraph>): string {
@@ -50,6 +51,7 @@ export function createProjectReplica(project: ProjectDoc, options: Options) {
     ...(options.onImageDemand ? { onImageDemand: options.onImageDemand } : {}),
     ...(options.imageDemandActive ? { imageDemandActive: options.imageDemandActive } : {}),
     ...(options.imagePixels ? { imagePixels: options.imagePixels } : {}),
+    ...(options.imageSize ? { imageSize: options.imageSize } : {}),
   });
   const binding = bindProjectGraph(project, editor, () => origin, { reuseImportedGraph: true });
   editor.subscribeToGraph();

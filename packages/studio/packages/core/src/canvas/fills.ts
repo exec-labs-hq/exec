@@ -5,7 +5,7 @@ import type { Color, Rect, Vector } from '@exec-studio/scene-graph/primitives'
 
 import { figmaBlendModeToSkia } from './blend'
 import { makeDiamondGradient } from './gradients/diamond'
-import { previewEdge } from './images/previews'
+import { noteImageDemand, previewEdge } from './images/previews'
 import type { SkiaRenderer } from './renderer'
 import { makeSmoothRRectPath, nodeHasSmoothCorners } from './shapes'
 
@@ -447,12 +447,13 @@ export function applyImageFill(
 ): boolean {
   const hash = fill.imageHash
   if (!hash) return false
-  if (r.imageDemandMode) r.onImageDemand?.(hash)
-  const preview = r.viewportImageRendering
+  if (r.imageDemandMode) noteImageDemand(r, graph, hash)
+  const usePreview = r.viewportImageRendering || (r.imageDemandMode && r.imagePreviews.enabled && r.imagePreviews.declaredDemand.needsPreviews)
+  const preview = usePreview
     ? // eslint-disable-next-line open-pencil/no-zoom-in-scene-drawing -- picks the preview resolution, not a size; preview mode draws the scene uncached on every frame.
       r.imagePreviews.get(graph, hash, previewEdge(node, r.zoom, r.dpr))
     : undefined
-  if (r.viewportImageRendering && !preview) return false
+  if (usePreview && !preview) return false
   const key = preview?.key ?? hash
   let img = r.imageCache.get(key)
   let temporary = false
@@ -468,7 +469,6 @@ export function applyImageFill(
     }
     temporary = !r.imageCache.set(key, img)
   }
-
   try {
     const imgW = img.width()
     const imgH = img.height()

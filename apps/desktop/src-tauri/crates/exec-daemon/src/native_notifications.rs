@@ -49,12 +49,16 @@ impl NativeNotice {
     }
 }
 
+#[cfg(test)]
+type TestConnector =
+    Box<dyn Fn() -> Result<std::os::unix::net::UnixStream, NativeNotificationError> + Send + Sync>;
+
 pub struct NativeNotificationClient {
     helper_app: PathBuf,
     runtime: PathBuf,
     admission: Mutex<()>,
     #[cfg(test)]
-    test_connections: Option<Mutex<std::collections::VecDeque<std::os::unix::net::UnixStream>>>,
+    test_connector: Option<TestConnector>,
 }
 
 impl NativeNotificationClient {
@@ -66,18 +70,35 @@ impl NativeNotificationClient {
             runtime: home_root.join("Library/Application Support/com.exec.app/notify"),
             admission: Mutex::new(()),
             #[cfg(test)]
-            test_connections: None,
+            test_connector: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_connector(
+        connect: impl Fn() -> Result<std::os::unix::net::UnixStream, NativeNotificationError>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        Self {
+            helper_app: "/missing.app".into(),
+            runtime: "/missing".into(),
+            admission: Mutex::new(()),
+            test_connector: Some(Box::new(connect)),
         }
     }
 
     #[cfg(test)]
     pub(crate) fn with_test_connections(connections: Vec<std::os::unix::net::UnixStream>) -> Self {
-        Self {
-            helper_app: "/missing.app".into(),
-            runtime: "/missing".into(),
-            admission: Mutex::new(()),
-            test_connections: Some(Mutex::new(connections.into())),
-        }
+        let queue = Mutex::new(std::collections::VecDeque::from(connections));
+        Self::with_test_connector(move || {
+            queue
+                .lock()
+                .map_err(|_| NativeNotificationError::Unavailable)?
+                .pop_front()
+                .ok_or(NativeNotificationError::Unavailable)
+        })
     }
 
     /// Call on a blocking worker, never an OS callback. One connection carries
@@ -117,7 +138,7 @@ impl NativeNotificationClient {
             .try_lock()
             .map_err(|_| NativeNotificationError::Busy)?;
         #[cfg(test)]
-        if self.test_connections.is_some() {
+        if self.test_connector.is_some() {
             return io::readiness(&mut self.connection()?);
         }
         io::private_runtime(&self.runtime)?;
@@ -128,12 +149,8 @@ impl NativeNotificationClient {
 
     fn connection(&self) -> Result<std::os::unix::net::UnixStream, NativeNotificationError> {
         #[cfg(test)]
-        if let Some(connections) = &self.test_connections {
-            return connections
-                .lock()
-                .map_err(|_| NativeNotificationError::Unavailable)?
-                .pop_front()
-                .ok_or(NativeNotificationError::Unavailable);
+        if let Some(connect) = &self.test_connector {
+            return connect();
         }
         io::private_runtime(&self.runtime)?;
         let path = self.runtime.join("notice.sock");
