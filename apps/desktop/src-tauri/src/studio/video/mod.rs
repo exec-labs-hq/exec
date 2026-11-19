@@ -1,0 +1,28 @@
+//! Native media helper supervision and heavy video job lifecycle.
+
+pub mod helper;
+pub mod helper_fs;
+pub mod helper_io;
+pub mod helper_types;
+pub mod job;
+
+#[cfg(test)]
+mod helper_fault_tests;
+#[cfg(test)]
+mod helper_tests;
+
+use std::path::{Path, PathBuf};
+
+pub const VIDEO_TMP_DIR: &str = "video-tmp";
+
+pub fn video_tmp_root(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join(VIDEO_TMP_DIR)
+}
+
+pub(crate) fn validate_job_id(job_id: &str) -> bool {
+    !job_id.is_empty()
+        && job_id.len() <= 128
+        && job_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}

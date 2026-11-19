@@ -51,4 +51,5 @@ pub(crate) mod state;
 #[cfg(test)]
 mod test_project;
 mod validation;
+pub mod video;
 mod watcher;

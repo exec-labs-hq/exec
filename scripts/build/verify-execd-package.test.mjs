@@ -73,6 +73,7 @@ test('package verification uses only the signed bundle locations', () => {
     '/Applications/Exec.app/Contents/MacOS/exec-memoryd',
     '/Applications/Exec.app/Contents/MacOS/exec-memory-ingest',
     '/Applications/Exec.app/Contents/Resources/exec-notify.app/Contents/MacOS/exec-notify',
+    '/Applications/Exec.app/Contents/Resources/exec-media.app/Contents/MacOS/exec-media',
     '/Applications/Exec.app/Contents/Resources/exec-harness/node',
     '/Applications/Exec.app/Contents/Resources/exec-harness/engine/target/release/exec-audiod',
   ]);
@@ -107,6 +108,14 @@ test('package verification uses only the signed bundle locations', () => {
   assert.equal(
     paths.notifyApp,
     '/Applications/Exec.app/Contents/Resources/exec-notify.app',
+  );
+  assert.equal(
+    paths.mediaApp,
+    '/Applications/Exec.app/Contents/Resources/exec-media.app',
+  );
+  assert.equal(
+    paths.mediaBinary,
+    '/Applications/Exec.app/Contents/Resources/exec-media.app/Contents/MacOS/exec-media',
   );
   assert.equal(
     paths.engine,

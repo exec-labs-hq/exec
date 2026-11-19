@@ -208,6 +208,7 @@ export function freshPackagePlan(
   const coreDistDir = path.join(workDir, 'core-dist');
   const studioDistDir = path.join(workDir, 'studio-dist');
   const notifyApp = path.join(resourcesDir, 'exec-notify.app');
+  const mediaApp = path.join(resourcesDir, 'exec-media.app');
   const tauriConfigPath = path.join(workDir, 'tauri.fresh-package.json');
   const dsymDirectory = path.join(cargoTargetDir, targetTriple, 'release');
   const engineDsymDirectory = path.join(engineTargetDir, targetTriple, 'release');
@@ -228,6 +229,7 @@ export function freshPackagePlan(
     coreDistDir,
     studioDistDir,
     notifyApp,
+    mediaApp,
     tauriConfigPath,
     dsymDirectory,
     engineDsymDirectory,
@@ -262,8 +264,10 @@ export function freshPackagePlan(
         resources: {
           'resources/exec-harness': null,
           'resources/exec-notify.app': null,
+          'resources/exec-media.app': null,
           [path.join(resourcesDir, 'exec-harness')]: 'exec-harness',
           [notifyApp]: 'exec-notify.app',
+          [mediaApp]: 'exec-media.app',
         },
       },
     },

@@ -61,8 +61,10 @@ test('freshPackagePlan isolates directories, pairs target/arch, and parses cross
   assert.equal(plan.tauriConfigValue.build.beforeBuildCommand, '');
   assert.equal(plan.tauriConfigValue.bundle.resources['resources/exec-harness'], null);
   assert.equal(plan.tauriConfigValue.bundle.resources['resources/exec-notify.app'], null);
+  assert.equal(plan.tauriConfigValue.bundle.resources['resources/exec-media.app'], null);
   assert.equal(plan.tauriConfigValue.bundle.resources[`${workDir}/resources/exec-harness`], 'exec-harness');
   assert.equal(plan.tauriConfigValue.bundle.resources[`${workDir}/resources/exec-notify.app`], 'exec-notify.app');
+  assert.equal(plan.tauriConfigValue.bundle.resources[`${workDir}/resources/exec-media.app`], 'exec-media.app');
   assert.deepEqual(plan.tauriConfigValue.bundle.externalBin, [
     `${workDir}/binaries/execd`, `${workDir}/binaries/exec-mcp`,
     `${workDir}/binaries/exec-memoryd`, `${workDir}/binaries/exec-memory-ingest`,
@@ -129,18 +131,18 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
 
   const macos = path.join(app, 'Contents/MacOS');
   const harness = path.join(app, 'Contents/Resources/exec-harness');
-  const notify = path.join(app, 'Contents/Resources/exec-notify.app/Contents/MacOS');
   await mkdir(macos, { recursive: true });
   await mkdir(path.join(harness, 'core/dist'), { recursive: true });
   await mkdir(path.join(harness, 'studio'), { recursive: true });
   await mkdir(path.join(harness, 'engine/target/release'), { recursive: true });
-  await mkdir(notify, { recursive: true });
-
   await writeFile(path.join(harness, 'core/package.json'), '{"name":"exec-core"}\n');
   await writeFile(path.join(harness, 'core/dist/main.js'), 'export const v = 1;\n');
   await writeFile(path.join(harness, 'studio/host.mjs'), 'export const s = 1;\n');
-  await writeFile(path.join(app, 'Contents/Resources/exec-notify.app/Contents/Info.plist'), '<plist/>\n');
-
+  for (const helper of ['exec-notify', 'exec-media']) {
+    await mkdir(path.join(app, `Contents/Resources/${helper}.app/Contents/MacOS`), { recursive: true });
+    await writeFile(path.join(app, `Contents/Resources/${helper}.app/Contents/Info.plist`), '<plist/>\n');
+    await writeFile(path.join(app, `Contents/Resources/${helper}.app/Contents/MacOS/${helper}`), `BIN:${helper}`);
+  }
   const embeddedKeys = [
     nonceKey, '/assets/console-fresh.js', '/material-icons/folder.svg', '/pdfjs/standard_fonts', '/studio/canvaskit.wasm',
   ].join('\0');
@@ -148,7 +150,6 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
   for (const bin of ['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
     await writeFile(path.join(macos, bin), `BIN:${bin}`);
   }
-  await writeFile(path.join(notify, 'exec-notify'), 'BIN:notify');
   await writeFile(path.join(harness, 'node'), 'BIN:node');
   await writeFile(path.join(harness, 'engine/target/release/exec-audiod'), 'BIN:audiod');
 

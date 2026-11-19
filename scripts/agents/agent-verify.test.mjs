@@ -148,7 +148,11 @@ printf '%s\\n' "\${TAURI_CONFIG:-unset}"
   assert.deepEqual(JSON.parse(inside), {
     bundle: {
       externalBin: [],
-      resources: { 'resources/exec-harness': null, 'resources/exec-notify.app': null },
+      resources: {
+        'resources/exec-harness': null,
+        'resources/exec-notify.app': null,
+        'resources/exec-media.app': null,
+      },
     },
   });
   assert.equal(outside, 'unset', 'the override must not leak into later commands');
@@ -200,9 +204,10 @@ test('native verification prepares runtime inputs once before scheduling test ga
   assert.match(runner, /if selected tauri-test \|\| selected reliability-faults; then/u);
 });
 
-test('video package verification gates cover typecheck, lint, vendor checksums, and tests', () => {
+test('video package verification gates cover typecheck, lint, vendor checksums, tests, and Swift media helper', () => {
   assert.match(runner, /^gate video-typecheck\s+npm --prefix packages\/video run typecheck$/mu);
   assert.match(runner, /^gate video-lint\s+npm --prefix packages\/video run lint$/mu);
   assert.match(runner, /^gate video-vendor\s+npm --prefix packages\/video run vendor:check$/mu);
   assert.match(runner, /^gate video-test\s+npm --prefix packages\/video test$/mu);
+  assert.match(runner, /^gate media-swift-test\s+node scripts\/build\/test-exec-media\.mjs$/mu);
 });

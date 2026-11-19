@@ -20,6 +20,7 @@ export const PACKAGED_MACHO_BINARIES = Object.freeze([
   'Contents/MacOS/exec-memoryd',
   'Contents/MacOS/exec-memory-ingest',
   'Contents/Resources/exec-notify.app/Contents/MacOS/exec-notify',
+  'Contents/Resources/exec-media.app/Contents/MacOS/exec-media',
   'Contents/Resources/exec-harness/node',
   'Contents/Resources/exec-harness/engine/target/release/exec-audiod',
 ]);
@@ -140,6 +141,7 @@ export async function createPackageManifest({
 
   const contents = path.join(app, 'Contents');
   const notifyPlist = path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'Info.plist');
+  const mediaPlist = path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Info.plist');
   const binaryRelPaths = mainExecutable === 'app-native'
     ? PACKAGED_MACHO_BINARIES
     : [`Contents/MacOS/${mainExecutable}`, ...PACKAGED_MACHO_BINARIES.slice(1)];
@@ -167,12 +169,13 @@ export async function createPackageManifest({
     });
   }
 
-  const [totalTree, coreTree, studioBundledTree, macosTree, notifyTree] = await Promise.all([
+  const [totalTree, coreTree, studioBundledTree, macosTree, notifyTree, mediaTree] = await Promise.all([
     hashDirectoryTree(app),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),
     hashDirectoryTree(path.join(contents, 'MacOS')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-notify.app')),
+    hashDirectoryTree(path.join(contents, 'Resources', 'exec-media.app')),
   ]);
   const nodeDigest = await hashFile(path.join(contents, 'Resources', 'exec-harness', 'node'));
   const engineDigest = await hashFile(path.join(contents, 'Resources/exec-harness/engine/target/release/exec-audiod'));
@@ -208,6 +211,7 @@ export async function createPackageManifest({
         sourceDistTreeSha256: studioTree.treeSha256,
       },
       notifyApp: { infoPlistSha256: (await hashFile(notifyPlist)).sha256 },
+      mediaApp: { infoPlistSha256: (await hashFile(mediaPlist)).sha256 },
     },
     binaries,
     bundleMetrics: {
@@ -221,16 +225,18 @@ export async function createPackageManifest({
       engineLogicalBytes: engineDigest.byteLength,
       macosBinariesLogicalBytes: macosTree.logicalBytes,
       notifyLogicalBytes: notifyTree.logicalBytes,
+      mediaLogicalBytes: mediaTree.logicalBytes,
     },
   };
 }
 
 export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels = [] } = {}) {
   const contents = path.join(app, 'Contents');
-  const [packagedCoreDist, packagedStudio, packagedNotifyPlist] = await Promise.all([
+  const [packagedCoreDist, packagedStudio, packagedNotifyPlist, packagedMediaPlist] = await Promise.all([
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core', 'dist')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),
     hashFile(path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'Info.plist')),
+    hashFile(path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Info.plist')),
   ]);
   if (packagedCoreDist.treeSha256 !== manifest.inputs.harnessCoreDist.treeSha256) {
     throw new Error('Packaged Core dist bytes do not match the isolated build manifest.');
@@ -240,6 +246,9 @@ export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSen
   }
   if (packagedNotifyPlist.sha256 !== manifest.inputs.notifyApp.infoPlistSha256) {
     throw new Error('Packaged exec-notify Info.plist does not match the isolated build manifest.');
+  }
+  if (packagedMediaPlist.sha256 !== manifest.inputs.mediaApp.infoPlistSha256) {
+    throw new Error('Packaged exec-media Info.plist does not match the isolated build manifest.');
   }
   for (const binary of manifest.binaries) {
     if (manifest.architecture && !binary.uuids?.[manifest.architecture]) {

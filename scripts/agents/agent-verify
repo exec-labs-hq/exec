@@ -140,7 +140,7 @@ in_dir() { local dir="$1"; shift; ( cd "$dir" && eval "$@" ); }
 # Every Rust gate that builds `app-native` must use it: the variable is a build-script input, so
 # mixing configurations in one target directory would rebuild the crate on every switch.
 without_packaging_inputs() {
-  TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}' "$@"
+  TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null}}}' "$@"
 }
 
 # CPU budget. Gates that compile or run large suites would otherwise all start at once and
@@ -199,7 +199,7 @@ gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
 gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs
 gate qa-window-labels   env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/qa/test_window_labels.py
-gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/build/verify-desktop-fatal-evidence.test.mjs scripts/build/verify-execd-package.test.mjs scripts/build/verify-exec-notify-package.test.mjs scripts/build/verify-fresh-package.test.mjs scripts/qa/start-release-qa.test.mjs scripts/build/slice2-symbol-stripping.test.mjs
+gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/build/verify-desktop-fatal-evidence.test.mjs scripts/build/verify-execd-package.test.mjs scripts/build/verify-exec-notify-package.test.mjs scripts/build/verify-exec-media-package.test.mjs scripts/build/verify-fresh-package.test.mjs scripts/qa/start-release-qa.test.mjs scripts/build/slice2-symbol-stripping.test.mjs
 gate studio-lint        npm --prefix packages/studio run lint
 gate studio-typecheck   npm --prefix packages/studio run typecheck
 gate studio-test        heavy npm --prefix packages/studio test
@@ -207,6 +207,7 @@ gate video-typecheck    npm --prefix packages/video run typecheck
 gate video-lint         npm --prefix packages/video run lint
 gate video-vendor       npm --prefix packages/video run vendor:check
 gate video-test         npm --prefix packages/video test
+gate media-swift-test   node scripts/build/test-exec-media.mjs
 gate core-typecheck     npm --prefix packages/core run typecheck
 gate core-lint          npm --prefix packages/core run lint
 gate core-protocol      in_dir packages/core 'npm run protocol:check && npm run exec-protocol:check'

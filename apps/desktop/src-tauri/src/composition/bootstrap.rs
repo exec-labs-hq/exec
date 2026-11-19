@@ -155,6 +155,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // data-root lock, migrations, Store, durable services, and background work.
     let data_root = app.path().app_data_dir()?;
     app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
+    // Reap stale video job temp directories from crashed runs once at boot (no idle timer).
+    let _ = studio::video::job::reaper::reap_stale_job_dirs(&data_root);
     // Voice preferences are read here, before the tray and hotkey are built, because whether
     // voice starts at all is decided from them.
     let voice_settings = Arc::new(crate::voice_settings::VoiceSettingsState::open(&data_root));

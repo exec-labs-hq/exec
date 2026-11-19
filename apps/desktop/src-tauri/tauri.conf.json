@@ -75,7 +75,8 @@
     ],
     "resources": {
       "resources/exec-harness": "exec-harness",
-      "resources/exec-notify.app": "exec-notify.app"
+      "resources/exec-notify.app": "exec-notify.app",
+      "resources/exec-media.app": "exec-media.app"
     },
     "icon": [
       "icons/32x32.png",
