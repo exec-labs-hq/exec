@@ -1,4 +1,5 @@
 import type { PlaywrightTauriHost } from './tauri-host.js';
+import { registerBotEngineHandler, type FixtureBotIdentity } from './harness-bot-engine-handler.js';
 import { registerAgentSessionHandlers } from './workspace-agent-sessions.js';
 import { scheduleAssistantStream } from './workspace-assistant-stream.js';
 import {
@@ -200,6 +201,81 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
     host.registerHandler(cmd, async (args) => ({ op: 'acknowledged', sessionId: String(args.session_id ?? 'doc_1') }));
   }
 
+  const personalBots = new Map<string, FixtureBotIdentity>();
+  const ensureBot = (convId: string) => {
+    const existing = personalBots.get(convId);
+    if (existing) return existing;
+    const task = host.state.tasks.find((t) => t.conversationId === convId && (t as { purpose?: string }).purpose === 'personal');
+    if (!task) return null;
+    const seeded = {
+      conversationId: convId, scopeId: task.scopeId, title: task.title, description: '',
+      appearance: (task as { appearance?: { preset: string; isDefault: boolean } }).appearance ?? { preset: 'teal', isDefault: true },
+      harnessId: 'codex', modelId: 'gpt-5.2-codex',
+    };
+    personalBots.set(convId, seeded);
+    return seeded;
+  };
+  registerBotEngineHandler(host, personalBots, ensureBot, ensureConversation);
+  host.registerHandler('harness_personal_bot_create', async (args) => {
+    const convId = String(args.conversation_id ?? `bot-${Date.now()}`);
+    const preset = typeof args.appearance === 'string' && args.appearance ? args.appearance : 'teal';
+    const identity = personalBots.get(convId) ?? {
+      conversationId: convId, scopeId: String(args.source_thread_id ?? 'e2e-task-scope'),
+      title: String(args.title ?? 'Untitled bot').trim() || 'Untitled bot',
+      description: String(args.description ?? ''),
+      appearance: { preset, isDefault: false },
+      harnessId: String(args.harness_id ?? 'codex'),
+      modelId: typeof args.model_id === 'string' ? args.model_id : null,
+    };
+    personalBots.set(convId, identity);
+    if (!host.state.tasks.some((t) => t.conversationId === convId)) {
+      host.state.tasks.unshift({
+        conversationId: convId, scopeId: identity.scopeId, title: identity.title,
+        harnessDisplayName: identity.harnessId, modelDisplayName: identity.modelId ?? 'Default',
+        state: 'idle', updatedAt: host.state.nowSec, archivedAt: null,
+        ...({ purpose: 'personal', appearance: identity.appearance } as object),
+      });
+    }
+    ensureConversation(convId, identity.scopeId, identity.title);
+    return { ok: true, identity };
+  });
+  host.registerHandler('harness_personal_identity_get', async (args) => {
+    const convId = String(args.conversation_id ?? '');
+    const identity = ensureBot(convId);
+    if (!identity) return { ok: false, code: 'unavailable' };
+    const task = host.state.tasks.find((t) => t.conversationId === convId);
+    if (task?.archivedAt) return { ok: false, code: 'read_only', identity };
+    return { ok: true, identity };
+  });
+  host.registerHandler('harness_personal_identity_update', async (args) => {
+    const convId = String(args.conversation_id ?? '');
+    const current = ensureBot(convId);
+    if (!current) return { ok: false, code: 'unavailable' };
+    const task = host.state.tasks.find((t) => t.conversationId === convId);
+    if (task?.archivedAt) return { ok: false, code: 'read_only' };
+    const patch = (typeof args.patch === 'object' && args.patch !== null ? args.patch : {}) as Record<string, unknown>;
+    const next = {
+      ...current,
+      ...(typeof patch.title === 'string' && patch.title.trim() ? { title: patch.title.trim() } : {}),
+      ...(typeof patch.description === 'string' ? { description: patch.description } : {}),
+      ...(patch.appearance === null ? { appearance: { preset: 'teal', isDefault: true } }
+        : typeof patch.appearance === 'string' ? { appearance: { preset: patch.appearance, isDefault: false } } : {}),
+    };
+    personalBots.set(convId, next);
+    if (task) Object.assign(task, { title: next.title, appearance: next.appearance });
+    return { ok: true, identity: next };
+  });
+  host.registerHandler('harness_personal_destination_page', async (args) => {
+    const rawQuery = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
+    const exact = args.match === 'exact';
+    const limit = typeof args.limit === 'number' && args.limit > 0 ? Math.min(args.limit, 50) : 16;
+    const activeIds = host.state.tasks
+      .filter((t) => !t.archivedAt && (t as { purpose?: string }).purpose === 'personal')
+      .map((t) => t.conversationId);
+    const all = activeIds.map((id) => ensureBot(id)).filter((item): item is NonNullable<typeof item> => item !== null)
+      .filter((item) => !rawQuery || (exact ? item.title.toLowerCase() === rawQuery : item.title.toLowerCase().startsWith(rawQuery)));
+    return { items: all.slice(0, limit), nextCursor: all.length > limit ? String(limit) : null };
+  });
   host.registerHandler('load_tasks', async (args) => ({
     scopeId: 'e2e-task-scope', tasks: host.state.tasks.filter((t) => Boolean(t.archivedAt) === Boolean(args.archived)), nextCursor: null,
   }));

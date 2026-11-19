@@ -20,6 +20,6 @@
 pub mod focused_app;
 pub mod sensitive_field_guard;
 
-// Seam re-exports, consumed by main.rs (watcher spawn + hotkey wake guard).
-pub use focused_app::{spawn_focused_app_watcher, FocusedApp};
+// Seam re-exports, consumed by voice_keys.rs (on-demand hotkey wake guard).
+pub use focused_app::{current_focused_app, FocusedApp};
 pub use sensitive_field_guard::is_sensitive_context;

@@ -6,6 +6,8 @@ fn state(session: &str, destination: &str) -> CompanionState {
         muted: false,
         destination: destination.into(),
         end_failed: false,
+        configuration_pending: false,
+        configuration_error: None,
         agent: None,
         lesson: None,
         choices: Vec::new(),
@@ -159,6 +161,43 @@ fn end_failed_defaults_false_and_is_only_serialized_when_true() {
     assert!(serde_json::to_string(&failed)
         .unwrap()
         .contains("\"endFailed\":true"));
+}
+
+#[test]
+fn configuration_feedback_round_trips_and_legacy_states_omit_it() {
+    let old: CompanionState = serde_json::from_str(&format!("{{{BASE}}}")).unwrap();
+    let plain = serde_json::to_value(old).unwrap();
+    assert!(plain.get("configurationPending").is_none());
+    assert!(plain.get("configurationError").is_none());
+    for fields in [
+        r#""configurationPending":true"#,
+        r#""configurationError":"Connect the agent in Settings.""#,
+    ] {
+        let raw = format!("{{{BASE},{fields}}}");
+        let state: CompanionState = serde_json::from_str(&raw).unwrap();
+        assert!(state.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(state).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&raw).unwrap()
+        );
+    }
+}
+
+#[test]
+fn configuration_error_is_bounded_control_free_unicode_text() {
+    for (error, valid) in [
+        ("😀".repeat(240), true),
+        ("😀".repeat(241), false),
+        ("".into(), false),
+        ("  ".into(), false),
+        ("line\nbreak".into(), false),
+        ("agent\u{0085}error".into(), false),
+    ] {
+        let mut raw: serde_json::Value = serde_json::from_str(&format!("{{{BASE}}}")).unwrap();
+        raw["configurationError"] = serde_json::Value::String(error);
+        let state: CompanionState = serde_json::from_value(raw).unwrap();
+        assert_eq!(state.validate().is_ok(), valid);
+    }
 }
 
 const BASE: &str = r#""sessionState":"listening","muted":false,"destination":"Tasks""#;

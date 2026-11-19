@@ -22,7 +22,7 @@ use crate::voice_input::console_only;
 const FILE_NAME: &str = "voice-settings.json";
 
 /// Whether Voice Input started with this launch. Set once at startup from the saved
-/// preferences (off by default), so a change applies after Exec restarts: the tray menu, the
+/// preferences (on by default), so a change applies after Exec restarts: the tray menu, the
 /// hotkey source and the host are all built from this one answer.
 static VOICE_INPUT_ENABLED: AtomicBool = AtomicBool::new(false);
 

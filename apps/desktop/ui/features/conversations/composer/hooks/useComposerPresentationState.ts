@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useExpandableComposer } from './useExpandableComposer.js';
+import type { HomeWorkMode } from '../model/contracts.js';
 
 type ComposerPicker = 'accessory' | 'destination' | 'harness' | 'model' | 'repository' | null;
 type HomeNotice = 'free-flow' | 'terminal-repository-required' | null;
@@ -10,16 +11,23 @@ export function useComposerPresentationState({
   focusRequest,
   isWorking,
   text,
+  onHomeWorkModeChange,
 }: {
   focusRequest?: number;
   isWorking: boolean;
   text: string;
+  onHomeWorkModeChange?: (mode: HomeWorkMode) => void;
 }) {
   const [picker, setPicker] = useState<ComposerPicker>(null);
   const [conversationOpening, setConversationOpening] = useState(false);
   const [repositorySearch, setRepositorySearch] = useState('');
   const [homeNotice, setHomeNotice] = useState<HomeNotice>(null);
   const [focusCallout, setFocusCallout] = useState(false);
+  const chooseHomeWorkMode = (mode: HomeWorkMode): void => {
+    onHomeWorkModeChange?.(mode);
+    setHomeNotice(mode === 'free-flow' ? 'free-flow' : null);
+    setPicker(null);
+  };
   const { composerRef, textareaRef: inputRef, controlsExpanded, expand, onBlur } = useExpandableComposer({
     value: text,
     forceExpanded: isWorking,
@@ -55,6 +63,7 @@ export function useComposerPresentationState({
 
   return {
     composerRef,
+    chooseHomeWorkMode,
     conversationOpening,
     controlsExpanded,
     expand,

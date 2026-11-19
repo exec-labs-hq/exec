@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useConsoleDocumentTitle } from '../shell/useConsoleDocumentTitle.js';
 import { useTitleBarInteractions } from '../shell/useTitleBarInteractions.js';
 import { useTerminalTabCommands } from '../../../features/terminal/public.js';
 import { MarkdownLinkProvider } from '../../../features/workspace/public.js';
-import { CLOSED_PANEL_PRESENTATION, type TaskPanelPresentation } from '../../../features/tasks/public.js';
+import { rememberLastChatAgent } from '../../../features/agents/public.js';
+import { rememberLastPersonalBot } from '../../../features/voice/public.js';
+import { BotCreationProvider, CLOSED_PANEL_PRESENTATION, type TaskPanelPresentation } from '../../../features/tasks/public.js';
 import { ConsoleAppLayout } from './ConsoleAppLayout.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 import { useTaskAskAbout } from './runtime/useTaskAskAbout.js';
@@ -32,6 +34,9 @@ interface ConsoleRuntimeFeaturesProps {
 
 /** Assembles final feature hooks and render regions. Feature state stays at its owner. */
 export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntimeFeaturesProps): React.JSX.Element {
+  const accountId = root.currentUser?.id ?? null;
+  const currentAccount = useRef(accountId);
+  currentAccount.current = accountId;
   const terminal = useTerminalTabCommands({
     activeThread: workspace.activeThread,
     stageWorkspaceTabsForThread: workspace.stageWorkspaceTabsForThread,
@@ -108,6 +113,12 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
   const askAbout = useTaskAskAbout(root.taskRuntimeState.activeTaskConversationId);
   const renderLiveTaskChat = useLiveTaskChatRenderer({
     conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation: setTaskPanel, askAbout,
+    onTalkToBot: root.voiceInputEnabled ? (conversationId) => {
+      if (!accountId || currentAccount.current !== accountId
+        || root.taskRuntimeState.activeTaskConversationRef.current !== conversationId) return;
+      composer.voiceDestination.chooseDestination({ kind: 'tasks', conversationId });
+      if (!root.voice.status.live) void root.voice.actions.start().catch(() => undefined);
+    } : undefined,
   });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const ports: ConsoleCompositionPorts = {
@@ -130,6 +141,19 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
   };
   return (
+    <BotCreationProvider accountId={accountId} scopeId={root.taskRuntimeState.taskState.scopeId}
+      agent={root.homeDraft.homeAgent.harnessId ? { harnessId: root.homeDraft.homeAgent.harnessId, modelId: root.homeDraft.homeAgent.modelId } : null}
+      onCreated={(identity, origin) => {
+        rememberLastPersonalBot(accountId, identity.conversationId);
+        rememberLastChatAgent(identity.harnessId, identity.modelId);
+        void root.taskRuntimeState.refreshTasks(() => currentAccount.current === accountId);
+        if (origin === 'voice') composer.voiceDestination.chooseDestination({ kind: 'tasks', conversationId: identity.conversationId });
+        void lifecycle.openTaskConversation(identity.conversationId).then(outcome => {
+          if (outcome === 'opened' && origin === 'composer' && currentAccount.current === accountId) {
+            composer.promptDestination.created(identity.conversationId);
+          }
+        });
+      }}>
     <MarkdownLinkProvider value={workspaceCommands.openBrowserUrl}>
       <ConsoleAppLayout
         ports={ports}
@@ -138,5 +162,6 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
       />
       {review.modal}
     </MarkdownLinkProvider>
+    </BotCreationProvider>
   );
 }

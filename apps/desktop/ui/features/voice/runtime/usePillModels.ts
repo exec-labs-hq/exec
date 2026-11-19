@@ -7,6 +7,7 @@ import { formatHarnessName } from '../../agents/public.js';
 import { modelEffortLabel, useModelEffort } from '../../conversations/model-effort-public.js';
 import type { AgentChoice } from '../model/destination.js';
 import { agentChoices, currentModelId, modelChoices } from '../model/model-choices.js';
+import { boundModelChoices } from '../model/bound-model-choices.js';
 import { hasModelCatalog, useHarnessModels } from './useHarnessModels.js';
 
 export interface PillModels {
@@ -36,18 +37,23 @@ export function usePillModels(
   onChooseAgent: (agent: AgentChoice) => void,
   loadModels: (harnessId: string) => Promise<readonly HarnessModel[]>,
   live: boolean,
+  preserveBinding = false,
 ): PillModels {
   const item = agent ? items.find((entry) => entry.harnessId === agent.harnessId) ?? null : null;
   const catalog = useHarnessModels(item, loadModels, live, agent?.harnessId);
-  const currentId = currentModelId(catalog, agent);
-  const model = currentId === null ? null : catalog.find((candidate) => candidate.id === currentId) ?? null;
+  const bindingModel = agent?.modelId;
+  const bound = useMemo(() => preserveBinding ? boundModelChoices(catalog, bindingModel, modelEffortLabel) : null,
+    [catalog, bindingModel, preserveBinding]);
+  const currentId = bound?.currentId ?? currentModelId(catalog, agent);
+  const catalogId = preserveBinding ? bindingModel ?? null : currentId;
+  const model = catalogId === null ? null : catalog.find((candidate) => candidate.id === catalogId) ?? null;
   const { effort, setEffort } = useModelEffort(model);
 
   const agents = useMemo(() => agentChoices(
     items.map((entry) => ({ harnessId: entry.harnessId, name: entry.displayName || formatHarnessName(entry.harnessId) })),
     agent?.harnessId ?? null,
   ), [items, agent?.harnessId]);
-  const models = useMemo(() => modelChoices(catalog, currentId, modelEffortLabel), [catalog, currentId]);
+  const models = useMemo(() => bound?.models ?? modelChoices(catalog, currentId, modelEffortLabel), [bound, catalog, currentId]);
   const current = models.find((entry) => entry.id === currentId);
   // A rung is only ever shown if it is on the ladder the pill was given, or the shell refuses the state.
   const shownEffort = effort !== null && current?.efforts?.some((rung) => rung.id === effort) ? effort : undefined;
@@ -65,13 +71,15 @@ export function usePillModels(
 
   const choose = useCallback(({ kind, id }: CompanionPick): void => {
     if (kind === 'agent') {
-      if (agents.some((entry) => entry.id === id)) onChooseAgent({ harnessId: id, modelId: null });
+      if (id !== agent?.harnessId && agents.some((entry) => entry.id === id)) onChooseAgent({ harnessId: id, modelId: null });
     } else if (kind === 'model') {
-      if (id !== currentId && agent !== null && models.some((entry) => entry.id === id)) onChooseAgent({ harnessId: agent.harnessId, modelId: id });
+      if (id !== currentId && agent !== null && models.some((entry) => entry.id === id)) {
+        onChooseAgent({ harnessId: agent.harnessId, modelId: id === bound?.defaultId ? null : id });
+      }
     } else if (kind === 'effort' && current?.efforts?.some((rung) => rung.id === id)) {
       setEffort(id);
     }
-  }, [agent, agents, models, current, currentId, onChooseAgent, setEffort]);
+  }, [agent, agents, models, current, currentId, bound?.defaultId, onChooseAgent, setEffort]);
   const waiting = live && item !== null && hasModelCatalog(item) && catalog.length === 0;
-  return { offer, modelName: model?.displayName ?? null, waiting, choose };
+  return { offer, modelName: preserveBinding ? current?.name ?? null : model?.displayName ?? null, waiting, choose };
 }

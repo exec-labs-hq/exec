@@ -57,9 +57,10 @@ test('expanded card renders status, destination, Mute/Unmute, End call, and Stop
   const stop = vi.fn();
   const { mute, end } = await show({ destinationLabel: 'vox - Codex' });
   expect(host.querySelector('[data-testid=voice-huddle-dock]')).not.toBeNull();
-  expect(host.querySelector('[data-testid=voice-huddle-dock] .pill-loader-head')?.closest('span.rounded-pill')?.className).toContain('size-7');
+  expect(host.querySelector('[data-testid=voice-call-status]')).toBeNull();
+  expect(host.querySelector('.pill-loader-head')).not.toBeNull();
   expect(host.querySelector('[role=status]')?.textContent).toBe('Listening');
-  expect(host.querySelector('[data-testid=destination]')?.textContent).toBe('voxCodex');
+  expect(host.querySelector('[data-testid=destination]')?.textContent).toBe('vox');
 
   await act(async () => { button('Mute microphone').click(); });
   expect(mute).toHaveBeenCalledWith(true);
@@ -92,6 +93,8 @@ test('expanded card renders Row 2 with rightmost agent icon and model picker whe
   expect(tools?.querySelector('[data-testid=model-picker]')?.getAttribute('aria-label')).toBe(
     'Change model and effort. Now GPT-5, High effort.',
   );
+  const model = tools?.querySelector('[data-testid=model-picker]');
+  expect(model?.querySelector('[data-bars="2"][data-lit="2"]')).not.toBeNull();
 });
 
 test('upward popover menus open for destination, agent, and model, pick items, and close on Escape or outside click', async () => {
@@ -107,45 +110,45 @@ test('upward popover menus open for destination, agent, and model, pick items, a
 
   // Destination menu
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid=destination-picker]')?.click(); });
-  expect(host.querySelector('[data-testid=voice-huddle-menu] [data-testid=destination-menu]')).not.toBeNull();
-  const placeOptions = [...host.querySelectorAll<HTMLButtonElement>('[data-testid=voice-huddle-menu] [role=option]')];
+  expect(document.querySelector('[data-testid=voice-huddle-menu] [data-testid=destination-menu]')).not.toBeNull();
+  const placeOptions = [...document.querySelectorAll<HTMLButtonElement>('[data-testid=voice-huddle-menu] [role=option]')];
   await act(async () => { placeOptions[1]?.click(); });
   expect(choose).toHaveBeenCalledWith({ kind: 'place', id: 'project:vox' });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
 
   // Agent menu
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid=agent-picker]')?.click(); });
-  expect(host.querySelector('[data-testid=voice-huddle-menu] [aria-label="Choose coding agent"]')).not.toBeNull();
-  const agentOptions = [...host.querySelectorAll<HTMLButtonElement>('[data-testid=voice-huddle-menu] [role=option]')];
+  expect(document.querySelector('[data-testid=voice-huddle-menu] [aria-label="Choose coding agent"]')).not.toBeNull();
+  const agentOptions = [...document.querySelectorAll<HTMLButtonElement>('[data-testid=voice-huddle-menu] [role=option]')];
   await act(async () => { agentOptions[1]?.click(); });
   expect(choose).toHaveBeenCalledWith({ kind: 'agent', id: 'claude_code' });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
 
   // Model & effort menu
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid=model-picker]')?.click(); });
-  const slider = host.querySelector<HTMLElement>('[data-testid=voice-huddle-menu] [role=slider]');
+  const slider = document.querySelector<HTMLElement>('[data-testid=voice-huddle-menu] [role=slider]');
   expect(slider).not.toBeNull();
   await act(async () => { slider?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
   expect(choose).toHaveBeenCalledWith({ kind: 'effort', id: 'high' });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).not.toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).not.toBeNull();
 
-  await act(async () => { host.querySelector<HTMLButtonElement>('[title="Choose model"]')?.click(); });
-  const modelOptions = [...host.querySelectorAll<HTMLButtonElement>('[data-testid=voice-huddle-menu] [role=option]')];
+  await act(async () => { document.querySelector<HTMLButtonElement>('[title="Choose model"]')?.click(); });
+  const modelOptions = [...document.querySelectorAll<HTMLButtonElement>('[data-testid=voice-huddle-menu] [role=option]')];
   await act(async () => { modelOptions[1]?.click(); });
   expect(choose).toHaveBeenCalledWith({ kind: 'model', id: 'o3' });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
 
   // Escape closes open menu
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid=destination-picker]')?.click(); });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).not.toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).not.toBeNull();
   await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
 
   // Clicking outside closes open menu
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid=agent-picker]')?.click(); });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).not.toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).not.toBeNull();
   await act(async () => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
-  expect(host.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
+  expect(document.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
 });
 
 test('collapsed vertical mini-totem expands the sidebar and operates Mute/Unmute, End call, and Stop lesson', async () => {
@@ -158,7 +161,8 @@ test('collapsed vertical mini-totem expands the sidebar and operates Mute/Unmute
     onStopLesson: stop,
   });
   expect(host.querySelector('[data-testid=voice-huddle-collapsed]')).not.toBeNull();
-  expect(host.querySelector('[data-testid=voice-huddle-collapsed] .pill-loader-head')?.closest('span.rounded-pill')?.className).toContain('size-8');
+  expect(host.querySelector('[data-testid=voice-huddle-collapsed] .pill-loader-head')).not.toBeNull();
+  expect(host.querySelector('[data-testid=voice-huddle-collapsed]')?.className).toContain('gap-2');
   expect(host.querySelector('[data-testid=voice-huddle-dock]')).toBeNull();
 
   const expandBtn = host.querySelector<HTMLButtonElement>('[data-testid=voice-huddle-expand]');
@@ -187,8 +191,16 @@ test.each([
   const trigger = host.querySelector<HTMLButtonElement>('[data-testid=agent-picker]');
   expect(trigger).not.toBeNull();
   await act(async () => { trigger?.click(); });
-  const option = host.querySelector<HTMLButtonElement>('[role=option]');
+  const option = document.querySelector<HTMLButtonElement>('[role=option]');
   expect(option?.textContent).toContain(only.name);
   await act(async () => { option?.click(); });
   expect(choose).toHaveBeenCalledWith({ kind: 'agent', id: only.id });
+});
+
+test('a bot can open its offered models even when the current model has no effort ladder', async () => {
+  await show({ agent: codex, choices: [{id:'personal:a',name:'Research',kind:'bot'}], selectedPlaceId:'personal:a',
+    models:[{id:'gpt-5',name:'GPT-5'}], selectedModelId:'gpt-5' });
+  expect(host.querySelector('[data-testid=model-picker]')?.getAttribute('aria-label')).toContain('GPT-5');
+  expect(host.querySelector('[data-testid=model-picker] [data-bars="3"][data-lit="0"]')).not.toBeNull();
+  expect(host.querySelector('[data-testid=model-label]')).toBeNull();
 });

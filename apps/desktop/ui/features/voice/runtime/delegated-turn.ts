@@ -156,6 +156,9 @@ export async function runDelegatedTurn({
     }
   } catch (reason) {
     if (isServiceError(reason) && reason.code === BUSY_CODE) report('done', BUSY_SENTENCE);
+    else if (isServiceError(reason) && reason.code === 'send_delivery_unconfirmed') {
+      report('done', "Your message is saved, but I couldn't confirm delivery. Check the bot before sending it again.");
+    }
     else report('failed', errorMessage(reason, COULDNT_START));
   } finally {
     armed = false;

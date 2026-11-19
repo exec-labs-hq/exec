@@ -6,7 +6,6 @@ export {
   SearchRowGlyph, SettingsGlyph, ShieldGlyph, SidebarToggleGlyph, SkillsGlyph, TeamGlyph,
   UsageGlyph, WarningGlyph, WorkspacesRowGlyph,
 } from './navigation.js';
-export { VOICE_FACES } from './baymax-faces.js';
 export {
   ActivityGlyph, AddRepositoryGlyph, AgentGlyph, ArchiveGlyph, AttachGlyph, BrowserGlyph, CanvasGlyph, CheckGlyph,
   ClockGlyph, CodeGlyph, CollapseComposerGlyph, ComputerGlyph, ContextGlyph, ConversationsGlyph, CreatePullRequestGlyph,

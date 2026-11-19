@@ -24,6 +24,14 @@ export interface ModalProps {
   bare?: boolean;
 }
 
+function isInsideDialog(dialog: HTMLDialogElement, event: PointerEvent): boolean {
+  // An anchored popover can paint outside the dialog while remaining a DOM descendant.
+  // Native backdrop clicks target the dialog itself, so those still need the bounds check.
+  if (event.target !== dialog && event.composedPath().includes(dialog)) return true;
+  const { top, right, bottom, left } = dialog.getBoundingClientRect();
+  return top <= event.clientY && event.clientY <= bottom && left <= event.clientX && event.clientX <= right;
+}
+
 /** Shared form-dialog shell with the existing Command+Enter convention. */
 export function Modal({
   open,
@@ -58,13 +66,7 @@ export function Modal({
     const onPointerDown = (event: PointerEvent): void => {
       const dialog = getDialog();
       if (!dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      const isInside =
-        rect.top <= event.clientY &&
-        event.clientY <= rect.bottom &&
-        rect.left <= event.clientX &&
-        event.clientX <= rect.right;
-      pointerDownOutside.current = !isInside;
+      pointerDownOutside.current = !isInsideDialog(dialog, event);
     };
 
     const onPointerUp = (event: PointerEvent): void => {
@@ -74,13 +76,7 @@ export function Modal({
       }
       const dialog = getDialog();
       if (!dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      const isInside =
-        rect.top <= event.clientY &&
-        event.clientY <= rect.bottom &&
-        rect.left <= event.clientX &&
-        event.clientX <= rect.right;
-      if (!isInside) onClose();
+      if (!isInsideDialog(dialog, event)) onClose();
       pointerDownOutside.current = false;
     };
     window.addEventListener('pointerdown', onPointerDown, true);

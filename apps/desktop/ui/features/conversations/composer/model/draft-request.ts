@@ -1,8 +1,10 @@
+import type { PromptAttachment } from '../attachments/public.js';
 /** A one-shot request to prefill the draft of the scoped prompt target `targetTabId`. */
 export interface ComposerDraftRequest {
   id: number;
   targetTabId: string;
   text: string;
+  attachments?: readonly PromptAttachment[];
   /** Selecting a welcome suggestion replaces the draft; other prefills preserve existing text. */
   replace?: boolean;
 }

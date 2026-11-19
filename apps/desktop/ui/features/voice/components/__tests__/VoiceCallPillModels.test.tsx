@@ -99,18 +99,18 @@ test('the tooltip names the model from its catalog, not from an inventory list t
 test('picking an agent chooses it with no model named, and an agent that was never offered does nothing', async () => {
   native.items = [claude, codex];
   await show('listening', { tasks: { openTask: null, home: { harnessId: 'claude-code', modelId: 'opus' } } });
-  native.choose?.({ kind: 'agent', id: 'codex' });
-  native.choose?.({ kind: 'agent', id: 'gone' });
-  native.choose?.({ kind: 'agent', id: 'tasks' });
+  await act(async () => native.choose?.({ kind: 'agent', id: 'codex' }));
+  await act(async () => native.choose?.({ kind: 'agent', id: 'gone' }));
+  await act(async () => native.choose?.({ kind: 'agent', id: 'tasks' }));
   expect(native.agentPicked.mock.calls).toEqual([[{ harnessId: 'codex', modelId: null }]]);
 });
 
 test('picking a model chooses it for the current agent, and a model that was never offered for that agent does nothing', async () => {
   native.items = [claude, codex];
   await show('listening', { tasks: { openTask: null, home: { harnessId: 'claude-code', modelId: null } } });
-  native.choose?.({ kind: 'model', id: 'opus' });
-  native.choose?.({ kind: 'model', id: 'o3' });
-  native.choose?.({ kind: 'model', id: 'tasks' });
+  await act(async () => native.choose?.({ kind: 'model', id: 'opus' }));
+  await act(async () => native.choose?.({ kind: 'model', id: 'o3' }));
+  await act(async () => native.choose?.({ kind: 'model', id: 'tasks' }));
   expect(native.agentPicked.mock.calls).toEqual([[{ harnessId: 'claude-code', modelId: 'opus' }]]);
 });
 
@@ -176,8 +176,8 @@ test('an open Task still offers every ready agent and model for the next spoken 
   expect((sent.models as Array<{ id: string }>).map((model) => model.id)).toEqual(['sonnet', 'opus']);
   expect(sent.model).toBe('sonnet');
   expect(sent.effort).toBe('medium');
-  native.choose?.({ kind: 'model', id: 'opus' });
-  native.choose?.({ kind: 'agent', id: 'codex' });
+  await act(async () => native.choose?.({ kind: 'model', id: 'opus' }));
+  await act(async () => native.choose?.({ kind: 'agent', id: 'codex' }));
   expect(native.agentPicked.mock.calls).toEqual([[{ harnessId: 'claude-code', modelId: 'opus' }], [{ harnessId: 'codex', modelId: null }]]);
   const { currentModelEffort } = await import('../../../conversations/model-effort-public.js');
   await act(async () => { native.choose?.({ kind: 'effort', id: 'high' }); });
@@ -199,9 +199,9 @@ test('opening and closing a Task over and over never loses the effort control, a
   }
 });
 
-test('an open Task whose model has no effort ladder still offers other agents and models', async () => {
+test('a New bot model with no effort ladder still offers other agents and models', async () => {
   native.items = [claude, codex];
-  await show('listening', { tasks: { openTask: { harnessId: 'claude-code', modelId: 'opus' }, home: null } });
+  await show('listening', { tasks: { openTask: null, home: { harnessId: 'claude-code', modelId: 'opus' } } });
   expect(lastState().agents).toHaveLength(2);
   expect(lastState().models).toHaveLength(2);
   expect('effort' in lastState()).toBe(false);
@@ -214,10 +214,12 @@ test('an explicit Tasks pick is shown ahead of the open Task without losing its 
   expect(lastState().effort).toBe('medium');
 });
 
-test('choosing the current Task agent without a model keeps its actual model and effort', async () => {
+test('reselecting the current agent keeps the displayed model and effort', async () => {
   const deep = { ...sonnet, id: 'deep', displayName: 'Deep', isDefault: false, defaultEffort: 'high' };
   native.items = [{ ...claude, models: [sonnet, deep] }, codex];
-  await show('listening', { pick: { harnessId: 'claude-code', modelId: null }, tasks: { openTask: { harnessId: 'claude-code', modelId: 'deep' }, home: null } });
+  await show('listening', { tasks: { openTask: null, home: { harnessId: 'claude-code', modelId: 'deep' } } });
+  await act(async () => native.choose?.({ kind: 'agent', id: 'claude-code' }));
+  expect(native.agentPicked).not.toHaveBeenCalled();
   expect(lastState().agent).toMatchObject({ harnessId: 'claude-code', modelId: 'deep' });
   expect(lastState().model).toBe('deep');
   expect(lastState().effort).toBe('high');

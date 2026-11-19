@@ -215,10 +215,9 @@ export class EngineClient {
    * in-flight play() rejects with EngineFlushedError. Safe to call anytime.
    */
   flush(): void {
-    void this.writer.write(encodeControl({ t: 'flush' })).catch((err: unknown) =>
-      this.handleWriteFailure(err),
-    );
     this.playback.rejectAll((identity) => new EngineFlushedError(identity.id));
+    if (this.state === 'idle' || this.state === 'down' || this.state === 'stopped') return;
+    void this.writer.write(encodeControl({ t: 'flush' })).catch((err: unknown) => this.handleWriteFailure(err));
   }
 
   /**

@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
+import { VOICE_LABELS } from '../voice-labels.js';
 
-import { voiceLabels } from '../voice-labels.js';
-
-test('every line names the voice it is given', () => {
-  expect(voiceLabels('Willow')).toEqual({ talk: 'Talk to Willow', end: 'End Willow call', call: 'Willow. Voice call.' });
+test('voice controls describe the shared capability independently of sound or destination', () => {
+  expect(VOICE_LABELS).toEqual({talk: 'Start voice', end: 'End call', call: 'Voice call.'});
 });

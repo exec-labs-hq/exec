@@ -23,6 +23,9 @@ pub struct SessionSendInput {
     pub effort: Option<String>,
     pub continuation_ticket: Option<String>,
     pub request_id: Option<String>,
+    pub expected_harness_id: Option<String>,
+    pub expected_model_id: Option<String>,
+    pub expected_binding_generation: Option<i64>,
 }
 
 pub async fn harness_session_send(
@@ -48,11 +51,32 @@ async fn deliver_prepared_session_send(
         pasted_artifacts,
         harness_text,
         display_text,
+        expected_binding_generation,
     }: PreparedSessionSend,
     request: Option<SendIdentity>,
 ) -> Result<AcknowledgedResult, ServiceError> {
     // Held until the agent has acknowledged the turn, so a second request cannot slip in between.
-    let _claim = runtime.claim_send(&user_id, &conversation_id).await?;
+    let admitted = async {
+        let claim = runtime.claim_send(&user_id, &conversation_id).await?;
+        super::personal_engine_fence::validate_prepared(&runtime, &user_id, &binding).await?;
+        super::personal_engine_fence::validate_expected(
+            &runtime,
+            &user_id,
+            &binding,
+            None,
+            None,
+            expected_binding_generation,
+        )?;
+        Ok::<_, ServiceError>(claim)
+    }
+    .await;
+    let _claim = match admitted {
+        Ok(claim) => claim,
+        Err(error) => {
+            remove_staged(&runtime, &conversation_id, &pasted_artifacts).await;
+            return Err(error);
+        }
+    };
     let item_id = request
         .as_ref()
         .map(|request| request.id.clone())
@@ -135,16 +159,7 @@ async fn deliver_prepared_session_send(
     })
     .await;
     if !matches!(&ledger_result, Ok(RequestedSendState::New)) {
-        let cleanup_store = runtime.artifacts.clone();
-        let cleanup_conversation_id = conversation_id.clone();
-        let cleanup_paths = pasted_artifacts
-            .iter()
-            .map(|attachment| attachment.artifact.storage_path.clone())
-            .collect::<Vec<_>>();
-        let _ = tokio::task::spawn_blocking(move || {
-            cleanup_store.remove_owned_files(&cleanup_conversation_id, &cleanup_paths)
-        })
-        .await;
+        remove_staged(&runtime, &conversation_id, &pasted_artifacts).await;
         return ledger_result.and_then(|state| replay_result(state, &conversation_id));
     }
 
@@ -172,4 +187,14 @@ async fn deliver_prepared_session_send(
             Err(error)
         }
     }
+}
+
+async fn remove_staged(runtime: &HarnessHostRuntime, id: &str, pasted: &[PastedTextArtifact]) {
+    let store = runtime.artifacts.clone();
+    let id = id.to_owned();
+    let paths = pasted
+        .iter()
+        .map(|item| item.artifact.storage_path.clone())
+        .collect::<Vec<_>>();
+    let _ = tokio::task::spawn_blocking(move || store.remove_owned_files(&id, &paths)).await;
 }

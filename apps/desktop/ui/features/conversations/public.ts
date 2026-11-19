@@ -23,7 +23,9 @@ export { defaultModelEffort, modelEffortLabel } from './composer/model/model-eff
 export { rememberHarnessModels, useRememberedHarnessModels } from './composer/runtime/harness-model-cache.js';
 export type { HarnessComposerProps } from './composer/model/contracts.js';
 export type { ComposerSwarmChoice } from './composer/model/composer-ports.js';
+export type { ComposerWorkspaceDraft, ComposerWorkspaceSelector } from './composer/model/composer-ports.js';
 export { PromptDestinationPicker } from './composer/components/PromptDestinationPicker.js';
+export { useFloatingPosition } from './composer/components/useFloatingPosition.js';
 export { showsPromptDestinationPicker } from './composer/model/prompt-destination.js';
 export type {
   PromptDestinationOptions,

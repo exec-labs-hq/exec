@@ -22,6 +22,7 @@ interface TranscriptViewportProps {
   onCloseConversation?: () => void;
   initialLoading: boolean;
   hasTranscriptContent: boolean;
+  emptyContent?: ReactNode;
   isWorking: boolean;
   /** Epoch ms when the running turn began, so the elapsed time survives remounts. */
   workingSince?: number | null;
@@ -55,6 +56,7 @@ export function TranscriptViewport({
   onCloseConversation,
   initialLoading,
   hasTranscriptContent,
+  emptyContent,
   isWorking,
   workingSince = null,
   hasOlder,
@@ -109,7 +111,7 @@ export function TranscriptViewport({
                 <PillLoaderStatus label="Working" />
               </div>
             ) : (
-              <ConversationWelcome onCompose={onCompose} />
+              emptyContent ?? <ConversationWelcome onCompose={onCompose} />
             )
           ) : (
             <div className="flex w-full min-w-0 flex-col gap-3 py-3">

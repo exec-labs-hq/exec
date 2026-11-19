@@ -66,14 +66,14 @@ test('a new Task uses the agent Home would use, and the text is sent only after 
   expect(submitTask).toHaveBeenCalledWith(withBrief('plan my week'), [], 'plan my week', { binding: { sessionId: 'task-1' } });
 });
 
-test('the Task on screen is continued rather than starting another', async () => {
+test('New bot uses its chosen Home agent even when another bot is on screen', async () => {
   await admitVoiceRequest(context({
     tasks: {
       scopeId: 'scope', homeAgent: { harnessId: 'pi', modelId: null }, ensure: ensureTask, submit: submitTask,
       openTask: { conversationId: 'task-9', agent: { harnessId: 'codex', modelId: 'gpt-5' } },
     },
   }), 'and also this', name);
-  expect(ensureTask).toHaveBeenCalledWith('scope', { conversationId: 'task-9', harnessId: 'codex', modelId: 'gpt-5' }, true);
+  expect(ensureTask).toHaveBeenCalledWith('scope', { conversationId: null, harnessId: 'pi', modelId: null }, false);
 });
 
 test('a Task is not started before Tasks have loaded, and nothing is created', async () => {

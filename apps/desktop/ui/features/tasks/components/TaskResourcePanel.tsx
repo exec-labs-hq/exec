@@ -42,7 +42,7 @@ export function TaskResourcePanel({ controller, mode, renderViewer, inventory, o
   };
 
   return (
-    <aside aria-label="Task viewer" data-mode={mode}
+    <aside aria-label="Bot viewer" data-mode={mode}
       onKeyDown={(event) => { if (escapeHides(event)) { event.stopPropagation(); controller.hide(); } }}
       className={'flex h-full min-h-0 min-w-0 flex-1 flex-col ' + (active ? 'bg-background' : 'p-2 pl-0')}>
       {!active && <TaskOverview overview={overview} inventory={inventory} mode={mode} onFocusWork={(id) => { onFocusWork?.(id); if (mode === 'replace') controller.hide(); }}

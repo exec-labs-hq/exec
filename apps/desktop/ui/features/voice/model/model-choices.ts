@@ -11,11 +11,13 @@
 import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
 import type { CompanionChoice, CompanionModel } from '../../../platform/tauri/companion.js';
 import type { AgentChoice } from './destination.js';
-import { MAX_PLACES, MAX_TEXT_CHARS, plain } from './place-choices.js';
+import { MAX_TEXT_CHARS, plain } from './place-choices.js';
 
 /** The shell accepts at most this many models (`companion::models::MAX_MODELS`) and rungs per model. */
 export const MAX_MODELS = 96;
 export const MAX_EFFORTS = 8;
+/** Agent payloads retain their original cap, independent of the expanded destination list. */
+const MAX_AGENTS = 32;
 
 const valid = (id: string): boolean => id.length > 0 && [...id].length <= MAX_TEXT_CHARS && !/\p{Cc}/u.test(id);
 
@@ -39,7 +41,7 @@ export function agentChoices(
     seen.add(agent.harnessId);
     all.push({ id: agent.harnessId, name });
   }
-  return keepCurrent(all, current, MAX_PLACES);
+  return keepCurrent(all, current, MAX_AGENTS);
 }
 
 /** The current agent's models the shell will accept, with the rungs of each. The current model is never cut by the limit. */
@@ -69,7 +71,7 @@ export function modelChoices(
 }
 
 /** The first `limit`, except that the current one takes the last seat if it would have been left out. */
-function keepCurrent<T extends { id: string }>(all: T[], currentId: string | null, limit: number): T[] {
+export function keepCurrent<T extends { id: string }>(all: T[], currentId: string | null, limit: number): T[] {
   const kept = all.slice(0, limit);
   const missing = currentId === null || kept.some((entry) => entry.id === currentId)
     ? undefined

@@ -5,25 +5,27 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS } from '../src/voice/characters.js';
+import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS, VOICE_IDENTITY } from '../src/voice/characters.js';
 import { liveInstructions } from '../src/voice/live/instructions.js';
 
 /** Half the relay's 16 KiB limit (`maxInstructionBytes`), so the list can grow. */
 const MAX_BYTES = 8 << 10;
 
-test('every voice retains Baymax identity while using its chosen vocal character', () => {
+test('every voice speaks as Exec and never as its preset name, while using its chosen vocal character', () => {
   for (const [voice, { trait }] of Object.entries(VOICE_CHARACTERS)) {
     const text = liveInstructions(voice);
-    assert.ok(text.startsWith('You are Baymax,'), voice);
-    assert.ok(text.includes('If asked your name, say Baymax.'), voice);
+    assert.ok(text.startsWith('You are Exec,'), voice);
+    assert.ok(text.includes(`If asked your name, say ${VOICE_IDENTITY}.`), voice);
     assert.ok(text.includes(trait.toLowerCase()), voice);
+    assert.doesNotMatch(text, /Baymax/i, voice);
+    for (const { name } of Object.values(VOICE_CHARACTERS)) assert.ok(!text.includes(name), `${voice} mentions ${name}`);
   }
 });
 
-test('an unknown explicit voice is given no name instead of a wrong one', () => {
+test('an unknown explicit voice gets the generic Exec voice interface instead of a wrong one', () => {
   for (const voice of ['not-a-voice', '', '__proto__', 'constructor']) {
     const text = liveInstructions(voice);
-    assert.ok(text.startsWith("You are Exec's AI voice companion"), String(voice));
+    assert.ok(text.startsWith("You are Exec's voice interface"), String(voice));
     assert.doesNotMatch(text, /If asked your name/);
     for (const { name } of Object.values(VOICE_CHARACTERS)) assert.ok(!text.includes(name), `${voice} mentions ${name}`);
   }
@@ -31,9 +33,9 @@ test('an unknown explicit voice is given no name instead of a wrong one', () => 
 });
 
 test('the default voice is the one the picker shows as the default', () => {
-  assert.equal(characterName(DEFAULT_VOICE), 'Baymax');
+  assert.equal(characterName(DEFAULT_VOICE), VOICE_IDENTITY);
   const text = liveInstructions(null);
-  assert.ok(text.startsWith('You are Baymax,'));
+  assert.ok(text.startsWith('You are Exec,'));
   assert.ok(text.includes(VOICE_CHARACTERS[DEFAULT_VOICE]!.trait.toLowerCase()));
 });
 

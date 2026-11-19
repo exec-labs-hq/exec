@@ -48,6 +48,19 @@ test('an empty draft takes the text of a request for the scoped target, once, wi
   expect(onSubmitText).not.toHaveBeenCalled();
 });
 
+test('an explicit destination handoff keeps both file and pasted-text attachments without sending', async () => {
+  await offer(null);
+  await act(async () => seen.input.onTextChange('Keep this question'));
+  const attachments = [
+    { kind: 'path' as const, id: 'file', path: '/example/notes.md', name: 'notes.md' },
+    { kind: 'pasted-text' as const, id: 'paste', name: 'Pasted text.txt' as const, text: 'Private supporting details' },
+  ];
+  await offer({ id: 8, targetTabId: 'canvas-a', text: 'Keep this question', attachments, replace: true });
+  expect(seen.input.text).toBe('Keep this question');
+  expect(seen.attachments.attachments).toEqual(attachments);
+  expect(onSubmitText).not.toHaveBeenCalled();
+});
+
 test('a non-empty draft is kept as it is and the request is answered kept', async () => {
   await offer(null);
   await act(async () => seen.input.onTextChange('make it warmer'));

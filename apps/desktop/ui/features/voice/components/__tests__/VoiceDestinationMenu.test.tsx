@@ -17,22 +17,35 @@ const show = async (selectedId: string | null, onChoose = vi.fn()): Promise<Retu
 };
 const options = (): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('[role=option]')];
 
+test('creating a bot opens setup without choosing an unnamed conversation', async () => {
+  const create = vi.fn();
+  const choose = vi.fn();
+  await act(async () => root.render(<VoiceDestinationMenu choices={choices} selectedId="project:1"
+    onChoose={choose} onCreateBot={create} />));
+  const action = [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes('Create bot'));
+  expect(action).toBeTruthy();
+  await act(async () => action?.click());
+  expect(create).toHaveBeenCalledOnce();
+  expect(choose).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain('Open Bots');
+});
+
 test('it is a labelled list of every place, in order, under a quiet heading', async () => {
   await show('tasks');
-  expect(host.querySelector('[role=listbox]')?.getAttribute('aria-label')).toBe('Send work to');
-  expect(host.textContent).toContain('Send work to');
+  expect(host.querySelector('[role=listbox]')?.getAttribute('aria-label')).toBe('Choose destination');
+  expect(host.textContent).toContain('Choose destination');
   expect(options().map((option) => option.textContent)).toEqual(['Tasks', 'vox', 'api']);
 });
 
 test('only the current place is selected, and it is marked with a check without a background fill', async () => {
   await show('tasks');
   expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
-  expect(options().map((option) => option.querySelector('svg') !== null)).toEqual([true, false, false]);
+  expect(options().map((option) => option.querySelector('[data-testid=destination-selected]') !== null)).toEqual([true, false, false]);
   expect(options().every((option) => !option.className.split(/\s+/).includes('bg-muted'))).toBe(true);
 
   await show('project:1');
   expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
-  expect(options().map((option) => option.querySelector('svg') !== null)).toEqual([false, true, false]);
+  expect(options().map((option) => option.querySelector('[data-testid=destination-selected]') !== null)).toEqual([false, true, false]);
   expect(options().every((option) => !option.className.split(/\s+/).includes('bg-muted'))).toBe(true);
 });
 
@@ -40,6 +53,16 @@ test('a row picks its own place by id, once', async () => {
   const choose = await show('tasks');
   await act(async () => { options()[2]?.click(); });
   expect(choose.mock.calls).toEqual([['project:2']]);
+});
+
+test('keyboard navigation moves among destinations without selecting one or entering footer actions', async () => {
+  const choose = await show('tasks');
+  options()[0]?.focus();
+  await act(async () => options()[0]?.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown',bubbles:true})));
+  expect(document.activeElement).toBe(options()[1]);
+  await act(async () => options()[1]?.dispatchEvent(new KeyboardEvent('keydown', {key:'End',bubbles:true})));
+  expect(document.activeElement).toBe(options()[2]);
+  expect(choose).not.toHaveBeenCalled();
 });
 
 test('Tasks stays separate from the labelled project group', async () => {
@@ -58,14 +81,34 @@ test('Tasks alone has no empty project section or divider', async () => {
   expect(host.querySelector('[role=separator]')).toBeNull();
 });
 
+test('group and footer dividers span the panel instead of inheriting row insets', async () => {
+  await act(async () => root.render(<VoiceDestinationMenu choices={[{id:'personal:research',name:'Research',kind:'bot'},...choices]}
+    selectedId="personal:research" onChoose={vi.fn()} onCreateBot={vi.fn()} />));
+  const list = host.querySelector('[role=listbox]');
+  const divider = list?.querySelector('[role=separator]');
+  expect(divider?.parentElement).toBe(list);
+  expect(list?.className.split(/\s+/).some(value => /^(p|px)-/.test(value))).toBe(false);
+  expect(divider?.className.split(/\s+/).some(value => /^(m|mx|ml|mr)-/.test(value))).toBe(false);
+  const create = [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes('Create bot'));
+  expect(create?.parentElement?.parentElement).toBe(host.querySelector('[data-testid=destination-menu]'));
+  expect(create?.parentElement?.className).toContain('border-t');
+  expect(create?.className).not.toContain('border-t');
+});
+
+test('replacing New bot with the footer action does not leave a divider above a projects-only list', async () => {
+  await act(async () => root.render(<VoiceDestinationMenu choices={choices} selectedId="project:1" onChoose={vi.fn()} onCreateBot={vi.fn()} />));
+  expect(options().map(option => option.textContent)).toEqual(['vox', 'api']);
+  expect(host.querySelector('[role=separator]')).toBeNull();
+});
+
 test('nothing is marked when the current place cannot be offered', async () => {
   await show(null);
   expect(options().every((option) => option.getAttribute('aria-selected') === 'false')).toBe(true);
 });
 
 test('a long list keeps every place and scrolls inside a bounded menu, with the heading fixed above it', async () => {
-  const many = Array.from({ length: 24 }, (_, n) => ({ id: `p${n}`, name: `project-${n}` }));
-  await act(async () => { root.render(<VoiceDestinationMenu choices={many} selectedId="p0" onChoose={vi.fn()} />); });
+  const many = Array.from({ length: 24 }, (_, n) => ({ id: `project:p${n}`, name: `project-${n}` }));
+  await act(async () => { root.render(<VoiceDestinationMenu choices={many} selectedId="project:p0" onChoose={vi.fn()} />); });
   const menu = host.querySelector('[data-testid=destination-menu]');
   const scroller = host.querySelector('.quiet-scrollbar');
   expect(options()).toHaveLength(24);
@@ -74,7 +117,7 @@ test('a long list keeps every place and scrolls inside a bounded menu, with the 
   expect(scroller?.className).toContain('overflow-y-auto');
   expect(scroller?.className).toContain('overscroll-contain');
   expect(scroller?.querySelectorAll('[role=option]')).toHaveLength(24);
-  expect(menu?.firstElementChild?.textContent).toBe('Send work to');
+  expect(menu?.firstElementChild?.textContent).toBe('Choose destination');
   // The same panel look as the prompt box's own lists beside it.
   expect(menu?.className).toContain('border-border-strong');
   expect(menu?.className).toContain('bg-card');

@@ -9,7 +9,7 @@ interface StartFrame {
   session: {
     model: string;
     instructions: string;
-    delegation: { type: string; responses: { tools: Array<{ name: string }> } };
+    delegation: { type: string; responses: { tools: Array<{ name: string; description?: string }> } };
   };
 }
 
@@ -43,7 +43,7 @@ async function sentStartFrame(instructions?: string, voice = 'Puck'): Promise<St
 
 test('the default session sends one named voice with natural results and truthful delegation', async () => {
   const { session: { instructions } } = await sentStartFrame();
-  assert.match(instructions, /You are Baymax,/);
+  assert.match(instructions, /You are Exec,/);
   assert.doesNotMatch(instructions, /\bhelper\b/i, 'the default must not introduce a second speaking persona');
   assert.match(instructions, /in your own voice without narrating internal handoffs/i);
   assert.match(instructions, /without[^.]*attributing each answer to another speaker/i);
@@ -58,6 +58,8 @@ test('the default wire policy preserves tools, exact requests, status, lessons a
   const tools = delegation.responses.tools.map(tool => tool.name);
   for (const name of ['start_task', 'task_status']) assert.ok(tools.includes(name), name);
   assert.ok(!tools.includes('explain'), 'lessons are the coding agent\'s, not a tool of the voice');
+  const listOptions = delegation.responses.tools.find(tool => tool.name === 'list_options');
+  assert.match(listOptions?.description ?? '', /\bbots\b/i, 'list_options schema must advertise bots alongside projects');
   assert.match(instructions, /every request and every question/i);
   assert.match(instructions, /with their exact words/i);
   assert.match(instructions, /Never answer any of it yourself, from memory, or by guessing/i);
@@ -86,16 +88,16 @@ test('the default policy is friendly and energetic, and states what Exec can do 
   const { session: { instructions } } = await sentStartFrame();
   assert.match(instructions, /friendly, upbeat/i);
   assert.match(instructions, /Do not speak until the person speaks/i, 'energy never means speaking first');
-  for (const ability of [/switches the project/i, /which of its models, and how much effort/i, /creates Loops/i, /lesson on their screen/i, /how earlier work is going/i]) {
+  for (const ability of [/switches the project or personal bot/i, /which of its models, and how much effort/i, /creates Loops/i, /lesson on their screen/i, /how earlier work is going/i]) {
     assert.match(instructions, ability);
   }
   assert.match(instructions, /Never claim an ability that is not in this list/i);
   assert.match(instructions, /You cannot see their screen or touch their files yourself/i);
 });
 
-test('a different voice keeps Baymax identity and uses the Gemini live model', async () => {
+test('a different voice keeps Exec identity and uses the Gemini live model', async () => {
   const frame = await sentStartFrame(undefined, 'Achird');
-  assert.match(frame.session.instructions, /You are Baymax,/);
+  assert.match(frame.session.instructions, /You are Exec,/);
   assert.equal(frame.session.model, 'gemini-3.8-live');
   assert.doesNotMatch(frame.session.instructions, /SpawnThinking/);
   assert.match(frame.session.instructions, /Call the appropriate function directly/);

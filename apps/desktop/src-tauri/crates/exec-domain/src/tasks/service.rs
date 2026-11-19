@@ -52,11 +52,24 @@ impl TaskService {
         store: &Store,
         binding: NewConversationBinding<'_>,
     ) -> Result<Thread, String> {
+        self.create_personal_with_profile(store, binding, None)
+    }
+
+    pub fn create_personal_with_profile(
+        &self,
+        store: &Store,
+        binding: NewConversationBinding<'_>,
+        profile: Option<&crate::store::tasks::PersonalBotProfile>,
+    ) -> Result<Thread, String> {
         validate_scope_id(binding.thread_id)?;
         let thread_id = binding.thread_id;
         // An identical retry returns the committed thread. A changed request
         // is refused before any folder is touched.
-        if let Some(thread) = store.personal_creation_retry(&binding)? {
+        let existing = match profile {
+            Some(profile) => store.personal_bot_creation_retry(&binding, profile)?,
+            None => store.personal_creation_retry(&binding)?,
+        };
+        if let Some(thread) = existing {
             return self.checked(thread);
         }
         let directory = self.new_scope(thread_id)?;
@@ -77,7 +90,8 @@ impl TaskService {
             archive_commit: None,
             archived_at: None,
         };
-        let (thread, created) = store.create_personal_task_conversation(binding, &candidate)?;
+        let (thread, created) =
+            store.create_personal_task_with_profile(binding, &candidate, profile)?;
         if created {
             directory.commit();
         }

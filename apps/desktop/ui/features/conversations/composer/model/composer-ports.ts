@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ComposerContextGlyph } from './context.js';
+import type { PromptAttachment } from '../attachments/public.js';
 
 /** The accessory is one more picker of the selector row; its open flag lives in the shared picker state. */
 export interface ComposerAccessoryContext {
@@ -9,6 +10,12 @@ export interface ComposerAccessoryContext {
   compact: boolean;
 }
 export type ComposerSelectorAccessory = (context: ComposerAccessoryContext) => ReactNode;
+export interface ComposerWorkspaceDraft { text: string; attachments: readonly PromptAttachment[] }
+export type ComposerWorkspaceSelector = (context: ComposerAccessoryContext & {
+  draft: ComposerWorkspaceDraft;
+  getDraft: () => ComposerWorkspaceDraft;
+  agent: { harnessId: string; modelId: string | null } | null;
+}) => ReactNode;
 
 /** Most rows the mention palette shows, like the slash palette's own cap. */
 export const MENTION_ROWS = 12;

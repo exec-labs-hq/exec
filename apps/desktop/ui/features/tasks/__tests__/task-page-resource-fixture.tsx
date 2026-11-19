@@ -83,7 +83,7 @@ export const resize = async (width: number): Promise<void> => { h.width = width;
 export const remount = async (): Promise<void> => { await act(async () => h.root.unmount()); h.root = createRoot(h.host); };
 export const tabs = (): NodeListOf<Element> => h.host.querySelectorAll('[role="tab"]');
 export const textarea = (): HTMLTextAreaElement => h.host.querySelector('textarea')!;
-const mountedPanel = (): Element | null => h.host.querySelector('aside[aria-label="Task viewer"]');
+const mountedPanel = (): Element | null => h.host.querySelector('aside[aria-label="Bot viewer"]');
 /** The panel a person can see: mounted and not inside a hidden wrapper. */
 export const panel = (): Element | null => { const a = mountedPanel(); return a && !a.closest('[hidden]') ? a : null; };
 /** The panel while a resource viewer (not the sidebar overview) is what it shows. */

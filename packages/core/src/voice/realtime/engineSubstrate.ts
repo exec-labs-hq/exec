@@ -42,12 +42,14 @@ type Chunk = Buffer | typeof END;
 export class EngineSubstrate implements AudioSubstrate {
   private readonly engine: EngineLike;
   private readonly format: PlayFormat;
+  private readonly ensureStarted: (() => Promise<boolean>) | undefined;
   private queue: AsyncQueue<Chunk> | null = null;
   private nextId = 1;
 
-  constructor(engine: EngineLike, format: PlayFormat = 'pcm24k') {
+  constructor(engine: EngineLike, format: PlayFormat = 'pcm24k', ensureStarted?: () => Promise<boolean>) {
     this.engine = engine;
     this.format = format;
+    this.ensureStarted = ensureStarted;
   }
 
   onFrame(cb: (pcm: Buffer) => void): () => void {
@@ -94,7 +96,9 @@ export class EngineSubstrate implements AudioSubstrate {
       queue.put(END);
       this.queue = null;
     };
-    void this.engine.play(id, chunks, this.format).then(retire, retire);
+    void (this.ensureStarted ? this.ensureStarted() : Promise.resolve(true))
+      .then((ok) => (ok && this.queue === queue ? this.engine.play(id, chunks, this.format) : undefined))
+      .then(retire, retire);
   }
 
   private endSegment(): void {

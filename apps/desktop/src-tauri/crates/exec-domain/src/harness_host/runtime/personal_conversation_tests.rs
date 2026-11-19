@@ -5,6 +5,10 @@ use crate::tasks::load_tasks_for_user;
 
 const CHAT: &str = "ad735498-c874-45fe-bb85-8887866342e7";
 
+#[path = "personal_configured_start_tests.rs"]
+mod configured;
+#[path = "personal_continuation_tests.rs"]
+mod continuation;
 #[path = "personal_creation_review_tests.rs"]
 mod review;
 

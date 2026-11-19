@@ -7,21 +7,28 @@ import { launchableTerminalAgents, useTerminalAgentCatalog } from '../../termina
 import { createLoopFromVoice } from '../../loops/public.js';
 import { setModelEffort } from '../../conversations/model-effort-public.js';
 import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
-import type { ReadyAgent, VoiceDestination, AgentChoice, ProjectOption } from '../model/destination.js';
+import { voiceDestinationKey, type ReadyAgent, type VoiceDestination, type AgentChoice, type ProjectOption } from '../model/destination.js';
 import { runVoiceTool, type VoiceToolContext } from '../model/voice-tools.js';
 import { resolveVoiceLoopCall } from '../model/voice-loop-target.js';
 import { resolveOpen } from '../model/voice-open.js';
 import { catalogTarget, ensureCatalog, knownModels, toVoiceModel } from './voice-catalogs.js';
 import { readEffectiveAgent } from './voice-effective-agent.js';
+import { AGENT_CALL_LIMIT, AGENT_CALL_LIMIT_REACHED, AGENT_CHANGE_FAILED, runAgentChoice } from './voice-agent-choice.js';
+import { useSpokenDestinations } from './useSpokenDestinations.js';
 
 export interface UseVoiceToolsOptions {
+  accountId?: string | null;
+  selectionRevision?: number;
+  callLive?: boolean;
+  /** The live call's id. A new call starts a new budget and never inherits an old call's outcomes. */
+  callSessionId?: string | null;
   destination: VoiceDestination;
   projects: readonly ProjectOption[];
   agentPick: AgentChoice | null;
   chooseDestination: (destination: VoiceDestination) => void;
   chooseAgent: (agent: AgentChoice | null, repositoryId: string) => void;
   /** Choose the agent and model when no project is the destination (Tasks), as the pill does. */
-  pickAgent: (agent: AgentChoice) => void;
+  pickAgent: (agent: AgentChoice) => void | Promise<void>;
   /** Read one agent's model catalog, as the Composer does. */
   loadModels: (harnessId: string) => Promise<readonly HarnessModel[]>;
   /** Bring the Console forward on a route. */
@@ -63,14 +70,26 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
     ready,
     agentPick: options.agentPick,
     chooseDestination: options.chooseDestination,
-    chooseAgent: (agent) => {
-      if (context.destination.kind === 'project') options.chooseAgent(agent, context.destination.repositoryId);
-      else if (agent) options.pickAgent(agent);
-    },
+    chooseAgent: (agent) => applyAgent(context, agent),
     setEffort: setModelEffort,
   };
+  /** Selects on the context's own destination; resolves when a native selection has actually landed. */
+  function applyAgent(target: VoiceToolContext, agent: AgentChoice | null): void | Promise<void> {
+    if (target.destination.kind === 'project') return options.chooseAgent(agent, target.destination.repositoryId);
+    if (agent) return options.pickAgent(agent);
+  }
   const latest = useRef(context);
   latest.current = context;
+  const prepareContext = async (name: string, args: Record<string, unknown>): Promise<VoiceToolContext> => {
+    const target = refresh(latest.current);
+    const harnessId = catalogTarget(name, args, target);
+    const item = inventory.current.find((entry) => entry.harnessId === harnessId);
+    if (item && knownModels(item).length === 0) await ensureCatalog(item, loadModels.current);
+    return refresh(latest.current);
+  };
+  const handleDestinationTool = useSpokenDestinations(latest, { ...options, prepareContext });
+  const destinationTools = useRef(handleDestinationTool);
+  destinationTools.current = handleDestinationTool;
   const inventory = useRef(items);
   inventory.current = items;
   const loadModels = useRef(options.loadModels);
@@ -91,11 +110,22 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
   };
   const actions = useRef(options);
   actions.current = options;
+  /** The account and call a spoken change belongs to; its budget and outcomes live and die with it. */
+  const generation = (): string => JSON.stringify([actions.current.accountId, actions.current.callSessionId]);
+  /** What a spoken change began under. The destination is its identity, never its object. */
+  const readScope = () => ({
+    generation: generation(), revision: actions.current.selectionRevision,
+    destination: voiceDestinationKey(latest.current.destination),
+  });
+  const sameScope = (scope: ReturnType<typeof readScope>): boolean => actions.current.callLive !== false
+    && scope.generation === generation() && scope.revision === actions.current.selectionRevision
+    && scope.destination === voiceDestinationKey(latest.current.destination);
 
   useEffect(() => {
     let live = true;
     // A repeated delivery of one call reuses the first outcome instead of creating a second Loop.
     const loopCalls = new Map<string, Promise<Record<string, unknown>>>();
+    let agentBudget = { generation: generation(), calls: new Map<string, Promise<Record<string, unknown>>>() };
     const stops: Array<() => void> = [];
     const keep = (stop: () => void): void => {
       if (live) stops.push(stop);
@@ -106,6 +136,7 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
     };
 
     void on('voice:tool_call', ({ callId, name, arguments: raw }) => {
+      if (destinationTools.current({ callId, name, arguments: raw })) return;
       if (name === 'create_loop') {
         let outcome = loopCalls.get(callId);
         if (!outcome) {
@@ -157,6 +188,31 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
         return;
       }
       const args = parseArguments(raw);
+      if (name === 'choose_agent') {
+        if (agentBudget.generation !== generation()) agentBudget = { generation: generation(), calls: new Map() };
+        const { calls: agentCalls } = agentBudget;
+        let outcome = agentCalls.get(callId);
+        if (!outcome) {
+          if (actions.current.callLive === false) return;
+          if (agentCalls.size >= AGENT_CALL_LIMIT) {
+            answer(callId, { ok: false, error: AGENT_CALL_LIMIT_REACHED });
+            return;
+          }
+          const scope = readScope();
+          outcome = prepareContext(name, args).then((prepared) => runAgentChoice({
+            args,
+            context: prepared,
+            apply: (agent) => applyAgent(prepared, agent),
+            setEffort: prepared.setEffort,
+            current: () => live && sameScope(scope),
+            commit: (agent) => { if (voiceDestinationKey(latest.current.destination) === scope.destination) latest.current.agentPick = agent; },
+          })).catch((): Record<string, unknown> => ({ ok: false, error: AGENT_CHANGE_FAILED }));
+          agentCalls.set(callId, outcome);
+        }
+        const owner = agentBudget;
+        void outcome.then((output) => { if (live && owner.generation === generation()) answer(callId, output); });
+        return;
+      }
       const respond = (): void => answer(callId, runVoiceTool(name, args, refresh(latest.current)));
       const harnessId = catalogTarget(name, args, refresh(latest.current));
       const item = inventory.current.find((entry) => entry.harnessId === harnessId);
@@ -171,6 +227,7 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
     }).then(keep);
     return () => {
       live = false;
+      agentBudget.calls.clear();
       stops.forEach((stop) => stop());
     };
   }, []);

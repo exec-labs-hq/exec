@@ -139,6 +139,9 @@ func TestGeminiPreviewSetupAuthVoiceWavAndCache(t *testing.T) {
 	}
 	cc := (<-o.received)["clientContent"].(map[string]any)
 	text := cc["turns"].([]any)[0].(map[string]any)["parts"].([]any)[0].(map[string]any)["text"].(string)
+	if strings.Contains(text, "Baymax") || strings.Contains(text, "personal companion") || !strings.Contains(text, "Exec") {
+		t.Fatalf("preview must use the shared Exec identity: %q", text)
+	}
 	if cc["turnComplete"] != true || !strings.Contains(text, sample) || strings.Contains(strings.ToLower(text), "never") {
 		t.Fatalf("bad turn %v", cc)
 	}

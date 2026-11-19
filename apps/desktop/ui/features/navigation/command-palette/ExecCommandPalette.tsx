@@ -44,9 +44,9 @@ export function ExecCommandPalette({
       label="Search"
       width={600}
       maxHeight={520}
-      input={<CommandPaletteInput placeholder="Search tasks, worktrees, projects, and pages" />}
+      input={<CommandPaletteInput placeholder="Search bots, worktrees, projects, and pages" />}
       renderItem={renderItem}
-      emptySearchText="No matching tasks, worktrees, projects, or pages"
+      emptySearchText="No matching bots, worktrees, projects, or pages"
       emptyBootstrapText="Nothing to show yet"
       onKeyDownCapture={(event) => {
         // Options use aria-activedescendant; the combobox is the palette's tab stop.

@@ -4,12 +4,19 @@ import { useReadyHarnesses } from '../../../../features/agents/public.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
 import { rememberHarnessModels, rememberedHarnessModels } from '../../../../features/conversations/harness-catalog-public.js';
 import { currentModelEffort } from '../../../../features/conversations/model-effort-public.js';
-import { projectOptions, useVoiceAdmission, useVoiceDestination } from '../../../../features/voice/public.js';
-import type { AgentChoice } from '../../../../features/voice/public.js';
+import {
+  isLiveVoiceState,
+  projectOptions,
+  resolveDefaultPersonalBotId,
+  useVoiceAdmission,
+  useVoiceDestination,
+  type AgentChoice,
+} from '../../../../features/voice/public.js';
 import type { SessionTargetRequest } from '../../../../features/conversations/session-target-public.js';
 import { getHarnessModels, getRepositoryHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
 import { voiceProjectAgentGet } from '../../../../platform/tauri/voice-project-agent.js';
 import { recordRepositoryUserNavigation } from '../../../../platform/tauri/projects/navigation.js';
+import { useConsolePersonalVoice } from './useConsolePersonalVoice.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleWorkspaceRuntime } from './useConsoleWorkspaceRuntime.js';
@@ -35,7 +42,9 @@ interface Input<Ready extends SessionReady> {
   /** The Task runtime: the same functions the Task composer sends with. */
   tasks: {
     ensure: (scopeId: string | null, request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
+    ensureVoice?: (scopeId: string | null, request: SessionTargetRequest, creationRequestId: string, deliveryId: string) => Promise<Ready>;
     submit: Send<Ready>;
+    changeEngine?: (conversationId: string, selection: AgentChoice) => Promise<void>;
   };
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;
 }
@@ -63,13 +72,28 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     () => projectOptions(root.workspace.repositories, root.workspace.threads),
     [root.workspace.repositories, root.workspace.threads],
   );
-  const state = useVoiceDestination(open, projects);
+  const accountId = root.currentUser?.id ?? null;
+  const callLive = isLiveVoiceState(root.voice?.status?.sessionState ?? 'idle');
+  const latestBotId = resolveDefaultPersonalBotId(accountId, root.taskRuntimeState.taskState?.tasks ?? []);
+  const callBotRef = useRef<{ accountId: string | null; live: boolean; botId: string | null }>({
+    accountId, live: callLive, botId: latestBotId,
+  });
+  if (callBotRef.current.accountId !== accountId || !callLive || (callBotRef.current.botId === null && latestBotId !== null)) {
+    callBotRef.current = { accountId, live: callLive, botId: latestBotId };
+  }
+  const state = useVoiceDestination(open, projects, accountId, callLive ? callBotRef.current.botId : latestBotId);
   const { items } = useReadyHarnesses();
   const { items: terminalItems } = useTerminalAgentCatalog();
   const terminalInventory = useRef(terminalItems);
   terminalInventory.current = terminalItems;
   const inventory = useRef(items);
   inventory.current = items;
+  const browsedHarness = conversation.activeTaskSnapshot?.binding.harnessId ?? conversation.activeTaskReady?.binding.harnessId;
+  useEffect(() => {
+    if (!browsedHarness || rememberedHarnessModels(browsedHarness).length > 0) return;
+    const listed = items.find(item => item.harnessId === browsedHarness)?.models;
+    if (listed?.length) rememberHarnessModels(browsedHarness, listed);
+  }, [items, browsedHarness]);
   const modelsFor = useCallback((harnessId: string) => {
     const remembered = rememberedHarnessModels(harnessId);
     return remembered.length > 0 ? remembered : inventory.current.find(item => item.harnessId === harnessId)?.models ?? [];
@@ -86,28 +110,18 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
   const sendProject = withEffort(project.submit);
   const sendTask = withEffort(tasks.submit);
 
-  const taskBinding = conversation.activeTaskSnapshot?.binding ?? conversation.activeTaskReady?.binding;
-  const taskOpen = root.taskRuntimeState.activeTaskConversationId !== null && root.routeState.isLive
-    && conversation.activeTaskSnapshot?.readOnly !== true;
-  const taskModel = conversation.activeTaskSnapshot?.binding.selectedModelId ?? conversation.activeTaskReady?.binding.modelId ?? null;
   const homeDraftAgent = root.homeDraft.homeAgent;
   const homeAgent = useMemo(
     () => homeDraftAgent.harnessId ? { harnessId: homeDraftAgent.harnessId, modelId: homeDraftAgent.modelId } : null,
     [homeDraftAgent.harnessId, homeDraftAgent.modelId],
   );
-  const openTaskId = root.taskRuntimeState.activeTaskConversationId;
-  const openTaskAgent = useMemo(
-    () => taskOpen && taskBinding && openTaskId ? { harnessId: taskBinding.harnessId, modelId: taskModel } : null,
-    [taskOpen, taskBinding?.harnessId, taskModel, openTaskId],
-  );
-  useEffect(() => {
-    if (!openTaskAgent || rememberedHarnessModels(openTaskAgent.harnessId).length > 0) return;
-    const listed = items.find(item => item.harnessId === openTaskAgent.harnessId)?.models;
-    if (listed?.length) rememberHarnessModels(openTaskAgent.harnessId, listed);
-  }, [items, openTaskAgent]);
-
   const admittedAccount = account.current;
+  const isCurrent = (): boolean => Boolean(admittedAccount.id && admittedAccount.active && account.current === admittedAccount);
+  const personal = useConsolePersonalVoice({ accountId: root.currentUser?.id ?? null,
+    creationId: state.newBotRequestId, revision: state.selectionRevision,
+    agent: state.agentPick ?? homeAgent, isCurrent, promote: state.promotePersonal });
   const admit = useVoiceAdmission({
+    isCurrent,
     destination: state.destination,
     terminal: {
       choice: state.agentPick,
@@ -130,10 +144,12 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     },
     tasks: {
       scopeId: root.taskRuntimeState.taskState.scopeId,
-      openTask: openTaskAgent && openTaskId ? { conversationId: openTaskId, agent: openTaskAgent } : null,
+      openTask: null,
       homeAgent,
       pick: state.agentPick,
       ensure: tasks.ensure,
+      ...(tasks.ensureVoice ? { ensurePersonal: tasks.ensureVoice } : {}),
+      ...personal,
       submit: sendTask,
     },
     project: open && workspace.activeRepository
@@ -169,19 +185,20 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
   });
   // An explicit choice applies to the next request. Admission starts a new Task only when its agent
   // or model differs, so work already in flight keeps its original binding.
-  const pickAgent = useCallback((agent: AgentChoice): void => {
+  const pickAgent = useCallback((agent: AgentChoice): void | Promise<void> => {
+    if (state.destination.kind === 'tasks' && state.destination.conversationId) {
+      if (!isCurrent()) return Promise.reject(new Error('This account is no longer active.'));
+      if (agent.kind === 'terminal') return Promise.reject(new Error('Choose a coding agent for this bot.'));
+      if (!tasks.changeEngine) return Promise.reject(new Error('Agent changes are unavailable right now. Try again.'));
+      return tasks.changeEngine(state.destination.conversationId, agent);
+    }
     if (state.destination.kind === 'project' || agent.kind === 'terminal') {
       state.chooseAgent(agent, state.destination.kind === 'project' ? state.destination.repositoryId : 'tasks');
     } else {
-      const catalog = modelsFor(agent.harnessId);
-      const defaultId = (catalog.find(model => model.isDefault) ?? catalog[0])?.id;
-      // Preserve an existing implicit default when either clicked or spoken selection names it.
-      const choice = openTaskAgent?.harnessId === agent.harnessId && openTaskAgent.modelId === null && agent.modelId === defaultId
-        ? { ...agent, modelId: null } : agent;
-      state.chooseAgent(choice, 'tasks');
-      root.homeDraft.setHomeAgent({ harnessId: choice.harnessId, modelId: choice.modelId });
+      state.chooseAgent(agent, 'tasks');
+      root.homeDraft.setHomeAgent({ harnessId: agent.harnessId, modelId: agent.modelId });
     }
-  }, [state.destination, state.chooseAgent, openTaskAgent, modelsFor, root.homeDraft.setHomeAgent]);
+  }, [state.destination, state.chooseAgent, root.homeDraft.setHomeAgent, tasks.changeEngine, admittedAccount]);
   // Read an agent's model catalog the way the Composer does: Tasks in the Tasks scope, else in the open project.
   const taskScopeId = root.taskRuntimeState.taskState.scopeId;
   const projectId = workspace.activeRepository?.id ?? null;
@@ -191,6 +208,6 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     throw new Error('No place to read models from yet.');
   }, [taskScopeId, projectId]);
   const openChatAgent = owner?.harnessId ? { harnessId: owner.harnessId, modelId: owner.selectedModelId ?? null } : null;
-  const tasksAgent = useMemo(() => ({ openTask: openTaskAgent, home: homeAgent }), [openTaskAgent, homeAgent]);
+  const tasksAgent = useMemo(() => ({ openTask: null, home: homeAgent }), [homeAgent]);
   return { admit, pickAgent, loadModels, ...state, open, openChatAgent, projects, tasksAgent };
 }

@@ -9,6 +9,12 @@ export interface CompanionChoice {
   name: string;
 }
 
+/** Destination-only presentation; agent/model lists retain their independent limits. */
+export interface CompanionDestination extends CompanionChoice {
+  kind?: 'new_bot' | 'bot' | 'project';
+  appearance?: 'teal' | 'coral' | 'violet' | 'blue' | 'amber' | 'rose' | 'slate' | 'mint';
+}
+
 /** One rung of a model's effort ladder, weakest first. The id is the agent's own. */
 export interface CompanionEffort {
   id: string;
@@ -71,12 +77,16 @@ export interface CompanionState {
   destination: string;
   /** Ending the call failed while it is still live. Absent when false. */
   endFailed?: boolean;
+  /** The current conversation's agent/model is being changed; retain its last known identity. */
+  configurationPending?: boolean;
+  /** Control-free switch failure detail, at most 240 Unicode code points. */
+  configurationError?: string;
   /** The resolved coding agent and model. Absent when none is known; never a guessed default. */
   agent?: { harnessId: string; harnessName: string; modelId?: string; modelName?: string };
   /** Present while a lesson is being taught. */
   lesson?: { step: number; total: number };
-  /** Where the person may send spoken work from the pill, at most 32. Absent means no choice is offered. */
-  choices?: CompanionChoice[];
+  /** One new bot, at most sixteen recent bots and thirty-one projects. */
+  choices?: CompanionDestination[];
   /** The id in `choices` that work goes to now. */
   selected?: string;
   /** The coding agents the person may pick from the pill, at most 32. `agent` is the current one. */
@@ -90,7 +100,7 @@ export interface CompanionState {
 }
 
 /** A control used on the floating pill. Mirrors `companion::CompanionAction`. */
-export type CompanionAction = 'mute' | 'unmute' | 'end' | 'open_console' | 'stop_lesson' | 'start_voice';
+export type CompanionAction = 'mute' | 'unmute' | 'end' | 'open_console' | 'open_bots' | 'stop_lesson' | 'start_voice';
 
 /** Console only. Show the floating pill with this state, or hide it with `null`. */
 export function companionSync(state: CompanionState | null, launcher = false): Promise<void> {

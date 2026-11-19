@@ -11,6 +11,8 @@ export interface VoiceAgentIconsProps {
   picker?: { open: boolean; onToggle: () => void } | null;
   /** Show the agent's name beside its mark when there is horizontal room, such as in the sidebar dock. */
   showName?: boolean;
+  /** A sidebar's secondary row follows the prompt toolbar's 24px controls. */
+  compact?: boolean;
 }
 
 const slot = 'flex size-8 shrink-0 items-center justify-center rounded-pill bg-muted';
@@ -24,7 +26,7 @@ const focusRing =
  * One coding-agent mark inside a circular pill control matching Mute and End. The exact model stays
  * in the tooltip and accessible name, without a second provider logo or chevron.
  */
-export function VoiceAgentIcons({ agent, movesWindow = false, picker = null, showName = false }: VoiceAgentIconsProps): React.JSX.Element | null {
+export function VoiceAgentIcons({ agent, movesWindow = false, picker = null, showName = false, compact = false }: VoiceAgentIconsProps): React.JSX.Element | null {
   const title = agent === null ? 'No agent selected' : agentTitle(agent);
   const mark = <HarnessIcon harnessId={agent?.harnessId ?? ''} label="" size="md" />;
   if (picker !== null) {
@@ -37,7 +39,7 @@ export function VoiceAgentIcons({ agent, movesWindow = false, picker = null, sho
           aria-label={`Change agent. Now ${title}.`}
           data-testid="agent-picker"
           onClick={picker.onToggle}
-          className={`${showName ? namedTrigger : trigger} transition-colors duration-(--duration-fast) hover:bg-border-strong motion-reduce:transition-none ${picker.open ? 'bg-border-strong text-foreground' : 'bg-muted text-foreground'} ${focusRing}`}
+          className={`${showName ? namedTrigger : compact ? 'flex size-6 shrink-0 items-center justify-center rounded-sm' : trigger} transition-colors duration-(--duration-fast) hover:bg-border-strong motion-reduce:transition-none ${picker.open ? 'bg-border-strong text-foreground' : 'bg-muted text-foreground'} ${focusRing}`}
         >
           {mark}
           {showName && agent !== null ? <span className="truncate type-caption">{agent.harnessName}</span> : null}
@@ -55,7 +57,7 @@ export function VoiceAgentIcons({ agent, movesWindow = false, picker = null, sho
         // The icon stays hoverable for the tooltip, but the window drags from it: the drag region is this
         // element itself, so its children must not be the pointer target.
         {...(movesWindow ? { 'data-tauri-drag-region': true } : {})}
-        className={`${showName ? namedSlot : slot} text-foreground ${movesWindow ? '[&_*]:pointer-events-none' : ''}`}
+        className={`${showName ? namedSlot : compact ? 'flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted' : slot} text-foreground ${movesWindow ? '[&_*]:pointer-events-none' : ''}`}
       >
         {mark}
         {showName ? <span className="truncate type-caption">{agent.harnessName}</span> : null}

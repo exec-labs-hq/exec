@@ -1,8 +1,9 @@
-// Where a spoken request goes is derived from what is on screen. These pin that derivation.
+// Voice selection stays independent of the screen, while project ports retain their own behavior.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useConsoleVoiceDestination } from '../useConsoleVoiceDestination.js';
+import type * as VoicePublic from '../../../../../features/voice/public.js';
 
 type Options = {
   terminal: { threadId: (repositoryId: string) => string | null; deliver: (agent: { id: string; name: string; icon: string }, text: string, threadId: string) => Promise<void> };
@@ -10,12 +11,14 @@ type Options = {
   tasks: { scopeId: string | null; openTask: unknown; homeAgent: unknown };
   project: null | { openChat: unknown; pick: unknown; loadSaved: () => Promise<unknown> };
 };
-const seen = vi.hoisted(() => ({ options: null as unknown, saved: vi.fn(), result: null as unknown, delivery: vi.fn(async () => undefined), record: vi.fn(async (): Promise<void> => undefined) }));
-vi.mock('../../../../../features/voice/public.js', async () => ({
-  useVoiceDestination: (await import('../../../../../features/voice/runtime/useVoiceDestination.js')).useVoiceDestination,
-  projectOptions: (await import('../../../../../features/voice/model/destination.js')).projectOptions,
-  useVoiceAdmission: (options: unknown) => { seen.options = options; return async () => { throw new Error('unused'); }; },
-}));
+const seen = vi.hoisted(() => ({ options: null as unknown, saved: vi.fn(), result: null as unknown, delivery: vi.fn(async () => undefined), record: vi.fn(async (): Promise<void> => undefined), engine: vi.fn(async () => undefined) }));
+vi.mock('../../../../../features/voice/public.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof VoicePublic>();
+  return {
+    ...actual,
+    useVoiceAdmission: (options: unknown) => { seen.options = options; return async () => { throw new Error('unused'); }; },
+  };
+});
 vi.mock('../../../../../platform/tauri/projects/navigation.js', () => ({ recordRepositoryUserNavigation: seen.record }));
 vi.mock('../../../../../platform/tauri/voice-project-agent.js', () => ({ voiceProjectAgentGet: seen.saved }));
 
@@ -43,7 +46,7 @@ function Harness({ scene }: { scene: Scene }) {
       taskRuntimeState: { activeTaskConversationId: scene.taskId ?? null, taskState: { scopeId: 'scope' } },
       homeDraft: { homeAgent: home },
     },
-    tasks: { ensure: vi.fn(), submit: vi.fn() },
+    tasks: { ensure: vi.fn(), submit: vi.fn(), changeEngine: seen.engine },
     workspace: { activeThread: scene.thread === false ? null : { id: 't' }, activeRepository: scene.repository === undefined ? repo : scene.repository },
   } as never);
   return null;
@@ -56,6 +59,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   root = createRoot(document.createElement('div'));
   seen.saved.mockReset();
+  seen.engine.mockReset().mockResolvedValue(undefined);
   seen.delivery.mockClear();
   seen.record.mockReset().mockResolvedValue(undefined);
 });
@@ -85,13 +89,13 @@ test('in a project with no chat the call starts in Tasks, but the project stays 
   expect(options().project).not.toBeNull();
 });
 
-test('a Task on screen is continued with its own agent, and the project is not offered', async () => {
+test('a bot on screen does not change New bot or its agent, and the project is not offered', async () => {
   await show({
     taskId: 'task-9', owner: chat,
     snapshot: { readOnly: false, binding: { harnessId: 'claude_code', selectedModelId: 'sonnet' } },
   });
   expect(options().destination).toEqual({ kind: 'tasks' });
-  expect(options().tasks.openTask).toEqual({ conversationId: 'task-9', agent: { harnessId: 'claude_code', modelId: 'sonnet' } });
+  expect(options().tasks.openTask).toBeNull();
   expect(options().project).toBeNull();
 });
 
@@ -100,9 +104,29 @@ test('an archived Task is never continued', async () => {
   expect(options().tasks.openTask).toBeNull();
 });
 
-test('a Task whose session is ready but not yet restored is continued from the ready session', async () => {
+test('a selected bot changes its native engine without changing destination or creating a New bot pick', async () => {
+  await show({});
+  const current = () => seen.result as ReturnType<typeof useConsoleVoiceDestination>;
+  await act(async () => current().chooseDestination({ kind: 'tasks', conversationId: 'owned-bot' }));
+  await act(async () => current().pickAgent({ harnessId: 'copilot', modelId: 'chosen' }));
+  expect(seen.engine).toHaveBeenCalledExactlyOnceWith('owned-bot', { harnessId: 'copilot', modelId: 'chosen' });
+  expect(current().destination).toEqual({ kind: 'tasks', conversationId: 'owned-bot' });
+  expect(current().agentPick).toBeNull();
+});
+
+test('a retired account cannot change a bot through an old picker callback', async () => {
+  await show({ userId: 'account-a' });
+  const state = () => seen.result as ReturnType<typeof useConsoleVoiceDestination>;
+  await act(async () => state().chooseDestination({ kind: 'tasks', conversationId: 'owned-bot' }));
+  const retired = state().pickAgent;
+  await show({ userId: 'account-b' });
+  await expect(retired({ harnessId: 'copilot', modelId: null })).rejects.toThrow('account is no longer active');
+  expect(seen.engine).not.toHaveBeenCalled();
+});
+
+test('a browsed bot becoming ready never redirects New bot', async () => {
   await show({ taskId: 'task-9', ready: { binding: { harnessId: 'codex', modelId: 'gpt-5' } } });
-  expect(options().tasks.openTask).toEqual({ conversationId: 'task-9', agent: { harnessId: 'codex', modelId: 'gpt-5' } });
+  expect(options().tasks.openTask).toBeNull();
 });
 
 test('the saved project agent is read for the open project and returned as a plain choice', async () => {
@@ -114,15 +138,15 @@ test('the saved project agent is read for the open project and returned as a pla
   await expect(options().project?.loadSaved()).resolves.toBeNull();
 });
 
-test('the pill is given the same Tasks agents that admission dispatches with', async () => {
+test('the pill New bot agent follows Home and does not inherit a browsed bot agent', async () => {
   const tasksAgent = () => (seen.result as { tasksAgent: unknown }).tasksAgent;
   await show({ isLive: false, owner: chat });
   expect(tasksAgent()).toEqual({ openTask: null, home: home });
   expect(tasksAgent()).toEqual({ openTask: options().tasks.openTask, home: options().tasks.homeAgent });
   const snapshot = { binding: { harnessId: 'claude_code', selectedModelId: 'claude-sonnet-4' }, readOnly: false };
   await show({ taskId: 'task-1', snapshot });
-  expect(tasksAgent()).toEqual({ openTask: { harnessId: 'claude_code', modelId: 'claude-sonnet-4' }, home });
-  expect(options().tasks.openTask).toMatchObject({ agent: { harnessId: 'claude_code', modelId: 'claude-sonnet-4' } });
+  expect(tasksAgent()).toEqual({ openTask: null, home });
+  expect(options().tasks.openTask).toBeNull();
 });
 
 test('terminal delivery uses the explicit worktree and requests acknowledged submitted delivery', async () => {
@@ -180,4 +204,50 @@ test('a later destination change does not retarget an already admitted terminal 
   expect(seen.record).toHaveBeenCalledWith('r2', 'thread-r2');
   await chooseProject('r1', 'vox'); validated(); await sending;
   expect(seen.delivery).toHaveBeenCalledWith(terminalAgent, 'x', 'thread-r2', true, { confirmLaunch: true, background: true });
+});
+
+test('when personal bots exist Voice selects the last-used bot by default and remembers delegated selections per account', async () => {
+  localStorage.clear();
+  const bots = [
+    { conversationId: 'bot-recent', scopeId: 'scope', title: 'Recent Bot', purpose: 'personal' as const, state: 'idle' as const, updatedAt: 20, archivedAt: null },
+    { conversationId: 'bot-older', scopeId: 'scope', title: 'Older Bot', purpose: 'personal' as const, state: 'idle' as const, updatedAt: 10, archivedAt: null },
+  ];
+  function WithBots({ userId = 'account-a', live = false, list = bots }: { userId?: string; live?: boolean; list?: typeof bots }) {
+    seen.result = useConsoleVoiceDestination({
+      terminalDelivery: seen.delivery,
+      conversation: { composerOwnerTab: null, activeTaskSnapshot: undefined, activeTaskReady: undefined },
+      project: { ensure: vi.fn(), startInThread: vi.fn(), submit: vi.fn() },
+      root: {
+        currentUser: { id: userId },
+        workspace: { repositories: [repo], threads: [{ id: 't', repositoryId: 'r1', state: 'active', lastActive: 1 }] },
+        routeState: { isLive: true },
+        voice: { status: { sessionState: live ? 'listening' : 'idle' } },
+        taskRuntimeState: { activeTaskConversationId: null, taskState: { scopeId: 'scope', tasks: list } },
+        homeDraft: { homeAgent: home, setHomeAgent: vi.fn() },
+      },
+      tasks: { ensure: vi.fn(), submit: vi.fn() },
+      workspace: { activeThread: null, activeRepository: null },
+    } as never);
+    return null;
+  }
+  await act(async () => root.render(<WithBots />));
+  expect(options().destination).toEqual({ kind: 'tasks', conversationId: 'bot-recent' });
+
+  // Live calls keep their selected default bot stable even if sidebar summaries reorder mid-call.
+  await act(async () => root.render(<WithBots live list={bots} />));
+  await act(async () => root.render(<WithBots live list={[bots[1]!, bots[0]!]} />));
+  expect(options().destination).toEqual({ kind: 'tasks', conversationId: 'bot-recent' });
+
+  // Choosing or delegating to another bot remembers it as Last used for this account on future calls.
+  const controls = seen.result as { chooseDestination: (d: { kind: 'tasks'; conversationId: string }) => void };
+  await act(async () => controls.chooseDestination({ kind: 'tasks', conversationId: 'bot-older' }));
+  await act(async () => root.unmount());
+  root = createRoot(document.createElement('div'));
+  await act(async () => root.render(<WithBots />));
+  expect(options().destination).toEqual({ kind: 'tasks', conversationId: 'bot-older' });
+
+  // Another account does not inherit account-a's last-used bot.
+  await act(async () => root.render(<WithBots userId="account-b" list={[bots[0]!]} />));
+  expect(options().destination).toEqual({ kind: 'tasks', conversationId: 'bot-recent' });
+  localStorage.clear();
 });

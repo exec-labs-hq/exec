@@ -12,6 +12,7 @@ pub(crate) struct PreparedSessionSend {
     pub(super) pasted_artifacts: Vec<PastedTextArtifact>,
     pub(super) harness_text: String,
     pub(super) display_text: String,
+    pub(super) expected_binding_generation: Option<i64>,
 }
 
 pub(crate) async fn prepare_session_send(
@@ -40,6 +41,9 @@ pub(crate) async fn prepare_session_send(
         // passes through the renderer on its way to the selected coding agent.
         continuation_ticket,
         request_id: _,
+        expected_harness_id,
+        expected_model_id,
+        expected_binding_generation,
     }: SessionSendInput,
 ) -> Result<PreparedSessionSend, ServiceError> {
     let pasted_text_attachments = pasted_text_attachments.unwrap_or_default();
@@ -122,6 +126,14 @@ pub(crate) async fn prepare_session_send(
     require_writable_transcript(&runtime)?;
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
+    super::personal_engine_fence::validate_expected(
+        &runtime,
+        &user_id,
+        &binding,
+        expected_harness_id.as_deref(),
+        expected_model_id.as_deref(),
+        expected_binding_generation,
+    )?;
 
     // A continuation was composed for one destination agent. Delivering it to a
     // different one would hand another vendor history it was never chosen for.
@@ -179,5 +191,6 @@ pub(crate) async fn prepare_session_send(
         pasted_artifacts,
         harness_text,
         display_text,
+        expected_binding_generation,
     })
 }

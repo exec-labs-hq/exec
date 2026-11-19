@@ -12,12 +12,12 @@ import { usePillModels, type PillModels } from './usePillModels.js';
 export function useVoiceAgentPicker(
   items: readonly AvailableHarness[], agent: AgentChoice | null,
   onChoose: (agent: AgentChoice) => void, loadModels: (id: string) => Promise<readonly HarnessModel[]>,
-  live: boolean,
+  live: boolean, personalBot = false,
 ): PillModels & { terminalName: string | null } {
   const { items: catalog } = useTerminalAgentCatalog();
-  const terminals = useMemo(() => launchableTerminalAgents(catalog), [catalog]);
+  const terminals = useMemo(() => personalBot ? [] : launchableTerminalAgents(catalog), [catalog, personalBot]);
   const terminal = agent?.kind === 'terminal' ? terminals.find(item => item.id === agent.harnessId) : undefined;
-  const managed = usePillModels(items, agent?.kind === 'terminal' ? null : agent, onChoose, loadModels, live);
+  const managed = usePillModels(items, agent?.kind === 'terminal' ? null : agent, onChoose, loadModels, live, personalBot);
   // A bound Task can outlive its inventory entry. Keep its identity as a no-op row so native can
   // validate the selected member while ready replacements remain available.
   const unlistedManaged = agent !== null && agent.kind !== 'terminal' && !items.some(item => item.harnessId === agent.harnessId);

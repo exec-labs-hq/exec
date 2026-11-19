@@ -43,7 +43,8 @@ test('lost reply after completed first send replays one canonical request instea
     const retry = await f.session.ensureTaskHarnessSession('scope', request, false);
     await expect(f.session.submitTaskHarnessText('Do work', [{ text: 'a' }], 'Display', retry, 'high')).resolves.toBeUndefined();
     expect(executions).toBe(1);
-    expect(calls.send.mock.calls[0]?.[6]).toEqual({ requestId: expect.any(String) });
+    expect(calls.send.mock.calls[0]?.[6]).toEqual({ requestId: expect.any(String), expectedHarnessId: 'pi',
+      expectedModelId: null, expectedBindingGeneration: 1 });
     expect(calls.send.mock.calls[1]?.[6]).toEqual(calls.send.mock.calls[0]?.[6]);
     expect(f.options.setRouteDirect).toHaveBeenCalledWith('live');
   } finally { await f.unmount(); }
@@ -73,7 +74,8 @@ test.each(['pending', 'failed'])('%s native dispatch opens saved chat with recov
     const ready = await f.session.ensureTaskHarnessSession('scope', request, false);
     await expect(f.session.submitTaskHarnessText('Work', [], 'Work', ready)).rejects.toThrow();
     await expect(f.session.submitTaskHarnessText('Work', [], 'Work', ready)).rejects.toMatchObject(unconfirmed);
-    expect(calls.send.mock.calls[0]?.[6]).toEqual({ requestId: expect.any(String) });
+    expect(calls.send.mock.calls[0]?.[6]).toEqual({ requestId: expect.any(String), expectedHarnessId: 'pi',
+      expectedModelId: null, expectedBindingGeneration: 1 });
     expect(calls.send.mock.calls[1]?.[6]).toEqual(calls.send.mock.calls[0]?.[6]);
     expect(f.options.setRouteDirect).toHaveBeenCalledWith('live');
     expect(f.options.setTaskWorkspaceError).toHaveBeenLastCalledWith('Your message is saved. Check this chat before sending it again.');
@@ -89,7 +91,7 @@ test('known successful next message gets a fresh identity', async () => {
     await f.session.submitTaskHarnessText('Hello', [], 'Hello', ready);
     const first = calls.send.mock.calls[0]?.[6] as { requestId: string };
     const second = calls.send.mock.calls[1]?.[6] as { requestId: string };
-    expect(first).toEqual({ requestId: expect.any(String) });
+    expect(first).toEqual({ requestId: expect.any(String), expectedHarnessId: 'pi', expectedModelId: null, expectedBindingGeneration: 1 });
     expect(second.requestId).not.toBe(first.requestId);
   } finally { await f.unmount(); }
 });

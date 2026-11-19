@@ -7,7 +7,7 @@ function click(label: string, onExpand: () => void, setPanels: (panels: unknown)
   const container = document.createElement('div');
   document.body.append(container);
   act(() => {
-    createRoot(container).render(<SidebarCollapsedPanelActions active={null} onExpand={onExpand} setPanels={setPanels} />);
+    createRoot(container).render(<SidebarCollapsedPanelActions active={null} showEarlierTasks onExpand={onExpand} setPanels={setPanels} />);
   });
   act(() => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click());
 }
@@ -20,10 +20,10 @@ test('Projects expands the sidebar with the projects panel open', () => {
   expect(onExpand).toHaveBeenCalledTimes(1);
 });
 
-test('Tasks expands the sidebar with the tasks panel open', () => {
+test('Earlier tasks expands the sidebar with the tasks panel open', () => {
   const onExpand = vi.fn();
   const setPanels = vi.fn();
-  click('Tasks', onExpand, setPanels);
+  click('Earlier tasks', onExpand, setPanels);
   expect(setPanels).toHaveBeenCalledWith({ repositoriesCollapsed: true, tasksCollapsed: false });
   expect(onExpand).toHaveBeenCalledTimes(1);
 });
@@ -32,8 +32,18 @@ test('only the active panel entry is highlighted', () => {
   const container = document.createElement('div');
   document.body.append(container);
   act(() => {
-    createRoot(container).render(<SidebarCollapsedPanelActions active="tasks" onExpand={vi.fn()} setPanels={vi.fn()} />);
+    createRoot(container).render(<SidebarCollapsedPanelActions active="tasks" showEarlierTasks onExpand={vi.fn()} setPanels={vi.fn()} />);
   });
-  expect(container.querySelector('button[aria-label="Tasks"]')?.className).toContain('bg-accent');
+  expect(container.querySelector('button[aria-label="Earlier tasks"]')?.className).toContain('bg-accent');
   expect(container.querySelector('button[aria-label="Projects"]')?.className).not.toContain('bg-accent');
+});
+
+test('Earlier tasks is hidden when no legacy rows exist', () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  act(() => {
+    createRoot(container).render(<SidebarCollapsedPanelActions active={null} onExpand={vi.fn()} setPanels={vi.fn()} />);
+  });
+  expect(container.querySelector('button[aria-label="Earlier tasks"]')).toBeNull();
+  expect(container.querySelector('button[aria-label="Projects"]')).not.toBeNull();
 });

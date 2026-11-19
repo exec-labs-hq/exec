@@ -84,7 +84,9 @@ test('a pick wins, but a pick for a project that is no longer open is dropped', 
 });
 
 test('the label names the destination and, for a project, its agent', () => {
-  expect(destinationLabel({ kind: 'tasks' }, 'Codex')).toBe('Tasks');
+  expect(destinationLabel({ kind: 'tasks' }, 'Codex')).toBe('New bot');
+  expect(destinationLabel({ kind: 'tasks', conversationId: 'bot' }, 'Codex', 'Research')).toBe('Research');
+  expect(destinationLabel({ kind: 'tasks', conversationId: 'bot' }, 'Codex')).toBe('Bot');
   const project = { kind: 'project', repositoryId: 'r', repositoryName: 'vox' } as const;
   expect(destinationLabel(project, 'Codex')).toBe('vox - Codex');
   expect(destinationLabel(project, null)).toBe('vox');

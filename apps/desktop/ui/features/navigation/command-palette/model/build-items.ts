@@ -29,7 +29,7 @@ export function buildPaletteItems({ workspace, tasks }: PaletteSources): Palette
       id: `task:${task.conversationId}`,
       label: task.title,
       auxiliaryData: {
-        group: 'Tasks',
+        group: task.purpose === 'personal' ? 'Bots' : 'Earlier tasks',
         kind: 'task',
         icon: TaskConversationGlyph,
         detail: joinDetail([task.harnessDisplayName, task.modelDisplayName]),

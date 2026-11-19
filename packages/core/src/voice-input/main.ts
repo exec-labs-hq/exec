@@ -81,7 +81,7 @@ const accessToken = new VoxAccessTokenHolder((minValiditySeconds, observedGenera
 const captureGate = new VoiceCaptureGate(state, publishSnapshot);
 const talkKeys = new TalkKeys(state, {
   applyCaptureGate: () => { if (runtime) applyCaptureGate(runtime); },
-  watchSpeech: (on) => runtime?.engine.config({ watch_speech: on }),
+  watchSpeech: (on) => { if (on) void runtime?.ensureEngineStarted(); runtime?.engine.config({ watch_speech: on }); },
   unheard: () => send({ t: 'unheard_speech' }),
   publish: () => publishSnapshot(),
 });
@@ -251,10 +251,9 @@ function publishSnapshot(error: string | null = null): void {
 async function boot(): Promise<Runtime> {
   return createHostRuntime({
     accessToken, send, diag, applyCaptureGate, publishSnapshot,
-    checkCaptureLimit: () => captureGate.check(),
-    onSpeechStart: () => talkKeys.heardSpeech(),
-    running: () => runtime !== null,
-    isShuttingDown: () => state.shuttingDown,
+    onEngineUnavailable: () => publishSnapshot('Microphone input is unavailable.'),
+    checkCaptureLimit: () => captureGate.check(), onSpeechStart: () => talkKeys.heardSpeech(),
+    running: () => runtime !== null, isShuttingDown: () => state.shuttingDown,
     spokenReplies: () => state.voiceBinding?.spokenReplies ?? false,
     onNoiseReduction: (next) => {
       if (!runtime) return;

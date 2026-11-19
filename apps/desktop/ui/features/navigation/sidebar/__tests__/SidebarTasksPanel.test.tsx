@@ -33,17 +33,17 @@ test('when no tasks exist, renders the empty create task action with small icon'
 
   try {
     await render([]);
-    const emptyAction = host.querySelector<HTMLButtonElement>('[aria-label="Create task"]');
+    const emptyAction = host.querySelector<HTMLButtonElement>('[aria-label="Create bot"]');
     expect(emptyAction).not.toBeNull();
-    expect(emptyAction!.textContent).toContain('New task');
-    expect(emptyAction!.textContent).toContain('Run a prompt or coding agent');
+    expect(emptyAction!.textContent).toContain('New bot');
+    expect(emptyAction!.textContent).toContain('Start a personal conversation');
     expect(emptyAction!.querySelector('kbd')).toBeNull();
 
     await act(async () => emptyAction!.click());
     expect(onNavigate).toHaveBeenCalledWith('new');
 
-    await render([{ conversationId: 'task-1', scopeId: 'scope-1', title: 'First task', harnessDisplayName: 'codex', modelDisplayName: 'gpt', state: 'idle', updatedAt: 1 }]);
-    expect(host.querySelector('[aria-label="Create task"]')).toBeNull();
+    await render([{ conversationId: 'task-1', scopeId: 'scope-1', title: 'First task', purpose: 'personal', harnessDisplayName: 'codex', modelDisplayName: 'gpt', state: 'idle', updatedAt: 1 }]);
+    expect(host.querySelector('[aria-label="Create bot"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();

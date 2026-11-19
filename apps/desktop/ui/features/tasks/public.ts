@@ -39,3 +39,9 @@ export { createPersonalResourceInventory } from './runtime/personal-resource-inv
 export type { PanelLifecycle } from './model/resource-panel-lifecycle.js';
 export type { TaskViewerContext } from './screens/TaskResourceSurface.js';
 export { clearPersonalFocus, publishPersonalFocus } from './model/personal-focus.js';
+export type { PersonalBotBinding } from './components/PersonalBotHeader.js';
+
+export { PersonalBotIdentityDialog } from './components/PersonalBotIdentityDialog.js';
+export { BotCreationProvider, useBotCreation } from './components/BotCreationProvider.js';
+export type { BotCreationOrigin } from './runtime/usePersonalBotCreation.js';
+export { BotProjectPicker } from './components/BotProjectPicker.js';

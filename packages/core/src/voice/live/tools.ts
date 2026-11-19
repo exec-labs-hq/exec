@@ -12,6 +12,7 @@ import type { LiveToolSpec } from './protocol.js';
 
 export const START_TASK = 'start_task';
 export const SWITCH_PROJECT = 'switch_project';
+export const SWITCH_DESTINATION = 'switch_destination';
 export const CHOOSE_AGENT = 'choose_agent';
 export const LIST_OPTIONS = 'list_options';
 export const TASK_STATUS = 'task_status';
@@ -49,8 +50,20 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
     },
   },
   {
+    name: SWITCH_DESTINATION,
+    description: 'Choose where future spoken work goes: a personal bot or project by name, or a new personal bot. Viewing another chat does not change this choice. If names overlap, ask which kind and name.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The bot or project name as said. Omit only for a new bot.' },
+        kind: { type: 'string', enum: ['bot', 'project', 'new_bot'], description: 'Only supply the kind when the person named it or clarified an ambiguity.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: SWITCH_PROJECT,
-    description: 'Send the work to a different project by name, or to Tasks (the default personal workspace) with the name "Tasks".',
+    description: 'Compatibility function for choosing a project or the default personal workspace. Prefer switch_destination to choose a named bot or project.',
     parameters: {
       type: 'object',
       properties: { project: { type: 'string', description: 'The project name as the person said it, or "Tasks".' } },
@@ -78,7 +91,7 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
   },
   {
     name: LIST_OPTIONS,
-    description: 'List the projects, the ready agents with their models, and where work currently goes. Call it when unsure what a name refers to.',
+    description: 'List the bots, the projects, the ready agents with their models, and where work currently goes. Call it when unsure what a name refers to.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -125,7 +138,7 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
     description: [
       'Bring the Exec window forward and show one of its own screens, a project, or the task the latest request on this call went to,',
       'when the person asks to see, open, show, or go to it, such as "show me my Loops", "open voice settings", "open the vox project",',
-      'or "show me that task". It changes only what Exec shows, never where work goes (that is switch_project).',
+      'or "show me that task". It changes only what Exec shows, never where work goes (that is switch_destination).',
       'Pass screen or project, not both. Anything else they want to see, such as a file, a diff, or a web page, goes to start_task.',
     ].join(' '),
     parameters: {
@@ -184,4 +197,4 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
 ];
 
 /** The tools the desktop answers itself: the Console for most, the app's own record for task_status. The rest are handled inside the voice host. */
-export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, CREATE_LOOP, OPEN, STOP_TASK, STEER_TASK]);
+export const CONSOLE_TOOLS: ReadonlySet<string> = new Set([SWITCH_DESTINATION, SWITCH_PROJECT, CHOOSE_AGENT, LIST_OPTIONS, TASK_STATUS, CREATE_LOOP, OPEN, STOP_TASK, STEER_TASK]);

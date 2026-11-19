@@ -136,7 +136,7 @@ test('filters tasks independently from numeric project IDs and deletes only the 
         ) as HTMLInputElement
       ).click(),
     );
-    await click('Tasks');
+    await click('Bots');
     expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(host.querySelectorAll('input:checked')).toHaveLength(0);
     await click('Delete Standalone task');
@@ -144,7 +144,7 @@ test('filters tasks independently from numeric project IDs and deletes only the 
     await click('Confirm delete');
     expect(mocks.removeTask).toHaveBeenCalledExactlyOnceWith('42');
     expect(mocks.remove).not.toHaveBeenCalled();
-    expect(host.textContent).toContain('No archived tasks');
+    expect(host.textContent).toContain('No archived bots or earlier tasks');
     await click('Projects');
     expect(host.querySelectorAll('tbody tr')).toHaveLength(2);
     await click('Delete one work tree');

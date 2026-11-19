@@ -117,30 +117,30 @@ test('disables back and forward when canBack and canForward are false', async ()
 
 const voiceButton = (name: string): HTMLButtonElement | null => host.querySelector(`button[aria-label="${name}"]`);
 
-test('an idle call offers Talk to Baymax and starts it on click', async () => {
+test('an idle call offers Start voice and starts it on click', async () => {
   const onToggleVoice = vi.fn();
   await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ onToggleVoice, voiceLive: false })} />); });
-  const button = voiceButton('Talk to Baymax');
+  const button = voiceButton('Start voice');
   expect(button).not.toBeNull();
   expect(button?.getAttribute('aria-pressed')).toBe('false');
   await act(async () => button?.click());
   expect(onToggleVoice).toHaveBeenCalledTimes(1);
 });
 
-test('a live call offers End Baymax call instead', async () => {
+test('a live call offers End call instead', async () => {
   const onToggleVoice = vi.fn();
   await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ onToggleVoice, voiceLive: true })} />); });
-  expect(voiceButton('Talk to Baymax')).toBeNull();
-  const button = voiceButton('End Baymax call');
+  expect(voiceButton('Start voice')).toBeNull();
+  const button = voiceButton('End call');
   expect(button?.getAttribute('aria-pressed')).toBe('true');
   await act(async () => button?.click());
   expect(onToggleVoice).toHaveBeenCalledTimes(1);
 });
 
-test('without a voice callback there is no Baymax action at all', async () => {
+test('without a voice callback there is no Voice action at all', async () => {
   await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ voiceLive: true })} />); });
-  expect(voiceButton('Talk to Baymax')).toBeNull();
-  expect(voiceButton('End Baymax call')).toBeNull();
+  expect(voiceButton('Start voice')).toBeNull();
+  expect(voiceButton('End call')).toBeNull();
 });
 
 test('does not render a working-agent count badge in the title bar when agents are working', async () => {

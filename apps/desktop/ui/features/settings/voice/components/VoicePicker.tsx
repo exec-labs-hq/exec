@@ -1,15 +1,16 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
-import { CheckGlyph, PlayGlyph, StopGlyph, VOICE_FACES } from '../../../../components/icons/index.js';
+import { CheckGlyph, PlayGlyph, StopGlyph } from '../../../../components/icons/index.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { SettingsStatus } from '../../primitives/public.js';
 import { DEFAULT_VOICE, voiceName, voiceTrait } from '../model/preferences.js';
+import { VoiceSoundMark } from './VoiceSoundMark.js';
 import { useVoiceSample } from '../runtime/useVoiceSample.js';
 
 interface Choice {
   /** The saved value: a voice, or null for the default, which keeps following the default. */
   value: string | null;
-  /** The voice this row stands for, which also plays for its sample and picks its face. */
+  /** The voice this row stands for, which also plays for its sample for its preview. */
   voice: string;
 }
 
@@ -34,7 +35,7 @@ export function VoicePicker({ voices, value, disabled, onChange }: {
   const { state, play, stop } = useVoiceSample();
   return (
     <div>
-      <div role="radiogroup" aria-label="Spoken voice" className="overflow-hidden rounded-sm border border-border">
+      <div role="radiogroup" aria-label="Voice sound" className="overflow-hidden rounded-sm border border-border">
         {choicesFor(voices).map((choice, index) => {
           const selected = choice.voice === (value ?? DEFAULT_VOICE);
           const active = state.voice === choice.voice;
@@ -57,10 +58,8 @@ export function VoicePicker({ voices, value, disabled, onChange }: {
                 }}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground"
               >
-                <span className="shrink-0 text-muted-foreground">
-                  <Icon icon={VOICE_FACES[choice.voice] ?? VOICE_FACES[DEFAULT_VOICE]!} size="sm" color="inherit" />
-                </span>
-                <span className="type-caption font-medium text-foreground">{voiceName(choice.voice)}</span>
+                <VoiceSoundMark />
+                <span data-voice-label className="type-caption font-medium text-foreground">{voiceName(choice.voice)}</span>
                 <span className="truncate type-hint normal-case tracking-normal text-muted-foreground">{voiceTrait(choice.voice)}</span>
               </button>
               {selected && <SettingsStatus label="Selected" tone="success" icon={CheckGlyph} />}

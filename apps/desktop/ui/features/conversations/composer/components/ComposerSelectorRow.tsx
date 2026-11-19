@@ -22,6 +22,8 @@ interface ComposerSelectorRowProps {
   homeWorkMode: HomeWorkMode;
   inventory: HarnessInventoryItem[];
   inventoryLoading: boolean;
+  engineChangeDisabled?: boolean;
+  nativeDefault?: boolean;
   layout: 'home' | 'docked';
   models: HarnessModel[];
   modelsLoadError: string | null;
@@ -45,6 +47,7 @@ interface ComposerSelectorRowProps {
   repositorySearch: string;
   selectedModel: string | null;
   selectorAccessory?: ComposerSelectorAccessory | null;
+  workspaceSelector?: ComposerSelectorAccessory | undefined;
   selectedRepository: RepositoryOption | null;
   selectedRepositoryId: string | null;
   selectorRef: RefObject<HTMLDivElement | null>;
@@ -62,6 +65,8 @@ export function ComposerSelectorRow({
   homeWorkMode,
   inventory,
   inventoryLoading,
+  engineChangeDisabled,
+  nativeDefault,
   layout,
   models,
   modelsLoadError,
@@ -84,6 +89,7 @@ export function ComposerSelectorRow({
   repositorySearch,
   selectedModel,
   selectorAccessory,
+  workspaceSelector,
   selectedRepository,
   selectedRepositoryId,
   selectorRef,
@@ -99,7 +105,8 @@ export function ComposerSelectorRow({
       className={`flex w-full h-9 shrink-0 items-center min-w-0 ${compact ? 'gap-0.5' : 'gap-1.5'} ${layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3'}`}
     >
       {layout === 'home' && <LocalHostSelector />}
-      {showRepositorySelector && (
+      {workspaceSelector?.({ open: picker === 'repository', onOpenChange: (open) => onPickerChange(open ? 'repository' : null), compact })}
+      {!workspaceSelector && showRepositorySelector && (
         <ComposerRepositoryPicker
           onOpenChange={(open) => onPickerChange(open ? 'repository' : null)}
           onRepositoryChange={onRepositoryChange}
@@ -120,6 +127,8 @@ export function ComposerSelectorRow({
         modelsLoadFailed={modelsLoadFailed}
         modelsLoading={modelsLoading}
         inventoryLoading={inventoryLoading}
+        disabled={engineChangeDisabled}
+        nativeDefault={nativeDefault}
         terminalAgents={terminalAgents}
         terminalAgent={aimedTerminalAgent}
         onTerminalAgentChange={onTerminalAgentChange}

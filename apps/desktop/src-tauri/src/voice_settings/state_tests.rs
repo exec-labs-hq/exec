@@ -12,6 +12,7 @@ fn data_root(name: &str) -> PathBuf {
 fn a_first_run_has_safe_defaults_and_the_default_hotkey() {
     let state = VoiceSettingsState::open(&data_root("first-run"));
     assert_eq!(state.get(), VoicePreferences::default());
+    assert!(state.get().enabled);
     assert_eq!(state.hotkey().keys(), TalkKeys::LeftOption);
 }
 
@@ -21,7 +22,7 @@ fn set_saves_applies_the_hotkey_and_survives_a_relaunch() {
     let state = VoiceSettingsState::open(&root);
     let hotkey = state.hotkey();
     let next = VoicePreferences {
-        enabled: true,
+        enabled: false,
         talk_keys: TalkKeys::RightOption,
         voice: Some("Puck".into()),
         spoken_replies: false,

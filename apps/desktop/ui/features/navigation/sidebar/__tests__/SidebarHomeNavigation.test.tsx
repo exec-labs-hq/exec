@@ -1,0 +1,72 @@
+import { act, createRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { SidebarHost } from '../SidebarHost.js';
+import { DEFAULT_PANELS, type SidebarProps } from '../model.js';
+
+const createBot = vi.hoisted(() => vi.fn());
+vi.mock('../../../tasks/public.js', () => ({useBotCreation:()=>createBot,PersonalBotIdentityDialog:()=>null}));
+vi.mock('../../command-palette/ExecCommandPalette.js', () => ({
+  ExecCommandPalette: ({onNavigate}:{onNavigate:(target:string)=>void}) => <div>
+    <button type="button" onClick={()=>onNavigate('new')}>Palette New bot</button>
+    <button type="button" onClick={()=>onNavigate('home')}>Palette Home</button>
+  </div>,
+}));
+vi.mock('../SidebarRepositoryPanel.js', () => ({SidebarRepositoryPanel:()=>null}));
+vi.mock('../SidebarAccountButton.js', () => ({SidebarAccountButton:()=>null}));
+vi.mock('../useThreadSessions.js', () => ({useThreadSessions:()=>({activeParallelCount:0})}));
+vi.mock('../../../orchestration/public.js', () => ({useOptionalOrchestration:()=>null}));
+vi.mock('../useSidebarController.js', () => ({useSidebarController:()=>({
+  attentionCount:0,memoryAttentionCount:0,openRepositoryTarget:vi.fn(),paletteOpen:false,panels:DEFAULT_PANELS,
+  repositoryMenuAnchor:createRef<HTMLButtonElement>(),repositoryMenuOpen:false,setPaletteOpen:vi.fn(),setPanels:vi.fn(),
+  setRepositoryMenuOpen:vi.fn(),startRepositoryWork:vi.fn(),startWidthDrag:vi.fn(),
+})}));
+vi.mock('@astryxdesign/core/Icon', () => ({Icon:()=> <span />}));
+vi.mock('@astryxdesign/core/Tooltip', () => ({Tooltip:({children}:{children:React.ReactNode})=>children}));
+
+Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+beforeEach(()=>{vi.clearAllMocks();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
+
+async function show(collapsed:boolean) {
+  const props: SidebarProps = {
+    workspace:{version:1,repositories:[],threads:[]},activeThreadId:null,selectedRepositoryId:null,
+    activeTaskConversationId:'research',activePage:'live',collapsed,width:240,onResizeWidth:vi.fn(),onNavigate:vi.fn(),
+    onRepositoryAction:vi.fn(),onStartRepositoryWork:vi.fn(),onRemoveThread:vi.fn(),onDeleteRepository:vi.fn(),
+    taskState:{scopeId:null,tasks:[],nextCursor:null},onOpenTask:vi.fn(),
+  };
+  await act(async()=>root.render(<SidebarHost {...props} />));
+  return props;
+}
+const button = (name:string) => {
+  const target=[...host.querySelectorAll<HTMLButtonElement>('button')].find(item=>item.getAttribute('aria-label')===name||item.textContent===name);
+  if(!target) throw new Error(`Missing ${name}`);
+  return target;
+};
+
+test.each([false,true])('Home retains the new-work navigation path while explicit bot actions open setup (collapsed=%s)',async collapsed=>{
+  const props=await show(collapsed);
+  await act(async()=>button('Home').click());
+  expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith('new');
+  expect(createBot).not.toHaveBeenCalled();
+  await act(async()=>button('New bot').click());
+  expect(createBot).toHaveBeenCalledExactlyOnceWith('sidebar');
+  expect(props.onNavigate).toHaveBeenCalledTimes(1);
+  if(!collapsed) {
+    await act(async()=>button('Create bot').click());
+    expect(createBot).toHaveBeenCalledTimes(2);
+    expect(props.onNavigate).toHaveBeenCalledTimes(1);
+  }
+});
+
+test('palette New bot still opens setup and palette Home stays a navigation destination',async()=>{
+  const props=await show(false);
+  await act(async()=>button('Palette New bot').click());
+  expect(createBot).toHaveBeenCalledExactlyOnceWith('sidebar');
+  expect(props.onNavigate).not.toHaveBeenCalled();
+  await act(async()=>button('Palette Home').click());
+  expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith('home');
+  expect(createBot).toHaveBeenCalledTimes(1);
+});

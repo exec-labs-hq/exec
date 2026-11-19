@@ -4,12 +4,14 @@ import { ThreadTranscriptSkeleton } from '../../../components/skeletons/index.js
 import type { PersonalOverview } from '../model/personal-overview.js';
 import type { PersonalResourceOpenPort, PersonalResult } from '../model/personal-types.js';
 import { PersonalTaskChat } from './PersonalTaskChat.js';
+import type { PersonalIdentity } from '../../../entities/harness/model/personal-appearance.js';
 
 /** What a fork hands the host: the agent to continue on and the earlier conversation as text. */
 export interface TaskForkRequest { harnessId: string; displayName: string; text: string }
 
 export interface LiveTaskChatProps {
   purpose?: 'personal' | null;
+  personalIdentity?: PersonalIdentity | undefined;
   taskKnown?: boolean;
   conversationId: string;
   initialSnapshot?: HarnessConversationSnapshot;
@@ -42,6 +44,7 @@ export interface LiveTaskChatProps {
 /** Adapts task-owned state to the canonical live conversation transcript. */
 export function LiveTaskChat({
   purpose,
+  personalIdentity,
   taskKnown = true,
   conversationId,
   initialSnapshot,
@@ -65,7 +68,7 @@ export function LiveTaskChat({
 }: LiveTaskChatProps): React.JSX.Element {
   if (!taskKnown) return <ThreadTranscriptSkeleton />;
   if (purpose === 'personal') {
-    return <PersonalTaskChat {...{ conversationId, initialSnapshot, resumeState, worktreePath, bottomInset, rightInset,
+    return <PersonalTaskChat {...{ personalIdentity, conversationId, initialSnapshot, resumeState, worktreePath, bottomInset, rightInset,
       onViewChanges, onReviewChanges, onReconnect, onStartNewChat, onFork, onCompose, onSendMessage, onOpenResource, onResultsObserved,
       onOverviewObserved, focusWorkerId, onWorkerFocused, onStateChange }} />;
   }

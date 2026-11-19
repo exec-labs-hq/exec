@@ -2,15 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { applyEnv, defaultConfig } from '../src/config.js';
-import { characterName, DEFAULT_VOICE, normalizeLegacyVoice, VOICE_CHARACTERS } from '../src/voice/characters.js';
+import { characterName, DEFAULT_VOICE, normalizeLegacyVoice, VOICE_CHARACTERS, VOICE_IDENTITY } from '../src/voice/characters.js';
 
-test('all voice variants retain Baymax as their spoken identity', () => {
+const SOUND_NAMES = {
+  Puck: 'Default', Achird: 'Juno', Zephyr: 'Nova', Aoede: 'Orbit', Kore: 'Knox',
+  Fenrir: 'Bolt', Leda: 'Pip', Charon: 'Atlas', Sulafat: 'Ember', Vindemiatrix: 'Halo',
+};
+
+test('sound presets use approved names while every spoken identity is Exec', () => {
   assert.equal(DEFAULT_VOICE, 'Puck');
-  assert.equal(characterName(null), 'Baymax');
+  assert.equal(VOICE_IDENTITY, 'Exec');
+  assert.equal(characterName(null), VOICE_IDENTITY);
   assert.match(VOICE_CHARACTERS[DEFAULT_VOICE]!.trait, /friendly and energetic/i);
+  assert.deepEqual(Object.fromEntries(Object.entries(VOICE_CHARACTERS).map(([id, c]) => [id, c.name])), SOUND_NAMES);
   for (const [voice, character] of Object.entries(VOICE_CHARACTERS)) {
-    assert.equal(characterName(voice), 'Baymax');
-    assert.match(character.name, /^Baymax(?: [A-Z][a-z]+)?$/);
+    assert.equal(characterName(voice), VOICE_IDENTITY);
+    assert.doesNotMatch(character.name, /Baymax/);
   }
   assert.equal(characterName('__proto__'), null);
   assert.equal(characterName('unknown'), null);

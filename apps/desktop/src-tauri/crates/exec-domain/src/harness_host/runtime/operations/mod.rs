@@ -14,6 +14,10 @@ pub mod install;
 mod install_script;
 #[cfg(target_os = "macos")]
 mod install_terminal_macos;
+pub mod personal_bot;
+pub mod personal_engine;
+mod personal_engine_fence;
+pub mod personal_identity;
 pub mod session_interaction;
 pub mod session_lifecycle;
 mod session_prepare;

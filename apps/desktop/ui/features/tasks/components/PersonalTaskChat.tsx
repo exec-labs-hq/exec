@@ -16,6 +16,7 @@ import type { LiveTaskChatProps } from './LiveTaskChat.js';
 import { PersonalQuestionSource, type PersonalOpenQuestions } from './PersonalQuestionSource.js';
 import { PersonalTimeline } from './PersonalTimeline.js';
 import type { PersonalRowActions } from './PersonalWorkRowView.js';
+import { BotWelcome } from './BotWelcome.js';
 
 const EMPTY_DECISIONS = new Map();
 
@@ -86,13 +87,14 @@ function PersonalTaskSurface(props: LiveTaskChatProps): React.JSX.Element {
         onStartNewChat={props.onStartNewChat} onCompose={readOnly ? undefined : props.onCompose}
         error={view.error} conversationUnavailable={view.conversationUnavailable} onRetryLoad={view.retryLoad}
         initialLoading={view.initialLoading} hasTranscriptContent={content.length > 0 || tails.length > 0}
+        emptyContent={props.personalIdentity ? <BotWelcome identity={props.personalIdentity} /> : undefined}
         isWorking={view.state === 'working' || view.state === 'creating'} workingSince={view.workingSince}
         hasOlder={view.hasOlder} loadingOlder={view.loadingOlder} onLoadOlder={() => { void view.loadOlder(); }}
         pendingItemCount={view.pendingItems.length} hasLiveTailAway={!view.isAtLatest && tails.length > 0}
         onJumpToLatest={view.jumpToLatest} hasIncompleteOutput={false}
         reconnecting={view.actions.reconnecting} decisionError={view.actions.decisionError}
         transcriptContent={<>
-          {readOnly && <p role="status" className="type-caption text-muted-foreground">This task is archived. You can continue it in a new task.</p>}
+          {readOnly && <p role="status" className="type-caption text-muted-foreground">This bot is archived. You can continue it in a new bot.</p>}
           <PersonalTimeline content={content} actions={actions} pending={view.decisionsByItemId ?? EMPTY_DECISIONS}
             onRespond={view.actions.respond} onOpenAttachment={openAttachment} onFork={forkFrom}
             footerId={footerMessageId(content, view.state === 'working' || view.state === 'creating' || tails.length > 0)} />

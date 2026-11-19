@@ -16,6 +16,7 @@ mod choices;
 pub mod commands;
 mod corner;
 mod corner_window;
+mod destinations;
 mod dismiss;
 mod drag;
 mod drop_targets;

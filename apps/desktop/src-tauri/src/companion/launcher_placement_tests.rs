@@ -2,7 +2,7 @@ use super::*;
 
 const SCREEN: Area = (0, 24, 1440, 876);
 const SMALL: (i32, i32) = super::super::LAUNCHER;
-const FULL: (i32, i32) = (388, 64);
+const FULL: (i32, i32) = super::super::FULL;
 
 #[test]
 fn a_new_launcher_attaches_to_the_bottom_right_corner() {
