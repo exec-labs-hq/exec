@@ -112,6 +112,26 @@ function controlledEngine() {
 const tick = () => new Promise((r) => setImmediate(r));
 const liveQueue = (sub: EngineSubstrate) => (sub as unknown as { queue: unknown }).queue;
 
+test('flushing during cold startup discards old PCM and only admits the replacement segment', async () => {
+  const f = fakeEngine();
+  let started!: (ready: boolean) => void;
+  const startup = new Promise<boolean>((resolve) => { started = resolve; });
+  const sub = new EngineSubstrate(f.engine, 'pcm24k', () => startup);
+  sub.play(Buffer.from([1]));
+  sub.flush();
+  sub.play(Buffer.from([2]));
+  sub.play(Buffer.from([3]));
+  assert.equal(f.plays.length, 0, 'the engine is still starting');
+
+  started(true);
+  await tick();
+  sub.flush();
+  await tick();
+  assert.equal(f.plays.length, 1);
+  assert.deepEqual(f.plays[0].chunks, [Buffer.from([2]), Buffer.from([3])]);
+  assert.equal(f.plays[0].done, true);
+});
+
 test('unexpected play rejection retires the segment; next audio opens a fresh one', async () => {
   const f = controlledEngine();
   const sub = new EngineSubstrate(f.engine);

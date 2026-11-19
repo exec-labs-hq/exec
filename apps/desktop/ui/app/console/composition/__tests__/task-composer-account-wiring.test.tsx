@@ -24,23 +24,13 @@ vi.mock('../../../../features/conversations/public.js', () => ({
 vi.mock('../../../../features/intelligent-ui/public.js', () => ({
   useLessonVoice: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
 }));
-vi.mock('../../../../features/voice/public.js', async () => ({
-  isLiveVoiceState: () => false,
-  projectOptions: () => [],
+vi.mock('../../../../features/voice/public.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../features/voice/public.js')>(),
   useVoiceTranscriptDelivery: () => ({ openRequest: () => undefined }),
   useVoiceTools: () => undefined,
-  VOICE_LABELS: {talk:'Start voice',end:'End call',call:'Voice call.'},
-  useVoiceAdmission: () => async () => { throw new Error('not used here'); },
-  useVoiceDestination: () => ({
-    destination: { kind: 'tasks' }, agentPick: null, chooseAgent: () => undefined, chooseDestination: () => undefined,
-  }),
 }));
 vi.mock('../../../../features/notifications/public.js', () => ({
   useNotificationOpener: () => vi.fn(), NotificationInbox: () => null, TasksNotice: () => null,
-}));
-vi.mock('../../../../features/tasks/public.js', async () => ({
-  ...(await vi.importActual<object>('../../../../features/tasks/public.js')),
-  useTaskHarnessSession: () => ({}),
 }));
 vi.mock('../../../../features/home/public.js', async () => ({
   HomeComposer: (await vi.importActual<typeof import('../../../../features/home/components/HomeComposer.js')>(
@@ -51,25 +41,30 @@ vi.mock('../ConsoleComposerSurface.js', async () => {
   const { TaskComposer } = await vi.importActual<typeof import('../../../../features/tasks/public.js')>(
     '../../../../features/tasks/public.js');
   return {
-    ConsoleComposerSurface: ({ task }: { task: { scopeId: string | null; runtime: object } }) => (
-      <TaskComposer {...(task.runtime as TaskComposerProps)} scopeId={task.scopeId} layout="docked" reuseActiveConversation={false} />
+    ConsoleComposerSurface: ({ task, hasTaskConversation }: { task: { scopeId: string | null; runtime: object }; hasTaskConversation: boolean }) => (
+      <TaskComposer {...(task.runtime as TaskComposerProps)} scopeId={task.scopeId} layout="docked" reuseActiveConversation={hasTaskConversation} />
     ),
   };
 });
 
 const agent = { state: { run: null, results: {}, notice: null }, stop: vi.fn() };
+const bot = { conversationId: 'bot', scopeId: 'scope', title: 'Research', purpose: 'personal', state: 'idle', updatedAt: 0 };
 function Console({ account, project = false }: { account: string; project?: boolean }) {
   const root = {
-    currentUser: { id: account }, harnessReadyByConversation: { current: {} }, routeState: { isLive: true, isHome: true },
-    taskRuntimeState: { taskState: { scopeId: 'scope' }, activeTaskConversationId: null }, harnessConversationStates: {},
+    currentUser: { id: account }, harnessReadyByConversation: { current: {} },
+    // Home keeps its draft mounted when the bot dock is visible, just as in ConsoleMainRegion.
+    route: 'live', routeState: { isLive: true, isHome: false },
+    taskRuntimeState: { taskState: { scopeId: 'scope', tasks: [bot], nextCursor: null }, activeTaskConversationId: bot.conversationId },
+    harnessConversationStates: {},
     homeDraft: { seedPendingComposerDraft: vi.fn(), setHomeAgent: vi.fn(), setHomeRepositoryId: vi.fn(),
       setHomeTerminalAgent: vi.fn(), setHomeWorkMode: vi.fn(), homeAgent: { harnessId: null, modelId: null },
       homeTerminalAgent: null, homeWorkMode: 'free-flow', homeRepositoryId: project ? 'repo' : null, homeComposerFocusRequest: 0 },
-    voice: { status: {}, actions: {} }, workspace: { repositories: project ? [{ id: 'repo', name: 'Project' }] : [] }, storageHealth: 'ok',
+    voice: { status: { sessionState: 'idle' }, actions: {} },
+    workspace: { repositories: project ? [{ id: 'repo', name: 'Project' }] : [], threads: [] }, storageHealth: 'ok',
   };
   const workspace = { activeThread: null, workspaceTabs: { tabs: [], activeId: null }, hasWorkspaceSplit: false,
     primaryWorkspaceTab: null, splitWorkspaceTab: null };
-  const conversation = { composerOwnerTab: null, promptDocument: null, promptCanvas: null, activeTask: null,
+  const conversation = { composerOwnerTab: null, promptDocument: null, promptCanvas: null, activeTask: bot,
     activateWorkspaceTab: vi.fn(), composerDockRef: { current: null }, composerDockInsets: null, promptTerminalAgents: [] };
   const shell = { navigate: vi.fn() };
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace } as never);

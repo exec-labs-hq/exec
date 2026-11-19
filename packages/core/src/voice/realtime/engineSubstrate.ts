@@ -96,9 +96,14 @@ export class EngineSubstrate implements AudioSubstrate {
       queue.put(END);
       this.queue = null;
     };
-    void (this.ensureStarted ? this.ensureStarted() : Promise.resolve(true))
-      .then((ok) => (ok && this.queue === queue ? this.engine.play(id, chunks, this.format) : undefined))
-      .then(retire, retire);
+    // Without a startup hook, admit playback before returning so a same-turn
+    // flush can cancel it. With a startup hook, recheck ownership once ready.
+    const playing = this.ensureStarted
+      ? this.ensureStarted().then((ready) => {
+        if (ready && this.queue === queue) return this.engine.play(id, chunks, this.format);
+      })
+      : this.engine.play(id, chunks, this.format);
+    void playing.then(retire, retire);
   }
 
   private endSegment(): void {

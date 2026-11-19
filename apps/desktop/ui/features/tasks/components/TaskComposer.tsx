@@ -106,10 +106,10 @@ export function TaskComposer({
 }: TaskComposerProps): React.JSX.Element {
   const readOnly = reuseActiveConversation && activeTaskSnapshot?.readOnly === true;
   const capturesRepositoryWork = homeEntry?.selectedRepositoryId != null;
-  const swarm = useConversationSwarm(
-    null,
-    capturesRepositoryWork && !readOnly ? accountId : null,
-  );
+  const legacyTaskId = reuseActiveConversation && activeTaskPurpose === null && !readOnly
+    ? activeTaskConversationId : null;
+  const offersSwarm = (capturesRepositoryWork && !readOnly) || legacyTaskId !== null;
+  const swarm = useConversationSwarm(legacyTaskId, offersSwarm ? accountId : null);
   const activeHarnessId = reuseActiveConversation
     ? activeTaskSnapshot?.binding.harnessId ?? activeTaskReady?.binding.harnessId ?? null
     : layout === 'home'
@@ -128,7 +128,7 @@ export function TaskComposer({
 
   return (
     <HarnessComposer
-      swarm={capturesRepositoryWork && !readOnly ? swarm : undefined}
+      swarm={offersSwarm ? swarm : undefined}
       layout={layout}
       placeholder="What would you like to do?"
       workspaceSelector={workspaceSelector}

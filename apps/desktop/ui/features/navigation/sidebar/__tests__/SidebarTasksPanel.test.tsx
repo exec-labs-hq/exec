@@ -11,9 +11,10 @@ vi.mock('@astryxdesign/core/Tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-test('when no tasks exist, renders the empty create task action with small icon', async () => {
+test('the empty Bots panel opens bot setup and retires its empty action after a bot exists', async () => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const onNavigate = vi.fn();
+  const onCreateBot = vi.fn();
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -22,6 +23,7 @@ test('when no tasks exist, renders the empty create task action with small icon'
     <SidebarTasksPanel
       activeTaskConversationId={null}
       onNavigate={onNavigate}
+      onCreateBot={onCreateBot}
       onOpenTask={vi.fn()}
       onArchiveTask={vi.fn()}
       onLoadMoreTasks={vi.fn()}
@@ -36,11 +38,12 @@ test('when no tasks exist, renders the empty create task action with small icon'
     const emptyAction = host.querySelector<HTMLButtonElement>('[aria-label="Create bot"]');
     expect(emptyAction).not.toBeNull();
     expect(emptyAction!.textContent).toContain('New bot');
-    expect(emptyAction!.textContent).toContain('Start a personal conversation');
+    expect(emptyAction!.textContent).toContain('Give your bot a name and a purpose');
     expect(emptyAction!.querySelector('kbd')).toBeNull();
 
     await act(async () => emptyAction!.click());
-    expect(onNavigate).toHaveBeenCalledWith('new');
+    expect(onCreateBot).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
 
     await render([{ conversationId: 'task-1', scopeId: 'scope-1', title: 'First task', purpose: 'personal', harnessDisplayName: 'codex', modelDisplayName: 'gpt', state: 'idle', updatedAt: 1 }]);
     expect(host.querySelector('[aria-label="Create bot"]')).toBeNull();

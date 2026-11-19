@@ -9,7 +9,7 @@ interface Options {
   accountId?: string | null;
   selectionRevision?: number;
   callLive?: boolean;
-  prepareContext?: (name: string, args: Record<string, unknown>) => Promise<VoiceToolContext>;
+  prepareContext?: (name: string, args: Record<string, unknown>) => VoiceToolContext | Promise<VoiceToolContext>;
 }
 const FAILED = { ok: false, error: "Couldn't read destinations. Choose one on the call or try again." };
 const STALE = { ok: false, error: 'The destination changed while checking. Ask again to choose a destination.' };

@@ -28,6 +28,7 @@ export interface AgentChoiceRun {
  * never announced and never half applied.
  */
 export async function runAgentChoice(run: AgentChoiceRun): Promise<VoiceToolOutput> {
+  if (!run.current()) return { ok: false, error: AGENT_CHANGE_STALE };
   let picked: AgentChoice | null = null;
   let effort: [string, string] | null = null;
   const staged: VoiceToolContext = {
@@ -37,10 +38,10 @@ export async function runAgentChoice(run: AgentChoiceRun): Promise<VoiceToolOutp
   };
   const output = runVoiceTool('choose_agent', run.args, staged);
   if (output.ok !== true) return output;
-  if (!run.current()) return { ok: false, error: AGENT_CHANGE_STALE };
   if (picked) {
     try {
-      await run.apply(picked);
+      const change = run.apply(picked);
+      if (change) await change;
     } catch {
       return { ok: false, error: AGENT_CHANGE_FAILED };
     }

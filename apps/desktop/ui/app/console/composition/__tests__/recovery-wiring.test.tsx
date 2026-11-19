@@ -33,6 +33,7 @@ test('critical recovery stays global and voice recovery preserves its asynchrono
   let scene!: ReturnType<typeof ConsoleOverlayRegion>;
   function Capture() { scene = ConsoleOverlayRegion({ ports: { root: {
     route: 'settings', routeState: { isSettingsRoute: true }, currentUser: null,
+    taskRuntimeState: { taskState: { scopeId: null, tasks: [], nextCursor: null } },
     health: { core: { state: 'unavailable', message: 'Exec could not reconnect.' } },
     voice: { status: { sessionState: 'listening', muted: true }, actions: { retry: voiceRetry, end: endCall, setMuted: mute } },
     coreUnavailable: true,

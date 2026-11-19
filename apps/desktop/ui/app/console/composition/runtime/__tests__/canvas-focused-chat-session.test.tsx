@@ -12,22 +12,16 @@ vi.mock('../../../../../features/conversations/public.js', () => ({
   useEnsureHarnessSession: () => ({ ensureHarnessSession: ports.ensure, startFreshHarnessSession: vi.fn() }),
   useSubmitHarnessText: () => ({ submitHarnessText: ports.submit }),
 }));
-vi.mock('../../../../../features/tasks/public.js', () => ({ useTaskHarnessSession: () => ({}) }));
 vi.mock('../../../../../features/intelligent-ui/public.js', () => ({
   useLessonVoice: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
 }));
-vi.mock('../../../../../features/voice/public.js', async () => ({
-  ...(await import('../../../../../features/voice/runtime/useVoiceTranscriptDelivery.js')),
-  isLiveVoiceState: () => false,
+vi.mock('../../../../../features/voice/public.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../../features/voice/public.js')>(),
   useVoiceTools: () => undefined,
-  projectOptions: () => [],
-  useVoiceAdmission: () => async () => { throw new Error('not used here'); },
-  useVoiceDestination: () => ({
-    destination: { kind: 'tasks' }, agentPick: null, chooseAgent: () => undefined, chooseDestination: () => undefined,
-  }),
 }));
 vi.mock('../../../../../platform/tauri/events.js', () => ({
-  on: async (_name: string, listener: (value: VoiceTranscriptPayload) => void) => {
+  on: async (name: string, listener: (value: VoiceTranscriptPayload) => void) => {
+    if (name !== 'voice:transcript') return () => undefined;
     ports.voice = listener;
     return () => { if (ports.voice === listener) ports.voice = null; };
   },
@@ -36,6 +30,8 @@ vi.mock('../../../../../platform/tauri/events.js', () => ({
 const chat = { id: 'chat', kind: 'chat', title: 'Chat', sessionId: 'chat-session',
   threadId: 'thread', harnessId: 'codex', selectedModelId: null };
 const canvas = { id: 'canvas', kind: 'canvas', title: 'Onboarding', projectId: 'cp_1', slug: 'onboarding', threadId: 'thread', pageId: null };
+const repository = { id: 'repo', name: 'Project' };
+const thread = { id: 'thread', repositoryId: repository.id, state: 'active', lastActive: 1 };
 const ready = { binding: { sessionId: 'chat-session' }, models: [], commands: [] };
 const request = { conversationId: 'chat-session', harnessId: 'codex', modelId: null };
 let seen: ReturnType<typeof useConsoleComposerRuntime>;
@@ -47,11 +43,12 @@ function Harness({ publishedCanvas = false }: { publishedCanvas?: boolean }) {
   seen = useConsoleComposerRuntime({
     conversation: { composerOwnerTab: chat, promptCanvas: publishedCanvas ? canvas : null,
       setComposerSendFailure: failure },
-    root: { workspace: { repositories: [], threads: [] }, voice: { status: { sessionState: 'idle' } }, harnessReadyByConversation: { current: {} },
-      taskRuntimeState: { taskState: { scopeId: null }, activeTaskConversationId: null },
+    root: { currentUser: { id: 'account' }, workspace: { repositories: [repository], threads: [thread] },
+      voice: { status: { sessionState: 'idle' } }, harnessReadyByConversation: { current: {} },
+      taskRuntimeState: { taskState: { scopeId: null, tasks: [], nextCursor: null }, activeTaskConversationId: null },
       homeDraft: { startLoopDraft: vi.fn(), homeAgent: { harnessId: null, modelId: null } }, routeState: { isLive: true } },
     shell: { navigate: vi.fn() },
-    workspace: { activeThread: { id: 'thread' }, workspaceTabs: { tabs: [chat, canvas], activeId: 'chat' } },
+    workspace: { activeThread: thread, activeRepository: repository, workspaceTabs: { tabs: [chat, canvas], activeId: 'chat' } },
   } as never);
   return null;
 }
@@ -70,6 +67,7 @@ test('a chat session is prepared while a Canvas is focused', async () => {
 
 test('voice reaches the chat while a Canvas is focused', async () => {
   await act(async () => root.render(<Harness publishedCanvas />));
+  expect(seen.voiceDestination.open).toEqual({ repositoryId: repository.id, repositoryName: repository.name, hasChat: true });
   await act(async () => ports.voice?.({ messageId: 'voice-1', text: 'Change the heading.' } as VoiceTranscriptPayload));
   expect(ports.ensure).toHaveBeenCalledWith(request);
   expect(ports.submit).toHaveBeenCalledWith('Change the heading.', [], 'Change the heading.', ready);

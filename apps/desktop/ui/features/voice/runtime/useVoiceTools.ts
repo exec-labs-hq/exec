@@ -9,7 +9,7 @@ import { setModelEffort } from '../../conversations/model-effort-public.js';
 import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
 import { voiceDestinationKey, type ReadyAgent, type VoiceDestination, type AgentChoice, type ProjectOption } from '../model/destination.js';
 import { runVoiceTool, type VoiceToolContext } from '../model/voice-tools.js';
-import { resolveVoiceLoopCall } from '../model/voice-loop-target.js';
+import { resolveVoiceLoopCall, type ParsedVoiceLoopCall } from '../model/voice-loop-target.js';
 import { resolveOpen } from '../model/voice-open.js';
 import { catalogTarget, ensureCatalog, knownModels, toVoiceModel } from './voice-catalogs.js';
 import { readEffectiveAgent } from './voice-effective-agent.js';
@@ -42,6 +42,8 @@ export interface UseVoiceToolsOptions {
 }
 
 const LOOP_FAILED = "Couldn't create the Loop right now. Try again.";
+const LOOP_AGENT_CHANGED = 'The call changed while preparing this Loop. Try again.';
+const LOOP_AGENT_UNCONFIRMED = 'The agent for this Loop could not be confirmed. Choose it again, then retry.';
 const NO_TASK_YET = 'Nothing has been asked for on this call yet, so there is no task to show.';
 const COULDNT_OPEN = "Couldn't open that right now. Try again.";
 const NO_IDEA = 'There was no idea to pass on. Ask what they would like changed.';
@@ -80,12 +82,13 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
   }
   const latest = useRef(context);
   latest.current = context;
-  const prepareContext = async (name: string, args: Record<string, unknown>): Promise<VoiceToolContext> => {
+  const prepareContext = (name: string, args: Record<string, unknown>): VoiceToolContext | Promise<VoiceToolContext> => {
     const target = refresh(latest.current);
     const harnessId = catalogTarget(name, args, target);
     const item = inventory.current.find((entry) => entry.harnessId === harnessId);
-    if (item && knownModels(item).length === 0) await ensureCatalog(item, loadModels.current);
-    return refresh(latest.current);
+    return item && knownModels(item).length === 0
+      ? ensureCatalog(item, loadModels.current).then(() => refresh(latest.current))
+      : target;
   };
   const handleDestinationTool = useSpokenDestinations(latest, { ...options, prepareContext });
   const destinationTools = useRef(handleDestinationTool);
@@ -126,6 +129,13 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
     // A repeated delivery of one call reuses the first outcome instead of creating a second Loop.
     const loopCalls = new Map<string, Promise<Record<string, unknown>>>();
     let agentBudget = { generation: generation(), calls: new Map<string, Promise<Record<string, unknown>>>() };
+    let projectChoiceVersion = 0;
+    let pendingProjectChoice: {
+      scope: ReturnType<typeof readScope>;
+      version: number;
+      result: Promise<Record<string, unknown>>;
+      pick: () => AgentChoice | null;
+    } | null = null;
     const stops: Array<() => void> = [];
     const keep = (stop: () => void): void => {
       if (live) stops.push(stop);
@@ -134,33 +144,52 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
     const answer = (callId: string, output: unknown): void => {
       void voiceToolResult(callId, output).catch(() => undefined);
     };
+    const startLoop = ({ target, ...rest }: ParsedVoiceLoopCall, callId: string): Promise<Record<string, unknown>> =>
+      createLoopFromVoice({
+        repositoryId: target.project.repositoryId,
+        projectName: target.project.repositoryName,
+        harnessId: target.agent.harnessId,
+        agentName: target.agent.name,
+        modelId: target.modelId,
+        requestId: `voice-loop-start:${callId}`,
+        ...rest,
+      });
 
     void on('voice:tool_call', ({ callId, name, arguments: raw }) => {
       if (destinationTools.current({ callId, name, arguments: raw })) return;
       if (name === 'create_loop') {
+        if (actions.current.callLive === false) return;
+        const owner = generation();
         let outcome = loopCalls.get(callId);
         if (!outcome) {
-          const parsed = resolveVoiceLoopCall(parseArguments(raw), latest.current);
-          if (!parsed.ok) {
-            answer(callId, parsed.output);
-            return;
+          const args = parseArguments(raw);
+          const pending = pendingProjectChoice;
+          if (pending && sameScope(pending.scope)) {
+            // A batched Loop request must see the preceding choice, including a slow catalog read.
+            const intended = latest.current;
+            outcome = pending.result.then((selection) => {
+              if (!live || generation() !== owner || actions.current.callLive === false || projectChoiceVersion !== pending.version
+                || voiceDestinationKey(latest.current.destination) !== pending.scope.destination) {
+                return { ok: false, error: LOOP_AGENT_CHANGED };
+              }
+              if (selection.ok !== true) return { ok: false, error: LOOP_AGENT_UNCONFIRMED };
+              const parsed = resolveVoiceLoopCall(args, { ...intended, ready: refresh(latest.current).ready, agentPick: pending.pick() });
+              return parsed.ok ? startLoop(parsed.value, callId) : parsed.output;
+            });
+          } else {
+            const parsed = resolveVoiceLoopCall(args, latest.current);
+            if (!parsed.ok) {
+              answer(callId, parsed.output);
+              return;
+            }
+            outcome = startLoop(parsed.value, callId);
           }
-          const { target, ...rest } = parsed.value;
-          outcome = createLoopFromVoice({
-            repositoryId: target.project.repositoryId,
-            projectName: target.project.repositoryName,
-            harnessId: target.agent.harnessId,
-            agentName: target.agent.name,
-            modelId: target.modelId,
-            requestId: `voice-loop-start:${callId}`,
-            ...rest,
-          });
           loopCalls.set(callId, outcome);
         }
         void outcome
           .catch((): Record<string, unknown> => ({ ok: false, error: LOOP_FAILED }))
           .then((result) => {
-            if (live) answer(callId, result);
+            if (live && owner === generation()) answer(callId, result);
           });
         return;
       }
@@ -199,14 +228,28 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
             return;
           }
           const scope = readScope();
-          outcome = prepareContext(name, args).then((prepared) => runAgentChoice({
+          const projectVersion = latest.current.destination.kind === 'project' ? ++projectChoiceVersion : null;
+          let committed = latest.current.agentPick;
+          const run = (prepared: VoiceToolContext) => runAgentChoice({
             args,
             context: prepared,
             apply: (agent) => applyAgent(prepared, agent),
             setEffort: prepared.setEffort,
-            current: () => live && sameScope(scope),
-            commit: (agent) => { if (voiceDestinationKey(latest.current.destination) === scope.destination) latest.current.agentPick = agent; },
-          })).catch((): Record<string, unknown> => ({ ok: false, error: AGENT_CHANGE_FAILED }));
+            current: () => live && sameScope(scope) && (projectVersion === null || projectVersion === projectChoiceVersion),
+            commit: (agent) => {
+              committed = agent;
+              if (voiceDestinationKey(latest.current.destination) === scope.destination) latest.current.agentPick = agent;
+            },
+          });
+          const prepared = prepareContext(name, args);
+          outcome = (prepared instanceof Promise ? prepared.then(run) : run(prepared))
+            .catch((): Record<string, unknown> => ({ ok: false, error: AGENT_CHANGE_FAILED }));
+          if (projectVersion !== null) pendingProjectChoice = null;
+          if (prepared instanceof Promise && projectVersion !== null) {
+            const pending = { scope, version: projectVersion, result: outcome, pick: () => committed };
+            pendingProjectChoice = pending;
+            void outcome.then(() => { if (pendingProjectChoice === pending) pendingProjectChoice = null; });
+          }
           agentCalls.set(callId, outcome);
         }
         const owner = agentBudget;
